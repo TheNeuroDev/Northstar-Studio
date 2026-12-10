@@ -45,7 +45,8 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
   check(await idle(120000), 'answer finishes after a 6 s outage');
   let t = await lastText(); check(/391/.test(t) && !/Load failed|Lost the connection/.test(t), 'answer is complete: ' + t.slice(-60).replace(/\s+/g, ' '));
 
-  await ask('What is 19 times 21? Explain briefly.'); await thought(); await page.waitForTimeout(1000);
+  // Long enough that the answer is still being written after the reload (a brief one sometimes finished first).
+  await ask('What is 19 times 21? Show three different ways to work it out, step by step.'); await thought(); await page.waitForTimeout(1000);
   await openChat(true);
   check(await page.waitForFunction(() => document.getElementById('sendBtn').getAttribute('aria-label') === 'Stop', null, { timeout: 8000 }).then(() => true, () => false), 'reload re-attaches to the running answer');
   check(await idle(120000), 'reload mid-answer: the answer finishes');

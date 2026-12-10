@@ -3014,7 +3014,14 @@ const Code = (() => {
       await post('/gw/code/chats/delete', { project: proj, id });
       chatDel = null; chats = (chats || []).filter(x => x.id !== id);
       toast('Chat deleted. The files are still in the project.', 'ok', 2600);
-      if (wasCur) { if (chats.length) switchChat(chats[0].id); else await newChat(); }
+      if (wasCur) {
+        // Pick the next chat from the desktop's own list: the menu's copy can be a moment old or still loading,
+        // and an empty copy used to start a needless new chat (seen in code_chats_e2e, 1 run in 10).
+        let left = chats;
+        try { left = (await fetchChats(proj)).filter(x => x.id !== id); if (wsProject() === proj) chats = left; } catch {}
+        if (wsProject() !== proj) return;
+        if (left.length) switchChat(left[0].id); else await newChat();
+      }
       refreshChats();
     } catch (e) { toast(e.message, 'error', 5000); }
   }
