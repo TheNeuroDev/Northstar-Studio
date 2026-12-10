@@ -60,7 +60,7 @@ const HERO = {
   video: ['Set it<br><em>in motion.</em>', 'Experimental. Describe a shot, or start from one of your images, and the model turns it into a short, often wonderfully wrong clip.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
-  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube, Dropbox, Google Drive, OneDrive or Frame.io link, or upload a video. Lumen finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.']
+  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. Lumen finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.']
 };
 const RATIOS = [['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['21:9',21,9]];
 const SIZES = [['draft','Draft',0.5],['standard','Standard',1.0],['high','High',1.6]];
@@ -111,25 +111,18 @@ const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fi
 // A target becomes a range the Chat model is told to pick within; clips still end on a full sentence.
 const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
 const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;
-const CLIP_SOURCES =[['link', 'Paste a link'], ['file', 'Upload a video']];
-const CLIP_SOURCE_NOTE = { link: 'YouTube, Dropbox, Drive, OneDrive, Frame.io: the desktop downloads it', file: 'from this device, up to 4 GB' };
+const CLIP_SOURCES =[['link', 'YouTube link'], ['file', 'Upload a video']];
+const CLIP_SOURCE_NOTE = { link: 'the desktop downloads it', file: 'from this device, up to 4 GB' };
 const CLIP_EXT = /\.(mp4|mov|m4v|mkv|webm|avi)$/i;
 const CLIP_MAX = 4 * 1024 ** 3;
 // A YouTube video link the gateway accepts (watch, youtu.be, Shorts, live).
 const CLIP_YT = /^https:\/\/(www\.|m\.|music\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)[\w\-?=&%.#\/]+$/;
-// Any other https link (Dropbox, Google Drive, OneDrive, Frame.io share links, a direct video link): the desktop downloads it.
-const CLIP_LINK = /^https:\/\/[a-z0-9.\-]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i;
+// Only YouTube links (other video: download it and use Upload a video). Share links were removed 2026-12-10.
 const CLIP_YT_HOST = /^https:\/\/[^\/]*(youtube\.com|youtu\.be)([:\/]|$)/i;
-function clipUrlOk(v) { return v.length <= 2000 && (CLIP_YT.test(v) || (CLIP_LINK.test(v) && !CLIP_YT_HOST.test(v))); }
+function clipUrlOk(v) { return v.length <= 400 && CLIP_YT.test(v); }
 function clipUrlKind(v) {
-  if (!clipUrlOk(v)) return CLIP_YT_HOST.test(v) ? 'not a YouTube video link' : 'not a link';
-  const h = v.replace(/^https:\/\//i, '').split(/[\/?#:]/)[0].toLowerCase();
-  if (CLIP_YT.test(v)) return 'YouTube video';
-  if (/(^|\.)dropbox\.com$/.test(h)) return 'Dropbox link';
-  if (/^(drive|docs|drive\.usercontent)\.google\.com$/.test(h)) return 'Google Drive link';
-  if (/(^|\.)(1drv[.]ms|onedrive[.]live[.]com|sharepoint[.]com)$/.test(h)) return 'OneDrive link';
-  if (/(^|\.)(f\.io|fio\.co|frame\.io)$/.test(h)) return 'Frame.io link';
-  return 'video link';
+  if (clipUrlOk(v)) return 'YouTube video';
+  return CLIP_YT_HOST.test(v) ? 'not a YouTube video link' : 'YouTube links only: use Upload a video for other videos';
 }
 const VOICE_TAGS = ['[laugh]', '[chuckle]', '[sigh]', '[gasp]', '[cough]', '[clear throat]', '[sniff]', '[groan]', '[shush]'];
 const IDEAS = {

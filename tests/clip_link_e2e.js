@@ -1,7 +1,7 @@
 // Live test of Studio > Clip with a pasted video link, on the real page at iPhone size.
 // Starts with the GPU unloaded (the power button's /gw/unload), so it also checks that Make clips loads the Chat model.
 // Run like e2e.js (from %TEMP%\lumen-e2e with playwright-core and the installed Edge):
-//   set LUMEN_URL=https://<desktop>/ & node clip_link_e2e.js <video link> [count] [suggested length in s: 15..90, 0 = Auto]
+//   set LUMEN_URL=https://<desktop>/ & node clip_link_e2e.js <YouTube link> [count] [suggested length in s: 15..90, 0 = Auto]
 // Then presses Save on the first clip and checks the button shows progress, ends on Saved, and the file arrives.
 const { chromium, devices } = require('playwright-core');
 const fs = require('fs'), path = require('path');

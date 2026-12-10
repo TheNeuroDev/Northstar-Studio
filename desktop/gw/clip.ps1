@@ -9,8 +9,7 @@
 #   POST /gw/clip/upload?name=<file name>  raw body (a video file, <= 4 GB) -> {upload, bytes}
 #   POST /gw/clip/discard {upload}                                  drops an upload that was never clipped
 #   POST /gw/clip         {url | upload, count, style, ratio} -> {task}   needs the chat model loaded (engine llm)
-#                         url: a YouTube link, or a Dropbox / Google Drive / OneDrive share link or direct video
-#                         link, which the desktop downloads itself (then it is handled like an upload)
+#                         url: a YouTube link (other videos: upload them)
 #   POST /gw/clip/cancel  {task}                                    stops the job at its next check
 # One clip job at a time. Logs: C:\AI\logs\clip-<task>.log; autoclip's own files: C:\AI\clip\home.
 # Uploads land in C:\AI\clip\uploads\<id>\<name>. The job moves the file into autoclip's media store and deletes
@@ -95,11 +94,9 @@ Get-ChildItem -LiteralPath "$ClipDir\home" -Filter 'status-*.json' -File -ErrorA
 function Clip-Installed { return [bool]((Test-Path $ClipPy) -and (Test-Path $ClipRun) -and (Test-Path "$ClipDir\home\config.json")) }
 function Clip-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'clip' -and $t.status -eq 'running') { return $t } }; return $null }
 
-# $file: an uploaded video (its upload folder is $upload), or $null for a link in $url. A share link that is not
-# YouTube also gets an empty $upload folder: clip_run.py downloads it there, then treats it as an upload.
+# $file: an uploaded video (its upload folder is $upload), or $null for a YouTube link in $url.
 function Start-Clip($url, $count, $style, $ratio, $file, $upload, [int]$lenMin = 0, [int]$lenMax = 0) {
-    $share = (-not $file) -and $upload
-    $title = if ($file) { [IO.Path]::GetFileNameWithoutExtension($file) } elseif ($share) { 'Video link' } else { $url }
+    $title = if ($file) { [IO.Path]::GetFileNameWithoutExtension($file) } else { $url }
     $t = New-Task 'clip' @{ url = $(if ($file) { '' } else { $url }); prompt = $title; count = $count; status_file = "$ClipDir\home\status-PENDING.json"; pct = 0.0; entries = @(); proc = $null; cancelAt = $null; upload = $upload }
     $t.status_file = "$ClipDir\home\status-$($t.id).json"
     $t.log = "$LogDir\clip-$($t.id).log"
@@ -111,7 +108,6 @@ function Start-Clip($url, $count, $style, $ratio, $file, $upload, [int]$lenMin =
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $ClipDir
     $psi.EnvironmentVariables['LUMEN_CLIP_SOURCE'] = $(if ($file) { $file } else { $url })
     if ($file) { $psi.EnvironmentVariables['LUMEN_CLIP_UPLOAD'] = '1' }   # clip_run.py moves it in and deletes it after
-    if ($share) { $psi.EnvironmentVariables['LUMEN_CLIP_LINK_DIR'] = $upload }   # download here, then as an upload
     $psi.EnvironmentVariables['AUTOCLIP_HOME'] = "$ClipDir\home"
     $psi.EnvironmentVariables['HF_HOME'] = "$ClipDir\hf"
     $psi.EnvironmentVariables['HF_HUB_DISABLE_TELEMETRY'] = '1'
@@ -265,22 +261,12 @@ function Handle-Clip($ctx, $m, $path) {
             if (-not $file) { Send-Json $ctx 404 @{ error = 'That upload is gone (uploads are kept for 6 hours). Choose the video again.' }; return $true }
         }
         $url = ([string]$data['url']).Trim()
-        $share = $false
+        # YouTube links only; any other video is downloaded by hand and uploaded (share links removed 2026-12-10).
         if (-not $file -and ($url.Length -gt 400 -or $url -notmatch '^https://(www\.|m\.|music\.)?(youtube\.com/(watch\?|shorts/|live/)|youtu\.be/)[\w\-?=&%.#/]+$')) {
-            # Any other https link: Dropbox / Google Drive / OneDrive share links or a direct video link. The desktop
-            # downloads it (clip_run.py checks it points at the public internet, not this network).
-            if ($url.Length -gt 2000 -or $url -notmatch '^https://[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(:\d+)?(/\S*)?$' -or $url -match '(?i)^https://[^/]*(youtube\.com|youtu\.be)([:/]|$)') {
-                Send-Json $ctx 400 @{ error = 'Paste a video link: YouTube, Dropbox, Google Drive, OneDrive, or a direct link to a video file.' }; return $true
-            }
-            $share = $true
+            Send-Json $ctx 400 @{ error = 'Paste a YouTube video link, or download the video and use Upload a video.' }; return $true
         }
         if (Clip-Running) { Send-Json $ctx 409 @{ error = 'A clip job is already running. Wait for it to finish, or cancel it.' }; return $true }
         if (-not (Engine-Ready 'llm')) { Send-Json $ctx 409 @{ error = 'needs-llm' }; return $true }
-        if ($share) {
-            Clip-PruneUploads 6
-            $upDir = Join-Path $ClipUploads ('up' + [Guid]::NewGuid().ToString('N').Substring(0, 16))
-            New-Item -ItemType Directory -Force -Path $upDir | Out-Null
-        }
         $count = [Math]::Max(1, [Math]::Min(8, [int]$(if ($data['count']) { $data['count'] } else { 3 })))
         $style = [string]$data['style']; if ($style -notin $ClipStyles) { $style = 'bold_pop' }
         $ratio = [string]$data['ratio']; if ($ratio -notin '9:16', '1:1', '16:9') { $ratio = '9:16' }
