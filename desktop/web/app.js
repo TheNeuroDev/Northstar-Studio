@@ -329,6 +329,8 @@ const PLAIN_ERRORS = [
   [/no speech (was )?detected/i, "This video has no talking to caption (it may be mostly music). Try a video where people speak."],
   [/sign in to confirm|sign-in check|not a bot/i, "YouTube wants to check you're not a bot. Try again later, or save the video and upload the file instead."],
   [/being used by another process|file is in use|sharing violation/i, 'That file is still open somewhere, maybe playing on another device. Close it and try again.'],
+  [/out of memory|\boom\b|cudaMalloc failed|failed to allocate/i, "The GPU ran out of memory. Close games or other GPU apps (or unload with the power button), then try again."],
+  [/llama-server exited|chat model stopped while answering/i, 'The chat model stopped unexpectedly. Press Regenerate to try again.'],
   [/not enough space|no space left|disk (is )?full/i, "Your desktop's disk is full. Free some space, then try again."],
   [/no connection could be made|actively refused|connection refused|econnrefused|unable to connect to the remote server/i, "The model isn't running right now. Load it (open its mode, or the power button), then try again."],
   [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on the desktop. Try again. If it keeps happening, the details are in the desktop log.'],
@@ -474,7 +476,7 @@ async function tickStatus() {
 async function refreshStatus() {
   try {
     const st = await api.status();
-    S.st = st; S.reachable = true;
+    S.st = st; S.reachable = true; S.downN = 0;
     if (st.saved !== S.savedCount) { S.savedCount = st.saved; loadGallery(); }
     if (!S.autoWoke) {
       S.autoWoke = true;
@@ -497,7 +499,7 @@ async function refreshStatus() {
         pickActive(); renderQueue(); pump();
       } else if (TASK_LABEL[w.kind]) addTask(w.id, w.kind, TASK_LABEL[w.kind], w.title || TASK_TITLE[w.kind]);
     }
-  } catch { S.reachable = false; }
+  } catch { S.reachable = false; S.downN = (S.downN || 0) + 1; }
   onStatus();
   if (V.view === 'code') Code.sync();
   renderEngine();
@@ -2195,11 +2197,14 @@ function bootSteps(v, st) {
 function renderBoot() {
   const B = V.boot; if (!B) return;
   const st = S.st, v = B.view, copy = VIEW_COPY[v], model = copy.model();
-  if (B.state === 'loading' && viewReady(v)) { closeBoot(); return; }
+  // Its model is up (loaded here, by another device, or the desktop came back): get out of the way. 'ask' waits for a tap.
+  if (B.state !== 'ask' && viewReady(v)) { closeBoot(); return; }
   const sw = st && st.switching;
   if (B.state === 'loading' && switching()) B.sawSwitch = true;
   // The gateway reports a failed switch for our engine: show it.
   if (B.state === 'loading' && sw && sw.stage === 'error' && B.sawSwitch) { B.state = 'error'; B.error = sw.error || 'The model did not load.'; }
+  // Opened (or reloaded) after a load for this view already failed: show that, not "asleep".
+  if (B.state === 'idle' && sw && sw.stage === 'error' && (v === 'chat' ? ['llm', 'code'].includes(sw.engine) : sw.engine === viewNeed(v).engine)) { B.state = 'error'; B.error = sw.error || 'The model did not load.'; }
   // Loading but nothing happening (another device took the GPU, or the request was refused): ask again.
   if (B.state === 'loading' && !switching() && st && !viewReady(v) && Date.now() - B.t0 > 8000 && (B.sawSwitch || Date.now() > B.retryAt + 6000) && B.retryAt !== -1) {
     if (B.retryAt && Date.now() > B.retryAt) { B.retryAt = -1; startBoot(v, true); return; }
@@ -2266,6 +2271,8 @@ function onViewStatus() {
   $('#chatEyebrow').textContent = chatModelName() + ' · running on your desktop';
   $('#codeEyebrow').textContent = 'OpenCode · ' + chatModelName() + ' · on your desktop';
   if (V.boot) { renderBoot(); return; }
+  // Two status checks in a row failed: Chat and Code can't work, so say so instead of showing a box that can't send.
+  if (V.view !== 'studio' && !S.reachable && S.downN >= 2 && !Chat.streaming) { openBoot(V.view, 'idle'); return; }
   // The model for the open view went away (another device took the GPU): say so.
   if (V.view !== 'studio' && st && S.reachable && !viewReady(V.view) && !Chat.streaming) openBoot(V.view, isSwitchingTo(V.view) ? 'loading' : 'idle');
   if (V.view === 'chat' && llmUp()) Chat.props();
