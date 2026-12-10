@@ -4,7 +4,7 @@
 # from llama-server by a background "pump" that keeps every SSE line in memory, and the page reads it from here,
 # reconnecting with ?from=<lines it already has>. The answer only stops early on /gw/llm/stop, or when the same
 # chat starts another one. (HttpListener ignores write errors here, so a vanished reader can't be noticed.)
-#   POST /gw/llm/start?id=<id>                   body = the chat completion request; header X-Lumen-Chat
+#   POST /gw/llm/start?id=<id>                   body = the chat completion request; header X-Northstar-Chat
 #   GET  /gw/llm/stream/<id>?from=N&c=<client>   SSE: the data: lines from line N on, ": ping" every 8 s
 #   POST /gw/llm/stop {id}
 # Debug log for Chat (no message text): what the page saw (POST /gw/debug) beside what the gateway saw, per device.
@@ -118,7 +118,8 @@ function Handle-LlmStream($ctx, $m, $path) {
     if ($m -eq 'POST' -and $path -eq '/gw/llm/start') {
         $id = [string]$req.QueryString['id']
         if ($id -notmatch '^s_[A-Za-z0-9]{8,40}$' -or $Streams.ContainsKey($id)) { Send-Json $ctx 400 @{ error = 'bad stream id' }; return $true }
-        $chat = [string]$req.Headers['X-Lumen-Chat']; if ($chat -notmatch '^c_[A-Za-z0-9]{6,40}$') { $chat = $null }
+        $chat = [string]$req.Headers['X-Northstar-Chat']; if (-not $chat) { $chat = [string]$req.Headers['X-Lumen-Chat'] }   # pre-rename header; remove on or after 2026-12-24
+        if ($chat -notmatch '^c_[A-Za-z0-9]{6,40}$') { $chat = $null }
         foreach ($k in @($Streams.Keys)) {
             $s = $Streams[$k]
             if ($s.done) { if (([DateTime]::UtcNow - $s.ended).TotalMinutes -gt 60) { $Streams.Remove($k) } }

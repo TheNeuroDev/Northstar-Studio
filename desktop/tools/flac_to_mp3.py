@@ -1,6 +1,6 @@
 # One-off (2026-11-15): convert archived FLAC songs to MP3 and point gallery.jsonl at the MP3s.
 # Originals move to outputs\.trash. Run with any Python 3 on the desktop; needs C:\AI\tools\ffmpeg.
-# Stop or restart the Lumen Gateway afterwards so it reloads gallery.jsonl.
+# Stop or restart the Northstar Gateway afterwards so it reloads gallery.jsonl.
 import json, os, shutil, subprocess
 
 OUT = r"C:\AI\outputs"

@@ -13,8 +13,8 @@ $psi = New-Object Diagnostics.ProcessStartInfo
 $psi.FileName = "$env:SystemRoot\System32\cmd.exe"
 $psi.Arguments = "/d /c `"`"$ClipDir\.venv\Scripts\python.exe`" -I -u -X utf8 `"C:\AI\tools\clip_run.py`" --status `"$status`" --count 1 >`"$log`" 2>&1`""
 $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $ClipDir
-$psi.EnvironmentVariables['LUMEN_CLIP_SOURCE'] = $Source
-if ($Link) { $psi.EnvironmentVariables['LUMEN_CLIP_LINK_DIR'] = $up }
+$psi.EnvironmentVariables['NORTHSTAR_CLIP_SOURCE'] = $Source
+if ($Link) { $psi.EnvironmentVariables['NORTHSTAR_CLIP_LINK_DIR'] = $up }
 $psi.EnvironmentVariables['AUTOCLIP_HOME'] = $Home2
 $psi.EnvironmentVariables['HF_HOME'] = "$ClipDir\hf"; $psi.EnvironmentVariables['HF_HUB_OFFLINE'] = '1'
 $psi.EnvironmentVariables['AUTOCLIP_OPENAI_KEY'] = 'local'

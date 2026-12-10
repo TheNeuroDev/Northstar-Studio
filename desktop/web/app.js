@@ -43,7 +43,17 @@ const IC = {
 
 /* ---------------- models & modes ---------------- */
 // Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\AI\config\models.json).
-const UI = window.LUMEN_UI || {};
+const UI = window.NORTHSTAR_UI || {};
+// The app's name, from the brand block in the desktop config (C:\AI\config\northstar.json).
+const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
+// The page's static text names the default; swap it when the config names another.
+if (BRAND.appName !== 'Northstar') {
+  document.title = document.title.replace('Northstar', BRAND.appName);
+  const am = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (am) am.content = BRAND.shortName;
+  for (const e of document.querySelectorAll('[data-brand]')) e.textContent = BRAND.appName;
+  for (const e of document.querySelectorAll('[aria-label*="Northstar"]')) e.setAttribute('aria-label', e.getAttribute('aria-label').replace('Northstar', BRAND.appName));
+  const ci = document.getElementById('chatInput'); if (ci) ci.placeholder = ci.placeholder.replace('Northstar', BRAND.appName);
+}
 const PROFILE_LABEL = Object.assign({}, UI.labels);
 const ENGINE_LABEL = Object.assign({ image: 'Images', voice: 'Voice', music: 'Music', llm: 'Chat', code: 'Code', clip: 'autoclip' }, UI.engines);
 const MODES = [
@@ -60,7 +70,7 @@ const HERO = {
   video: ['Set it<br><em>in motion.</em>', 'Experimental. Describe a shot, or start from one of your images, and the model turns it into a short, often wonderfully wrong clip.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
-  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube, Dropbox, Google Drive, OneDrive or Frame.io link, or upload a video. Lumen finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.']
+  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.']
 };
 const RATIOS = [['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['21:9',21,9]];
 const SIZES = [['draft','Draft',0.5],['standard','Standard',1.0],['high','High',1.6]];
@@ -111,25 +121,18 @@ const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fi
 // A target becomes a range the Chat model is told to pick within; clips still end on a full sentence.
 const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
 const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;
-const CLIP_SOURCES =[['link', 'Paste a link'], ['file', 'Upload a video']];
-const CLIP_SOURCE_NOTE = { link: 'YouTube, Dropbox, Drive, OneDrive, Frame.io: the desktop downloads it', file: 'from this device, up to 4 GB' };
+const CLIP_SOURCES =[['link', 'YouTube link'], ['file', 'Upload a video']];
+const CLIP_SOURCE_NOTE = { link: 'the desktop downloads it', file: 'from this device, up to 4 GB' };
 const CLIP_EXT = /\.(mp4|mov|m4v|mkv|webm|avi)$/i;
 const CLIP_MAX = 4 * 1024 ** 3;
 // A YouTube video link the gateway accepts (watch, youtu.be, Shorts, live).
 const CLIP_YT = /^https:\/\/(www\.|m\.|music\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)[\w\-?=&%.#\/]+$/;
-// Any other https link (Dropbox, Google Drive, OneDrive, Frame.io share links, a direct video link): the desktop downloads it.
-const CLIP_LINK = /^https:\/\/[a-z0-9.\-]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i;
+// Only YouTube links (other video: download it and use Upload a video). Share links were removed 2026-12-10.
 const CLIP_YT_HOST = /^https:\/\/[^\/]*(youtube\.com|youtu\.be)([:\/]|$)/i;
-function clipUrlOk(v) { return v.length <= 2000 && (CLIP_YT.test(v) || (CLIP_LINK.test(v) && !CLIP_YT_HOST.test(v))); }
+function clipUrlOk(v) { return v.length <= 400 && CLIP_YT.test(v); }
 function clipUrlKind(v) {
-  if (!clipUrlOk(v)) return CLIP_YT_HOST.test(v) ? 'not a YouTube video link' : 'not a link';
-  const h = v.replace(/^https:\/\//i, '').split(/[\/?#:]/)[0].toLowerCase();
-  if (CLIP_YT.test(v)) return 'YouTube video';
-  if (/(^|\.)dropbox\.com$/.test(h)) return 'Dropbox link';
-  if (/^(drive|docs|drive\.usercontent)\.google\.com$/.test(h)) return 'Google Drive link';
-  if (/(^|\.)(1drv[.]ms|onedrive[.]live[.]com|sharepoint[.]com)$/.test(h)) return 'OneDrive link';
-  if (/(^|\.)(f\.io|fio\.co|frame\.io)$/.test(h)) return 'Frame.io link';
-  return 'video link';
+  if (clipUrlOk(v)) return 'YouTube video';
+  return CLIP_YT_HOST.test(v) ? 'not a YouTube video link' : 'YouTube links only: use Upload a video for other videos';
 }
 const VOICE_TAGS = ['[laugh]', '[chuckle]', '[sigh]', '[gasp]', '[cough]', '[clear throat]', '[sniff]', '[groan]', '[shush]'];
 const IDEAS = {
@@ -157,7 +160,7 @@ const IDEAS = {
     'Change the season to autumn, orange and red leaves everywhere.',
     'Turn it into a watercolor painting on textured paper.',
     'Remove the people in the background.',
-    'Add a small neon sign that reads LUMEN above the door.',
+    'Add a small neon sign that reads NORTHSTAR above the door.',
     'Make it look like a 1970s film photo, faded colors and grain.',
     'Replace the sky with a dramatic stormy sunset.'
   ],
@@ -172,7 +175,7 @@ const IDEAS = {
     'A paper boat drifting down a rain gutter, low angle, cinematic lighting'
   ],
   voice: [
-    'Welcome back to Lumen. Tonight we are going somewhere new, so get comfortable, and let the story begin.',
+    'Welcome back to Northstar. Tonight we are going somewhere new, so get comfortable, and let the story begin.',
     'In a world where every machine can dream, one small robot just wanted to learn how to paint the sunrise.',
     'Breaking news this evening: scientists have confirmed that cats do, in fact, understand every word you say. [chuckle] They simply choose to ignore it.',
     'Take a slow breath in. Hold it for a moment. And let it go. Feel your shoulders soften, and your thoughts begin to settle.',
@@ -192,9 +195,11 @@ const IDEAS = {
 };
 
 /* ---------------- settings ---------------- */
+// One-time move of this browser's saved settings from before the 2026-12-10 rename (lumen.* keys -> northstar.*).
+try { for (const k of Object.keys(localStorage)) if (k.startsWith('lumen.')) { const n = 'northstar.' + k.slice(6); if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k)); localStorage.removeItem(k); } } catch {}
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('lumen.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('lumen.' + k, JSON.stringify(v)); } catch {} }
+  get(k, d) { try { const v = localStorage.getItem('northstar.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('northstar.' + k, JSON.stringify(v)); } catch {} }
 };
 const DEFAULTS = {
   mode: 'image', filter: 'all',
@@ -262,7 +267,7 @@ const api = {
   gallery: () => req('/gw/gallery'),
   remove: ids => post('/gw/delete', { ids }),
   restore: ids => post('/gw/restore', { ids }),
-  submit: (kind, body, meta) => post('/sdcpp/v1/' + kind, body, { 'X-Lumen-Meta': JSON.stringify(meta || {}) }),
+  submit: (kind, body, meta) => post('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}) }),
   job: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id)),
   cancel: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }),
   upscale: (id, repeats) => post('/gw/upscale', { id, repeats: repeats || 1 }),
@@ -329,6 +334,8 @@ const PLAIN_ERRORS = [
   [/no speech (was )?detected/i, "This video has no talking to caption (it may be mostly music). Try a video where people speak."],
   [/sign in to confirm|sign-in check|not a bot/i, "YouTube wants to check you're not a bot. Try again later, or save the video and upload the file instead."],
   [/being used by another process|file is in use|sharing violation/i, 'That file is still open somewhere, maybe playing on another device. Close it and try again.'],
+  [/out of memory|\boom\b|cudaMalloc failed|failed to allocate/i, "The GPU ran out of memory. Close games or other GPU apps (or unload with the power button), then try again."],
+  [/llama-server exited|chat model stopped while answering/i, 'The chat model stopped unexpectedly. Press Regenerate to try again.'],
   [/not enough space|no space left|disk (is )?full/i, "Your desktop's disk is full. Free some space, then try again."],
   [/no connection could be made|actively refused|connection refused|econnrefused|unable to connect to the remote server/i, "The model isn't running right now. Load it (open its mode, or the power button), then try again."],
   [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on the desktop. Try again. If it keeps happening, the details are in the desktop log.'],
@@ -353,7 +360,7 @@ function shake(node) { node.classList.remove('shake'); void node.offsetWidth; no
 function downloadName(it) {
   const ext = String(it.file).split('.').pop();
   const tag = kindOf(it) === 'image' ? (it.seed || 'x') : kindOf(it);
-  return `lumen-${tag}-${String(it.id).replace(/[^\w-]/g, '').slice(-12)}.${ext}`;
+  return `${BRAND.slug}-${tag}-${String(it.id).replace(/[^\w-]/g, '').slice(-12)}.${ext}`;
 }
 function itemTitle(it) { return (it.prompt || '').trim() || (kindOf(it) === 'music' ? 'Untitled song' : 'Untitled'); }
 
@@ -474,7 +481,7 @@ async function tickStatus() {
 async function refreshStatus() {
   try {
     const st = await api.status();
-    S.st = st; S.reachable = true;
+    S.st = st; S.reachable = true; S.downN = 0;
     if (st.saved !== S.savedCount) { S.savedCount = st.saved; loadGallery(); }
     if (!S.autoWoke) {
       S.autoWoke = true;
@@ -497,7 +504,7 @@ async function refreshStatus() {
         pickActive(); renderQueue(); pump();
       } else if (TASK_LABEL[w.kind]) addTask(w.id, w.kind, TASK_LABEL[w.kind], w.title || TASK_TITLE[w.kind]);
     }
-  } catch { S.reachable = false; }
+  } catch { S.reachable = false; S.downN = (S.downN || 0) + 1; }
   onStatus();
   if (V.view === 'code') Code.sync();
   renderEngine();
@@ -505,7 +512,7 @@ async function refreshStatus() {
   onViewStatus();
 }
 
-// Opened from the laptop's Lumen Studio shortcut (#launch): land on whatever already runs on the GPU.
+// Opened from the laptop's Northstar Studio shortcut (#launch): land on whatever already runs on the GPU.
 // Nothing running: stay on Studio's image mode, and the auto-wake in refreshStatus loads its model.
 function launchPick(st) {
   const e = st.engine, p = st.profile;
@@ -1288,7 +1295,7 @@ async function pump() {
           else if (d.status === 'cancelled') { S.tasks.delete(t.id); toast('Cancelled.', 'info', 2000); afterWork(); }
         } catch (e) {
           // 404: the gateway doesn't know this job, so it restarted (an update or a crash) and the job ended with it.
-          if (e.status === 404) { S.tasks.delete(t.id); toast(`Lumen restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
+          if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
           else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in the archive.', 'error', 6000); afterWork(); }
         }
       }
@@ -1923,7 +1930,7 @@ async function shareItem(it, b, name) {
 }
 function clipFileName(c) {
   const slug = String(itemTitle(c)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'clip';
-  return `lumen-clip-${c.rank || 1}-${slug}.mp4`;
+  return `${BRAND.slug}-clip-${c.rank || 1}-${slug}.mp4`;
 }
 // The running job as the first row of the list, with its own progress bar (phones see this without scrolling up).
 function clipJobRow(t) {
@@ -2195,11 +2202,14 @@ function bootSteps(v, st) {
 function renderBoot() {
   const B = V.boot; if (!B) return;
   const st = S.st, v = B.view, copy = VIEW_COPY[v], model = copy.model();
-  if (B.state === 'loading' && viewReady(v)) { closeBoot(); return; }
+  // Its model is up (loaded here, by another device, or the desktop came back): get out of the way. 'ask' waits for a tap.
+  if (B.state !== 'ask' && viewReady(v)) { closeBoot(); return; }
   const sw = st && st.switching;
   if (B.state === 'loading' && switching()) B.sawSwitch = true;
   // The gateway reports a failed switch for our engine: show it.
   if (B.state === 'loading' && sw && sw.stage === 'error' && B.sawSwitch) { B.state = 'error'; B.error = sw.error || 'The model did not load.'; }
+  // Opened (or reloaded) after a load for this view already failed: show that, not "asleep".
+  if (B.state === 'idle' && sw && sw.stage === 'error' && (v === 'chat' ? ['llm', 'code'].includes(sw.engine) : sw.engine === viewNeed(v).engine)) { B.state = 'error'; B.error = sw.error || 'The model did not load.'; }
   // Loading but nothing happening (another device took the GPU, or the request was refused): ask again.
   if (B.state === 'loading' && !switching() && st && !viewReady(v) && Date.now() - B.t0 > 8000 && (B.sawSwitch || Date.now() > B.retryAt + 6000) && B.retryAt !== -1) {
     if (B.retryAt && Date.now() > B.retryAt) { B.retryAt = -1; startBoot(v, true); return; }
@@ -2266,6 +2276,8 @@ function onViewStatus() {
   $('#chatEyebrow').textContent = chatModelName() + ' · running on your desktop';
   $('#codeEyebrow').textContent = 'OpenCode · ' + chatModelName() + ' · on your desktop';
   if (V.boot) { renderBoot(); return; }
+  // Two status checks in a row failed: Chat and Code can't work, so say so instead of showing a box that can't send.
+  if (V.view !== 'studio' && !S.reachable && S.downN >= 2 && !Chat.streaming) { openBoot(V.view, 'idle'); return; }
   // The model for the open view went away (another device took the GPU): say so.
   if (V.view !== 'studio' && st && S.reachable && !viewReady(V.view) && !Chat.streaming) openBoot(V.view, isSwitchingTo(V.view) ? 'loading' : 'idle');
   if (V.view === 'chat' && llmUp()) Chat.props();
@@ -2356,8 +2368,8 @@ document.addEventListener('click', e => {
 
 /* ---------------- chat ---------------- */
 const PRESETS = [
-  ['general', 'General', 'A candid, capable assistant.', "You are Lumen, a capable, candid assistant running privately on the user's own computer. Answer directly and completely. Use Markdown when it helps (headings, lists, tables, code blocks)."],
-  ['prompts', 'Prompt writer', 'Writes prompts for Studio. "Use in Studio" picks them up.', "You write prompts for Lumen Studio's generators: images, image edits, voice and music (style tags plus lyrics with [verse]/[chorus] sections). When asked for a prompt, reply with the prompt alone in one fenced code block labelled prompt, then at most one short line of notes. Be vivid and concrete: subject, setting, light, lens, mood, style."],
+  ['general', 'General', 'A candid, capable assistant.', "You are " + BRAND.appName + ", a capable, candid assistant running privately on the user's own computer. Answer directly and completely. Use Markdown when it helps (headings, lists, tables, code blocks)."],
+  ['prompts', 'Prompt writer', 'Writes prompts for Studio. "Use in Studio" picks them up.', "You write prompts for " + BRAND.appName + " Studio's generators: images, image edits, voice and music (style tags plus lyrics with [verse]/[chorus] sections). When asked for a prompt, reply with the prompt alone in one fenced code block labelled prompt, then at most one short line of notes. Be vivid and concrete: subject, setting, light, lens, mood, style."],
   ['coder', 'Coder', 'Working code first, short explanations.', 'You are a senior software engineer. Give correct, complete, runnable code first, then a brief explanation. Prefer minimal diffs when changing existing code. Say when you are unsure.'],
   ['custom', 'Custom', 'Your own instructions below.', '']
 ];
@@ -2453,7 +2465,7 @@ const Chat = (() => {
     try { await post('/gw/chats/delete', { ids: [id] }); } catch (e) { toast(e.message, 'error'); return; }
     C.list = C.list.filter(c => c.id !== id);
     if (C.cur && C.cur.id === id) startNew(); else renderList();
-    toast('Chat deleted. It is kept in C:\\Lumen\\Chats\\.trash.', 'info', 2600);
+    toast('Chat deleted. It is kept in C:\\Northstar\\Chats\\.trash.', 'info', 2600);
   }
   async function open(id) {
     if (C.streaming) stop();
@@ -2669,7 +2681,7 @@ const Chat = (() => {
     const history = c.messages.slice();
     const m = { id: mid(), role: 'assistant', text: '', reasoning: '', pending: true, at: Date.now() };
     c.messages.push(m); render(true);
-    const body = JSON.stringify({ model: 'lumen-chat', messages: apiMessages(history), stream: true, stream_options: { include_usage: true },
+    const body = JSON.stringify({ model: 'northstar-chat', messages: apiMessages(history), stream: true, stream_options: { include_usage: true },
       temperature: +c.temp || 0.7, top_p: pref.think ? 0.95 : 0.8, top_k: 20, chat_template_kwargs: { enable_thinking: !!pref.think } });
     await follow(c, m, false, body);
   }
@@ -2697,7 +2709,7 @@ const Chat = (() => {
         for (;;) {
           m.stream = ctrl.sid = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
           let r;
-          try { r = await fetch('/gw/llm/start?id=' + m.stream, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lumen-Chat': c.id }, signal: ctrl.signal, body }); }
+          try { r = await fetch('/gw/llm/start?id=' + m.stream, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Northstar-Chat': c.id }, signal: ctrl.signal, body }); }
           catch (e) {
             dbg(`start failed ${e.name}: ${e.message}`);
             if (ctrl.signal.aborted || ++bad > 5) throw e;
@@ -2768,8 +2780,8 @@ const Chat = (() => {
     const first = (c.messages.find(x => x.role === 'user') || {}).text || '';
     const fallback = first.split(/\s+/).slice(0, 6).join(' ').replace(/[.,:;!?]+$/, '') || 'Image chat';
     try {
-      const r = await post('/llm/v1/chat/completions', { model: 'lumen-chat', max_tokens: 24, temperature: 0.3, chat_template_kwargs: { enable_thinking: false },
-        messages: [{ role: 'user', content: `Write a short title (2 to 6 words) for a conversation that starts with this message. Reply with the title only, no quotes.\n\n${first.slice(0, 600)}` }] }, { 'X-Lumen-Chat': c.id });
+      const r = await post('/llm/v1/chat/completions', { model: 'northstar-chat', max_tokens: 24, temperature: 0.3, chat_template_kwargs: { enable_thinking: false },
+        messages: [{ role: 'user', content: `Write a short title (2 to 6 words) for a conversation that starts with this message. Reply with the title only, no quotes.\n\n${first.slice(0, 600)}` }] }, { 'X-Northstar-Chat': c.id });
       let t = ((r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim().split('\n')[0].replace(/^["'*#\s]+|["'*.\s]+$/g, '');
       c.title = t && t.length <= 60 ? t : fallback;
     } catch { c.title = fallback; }
@@ -2850,14 +2862,14 @@ const Chat = (() => {
 
 /* ---------------- code ---------------- */
 const Code = (() => {
-  // The address every device opens (the launcher too): https://<publicHost>/ from C:\AI\config\lumen.json.
+  // The address every device opens (the launcher too): https://<publicHost>/ from C:\AI\config\northstar.json.
   const tailnet = () => (data && data.publicHost) ? `https://${data.publicHost}/` : '';
   let data = null;
   const wsUrl = () => location.protocol === 'https:' && !/^(localhost|127\.)/.test(location.hostname) ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
   function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   // OpenCode's web app keys a project by its folder: /<base64url(path)>/session
   const projUrl = p => { const u = wsUrl(); return u ? u + b64url(p.path) + '/session' : null; };
-  // Two states: 'workspace' = OpenCode in an iframe under the Lumen header; 'launcher' = hero + projects.
+  // Two states: 'workspace' = OpenCode in an iframe under the Northstar header; 'launcher' = hero + projects.
   // The iframe is made the first time it's needed and then only hidden, so a session survives view switches.
   let state = null, frame = null, frameUrl = null, probeN = 0, authed = false;
   const isInstalled = () => !(S.st && S.st.installed && S.st.installed.code === false);
@@ -2887,7 +2899,7 @@ const Code = (() => {
     }
     $('#wsName').textContent = nameOf(u); $('#wsNewTab').href = u; $('#wsRename').hidden = !wsProject(); renderChats();
     if (frameUrl === u) return;
-    // The workspace sits behind Lumen's sign-in gate: load it only once signed in.
+    // The workspace sits behind Northstar's sign-in gate: load it only once signed in.
     if (!authed) return checkAuth();
     frameUrl = u; frame.src = u;
   }
@@ -2897,7 +2909,7 @@ const Code = (() => {
   }
   // ---- chats: a project can hold many OpenCode chats; they all share the project's folder ----
   // /<dir>/session with no id makes OpenCode start a blank chat, which is why re-entering a project used to look
-  // like the chat was gone. Lumen now remembers the open chat per project (code.chat.<dir>) and reopens it.
+  // like the chat was gone. Northstar now remembers the open chat per project (code.chat.<dir>) and reopens it.
   const segOf = u => { const base = wsUrl(); return u && base && u.startsWith(base) ? u.slice(base.length).split('/')[0] : ''; };
   const chatOf = u => { const m = /\/session\/(ses_?[A-Za-z0-9]+)/.exec(u || ''); return m ? m[1] : null; };
   const chatUrl = (seg, id) => wsUrl() + seg + '/session' + (id ? '/' + id : '');
@@ -2928,7 +2940,7 @@ const Code = (() => {
   // OpenCode (through the gate's frame.js) says where it is; a chat opened or made inside it becomes the remembered one.
   addEventListener('message', e => {
     const d = e.data;
-    if (!frame || e.source !== frame.contentWindow || e.origin + '/' !== wsUrl() || !d || d.lumen !== 'oc-loc' || typeof d.path !== 'string') return;
+    if (!frame || e.source !== frame.contentWindow || e.origin + '/' !== wsUrl() || !d || d.northstar !== 'oc-loc' || typeof d.path !== 'string') return;
     const id = chatOf(d.path), seg = segOf(current());
     if (!id || !seg || chatOf(current()) === id) return;
     store.set('code.chat.' + seg, id);
@@ -3012,7 +3024,7 @@ const Code = (() => {
   // Titles change once the agent names a new chat; keep the bar's label fresh while the workspace is in view.
   setInterval(() => { if (state === 'workspace' && V.view === 'code' && !document.hidden && wsProject()) refreshChats(); }, 20000);
   // The gate in front of OpenCode answers these itself, never with a browser password prompt.
-  const gate = (p, opts = {}) => fetch(wsUrl() + '__lumen/' + p, { credentials: 'include', cache: 'no-store', ...opts });
+  const gate = (p, opts = {}) => fetch(wsUrl() + '__northstar/' + p, { credentials: 'include', cache: 'no-store', ...opts });
   async function probe(cb) {
     if (!wsUrl()) return;
     const n = ++probeN; let ok = false;
@@ -3049,7 +3061,7 @@ const Code = (() => {
   function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } }
   async function load() {
     if (!state) setState('launcher');   // Code always opens on the Projects page
-    try { data = await req('/gw/code/projects'); } catch { data = data || { root: 'C:\\Lumen\\Code', port: 8443, projects: [] }; }
+    try { data = await req('/gw/code/projects'); } catch { data = data || { root: 'C:\\Northstar\\Code', port: 8443, projects: [] }; }
     render(); sync(); loadModels();
   }
   function render() {
@@ -3057,8 +3069,8 @@ const Code = (() => {
     const installed = isInstalled();
     note.hidden = true;
     if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on the desktop yet (C:\\AI\\tools\\setup-code.ps1).</span>'; }
-    else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace only works from Lumen's tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
-    const root = (data && data.root) || 'C:\\Lumen\\Code';
+    else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace only works from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
+    const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
     const grid = $('#projGrid'); grid.innerHTML = '';
     const nb = el('button', 'proj new'); nb.type = 'button'; nb.innerHTML = `<span class="ic">${IC.plus}</span><div><b>New project</b><small>empty, from files, or GitHub</small></div>`;
@@ -3074,7 +3086,7 @@ const Code = (() => {
     }
   }
   // ---- new project: empty, from files/folder, or from GitHub ----
-  const ROOT0 = 'C:\\Lumen\\Code';
+  const ROOT0 = 'C:\\Northstar\\Code';
   let pickFor = null, picked = [];   // pickFor: 'sheet' | 'ws'
   const canDir = 'webkitdirectory' in document.createElement('input');
   if (!canDir) document.body.classList.add('no-dir');
@@ -3282,7 +3294,7 @@ const Code = (() => {
   // ---- Workspace · Artifacts · Preview · Settings ----
   // The agent writes into the open project's folder on the desktop; these tabs show, preview and fetch those
   // files from any device, and Settings manages every project folder. Files are served by /gw/code/raw with a
-  // sandbox CSP, so a page the model wrote can't reach Lumen or its API.
+  // sandbox CSP, so a page the model wrote can't reach Northstar or its API.
   const ICF = {
     file: svg('<path d="M14 3.5H7a2 2 0 00-2 2v13a2 2 0 002 2h10a2 2 0 002-2V8.5z"/><path d="M14 3.5v5h5"/>'),
     html: svg('<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>'),
@@ -3581,7 +3593,7 @@ const Code = (() => {
     finally { $('#setYes').disabled = false; $('#setConfirm').hidden = true; }
     await loadSet(); load();
   };
-  $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast('Open Lumen from its tailnet address to manage projects.', 'info'); };
+  $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast(`Open ${BRAND.appName} from its tailnet address to manage projects.`, 'info'); };
   // A different project opened in the workspace: start its tabs fresh.
   let lastProj = null;
   function projChanged() { const p = wsProject(); if (p === lastProj) return; lastProj = p; chats = null; refreshChats(); art = null; prevPath = null; prevShown = null; $('#prevBody').replaceChildren(); if (tab === 'art' || tab === 'prev') loadArt(); else { renderArt(); loadArt(true); } }
@@ -3600,7 +3612,7 @@ const Code = (() => {
 const Cost = (() => {
   const KIND = {
     image: ['Images', '#ffb46b'], video: ['Video', '#ff8a5c'], voice: ['Voice', '#ff5d8f'], music: ['Music', '#d46bff'],
-    chat: ['Chat', '#8d6bff'], code: ['Code', '#5b8cff'], llm: ['Not Lumen (games, other apps)', '#8a8f98'], load: ['Model loads', '#67636f']
+    chat: ['Chat', '#8d6bff'], code: ['Code', '#5b8cff'], llm: [`Not ${BRAND.appName} (games, other apps)`, '#8a8f98'], load: ['Model loads', '#67636f']
   };
   const ICON = {
     image: '<path d="M4 5h16v14H4z"/><path d="M4 16l5-5 4 4 3-3 4 4"/>', video: '<path d="M4 6h11v12H4z"/><path d="M15 10l5-3v10l-5-3"/>',
@@ -3622,7 +3634,7 @@ const Cost = (() => {
     pill.hidden = !c; if (!c) return;
     $('#costPillVal').textContent = money(c.today_c);
     pill.classList.toggle('live', !!(st.busy || (st.switching && st.switching.stage !== 'done')));
-    pill.title = `Lumen work today ${money(c.today_c)} · idle ${money(c.idle_c)}${c.w ? ` · ${Math.round(c.w)} W now` : ''}`;
+    pill.title = `${BRAND.appName} work today ${money(c.today_c)} · idle ${money(c.idle_c)}${c.w ? ` · ${Math.round(c.w)} W now` : ''}`;
   }
   async function load() {
     try { sum = await req('/gw/energy'); } catch { sum = null; }
@@ -3632,8 +3644,8 @@ const Cost = (() => {
     for (const b of $$('#costRange button')) b.setAttribute('aria-pressed', b.dataset.r === range);
     if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach the desktop."; return; }
     const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {};
-    $('#costBig').innerHTML = esc(money(t.jobs_c)) + '<small>Lumen work</small>';
-    $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while the desktop sat on with Lumen idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
+    $('#costBig').innerHTML = esc(money(t.jobs_c)) + '<small>' + esc(BRAND.appName) + ' work</small>';
+    $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while the desktop sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
     $('#costWatts').textContent = p.w ? Math.round(p.w) + ' W' : '– W';
     const by = t.by_kind || {}, total = Object.values(by).reduce((a, b) => a + b, 0);
     const keys = Object.keys(KIND).filter(k => by[k] > 0);
@@ -3675,7 +3687,7 @@ const Cost = (() => {
     else {
       rows = det.other.map(x => `<li><span class="th">${svg(x.kind)}</span><div class="t"><p>${esc((KIND[x.kind] || [x.label])[0] === 'Code' ? 'Code workspace' : (KIND[x.kind] || [x.label])[0])}</p><span>${esc(x.days + (x.days === 1 ? ' day' : ' days'))} · last ${esc(when(x.at))}</span></div><div class="c">${esc(money(x.cents))}<small>${esc(energy(x.wh))}</small></div></li>`);
       const t = det.total;
-      rows.push(`<li><span class="th">${svg('idle')}</span><div class="t"><p>Desktop on, Lumen idle</p><span>Not counted as Lumen work. Includes anything else the PC does.</span></div><div class="c">${esc(money(t.idle_c))}<small>${esc(energy(t.idle_wh))}</small></div></li>`);
+      rows.push(`<li><span class="th">${svg('idle')}</span><div class="t"><p>Desktop on, ${esc(BRAND.appName)} idle</p><span>Not counted as ${esc(BRAND.appName)} work. Includes anything else the PC does.</span></div><div class="c">${esc(money(t.idle_c))}<small>${esc(energy(t.idle_wh))}</small></div></li>`);
     }
     const label = { today: 'today', week: 'in the last 7 days', month: 'this month', all: 'yet' }[detRange] || '';
     box.innerHTML = rows.length ? rows.join('') : `<li class="cost-empty" style="display:block">Nothing here ${esc(label)}.</li>`;
@@ -3715,6 +3727,6 @@ buildComposer(); buildFilters(); layoutStage();
   addEventListener('hashchange', () => { const x = location.hash.slice(1); if (VIEWS.includes(x) && x !== V.view) goView(x, { passive: true }); });
 }
 // clip-ai.js (Clip > Instructions for AI) builds on these
-window.LumenKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor };
+window.NorthstarKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor };
 tickStatus();
 })();

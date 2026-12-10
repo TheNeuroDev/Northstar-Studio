@@ -1,13 +1,13 @@
-// NOTE: brought over from the archived Lumen Studio repo on 2026-12-06 and not re-run since 2026-11-19; fix it up the first time it is used.
+// NOTE: brought over from the archived Northstar Studio repo on 2026-12-06 and not re-run since 2026-11-19; fix it up the first time it is used.
 // Live test of chats per Code project (2026-11-19), desktop + phone: re-entering a project reopens its chat;
 // New chat / switch / rename / delete from the workspace bar's Chats menu; OpenCode moving to another chat
 // (via the gate's frame.js) is remembered. Throwaway projects zz-chats-*, deleted with their chats at the end.
-// Run from %TEMP%\lumen-e2e (playwright-core + Edge):  set OCPW=... & node code_chats_e2e.js
+// Run from %TEMP%\northstar-e2e (playwright-core + Edge):  set OCPW=... & node code_chats_e2e.js
 const { chromium, devices } = require('playwright-core');
 const path = require('path');
-const URL = process.env.LUMEN_URL || (() => { throw new Error('Set LUMEN_URL to your Lumen address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
+const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
 const WS = new globalThis.URL(URL).origin + ':8443';
-const OUT = process.env.LUMEN_SHOTS || path.join(__dirname, 'shots');
+const OUT = process.env.NORTHSTAR_SHOTS || path.join(__dirname, 'shots');
 const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 const b64 = s => Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const assert = (ok, m) => { if (!ok) throw new Error(m); };
@@ -25,7 +25,7 @@ async function run(browser, name, opts) {
   const made = await api('/gw/code/new', { name: proj });
   assert(made.ok, 'could not make test project: ' + JSON.stringify(made));
   const seg = b64(made.path);
-  const remembered = () => page.evaluate(k => JSON.parse(localStorage.getItem('lumen.code.chat.' + k)), seg);
+  const remembered = () => page.evaluate(k => JSON.parse(localStorage.getItem('northstar.code.chat.' + k)), seg);
   const frameSrc = () => page.evaluate(() => (document.querySelector('#wsStage iframe') || {}).src || '');
   const openFromProjects = async () => {
     await page.locator('#projGrid a.proj', { hasText: proj }).click();
@@ -50,7 +50,7 @@ async function run(browser, name, opts) {
     // 2. New chat from the menu.
     await menu(); await shot('1-menu');
     await page.click('#wsChatMenu .occ-new');
-    await page.waitForFunction(([k, a]) => { const v = JSON.parse(localStorage.getItem('lumen.code.chat.' + k)); return v && v !== a; }, [seg, id1], { timeout: 15000 });
+    await page.waitForFunction(([k, a]) => { const v = JSON.parse(localStorage.getItem('northstar.code.chat.' + k)); return v && v !== a; }, [seg, id1], { timeout: 15000 });
     const id2 = await remembered(); assert((await frameSrc()).endsWith('/session/' + id2), 'new chat not in frame');
     await menu(); await page.waitForFunction(() => document.querySelectorAll('#wsChatMenu .occ-row').length === 2, null, { timeout: 15000 });
     log(`  ${name}: new chat ${id2}; menu lists 2`);
@@ -69,14 +69,14 @@ async function run(browser, name, opts) {
     assert(fr, 'no OpenCode frame');
     await page.waitForTimeout(1500);
     await fr.evaluate(([s, i]) => history.pushState({}, '', '/' + s + '/session/' + i), [seg, id2]);
-    await page.waitForFunction(([k, i]) => JSON.parse(localStorage.getItem('lumen.code.chat.' + k)) === i, [seg, id2], { timeout: 8000 });
+    await page.waitForFunction(([k, i]) => JSON.parse(localStorage.getItem('northstar.code.chat.' + k)) === i, [seg, id2], { timeout: 8000 });
     log(`  ${name}: chat picked inside OpenCode remembered`);
     // 6. The bug: leave the workspace and come back -> same chat, not a new one.
     const shown = () => { const f = page.frames().find(f => f.url().startsWith(WS)); return f ? f.url() : ''; };   // where OpenCode really is
     await page.click('#wsProjects'); await page.waitForTimeout(800);
     await openFromProjects(); await page.waitForTimeout(800);
     assert(shown().endsWith('/session/' + id2), 're-entry shows ' + shown());
-    // ...and after closing Lumen (a full reload), the same chat opens again.
+    // ...and after closing Northstar (a full reload), the same chat opens again.
     await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(1500);
     if (await page.isHidden('#projGrid')) await page.click('#views button[data-view="code"]');
     await page.waitForSelector('#projGrid a.proj', { timeout: 60000 });
@@ -86,7 +86,7 @@ async function run(browser, name, opts) {
     await page.waitForFunction(() => document.querySelector('#wsChatName').textContent !== 'Chats', null, { timeout: 15000 });
     const n = (await api('/gw/code/chats?project=' + proj)).chats.length; assert(n === 2, `re-entry made a chat (${n})`);
     log(`  ${name}: left + re-entered, then reloaded + re-entered: still on ${id2}, still 2 chats`);
-    // 7. Delete the open chat: Lumen moves to the other one; files stay.
+    // 7. Delete the open chat: Northstar moves to the other one; files stay.
     await menu(); await page.locator('#wsChatMenu .occ-row.cur .del').click();
     await page.waitForSelector('#wsChatMenu .occ-confirm'); await shot('3-confirm');
     await page.click('#wsChatMenu .occ-confirm [data-y]');

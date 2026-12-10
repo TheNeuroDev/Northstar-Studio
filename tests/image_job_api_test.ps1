@@ -2,7 +2,7 @@
 # (Turbo profile), makes one small image, checks it was saved to the archive, moves it to the trash, then puts
 # back whichever engine was loaded before. While the image renders, /gw/status must keep answering fast.
 #   powershell -ExecutionPolicy Bypass -File tests\image_job_api_test.ps1 [-Base https://your-host]
-param([string]$Base = $(if ($env:LUMEN_URL) { $env:LUMEN_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\lumen-config.ps1')).publicUrl.TrimEnd('/') }),
+param([string]$Base = $(if ($env:NORTHSTAR_URL) { $env:NORTHSTAR_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') }),
       [string]$Profile = 'turbo')
 $ErrorActionPreference = 'Stop'
 $fail = 0
@@ -21,7 +21,7 @@ function Wait-Engine($engine, $sec) {
 }
 
 $before = Get '/gw/status'
-if ($before.busy -or $before.answering -or $before.clip) { Write-Host 'Lumen is busy; try later.'; exit 2 }
+if ($before.busy -or $before.answering -or $before.clip) { Write-Host 'Northstar is busy; try later.'; exit 2 }
 $was = $before.engine
 Write-Host "engine before: $was"
 try {

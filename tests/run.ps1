@@ -1,8 +1,8 @@
 # One command per test layer (see AGENTS.md "Tests").
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 fast    # no desktop, no GPU, about 1 minute. deploy.ps1 runs this.
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 smoke   # live site, no GPU, under a minute
-#   powershell -ExecutionPolicy Bypass -File tests\run.ps1 live    # live site WITH the GPU, 10-20 minutes; only when nobody is using Lumen
-# Node tests need playwright-core: cd %TEMP%\lumen-e2e && npm i playwright-core (uses the installed Microsoft Edge).
+#   powershell -ExecutionPolicy Bypass -File tests\run.ps1 live    # live site WITH the GPU, 10-20 minutes; only when nobody is using Northstar
+# Node tests need playwright-core: cd %TEMP%\northstar-e2e && npm i playwright-core (uses the installed Microsoft Edge).
 param([ValidateSet('fast', 'smoke', 'live')][string]$Layer = 'fast')
 $ErrorActionPreference = 'Continue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -15,7 +15,7 @@ function Step($name, [scriptblock]$run) {
     Write-Host ("== {0} {1} ({2}s)" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name, [int]((Get-Date) - $t).TotalSeconds)
     if (-not $ok) { [void]$fails.Add($name) }
 }
-$pw = Join-Path $env:TEMP 'lumen-e2e\node_modules'
+$pw = Join-Path $env:TEMP 'northstar-e2e\node_modules'
 if (-not $env:NODE_PATH -and (Test-Path "$pw\playwright-core")) { $env:NODE_PATH = $pw }
 $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core')))
 $hasNode = [bool](Get-Command node -ErrorAction SilentlyContinue)
@@ -40,7 +40,7 @@ if ($Layer -eq 'fast') {
 }
 if ($Layer -eq 'smoke') {
     Step 'smoke (read-only endpoints)' { & $ps 'smoke.ps1' }
-    $cfg = . (Join-Path $Repo 'scripts\lumen-config.ps1')
+    $cfg = . (Join-Path $Repo 'scripts\northstar-config.ps1')
     Step 'gateway freeze test (on the host, over ssh)' {
         $h = $cfg.desktopSsh
         & C:\Windows\System32\OpenSSH\scp.exe -q -o BatchMode=yes (Join-Path $PSScriptRoot 'gateway_freeze_test.ps1') "${h}:C:/AI/archive/gateway_freeze_test.ps1"
@@ -52,11 +52,12 @@ if ($Layer -eq 'live') {
     Step 'cancel voice + music (task_cancel_test.ps1)' { & $ps 'task_cancel_test.ps1' }
     Step 'Code import + delete for good (code_import_delete_test.ps1)' { & $ps 'code_import_delete_test.ps1' }
     if ($hasPw) {
-        if (-not $env:LUMEN_URL) { $env:LUMEN_URL = (. (Join-Path $Repo 'scripts\lumen-config.ps1')).publicUrl.TrimEnd('/') + '/' }
+        if (-not $env:NORTHSTAR_URL) { $env:NORTHSTAR_URL = (. (Join-Path $Repo 'scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') + '/' }
         Step 'chat answers survive a dropped connection (chat_resume_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_resume_e2e.js') }
     }
     Write-Host '== Not run by this script (run by hand when that area changes): e2e.js (all Studio modes through the UI),'
-    Write-Host '   clip_*_e2e.js, clip_cancel_test.ps1, code_*_e2e.js, switch_test.ps1'
+    Write-Host '   clip_*_e2e.js, clip_cancel_test.ps1, code_*_e2e.js, switch_test.ps1,'
+    Write-Host '   error_shots.js (no desktop needed: phone screenshots of every error screen, about 1 minute)'
 }
 if ($fails.Count) { Write-Host "FAILED: $($fails -join '; ')"; exit 1 }
 Write-Host "all $Layer tests ok"

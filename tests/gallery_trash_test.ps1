@@ -19,7 +19,7 @@ $DeleteRoute = Route '/gw/delete'; $RestoreRoute = Route '/gw/restore'
 Add-Type -AssemblyName System.Web.Extensions
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-$Out = Join-Path $env:TEMP ('lumen-trash-test-' + [guid]::NewGuid().ToString('n').Substring(0, 8))
+$Out = Join-Path $env:TEMP ('northstar-trash-test-' + [guid]::NewGuid().ToString('n').Substring(0, 8))
 $Trash = "$Out\.trash"; $Index = "$Out\gallery.jsonl"; $DeletedIndex = "$Out\deleted.jsonl"; $Chats = "$Out\chats"
 New-Item -ItemType Directory -Force -Path "$Out\2026-12", "$Out\.thumbs\2026-12", $Trash, "$Chats\.trash" | Out-Null
 function Log($m) { }

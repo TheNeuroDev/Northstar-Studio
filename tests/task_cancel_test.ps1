@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File tests\task_cancel_test.ps1 [-Base https://your-host] [-Only voice|music]
 # For each: start a task, cancel it, and check that it reports "cancelled" at once, that /gw/status no longer
 # counts it as busy, and that nothing is added to the archive afterwards (the engine may still finish the render).
-param([string]$Base = $(if ($env:LUMEN_URL) { $env:LUMEN_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\lumen-config.ps1')).publicUrl.TrimEnd('/') }),
+param([string]$Base = $(if ($env:NORTHSTAR_URL) { $env:NORTHSTAR_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') }),
       [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $fail = 0
@@ -36,7 +36,7 @@ function Try-Cancel($kind, $start, $waitAfter) {
 }
 
 $before = Get '/gw/status'
-if ($before.busy -or $before.answering -or $before.clip) { Write-Host 'Lumen is busy; try later.'; exit 2 }
+if ($before.busy -or $before.answering -or $before.clip) { Write-Host 'Northstar is busy; try later.'; exit 2 }
 $was = $before.engine
 Write-Host "engine before: $was"
 try {

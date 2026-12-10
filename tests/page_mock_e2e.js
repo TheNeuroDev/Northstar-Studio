@@ -1,7 +1,7 @@
 // Fast page test with NO desktop and NO GPU: the page files come from this repo and every /gw/* and /llm/* call is
 // answered by a fake gateway inside the test. Runs in about 30 s, at desktop size and at iPhone 13 size.
-//   cd %TEMP%\lumen-e2e && npm i playwright-core   (once; uses the installed Microsoft Edge)
-//   node "<repo>\tests\page_mock_e2e.js" [--shots]      (NODE_PATH=%TEMP%\lumen-e2e\node_modules if run from elsewhere)
+//   cd %TEMP%\northstar-e2e && npm i playwright-core   (once; uses the installed Microsoft Edge)
+//   node "<repo>\tests\page_mock_e2e.js" [--shots]      (NODE_PATH=%TEMP%\northstar-e2e\node_modules if run from elsewhere)
 // Checks: the page loads with no script errors; Studio, Chat, Code and Archive open; a chat answer streams in and
 // renders (including a U+2028 line separator inside a list, which once froze phones: tests\md_fuzz.js covers md()
 // itself); the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
@@ -13,7 +13,7 @@ const fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '..', 'desktop', 'web');
 const SHOTS = process.argv.includes('--shots') ? path.join(__dirname, 'shots') : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
-const ORIGIN = 'http://lumen.test';
+const ORIGIN = 'http://northstar.test';
 const log = m => console.log(m);
 let USES = 0;   // POST /gw/use calls (model switches) the page sent
 let MEM = [], LAST_START = null;   // fake Chat memory notes, and the last /gw/llm/start body
@@ -44,8 +44,8 @@ async function fakeGateway(route, mode) {
   const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
   const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
   const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
-  if (file) return route.fulfill({ status: 200, body: fs.readFileSync(file === 'app.js' && process.env.LUMEN_APPJS || path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
-  if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.LUMEN_UI = ' + JSON.stringify(UI) + ';' });
+  if (file) return route.fulfill({ status: 200, body: fs.readFileSync(file === 'app.js' && process.env.NORTHSTAR_APPJS || path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
+  if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
   if (mode === 'down' && (p.startsWith('/gw/') || p.startsWith('/llm/'))) return json({ error: 'The gateway is not running.' }, 503);
   if (p === '/gw/status') return json({ ...STATUS, saved: GALLERY.length, running: RUNNING });
   if (m === 'GET' && p.startsWith('/gw/task/')) { const t = TASKS[decodeURIComponent(p.slice(9))]; return t ? json(t) : json({ error: 'Unknown task.' }, 404); }
@@ -65,7 +65,7 @@ async function fakeGateway(route, mode) {
   if (m === 'POST' && p === '/gw/memory/delete') { const ids = route.request().postDataJSON().ids; MEM = MEM.filter(x => !ids.includes(x.id)); return json({ enabled: true, items: MEM }); }
   if (p === '/gw/chats') return json({ chats: [] });
   if (p.startsWith('/gw/chats/')) return json({ ok: true });
-  if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'lumen.test' });
+  if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
   if (p === '/gw/code/models') return json({ models: [], current: null });
   if (p === '/gw/code/chats') return json({ chats: [] });
   if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 8 }, today_c: 1.2, month_c: 30 });

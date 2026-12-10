@@ -1,4 +1,4 @@
-﻿# C:\AI\gw\code.ps1 - dot-sourced by C:\AI\gateway.ps1 at this point (shares its variables and functions).
+# C:\AI\gw\code.ps1 - dot-sourced by C:\AI\gateway.ps1 at this point (shares its variables and functions).
 # ---------------- Code: uploads and GitHub imports (background runspaces) ----------------
 # Both can take minutes; the main loop keeps serving while they run.
 $WorkPool = [RunspaceFactory]::CreateRunspacePool(1, 4)
@@ -22,10 +22,10 @@ function Project-Dir($name) {
     if (Test-Path -LiteralPath $d -PathType Container) { return $d }
     return $null
 }
-# Streams the request body to <file>.lumen-upload, then renames it over <file>. Never holds the file in memory.
+# Streams the request body to <file>.northstar-upload, then renames it over <file>. Never holds the file in memory.
 $UploadScript = {
     param($ctx, $full, $limit)
-    $res = $ctx.Response; $tmp = "$full.lumen-upload"; $code = 200; $msg = $null; $total = 0
+    $res = $ctx.Response; $tmp = "$full.northstar-upload"; $code = 200; $msg = $null; $total = 0
     try {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($full))
         $fs = [IO.File]::Create($tmp)
@@ -53,7 +53,7 @@ $UploadScript = {
 # Public GitHub repo -> zip from codeload.github.com -> unpacked into $dir (the zip's top folder stripped).
 $ImportScript = {
     param($owner, $repo, $branch, $dir, $sync)
-    $zip = Join-Path $env:TEMP "lumen-import-$([Guid]::NewGuid().ToString('N')).zip"
+    $zip = Join-Path $env:TEMP "northstar-import-$([Guid]::NewGuid().ToString('N')).zip"
     $tmp = "$zip.d"; $c = $null
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -61,7 +61,7 @@ $ImportScript = {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $c = New-Object System.Net.Http.HttpClient
         $c.Timeout = [TimeSpan]::FromMinutes(30)
-        $c.DefaultRequestHeaders.UserAgent.ParseAdd('Lumen-Studio/1.0')
+        $c.DefaultRequestHeaders.UserAgent.ParseAdd('Northstar-Studio/1.0')
         if (-not $branch) {
             $sync.stage = 'finding the repository'
             $r = $c.GetAsync("https://api.github.com/repos/$owner/$repo").Result
@@ -147,7 +147,7 @@ function Code-Files($dir, $cap) {
         try { $files = [IO.Directory]::GetFiles($d) } catch { $files = @() }
         foreach ($f in $files) {
             try { $fi = New-Object IO.FileInfo($f) } catch { continue }
-            if ($fi.Name -like '*.lumen-upload') { continue }
+            if ($fi.Name -match $UploadPartial) { continue }
             $count++; $bytes += $fi.Length
             $ms = [long]([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeMilliseconds(); if ($ms -gt $last) { $last = $ms }
             if ($cap -and $rows.Count -lt $cap) {
@@ -241,7 +241,7 @@ function Handle-CodeChats($ctx, $m, $path) {
 $ZipScript = {
     param($ctx, $dirs, $name)
     $res = $ctx.Response
-    $tmp = Join-Path $env:TEMP ("lumen-zip-" + [Guid]::NewGuid().ToString('N') + '.zip')
+    $tmp = Join-Path $env:TEMP ("northstar-zip-" + [Guid]::NewGuid().ToString('N') + '.zip')
     try {
         Add-Type -AssemblyName System.IO.Compression
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -252,7 +252,7 @@ $ZipScript = {
                 $base = [IO.Path]::GetDirectoryName($d)
                 foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', 'AllDirectories')) {
                     $rel = $f.Substring($base.Length + 1) -replace '\\', '/'
-                    if ($rel -match '(^|/)\.git/' -or $rel -like '*.lumen-upload') { continue }
+                    if ($rel -match '(^|/)\.git/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
                     try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f, $rel) } catch {}
                 }
             }
@@ -291,7 +291,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
         $full = if ($dir -and $rel -and $rel -notmatch '(^|/)\.git(/|$)') { Inside $dir $rel } else { $null }
         if (-not $full) { Send-Json $ctx 404 @{ error = 'not found' }; return $true }
         if ((Test-Path -LiteralPath $full -PathType Container)) { $full = Join-Path $full 'index.html' }
-        # Pages the model wrote run with an opaque origin: they can't read Lumen's data or call its API.
+        # Pages the model wrote run with an opaque origin: they can't read Northstar's data or call its API.
         $ctx.Response.Headers['Content-Security-Policy'] = 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads'
         $q = [Web.HttpUtility]::ParseQueryString($req.Url.Query)
         if ($q['download']) { $ctx.Response.Headers['Content-Disposition'] = "attachment; filename=`"$([IO.Path]::GetFileName($full) -replace '"', '')`"" }
@@ -312,7 +312,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
         $q = [Web.HttpUtility]::ParseQueryString($req.Url.Query)
         $dirs = @(); foreach ($n in ([string]$q['projects']).Split('|')) { $d = Project-Dir $n; if ($d) { $dirs += $d } }
         if (-not $dirs.Count) { Send-Json $ctx 404 @{ error = 'No such project.' }; return $true }
-        $name = if ($dirs.Count -eq 1) { (Split-Path -Leaf $dirs[0]) + '.zip' } else { "lumen-code-$($dirs.Count)-projects-$(Get-Date -Format 'yyyy-MM-dd').zip" }
+        $name = if ($dirs.Count -eq 1) { (Split-Path -Leaf $dirs[0]) + '.zip' } else { "northstar-code-$($dirs.Count)-projects-$(Get-Date -Format 'yyyy-MM-dd').zip" }
         $name = $name -replace '[^\w .\-]', '_'
         Start-Work $ZipScript @($ctx, $dirs, $name) | Out-Null; return $true
     }
@@ -377,7 +377,7 @@ function Rename-CodeProject($from, $to) {
     foreach ($t in @($Tasks.Values)) {
         if ($t.kind -eq 'import' -and $t.status -eq 'running' -and [string]$t.dir -eq $old) { return & $fail 409 'This project is still being imported. Rename it when that finishes.' }
     }
-    if (@(Get-ChildItem -LiteralPath $old -Recurse -Force -Filter '*.lumen-upload' -ErrorAction SilentlyContinue | Select-Object -First 1).Count) {
+    if (@(Get-ChildItem -LiteralPath $old -Recurse -Force -Filter '*-upload' -ErrorAction SilentlyContinue | Where-Object Name -match $UploadPartial | Select-Object -First 1).Count) {
         return & $fail 409 'Files are still uploading into this project. Rename it when they finish.'
     }
     $ocUp = (Ping "$Code/") -gt 0
@@ -389,7 +389,7 @@ function Rename-CodeProject($from, $to) {
             if ($map -is [Collections.IDictionary]) {
                 foreach ($v in $map.Values) {
                     $ty = if ($v -is [Collections.IDictionary]) { [string]$v['type'] } else { [string]$v }
-                    if ($ty -and $ty -ne 'idle') { return & $fail 409 'Lumen Code is working in this project right now. Let it finish (or stop it), then rename.' }
+                    if ($ty -and $ty -ne 'idle') { return & $fail 409 'Northstar Code is working in this project right now. Let it finish (or stop it), then rename.' }
                 }
             }
         }
@@ -400,22 +400,22 @@ function Rename-CodeProject($from, $to) {
     $moved = $false; $err = $null
     for ($i = 0; $i -lt 6 -and -not $moved; $i++) {
         try {
-            if ($caseOnly) { $tmp = "$old.lumen-rename"; [IO.Directory]::Move($old, $tmp); [IO.Directory]::Move($tmp, $new) }
+            if ($caseOnly) { $tmp = "$old.northstar-rename"; [IO.Directory]::Move($old, $tmp); [IO.Directory]::Move($tmp, $new) }
             else { [IO.Directory]::Move($old, $new) }
             $moved = $true
         } catch { $err = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
     }
     if (-not $moved) {
-        if ($caseOnly -and (Test-Path -LiteralPath "$old.lumen-rename")) { try { [IO.Directory]::Move("$old.lumen-rename", $old) } catch {} }
+        if ($caseOnly -and (Test-Path -LiteralPath "$old.northstar-rename")) { try { [IO.Directory]::Move("$old.northstar-rename", $old) } catch {} }
         Log "code project rename failed: $old -> $new : $err"
         return & $fail 409 'A program on the desktop has a file in this project open, so it could not be renamed. Close it and try again.'
     }
     # Re-point OpenCode's sessions (its database, backed up first). On failure, put the folder back.
     $sessions = 0
     $db = "$env:USERPROFILE\.local\share\opencode\opencode.db"
-    if ((-not $env:USERPROFILE -or -not (Test-Path -LiteralPath $db)) -and $LumenCfg['opencodeDb']) { $db = [string]$LumenCfg['opencodeDb'] }   # S4U task: USERPROFILE may be unset
+    if ((-not $env:USERPROFILE -or -not (Test-Path -LiteralPath $db)) -and $NorthstarCfg['opencodeDb']) { $db = [string]$NorthstarCfg['opencodeDb'] }   # S4U task: USERPROFILE may be unset
     if (Test-Path -LiteralPath $db) {
-        $exe = "$Root\tools\code-gate\lumen-gate.exe"; if (-not (Test-Path -LiteralPath $exe)) { $exe = "$Root\tools\opencode\opencode.exe" }
+        $exe = "$Root\tools\code-gate\northstar-gate.exe"; if (-not (Test-Path -LiteralPath $exe)) { $exe = "$Root\tools\opencode\opencode.exe" }
         $out = ''; $ok = $false
         try {
             $psi = New-Object Diagnostics.ProcessStartInfo $exe
@@ -430,7 +430,7 @@ function Rename-CodeProject($from, $to) {
         } catch { $out = $_.Exception.Message }
         if (-not $ok) {
             try {
-                if ($caseOnly) { [IO.Directory]::Move($new, "$old.lumen-rename"); [IO.Directory]::Move("$old.lumen-rename", $old) }
+                if ($caseOnly) { [IO.Directory]::Move($new, "$old.northstar-rename"); [IO.Directory]::Move("$old.northstar-rename", $old) }
                 else { [IO.Directory]::Move($new, $old) }
             } catch { Log "code project rename: could not move $new back: $($_.Exception.Message)" }
             Log "code project rename undone (OpenCode sessions not updated): $old -> $new : $out"
@@ -481,7 +481,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)
     if ($script:CodeApply -and -not $script:CodeApply.proc.HasExited) { Send-Json $ctx 202 @{ ok = $true; applying = $true }; return $true }
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'The desktop is switching models. Try again in a moment.' }; return $true }
-    $out = Join-Path $env:TEMP 'lumen-mode-ocsync.txt'
+    $out = Join-Path $env:TEMP 'northstar-mode-ocsync.txt'
     $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $out `
         -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'ocsync')
     $script:CodeApply = @{ proc = $p; outFile = $out; started = Get-Date }

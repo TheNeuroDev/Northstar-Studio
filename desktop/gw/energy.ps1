@@ -1,8 +1,8 @@
 ﻿# C:\AI\gw\energy.ps1 - dot-sourced by C:\AI\gateway.ps1 at this point (shares its variables and functions).
 # ---------------- electricity cost tracker ----------------
 # Samples the desktop's power draw every 2 s, turns it into watt-hours, and charges each interval to whatever
-# Lumen was doing then: a Studio job (image/video/voice/song/upscale), a Chat thread, the Code workspace, a model
-# load, or nothing ("idle": the PC is on and Lumen is waiting). Cost = energy x the rate in
+# Northstar was doing then: a Studio job (image/video/voice/song/upscale), a Chat thread, the Code workspace, a model
+# load, or nothing ("idle": the PC is on and Northstar is waiting). Cost = energy x the rate in
 # C:\AI\config\electricity.json (editable from the page), so changing the rate re-prices all history.
 # Power: GPU = nvidia-smi power.draw (measured by the card itself). CPU = estimated from CPU load between the
 # 3700X's idle and full-load package power. Rest of the PC (board, RAM, drives, fans) = a fixed estimate.
@@ -17,7 +17,7 @@ $RateDefaults = [ordered]@{
     utility = 'Your electric utility'; town = ''
     supply_c = 15.0; supply_note = 'Supply / generation cents per kWh (from your bill)'
     delivery_c = 10.0; delivery_note = 'Delivery / distribution cents per kWh (from your bill)'
-    customer_charge = 0; customer_note = 'Fixed monthly charge; not counted (you pay it whether Lumen runs or not)'
+    customer_charge = 0; customer_note = 'Fixed monthly charge; not counted (you pay it whether Northstar runs or not)'
     sources = @()
     updated = ''
     # Power model for the rest of the PC (watts). The GPU is measured; these are rough estimates for an 8-core desktop.
@@ -162,12 +162,12 @@ function Energy-Keys($s) {
         foreach ($c in $talking) { [void](Energy-Item "chat:$c" @{ kind = 'chat'; chat = [string]$c; label = '' }) }
         return @($talking | ForEach-Object { "chat:$_" })
     }
-    # 5. GPU busy with something the gateway didn't start. With the chat model loaded and no Lumen chat answering,
-    #    this is almost always a game or another app on the GPU, so it is labelled "Not Lumen".
+    # 5. GPU busy with something the gateway didn't start. With the chat model loaded and no Northstar chat answering,
+    #    this is almost always a game or another app on the GPU, so it is labelled "Not Northstar".
     if ($s.gu -ge 15) {
         switch ($eng) {
             'code' { [void](Energy-Item "code:$day" @{ kind = 'code'; label = 'Code workspace' }); return @("code:$day") }
-            'llm'  { [void](Energy-Item "llm:$day" @{ kind = 'llm'; label = 'Not Lumen (games, other apps)' }); return @("llm:$day") }
+            'llm'  { [void](Energy-Item "llm:$day" @{ kind = 'llm'; label = 'Not Northstar (games, other apps)' }); return @("llm:$day") }
         }
     }
     return @('idle')

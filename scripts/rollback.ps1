@@ -10,8 +10,8 @@
 param([string]$Backup, [switch]$Yes)
 
 $ErrorActionPreference = 'Stop'
-$Lumen = . (Join-Path $PSScriptRoot 'lumen-config.ps1')
-$DesktopHost = $Lumen.desktopSsh
+$Northstar = . (Join-Path $PSScriptRoot 'northstar-config.ps1')
+$DesktopHost = $Northstar.desktopSsh
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 function Remote($script) {
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
@@ -39,10 +39,10 @@ Get-ChildItem C:\AI\audio -File | Copy-Item -Destination "`$s\audio\" -ErrorActi
 Get-ChildItem `$b -File -Filter *.ps1 | Copy-Item -Destination C:\AI\ -Force
 foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$b\`$d") { Get-ChildItem "`$b\`$d" -File | Copy-Item -Destination "C:\AI\`$d\" -Force } }
 [IO.File]::WriteAllText('C:\AI\DEPLOYED.txt', "rolled back to $Backup on `$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n(what was live before the rollback: `$s)`r`n")
-Stop-ScheduledTask -TaskName 'Lumen Gateway'
+Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { `$_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }
 Start-Sleep -Seconds 2
-Start-ScheduledTask -TaskName 'Lumen Gateway'
+Start-ScheduledTask -TaskName 'Northstar Gateway'
 for (`$i = 0; `$i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); `$i++) { Start-Sleep -Seconds 1 }
 "restored $Backup; gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
 "@ | ForEach-Object { Write-Host $_ }

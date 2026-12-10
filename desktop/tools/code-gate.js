@@ -1,26 +1,26 @@
-// Lumen Code gate: sits between tailscale serve (:8443) and OpenCode (127.0.0.1:4096).
-// The Lumen page signs in with its own form (POST /__lumen/signin); the gate checks the login
+// Northstar Code gate: sits between tailscale serve (:8443) and OpenCode (127.0.0.1:4096).
+// The Northstar page signs in with its own form (POST /__northstar/signin); the gate checks the login
 // against the secrets files, sets an HttpOnly cookie, and adds OpenCode's Basic auth itself.
 // It never sends WWW-Authenticate, so the browser never shows its own password prompt.
-// Runs on Bun (Lumen starts it with OpenCode's own binary and BUN_BE_BUN=1). Never logs passwords.
+// Runs on Bun (Northstar starts it with OpenCode's own binary and BUN_BE_BUN=1). Never logs passwords.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const ROOT = process.env.LUMEN_ROOT || 'C:\\AI';
+const ROOT = process.env.NORTHSTAR_ROOT || 'C:\\AI';
 const SECRETS = path.join(ROOT, 'secrets');
-const PORT = +(process.env.LUMEN_GATE_PORT || 4097);
-const UP = process.env.LUMEN_GATE_UPSTREAM || 'http://127.0.0.1:4096';
-const SECURE = process.env.LUMEN_GATE_INSECURE ? '' : '; Secure';
-const COOKIE = 'lumen_code', MAX_AGE = 30 * 24 * 3600;
+const PORT = +(process.env.NORTHSTAR_GATE_PORT || 4097);
+const UP = process.env.NORTHSTAR_GATE_UPSTREAM || 'http://127.0.0.1:4096';
+const SECURE = process.env.NORTHSTAR_GATE_INSECURE ? '' : '; Secure';
+const COOKIE = 'northstar_code', MAX_AGE = 30 * 24 * 3600;
 const STORE = path.join(SECRETS, 'code-gate-sessions.txt');   // sha256 of each token + expiry, never the token itself
-// Hide OpenCode's session tab strip (it lists sessions from every project); Lumen's own Projects page replaces it.
-// frame.js tells the Lumen page (same host, port 443) which chat is open, so re-entering a project reopens it.
+// Hide OpenCode's session tab strip (it lists sessions from every project); Northstar's own Projects page replaces it.
+// frame.js tells the Northstar page (same host, port 443) which chat is open, so re-entering a project reopens it.
 // Safe areas: OpenCode pads its layout with env(safe-area-inset-top/bottom) (an inline style, viewport-fit=cover).
-// iOS Safari gives an iframe the whole screen's insets even though Lumen's frame sits between its own top bar and
+// iOS Safari gives an iframe the whole screen's insets even though Northstar's frame sits between its own top bar and
 // tab bar, so on an iPhone the workspace showed empty bands above and below OpenCode. frame.js marks the page
-// html.lumen-framed only when it is inside Lumen's frame, and only then is that padding removed (Lumen's own page
+// html.northstar-framed only when it is inside Northstar's frame, and only then is that padding removed (Northstar's own page
 // already handles the safe areas). If OpenCode stops using that inline style, the rule matches nothing.
-const INJECT = '<style id="lumen-gate">header[data-slot="titlebar-v2"]{display:none!important}html.lumen-framed [style*="safe-area-inset"]{padding-top:0!important;padding-bottom:0!important}</style><script src="/__lumen/frame.js"></script>';
-const FRAME_JS = `(function(){if(parent===window)return;document.documentElement.classList.add('lumen-framed');var o=location.protocol+'//'+location.hostname,last='';
-function tell(){var p=location.pathname;if(p===last)return;last=p;try{parent.postMessage({lumen:'oc-loc',path:p},o)}catch(e){}}
+const INJECT = '<style id="northstar-gate">header[data-slot="titlebar-v2"]{display:none!important}html.northstar-framed [style*="safe-area-inset"]{padding-top:0!important;padding-bottom:0!important}</style><script src="/__northstar/frame.js"></script>';
+const FRAME_JS = `(function(){if(parent===window)return;document.documentElement.classList.add('northstar-framed');var o=location.protocol+'//'+location.hostname,last='';
+function tell(){var p=location.pathname;if(p===last)return;last=p;try{parent.postMessage({northstar:'oc-loc',path:p},o)}catch(e){}}
 ['pushState','replaceState'].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);tell();return r}});
 addEventListener('popstate',tell);setInterval(tell,1000);tell()})();`;
 
@@ -39,7 +39,7 @@ function tokenOf(req) {
 }
 function signedIn(req) { const t = tokenOf(req); if (!t) return false; const e = sessions.get(sha(t)); return !!e && e > Date.now(); }
 
-// Only Lumen's own page (same host, any port) may call the sign-in endpoints.
+// Only Northstar's own page (same host, any port) may call the sign-in endpoints.
 function allowedOrigin(req) {
   const o = req.headers.get('origin'); if (!o) return null;
   try { const host = (req.headers.get('host') || '').replace(/:\d+$/, ''); return new URL(o).hostname === host ? o : null; } catch { return null; }
@@ -50,13 +50,13 @@ let fails = 0, lockUntil = 0;
 async function api(req, url) {
   const o = allowedOrigin(req), h = { ...cors(o), 'Cache-Control': 'no-store' };
   if (req.method === 'OPTIONS') return new Response(null, { status: o ? 204 : 403, headers: h });
-  if (url.pathname === '/__lumen/check') return new Response(null, { status: signedIn(req) ? 204 : 401, headers: h });
+  if (url.pathname === '/__northstar/check') return new Response(null, { status: signedIn(req) ? 204 : 401, headers: h });
   if (req.method !== 'POST' || !o) return new Response(null, { status: 403, headers: h });
-  if (url.pathname === '/__lumen/signout') {
+  if (url.pathname === '/__northstar/signout') {
     const t = tokenOf(req); if (t) { sessions.delete(sha(t)); save(); }
     return new Response(null, { status: 204, headers: { ...h, 'Set-Cookie': `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${SECURE}` } });
   }
-  if (url.pathname !== '/__lumen/signin') return new Response(null, { status: 404, headers: h });
+  if (url.pathname !== '/__northstar/signin') return new Response(null, { status: 404, headers: h });
   if (Date.now() < lockUntil) return Response.json({ error: 'Too many tries. Wait a minute.' }, { status: 429, headers: h });
   let body = {}; try { body = await req.json(); } catch {}
   const l = login(), ok = !!l.pass && same(String(body.username || ''), l.user) & same(String(body.password || ''), l.pass);
@@ -72,12 +72,12 @@ async function api(req, url) {
   return new Response(null, { status: 204, headers: { ...h, 'Set-Cookie': `${COOKIE}=${t}; Path=/; Max-Age=${MAX_AGE}; HttpOnly; SameSite=Lax${SECURE}` } });
 }
 
-const LOCKED = '<!doctype html><meta charset="utf-8"><title>Sign in</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#07070a;color:#9a97a3;font:14px system-ui">Sign in from Lumen to open the workspace.</body>';
+const LOCKED = '<!doctype html><meta charset="utf-8"><title>Sign in</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#07070a;color:#9a97a3;font:14px system-ui">Sign in from Northstar to open the workspace.</body>';
 
 function upstreamHeaders(req) {
   const h = new Headers(req.headers);
   h.set('authorization', basic()); h.set('accept-encoding', 'identity');
-  // Keep Lumen's cookie away from OpenCode.
+  // Keep Northstar's cookie away from OpenCode.
   const c = (h.get('cookie') || '').split(/;\s*/).filter(x => x && !x.startsWith(COOKIE + '=')).join('; ');
   c ? h.set('cookie', c) : h.delete('cookie');
   h.delete('host');
@@ -88,8 +88,8 @@ Bun.serve({
   hostname: '127.0.0.1', port: PORT, idleTimeout: 0,
   async fetch(req, server) {
     const url = new URL(req.url);
-    if (url.pathname === '/__lumen/frame.js') return new Response(FRAME_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
-    if (url.pathname.startsWith('/__lumen/')) return api(req, url);
+    if (url.pathname === '/__northstar/frame.js') return new Response(FRAME_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
+    if (url.pathname.startsWith('/__northstar/')) return api(req, url);
     if (!signedIn(req)) return new Response(LOCKED, { status: 401, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     const target = UP + url.pathname + url.search;
     if ((req.headers.get('upgrade') || '').toLowerCase() === 'websocket') {
@@ -122,4 +122,4 @@ Bun.serve({
     close(ws) { try { ws.data.up.close(); } catch {} },
   },
 });
-console.log(`Lumen Code gate on 127.0.0.1:${PORT} -> ${UP}`);
+console.log(`Northstar Code gate on 127.0.0.1:${PORT} -> ${UP}`);

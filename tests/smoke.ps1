@@ -1,10 +1,10 @@
 # Quick post-deploy check of the live gateway (no GPU work): each read-only endpoint must answer 200.
 #   powershell -ExecutionPolicy Bypass -File tests\smoke.ps1
-param([string]$Base = $(if ($env:LUMEN_URL) { $env:LUMEN_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\lumen-config.ps1')).publicUrl.TrimEnd('/') }))
+param([string]$Base = $(if ($env:NORTHSTAR_URL) { $env:NORTHSTAR_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') }))
 $ErrorActionPreference = 'Stop'
 $fail = 0
 $checks = [ordered]@{
-    '/'                              = 'Lumen Studio'
+    '/'                              = 'Northstar Studio'
     '/gw/status'                     = '"engine"'
     '/gw/health'                     = '"status"'
     '/gw/gallery'                    = '"items"'

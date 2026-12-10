@@ -1,15 +1,15 @@
-# Stamp a "Lumen Studio" shortcut with the Lumen window's AppUserModelID, so Windows shows the shortcut's
-# Lumen icon for the window from the moment it opens. LumenLauncher.pyw calls this when the ID changes.
+# Stamp a "Northstar Studio" shortcut with the Northstar window's AppUserModelID, so Windows shows the shortcut's
+# Northstar icon for the window from the moment it opens. NorthstarLauncher.pyw calls this when the ID changes.
 #   -Create: (re)write the shortcut's target, icon and name first (used for the Start menu entry).
-param([string]$Lnk = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Lumen Studio.lnk'), [Parameter(Mandatory)][string]$Id, [switch]$Create)
+param([string]$Lnk = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Northstar.lnk'), [Parameter(Mandatory)][string]$Id, [switch]$Create)
 $Here = Split-Path -Parent $PSScriptRoot
 if ($Create) {
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($Lnk)
     $s.TargetPath = "$env:LOCALAPPDATA\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0\pythonw.exe"
-    $s.Arguments = "`"$Here\LumenLauncher.pyw`""
+    $s.Arguments = "`"$Here\NorthstarLauncher.pyw`""
     $s.WorkingDirectory = $Here
-    $s.IconLocation = "$Here\lumen-icon.ico,0"
-    $s.Description = 'Lumen Studio'
+    $s.IconLocation = "$Here\northstar-icon.ico,0"
+    $s.Description = 'Northstar Studio'
     $s.Save()
 }
 Add-Type -TypeDefinition @'

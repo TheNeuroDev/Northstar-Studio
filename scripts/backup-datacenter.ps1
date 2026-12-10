@@ -1,4 +1,4 @@
-# Pull-only, versioned backup of the Data Center's C:\Lumen\{Studio,Chats,Code,Engine} to this laptop.
+# Pull-only, versioned backup of the Data Center's C:\Northstar\{Studio,Chats,Code,Engine} to this laptop.
 # Engine = the app itself: engines, settings, scripts. Left out: model weights (re-download them; the list is in
 # Engine\config\MODELS.md), secrets, logs, deploy backups, Python environments and download caches (setup scripts
 # rebuild those), and the clip engine's work files.
@@ -9,21 +9,21 @@
 # Scheduled hourly by register-backup-task.ps1; does real work at most once per 20 h unless -Force.
 param([switch]$Force, [int]$KeepDays = 180)
 $ErrorActionPreference = 'Continue'   # native ssh/tar stderr must not throw in PS 5.1; moves use -ErrorAction Stop
-$Lumen = . (Join-Path $PSScriptRoot 'lumen-config.ps1')   # lumen.config.json (your values; not in git)
-$Root = Join-Path $Lumen.laptopRoot 'Backups\DataCenter'
+$Northstar = . (Join-Path $PSScriptRoot 'northstar-config.ps1')   # northstar.config.json (your values; not in git)
+$Root = Join-Path $Northstar.laptopRoot 'Backups\DataCenter'
 $Cur = "$Root\current"; $Ver = "$Root\versions"; $Manifest = "$Root\manifest.tsv"; $Log = "$Root\backup.log"
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'; $Tar = 'C:\Windows\System32\tar.exe'
-$Host_ = $Lumen.desktopSsh
+$Host_ = $Northstar.desktopSsh
 $Ts = 'C:\Program Files\Tailscale\tailscale.exe'
 New-Item -ItemType Directory -Force $Cur, $Ver | Out-Null
 function Log($m) { $l = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m"; Add-Content $Log $l -Encoding UTF8; Write-Host $l }
 
-$mutex = New-Object Threading.Mutex($false, 'LumenBackup')
+$mutex = New-Object Threading.Mutex($false, 'NorthstarBackup')
 if (-not $mutex.WaitOne(0)) { exit 0 }   # another run is in progress
 $okFile = "$Root\last-success.txt"
 if (-not $Force -and (Test-Path $okFile) -and ((Get-Date) - (Get-Item $okFile).LastWriteTime).TotalHours -lt 20) { exit 0 }
 
-# The Lumen launcher turns Tailscale off when its window closes; connect for the run, then put it back.
+# The Northstar launcher turns Tailscale off when its window closes; connect for the run, then put it back.
 $weUpped = $false
 if ((Test-Path $Ts) -and -not ((& $Ts status --json 2>$null) -match '"BackendState": "Running"')) {
     & $Ts up 2>$null | Out-Null; Start-Sleep -Seconds 5; $weUpped = $true
@@ -35,8 +35,8 @@ $ErrorActionPreference='SilentlyContinue'; $ProgressPreference='SilentlyContinue
 $sb = New-Object Text.StringBuilder
 $skip = '^Engine\\(secrets|logs|archive|code-home|dl|models|image-models)\\|^Engine\\clip\\hf\\|\.(safetensors|bin|pt|pth|ckpt|gguf|onnx)$|\\models--[^\\]+\\|^Engine\\tools\\uv-cache\\|^Engine\\clip\\(\.venv|home|uploads)\\|^Engine\\audio\\[^\\]+\\\.venv\\|\\__pycache__\\'
 foreach ($d in 'Studio','Chats','Code','Engine') {
-  Get-ChildItem "C:\Lumen\$d" -Recurse -File -Force | ForEach-Object {
-    $rel = $_.FullName.Substring(9)   # strip 'C:\Lumen\'
+  Get-ChildItem "C:\Northstar\$d" -Recurse -File -Force | ForEach-Object {
+    $rel = $_.FullName.Substring(9)   # strip 'C:\Northstar\'
     if ($rel -match '(^|\\)secrets(\\|$)' -or $_.Name -like '.env*' -or $rel -match $skip) { return }
     [void]$sb.Append($rel).Append("`t").Append($_.Length).Append("`t").Append([long]($_.LastWriteTimeUtc - [datetime]'1970-01-01').TotalSeconds).Append("`n")
   }
@@ -74,7 +74,7 @@ foreach ($d in 'Studio','Chats','Code','Engine') {
         if ($batch.Count) { $batches += , $batch }   # not $cur: PowerShell names are case-insensitive ($Cur)
         $tarFile = "$Root\pull.tar"
         foreach ($b in $batches) {
-            $args_ = "-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 $Host_ `"$Tar -cf - -C C:/Lumen $($b -join ' ')`""
+            $args_ = "-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 $Host_ `"$Tar -cf - -C C:/Northstar $($b -join ' ')`""
             Start-Process $Ssh -ArgumentList $args_ -RedirectStandardOutput $tarFile -RedirectStandardError "$Root\pull.err" -NoNewWindow -Wait | Out-Null
             & $Tar -xf $tarFile -C $stage 2>$null
         }
@@ -110,6 +110,6 @@ foreach ($d in 'Studio','Chats','Code','Engine') {
     if ($failed.Count) { exit 1 }
     Set-Content $okFile $stamp
 } finally {
-    # Put Tailscale back off, unless the Lumen window was opened meanwhile.
-    if ($weUpped -and -not (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*Lumen Studio\app\engine\*' })) { & $Ts down 2>$null | Out-Null }
+    # Put Tailscale back off, unless the Northstar window was opened meanwhile.
+    if ($weUpped -and -not (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*Northstar Studio\app\engine\*' })) { & $Ts down 2>$null | Out-Null }
 }

@@ -1,11 +1,11 @@
 /* Studio > Clip > Instructions: a YouTube / Instagram switch, each with its own free-text instructions
- * ("write a curiosity-driving title") and its own Max characters. Lumen sends the instructions to your Chat model
+ * ("write a curiosity-driving title") and its own Max characters. Northstar sends the instructions to your Chat model
  * together with each clip's details (video title, clip title, hook, why it was picked and what is said in it) and
  * shows the answer under the clip with a Copy button. Answers are kept per platform.
- * Models can't count, so Lumen checks the result itself (length, first-person words when the instructions forbid
+ * Models can't count, so Northstar checks the result itself (length, first-person words when the instructions forbid
  * them, hashtag count; Instagram allows at most 5 hashtags), re-asks the model up to 3 times with the exact numbers,
  * and as a last resort trims whole sentences / hashtags / words so the text always fits.
- * Everything stays in this browser (localStorage). Loaded after app.js (window.LumenKit). */
+ * Everything stays in this browser (localStorage). Loaded after app.js (window.NorthstarKit). */
 (() => {
 'use strict';
 
@@ -80,7 +80,7 @@ function fit(text, max) {
 }
 window.clipAiFit = { fit, problems, len, tagRule, keepTags };
 
-const K = window.LumenKit;
+const K = window.NorthstarKit;
 if (!K) return;
 const { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor } = K;
 
@@ -114,7 +114,7 @@ const saveOuts = () => {
   store.set('clipAskOut', outs);
 };
 // The old campaign brief helper kept these: drop them so they don't sit in storage forever.
-try { for (const k of ['campaign', 'campaignPosted', 'campaignCaps']) localStorage.removeItem('lumen.' + k); } catch {}
+try { for (const k of ['campaign', 'campaignPosted', 'campaignCaps']) localStorage.removeItem('northstar.' + k); } catch {}
 
 /* ----- the platform switch, Instructions box and Max characters (above "Your clips") ----- */
 function renderBox() {
@@ -187,7 +187,7 @@ function fixMessage(text, p, m) {
 }
 async function chat(messages) {
   const r = await post('/llm/v1/chat/completions', {
-    model: 'lumen-chat', max_tokens: 700, temperature: 0.7, top_p: 0.9, chat_template_kwargs: { enable_thinking: false }, messages
+    model: 'northstar-chat', max_tokens: 700, temperature: 0.7, top_p: 0.9, chat_template_kwargs: { enable_thinking: false }, messages
   });
   const raw = (r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
   const text = raw.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^\s*["“]|["”]\s*$/g, '').trim();

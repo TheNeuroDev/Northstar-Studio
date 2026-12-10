@@ -1,15 +1,15 @@
 // Clip > Instructions for AI: the page files are served, the old campaign files are gone, the length/first-person
 // checks and the trim work offline, and (when the Chat model is loaded) clip-ai.js's own write() gets text back for
 // the newest clip that is under the Max characters limit.
-//   node tests\clip_ai_e2e.js [baseUrl]      (default: publicUrl from lumen.config.json)
+//   node tests\clip_ai_e2e.js [baseUrl]      (default: publicUrl from northstar.config.json)
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'lumen.config.json'), 'utf8').replace(/^﻿/, ''));
-const base = (process.argv[2] || process.env.LUMEN_URL || cfg.publicUrl).replace(/\/$/, '');
+const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'northstar.config.json'), 'utf8').replace(/^﻿/, ''));
+const base = (process.argv[2] || process.env.NORTHSTAR_URL || cfg.publicUrl).replace(/\/$/, '');
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'clip-ai.js'), 'utf8');
-// Load clip-ai.js with a tiny stand-in for app.js's LumenKit. post() goes to the live gateway.
+// Load clip-ai.js with a tiny stand-in for app.js's NorthstarKit. post() goes to the live gateway.
 function load(kit) {
-  const window = { LumenKit: kit };
+  const window = { NorthstarKit: kit };
   vm.runInNewContext(src, { window, localStorage: { removeItem() {} }, console });
   return window.clipAiFit;
 }

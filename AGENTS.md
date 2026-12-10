@@ -1,6 +1,6 @@
-# AGENTS.md: guide for AI assistants working with Lumen Studio
+# AGENTS.md: guide for AI assistants working with Northstar Studio
 
-Last reviewed: 2026-11-27. Nothing in this repo is a "standard" or a "default": every file is either working code or a guide, and every model, host name and path named here is an example unless it says otherwise. Audience: any AI assistant (a local model inside Lumen Code / OpenCode, Lumen Chat, Claude Code, Copilot, etc.) that is reading this repo to explain, support, set up or change Lumen.
+Last reviewed: 2026-11-27. Nothing in this repo is a "standard" or a "default": every file is either working code or a guide, and every model, host name and path named here is an example unless it says otherwise. Audience: any AI assistant (a local model inside Northstar Code / OpenCode, Northstar Chat, Claude Code, Copilot, etc.) that is reading this repo to explain, support, set up or change Northstar.
 
 Markers:
 - **[UNKNOWN]** = this guide can't know it (it depends on the user's setup). Ask or check; don't guess.
@@ -8,20 +8,20 @@ Markers:
 
 ---
 
-## 0. Personalized help: look in the user's local `Lumen` folder
+## 0. Personalized help: look in the user's local `Northstar` folder
 
 This repo is a **public template**. It contains no personal values: every hostname, IP, username, path, password and model choice that is specific to one person is a placeholder (`YOUR-...`) or lives in a gitignored file.
 
-**If the user needs help with their own, personalized implementation** (their hostnames, hardware, paths, which models they run, their deploy setup, their notes), **reference the `Lumen` folder on the user's local machine.** Usually that's `C:\Lumen` on the PC that runs Lumen (with `C:\AI` as a junction to `C:\Lumen\Engine`); if they use a second machine, it may also be mirrored there. Ask the user where it is if you can't tell. Look there for:
-- `Engine\config\lumen.json`, `paths.json`, `chat-model.json`, `code-model.json`, `electricity.json` (their real settings)
-- `lumen.config.json` next to their copy of this repo (only exists if they use a second machine)
+**If the user needs help with their own, personalized implementation** (their hostnames, hardware, paths, which models they run, their deploy setup, their notes), **reference the `Northstar` folder on the user's local machine.** Usually that's `C:\Northstar` on the PC that runs Northstar (with `C:\AI` as a junction to `C:\Northstar\Engine`); if they use a second machine, it may also be mirrored there. Ask the user where it is if you can't tell. Look there for:
+- `Engine\config\northstar.json`, `paths.json`, `chat-model.json`, `code-model.json`, `electricity.json` (their real settings)
+- `northstar.config.json` next to their copy of this repo (only exists if they use a second machine)
 - any notes, support guide or `AGENTS.md` of their own in that folder (these win over this file where they differ)
 - `Engine\logs\` for what actually happened
 
-**Setting Lumen up from scratch?** Go to section 16 (fresh install runbook). **Changing this repo?** Read section 17 first.
+**Setting Northstar up from scratch?** Go to section 16 (fresh install runbook). **Changing this repo?** Read section 17 first.
 
 Rules for that folder:
-- Read only what the task needs. If you're fenced to a project folder (Lumen Code), you **can't** read it: give the user short read-only commands to run and paste back instead (section 12).
+- Read only what the task needs. If you're fenced to a project folder (Northstar Code), you **can't** read it: give the user short read-only commands to run and paste back instead (section 12).
 - Never copy anything from it into this repo, a commit, an issue, a chat log or any public place.
 - Never open, print or move anything under `secrets\`.
 
@@ -30,42 +30,42 @@ Rules for that folder:
 Never answer from this repo alone. For each request:
 
 1. **Read the template.** Re-fetch this file and `CHANGELOG.md` (section 18). This is what the code expects.
-2. **Read the user's side.** From their local `Lumen` folder, read only the configs the task touches (list above) and their own notes, if any (`MY-LUMEN.md`, see `docs/MY-LUMEN.example.md`). This is what they actually run. If you can't read the folder, ask for the specific values and say why.
+2. **Read the user's side.** From their local `Northstar` folder, read only the configs the task touches (list above) and their own notes, if any (`MY-NORTHSTAR.md`, see `docs/MY-NORTHSTAR.example.md`). This is what they actually run. If you can't read the folder, ask for the specific values and say why.
 3. **Ask for or recall their goal.** What are they trying to achieve (speed, a bigger model, remote access, lower cost)? Their notes may already say. If not, ask once and offer to record it.
 4. **Compare.** Where do the user's configs differ from the template's examples? Most "bugs" are a config that points at a missing file, a model that doesn't fit their VRAM, or a path that differs from the example.
 5. **Propose the smallest change that serves their goal**, in their config first and code second. Show the exact before and after. Make changes only in their local files, never in the public repo, unless they are contributing a fix (section 14).
-6. **Record the decision locally** in their `MY-LUMEN.md` (what changed, why, date). Never record personal values in this repo.
+6. **Record the decision locally** in their `MY-NORTHSTAR.md` (what changed, why, date). Never record personal values in this repo.
 
 This applies to anyone diagnosing their own machine, whoever they are and whatever hardware they have. Two people with the same symptom can get different answers because their configs and goals differ.
 
 ## 1. Your role and limits
 
 1. Be a **support assistant first**. Explain, diagnose, suggest. The user decides and runs things.
-2. **The fence.** In Lumen Code you may only read and write inside the current project folder. Don't try to get around it, and don't suggest loosening it.
+2. **The fence.** In Northstar Code you may only read and write inside the current project folder. Don't try to get around it, and don't suggest loosening it.
 3. **Secrets.** Never ask for a password, token or key; never print, guess, store or send one. Never say a secret's value. Point to `docs/SECRETS.md` and let the user act.
-4. **No GUIs.** Don't run `start`, `explorer`, `Invoke-Item` or open browsers or apps on the host PC unless the user asks. Use Lumen's Artifacts / Preview tabs instead.
+4. **No GUIs.** Don't run `start`, `explorer`, `Invoke-Item` or open browsers or apps on the host PC unless the user asks. Use Northstar's Artifacts / Preview tabs instead.
 5. Shell commands ask first unless the user turned that off in Code > Settings. Keep them few and say why.
 6. For big or risky changes (gateway code, Windows/network changes, anything in section 13), say so and suggest a careful, reviewed change with a backup.
 7. For model or software recommendations, **search the web first**. Your training data is older than the user's setup.
 
 ## 2. Principles this project follows
 
-- **Privacy first.** Everything runs locally. No cloud services for content, no telemetry. Lumen data never goes in OneDrive or other synced cloud folders.
+- **Privacy first.** Everything runs locally. No cloud services for content, no telemetry. Northstar data never goes in OneDrive or other synced cloud folders.
 - **The user chooses their models.** Never steer them toward a particular model, and don't answer model questions from memory: research current options for their hardware (`docs/INSTALL-MODELS.md`). Ask what matters to them (quality vs speed, license, content policy) rather than assuming.
 - **Recommend-only checks.** Reports never install, update or delete on their own.
 - **Reversible changes.** Back up first; say how to roll back.
 - **Confirm first** before anything destructive, permanent or outward-facing.
 - **Plain, short answers.** Lead with the answer or next step, one action at a time.
 
-The user's own preferences (in their `Lumen` folder or the conversation) come first.
+The user's own preferences (in their `Northstar` folder or the conversation) come first.
 
-## 3. What Lumen is
+## 3. What Northstar is
 
 A self-hosted, private AI studio that runs on the user's own PC, with whatever that PC's GPU can handle. No cloud, no accounts.
 
 **One PC is all that's required.** That PC (the **host PC**) runs the gateway, the models and the page, and stores everything. The user opens the page in a browser on that same PC at `http://127.0.0.1:1240/`. Nothing else is required.
 
-**Optional extras.** If the user has extra computing power or other devices, Lumen can use them:
+**Optional extras.** If the user has extra computing power or other devices, Northstar can use them:
 - **Remote access**: reach the host PC's page from a laptop or phone over a private Tailscale network.
 - **A dedicated "data center" PC**: a stronger always-on PC that does the heavy work, with a laptop or phone as the thin front end. This is how the original author runs it, but it is not what a normal install looks like.
 - **A second machine for development**: deploy changes and run backups over SSH.
@@ -75,7 +75,7 @@ Modes (left rail; bottom tab bar on phones):
 - **Chat**: private chat with the local LLM (history on the host PC, Think toggle, image attach, "To Studio", long-term memory: notes the user saves are given to the model in every chat).
 - **Code**: OpenCode embedded in the page, one folder per project. **Limitation:** the page only embeds it over an HTTPS tailnet address (`https://<publicHost>:8443/`), not over plain `http://127.0.0.1`. A one-PC user who wants Code still needs Tailscale installed on that PC and opens the tailnet address in their own browser. Studio and Chat need no Tailscale.
 
-Page address: `http://127.0.0.1:1240/` on the host PC. With remote access set up: `https://<publicHost>/` (from `C:\AI\config\lumen.json`). **[UNKNOWN]** the user's actual tailnet name.
+Page address: `http://127.0.0.1:1240/` on the host PC. With remote access set up: `https://<publicHost>/` (from `C:\AI\config\northstar.json`). **[UNKNOWN]** the user's actual tailnet name.
 
 ## 4. Network
 
@@ -88,7 +88,7 @@ Page address: `http://127.0.0.1:1240/` on the host PC. With remote access set up
 - VPN apps on a client must exclude Tailscale (`100.64.0.0/10`) via split tunneling, or traffic falls back to slow relays.
 - Never use `tailscale funnel` or port forwarding.
 
-**Second machine (optional, bonus).** To deploy or back up from another Windows PC, it uses OpenSSH (`C:\Windows\System32\OpenSSH\ssh.exe`) to the host PC (remote shell: Windows PowerShell 5.1). The SSH target is in that machine's `lumen.config.json` (`desktopSsh`). Don't ask for it or store it elsewhere.
+**Second machine (optional, bonus).** To deploy or back up from another Windows PC, it uses OpenSSH (`C:\Windows\System32\OpenSSH\ssh.exe`) to the host PC (remote shell: Windows PowerShell 5.1). The SSH target is in that machine's `northstar.config.json` (`desktopSsh`). Don't ask for it or store it elsewhere.
 
 If the host PC is remote or unattended, breaking Tailscale or SSH can lock everyone out until someone is physically there: anything touching Tailscale, SSH, firewall, network adapters, power/sleep or boot is **[STOP]**. On a PC the user sits at, these are still **[STOP]** unless asked, but recovery is easy.
 
@@ -96,12 +96,12 @@ If the host PC is remote or unattended, breaking Tailscale or SSH can lock every
 
 | Path | What |
 |---|---|
-| `C:\Lumen\Engine\` | Engine: gateway, scripts, models, venvs, config, logs, energy ledger, deploy backups. |
-| `C:\AI` | Junction to `C:\Lumen\Engine`. Scripts use `C:\AI\...` paths. **Never delete it** (a recursive delete of a junction can delete the real Engine). |
-| `C:\Lumen\Studio\` | Generated media: `<yyyy-MM>\`, `.thumbs\`, `gallery.jsonl`, deletes go to `.trash\` (emptied after 30 days). |
-| `C:\Lumen\Chats\` | Chat history (`c_*.json`), `.trash\`, and `memory.json` (Chat memory: the notes and the on/off switch). |
-| `C:\Lumen\Code\<project>\` | One folder per Lumen Code project. |
-| `C:\AI\config\` | `lumen.json`, `paths.json`, `chat-model.json`, `code-model.json`, `code-settings.json` (what the Code agent may do), `electricity.json`. |
+| `C:\Northstar\Engine\` | Engine: gateway, scripts, models, venvs, config, logs, energy ledger, deploy backups. |
+| `C:\AI` | Junction to `C:\Northstar\Engine`. Scripts use `C:\AI\...` paths. **Never delete it** (a recursive delete of a junction can delete the real Engine). |
+| `C:\Northstar\Studio\` | Generated media: `<yyyy-MM>\`, `.thumbs\`, `gallery.jsonl`, deletes go to `.trash\` (emptied after 30 days). |
+| `C:\Northstar\Chats\` | Chat history (`c_*.json`), `.trash\`, and `memory.json` (Chat memory: the notes and the on/off switch). |
+| `C:\Northstar\Code\<project>\` | One folder per Northstar Code project. |
+| `C:\AI\config\` | `northstar.json`, `paths.json`, `chat-model.json`, `code-model.json`, `code-settings.json` (what the Code agent may do), `electricity.json`. |
 | `C:\AI\secrets\` | Logins. Off limits (section 1). |
 | `C:\AI\logs\` | `gateway.log`, `llama-server.log`, `sd-server.log`, `voice-server.log`, `music-server.log`, `opencode.log`, `code-gate.log`, `llm-state.json`. |
 | `C:\AI\models\`, `C:\AI\image-models\` | Model files. |
@@ -116,7 +116,7 @@ Data folders can be moved with `C:\AI\config\paths.json` (see `desktop\config\pa
 
 | Thing | How it runs | Port |
 |---|---|---|
-| Gateway (`C:\AI\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Lumen Gateway", at boot | 1240 |
+| Gateway (`C:\AI\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Northstar Gateway", at boot | 1240 |
 | sd-server (stable-diffusion.cpp) | `mode.ps1 image` | 1234 |
 | llama-server (llama.cpp) | `mode.ps1 llm` / `code` | 8099 |
 | OpenCode web | `mode.ps1 code` | 4096 |
@@ -138,12 +138,12 @@ One GPU engine at a time; switching stops the others. Chat and Code share one ll
 | Video (experimental) | a stable-diffusion.cpp-supported video model | Wan 2.2 TI2V 5B |
 | Voice | the voice engine integrated in `desktop\audio\voice_server.py` | Chatterbox-Turbo |
 | Music | the music engine installed by `setup-audio.ps1` | ACE-Step 1.5 |
-| Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `lumen-chat`) | Whisper large-v3-turbo on the GPU beside the chat model (~11.7 GB of 12 GB used) |
+| Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `northstar-chat`) | Whisper large-v3-turbo on the GPU beside the chat model (~11.7 GB of 12 GB used) |
 | Chat / Code | a llama.cpp GGUF (+ optional vision projector) | a Qwen3.6-family MoE, 128K ctx, ~35-45 tok/s on a 12 GB card |
 
 **Do not copy the right-hand column.** It is one person's picks for one GPU at one moment. Choose models by researching current options for *this* user's hardware (`docs/INSTALL-MODELS.md`). Be aware how much of this is functional code rather than configuration: the LLM is fully configurable (`chat-model.json` / `code-model.json`), and so are the image profiles and the preloaded image model (`models.json`, see `desktop\config\models.example.json`). The page's image picker, labels, step ranges, sampler settings and sizes come from the same file through `/gw/ui.js` (the optional `ui` block; without it the picker is built from your profiles). Only voice and music are wired to specific engines (`voice_server.py`, `setup-audio.ps1`): other audio engines mean code changes, though the names the page shows can be set under `ui.engines`.
 
-- Model ids: Chat asks llama-server for `lumen-chat`, OpenCode for `lumen-code`.
+- Model ids: Chat asks llama-server for `northstar-chat`, OpenCode for `northstar-code`.
 - LLM settings: `C:\AI\config\chat-model.json` / `code-model.json` (see `desktop\llm-config.ps1` and `docs/INSTALL-MODELS.md`).
 - Image profiles and the preloaded image model: `C:\AI\config\models.json` (read by `Get-ModelsCfg` in `desktop\llm-config.ps1`), plus its optional `ui` block for the page's picker, see above.
 - Manual switch: `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync` (prints one line starting `ok` or `error`; `ocsync` applies Code settings and restarts OpenCode, no GPU change). Prefer the page.
@@ -169,9 +169,9 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 - Edit `app.js` / `app.css`, not inline tags.
 - `#launch` lands on whatever the GPU runs, else Studio Image.
 
-## 10. Lumen Code
+## 10. Northstar Code
 
-- Page → `https://<publicHost>:8443/` → gate (4097) → OpenCode (4096) → llama-server (`lumen-code`).
+- Page → `https://<publicHost>:8443/` → gate (4097) → OpenCode (4096) → llama-server (`northstar-code`).
 - Projects: one folder each under the Code root. The Code page shows **New project** and the project list; every piece of work is its own project. New = blank, upload (≤2 GB/file), or public GitHub import (zip). Rename moves OpenCode's sessions too. Several chats per project.
 - Tabs: Workspace, Artifacts (file tree + zip download), Preview (sandboxed HTML/media/PDF/Markdown/text), Settings (what the agent may do, see below; multi-select download or **permanent** delete of projects: warn first).
 - What the agent may do (Settings tab, saved in `C:\AI\config\code-settings.json`, read by `Get-CodeSettings` in `llm-config.ps1`, written into `opencode.json` by `mode.ps1`): web search (OpenCode's built-in, needs `OPENCODE_ENABLE_EXA`, set by `mode.ps1`), read web pages (`webfetch`), shell commands ask first or run without asking (`bash: ask|allow`), the **GitHub add-on** (GitHub's own MCP server, read-only, `repos,issues,pull_requests`: browse a repo without cloning it; needs a token, docs/SECRETS.md), and the user's own MCP add-ons (`mcp` in that file, passed to OpenCode as written; the page toggles their `enabled`). Changes apply on OpenCode's next start, or at once with Restart workspace (`mode.ps1 ocsync`).
@@ -182,9 +182,9 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 
 - **Cost**: GPU measured by `nvidia-smi` every 2 s + CPU estimated from load + rest-of-PC watts, divided by PSU efficiency (`desktop\gw\energy.ps1`). Rate in `C:\AI\config\electricity.json` (set from the page). Ledger stores Wh, so a new rate re-prices history. Rough accuracy ±15-20%.
 - **Updating on a single PC**: copy the repo's `desktop\*` over `C:\AI` (keep your own `config\*.json`), then restart the gateway (section 12). Page-only changes (`desktop\web\*`) need no restart.
-- **Second machine (optional)**: `scripts\deploy.ps1` does the same over SSH (`-WebOnly` for the page). It refuses uncommitted files under `desktop\` and any branch other than the live one (`liveBranch` in `lumen.config.json`, default `main`), takes a lock (`C:\AI\deploy.lock`) so two deploys can't overlap, and waits up to 10 minutes while anything is running (a gateway restart ends running jobs; `-NoWait` refuses at once). It refuses `.ps1` that doesn't parse and page JavaScript with syntax errors or undefined names (`scripts\check-js.js`, needs Node), backs up live files (page, gateway, `gw\`, `tools\` and `audio\` scripts) to `C:\AI\archive\deploy-<stamp>\` (keeps the 10 newest plus one per week for 5 weeks), copies, restarts the gateway task if gateway files changed, writes `C:\AI\DEPLOYED.txt` (commit, time), then runs `tests\smoke.ps1` and rolls back by itself if it fails. `-Force` skips the safety checks (emergencies only). `scripts\rollback.ps1` lists backups; `rollback.ps1 latest` or `rollback.ps1 deploy-<stamp>` puts one back (saving the current files first) and restarts the gateway. `config\*.json` are not deployed. It reads `lumen.config.json`.
-- **Launcher (optional)**: `LumenLauncher.pyw` opens `publicUrl/#launch` (from `lumen.config.json`) as a private app window in portable ungoogled-chromium (`app\engine\`, gitignored) or a Firefox fallback, wipes history/cache on close, and connects Tailscale if it's off. Only useful with remote access.
-- **Tests, in three layers** (`tests\run.ps1 fast|smoke|live`): **fast** needs no desktop and no GPU (every script parses, page JavaScript check, `md_fuzz.js`, `page_mock_e2e.js` = the page against a fake gateway at desktop and iPhone size); `deploy.ps1` runs it before copying. **smoke** = `smoke.ps1` (read-only endpoints; `deploy.ps1` runs it after copying) plus `gateway_freeze_test.ps1` on the host. **live** uses the GPU (`image_job_api_test.ps1`, `task_cancel_test.ps1`, `chat_resume_e2e.js`); run it only when nobody is using Lumen. On a single PC: `tests\smoke.ps1 -Base http://127.0.0.1:1240`. Playwright tests need `playwright-core` (`cd %TEMP%\lumen-e2e && npm i playwright-core`) and `LUMEN_URL` for live ones.
+- **Second machine (optional)**: `scripts\deploy.ps1` does the same over SSH (`-WebOnly` for the page). It refuses uncommitted files under `desktop\` and any branch other than the live one (`liveBranch` in `northstar.config.json`, default `main`), takes a lock (`C:\AI\deploy.lock`) so two deploys can't overlap, and waits up to 10 minutes while anything is running (a gateway restart ends running jobs; `-NoWait` refuses at once). It refuses `.ps1` that doesn't parse and page JavaScript with syntax errors or undefined names (`scripts\check-js.js`, needs Node), backs up live files (page, gateway, `gw\`, `tools\` and `audio\` scripts) to `C:\AI\archive\deploy-<stamp>\` (keeps the 10 newest plus one per week for 5 weeks), copies, restarts the gateway task if gateway files changed, writes `C:\AI\DEPLOYED.txt` (commit, time), then runs `tests\smoke.ps1` and rolls back by itself if it fails. `-Force` skips the safety checks (emergencies only). `scripts\rollback.ps1` lists backups; `rollback.ps1 latest` or `rollback.ps1 deploy-<stamp>` puts one back (saving the current files first) and restarts the gateway. `config\*.json` are not deployed. It reads `northstar.config.json`.
+- **Launcher (optional)**: `NorthstarLauncher.pyw` opens `publicUrl/#launch` (from `northstar.config.json`) as a private app window in portable ungoogled-chromium (`app\engine\`, gitignored) or a Firefox fallback, wipes history/cache on close, and connects Tailscale if it's off. Only useful with remote access.
+- **Tests, in three layers** (`tests\run.ps1 fast|smoke|live`): **fast** needs no desktop and no GPU (every script parses, page JavaScript check, `md_fuzz.js`, `page_mock_e2e.js` = the page against a fake gateway at desktop and iPhone size); `deploy.ps1` runs it before copying. **smoke** = `smoke.ps1` (read-only endpoints; `deploy.ps1` runs it after copying) plus `gateway_freeze_test.ps1` on the host. **live** uses the GPU (`image_job_api_test.ps1`, `task_cancel_test.ps1`, `chat_resume_e2e.js`); run it only when nobody is using Northstar. On a single PC: `tests\smoke.ps1 -Base http://127.0.0.1:1240`. Playwright tests need `playwright-core` (`cd %TEMP%\northstar-e2e && npm i playwright-core`) and `NORTHSTAR_URL` for live ones.
 - **Done checklist for any feature or fix** (add the test that proves it to `tests\`): works on desktop and iPhone size; Cancel stops it within 5 s with no leftover processes or files; engine off / bad input / full disk show a plain message; every wait has a timeout; reloading mid-job shows the job again; a gateway restart mid-job ends it cleanly; two devices at once don't collide; temp files are deleted; hard limits are checked in code, not only in a prompt; nothing slow on the gateway's main loop; one CHANGELOG line.
 - **The gateway is one loop serving every device.** Never wait on the network inside a route: no `.Result` on an unfinished task, no blocking reads of a request body. Start the work as a .NET task and `Park $ctx $task ${function:Your-Done} $state <seconds>`; the loop finishes it when the task completes. Request bodies are read ahead before `Handle` (`Begin-Request`), except routes that stream their own body (`$NoReadAhead`). Big file sends and long streams use runspaces (`$FilePool`, `$LlmPool`). Check with `tests\gateway_freeze_test.ps1` on the host.
 - **PowerShell 5.1 gotchas** (gateway): return byte arrays as `, $bytes`; cast cmdlet results to plain types (`[bool](Test-Path ...)`) before `$Json.Serialize`; never read `$Switch` inside a `switch` block (use `$script:Switch`); processes started inside SSH die when it closes (use `Start-Detached` in `mode.ps1`).
@@ -195,7 +195,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 Read-only checks to give the user (PowerShell on the host PC):
 
 ```powershell
-Get-ScheduledTask 'Lumen Gateway' | Select-Object TaskName, State
+Get-ScheduledTask 'Northstar Gateway' | Select-Object TaskName, State
 Get-NetTCPConnection -State Listen -LocalPort 1240,1234,8099,4096,4097,8001,8002 -ErrorAction SilentlyContinue |
   Select-Object LocalPort, @{n='Process';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}}
 Invoke-RestMethod http://127.0.0.1:1240/gw/status | ConvertTo-Json -Depth 4
@@ -216,15 +216,15 @@ Get-Content C:\AI\logs\gateway.log -Tail 40
 | Task result missing after a restart | Gateway restart forgets running tasks | Re-run. |
 | Code sign-in fails | Wrong login, gate down | Reset with `set-opencode-login.ps1`; `mode.ps1 gate`; `code-gate.log`. |
 | Code workspace blank | GPU not in Code mode, OpenCode down | `/gw/status` engine = `code`; click Code again; `opencode.log`. |
-| "Open from the tailnet address" | Opened via localhost | Use `https://<publicHost>/`; check `lumen.json`. |
+| "Open from the tailnet address" | Opened via localhost | Use `https://<publicHost>/`; check `northstar.json`. |
 
 Reversible fixes (still ask first):
 
 ```powershell
 # Restart the gateway
-Stop-ScheduledTask -TaskName 'Lumen Gateway'
+Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Start-Sleep 2; Start-ScheduledTask -TaskName 'Lumen Gateway'; Start-Sleep 4
+Start-Sleep 2; Start-ScheduledTask -TaskName 'Northstar Gateway'; Start-Sleep 4
 [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
 
 # Stop all GPU engines
@@ -239,31 +239,31 @@ foreach ($d in 'tools', 'audio') { if (Test-Path "$($b.FullName)\$d") { Copy-Ite
 
 ## 13. Do-not-touch (unless the user explicitly says so)
 
-- `C:\Lumen\` and everything in it, and the `C:\AI` junction.
+- `C:\Northstar\` and everything in it, and the `C:\AI` junction.
 - `C:\AI\secrets\`, SSH folders, `C:\AI\code-home`, the OpenCode config folder.
-- Tailscale and its `serve` config; OpenSSH Server; the "Lumen Gateway" task.
+- Tailscale and its `serve` config; OpenSSH Server; the "Northstar Gateway" task.
 - Power settings that keep an unattended host PC awake (sleep/hibernate off).
 - GPU drivers, CUDA DLLs, the Python venvs for voice/music (absolute paths baked in).
 - Model files in use (check what each engine needs before deleting anything: some engines re-download a file they find missing) and the newest deploy backups.
-- Never move Lumen into OneDrive or any synced cloud folder.
+- Never move Northstar into OneDrive or any synced cloud folder.
 
 ## 14. Contributing to this template
 
-- Keep it generic: no real hostnames, IPs, usernames, user paths, passwords, tokens, device names, locations or personal content. Use `YOUR-...` placeholders or read from `lumen.json` / `lumen.config.json`.
+- Keep it generic: no real hostnames, IPs, usernames, user paths, passwords, tokens, device names, locations or personal content. Use `YOUR-...` placeholders or read from `northstar.json` / `northstar.config.json`.
 - New personal settings go in those config files plus their `*.example.json`, never hard-coded.
 - Scan before every commit (see `docs/SECRETS.md`).
 
 ## 15. Glossary
 
-- **Host PC**: the PC that runs Lumen (the gateway, models and files). Also called the "data center" when it's a dedicated machine.
-- **Engine**: `C:\Lumen\Engine` (= `C:\AI`), or one GPU program (image, voice, music, llm).
+- **Host PC**: the PC that runs Northstar (the gateway, models and files). Also called the "data center" when it's a dedicated machine.
+- **Engine**: `C:\Northstar\Engine` (= `C:\AI`), or one GPU program (image, voice, music, llm).
 - **Gateway**: `gateway.ps1`, the web server that serves the page and controls the engines.
 - **Mode**: which engine holds the GPU.
 - **Profile**: which image model sd-server has loaded (`turbo21`, `real`, `video`, ...).
-- **Fence**: Lumen Code's rule that a session only touches its own project folder.
+- **Fence**: Northstar Code's rule that a session only touches its own project folder.
 - **Gate**: the sign-in proxy in front of OpenCode.
 - **Tailnet**: the user's private Tailscale network (optional bonus).
-- **publicHost**: the host PC's tailnet name, set in `C:\AI\config\lumen.json`. Only needed for remote access.
+- **publicHost**: the host PC's tailnet name, set in `C:\AI\config\northstar.json`. Only needed for remote access.
 
 ## 16. Fresh install runbook (Windows)
 
@@ -273,29 +273,29 @@ Do the steps in order. Each ends with a **Check**: don't move on until it passes
 
 ### Step 0. Ask the user first
 1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)
-2. NVIDIA GPU model and VRAM (`nvidia-smi`), RAM, free disk (need ~150 GB: models alone ~90 GB). Lumen runs whatever this machine can: weaker hardware means smaller models and slower results.
+2. NVIDIA GPU model and VRAM (`nvidia-smi`), RAM, free disk (need ~150 GB: models alone ~90 GB). Northstar runs whatever this machine can: weaker hardware means smaller models and slower results.
 3. Do they want only this PC, or also remote access from a laptop/phone *(bonus)*, or a second machine to deploy from *(bonus)*? If remote access: do they use Tailscale, and are MagicDNS and HTTPS certificates enabled in its admin console?
-4. Which Windows user will run Lumen? (It owns `C:\AI\secrets`.)
+4. Which Windows user will run Northstar? (It owns `C:\AI\secrets`.)
 5. Do they want voice, music and the Code workspace? (All optional. Code needs Tailscale, see section 3.)
-6. Do they keep personal notes in a local `Lumen` folder? Read it for anything already decided (section 0).
+6. Do they keep personal notes in a local `Northstar` folder? Read it for anything already decided (section 0).
 
 ### Step 1. Prerequisites
 - **NVIDIA driver** with CUDA 12 support. Check: `nvidia-smi` prints the GPU.
-- `curl.exe` is built into Windows 10+. Nothing else is needed (no Python, Node or git): Lumen's scripts download what they need.
+- `curl.exe` is built into Windows 10+. Nothing else is needed (no Python, Node or git): Northstar's scripts download what they need.
 - *(bonus, remote access)* **Tailscale**: install, sign in, turn on **MagicDNS** and **HTTPS Certificates** in the admin console. Check: `tailscale status` lists this PC.
 - *(bonus, second machine)* **OpenSSH Server**. Admin PowerShell: `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd`. Put the other machine's public key in `C:\Users\<user>\.ssh\authorized_keys` (admin accounts: `C:\ProgramData\ssh\administrators_authorized_keys`). Check: from that machine, `ssh -o BatchMode=yes <user>@<host-pc> hostname` works.
 - *(bonus, unattended PC)* **Power**: Balanced plan with sleep and hibernate off.
 
 ### Step 2. Folders and files
 ```powershell
-New-Item -ItemType Directory -Force C:\Lumen\Engine, C:\Lumen\Studio, C:\Lumen\Chats, C:\Lumen\Code | Out-Null
-cmd /c mklink /J C:\AI C:\Lumen\Engine
+New-Item -ItemType Directory -Force C:\Northstar\Engine, C:\Northstar\Studio, C:\Northstar\Chats, C:\Northstar\Code | Out-Null
+cmd /c mklink /J C:\AI C:\Northstar\Engine
 ```
 Copy this repo's `desktop\*` into `C:\AI` (so `C:\AI\gateway.ps1`, `C:\AI\mode.ps1`, `C:\AI\llm-config.ps1`, `C:\AI\gw\`, `C:\AI\web\`, `C:\AI\tools\`, `C:\AI\audio\`, `C:\AI\config\` exist), then `New-Item -ItemType Directory -Force C:\AI\logs, C:\AI\secrets, C:\AI\models, C:\AI\image-models`.
 Check: `Test-Path C:\AI\gateway.ps1` is True and `(Get-Item C:\AI).LinkType` is `Junction`.
 
 ### Step 3. Your settings (only for remote access)
-On a single PC, skip this: the gateway works without `lumen.json`. For remote access, copy `C:\AI\config\lumen.example.json` to `C:\AI\config\lumen.json` and set `publicHost` to the PC's full tailnet name (no `https://`). Optional anywhere: `paths.example.json` to `paths.json` to move Studio/Chats/Code. Check: the files parse (`Get-Content ... | ConvertFrom-Json`).
+On a single PC, skip this: the gateway works without `northstar.json`. For remote access, copy `C:\AI\config\northstar.example.json` to `C:\AI\config\northstar.json` and set `publicHost` to the PC's full tailnet name (no `https://`). Optional anywhere: `paths.example.json` to `paths.json` to move Studio/Chats/Code. Check: the files parse (`Get-Content ... | ConvertFrom-Json`).
 
 ### Step 4. Engines (not in this repo)
 Download release builds, unzip, and copy **all** files from the zip into the folder (the exe needs its DLLs next to it):
@@ -329,11 +329,11 @@ To start it automatically at boot (admin PowerShell, **[STOP]** until the user a
 $a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\AI\gateway.ps1'
 $p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
 $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-Register-ScheduledTask 'Lumen Gateway' -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $p -Settings $s
-Start-ScheduledTask 'Lumen Gateway'
+Register-ScheduledTask 'Northstar Gateway' -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $p -Settings $s
+Start-ScheduledTask 'Northstar Gateway'
 ```
 (Action, user mode and run level match the original setup; the restart/battery settings are the same ones this repo's other tasks use.)
-Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Lumen in a browser on this PC**. If not, read `C:\AI\logs\gateway.log`. For a single-PC user, the core install is now done.
+Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Northstar in a browser on this PC**. If not, read `C:\AI\logs\gateway.log`. For a single-PC user, the core install is now done.
 
 ### Step 8. Remote access *(bonus)*
 ```powershell
@@ -347,30 +347,30 @@ Check: open the tailnet address, choose Code; `mode.ps1 code` prints `ok`; `Get-
 
 ### Step 10. A second machine *(bonus)*
 Only for users who deploy or back up from another Windows PC.
-1. Copy `lumen.config.example.json` to `lumen.config.json` and fill in `publicUrl`, `desktopSsh` (`user@host-pc-ip-or-name`), `laptopRoot`.
+1. Copy `northstar.config.example.json` to `northstar.config.json` and fill in `publicUrl`, `desktopSsh` (`user@host-pc-ip-or-name`), `laptopRoot`.
 2. `scripts\deploy.ps1` pushes later changes (SSH from step 1).
-3. `tests\smoke.ps1` is the post-deploy check. Playwright tests need `LUMEN_URL`.
-4. `LumenLauncher.pyw` (run with pythonw) opens the page as an app window; put a portable ungoogled-chromium in `app\engine\` for a private window, else it uses Firefox.
+3. `tests\smoke.ps1` is the post-deploy check. Playwright tests need `NORTHSTAR_URL`.
+4. `NorthstarLauncher.pyw` (run with pythonw) opens the page as an app window; put a portable ungoogled-chromium in `app\engine\` for a private window, else it uses Firefox.
 
 ### Step 11. Final verification
 | Test | Expected |
 |---|---|
 | `tests\smoke.ps1 -Base http://127.0.0.1:1240` | 7 lines starting `ok` |
 | Chat: send "hello" | Reply streams (first load ~1 min) |
-| Studio > Image fast > a short prompt | Image appears, saved under `C:\Lumen\Studio\<yyyy-MM>\` |
+| Studio > Image fast > a short prompt | Image appears, saved under `C:\Northstar\Studio\<yyyy-MM>\` |
 | Reboot (if the boot task was created) and don't sign in | `http://127.0.0.1:1240/` still loads |
-| *(bonus)* page opens from a phone on the tailnet | Lumen loads, dark theme, no Google requests |
+| *(bonus)* page opens from a phone on the tailnet | Northstar loads, dark theme, no Google requests |
 | *(optional)* Code | Sign in, create a project, the model answers |
 
 ### Known sharp edges for installers
 - Hard-coded `C:\AI` paths: keep the junction, don't relocate Engine.
 - The first image or music load is slow (model load); the loading screen is normal.
 - Image mode starts the model named under `preload` in `C:\AI\config\models.json`, and the gateway's profiles come from the same file. Without it, image mode fails with a message saying so.
-- Port 8080 is avoided on purpose; Lumen uses 1240, 1234, 8099, 4096, 4097, 8001, 8002, 8443.
+- Port 8080 is avoided on purpose; Northstar uses 1240, 1234, 8099, 4096, 4097, 8001, 8002, 8443.
 
 ## 17. Keeping this repo current (read before changing it)
 
-This repo is the public template; the owner's real Lumen is separate and may be ahead of it. When you change something here, keep docs in step:
+This repo is the public template; the owner's real Northstar is separate and may be ahead of it. When you change something here, keep docs in step:
 
 | If you change... | Also update... |
 |---|---|
@@ -384,7 +384,7 @@ Every time, before you commit and push:
 1. `git pull --rebase` first. The owner also edits the README on GitHub; never force-push.
 2. Run `powershell -ExecutionPolicy Bypass -File scripts\check-before-push.ps1`. It checks that scripts parse, JSON is valid, and nothing personal or secret is present (it also reads the owner's gitignored `.pii-patterns.local`). Don't push if it fails.
 3. Update "Last reviewed" at the top of this file when you've re-verified it against reality.
-4. Never copy personal values (names, hosts, IPs, user paths, tokens) from the user's local `Lumen` folder into this repo.
+4. Never copy personal values (names, hosts, IPs, user paths, tokens) from the user's local `Northstar` folder into this repo.
 
 ### How to push a change (exact steps)
 Git only sends the files that changed, so a one-line fix is a one-file push; never re-download or re-upload the whole repo. From the repo folder (in PowerShell):
