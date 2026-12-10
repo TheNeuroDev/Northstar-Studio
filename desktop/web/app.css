@@ -1328,3 +1328,32 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .sel-bar .sb-del:disabled { opacity: .4; }
 .toast .t-act { margin-left: auto; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--surface-3); color: var(--text); font-size: 13px; font-weight: 600; flex: none; }
 @media (max-width: 420px) { .sel-bar button { padding: 0 11px; } .sel-bar .sb-x { padding: 0 10px; } }
+
+/* Code > Settings: MCP add-ons + the "leave private mode" question */
+.ag-addons { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ag-addons-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ag-addons-head b { display: block; font-size: 13.5px; font-weight: 550; }
+.ag-addons-head small { display: block; font-size: 12px; color: var(--faint); margin-top: 1px; }
+.ag-addons-head .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+.ag-row { display: flex; align-items: center; gap: 8px; }
+.ag-row .toggle { flex: 1; min-width: 0; }
+.ag-row .toggle small { overflow-wrap: anywhere; }
+.ag-rm { flex: none; width: 44px; height: 44px; }
+.ag-rm svg { width: 16px; height: 16px; }
+.ag-rm.armed { color: #fff; background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.55); }
+.ag-empty { font-size: 12.5px; color: var(--faint); padding: 4px 2px; }
+.mcp-cat { display: flex; flex-direction: column; gap: 10px; }
+.mcp-card { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+.mcp-card > div { flex: 1; min-width: 0; }
+.mcp-card b { display: block; font-size: 14px; font-weight: 550; }
+.mcp-card p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.mcp-card small { display: block; margin-top: 4px; font-size: 12px; color: var(--faint); }
+.mcp-card .btn { flex: none; min-width: 76px; height: 38px; }
+#mcpSheet .field .text-input + .text-input { margin-top: -2px; }
+#mcpAddOwn { height: 44px; }
+dialog.priv-sheet { width: min(520px, calc(100vw - 32px)); }
+.priv-lead { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.3); color: #f6dfa4; font-size: 14px; line-height: 1.5; font-weight: 550; }
+.priv-what { margin: 0; font-size: 13.5px; color: var(--text); }
+.priv-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.priv-sheet .sheet-actions .btn { height: 44px; }
+@media (max-width: 900px) { dialog.priv-sheet { width: 100vw; } .mcp-card { flex-wrap: wrap; } .mcp-card .btn { width: 100%; } }

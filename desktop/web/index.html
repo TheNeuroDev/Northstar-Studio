@@ -568,6 +568,9 @@
               <label class="toggle"><span><b>Read web pages</b><small>Open links and docs you paste, including GitHub files</small></span><input type="checkbox" id="agWebfetch"><span class="switch"></span></label>
               <label class="toggle"><span><b>Run shell commands without asking</b><small>Off: every command waits for your OK. On: commands can reach outside the project folder.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
               <label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>Add-ons</b><small>Extra tools from outside services (MCP). Each one connects to the internet.</small></span><button class="btn" id="agAdd" type="button">Add</button></div>
               <div class="toggles" id="agMcp"></div>
             </div>
             <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
@@ -698,6 +701,33 @@
       <input class="text-input" id="projName" type="text" maxlength="60" placeholder="my-app" autocomplete="off" spellcheck="false"></div>
     <div class="note" id="projErr" hidden></div>
     <button class="go" id="projCreate" type="button" disabled style="height:48px;margin:0">Create project</button>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="mcpSheet" aria-label="Add an add-on">
+  <div class="sheet-head"><h3>Add <em>an add-on</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <div class="mcp-cat" id="mcpCat"></div>
+    <div class="field"><div class="label"><span>Your own add-on</span><span>remote MCP server</span></div>
+      <input class="text-input" id="mcpName" type="text" maxlength="40" placeholder="Name, e.g. my-docs" autocomplete="off" spellcheck="false" autocapitalize="none">
+      <input class="text-input" id="mcpUrl" type="url" placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="url">
+      <p class="preset-note">Its tools ask you before each use. Needs a key? Put it on the desktop in secrets\mcp-NAME-token.txt (docs/SECRETS.md). Servers that need a browser sign-in aren't supported yet.</p></div>
+    <div class="note" id="mcpErr" hidden></div>
+    <button class="btn primary inline" id="mcpAddOwn" type="button" disabled>Add this add-on</button>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="privSheet" aria-labelledby="privTitle">
+  <div class="sheet-head"><h3 id="privTitle">Leave <em>private mode?</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="priv-lead">By enabling this feature, you're removing yourself from a private environment and could expose local data.</p>
+    <p class="priv-what" id="privWhat"></p>
+    <ul class="priv-list">
+      <li>The agent decides what to send, and it can include your code, file contents or what you type.</li>
+      <li>Pages and add-ons can contain hidden instructions. The agent is told to ignore them, but it isn't perfect.</li>
+      <li>You can turn it off again here at any time.</li>
+    </ul>
+    <div class="sheet-actions"><button class="btn" id="privNo" type="button">Keep it private</button><button class="btn primary inline" id="privYes" type="button">Turn it on</button></div>
   </div>
 </dialog>
 
