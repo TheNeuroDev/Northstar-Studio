@@ -15,6 +15,7 @@
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/clip-ai.css">
 </head>
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="vignette"></div><div class="grain"></div></div>
@@ -43,6 +44,9 @@
       <div class="engine" id="engine" data-state="unknown" role="status" aria-live="polite">
         <span class="dot"></span><span id="engineText">Connecting<span class="long"> to desktop</span>…</span>
       </div>
+      <button class="gpu-btn" id="gpuBtn" type="button" hidden aria-label="Unload the model to free the GPU" title="Unload the model to free the GPU">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/></svg>
+      </button>
     </div>
   </header>
 
@@ -192,7 +196,7 @@
             <div class="field">
               <div class="label"><span>Steps</span><span id="editStepsOut">40</span></div>
               <input type="range" id="editSteps" min="20" max="60" step="1" value="40" aria-label="Sampling steps">
-              <p class="hint">Fewer steps are faster but softer.</p>
+              <p class="hint" id="editStepsHint">Fewer steps are faster but softer.</p>
             </div>
           </div>
         </details>
@@ -311,6 +315,69 @@
         </div>
       </div>
 
+      <!-- CLIP -->
+      <div class="panel" data-panel="clip" role="tabpanel">
+        <div class="panel-head"><h2>Clip <em>a video</em></h2><span class="model" data-label="clip">autoclip · local</span></div>
+        <div class="field">
+          <div class="label"><span>Video</span><span id="clipSourceNote"></span></div>
+          <div class="seg" id="clipSources" role="group" aria-label="Where the video comes from"></div>
+        </div>
+        <div class="field" id="clipFileField" hidden>
+          <div class="label"><span>Video file</span><span id="clipFileState"></span></div>
+          <div class="clip-file" id="clipFile"></div>
+          <input type="file" id="clipFileInput" accept="video/*,.mp4,.mov,.m4v,.mkv,.webm,.avi" hidden>
+        </div>
+        <div class="field" id="clipLinkField">
+          <label class="label" for="clipUrl"><span>Video link</span><span id="clipUrlState"></span></label>
+          <div class="prompt-wrap">
+            <textarea id="clipUrl" class="text line" rows="1" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="YouTube, Dropbox, Drive, OneDrive or Frame.io link"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" id="clipPaste" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="4" rx="1.5"/><path d="M9 6H7a2 2 0 00-2 2v11a2 2 0 002 2h10a2 2 0 002-2V8a2 2 0 00-2-2h-2"/></svg>Paste</button>
+              <button class="tool right" data-clear="clipUrl" type="button">Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <div class="label"><span>How many clips</span><span>best moments first</span></div>
+          <div class="seg" id="clipCounts" role="group" aria-label="Number of clips"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Suggested clip length</span><span id="clipLenOut">Auto</span></div>
+          <input type="range" id="clipLen" min="0" max="7" step="1" value="0" aria-label="Suggested clip length">
+          <p class="hint" id="clipLenHint"></p>
+        </div>
+        <div class="field">
+          <div class="label"><span>Shape</span><span id="clipRatioNote">Shorts, Reels, TikTok</span></div>
+          <div class="seg" id="clipRatios" role="group" aria-label="Clip shape"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Captions</span><span id="clipStyleNote"></span></div>
+          <div class="seg" id="clipStyles" role="group" aria-label="Caption style"></div>
+        </div>
+        <p class="hint">Whisper writes the captions, your Chat model picks the moments, and the speaker stays in frame. It all runs on your desktop. A 15-minute video takes a few minutes.</p>
+        <div class="note" id="clipNote" hidden></div>
+        <div class="field clip-ask">
+          <label class="label" for="clipAsk"><span>Instructions for AI</span><span>saved separately for each</span></label>
+          <div class="seg cai-for" id="clipAskFor" role="group" aria-label="Write for"></div>
+          <div class="prompt-wrap">
+            <textarea id="clipAsk" class="text" rows="3" placeholder="e.g. Write an intriguing description with 5 relevant hashtags"></textarea>
+            <div class="prompt-tools">
+              <button class="tool right" data-clear="clipAsk" type="button">Clear</button>
+            </div>
+          </div>
+          <div class="cai-max">
+            <label for="clipAskMax">Max characters</label>
+            <input type="number" id="clipAskMax" inputmode="numeric" min="10" max="5000" step="1" placeholder="No limit">
+            <span>Lumen checks the length itself and re-asks the AI if it goes over.</span>
+          </div>
+          <p class="hint">Your Chat model reads this plus what's said in each clip. Pick YouTube or Instagram, then tap Write on a clip and Copy. Instagram is capped at 5 hashtags.</p>
+        </div>
+        <div class="field clip-lib" id="clipLib">
+          <div class="label"><span>Your clips</span><span id="clipLibCount"></span></div>
+          <div class="clip-list" id="clipList"></div>
+        </div>
+      </div>
+
       <div class="go-wrap">
         <div class="queue" id="queue" aria-label="Queue"></div>
         <button class="go" id="goBtn" type="button">
@@ -333,9 +400,16 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input id="search" type="search" placeholder="Search prompts" aria-label="Search prompts">
         </label>
+        <button type="button" class="sel-btn" id="selBtn" aria-pressed="false">Select</button>
       </div>
     </div>
     <div class="grid" id="grid"></div>
+    <div class="sel-bar" id="selBar" role="toolbar" aria-label="Selection" hidden>
+      <button type="button" class="sb-x" id="selCancel" aria-label="Stop selecting">Cancel</button>
+      <output class="sb-n" id="selCount" aria-live="polite">0 selected</output>
+      <button type="button" class="sb-all" id="selAll">Select all</button>
+      <button type="button" class="sb-del" id="selDel" disabled>Delete</button>
+    </div>
     <div class="arch-empty" id="archEmpty" hidden><b>Nothing here yet.</b>Your first creation will land here the moment it's done.</div>
     <div id="sentinel" style="height:1px"></div>
   </section>
@@ -411,8 +485,7 @@
       <h1>Build it<br><em>with an agent.</em></h1>
       <p>A coding agent that reads, edits and runs your projects on the desktop. Plan, build and hand work to sub-agents, all on your own GPU.</p>
       <div class="code-cta">
-        <a class="go" id="codeOpen" href="#" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Open workspace</a>
-        <button class="btn" id="codeNew" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New project</button>
+        <button class="go" id="codeNew" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New project</button>
         <div class="note info" id="codeNote" hidden></div>
       </div>
       <div class="code-model" id="codeModelRow" hidden>
@@ -485,9 +558,20 @@
         </section>
         <section class="ws-pane set" id="wsSet" role="tabpanel" aria-label="Settings" hidden>
           <div class="pane-head">
-            <div class="pane-title"><b>All Lumen Code projects</b><small id="setMeta"></small></div>
+            <div class="pane-title"><b>Code settings</b><small id="setMeta"></small></div>
             <button class="icon-btn" id="setRefresh" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></button>
           </div>
+          <details class="set-agent" id="setAgent" open>
+            <summary><b>What the agent may do</b><small>every project</small></summary>
+            <div class="toggles">
+              <label class="toggle"><span><b>Web search</b><small>Look things up online (OpenCode's built-in search, no key needed)</small></span><input type="checkbox" id="agWebsearch"><span class="switch"></span></label>
+              <label class="toggle"><span><b>Read web pages</b><small>Open links and docs you paste, including GitHub files</small></span><input type="checkbox" id="agWebfetch"><span class="switch"></span></label>
+              <label class="toggle"><span><b>Run shell commands without asking</b><small>Off: every command waits for your OK. On: commands can reach outside the project folder.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
+              <label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label>
+              <div class="toggles" id="agMcp"></div>
+            </div>
+            <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
+          </details>
           <div class="set-bar">
             <label class="chk"><input type="checkbox" id="setAll"><span>Select all</span></label>
             <span class="set-sel" id="setSel">None selected</span>
@@ -590,6 +674,11 @@
     <div class="field"><div class="label"><span>Persona</span></div><div class="seg" id="presetSeg"></div><p class="preset-note" id="presetNote"></p></div>
     <div class="field"><div class="label"><span>System prompt</span><span>this chat</span></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
     <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"></div>
+    <div class="field mem"><div class="label"><span>Memory</span><span id="memCount">every chat</span></div>
+      <label class="toggle"><span><b>Use memory</b><small>Notes below are given to the model in every chat. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
+      <div class="mem-list" id="memList"></div>
+      <div class="mem-add"><input class="text-input" id="memNew" type="text" maxlength="1000" placeholder="Add something to remember" autocomplete="off"><button class="btn inline" id="memAddBtn" type="button">Add</button></div>
+    </div>
   </div>
 </dialog>
 
@@ -658,5 +747,6 @@
 
 <script src="/gw/ui.js"></script>
 <script src="/app.js"></script>
+<script src="/clip-ai.js"></script>
 </body>
 </html>

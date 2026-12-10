@@ -13,6 +13,7 @@
 | Laptop settings: page URL, SSH target, laptop folder | `lumen.config.json` in the repo root (gitignored) | you (copy `lumen.config.example.json`) |
 | SSH key (laptop → desktop) | your Windows user's `.ssh` + ssh-agent | `ssh-keygen`, then add the public key to the desktop's `authorized_keys` |
 | Electricity rate (cost tracker) | `C:\AI\config\electricity.json` | the page (Cost panel) |
+| GitHub token for the Code GitHub add-on (optional) | `C:\AI\secrets\github-token.txt` (desktop), one line | you (see below) |
 | Hugging Face / other API tokens | your user profile (for example `huggingface-cli login`) | you |
 
 ## Set up the Code login
@@ -20,6 +21,16 @@
 1. On the desktop: `powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1` (makes a random password).
 2. To pick your own login from the laptop: `powershell -ExecutionPolicy Bypass -File scripts\set-opencode-login.ps1`.
    It asks for the username and password, sends them over SSH on stdin (never on a command line or in a laptop file), and restarts OpenCode.
+
+## GitHub add-on token (optional)
+
+The Code page's GitHub add-on lets the agent read repositories, files, issues and pull requests without cloning them. It uses GitHub's own MCP server, read-only.
+
+1. On github.com: Settings > Developer settings > Fine-grained tokens > Generate new token. For public repos only, choose "Public repositories (read-only)"; for your private ones, pick them and give Contents, Issues and Pull requests read-only access.
+2. On the desktop, save it as the only line of `C:\AI\secrets\github-token.txt` (Notepad is fine). Don't paste it into a chat or the page.
+3. In Lumen: Code > Settings > GitHub add-on, then Restart workspace.
+
+`mode.ps1` reads the file into an environment variable when it starts OpenCode, so the token never sits in `opencode.json`. Delete the file to turn the add-on off for good.
 
 ## Lock down the secrets folder (recommended)
 

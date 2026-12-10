@@ -1,4 +1,7 @@
-﻿# Pull-only, versioned backup of the Data Center's C:\Lumen\{Studio,Chats,Code} to this laptop.
+# Pull-only, versioned backup of the Data Center's C:\Lumen\{Studio,Chats,Code,Engine} to this laptop.
+# Engine = the app itself: engines, settings, scripts. Left out: model weights (re-download them; the list is in
+# Engine\config\MODELS.md), secrets, logs, deploy backups, Python environments and download caches (setup scripts
+# rebuild those), and the clip engine's work files.
 # Only two things run on the Data Center, both read-only: a file listing and `tar -c` (stdout).
 # Layout: <laptopRoot>\Backups\DataCenter\current\  = latest copy
 #         <laptopRoot>\Backups\DataCenter\versions\<stamp>\  = files that were changed or deleted at that run
@@ -30,10 +33,11 @@ try {
     $remote = @'
 $ErrorActionPreference='SilentlyContinue'; $ProgressPreference='SilentlyContinue'
 $sb = New-Object Text.StringBuilder
-foreach ($d in 'Studio','Chats','Code') {
+$skip = '^Engine\\(secrets|logs|archive|code-home|dl|models|image-models)\\|^Engine\\clip\\hf\\|\.(safetensors|bin|pt|pth|ckpt|gguf|onnx)$|\\models--[^\\]+\\|^Engine\\tools\\uv-cache\\|^Engine\\clip\\(\.venv|home|uploads)\\|^Engine\\audio\\[^\\]+\\\.venv\\|\\__pycache__\\'
+foreach ($d in 'Studio','Chats','Code','Engine') {
   Get-ChildItem "C:\Lumen\$d" -Recurse -File -Force | ForEach-Object {
     $rel = $_.FullName.Substring(9)   # strip 'C:\Lumen\'
-    if ($rel -match '(^|\\)secrets(\\|$)' -or $_.Name -like '.env*') { return }
+    if ($rel -match '(^|\\)secrets(\\|$)' -or $_.Name -like '.env*' -or $rel -match $skip) { return }
     [void]$sb.Append($rel).Append("`t").Append($_.Length).Append("`t").Append([long]($_.LastWriteTimeUtc - [datetime]'1970-01-01').TotalSeconds).Append("`n")
   }
 }
@@ -77,7 +81,9 @@ foreach ($d in 'Studio','Chats','Code') {
         Remove-Item $tarFile, "$Root\pull.err" -ErrorAction SilentlyContinue
         foreach ($rel in $changed) {
             $src = "$stage\$rel"
-            if (-not (Test-Path -LiteralPath $src) -or (Get-Item -LiteralPath $src).Length -ne [long]($now[$rel] -split "`t")[0]) { $failed += $rel; continue }
+            # The cost ledger is rewritten every few seconds, so its size moves between the listing and the copy.
+            $live = $rel -like 'Engine\energy\*'
+            if (-not (Test-Path -LiteralPath $src) -or (-not $live -and (Get-Item -LiteralPath $src).Length -ne [long]($now[$rel] -split "`t")[0])) { $failed += $rel; continue }
             $dst = "$Cur\$rel"
             if (Test-Path -LiteralPath $dst) { $v = "$Ver\$stamp\$rel"; New-Item -ItemType Directory -Force (Split-Path $v) | Out-Null; Move-Item -LiteralPath $dst $v -ErrorAction Stop }
             New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
@@ -95,6 +101,8 @@ foreach ($d in 'Studio','Chats','Code') {
     [IO.File]::WriteAllLines($Manifest, [string[]]$lines, (New-Object Text.UTF8Encoding $false))
     # 5. Retention.
     Get-ChildItem $Ver -Directory | Where-Object { $_.CreationTime -lt (Get-Date).AddDays(-$KeepDays) } | Remove-Item -Recurse -Force
+    # Big files (over 1 GB) in versions are kept 30 days only.
+    Get-ChildItem $Ver -Directory | Where-Object { $_.CreationTime -lt (Get-Date).AddDays(-30) } | ForEach-Object { Get-ChildItem $_.FullName -Recurse -File | Where-Object Length -gt 1GB | Remove-Item -Force }
 
     $mb = '{0:N0}' -f ((Get-ChildItem $Cur -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
     Log "OK: $($now.Count) files ($mb MB), pulled $($changed.Count - $failed.Count), deleted-upstream $($deleted.Count), failed $($failed.Count)"

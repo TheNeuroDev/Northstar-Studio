@@ -16,7 +16,7 @@
       }
     }
   },
-  "_ui_comment": "OPTIONAL 'ui' block. Without it the page builds its image picker from your profiles. labels: key -> name shown. picker: [key, button label, note]. steps: key -> [min, max, default, hint]. alias: a picker key that runs another profile's weights. sampler: key -> extra sample_params sent with each request (see the model's stable-diffusion.cpp docs). sizeMp: key -> {draft, standard, high} megapixels. engines: names shown for voice and music. defaultModel / editProfile / fallbackProfile / preloadProfile: profile keys (preloadProfile = the one in 'preload').",
+  "_ui_comment": "OPTIONAL 'ui' block. Without it the page builds its image picker from your profiles. labels: key -> name shown. picker: [key, button label, note]. steps: key -> [min, max, default, hint]. alias: a picker key that runs another profile's weights. sampler: key -> extra sample_params sent with each request (see the model's stable-diffusion.cpp docs); a sampler may give shift_sigmas {sigmas, base_shift, max_shift} instead of custom_sigmas, and the page shifts those sigmas for each image size the way diffusers' dynamic exponential shift does (what Lightning-style distilled models were trained on). sizeMp: key -> {draft, standard, high} megapixels. engines: names shown for voice and music. defaultModel / editProfile / fallbackProfile / preloadProfile: profile keys (preloadProfile = the one in 'preload').",
   "ui": {
     "picker": [
       [

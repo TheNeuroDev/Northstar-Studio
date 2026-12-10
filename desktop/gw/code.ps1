@@ -12,6 +12,10 @@ function Start-Work($script, $argList) {
     [void]$LlmJobs.Add($job)
     return $job
 }
+# Deletes that could not finish (a file was still locked): the project was already moved out of the list.
+foreach ($x in @(Get-ChildItem -LiteralPath $CodeRoot -Directory -Filter '.deleting-*' -ErrorAction SilentlyContinue)) {
+    try { Remove-Item -LiteralPath $x.FullName -Recurse -Force -ErrorAction Stop; Log "code: removed $($x.Name)" } catch {}
+}
 function Project-Dir($name) {
     if (-not $name -or $name -match '[\\/:]' -or $name -in '.', '..' -or $name.StartsWith('.')) { return $null }
     $d = Join-Path $CodeRoot $name
@@ -334,8 +338,15 @@ function Handle-CodeFiles($ctx, $m, $path) {
         foreach ($n in @($data['names'])) {
             $d = Project-Dir ([string]$n)
             if (-not $d) { continue }
-            try { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Stop; [void]$gone.Add([string]$n); Log "code project deleted: $d" }
-            catch { [void]$failed.Add([ordered]@{ name = [string]$n; error = "$($_.Exception.Message)" }) }
+            if (@($Tasks.Values | Where-Object { $_.kind -eq 'import' -and $_.status -eq 'running' -and [string]$_.dir -eq $d }).Count) {
+                [void]$failed.Add([ordered]@{ name = [string]$n; error = 'It is still being imported. Delete it when that finishes.' }); continue
+            }
+            # Move it aside first (one rename: all or nothing), so a locked file can't leave a half-deleted project.
+            $tmp = Join-Path $CodeRoot ".deleting-$([DateTime]::Now.Ticks)"
+            try { [IO.Directory]::Move($d, $tmp) }
+            catch { [void]$failed.Add([ordered]@{ name = [string]$n; error = 'A file in it is open (in Code, an editor or a terminal). Close it and try again.' }); Log "code project delete refused: $d ($($_.Exception.Message))"; continue }
+            [void]$gone.Add([string]$n); Log "code project deleted: $d"
+            try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Log "code: $tmp left for the next start ($($_.Exception.Message))" }
         }
         Send-Json $ctx 200 ([ordered]@{ ok = ($failed.Count -eq 0); deleted = $gone.ToArray(); failed = $failed.ToArray() }); return $true
     }
@@ -428,4 +439,52 @@ function Rename-CodeProject($from, $to) {
     }
     Log "code project renamed: $old -> $new ($sessions OpenCode sessions moved)"
     return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $sessions } }
+}
+
+# ---------------- Code settings: what the agent may do (C:\AI\config\code-settings.json, llm-config.ps1) ----------------
+#   GET  /gw/code/settings   {websearch, webfetch, bash, github, github_token, mcp:[{name, enabled, kind}], workspace}
+#   POST /gw/code/settings   {websearch?, webfetch?, bash?, github?, mcp?:{name: on}} -> same as GET; saved for the next start
+#   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
+function Code-SettingsOut {
+    $cs = Get-CodeSettings
+    $list = New-Object System.Collections.ArrayList
+    foreach ($k in $cs.mcp.Keys) {
+        $e = $cs.mcp[$k]
+        [void]$list.Add([ordered]@{ name = [string]$k; enabled = -not ($e.ContainsKey('enabled') -and $e['enabled'] -eq $false); kind = [string]$e['type'] })
+    }
+    return [ordered]@{
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; github = [bool]$cs.github
+        github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
+        mcp = $list.ToArray(); workspace = [bool]((Ping "$Code/") -gt 0)
+    }
+}
+$CodeApply = $null   # @{ proc; outFile; started }: the running mode.ps1 ocsync
+function Handle-CodeSettings($ctx, $m, $path) {
+    if ($path -ne '/gw/code/settings' -and $path -ne '/gw/code/settings/apply') { return $false }
+    if ($m -eq 'GET' -and $path -eq '/gw/code/settings') { Send-Json $ctx 200 (Code-SettingsOut); return $true }
+    if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+    if ($path -eq '/gw/code/settings') {
+        $data = Read-Json $ctx
+        $cs = Get-CodeSettings
+        foreach ($k in 'websearch', 'webfetch', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        if ($data.ContainsKey('bash')) {
+            if ([string]$data['bash'] -notin 'ask', 'allow') { Send-Json $ctx 400 @{ error = "bash must be 'ask' or 'allow'." }; return $true }
+            $cs.bash = [string]$data['bash']
+        }
+        if ($data['mcp'] -is [System.Collections.IDictionary]) {
+            foreach ($k in $data['mcp'].Keys) { if ($cs.mcp.Contains($k)) { $cs.mcp[$k]['enabled'] = [bool]$data['mcp'][$k] } }
+        }
+        try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) github=$($cs.github)"
+        Send-Json $ctx 200 (Code-SettingsOut); return $true
+    }
+    # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)
+    if ($script:CodeApply -and -not $script:CodeApply.proc.HasExited) { Send-Json $ctx 202 @{ ok = $true; applying = $true }; return $true }
+    if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'The desktop is switching models. Try again in a moment.' }; return $true }
+    $out = Join-Path $env:TEMP 'lumen-mode-ocsync.txt'
+    $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $out `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'ocsync')
+    $script:CodeApply = @{ proc = $p; outFile = $out; started = Get-Date }
+    Log 'code settings: applying (mode.ps1 ocsync)'
+    Send-Json $ctx 202 @{ ok = $true; applying = $true }; return $true
 }

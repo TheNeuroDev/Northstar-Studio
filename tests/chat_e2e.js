@@ -35,7 +35,7 @@ async function run(browser, name, opts) {
   page.on('console', m => { if (m.type() === 'error') errs.push(`console: ${m.text()}`); });
   const shot = s => page.screenshot({ path: path.join(OUT, `chat-${name}-${s}.png`) });
   log(`[${name}] open ${URL}`);
-  await page.goto(URL, { waitUntil: 'networkidle', timeout: 60000 });
+  await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
   await waitBoot(page, 'initial');
 
   await page.click('#views button[data-view="chat"]');

@@ -115,3 +115,35 @@ function Get-ModelsCfg {
     } catch { $r.error = "cannot read ${f}: $($_.Exception.Message)" }
     return $r
 }
+
+# C:\AI\config\code-settings.json: what the Code agent (OpenCode) may do. The page's Code > Settings tab writes it;
+# mode.ps1 (Sync-OpenCodeConfig) turns it into OpenCode's permissions and MCP add-ons. Not in git.
+#   websearch  true|false      web search tool (OpenCode's built-in, Exa's hosted search, no key)   default true
+#   webfetch   true|false      read web pages and links the user pastes                             default true
+#   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
+#   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
+#                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
+#   mcp        { name: {...} } your own MCP add-ons, passed to OpenCode's "mcp" config as they are
+#                              (type 'remote' + url, or 'local' + command; "enabled" is the page's toggle)
+# The fence (file tools stay in the project folder: external_directory deny) is not a setting.
+$CodeSettingsFile = "$LlmCfgDir\code-settings.json"
+$CodeGithubToken  = 'C:\AI\secrets\github-token.txt'
+function Get-CodeSettings {
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; github = $false; mcp = [ordered]@{} }
+    if (Test-Path -LiteralPath $CodeSettingsFile) {
+        try {
+            $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
+            foreach ($k in 'websearch', 'webfetch', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
+            if ($d -and $d['mcp'] -is [System.Collections.IDictionary]) {
+                foreach ($k in $d['mcp'].Keys) { if ($k -ne 'github' -and $k -match '^[A-Za-z0-9_-]{1,40}$' -and $d['mcp'][$k] -is [System.Collections.IDictionary]) { $c.mcp[$k] = $d['mcp'][$k] } }
+            }
+        } catch {}
+    }
+    return $c
+}
+function Save-CodeSettings($c) {
+    $tmp = "$CodeSettingsFile.tmp"
+    [IO.File]::WriteAllText($tmp, ($c | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
+    Move-Item -LiteralPath $tmp -Destination $CodeSettingsFile -Force
+}

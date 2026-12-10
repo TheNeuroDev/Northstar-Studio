@@ -31,6 +31,10 @@ $Files = @(
     @('text_encoders',    'Qwen3-VL-8B-mmproj-F16.gguf',      "$HF/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/main/mmproj-F16.gguf"),
     # Fast image mode ('turbo21' in the page): Qwen-Image 2.1 Turbo, 8 steps, same encoder + VAE as 2.1 (7.6 GB).
     @('diffusion_models', 'qwen-image-2.1-turbo-Q8_0.gguf',   "$HF/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/main/qwen-image-2.1-turbo-Q8_0.gguf"),
+    # Edit (since 2026-12-06, 'lightning' in models.json): Qwen-Image 2.1 with lightx2v's 4-step Lightning LoRA fused in,
+    # same encoder, vision projector + VAE as 2.1 (7.6 GB). Third-party fuse; SHA-256 of the file checked on 2026-12-06:
+    # bd5ba707ace8395fdcf7c8c0a9a97674e08211530f4082cfdb3fa8f343190251.
+    @('diffusion_models', 'qwen-image-2.1-lightning-4step-Q8_0.gguf', "$HF/darioooooo0o/Lightning-4step-Qwen-Image-2.1-GGUF/resolve/main/qwen-image-2.1-lightning-4step-Q8_0.gguf"),
     # Z-Image Turbo: the model sd-server preloads when the image engine starts (mode.ps1 $ImgArgs) + its encoder and VAE.
     @('diffusion_models', 'z_image_turbo-Q8_0.gguf',          "$HF/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q8_0.gguf"),
     @('text_encoders',    'Qwen3-4B-Instruct-2507-Q4_K_M.gguf', "$HF/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"),

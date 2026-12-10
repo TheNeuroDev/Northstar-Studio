@@ -26,7 +26,7 @@ async function run(browser, name, opts) {
   page.on('pageerror', e => errs.push(`pageerror: ${e}`));
   page.on('console', m => { if (m.type() === 'error' && !/favicon|401|ERR_ABORTED|status of 499|CORS policy|ERR_FAILED/.test(m.text())) errs.push(`console: ${m.text()}`); });
   const shot = s => page.screenshot({ path: path.join(OUT, `codetabs-${name}-${s}.png`) });
-  await page.goto(URL, { waitUntil: 'networkidle', timeout: 60000 });
+  await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
   await waitBoot(page, 'initial');
   const projects = await page.evaluate(() => fetch('/gw/code/projects').then(r => r.json()));
   const p = projects.projects.find(x => x.name === PROJECT);

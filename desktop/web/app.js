@@ -18,6 +18,7 @@ const IC = {
   download: svg('<path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/>'),
   remix: svg('<path d="M4 7h11a4 4 0 010 8H8m0 0l3-3m-3 3l3 3"/>'),
   reroll: svg('<path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/>'),
+  memory: svg('<path d="M6 4.5h12a1.5 1.5 0 011.5 1.5v14l-7.5-4-7.5 4V6A1.5 1.5 0 016 4.5z"/>'),
   copy: svg('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2"/>'),
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
@@ -34,27 +35,32 @@ const IC = {
   send: svg('<path d="M12 19V5m0 0l-6 6m6-6l6 6"/>', 'stroke-width="2.2"'),
   stop: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>',
   folder: svg('<path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>'),
-  chat: svg('<path d="M5 18.5V7a2.5 2.5 0 012.5-2.5h9A2.5 2.5 0 0119 7v6.5a2.5 2.5 0 01-2.5 2.5H9z"/>')
+  chat: svg('<path d="M5 18.5V7a2.5 2.5 0 012.5-2.5h9A2.5 2.5 0 0119 7v6.5a2.5 2.5 0 01-2.5 2.5H9z"/>'),
+  clip: svg('<circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.6 8.1L20 18M8.6 15.9L20 6"/>'),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  share: svg('<path d="M12 15V4m0 0L8 8m4-4l4 4"/><path d="M7 11H6a2 2 0 00-2 2v6a2 2 0 002 2h12a2 2 0 002-2v-6a2 2 0 00-2-2h-1"/>')
 };
 
 /* ---------------- models & modes ---------------- */
 // Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\AI\config\models.json).
 const UI = window.LUMEN_UI || {};
 const PROFILE_LABEL = Object.assign({}, UI.labels);
-const ENGINE_LABEL = Object.assign({ image: 'Images', voice: 'Voice', music: 'Music', llm: 'Chat', code: 'Code' }, UI.engines);
+const ENGINE_LABEL = Object.assign({ image: 'Images', voice: 'Voice', music: 'Music', llm: 'Chat', code: 'Code', clip: 'autoclip' }, UI.engines);
 const MODES = [
   { key: 'image', label: 'Image', icon: IC.image, go: 'Generate', verb: 'image' },
   { key: 'edit', label: 'Edit', icon: IC.edit, go: 'Edit image', verb: 'edit' },
   { key: 'video', label: 'Video', icon: IC.video, go: 'Make video', verb: 'video' },
   { key: 'voice', label: 'Voice', icon: IC.voice, go: 'Speak', verb: 'clip' },
-  { key: 'music', label: 'Music', icon: IC.music, go: 'Compose', verb: 'song' }
+  { key: 'music', label: 'Music', icon: IC.music, go: 'Compose', verb: 'song' },
+  { key: 'clip', label: 'Clip', icon: IC.clip, go: 'Make clips', verb: 'clip job' }
 ];
 const HERO = {
   image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in the archive.'],
   edit: ['Change anything,<br><em>keep the rest.</em>', 'Pick an image, say what should change, and the model repaints just that part.'],
   video: ['Set it<br><em>in motion.</em>', 'Experimental. Describe a shot, or start from one of your images, and the model turns it into a short, often wonderfully wrong clip.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
-  music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.']
+  music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
+  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube, Dropbox, Google Drive, OneDrive or Frame.io link, or upload a video. Lumen finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.']
 };
 const RATIOS = [['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['21:9',21,9]];
 const SIZES = [['draft','Draft',0.5],['standard','Standard',1.0],['high','High',1.6]];
@@ -66,6 +72,19 @@ const stepRange = m => STEP_RANGE[m] || STEP_DEFAULT;
 // Picker keys that run on another profile's weights (for example a higher-resolution variant of one model).
 const engProfile = m => (UI.alias && UI.alias[m]) || m;
 const SAMPLER = UI.sampler || {};   // key -> extra sample_params for that model (guidance, sampler, sigmas, ...)
+// sample_params for one profile at one size. A sampler entry may give "shift_sigmas" ({sigmas, base_shift, max_shift}):
+// the base sigmas under diffusers' dynamic exponential shift for this image's token count (16 px per token, mu runs
+// from base_shift at 256 tokens to max_shift at 8192), then 0. Distilled models (Lightning) were trained on that schedule.
+function samplerFor(key, w, h) {
+  const sp = Object.assign({}, SAMPLER[key]), sh = sp.shift_sigmas;
+  delete sp.shift_sigmas;
+  if (sh) {
+    const seq = (w / 16) * (h / 16), e = Math.exp(sh.base_shift + (sh.max_shift - sh.base_shift) * (seq - 256) / (8192 - 256));
+    sp.custom_sigmas = sh.sigmas.map(s => +(e / (e + (1 / s - 1))).toFixed(6)).concat(0);
+    sp.sample_steps = sh.sigmas.length;
+  }
+  return sp;
+}
 const SIZE_MP = UI.sizeMp || {};    // key -> { draft, standard, high } megapixels, for models that need their own sizes
 const DEFAULT_MODEL = UI.defaultModel || (IMG_MODELS[0] || [''])[0];
 const EDIT_PROFILE = UI.editProfile || DEFAULT_MODEL;
@@ -83,6 +102,35 @@ const VID_DIMS = { '480': { '16:9': [832, 480], '9:16': [480, 832], '1:1': [640,
                    '704': { '16:9': [1280, 704], '9:16': [704, 1280], '1:1': [960, 960] } };
 const VID_LEN = [['2', '2s', 49], ['3', '3s', 73], ['5', '5s', 121]];
 const VID_FPS = 24;
+const CLIP_COUNTS = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5'], ['8', '8']];
+const CLIP_RATIOS = [['9:16', '9:16'], ['1:1', '1:1'], ['16:9', '16:9']];
+const CLIP_RATIO_NOTE = { '9:16': 'Shorts, Reels, TikTok', '1:1': 'Square feed posts', '16:9': 'Widescreen' };
+const CLIP_STYLES = [['bold_pop', 'Pop'], ['karaoke_fill', 'Karaoke'], ['clean_lower', 'Clean'], ['boxed', 'Boxed']];
+const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fill: 'words fill as they are spoken', clean_lower: 'quiet lower third', boxed: 'text on a solid block' };
+// Suggested clip length: slider stops in seconds (0 = Auto, autoclip's own 20–75 s from C:\AI\clip\home\config.json).
+// A target becomes a range the Chat model is told to pick within; clips still end on a full sentence.
+const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
+const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;
+const CLIP_SOURCES =[['link', 'Paste a link'], ['file', 'Upload a video']];
+const CLIP_SOURCE_NOTE = { link: 'YouTube, Dropbox, Drive, OneDrive, Frame.io: the desktop downloads it', file: 'from this device, up to 4 GB' };
+const CLIP_EXT = /\.(mp4|mov|m4v|mkv|webm|avi)$/i;
+const CLIP_MAX = 4 * 1024 ** 3;
+// A YouTube video link the gateway accepts (watch, youtu.be, Shorts, live).
+const CLIP_YT = /^https:\/\/(www\.|m\.|music\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)[\w\-?=&%.#\/]+$/;
+// Any other https link (Dropbox, Google Drive, OneDrive, Frame.io share links, a direct video link): the desktop downloads it.
+const CLIP_LINK = /^https:\/\/[a-z0-9.\-]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i;
+const CLIP_YT_HOST = /^https:\/\/[^\/]*(youtube\.com|youtu\.be)([:\/]|$)/i;
+function clipUrlOk(v) { return v.length <= 2000 && (CLIP_YT.test(v) || (CLIP_LINK.test(v) && !CLIP_YT_HOST.test(v))); }
+function clipUrlKind(v) {
+  if (!clipUrlOk(v)) return CLIP_YT_HOST.test(v) ? 'not a YouTube video link' : 'not a link';
+  const h = v.replace(/^https:\/\//i, '').split(/[\/?#:]/)[0].toLowerCase();
+  if (CLIP_YT.test(v)) return 'YouTube video';
+  if (/(^|\.)dropbox\.com$/.test(h)) return 'Dropbox link';
+  if (/^(drive|docs|drive\.usercontent)\.google\.com$/.test(h)) return 'Google Drive link';
+  if (/(^|\.)(1drv[.]ms|onedrive[.]live[.]com|sharepoint[.]com)$/.test(h)) return 'OneDrive link';
+  if (/(^|\.)(f\.io|fio\.co|frame\.io)$/.test(h)) return 'Frame.io link';
+  return 'video link';
+}
 const VOICE_TAGS = ['[laugh]', '[chuckle]', '[sigh]', '[gasp]', '[cough]', '[clear throat]', '[sniff]', '[groan]', '[shush]'];
 const IDEAS = {
   image: [
@@ -139,7 +187,8 @@ const IDEAS = {
     'Smooth jazz trio, brushed drums, upright bass, late-night piano, relaxed',
     'Euphoric progressive house, rolling bassline, airy pads, big festival drop, 126 BPM',
     'Delta blues, slide guitar, stomping foot percussion, gritty raspy vocals'
-  ]
+  ],
+  clip: []
 };
 
 /* ---------------- settings ---------------- */
@@ -153,7 +202,8 @@ const DEFAULTS = {
   edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true },
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
   voice: { text: '', voice: '', temp: 0.8 },
-  music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false }
+  music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
+  clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 }
 };
 const cfg = (() => {
   const saved = store.get('settings2', null);
@@ -167,8 +217,8 @@ const cfg = (() => {
   if (typeof c.image.steps !== 'object') c.image.steps = Object.assign({}, DEFAULTS.image.steps);
   if (!IMG_MODELS.some(m => m[0] === c.image.model)) c.image.model = DEFAULT_MODEL;
   if (!MODES.some(m => m.key === c.mode)) c.mode = 'image';
-  if (!c.edit.v21) { c.edit.v21 = true; c.edit.steps = 40; }   // older pages stored a 20-step default; the edit model is tuned for 40
-  c.edit.steps = Math.min(60, Math.max(20, +c.edit.steps || 40));
+  { const [lo, hi, def] = stepRange(EDIT_PROFILE);   // a stored step count outside the edit model's range (another model's) resets to its default
+    if (!c.edit.v21 || !(+c.edit.steps >= lo && +c.edit.steps <= hi)) { c.edit.v21 = true; c.edit.steps = def; } }
   return c;
 })();
 const save = () => store.set('settings2', cfg);
@@ -181,11 +231,37 @@ async function req(url, opts = {}) {
   return d;
 }
 const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body || {}) });
+// Debug log: what this page saw (drops, retries, sleep/wake), never message text. Kept in localStorage until
+// the desktop has it, so events from a lost connection arrive later. Ends up in logs\chat-debug.log.
+const Dbg = (() => {
+  const V = 'b1203a', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
+  if (!Array.isArray(q)) q = [];
+  function log(msg) {
+    q.push(`${new Date().toISOString().slice(11, 23)} ${V}/${tag} ${String(msg).slice(0, 300)}`);
+    if (q.length > 300) q = q.slice(-300);
+    store.set('dbg', q); clearTimeout(t); t = setTimeout(flush, 1500);
+  }
+  async function flush() {
+    if (busy || !q.length || document.hidden) return;
+    busy = true; const batch = q.slice(0, 100);
+    try { await req('/gw/debug', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines: batch }) }); q = q.slice(batch.length); store.set('dbg', q); }
+    catch {}
+    busy = false; if (q.length) { clearTimeout(t); t = setTimeout(flush, 5000); }
+  }
+  for (const e of ['visibilitychange', 'freeze', 'resume']) document.addEventListener(e, () => { log(`${e} hidden=${document.hidden}`); if (!document.hidden) setTimeout(flush, 500); });
+  for (const e of ['pagehide', 'pageshow', 'online', 'offline']) addEventListener(e, x => log(`${e}${x.persisted ? ' persisted' : ''}`));
+  addEventListener('error', e => log(`jserror ${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
+  addEventListener('unhandledrejection', e => log(`rejection ${(e.reason && (e.reason.name + ': ' + e.reason.message)) || e.reason}`));
+  log(`loaded standalone=${!!navigator.standalone} ua=${navigator.userAgent.slice(0, 140)}`);
+  return { log };
+})();
 const api = {
   status: () => req('/gw/status'),
   use: (engine, profile, force) => post('/gw/use', { engine, profile: profile || '', force: !!force }),
+  unload: force => post('/gw/unload', { force: !!force }),
   gallery: () => req('/gw/gallery'),
   remove: ids => post('/gw/delete', { ids }),
+  restore: ids => post('/gw/restore', { ids }),
   submit: (kind, body, meta) => post('/sdcpp/v1/' + kind, body, { 'X-Lumen-Meta': JSON.stringify(meta || {}) }),
   job: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id)),
   cancel: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }),
@@ -195,15 +271,19 @@ const api = {
   addVoice: (name, wav) => post('/gw/voice/voices', { name, wav }),
   delVoice: name => post('/gw/voice/delete', { name }),
   music: body => post('/gw/music', body),
-  task: id => req('/gw/task/' + encodeURIComponent(id))
+  task: id => req('/gw/task/' + encodeURIComponent(id)),
+  clip: body => post('/gw/clip', body),
+  clipCancel: task => post('/gw/clip/cancel', { task }),
+  taskCancel: task => post('/gw/task/cancel', { task }),
+  clipDiscard: upload => post('/gw/clip/discard', { upload })
 };
 const fileUrl = rel => '/gw/file/' + String(rel).split('/').map(encodeURIComponent).join('/');
 
 /* ---------------- state ---------------- */
 const S = {
   st: null, reachable: true, pending: null, dismissed: null, autoWoke: false,
-  gallery: [], ids: new Set(), filtered: [], rendered: 0, savedCount: -1, query: '',
-  jobs: new Map(), tasks: new Map(), activeId: null, pumping: false,
+  gallery: [], ids: new Set(), filtered: [], rendered: 0, savedCount: -1, query: '', selecting: false, sel: new Set(),
+  jobs: new Map(), tasks: new Map(), seen: new Set(), activeId: null, pumping: false,
   shown: null, lbList: [], lbIndex: -1,
   src: { edit: null, video: null }, pickFor: null,
   voices: store.get('voices', []), voicesLoaded: false
@@ -244,9 +324,29 @@ function fmtDate(ms) {
 }
 function hue(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
 function coverBg(it) { const h = hue(it.id); return `linear-gradient(135deg, hsl(${h} 80% 62%), hsl(${(h + 55) % 360} 70% 42%) 55%, hsl(${(h + 110) % 360} 65% 26%))`; }
-function toast(msg, kind = 'ok', ms = 3600) {
+// The tools' own error text, turned into what happened and what to try. The original goes to the desktop log.
+const PLAIN_ERRORS = [
+  [/no speech (was )?detected/i, "This video has no talking to caption (it may be mostly music). Try a video where people speak."],
+  [/sign in to confirm|sign-in check|not a bot/i, "YouTube wants to check you're not a bot. Try again later, or save the video and upload the file instead."],
+  [/being used by another process|file is in use|sharing violation/i, 'That file is still open somewhere, maybe playing on another device. Close it and try again.'],
+  [/not enough space|no space left|disk (is )?full/i, "Your desktop's disk is full. Free some space, then try again."],
+  [/no connection could be made|actively refused|connection refused|econnrefused|unable to connect to the remote server/i, "The model isn't running right now. Load it (open its mode, or the power button), then try again."],
+  [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on the desktop. Try again. If it keeps happening, the details are in the desktop log.'],
+];
+function plainError(msg) { const s = String(msg || ''); for (const [re, say] of PLAIN_ERRORS) if (re.test(s)) return say; return s; }
+function toast(msg, kind = 'ok', ms = 3600, action) {
+  if (kind === 'error') { Dbg.log('error shown: ' + msg); msg = plainError(msg); }   // raw text lands in chat-debug.log
   const t = el('div', 'toast ' + kind); t.append(el('i'), el('span', null, msg));
-  $('#toasts').append(t);
+  if (action) {   // e.g. { label: 'Undo', fn }: one tap, then the toast goes
+    const a = el('button', 't-act', action.label); a.type = 'button';
+    a.onclick = () => { a.disabled = true; t.classList.add('out'); setTimeout(() => t.remove(), 320); action.fn(); };
+    t.append(a);
+  }
+  // An open viewer or sheet sits on the top layer and hides #toasts: show the message inside it instead.
+  const dlg = [...document.querySelectorAll('dialog[open]')].pop();
+  let host = $('#toasts');
+  if (dlg) { host = dlg.querySelector(':scope > .toasts') || dlg.appendChild(el('div', 'toasts')); host.setAttribute('aria-live', 'polite'); }
+  host.append(t);
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 320); }, ms);
 }
 function shake(node) { node.classList.remove('shake'); void node.offsetWidth; node.classList.add('shake'); }
@@ -301,6 +401,7 @@ function needFor(mode) {
   if (mode === 'image') return { engine: 'image', profile: engProfile(cfg.image.model) };
   if (mode === 'edit') return { engine: 'image', profile: EDIT_PROFILE };
   if (mode === 'video') return { engine: 'image', profile: 'video' };
+  if (mode === 'clip') return { engine: 'llm', profile: null };   // the chat model picks the moments
   return { engine: mode, profile: null };
 }
 // Fill model names in the static page from the configured labels (elements with data-label="edit|video|voice|music").
@@ -316,6 +417,7 @@ function installed(mode) {
   if (mode === 'video') return i.video !== false;
   if (mode === 'voice') return i.voice !== false;
   if (mode === 'music') return i.music !== false;
+  if (mode === 'clip') return i.clip !== false;
   return true;
 }
 const switching = () => !!(S.st && S.st.switching && !['done', 'error'].includes(S.st.switching.stage));
@@ -378,9 +480,23 @@ async function refreshStatus() {
       S.autoWoke = true;
       if (V.launch) { V.launch = false; launchPick(st); }
       // Like before: if nothing is running, start the image engine so Generate is quicker (weights load on the first job).
-      if (V.view === 'studio' && st.engine === 'off' && !st.llm && !switching() && cfg.mode === 'image' && installed('image')) api.use('image', engProfile(cfg.image.model)).then(pollStatusSoon).catch(() => {});
+      // Not after a deliberate unload (power button): the GPU stays free until a mode is picked.
+      if (V.view === 'studio' && st.engine === 'off' && !st.llm && !st.parked && !switching() && cfg.mode === 'image' && installed('image')) api.use('image', engProfile(cfg.image.model)).then(pollStatusSoon).catch(() => {});
     }
     if (st.engine === 'voice' && st.ready && !S.voicesLoaded) loadVoices();
+    // A clip job runs for minutes: pick it up again after a reload, or when it was started on another device.
+    // Work still running on the desktop (this page was reloaded, or it was started on another device): show it and
+    // pick up its result. S.seen keeps a job this page already finished from coming back off a slightly older status.
+    for (const w of st.running || (st.clip ? [{ id: st.clip, kind: 'clip' }] : [])) {
+      if (S.seen.has(w.id)) continue;
+      if (w.kind === 'img_gen' || w.kind === 'vid_gen') {
+        const body = Object.assign({ prompt: w.title || '', width: 1024, height: 1024, seed: '?', video_frames: '?' }, w.body || {});
+        if (!body.sample_params) body.sample_params = { sample_steps: '?' };
+        S.seen.add(w.id);
+        S.jobs.set(w.id, { id: w.id, kind: w.kind, mode: w.mode === 'edit' ? 'edit' : w.kind === 'vid_gen' ? 'video' : 'image', status: 'queued', body, t0: Date.now(), progress: null, preview: null, queue: 0, errors: 0 });
+        pickActive(); renderQueue(); pump();
+      } else if (TASK_LABEL[w.kind]) addTask(w.id, w.kind, TASK_LABEL[w.kind], w.title || TASK_TITLE[w.kind]);
+    }
   } catch { S.reachable = false; }
   onStatus();
   if (V.view === 'code') Code.sync();
@@ -410,7 +526,8 @@ function renderEngine() {
   if (!S.reachable) { state = 'unreachable'; a = 'Desktop'; b = ' unreachable'; }
   else if (st) {
     const sw = st.switching;
-    if (switching()) { state = 'switching'; a = 'Loading'; b = ' ' + needLabel(sw) + '…'; }
+    if (switching() && sw.engine === 'stop') { state = 'switching'; a = 'Unloading'; b = ' model…'; }
+    else if (switching()) { state = 'switching'; a = 'Loading'; b = ' ' + needLabel(sw) + '…'; }
     else if (st.engine === 'off') { state = st.llm ? 'llm' : 'idle'; a = st.llm ? 'GPU on Chat' : 'GPU idle'; b = ''; }
     else if ((st.engine === 'llm' || st.engine === 'code') && !st.ready) { state = 'starting'; a = 'Starting'; b = st.engine === 'code' ? ' Code…' : ' Chat…'; }
     else if (st.engine === 'llm' || st.engine === 'code') { state = 'llm'; a = '<b>' + (st.engine === 'code' ? 'Code' : 'Chat') + '</b>'; b = ' · ready'; }
@@ -423,9 +540,47 @@ function renderEngine() {
   }
   e.dataset.state = state;
   txt.innerHTML = a + '<span class="long">' + b + '</span>';
+  renderGpuBtn();
   renderOverlay();
   syncGo();
 }
+
+// Power button beside the GPU pill: unload whatever model holds the GPU (e.g. before gaming),
+// or, when nothing is loaded, load the model the open view needs.
+function renderGpuBtn() {
+  const btn = $('#gpuBtn'), st = S.st;
+  if (!btn) return;
+  const show = !!st && S.reachable && !switching();
+  btn.hidden = !show;
+  if (!show) return;
+  const loaded = st.engine !== 'off' || st.llm;
+  const lbl = loaded ? 'Unload the model to free the GPU' : 'Load the model for this view';
+  btn.dataset.act = loaded ? 'unload' : 'load';
+  btn.title = lbl; btn.setAttribute('aria-label', lbl);
+}
+async function gpuClick() {
+  const btn = $('#gpuBtn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    if (btn.dataset.act === 'load') {
+      if (V.view !== 'studio') { startBoot(V.view, false); return; }
+      const n = viewNeed('studio');
+      await api.use(n.engine, n.profile, false);
+      toast('Loading the model…', 'info', 2400);
+    } else {
+      try { await api.unload(false); }
+      catch (e) {
+        if (!(e.status === 409 && e.data && e.data.error === 'in-use')) throw e;
+        if (!confirm('Something is still running on the GPU (a job, a chat answer or a clip). Stop it and unload anyway?')) return;
+        await api.unload(true);
+      }
+      toast('Unloading the model. The GPU is free in a few seconds.', 'info', 3200);
+    }
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; pollStatusSoon(); }
+}
+$('#gpuBtn').addEventListener('click', gpuClick);
 
 function renderOverlay() {
   const sl = $('#sleep'), p = S.pending, st = S.st;
@@ -447,10 +602,10 @@ function renderOverlay() {
   } else if (p && p.error) {
     show = true;
     title.innerHTML = `Couldn't load <em>${esc(p.label)}.</em>`;
-    text.textContent = p.error;
+    text.textContent = plainError(p.error);
     $('#wakeLabel').textContent = 'Try again'; go.disabled = false;
     go.onclick = () => { p.error = null; requestSwitch(false).then(pollStatusSoon); };
-  } else if (p || switching()) {
+  } else if (p || (switching() && st.switching.engine !== 'stop')) {
     const sw = st && st.switching;
     const key = sw ? sw.engine + '/' + (sw.profile || '') : '';
     show = !!p || S.dismissed !== key;
@@ -474,9 +629,9 @@ function renderOverlay() {
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------------- composer ---------------- */
-const T = { image: $('#imgPrompt'), edit: $('#editPrompt'), video: $('#vidPrompt'), voice: $('#voiceText'), music: $('#musicPrompt') };
-const TKEY = { image: 'prompt', edit: 'prompt', video: 'prompt', voice: 'text', music: 'prompt' };
-const COUNT = { image: '#imgCount', edit: '#editCount', video: '#vidCount', voice: '#voiceCount', music: '#musicCount' };
+const T = { image: $('#imgPrompt'), edit: $('#editPrompt'), video: $('#vidPrompt'), voice: $('#voiceText'), music: $('#musicPrompt'), clip: $('#clipUrl') };
+const TKEY = { image: 'prompt', edit: 'prompt', video: 'prompt', voice: 'text', music: 'prompt', clip: 'prompt' };
+const COUNT = { image: '#imgCount', edit: '#editCount', video: '#vidCount', voice: '#voiceCount', music: '#musicCount', clip: '#clipUrlState' };
 
 function segButtons(container, items, get, set) {
   const box = $(container); box.innerHTML = '';
@@ -566,6 +721,22 @@ function buildComposer() {
   $('#musicDur').value = cfg.music.duration;
   $('#musicDur').addEventListener('input', e => { cfg.music.duration = +e.target.value; save(); syncComposer(); });
 
+  // clip
+  segButtons('#clipSources', CLIP_SOURCES, () => cfg.clip.source, k => { cfg.clip.source = k; });
+  $('#clipFileInput').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) clipUpload(f); };
+  renderClipFile();
+  segButtons('#clipCounts', CLIP_COUNTS, () => cfg.clip.count, k => { cfg.clip.count = +k; });
+$('#clipLen').value = Math.max(0, CLIP_LENS.indexOf(cfg.clip.len || 0));
+$('#clipLen').addEventListener('input', e => { cfg.clip.len = CLIP_LENS[+e.target.value] || 0; save(); syncComposer(); });
+  segButtons('#clipRatios', CLIP_RATIOS, () => cfg.clip.ratio, k => { cfg.clip.ratio = k; });
+  segButtons('#clipStyles', CLIP_STYLES, () => cfg.clip.style, k => { cfg.clip.style = k; });
+  T.clip.addEventListener('input', () => { if (/\n/.test(T.clip.value)) { T.clip.value = T.clip.value.replace(/\s+/g, ''); cfg.clip.prompt = T.clip.value; save(); } syncGo(); });
+  T.clip.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); go(); } });   // Ctrl+Enter: the shared handler
+  $('#clipPaste').onclick = async () => {
+    try { const v = (await navigator.clipboard.readText()).trim(); if (!v) return; T.clip.value = v; T.clip.dispatchEvent(new Event('input')); }
+    catch { T.clip.focus(); toast('Long-press the box and choose Paste.', 'info', 2600); }
+  };
+
   for (const m of ['image', 'edit', 'video', 'music']) buildSeed(m);
   buildSource('edit'); buildSource('video');
   renderVoices();
@@ -574,8 +745,10 @@ function buildComposer() {
   for (const m of Object.keys(T)) countFor(m);
   setMode(cfg.mode, false);
 }
-function countFor(mode) { const n = T[mode].value.length; $(COUNT[mode]).textContent = mode === 'voice' ? `${n} / 6000` : n; }
-function autosize(ta) { const min = ta.classList.contains('short') ? 92 : ta.classList.contains('mono') ? 140 : 120; ta.style.height = 'auto'; ta.style.height = Math.min(360, Math.max(min, ta.scrollHeight)) + 'px'; }
+function countFor(mode) {
+  if (mode === 'clip') { const v = T.clip.value.trim(); $('#clipUrlState').textContent = !v ? '' : clipUrlKind(v); $('#clipUrlState').classList.toggle('bad', !!v && !clipUrlOk(v)); return; }
+  const n = T[mode].value.length; $(COUNT[mode]).textContent = mode === 'voice' ? `${n} / 6000` : n; }
+function autosize(ta) { const min = ta.classList.contains('line') ? 50 : ta.classList.contains('short') ? 92 : ta.classList.contains('mono') ? 140 : 120; ta.style.height = 'auto'; ta.style.height = Math.min(360, Math.max(min, ta.scrollHeight)) + 'px'; }
 function insertAtCursor(ta, text) {
   const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? s;
   const before = ta.value.slice(0, s), pad = before && !/\s$/.test(before) ? ' ' : '';
@@ -622,7 +795,10 @@ function syncComposer() {
   $('#countDown').disabled = cfg.image.count <= 1; $('#countUp').disabled = cfg.image.count >= 4;
   // edit
   const ed = editDims(); $('#editDims').textContent = ed ? `${ed.w} × ${ed.h}` : '—';
-  const es = $('#editSteps'); $('#editStepsOut').textContent = cfg.edit.steps; es.style.setProperty('--p', ((cfg.edit.steps - 20) / 40 * 100) + '%');
+  { const [lo, hi, , hint] = stepRange(EDIT_PROFILE), es = $('#editSteps');
+    es.min = lo; es.max = hi; es.value = cfg.edit.steps; es.style.setProperty('--p', (hi > lo ? (cfg.edit.steps - lo) / (hi - lo) * 100 : 100) + '%');
+    es.closest('details').hidden = hi === lo;   // a fixed-schedule edit model (Lightning) has nothing to tune
+    $('#editStepsOut').textContent = cfg.edit.steps; if (hint) $('#editStepsHint').textContent = hint; }
   // video
   const vd = vidDims(); $('#vidDims').textContent = `${vd.w} × ${vd.h} · ${vidFrames()} frames`;
   const vs = $('#vidSteps'); $('#vidStepsOut').textContent = cfg.video.steps; vs.style.setProperty('--p', ((cfg.video.steps - 8) / 32 * 100) + '%');
@@ -635,10 +811,21 @@ function syncComposer() {
   $('#lyricsField').style.display = instr || cfg.music.auto ? 'none' : '';
   $('#musicDurOut').textContent = fmtDur(cfg.music.duration);
   $('#musicDur').style.setProperty('--p', ((cfg.music.duration - 10) / 230 * 100) + '%');
+  // clip
+  const fromFile = cfg.clip.source === 'file';
+  $('#clipFileField').hidden = !fromFile; $('#clipLinkField').hidden = fromFile;
+  $('#clipSourceNote').textContent = CLIP_SOURCE_NOTE[cfg.clip.source] || '';
+  $('#clipRatioNote').textContent = CLIP_RATIO_NOTE[cfg.clip.ratio] || '';
+  { const t = cfg.clip.len || 0, r = clipLenRange(t), i = Math.max(0, CLIP_LENS.indexOf(t));
+    $('#clipLenOut').textContent = t ? `about ${t < 60 ? t + ' s' : fmtDur(t)}` : 'Auto';
+    $('#clipLenHint').textContent = r ? `Clips run ${r[0]}–${r[1]} seconds and end on a full sentence.` : 'Auto: 20–75 seconds, whatever fits each moment.';
+    $('#clipLen').style.setProperty('--p', (i / (CLIP_LENS.length - 1) * 100) + '%'); }
+  $('#clipStyleNote').textContent = CLIP_STYLE_NOTE[cfg.clip.style] || '';
   for (const box of $$('.seg, .seed')) if (box._sync) box._sync();
   // notes
   const i = (S.st && S.st.installed) || {};
   setNote('#editNote', i.edit === false ? 'The editing model is still downloading on your desktop.' : '');
+  setNote('#clipNote', i.clip === false ? 'The clip engine is not installed on your desktop yet (C:\\AI\\tools\\setup-clip.ps1).' : '');
   setNote('#vidNote', i.video === false ? 'The video model is still downloading on your desktop. It will appear here when it finishes.' : '');
   syncGo();
 }
@@ -652,6 +839,11 @@ function syncGo() {
   if (!S.reachable) { label = 'Desktop unreachable'; disabled = true; }
   else if (!installed(mode)) { label = 'Model still downloading'; disabled = true; }
   else if (mode === 'edit' && !S.src.edit) { label = 'Choose an image to edit'; disabled = true; }
+  else if (mode === 'clip' && clipTask()) { label = 'Clipping…'; disabled = true; }
+  else if (mode === 'clip' && cfg.clip.source === 'file' && !S.clipUp) { label = 'Choose a video'; disabled = true; }
+  else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status === 'uploading') { label = `Uploading… ${clipUpPct()}%`; disabled = true; }
+  else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status !== 'ready') { label = 'Choose the video again'; disabled = true; }
+  else if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(T.clip.value.trim())) { label = 'Paste a video link'; disabled = true; }
   else if (S.pending && sameNeed(S.pending.need, need)) { label = 'Loading model…'; disabled = true; }
   else if (isReady(need)) {
     if (need.engine === 'image' && S.jobs.size) label = 'Add to queue';
@@ -870,12 +1062,15 @@ $('#vSave').onclick = async () => {
 function go(over) {
   const mode = cfg.mode;
   const ta = T[mode];
-  const needsText = mode !== 'music' || !cfg.music.instrumental;
+  const needsText = (mode !== 'music' || !cfg.music.instrumental) && !(mode === 'clip' && cfg.clip.source === 'file');
   if (needsText && !ta.value.trim() && !(over && over.prompt)) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'edit' && !S.src.edit) { shake($('.src[data-src="edit"]')); return; }
+  if (mode === 'clip' && cfg.clip.source === 'file' && !(S.clipUp && S.clipUp.status === 'ready')) { shake($('#clipFile')); return; }
+  if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(ta.value.trim())) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
+  if (mode === 'clip' && clipTask()) { toast('A clip job is already running.', 'info'); return; }
   if (!installed(mode)) { toast('That model is still downloading on your desktop.', 'info'); return; }
   const m = MODES.find(x => x.key === mode), need = needFor(mode);
-  const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic }[mode];
+  const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic, clip: runClip }[mode];
   const snap = snapshot(mode, over);
   ensure(need, needLabel(need), () => run(snap));
   if (S.pending) S.pending.mode = mode;
@@ -893,6 +1088,7 @@ function snapshot(mode, over = {}) {
 async function submitSd(kind, body, meta, mode) {
   try {
     const job = await api.submit(kind, body, meta);
+    S.seen.add(job.id);
     S.jobs.set(job.id, { id: job.id, kind, mode, status: job.status || 'queued', body, t0: Date.now(), progress: null, preview: null, queue: 0, errors: 0 });
     pickActive(); renderQueue(); syncGo();
     const j = S.jobs.get(S.activeId); if (j) showProgress(j);
@@ -907,8 +1103,7 @@ function runImage(s) {
   const o = s.over || {};
   const d = o.w ? { w: o.w, h: o.h } : dims(s.ratio, s.size, s.model);
   const steps = o.steps || s.steps[s.model];
-  const sp = { sample_steps: steps };
-  if (SAMPLER[s.model]) Object.assign(sp, SAMPLER[s.model]);
+  const sp = Object.assign({ sample_steps: steps }, samplerFor(s.model, d.w, d.h));
   const body = { prompt: s.prompt, negative_prompt: '', width: d.w, height: d.h, seed: s.seedValue,
     batch_count: o.count || s.count, output_format: s.format, output_compression: s.format === 'jpeg' ? 92 : 100,
     preview: 'proj', preview_interval: 1, sample_params: sp };
@@ -921,7 +1116,7 @@ async function runEdit(s) {
   let ref; try { ref = await sourceDataUrl(src, w, h); } catch (e) { toast(e.message, 'error'); return; }
   const body = { prompt: s.prompt, negative_prompt: '', width: w, height: h, seed: s.seedValue, batch_count: 1,
     ref_images: [ref], output_format: 'png', output_compression: 100, preview: 'proj', preview_interval: 1,
-    sample_params: { sample_steps: s.steps, guidance: { txt_cfg: 6.0 } } };   // 2.1's recipe: euler, cfg 6 (as Realistic)
+    sample_params: Object.assign({ sample_steps: s.steps }, samplerFor(EDIT_PROFILE, w, h)) };
   submitSd('img_gen', body, { model: PROFILE_LABEL.edit, mode: 'edit', parent: src.item ? src.item.id : null }, 'edit');
 }
 async function runVideo(s) {
@@ -944,6 +1139,95 @@ async function runMusic(s) {
   try { const r = await api.music(body); addTask(r.task, 'music', 'Composing', s.prompt || 'Instrumental'); }
   catch (e) { toast('Could not start: ' + e.message, 'error', 5000); pollStatusSoon(); }
 }
+async function runClip(s) {
+  const up = s.source === 'file' ? S.clipUp : null;
+  if (s.source === 'file' && !(up && up.status === 'ready')) { toast('Choose a video first.', 'info'); return; }
+  const body = up ? { upload: up.id, count: s.count, ratio: s.ratio, style: s.style } : { url: s.prompt.trim(), count: s.count, ratio: s.ratio, style: s.style };
+  const lr = clipLenRange(s.len || 0);
+  if (lr) { body.min = lr[0]; body.max = lr[1]; }
+  try {
+    const r = await api.clip(body);
+    addTask(r.task, 'clip', 'Clipping', up ? up.name.replace(/\.[^.]+$/, '') : 'Video link');
+    if (up && S.clipUp === up) { S.clipUp = null; renderClipFile(); }   // the job owns the file now and deletes it when done
+  }
+  catch (e) {
+    if (e.status === 409 && e.message === 'needs-llm') { toast('The Chat model stopped before the job started. Press Make clips again.', 'error', 6000); pollStatusSoon(); return; }
+    toast('Could not start: ' + e.message, 'error', 6000); pollStatusSoon();
+  }
+}
+const clipTask = () => [...S.tasks.values()].find(t => t.kind === 'clip') || null;
+
+/* ----- Clip: upload a video from this device (streams straight to the desktop; the clip job deletes it after) ----- */
+const fmtGb = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(n < 104857600 ? 1 : 0) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+const clipUpPct = () => { const u = S.clipUp; return u && u.size ? Math.min(100, Math.floor(u.loaded / u.size * 100)) : 0; };
+function clipDrop() {   // forget the current upload, and tell the desktop to delete it
+  const u = S.clipUp; S.clipUp = null;
+  if (u) { if (u.xhr && u.status === 'uploading') u.xhr.abort(); if (u.id) api.clipDiscard(u.id).catch(() => {}); }
+  renderClipFile(); syncGo();
+}
+function clipUpload(f) {
+  if (!CLIP_EXT.test(f.name) && !/^video\//.test(f.type)) { toast('Choose a video file (MP4, MOV, MKV, WebM or AVI).', 'error', 4500); return; }
+  if (f.size > CLIP_MAX) { toast(`That video is ${fmtGb(f.size)}. Videos up to 4 GB.`, 'error', 5000); return; }
+  if (!f.size) { toast('That file is empty.', 'error'); return; }
+  clipDrop();
+  // Phones sometimes hand over a file without its extension: name it by its type so the desktop accepts it.
+  const ext = { 'video/quicktime': '.mov', 'video/webm': '.webm', 'video/x-matroska': '.mkv', 'video/x-msvideo': '.avi', 'video/x-m4v': '.m4v' }[f.type] || '.mp4';
+  const name = CLIP_EXT.test(f.name) ? f.name : (f.name || 'video').replace(/\.[^.]*$/, '') + ext;
+  const u = { name, size: f.size, loaded: 0, status: 'uploading', id: null, dur: 0, t0: Date.now(), err: '' };
+  S.clipUp = u;
+  // Length, for the card (best effort: some formats the browser can't read still clip fine on the desktop).
+  try {
+    const v = document.createElement('video'), src = URL.createObjectURL(f);
+    v.preload = 'metadata'; v.muted = true;
+    v.onloadedmetadata = () => { if (isFinite(v.duration)) { u.dur = v.duration; if (S.clipUp === u) renderClipFile(); } URL.revokeObjectURL(src); };
+    v.onerror = () => URL.revokeObjectURL(src);
+    v.src = src;
+  } catch {}
+  const x = new XMLHttpRequest(); u.xhr = x;
+  x.open('POST', '/gw/clip/upload?name=' + encodeURIComponent(name));
+  let last = 0;
+  x.upload.onprogress = e => { u.loaded = e.loaded; const now = Date.now(); if (now - last > 250 && S.clipUp === u) { last = now; renderClipFile(); syncGo(); } };
+  x.onload = () => {
+    let d = null; try { d = JSON.parse(x.responseText); } catch {}
+    if (x.status >= 200 && x.status < 300 && d && d.upload) { u.id = d.upload; u.status = 'ready'; u.loaded = u.size; }
+    else { u.status = 'error'; u.err = (d && d.error) || `Upload failed (HTTP ${x.status})`; }
+    if (S.clipUp === u) { renderClipFile(); syncGo(); if (u.status === 'ready') toast('Video uploaded. Press Make clips.', 'ok', 2600); else toast(u.err, 'error', 6000); }
+    else if (u.id) api.clipDiscard(u.id).catch(() => {});   // replaced while it was finishing
+  };
+  x.onerror = () => { if (u.status !== 'uploading') return; u.status = 'error'; u.err = 'The upload stopped: the connection dropped. Keep this page open while it uploads.'; if (S.clipUp === u) { renderClipFile(); syncGo(); toast(u.err, 'error', 6000); } };
+  x.send(f);
+  renderClipFile(); syncGo();
+}
+window.addEventListener('beforeunload', e => { if (S.clipUp && S.clipUp.status === 'uploading') { e.preventDefault(); e.returnValue = ''; } });
+function renderClipFile() {
+  const box = $('#clipFile'); if (!box) return;
+  const u = S.clipUp, pick = () => $('#clipFileInput').click();
+  box.innerHTML = ''; box.className = 'clip-file' + (u ? ' ' + u.status : '');
+  $('#clipFileState').textContent = !u ? '' : u.status === 'ready' ? 'uploaded' : u.status === 'error' ? 'failed' : clipUpPct() + '%';
+  $('#clipFileState').classList.toggle('bad', !!u && u.status === 'error');
+  if (!u) {
+    const b = el('button', 'clip-file-pick'); b.type = 'button'; b.onclick = pick;
+    b.innerHTML = IC.upload + '<span><b>Choose a video</b><small>MP4, MOV, MKV or WebM · up to 4 GB</small></span>';
+    box.append(b); return;
+  }
+  const top = el('div', 'clip-file-top');
+  const ic = el('span', 'clip-file-ic'); ic.innerHTML = IC.video;
+  const meta = el('div', 'clip-file-meta');
+  const sub = u.status === 'uploading' ? `${fmtGb(u.loaded)} of ${fmtGb(u.size)}` + (u.loaded > 0 && Date.now() - u.t0 > 3000 ? ` · ${fmtLeft(u)}` : '')
+    : u.status === 'error' ? u.err : [fmtGb(u.size), u.dur ? fmtDur(u.dur) : ''].filter(Boolean).join(' · ');
+  meta.append(el('b', null, u.name), el('small', null, sub));
+  top.append(ic, meta);
+  box.append(top);
+  if (u.status === 'uploading') { const bar = el('div', 'clip-job-bar'); const fill = el('i'); fill.style.width = Math.max(2, clipUpPct()) + '%'; bar.append(fill); box.append(bar); }
+  const btns = el('div', 'clip-file-btns');
+  if (u.status !== 'uploading') { const ch = el('button', 'tool'); ch.type = 'button'; ch.innerHTML = IC.upload + (u.status === 'error' ? 'Try again' : 'Change'); ch.onclick = pick; btns.append(ch); }
+  const rm = el('button', 'tool right'); rm.type = 'button'; rm.innerHTML = IC.x + (u.status === 'uploading' ? 'Stop' : 'Remove'); rm.onclick = clipDrop; btns.append(rm);
+  box.append(btns);
+}
+function fmtLeft(u) {
+  const rate = u.loaded / Math.max(1, Date.now() - u.t0) * 1000, s = (u.size - u.loaded) / Math.max(1, rate);
+  return s < 60 ? 'under a minute left' : s < 3600 ? `about ${Math.round(s / 60)} min left` : `about ${(s / 3600).toFixed(1)} h left`;
+}
 function runUpscale(it) {
   if (Math.max(it.width, it.height) * 4 > 8192) { toast('This image is too large to upscale 4× (the limit is 8192 px).', 'info', 4000); return; }
   if (!(S.st && S.st.installed && S.st.installed.upscale !== false)) { toast('The upscaler is still downloading.', 'info'); return; }
@@ -956,7 +1240,10 @@ function runUpscale(it) {
 }
 
 /* ---------------- background work: sd jobs + gateway tasks ---------------- */
+const TASK_LABEL = { clip: 'Clipping', voice: 'Speaking', music: 'Composing', upscale: 'Upscaling 4×' };
+const TASK_TITLE = { clip: 'Video link', voice: 'Voice', music: 'Instrumental', upscale: 'Image' };
 function addTask(id, kind, label, title, source) {
+  S.seen.add(id);
   S.tasks.set(id, { id, kind, label, title, source, t0: Date.now(), status: 'running', stage: 'starting', progress: '', errors: 0 });
   pickActive(); renderQueue(); syncGo();
   const a = activeWork(); if (a) showProgress(a);
@@ -994,11 +1281,15 @@ async function pump() {
       for (const t of [...S.tasks.values()]) {
         try {
           const d = await api.task(t.id);
-          t.errors = 0; t.stage = d.stage || t.stage; t.progress = d.progress || '';
-          if (d.status === 'done') { S.tasks.delete(t.id); await onTaskDone(t, d.entry); }
+          t.errors = 0; t.stage = d.stage || t.stage; t.progress = d.progress || ''; t.pct = d.pct;
+          if (t.kind === 'clip' && d.title && !/^https?:/.test(d.title)) t.title = d.title;
+          if (d.status === 'done') { S.tasks.delete(t.id); await onTaskDone(t, d.entry, d); }
           else if (d.status === 'failed') { S.tasks.delete(t.id); toast(d.error || 'That failed.', 'error', 7000); afterWork(); }
+          else if (d.status === 'cancelled') { S.tasks.delete(t.id); toast('Cancelled.', 'info', 2000); afterWork(); }
         } catch (e) {
-          if (++t.errors > 25 || e.status === 404) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in the archive.', 'error', 6000); afterWork(); }
+          // 404: the gateway doesn't know this job, so it restarted (an update or a crash) and the job ended with it.
+          if (e.status === 404) { S.tasks.delete(t.id); toast(`Lumen restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
+          else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in the archive.', 'error', 6000); afterWork(); }
         }
       }
       pickActive(); renderQueue(); syncGo();
@@ -1007,7 +1298,7 @@ async function pump() {
     }
   } finally { S.pumping = false; }
 }
-function afterWork() { if (!S.jobs.size && !S.tasks.size) { hideProgress(); if (S.shown) showEntry(S.shown); else resetStage(); } }
+function afterWork() { renderClips(); if (!S.jobs.size && !S.tasks.size) { hideProgress(); if (S.shown) showEntry(S.shown); else resetStage(); } }
 async function onJobDone(job, data) {
   await loadGallery(true);
   const items = S.gallery.filter(g => g.job === job.id).sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
@@ -1026,8 +1317,17 @@ async function onJobDone(job, data) {
     toast('Finished, but the desktop could not save it. Check C:\\AI\\logs\\gateway.log.', 'error', 7000);
   }
 }
-async function onTaskDone(t, entry) {
+async function onTaskDone(t, entry, d) {
   await loadGallery(true);
+  if (t.kind === 'clip') {
+    const n = (d && d.entries && d.entries.length) || 1;
+    if (!S.jobs.size && !S.tasks.size) hideProgress();
+    const it = (entry && S.gallery.find(g => g.id === entry.id)) || entry;
+    if (it) { showEntry(it, { animate: true }); flashTiles(S.gallery.filter(g => g.job === t.id).map(g => g.id)); }
+    renderClips(t.id);
+    toast(`${n} clip${n > 1 ? 's' : ''} saved to your desktop · ${fmtMs(Date.now() - t.t0)}`, 'ok', 3200);
+    return;
+  }
   if (!S.jobs.size && !S.tasks.size) hideProgress();
   const it = (entry && S.gallery.find(g => g.id === entry.id)) || entry;
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
@@ -1060,7 +1360,7 @@ function stopStageMedia() { finalVid.pause(); finalVid.classList.remove('on'); f
 function showProgress(w) {
   const isTask = S.tasks.has(w.id);
   $('#sleep').classList.remove('on');
-  $('#cancelBtn').style.display = isTask ? 'none' : '';
+  $('#cancelBtn').style.display = isTask && !['clip', 'upscale', 'voice', 'music'].includes(w.kind) ? 'none' : '';
   let pct = 4, label = '<strong>Queued</strong>';
   if (!isTask) {
     const j = w, p = j.progress || {};
@@ -1089,7 +1389,8 @@ function showProgress(w) {
   } else {
     const t = w, secs = (Date.now() - t.t0) / 1000;
     const est = t.kind === 'voice' ? estimateTask('voice', t.title) : t.kind === 'music' ? estimate('music') : 30;
-    pct = Math.min(92, 6 + 86 * (est ? secs / est : 0.5));
+    pct = t.kind === 'clip' ? 3 + 95 * Math.max(0, Math.min(1, +t.pct || 0)) : Math.min(92, 6 + 86 * (est ? secs / est : 0.5));
+    if (t.kind === 'clip') { const pc = Math.round((+t.pct || 0) * 100); label = `<strong>Clipping</strong> · ${esc(String(t.progress || 'Starting').slice(0, 60))}${pc > 0 ? ' · ' + pc + '%' : ''}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; renderClipJob(t); return; }
     label = `<strong>${t.label}</strong>`;
     if (t.progress) label += ' · ' + esc(String(t.progress).slice(0, 60));
     else if (t.stage && !['starting', 'speaking', 'upscaling'].includes(t.stage)) label += ' · ' + esc(t.stage);
@@ -1104,7 +1405,16 @@ setInterval(() => {
   if (a) $('#hudTime').textContent = ((Date.now() - (a.startedAt || a.t0)) / 1000).toFixed(1) + 's';
 }, 100);
 $('#cancelBtn').onclick = async () => {
-  const id = S.activeId; if (!id || !S.jobs.has(id)) return;
+  const id = S.activeId;
+  const ct = id && S.tasks.get(id);
+  if (ct && ct.kind === 'clip') { ct.progress = 'Cancelling…'; if ($('#clipJob')) renderClipJob(ct); toast('Cancelling the clip job…', 'info', 2200); try { await api.clipCancel(id); } catch (e) { toast(e.message, 'error'); } return; }
+  if (ct) {   // upscale, voice, music: the page stops at once; the gateway drops the result
+    S.tasks.delete(id); afterWork(); pickActive(); renderQueue(); syncGo();
+    toast('Cancelled.', 'info', 2000);
+    try { await api.taskCancel(id); } catch (e) { if (e.status !== 404) toast(e.message, 'error'); }
+    return;
+  }
+  if (!id || !S.jobs.has(id)) return;
   try { await api.cancel(id); toast('Cancelling…', 'info', 1800); } catch (e) { toast(e.message, 'error'); }
 };
 
@@ -1326,7 +1636,9 @@ async function loadGallery(force) {
   const removed = [...S.ids].some(id => !newIds.has(id));
   const onlyPrepend = !removed && added.length && items.slice(0, added.length).every(i => !S.ids.has(i.id));
   S.gallery = items; S.ids = newIds; S.savedCount = data.count;
+  if (S.sel.size) { for (const id of [...S.sel]) if (!newIds.has(id)) S.sel.delete(id); syncSel(); }
   $('#navCount').textContent = items.length;
+  renderClips();
   const n = items.length;
   $('#archSub').textContent = n ? `${n} creation${n === 1 ? '' : 's'} · kept on your desktop` : 'Everything you make is kept on your desktop.';
   syncFilters();
@@ -1350,7 +1662,72 @@ function matches(it) {
   if (!S.query) return true;
   return [it.prompt, it.lyrics, it.voice, it.model].some(v => String(v || '').toLowerCase().includes(S.query));
 }
-function applyFilter() { S.filtered = S.gallery.filter(matches); grid.innerHTML = ''; S.rendered = 0; renderMore(); }
+function applyFilter() { S.filtered = S.gallery.filter(matches); grid.innerHTML = ''; S.rendered = 0; renderMore(); syncSel(); }
+
+/* ---------------- select mode: tick many tiles, delete them together (to the trash, with Undo) ---------------- */
+const archive = $('#archive'), selBar = $('#selBar'), selDel = $('#selDel');
+let selArm;
+function setSelecting(on) {
+  S.selecting = on; S.sel.clear(); disarmSel();
+  archive.classList.toggle('selecting', on);
+  $('#selBtn').setAttribute('aria-pressed', on); $('#selBtn').textContent = on ? 'Done' : 'Select';
+  selBar.hidden = !on;
+  for (const t of grid.children) { t.classList.remove('sel'); if (on) t.setAttribute('aria-pressed', 'false'); else t.removeAttribute('aria-pressed'); }
+  syncSel();
+}
+function toggleSel(id, b) {
+  if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id);
+  const on = S.sel.has(id); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on);
+  disarmSel(); syncSel();
+}
+function syncSel() {
+  if (!S.selecting) return;
+  const n = S.sel.size, total = S.filtered.length;
+  const all = total > 0 && S.filtered.every(it => S.sel.has(it.id));
+  $('#selCount').textContent = n ? `${n} selected` : 'Tap to select';
+  $('#selAll').textContent = all ? 'Clear' : `All ${total}`;
+  if (!selDel.classList.contains('armed')) selDel.textContent = n ? `Delete ${n}` : 'Delete';
+  selDel.disabled = !n;
+}
+function disarmSel() { clearTimeout(selArm); selDel.classList.remove('armed'); }
+$('#selBtn').onclick = () => setSelecting(!S.selecting);
+$('#selCancel').onclick = () => setSelecting(false);
+$('#selAll').onclick = () => {
+  const all = S.filtered.length && S.filtered.every(it => S.sel.has(it.id));
+  if (all) S.sel.clear(); else for (const it of S.filtered) S.sel.add(it.id);   // everything matching the filter/search, not only what's on screen
+  for (const t of grid.children) { const on = S.sel.has(t.dataset.id); t.classList.toggle('sel', on); t.setAttribute('aria-pressed', on); }
+  disarmSel(); syncSel();
+};
+selDel.onclick = async () => {
+  const ids = [...S.sel]; if (!ids.length || selDel.dataset.busy) return;
+  if (!selDel.classList.contains('armed')) {   // first tap arms, second tap deletes
+    selDel.classList.add('armed'); selDel.textContent = `Tap to confirm (${ids.length})`;
+    clearTimeout(selArm); selArm = setTimeout(() => { disarmSel(); syncSel(); }, 4000); return;
+  }
+  disarmSel(); selDel.dataset.busy = '1'; selDel.disabled = true; selDel.textContent = 'Deleting…';
+  try {
+    const r = await api.remove(ids);
+    const gone = (r && r.ids) || [];
+    if (S.shown && gone.includes(S.shown.id)) { S.shown = null; resetStage(); }
+    setSelecting(false);
+    await loadGallery('reset');
+    undoToast(gone, r && r.removed);
+  } catch (e) { toast('Delete failed: ' + e.message, 'error', 6000); }
+  finally { delete selDel.dataset.busy; syncSel(); }
+};
+function undoToast(ids, n) {
+  n = n || ids.length; if (!n) { toast('Nothing was deleted (already gone).', 'info'); return; }
+  toast(`Deleted ${n} item${n === 1 ? '' : 's'}. They stay in the desktop trash for 30 days.`, 'ok', 10000, ids.length ? { label: 'Undo', fn: () => restoreItems(ids) } : null);
+}
+async function restoreItems(ids) {
+  try {
+    const r = await api.restore(ids);
+    await loadGallery('reset');
+    const n = (r && r.restored) || 0;
+    toast(n === ids.length ? `Restored ${n} item${n === 1 ? '' : 's'}.` : `Restored ${n} of ${ids.length}.`, n ? 'ok' : 'error', 3000);
+  } catch (e) { toast('Undo failed: ' + e.message, 'error', 6000); }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.selecting && !document.querySelector('dialog[open]')) setSelecting(false); });
 function renderMore() {
   const next = S.filtered.slice(S.rendered, S.rendered + PAGE);
   const frag = document.createDocumentFragment();
@@ -1362,7 +1739,9 @@ function tile(it) {
   const k = kindOf(it);
   const b = el('button', 'tile'); b.type = 'button'; b.dataset.id = it.id;
   b.setAttribute('aria-label', 'Open: ' + itemTitle(it));
-  b.onclick = () => openLb(it);
+  b.onclick = () => { if (S.selecting) toggleSel(it.id, b); else openLb(it); };
+  const tick = el('span', 'tick'); tick.innerHTML = IC.check; b.append(tick);
+  if (S.selecting) { b.setAttribute('aria-pressed', S.sel.has(it.id)); if (S.sel.has(it.id)) b.classList.add('sel'); }
   if (isAudio(it)) {
     b.classList.add('audio'); b.style.background = coverBg(it);
     const ic = el('span', 'a-icon'); ic.innerHTML = k === 'voice' ? IC.voice : IC.music;
@@ -1392,7 +1771,184 @@ function tile(it) {
   b.append(cap);
   return b;
 }
-function flashTiles(ids) {
+/* ---------------- clip library (Clip mode): every clip job's results, newest first, one tap to save ---------------- */
+let clipOpen = null;   // job id whose list is expanded (the newest by default)
+function renderClips(openJob) {
+  const box = $('#clipList'); if (!box) return;
+  if (openJob) clipOpen = openJob;
+  const clips = S.gallery.filter(g => g.mode === 'clip');
+  const jobs = new Map();
+  for (const c of clips) { const k = c.job || c.id; if (!jobs.has(k)) jobs.set(k, []); jobs.get(k).push(c); }
+  $('#clipLibCount').textContent = clips.length ? `${clips.length} clip${clips.length > 1 ? 's' : ''}` : '';
+  box.innerHTML = '';
+  const running = clipTask();
+  if (running) box.append(clipJobRow(running));
+  if (!jobs.size && !running) { box.append(el('div', 'clip-empty', 'Clips you make show up here, ready to download.')); return; }
+  const keys = [...jobs.keys()];
+  if (!clipOpen || !jobs.has(clipOpen)) clipOpen = running ? null : keys[0];
+  for (const k of keys.slice(0, 20)) {
+    const list = jobs.get(k).sort((a, b) => (a.rank || 0) - (b.rank || 0));
+    const first = list[0];
+    const g = el('details', 'clip-group'); g.open = k === clipOpen;
+    g.ontoggle = () => { if (g.open) clipOpen = k; };
+    const sum = el('summary');
+    const th = el('span', 'clip-cover'); if (first.thumb) { const im = el('img'); im.src = fileUrl(first.thumb); im.alt = ''; im.loading = 'lazy'; th.append(im); } else th.innerHTML = IC.clip;
+    const meta = el('span', 'clip-meta');
+    meta.append(el('b', null, first.source || itemTitle(first)), el('small', null, `${list.length} clip${list.length > 1 ? 's' : ''} · ${fmtDate(first.created)}`));
+    sum.append(th, meta, el('span', 'chev'));
+    sum.querySelector('.chev').innerHTML = svg('<path d="M6 9l6 6 6-6"/>');
+    g.append(sum);
+    const ul = el('div', 'clip-items');
+    for (const c of list) {
+      const row = el('div', 'clip-item');
+      const play = el('button', 'clip-play'); play.type = 'button'; play.setAttribute('aria-label', 'Play ' + itemTitle(c));
+      if (c.thumb) { const im = el('img'); im.src = fileUrl(c.thumb); im.alt = ''; im.loading = 'lazy'; play.append(im); }
+      const pi = el('i'); pi.innerHTML = IC.play; play.append(pi);
+      play.onclick = () => openLb(c);
+      const info = el('div', 'clip-info');
+      info.append(el('b', null, itemTitle(c)), el('small', null, [fmtDur(c.duration), c.ratio || (c.width && c.height ? `${c.width}×${c.height}` : ''), fmtBytes(c.bytes)].filter(Boolean).join(' · ')));
+      if (c.hook) info.append(el('span', 'clip-hook', c.hook));
+      const dl = el('a', 'clip-dl'); dl.href = fileUrl(c.file); dl.setAttribute('download', clipFileName(c)); dl.innerHTML = IC.download + '<span>Save</span>';
+      dl.setAttribute('aria-label', 'Download ' + itemTitle(c));
+      dl.dataset.file = c.file; clipDlPaint(dl);   // keeps a save in progress visible when the list redraws
+      dl.addEventListener('click', e => clipSave(e, dl, c));
+      const sh = el('button', 'clip-dl clip-share'); sh.type = 'button'; sh.innerHTML = IC.share + '<span>Share</span>';
+      sh.setAttribute('aria-label', 'Share ' + itemTitle(c)); sh.title = 'Send to Photos, YouTube, Messages or another app';
+      sh.onclick = () => shareItem(c, sh, clipFileName(c));
+      const acts = el('div', 'clip-acts'); acts.append(sh, dl);
+      row.append(play, info, acts);
+      if (window.clipAi) row.append(window.clipAi(c));   // clip-ai.js: the AI's text for this clip (Instructions box)
+      ul.append(row);
+    }
+    const all = window.clipAiAll && list.length > 1 && window.clipAiAll(list);
+    if (all) g.append(all);
+    g.append(ul);
+    box.append(g);
+  }
+}
+// Save a clip with visible progress: the file is fetched here (percent on the button), then handed to the browser
+// as a download, and the button says Saved. Where the device can share files (iPhone, Android), the next tap on
+// Saved opens the share sheet, so the clip can go to Photos. If anything fails, the plain link takes over.
+const clipSaved = new Map();    // file -> Blob, for the share sheet after a save
+const clipSaving = new Map();   // file -> label while saving ('42%')
+function clipDlPaint(dl) {
+  const f = dl.dataset.file, busy = clipSaving.get(f), done = clipSaved.has(f);
+  dl.dataset.state = busy != null ? 'busy' : done ? 'done' : '';
+  dl.innerHTML = (done && busy == null ? IC.check : IC.download) + `<span>${busy != null ? busy : done ? 'Saved' : 'Save'}</span>`;
+  dl.style.setProperty('--p', busy != null ? (parseInt(busy) || 0) + '%' : '0%');
+}
+const clipDlPaintAll = f => document.querySelectorAll('.clip-dl').forEach(d => { if (d.dataset.file === f) clipDlPaint(d); });
+async function clipSave(e, dl, c) {
+  if (clipSaving.has(c.file)) { e.preventDefault(); return; }
+  const name = clipFileName(c), have = clipSaved.get(c.file);
+  if (have && navigator.canShare) {
+    const f = new File([have], name, { type: 'video/mp4' });
+    if (navigator.canShare({ files: [f] })) {
+      e.preventDefault();
+      try { await navigator.share({ files: [f], title: itemTitle(c) }); } catch (_) { /* closed the sheet */ }
+      return;
+    }
+  }
+  if (!window.ReadableStream || !window.fetch) return;   // old browser: the link downloads it as before
+  e.preventDefault();
+  const setLbl = t => { clipSaving.set(c.file, t); clipDlPaintAll(c.file); };
+  setLbl('0%');
+  try {
+    const res = await fetch(dl.href, { cache: 'no-store' });
+    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+    const total = +res.headers.get('Content-Length') || c.bytes || 0, rd = res.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      const p = total ? Math.min(99, Math.floor(got / total * 100)) : 0;
+      setLbl(total ? p + '%' : fmtBytes(got));
+    }
+    const blob = new Blob(parts, { type: 'video/mp4' });
+    const u = URL.createObjectURL(blob), a = el('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+    clipSaved.set(c.file, blob); clipSaving.delete(c.file); clipDlPaintAll(c.file);
+    const share = navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: 'video/mp4' })] });
+    toast(share ? `Saved ${fmtBytes(blob.size)} to Downloads. Tap Share to send it to Photos, YouTube or another app.` : `Saved ${fmtBytes(blob.size)} to your Downloads as ${name}.`, 'ok', 5200);
+    Dbg.log(`clip save ok ${blob.size}`);
+  } catch (err) {
+    clipSaving.delete(c.file); clipDlPaintAll(c.file);
+    toast('The download did not finish (' + err.message + '). Tap Save to try again.', 'error', 6000);
+    Dbg.log('clip save failed ' + err.message);
+  }
+}
+// Share a saved item (clip, image, song) through the device's share sheet: Photos, YouTube, Messages, AirDrop...
+// The file has to be on the device first. Browsers only open the sheet straight after a tap, so a file that still
+// has to come down is fetched with progress on the button, and the button then asks for one more tap.
+async function shareItem(it, b, name) {
+  const lbl = t => { const s = b.querySelector('span'); if (s) s.textContent = t; else b.lastChild.textContent = t; };
+  if (b.dataset.state === 'busy') return;
+  const type = it.mime || ({ mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac' })[String(it.file).split('.').pop().toLowerCase()] || 'application/octet-stream';
+  const blob = clipSaved.get(it.file);
+  if (blob) {
+    const f = new File([blob], name, { type });
+    if (!(navigator.canShare && navigator.canShare({ files: [f] }))) {
+      const u = URL.createObjectURL(blob), a = el('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+      toast('This browser cannot share files, so it was saved to Downloads instead.', 'info', 5000); return;
+    }
+    try { await navigator.share({ files: [f], title: itemTitle(it) }); lbl('Share'); b.classList.remove('ready'); }
+    catch (e) {
+      if (e.name === 'AbortError') return;   // closed the sheet
+      if (e.name === 'NotAllowedError') { lbl('Tap to share'); b.classList.add('ready'); return; }   // the tap expired: one more
+      toast('Could not share: ' + e.message, 'error', 5000);
+    }
+    return;
+  }
+  b.dataset.state = 'busy'; b.classList.add('busy'); lbl('0%');
+  try {
+    const res = await fetch(fileUrl(it.file), { cache: 'no-store' });
+    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+    const total = +res.headers.get('Content-Length') || it.bytes || 0, rd = res.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      lbl(total ? Math.min(99, Math.floor(got / total * 100)) + '%' : fmtBytes(got));
+    }
+    clipSaved.set(it.file, new Blob(parts, { type }));
+    b.dataset.state = ''; b.classList.remove('busy'); b.classList.add('ready'); lbl('Tap to share');
+    Dbg.log(`share ready ${got}`);
+  } catch (e) {
+    b.dataset.state = ''; b.classList.remove('busy'); lbl('Share');
+    toast('Could not get the file to share (' + e.message + '). Try again.', 'error', 6000);
+  }
+}
+function clipFileName(c) {
+  const slug = String(itemTitle(c)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'clip';
+  return `lumen-clip-${c.rank || 1}-${slug}.mp4`;
+}
+// The running job as the first row of the list, with its own progress bar (phones see this without scrolling up).
+function clipJobRow(t) {
+  const row = el('div', 'clip-job'); row.id = 'clipJob';
+  const pc = Math.round(Math.max(0, Math.min(1, +t.pct || 0)) * 100);
+  const top = el('div', 'clip-job-top');
+  top.append(el('b', null, t.title && t.title !== 'YouTube video' && t.title !== 'Video link' ? t.title : 'Fetching the video…'), el('span', null, pc + '%'));
+  const bar = el('div', 'clip-job-bar'); const fill = el('i'); fill.style.width = Math.max(3, pc) + '%'; bar.append(fill);
+  const sub = el('div', 'clip-job-sub', t.progress || 'Starting');
+  const stop = el('button', 'tool'); stop.type = 'button';
+  const stopping = /^Cancelling/.test(t.progress || '');
+  stop.innerHTML = IC.x + (stopping ? 'Cancelling…' : 'Cancel'); stop.disabled = stopping;
+  stop.onclick = async () => {
+    // Show it took at once: the request can take a few seconds over a slow connection.
+    const was = t.progress; t.progress = 'Cancelling…'; renderClipJob(t);
+    try { await api.clipCancel(t.id); } catch (e) { t.progress = was; renderClipJob(t); toast(e.message, 'error'); }
+  };
+  const foot = el('div', 'clip-job-foot'); foot.append(sub, stop);
+  row.append(top, bar, foot);
+  return row;
+}
+function renderClipJob(t) {
+  const cur = $('#clipJob');
+  if (cur) cur.replaceWith(clipJobRow(t)); else renderClips();
+}function flashTiles(ids) {
   for (const id of ids) { const t = grid.querySelector(`[data-id="${CSS.escape(id)}"]`); if (t) { t.classList.add('fresh'); setTimeout(() => t.classList.remove('fresh'), 4000); } }
 }
 new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && S.rendered < S.filtered.length) renderMore(); }, { rootMargin: '800px' }).observe($('#sentinel'));
@@ -1457,6 +2013,7 @@ function renderLbActions(it) {
     btn(IC.upscale, 'Upscale 4×', () => runUpscale(it), { disabled: big, title: big ? 'Too large to upscale 4× (limit 8192 px)' : `To ${it.width * 4} × ${it.height * 4}` });
     btn(IC.chat, 'Ask in Chat', () => { closeLb(); Chat.askAboutUrl(fileUrl(it.file)); }, { title: 'Start a chat about this image' });
   }
+  const sh = btn(IC.share, 'Share', () => shareItem(it, sh, kindOf(it) === 'clip' || it.mode === 'clip' ? clipFileName(it) : downloadName(it)), { title: 'Send to Photos, YouTube, Messages or another app' });
   btn(IC.remix, 'Remix', () => remix(it));
   if (!isAudio(it) && it.mode !== 'upscale') btn(IC.reroll, 'Re-roll', () => reroll(it));
   btn(IC.copy, k === 'voice' ? 'Copy text' : 'Copy prompt', () => copyText(it.prompt || ''));
@@ -1470,16 +2027,24 @@ async function copyText(p) {
 let armTimer;
 async function deleteItem(it, b) {
   if (!b.classList.contains('armed')) { b.classList.add('armed'); b.querySelector('span').textContent = 'Tap again to delete'; clearTimeout(armTimer); armTimer = setTimeout(() => { b.classList.remove('armed'); b.querySelector('span').textContent = 'Delete'; }, 3500); return; }
+  if (b.disabled) return;
+  clearTimeout(armTimer);
+  const lbl = b.querySelector('span');
+  b.disabled = true; b.classList.remove('armed'); b.classList.add('busy'); lbl.textContent = 'Deleting…';
   try {
     stopLbMedia();
-    await api.remove([it.id]);
-    toast('Moved to the trash folder on your desktop.', 'info', 2600);
+    const r = await api.remove([it.id]);
+    if (!r || !r.removed) throw new Error('it was already gone');
+    toast('Deleted. It stays in the desktop trash for 30 days.', 'ok', 8000, { label: 'Undo', fn: () => restoreItems([it.id]) });
     if (S.shown && S.shown.id === it.id) { S.shown = null; resetStage(); }
     await loadGallery('reset');
     S.lbList = S.filtered;
     if (!S.lbList.length) { closeLb(); return; }
     S.lbIndex = Math.min(S.lbIndex, S.lbList.length - 1); renderLb();
-  } catch (e) { toast('Delete failed: ' + e.message, 'error'); }
+  } catch (e) {
+    toast('Delete failed: ' + e.message, 'error', 6000);
+    b.disabled = false; b.classList.remove('busy'); lbl.textContent = 'Delete';
+  }
 }
 function closeLb() { stopLbMedia(); if (lb.open) lb.close(); }
 lb.addEventListener('close', stopLbMedia);
@@ -1557,9 +2122,17 @@ function goView(v, opts = {}) {
   applyView(v);
   if (viewReady(v)) { closeBoot(); return; }
   if (!S.st || !S.reachable) { openBoot(v, 'idle'); return; }
+  // Studio needs no model to look around: Generate loads the one it needs (and asks before stopping Chat).
+  if (v === 'studio') { closeBoot(); return; }
   if (opts.passive) { openBoot(v, isSwitchingTo(v) ? 'loading' : 'idle'); return; }
-  startBoot(v, false);
+  // Chat <-> Code on the same model is a quick hand-off. Anything else waits a few seconds, so a stray tap or a
+  // look at the tab doesn't stop what runs on the GPU (a game, a Studio model) and start a minute-long load.
+  // Wait a moment first: quick taps back and forth (seen 2026-12-05: 10 hand-offs in 8 s from one phone) send only the last one.
+  if (onLlm(S.st) && S.st.ready && S.st.same_model) { openBoot(v, 'loading'); clearTimeout(V.handT); V.handT = setTimeout(() => { if (V.view === v) startBoot(v, false); }, HANDOFF_MS); return; }
+  if (isSwitchingTo(v)) { openBoot(v, 'loading'); return; }
+  openBoot(v, 'soon');
 }
+const SOON_MS = 4000, HANDOFF_MS = 400;
 function isSwitchingTo(v) {
   const sw = S.st && S.st.switching; if (!sw || !switching()) return false;
   const n = viewNeed(v);
@@ -1569,10 +2142,12 @@ function isSwitchingTo(v) {
 async function startBoot(v, force) {
   const n = viewNeed(v);
   const localBusy = S.jobs.size + S.tasks.size;
+  // Leaving Chat stops the answer it is writing: ask first (one stray tap used to cut it off).
+  if (!force && v !== 'chat' && onLlm(S.st) && (Chat.streaming || (S.st && S.st.answering)) && !(v === 'code' && S.st.same_model)) { Dbg.log('switch to ' + v + ' asked: answer running'); openBoot(v, 'ask'); return; }
   if (!force && v !== 'studio' && ((S.st && S.st.busy) || localBusy) && !onLlm(S.st)) { openBoot(v, 'ask'); return; }
   openBoot(v, 'loading');
   try {
-    // An explicit click on a mode means "switch the GPU", so it always takes over from whatever runs.
+    // An explicit click on a mode means "switch the GPU", so it takes over from whatever runs (a chat answer asks first).
     const r = await api.use(n.engine, n.profile, true);
     if (r && r.ready) { await refreshStatus(); }
   } catch (e) {
@@ -1629,7 +2204,8 @@ function renderBoot() {
   if (B.state === 'loading' && !switching() && st && !viewReady(v) && Date.now() - B.t0 > 8000 && (B.sawSwitch || Date.now() > B.retryAt + 6000) && B.retryAt !== -1) {
     if (B.retryAt && Date.now() > B.retryAt) { B.retryAt = -1; startBoot(v, true); return; }
   }
-  const box = $('#boot'); box.classList.toggle('idle', B.state === 'idle'); box.classList.toggle('error', B.state === 'error'); box.classList.toggle('ask', B.state === 'ask');
+  if (B.state === 'soon' && Date.now() - B.t0 >= SOON_MS) { startBoot(v, false); return; }
+  const box = $('#boot'); box.classList.toggle('idle', B.state === 'idle' || B.state === 'soon'); box.classList.toggle('error', B.state === 'error'); box.classList.toggle('ask', B.state === 'ask');
   const title = $('#bootTitle'), text = $('#bootText'), eb = $('#bootEyebrow'), go = $('#bootGo'), back = $('#bootBack'), list = $('#bootSteps'), time = $('#bootTime');
   go.hidden = true; list.hidden = false; back.hidden = false;
   back.textContent = V.prev && V.prev !== v ? 'Back to ' + VIEW_COPY[V.prev].name : 'Not now';
@@ -1639,11 +2215,19 @@ function renderBoot() {
     return;
   }
   if (B.state === 'ask') {
-    eb.textContent = 'Something is still rendering';
+    const ans = onLlm(st); eb.textContent = ans ? 'Chat is still answering' : 'Something is still rendering';
     title.innerHTML = `Switch to <em>${copy.name}?</em>`;
-    text.textContent = `Your desktop runs one model at a time, and a job is still running in Studio. Switching to ${copy.name} stops it.`;
+    text.textContent = ans ? `Your desktop runs one model at a time, and Chat is still writing an answer. Switching to ${copy.name} stops it.` : `Your desktop runs one model at a time, and a job is still running in Studio. Switching to ${copy.name} stops it.`;
     list.hidden = true; time.textContent = '';
     go.hidden = false; $('#bootGoLabel').textContent = 'Stop it and switch'; go.onclick = () => startBoot(v, true);
+  } else if (B.state === 'soon') {
+    const left = Math.max(1, Math.ceil((SOON_MS - (Date.now() - B.t0)) / 1000));
+    const run = st && st.engine;
+    eb.textContent = run && run !== 'off' ? 'The GPU is on ' + (run === 'image' ? 'Studio' : run === 'llm' ? 'Chat' : run === 'code' ? 'Code' : ENGINE_LABEL[run]) : st && st.parked ? 'The GPU was freed' : 'The GPU is idle';
+    title.innerHTML = `Loading <em>${copy.name}</em> in ${left} s`;
+    text.textContent = (run && run !== 'off' ? `This stops ${run === 'image' ? 'Studio' : run === 'llm' ? 'Chat' : run === 'code' ? 'Code' : ENGINE_LABEL[run]} and loads ${model}.` : `This loads ${model} onto your GPU.`) + ' Go back if you only meant to look.';
+    list.hidden = true; time.textContent = '';
+    go.hidden = false; $('#bootGoLabel').textContent = 'Load now'; go.onclick = () => startBoot(v, false);
   } else if (B.state === 'idle') {
     eb.textContent = st && st.engine && st.engine !== 'off' && st.engine !== 'llm' ? 'The GPU is on ' + (st.engine === 'image' ? 'Studio' : ENGINE_LABEL[st.engine]) : st && st.engine === 'llm' ? 'The GPU is on Chat' : 'The GPU is idle';
     title.innerHTML = `${copy.name} is <em>asleep.</em>`;
@@ -1653,7 +2237,7 @@ function renderBoot() {
   } else if (B.state === 'error') {
     eb.textContent = 'Something went wrong';
     title.innerHTML = `Couldn't load <em>${copy.name}.</em>`;
-    text.textContent = B.error || 'The model did not load.'; list.hidden = true; time.textContent = '';
+    text.textContent = plainError(B.error) || 'The model did not load.'; list.hidden = true; time.textContent = '';
     go.hidden = false; $('#bootGoLabel').textContent = 'Try again'; go.onclick = () => startBoot(v, true);
   } else {
     eb.textContent = "Switching your desktop's GPU";
@@ -1667,7 +2251,7 @@ function renderBoot() {
     const secs = Math.round((Date.now() - B.t0) / 1000);
     time.textContent = secs > 1 ? secs + 's' : '';
   }
-  back.onclick = () => { const to = V.prev && V.prev !== v ? V.prev : null; closeBoot(); if (to) { applyView(to); if (!viewReady(to)) openBoot(to, isSwitchingTo(to) ? 'loading' : 'idle'); } else if (v !== 'studio') { applyView('studio'); } };
+  back.onclick = () => { const to = V.prev && V.prev !== v ? V.prev : null; closeBoot(); if (to) { applyView(to); if (to !== 'studio' && !viewReady(to)) openBoot(to, isSwitchingTo(to) ? 'loading' : 'idle'); } else if (v !== 'studio') { applyView('studio'); } };
 }
 // Called after every /gw/status refresh.
 function onViewStatus() {
@@ -1711,11 +2295,16 @@ function mdInline(s) {
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + esc(codes[+i]) + '</code>');
 }
 function md(src) {
-  const lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
-  let out = '', i = 0;
+  // U+2028/U+2029 count as line ends for \s but not for '.', which once made a list line match the outer
+  // test and fail the inner one: no progress, an endless loop, and a frozen page. Treat them as newlines.
+  const lines = String(src || '').replace(/\r\n?|[\u2028\u2029]/g, '\n').split('\n');
+  let out = '', i = 0, last = -1;
   const isTableSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
   const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => mdInline(c.trim()));
   while (i < lines.length) {
+    // safety net: if a branch ever fails to consume its line, print it as text instead of looping forever
+    if (i === last) { out += '<p>' + mdInline(lines[i]) + '</p>'; i++; continue; }
+    last = i;
     const l = lines[i];
     const fence = l.match(/^\s*(```+|~~~+)\s*([\w+#.-]*)/);
     if (fence) {
@@ -1787,6 +2376,38 @@ const Chat = (() => {
   const newId = () => 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const mid = () => 'm' + Math.random().toString(36).slice(2, 10);
   const pref = store.get('chatPrefs', { think: false, preset: 'general', temp: 0.7 });
+  // Long-term memory: notes kept on the host PC (/gw/memory) and given to the model at the start of every answer.
+  const Mem = { enabled: true, items: [] };
+  const REMEMBER_RE = /^\s*(?:please\s+remember(?:\s+that)?|remember\s+(?:that|this)|remember|don'?t\s+forget(?:\s+that)?)\s*[:,\-]\s*([\s\S]+)$|^\s*(?:please\s+remember|remember\s+that|don'?t\s+forget\s+that)\s+([\s\S]+)$/i;   // "Remember that …", "Remember: …", "Please remember …"; not "Remember when …" or a question
+  async function memLoad() {
+    try { const r = await req('/gw/memory'); Mem.enabled = r.enabled !== false; Mem.items = r.items || []; } catch { /* older gateway: chat works without memory */ }
+    renderMem();
+  }
+  function memPrompt() {
+    if (!Mem.enabled || !Mem.items.length) return '';
+    return 'Things the user asked you to remember (saved from earlier chats). Use them when they are relevant; do not list them unless asked.\n' + Mem.items.map(x => '- ' + x.text).join('\n');
+  }
+  async function memAdd(text) {
+    text = (text || '').trim(); if (!text) return null;
+    if (text.length > 1000) { toast('That is too long to remember (1000 characters at most).', 'error'); return null; }
+    try { const r = await post('/gw/memory/add', { text }); Mem.enabled = r.enabled !== false; Mem.items = r.items || []; renderMem(); return r.item; }
+    catch (e) { toast('Could not save to memory: ' + e.message, 'error'); return null; }
+  }
+  async function memDel(id) {
+    try { const r = await post('/gw/memory/delete', { ids: [id] }); Mem.items = r.items || []; renderMem(); } catch (e) { toast(e.message, 'error'); }
+  }
+  function renderMem() {
+    const box = $('#memList'); if (!box) return;
+    $('#memOn').checked = Mem.enabled;
+    $('#memCount').textContent = Mem.items.length ? Mem.items.length + (Mem.items.length === 1 ? ' note' : ' notes') : 'every chat';
+    box.innerHTML = '';
+    if (!Mem.items.length) { box.append(el('div', 'mem-empty', 'Nothing saved yet. Start a message with "Remember that…", or tap Remember under a message.')); return; }
+    for (const it of Mem.items) {
+      const r = el('div', 'mem-item'); r.append(el('span', 't', it.text));
+      const x = el('button', 'icon-btn'); x.type = 'button'; x.innerHTML = IC.trash; x.title = 'Forget this'; x.setAttribute('aria-label', 'Forget this'); x.onclick = () => memDel(it.id);
+      r.append(x); box.append(r);
+    }
+  }
   function blank() { const p = PRESETS.find(x => x[0] === pref.preset) || PRESETS[0]; return { id: newId(), title: '', created: Date.now(), updated: Date.now(), preset: p[0], system: p[3], temp: pref.temp, messages: [] }; }
   const thread = $('#thread'), msgs = $('#msgs'), input = $('#chatInput');
 
@@ -1841,6 +2462,11 @@ const Chat = (() => {
     C.editFrom = null; $('#editChip').hidden = true;
     store.set('chatOpen', id);
     render(true); renderList();
+    const lm = C.cur.messages[C.cur.messages.length - 1];   // left mid-answer: pick it up again
+    if (lm && lm.role === 'assistant' && (lm.pending || lm.stream)) {
+      if (lm.stream) { lm.pending = true; delete lm.error; follow(C.cur, lm, true); }
+      else { delete lm.pending; render(true); }
+    }
   }
   function startNew() {
     if (C.streaming) stop();
@@ -1853,7 +2479,14 @@ const Chat = (() => {
     c.updated = Date.now();
     clearTimeout(C.saveT);
     C.saveT = setTimeout(async () => {
-      try { await post('/gw/chats/save', c); } catch (e) { toast('Could not save the chat: ' + e.message, 'error'); return; }
+      for (let k = 0; ; k++) {
+        try { await post('/gw/chats/save', c); break; }
+        catch (e) {
+          Dbg.log(`save failed #${k} ${e.name}: ${e.message}`);
+          if (e.status || k >= 5) { toast('Could not save the chat: ' + e.message, 'error'); return; }
+          await visibleSoon(1000 * (k + 1));   // phone asleep or between networks: try again when it's back
+        }
+      }
       const meta = { id: c.id, title: c.title, created: c.created, updated: c.updated, count: c.messages.length, preview: (c.messages.find(m => m.role === 'user') || {}).text || '' };
       C.list = [meta, ...C.list.filter(x => x.id !== c.id)]; renderList();
       store.set('chatOpen', c.id);
@@ -1866,16 +2499,18 @@ const Chat = (() => {
     if (m.role === 'user') {
       if (m.images && m.images.length) { const im = el('div', 'imgs'); for (const s of m.images) { const g = el('img'); g.src = s; g.alt = 'Attached image'; im.append(g); } n.append(im); }
       n.append(el('div', 'bubble', m.text));
+      if (m.remembered && Mem.items.some(x => x.id === m.remembered)) { const ch = el('div', 'mem-chip'); ch.innerHTML = IC.memory + 'Saved to memory'; n.append(ch); }
     } else {
       if (m.reasoning) {
-        const d = el('details', 'think'); const s = el('summary', null, m.thinking ? 'Thinking…' : `Thought for ${Math.max(1, Math.round((m.thinkMs || 0) / 1000))}s`);
+        const d = el('details', 'think'); const s = el('summary', null, m.thinking ? 'Thinking…' : m.thinkMs ? `Thought for ${Math.max(1, Math.round(m.thinkMs / 1000))}s` : 'Thoughts');
         d.append(s, el('div', 'tt', m.reasoning)); if (m.thinking) d.open = true; n.append(d);
       }
       const body = el('div', 'body md' + (m.error ? ' err' : ''));
       if (m.error) body.textContent = m.error;
       else if (!m.text && m.pending) body.innerHTML = m.reasoning ? '' : '<span class="typing"><i></i><i></i><i></i></span>';
-      else body.innerHTML = md(m.text) + (m.pending ? '<span class="caret"></span>' : '');
+      else { let h; try { h = md(m.text); } catch { h = '<p>' + esc(m.text) + '</p>'; } body.innerHTML = h + (m.pending ? '<span class="caret"></span>' : ''); }
       n.append(body);
+      if (m.reconn && m.pending) n.append(el('div', 'stats', 'Connection dropped. Reconnecting…'));
     }
     if (!m.pending) n.append(actions(m, i, last));
     return n;
@@ -1885,6 +2520,7 @@ const Chat = (() => {
     const b = (icon, label, fn) => { const x = el('button'); x.type = 'button'; x.innerHTML = icon + label; x.onclick = fn; a.append(x); return x; };
     b(IC.copy, 'Copy', () => copyText(m.text));
     if (m.role === 'user') b(IC.edit, 'Edit', () => editAt(i));
+    if (m.text && !m.error) b(IC.memory, 'Remember', async () => { const it = await memAdd(m.text); if (it) toast('Saved to memory. Every chat will know it from now on.', 'info', 2600); }).title = 'Save this to long-term memory';
     else {
       if (last) b(IC.reroll, 'Regenerate', () => regenerate());
       if (m.text) b(IC.image, 'To Studio', () => useInStudio(m.text)).title = 'Use this as the image prompt in Studio';
@@ -1907,6 +2543,17 @@ const Chat = (() => {
     const old = msgs.lastElementChild; const n = msgNode(m, i, true);
     // keep the reasoning panel the way the user left it
     const od = old && old.querySelector('details.think'), nd = n.querySelector('details.think');
+    // While it streams, grow the open reasoning box in place: replacing it would throw its scroll position (and
+    // the finger scrolling it) back to the top on every token. It follows the end only when already there.
+    if (od && nd && m.pending && old.dataset.id === m.id) {
+      const tt = od.querySelector('.tt'), tn = tt.firstChild, stick = tt.scrollHeight - tt.scrollTop - tt.clientHeight < 40;
+      od.querySelector('summary').textContent = nd.querySelector('summary').textContent;
+      if (tn && m.reasoning.startsWith(tn.data)) { if (m.reasoning.length > tn.data.length) tn.appendData(m.reasoning.slice(tn.data.length)); } else tt.textContent = m.reasoning;
+      if (stick) tt.scrollTop = tt.scrollHeight;
+      while (od.nextSibling) od.nextSibling.remove();
+      while (nd.nextSibling) old.append(nd.nextSibling);
+      return;
+    }
     if (od && nd && !m.thinking) nd.open = od.open;
     if (old && old.dataset.id === m.id) old.replaceWith(n); else msgs.append(n);
   }
@@ -1988,7 +2635,8 @@ const Chat = (() => {
   /* ----- talking to the model ----- */
   function apiMessages(list) {
     const c = C.cur, out = [];
-    if (c.system && c.system.trim()) out.push({ role: 'system', content: c.system.trim() });
+    const sys = [memPrompt(), (c.system || '').trim()].filter(Boolean).join('\n\n');
+    if (sys) out.push({ role: 'system', content: sys });
     for (const m of list) {
       if (m.error || (m.role === 'assistant' && !m.text)) continue;
       if (m.role === 'user' && m.images && m.images.length && C.vision !== false) out.push({ role: 'user', content: [{ type: 'text', text: m.text || 'Describe this image.' }, ...m.images.map(u => ({ type: 'image_url', image_url: { url: u } }))] });
@@ -2000,8 +2648,11 @@ const Chat = (() => {
     const text = input.value.trim(); if ((!text && !C.attach.length) || !llmUp() || C.streaming) return;
     const c = C.cur;
     if (C.editFrom != null) { c.messages.splice(C.editFrom); C.editFrom = null; $('#editChip').hidden = true; }
-    c.messages.push({ id: mid(), role: 'user', text, images: C.attach.length ? [...C.attach] : undefined, at: Date.now() });
+    const um = { id: mid(), role: 'user', text, images: C.attach.length ? [...C.attach] : undefined, at: Date.now() };
+    c.messages.push(um);
     input.value = ''; store.set('chatDraft', ''); C.attach = []; renderAttach(); autosizeIn();
+    const rm = /\?\s*$/.test(text) ? null : REMEMBER_RE.exec(text);
+    if (rm) { const it = await memAdd(rm[1] || rm[2]); if (it) um.remembered = it.id; }   // saved first, so this answer already knows it
     render(true);
     await reply();
   }
@@ -2010,54 +2661,109 @@ const Chat = (() => {
     while (c.messages.length && c.messages[c.messages.length - 1].role === 'assistant') c.messages.pop();
     render(true); await reply();
   }
+  const pageId = Math.random().toString(36).slice(2, 12);
+  // Waits ms, then until the page is on screen (a sleeping phone can't reconnect).
+  const visibleSoon = async ms => { await sleep(ms); while (document.hidden) await sleep(300); };
   async function reply() {
     const c = C.cur;
     const history = c.messages.slice();
     const m = { id: mid(), role: 'assistant', text: '', reasoning: '', pending: true, at: Date.now() };
     c.messages.push(m); render(true);
+    const body = JSON.stringify({ model: 'lumen-chat', messages: apiMessages(history), stream: true, stream_options: { include_usage: true },
+      temperature: +c.temp || 0.7, top_p: pref.think ? 0.95 : 0.8, top_k: 20, chat_template_kwargs: { enable_thinking: !!pref.think } });
+    await follow(c, m, false, body);
+  }
+  // The answer is produced and kept on the desktop (gw/llmstream.ps1). This reads it, reconnecting from the last
+  // line it has when the phone sleeps, switches apps or loses the network. resumed = replay it from the start.
+  async function follow(c, m, resumed, body) {
     const ctrl = new AbortController(); C.streaming = ctrl; syncSend();
-    const t0 = performance.now(); let tFirst = 0, tThinkEnd = 0, timings = null, usage = null;
+    const t0 = performance.now(); let timings = null, usage = null, n = 0, ended = false, bad = 0, badSince = 0, keep = false;
+    if (resumed) { m.text = ''; m.reasoning = ''; ctrl.sid = m.stream; }
+    const onLine = data => {
+      n++;
+      if (data === '[DONE]') { ended = true; return; }
+      let j; try { j = JSON.parse(data); } catch { return; }
+      if (j.error) { ended = true; m.error = j.error.message || String(j.error); return; }
+      if (j.timings) timings = j.timings; if (j.usage) usage = j.usage;
+      const d = j.choices && j.choices[0] && j.choices[0].delta; if (!d) return;
+      if (d.reasoning_content) { m.reasoning += d.reasoning_content; m.thinking = true; }
+      if (d.content) { if (m.thinking) { m.thinking = false; if (!resumed) m.thinkMs = performance.now() - t0; } m.text += d.content; }
+    };
+    const dbg = x => Dbg.log(`answer ${ctrl.sid || '-'} +${((performance.now() - t0) / 1000).toFixed(1)}s ${x} online=${navigator.onLine} hidden=${document.hidden}`);
+    dbg(resumed ? 'resume' : `begin think=${!!pref.think}`);
+    const final = msg => Object.assign(new Error(msg), { final: true });
     try {
-      const res = await fetch('/llm/v1/chat/completions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lumen-Chat': c.id }, signal: ctrl.signal,
-        body: JSON.stringify({ model: 'lumen-chat', messages: apiMessages(history), stream: true, stream_options: { include_usage: true },
-          temperature: +c.temp || 0.7, top_p: pref.think ? 0.95 : 0.8, top_k: 20, chat_template_kwargs: { enable_thinking: !!pref.think } })
-      });
-      if (!res.ok) { let d = null; try { d = await res.json(); } catch {} throw new Error((d && (d.error && (d.error.message || d.error))) || `The model answered HTTP ${res.status}`); }
-      const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '';
-      for (;;) {
-        const { value, done } = await rd.read(); if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let nl;
-        while ((nl = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
-          if (!line.startsWith('data:')) continue;
-          const data = line.slice(5).trim(); if (data === '[DONE]') continue;
-          let j; try { j = JSON.parse(data); } catch { continue; }
-          if (j.error) throw new Error(j.error.message || String(j.error));
-          if (j.timings) timings = j.timings; if (j.usage) usage = j.usage;
-          const d = j.choices && j.choices[0] && j.choices[0].delta; if (!d) continue;
-          if (d.reasoning_content) { m.reasoning += d.reasoning_content; m.thinking = true; }
-          if (d.content) { if (m.thinking) { m.thinking = false; tThinkEnd = performance.now(); m.thinkMs = tThinkEnd - t0; } if (!tFirst) tFirst = performance.now(); m.text += d.content; }
-          renderSoon();
+      if (!resumed) {
+        for (;;) {
+          m.stream = ctrl.sid = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+          let r;
+          try { r = await fetch('/gw/llm/start?id=' + m.stream, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lumen-Chat': c.id }, signal: ctrl.signal, body }); }
+          catch (e) {
+            dbg(`start failed ${e.name}: ${e.message}`);
+            if (ctrl.signal.aborted || ++bad > 5) throw e;
+            await visibleSoon(1000 * bad);
+            if (ctrl.signal.aborted) throw e;
+            continue;
+          }
+          if (!r.ok) { let d = null; try { d = await r.json(); } catch {} throw final((d && d.error) || `The desktop answered HTTP ${r.status}`); }
+          break;
         }
+        bad = 0; if (C.cur === c) save();
+      }
+      while (!ended) {
+        const one = new AbortController(), cut = () => one.abort(); ctrl.signal.addEventListener('abort', cut);
+        let wd = 0; const kick = () => { clearTimeout(wd); wd = setTimeout(cut, 30000); };   // pings come every 8 s
+        try {
+          kick();
+          const res = await fetch(`/gw/llm/stream/${m.stream}?from=${n}&c=${pageId}`, { signal: one.signal, cache: 'no-store' });
+          if (res.status === 404) throw final('That answer is no longer on the desktop. Press Regenerate.');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          dbg(`connected from=${n}`);
+          const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+          while (!ended) {
+            const { value, done } = await rd.read(); if (done) { if (!ended) dbg(`closed early lines=${n}`); break; }
+            kick(); bad = 0; badSince = 0; m.reconn = false;
+            buf += dec.decode(value, { stream: true });
+            let nl;
+            while ((nl = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+              if (line.startsWith('data:')) onLine(line.slice(5).trim());
+            }
+            if (C.cur === c) renderSoon();
+          }
+        } catch (e) {
+          dbg(`dropped ${e.name}: ${e.message} lines=${n} silent=${one.signal.aborted}`);
+          if (ctrl.signal.aborted || e.final) throw e;
+        } finally { clearTimeout(wd); ctrl.signal.removeEventListener('abort', cut); one.abort(); }
+        if (ended) break;
+        const away = document.hidden;
+        badSince = badSince || Date.now(); bad++;
+        if (!away && bad > 8 && Date.now() - badSince > 120000) { keep = true; throw final('Lost the connection to the desktop. Reopen this chat to pick the answer up again.'); }
+        m.reconn = true; if (C.cur === c) renderSoon();
+        await visibleSoon(Math.min(4000, 250 * bad));
+        if (away) { bad = 0; badSince = 0; }
+        if (ctrl.signal.aborted) throw new DOMException('stopped', 'AbortError');
       }
     } catch (e) {
-      if (e.name === 'AbortError') { if (!m.text && !m.reasoning) m.error = 'Stopped.'; }
-      else { m.error = e.message === 'Failed to fetch' ? "Lost the connection to the desktop." : e.message; }
+      if (ctrl.signal.aborted) { if (!m.text && !m.reasoning) m.error = 'Stopped.'; }
+      else m.error = e.final ? e.message : 'Lost the connection to the desktop.';
     }
-    if (m.thinking) { m.thinking = false; m.thinkMs = performance.now() - t0; }
+    if (m.thinking) { m.thinking = false; if (!resumed) m.thinkMs = performance.now() - t0; }
     m.text = m.text.replace(/^\s+/, '');
-    delete m.pending;
-    if (timings && timings.predicted_per_second) m.stats = `${Math.round(timings.predicted_per_second)} tok/s · ${fmtMs(performance.now() - t0)}`;
+    delete m.reconn; delete m.pending;
+    if (!keep) delete m.stream;
+    if (timings && timings.predicted_per_second) m.stats = `${Math.round(timings.predicted_per_second)} tok/s` + (resumed ? '' : ` · ${fmtMs(performance.now() - t0)}`);
     if (usage && usage.total_tokens) c.usage = usage.total_tokens; else if (timings) c.usage = (timings.prompt_n || 0) + (timings.cache_n || 0) + (timings.predicted_n || 0);
-    C.streaming = null;
+    dbg(`end ended=${ended} aborted=${ctrl.signal.aborted} lines=${n} text=${m.text.length} think=${m.reasoning.length} ${m.error ? 'err=' + m.error : 'ok'}`);
+    if (C.streaming === ctrl) C.streaming = null;
+    if (C.cur !== c) { syncSend(); return; }   // another chat is open now; the saved copy picks this up when reopened
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    render(nearBottom());
+    { const q = () => { const l = msgs.lastElementChild; return l && l.querySelector('details.think'); }, a = q(), keepOpen = a && a.open, top = a ? a.querySelector('.tt').scrollTop : 0;
+      render(nearBottom()); const b = q(); if (b && keepOpen) { b.open = true; b.querySelector('.tt').scrollTop = top; } }
     save();
     if (!c.title && m.text && !m.error) nameChat(c);
   }
-  function stop() { if (C.streaming) C.streaming.abort(); }
+  function stop() { const s = C.streaming; if (!s) return; s.abort(); if (s.sid) post('/gw/llm/stop', { id: s.sid }).catch(() => {}); }
   async function nameChat(c) {
     const first = (c.messages.find(x => x.role === 'user') || {}).text || '';
     const fallback = first.split(/\s+/).slice(0, 6).join(' ').replace(/[.,:;!?]+$/, '') || 'Image chat';
@@ -2105,9 +2811,16 @@ const Chat = (() => {
       seg.append(b);
     }
     $('#sysPrompt').value = c.system || ''; $('#tempRange').value = c.temp || 0.7; $('#tempVal').textContent = (+c.temp || 0.7).toFixed(2);
-    sync(); $('#chatSheet').showModal();
+    sync(); renderMem(); memLoad(); $('#chatSheet').showModal();
   };
   $('#sysPrompt').oninput = e => { const c = C.cur; c.system = e.target.value; const p = PRESETS.find(x => x[0] === c.preset); if (p && p[0] !== 'custom' && p[3] !== c.system) { c.preset = 'custom'; for (const b of $('#presetSeg').children) b.setAttribute('aria-pressed', b.dataset.k === 'custom'); } save(); };
+  $('#memOn').onchange = async e => {
+    try { const r = await post('/gw/memory/enabled', { on: e.target.checked }); Mem.enabled = r.enabled !== false; Mem.items = r.items || []; } catch (x) { toast(x.message, 'error'); }
+    renderMem();
+  };
+  const memAddBox = async () => { const i = $('#memNew'); if (await memAdd(i.value)) i.value = ''; };
+  $('#memAddBtn').onclick = memAddBox;
+  $('#memNew').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); memAddBox(); } };
   $('#tempRange').oninput = e => { C.cur.temp = +e.target.value; pref.temp = C.cur.temp; store.set('chatPrefs', pref); $('#tempVal').textContent = C.cur.temp.toFixed(2); save(); };
 
   function ideas() {
@@ -2121,6 +2834,7 @@ const Chat = (() => {
       input.value = store.get('chatDraft', '') || ''; autosizeIn();
       if (!C.cur) C.cur = blank();
       render(true);
+      memLoad();
       await loadList();
       const last = store.get('chatOpen', null);
       if (last && C.list.some(c => c.id === last) && !C.cur.messages.length) open(last);
@@ -2339,11 +3053,8 @@ const Code = (() => {
     render(); sync(); loadModels();
   }
   function render() {
-    const u = wsUrl(), open = $('#codeOpen'), note = $('#codeNote');
+    const u = wsUrl(), note = $('#codeNote');
     const installed = isInstalled();
-    open.href = u ? current() : '#';
-    open.lastChild.textContent = frame ? 'Back to workspace' : 'Open workspace';
-    open.toggleAttribute('aria-disabled', !u || !installed);
     note.hidden = true;
     if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on the desktop yet (C:\\AI\\tools\\setup-code.ps1).</span>'; }
     else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace only works from Lumen's tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
@@ -2719,7 +3430,43 @@ const Code = (() => {
 
   // Settings: every project folder, with sessions; download or delete several at once.
   let all = null; const picked2 = new Set();
+  // ---- what the agent may do (/gw/code/settings): saved on the desktop, used from OpenCode's next start ----
+  let ag = null, agDirty = false;
+  function renderAgent() {
+    if (!ag) return;
+    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow';
+    const gh = $('#agGithub'); gh.checked = ag.github && ag.github_token; gh.disabled = !ag.github_token;
+    $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only.'
+      : 'Needs a GitHub token on the desktop first (see docs/SECRETS.md). Without it, public files still open with Read web pages.';
+    const box = $('#agMcp'); box.innerHTML = '';
+    for (const x of ag.mcp || []) {
+      const l = el('label', 'toggle'); const s = el('span'); s.append(el('b', null, x.name), el('small', null, 'Your MCP add-on' + (x.kind ? ' (' + x.kind + ')' : '')));
+      const i = el('input'); i.type = 'checkbox'; i.checked = x.enabled; i.onchange = () => agSave({ mcp: { [x.name]: i.checked } });
+      l.append(s, i, el('span', 'switch')); box.append(l);
+    }
+    $('#agApplyRow').hidden = !agDirty;
+  }
+  async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } }   // older gateway
+  async function agSave(patch) {
+    try { ag = await post('/gw/code/settings', patch); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; }
+    catch (e) { toast(e.message, 'error'); }
+    renderAgent();
+  }
+  $('#agWebsearch').onchange = e => agSave({ websearch: e.target.checked });
+  $('#agWebfetch').onchange = e => agSave({ webfetch: e.target.checked });
+  $('#agBash').onchange = e => agSave({ bash: e.target.checked ? 'allow' : 'ask' });
+  $('#agGithub').onchange = e => agSave({ github: e.target.checked });
+  $('#agApply').onclick = async () => {
+    const b = $('#agApply'); b.disabled = true; $('#agApplyText').textContent = 'Restarting the workspace…';
+    try {
+      await post('/gw/code/settings/apply', {});
+      for (let k = 0; k < 40; k++) { await sleep(1500); try { const s = await req('/gw/code/settings'); if (k > 1 && s.workspace) { ag = s; break; } } catch { } }
+      agDirty = false; renderAgent(); toast('Workspace restarted with the new settings.', 'info', 2400); reload();
+    } catch (e) { $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; toast(e.message, 'error'); }
+    b.disabled = false;
+  };
   async function loadSet() {
+    loadAgent();
     $('#setList').innerHTML = '<div class="pane-empty">Loading…</div>';
     try { all = await req('/gw/code/all'); } catch (e) { $('#setList').innerHTML = `<div class="pane-empty"><b>Couldn't list projects</b>${esc(e.message)}</div>`; return; }
     for (const n of [...picked2]) if (!all.projects.some(p => p.name === n)) picked2.delete(n);
@@ -2816,7 +3563,8 @@ const Code = (() => {
   $('#setDel').onclick = () => {
     const n = picked2.size; if (!n) return;
     const names = [...picked2];
-    $('#setConfirmText').textContent = `Delete ${n === 1 ? names[0] : n + ' projects'} from the desktop for good? There's no trash, so download first if you want a copy.`;
+    const list = n === 1 ? names[0] : n <= 4 ? `${n} projects (${names.join(', ')})` : `${n} projects (${names.slice(0, 3).join(', ')} and ${n - 3} more)`;
+    $('#setConfirmText').textContent = `Delete ${list} from the desktop for good? There's no trash, so download first if you want a copy.`;
     $('#setConfirm').hidden = false; $('#setYes').focus();
   };
   $('#setNo').onclick = () => { $('#setConfirm').hidden = true; };
@@ -2841,10 +3589,6 @@ const Code = (() => {
   setTab('ws');
 
   $('#codeNew').onclick = newProject;
-  $('#codeOpen').addEventListener('click', e => {
-    if ($('#codeOpen').hasAttribute('aria-disabled')) { e.preventDefault(); return; }
-    if (canEmbed() && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); openWs(current()); }
-  });
   $('#wsProjects').onclick = () => setState('launcher');
   $('#wsRename').onclick = () => { const p = wsProject(); if (!p) return; renaming = p; setTab('set'); };
   $('#wsReload').onclick = reload;
@@ -2856,16 +3600,16 @@ const Code = (() => {
 const Cost = (() => {
   const KIND = {
     image: ['Images', '#ffb46b'], video: ['Video', '#ff8a5c'], voice: ['Voice', '#ff5d8f'], music: ['Music', '#d46bff'],
-    chat: ['Chat', '#8d6bff'], code: ['Code', '#5b8cff'], llm: ['Chat model (other)', '#6b7cff'], load: ['Model loads', '#67636f']
+    chat: ['Chat', '#8d6bff'], code: ['Code', '#5b8cff'], llm: ['Not Lumen (games, other apps)', '#8a8f98'], load: ['Model loads', '#67636f']
   };
   const ICON = {
     image: '<path d="M4 5h16v14H4z"/><path d="M4 16l5-5 4 4 3-3 4 4"/>', video: '<path d="M4 6h11v12H4z"/><path d="M15 10l5-3v10l-5-3"/>',
     voice: '<path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
-    chat: '<path d="M4 5h16v11H8l-4 4z"/>', code: '<path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/>', llm: '<path d="M4 5h16v11H8l-4 4z"/>',
+    chat: '<path d="M4 5h16v11H8l-4 4z"/>', code: '<path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/>', llm: '<path d="M7 8h10a4 4 0 0 1 0 8l-2-2H9l-2 2a4 4 0 0 1 0-8z"/><path d="M8.5 10.5v3M7 12h3"/>',
     load: '<path d="M12 4v10M8 10l4 4 4-4M5 20h14"/>', idle: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
   };
-  const SUB = { create: 'Image', edit: 'Edit', upscale: 'Upscale', animate: 'Video', video: 'Video', voice: 'Voice', music: 'Song' };
+  const SUB = { create: 'Image', edit: 'Edit', upscale: 'Upscale', animate: 'Video', video: 'Video', voice: 'Voice', music: 'Song', clip: 'Clip' };
   let range = 'today', tab = 'studio', sum = null, det = null, detRange = null;
   const money = c => { c = +c || 0; if (c >= 100) return '$' + (c / 100).toFixed(2); if (c >= 10) return c.toFixed(1) + '¢'; if (c >= 0.01) return c.toFixed(2) + '¢'; return c > 0 ? '<0.01¢' : '0¢'; };
   const energy = wh => { wh = +wh || 0; return wh >= 1000 ? (wh / 1000).toFixed(2) + ' kWh' : wh >= 10 ? Math.round(wh) + ' Wh' : wh.toFixed(1) + ' Wh'; };
@@ -2970,5 +3714,7 @@ buildComposer(); buildFilters(); layoutStage();
   applyView(VIEWS.includes(v0) ? v0 : 'studio');
   addEventListener('hashchange', () => { const x = location.hash.slice(1); if (VIEWS.includes(x) && x !== V.view) goView(x, { passive: true }); });
 }
+// clip-ai.js (Clip > Instructions for AI) builds on these
+window.LumenKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor };
 tickStatus();
 })();

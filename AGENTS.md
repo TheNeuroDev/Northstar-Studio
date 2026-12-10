@@ -1,6 +1,6 @@
 # AGENTS.md: guide for AI assistants working with Lumen Studio
 
-Last reviewed: 2026-11-19. Nothing in this repo is a "standard" or a "default": every file is either working code or a guide, and every model, host name and path named here is an example unless it says otherwise. Audience: any AI assistant (a local model inside Lumen Code / OpenCode, Lumen Chat, Claude Code, Copilot, etc.) that is reading this repo to explain, support, set up or change Lumen.
+Last reviewed: 2026-11-27. Nothing in this repo is a "standard" or a "default": every file is either working code or a guide, and every model, host name and path named here is an example unless it says otherwise. Audience: any AI assistant (a local model inside Lumen Code / OpenCode, Lumen Chat, Claude Code, Copilot, etc.) that is reading this repo to explain, support, set up or change Lumen.
 
 Markers:
 - **[UNKNOWN]** = this guide can't know it (it depends on the user's setup). Ask or check; don't guess.
@@ -44,7 +44,7 @@ This applies to anyone diagnosing their own machine, whoever they are and whatev
 2. **The fence.** In Lumen Code you may only read and write inside the current project folder. Don't try to get around it, and don't suggest loosening it.
 3. **Secrets.** Never ask for a password, token or key; never print, guess, store or send one. Never say a secret's value. Point to `docs/SECRETS.md` and let the user act.
 4. **No GUIs.** Don't run `start`, `explorer`, `Invoke-Item` or open browsers or apps on the host PC unless the user asks. Use Lumen's Artifacts / Preview tabs instead.
-5. Shell commands always ask first. Keep them few and say why.
+5. Shell commands ask first unless the user turned that off in Code > Settings. Keep them few and say why.
 6. For big or risky changes (gateway code, Windows/network changes, anything in section 13), say so and suggest a careful, reviewed change with a backup.
 7. For model or software recommendations, **search the web first**. Your training data is older than the user's setup.
 
@@ -71,8 +71,8 @@ A self-hosted, private AI studio that runs on the user's own PC, with whatever t
 - **A second machine for development**: deploy changes and run backups over SSH.
 
 Modes (left rail; bottom tab bar on phones):
-- **Studio**: Image, Edit, Video (experimental placeholder), Voice, Music, plus an archive.
-- **Chat**: private chat with the local LLM (history on the host PC, Think toggle, image attach, "To Studio").
+- **Studio**: Image, Edit, Video (experimental placeholder), Voice, Music, Clip (a YouTube link or an uploaded video in, captioned short clips out, with a downloads list), plus an archive.
+- **Chat**: private chat with the local LLM (history on the host PC, Think toggle, image attach, "To Studio", long-term memory: notes the user saves are given to the model in every chat).
 - **Code**: OpenCode embedded in the page, one folder per project. **Limitation:** the page only embeds it over an HTTPS tailnet address (`https://<publicHost>:8443/`), not over plain `http://127.0.0.1`. A one-PC user who wants Code still needs Tailscale installed on that PC and opens the tailnet address in their own browser. Studio and Chat need no Tailscale.
 
 Page address: `http://127.0.0.1:1240/` on the host PC. With remote access set up: `https://<publicHost>/` (from `C:\AI\config\lumen.json`). **[UNKNOWN]** the user's actual tailnet name.
@@ -98,16 +98,17 @@ If the host PC is remote or unattended, breaking Tailscale or SSH can lock every
 |---|---|
 | `C:\Lumen\Engine\` | Engine: gateway, scripts, models, venvs, config, logs, energy ledger, deploy backups. |
 | `C:\AI` | Junction to `C:\Lumen\Engine`. Scripts use `C:\AI\...` paths. **Never delete it** (a recursive delete of a junction can delete the real Engine). |
-| `C:\Lumen\Studio\` | Generated media: `<yyyy-MM>\`, `.thumbs\`, `gallery.jsonl`, deletes go to `.trash\`. |
-| `C:\Lumen\Chats\` | Chat history (`c_*.json`), `.trash\`. |
+| `C:\Lumen\Studio\` | Generated media: `<yyyy-MM>\`, `.thumbs\`, `gallery.jsonl`, deletes go to `.trash\` (emptied after 30 days). |
+| `C:\Lumen\Chats\` | Chat history (`c_*.json`), `.trash\`, and `memory.json` (Chat memory: the notes and the on/off switch). |
 | `C:\Lumen\Code\<project>\` | One folder per Lumen Code project. |
-| `C:\AI\config\` | `lumen.json`, `paths.json`, `chat-model.json`, `code-model.json`, `electricity.json`. |
+| `C:\AI\config\` | `lumen.json`, `paths.json`, `chat-model.json`, `code-model.json`, `code-settings.json` (what the Code agent may do), `electricity.json`. |
 | `C:\AI\secrets\` | Logins. Off limits (section 1). |
 | `C:\AI\logs\` | `gateway.log`, `llama-server.log`, `sd-server.log`, `voice-server.log`, `music-server.log`, `opencode.log`, `code-gate.log`, `llm-state.json`. |
 | `C:\AI\models\`, `C:\AI\image-models\` | Model files. |
 | `C:\AI\archive\deploy-<stamp>\` | Live files saved before each deploy (rollback source). |
+| `C:\AI\clip\` | Clip engine (optional, `tools\setup-clip.ps1`): autoclip source, its venv, Whisper model (`hf\`), `uploads\` (videos uploaded from the page, deleted when their job ends, after 6 hours unused, or on gateway start) and `home\` (config.json, downloaded videos, work files, exports; every job's copies there are deleted when it ends, and leftovers when the gateway starts). Keep it out of any synced folder. Finished clips are copied to the Studio folder. |
 | `C:\AI\code-home\` | Empty on purpose: OpenCode starts here so a session without a project sees nothing. |
-| `%USERPROFILE%\.config\opencode\` | OpenCode config + global AGENTS.md. **Rewritten by `mode.ps1 code`**: change `mode.ps1`, not these files. |
+| `%USERPROFILE%\.config\opencode\` | OpenCode config + global AGENTS.md. **Rewritten by `mode.ps1 code` / `ocsync`** from `code-settings.json`: change those, not these files. |
 
 Data folders can be moved with `C:\AI\config\paths.json` (see `desktop\config\paths.example.json`).
 
@@ -122,6 +123,7 @@ Data folders can be moved with `C:\AI\config\paths.json` (see `desktop\config\pa
 | Code sign-in gate (`tools\code-gate.js` on Bun) | `mode.ps1 code` / `gate` | 4097 |
 | Voice (Chatterbox-Turbo) | `mode.ps1 voice` | 8002 |
 | Music (ACE-Step 1.5) | `mode.ps1 music` | 8001 |
+| Clip (autoclip via `tools\clip_run.py`) | started per job by the gateway (`gw\clip.ps1`) | none |
 
 Avoid port 8080 (often taken by other vendors' services). Models don't start at boot; the page starts them on demand.
 
@@ -136,6 +138,7 @@ One GPU engine at a time; switching stops the others. Chat and Code share one ll
 | Video (experimental) | a stable-diffusion.cpp-supported video model | Wan 2.2 TI2V 5B |
 | Voice | the voice engine integrated in `desktop\audio\voice_server.py` | Chatterbox-Turbo |
 | Music | the music engine installed by `setup-audio.ps1` | ACE-Step 1.5 |
+| Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `lumen-chat`) | Whisper large-v3-turbo on the GPU beside the chat model (~11.7 GB of 12 GB used) |
 | Chat / Code | a llama.cpp GGUF (+ optional vision projector) | a Qwen3.6-family MoE, 128K ctx, ~35-45 tok/s on a 12 GB card |
 
 **Do not copy the right-hand column.** It is one person's picks for one GPU at one moment. Choose models by researching current options for *this* user's hardware (`docs/INSTALL-MODELS.md`). Be aware how much of this is functional code rather than configuration: the LLM is fully configurable (`chat-model.json` / `code-model.json`), and so are the image profiles and the preloaded image model (`models.json`, see `desktop\config\models.example.json`). The page's image picker, labels, step ranges, sampler settings and sizes come from the same file through `/gw/ui.js` (the optional `ui` block; without it the picker is built from your profiles). Only voice and music are wired to specific engines (`voice_server.py`, `setup-audio.ps1`): other audio engines mean code changes, though the names the page shows can be set under `ui.engines`.
@@ -143,7 +146,7 @@ One GPU engine at a time; switching stops the others. Chat and Code share one ll
 - Model ids: Chat asks llama-server for `lumen-chat`, OpenCode for `lumen-code`.
 - LLM settings: `C:\AI\config\chat-model.json` / `code-model.json` (see `desktop\llm-config.ps1` and `docs/INSTALL-MODELS.md`).
 - Image profiles and the preloaded image model: `C:\AI\config\models.json` (read by `Get-ModelsCfg` in `desktop\llm-config.ps1`), plus its optional `ui` block for the page's picker, see above.
-- Manual switch: `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate` (prints one line starting `ok` or `error`). Prefer the page.
+- Manual switch: `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync` (prints one line starting `ok` or `error`; `ocsync` applies Code settings and restarts OpenCode, no GPU change). Prefer the page.
 - **[UNKNOWN]** which models the user actually runs: check their config files.
 
 ## 8. Gateway API
@@ -152,9 +155,10 @@ Loopback only; the tailnet reaches it via `tailscale serve`. POSTs with a foreig
 
 - `GET /gw/status`: engine, ready, profile, switching {engine, profile, stage, elapsed, error}, busy, tasks, chat_model, code_model, cost, installed.
 - `POST /gw/use {engine, profile, force}`: switch the GPU. 409 `media-busy` if a job runs, unless `force`.
-- Studio: `/gw/gallery`, `/gw/delete`, `/gw/upscale`, `/gw/voice/*`, `/gw/music`, `/gw/task/<id>`; `/sdcpp/*`, `/v1/*` → sd-server.
-- Chat: `/gw/chats`, `/gw/chats/save`, `/gw/chats/delete`; `/llm/*` streams to llama-server (OpenAI- and Anthropic-style endpoints).
-- Code: `/gw/code/projects|new|rename|tree|raw|zip|all|delete|upload|import|model|models|chats`.
+- `POST /gw/unload {force}`: free the GPU (`mode.ps1 stop`), for example before gaming. 409 `in-use` while a job, chat answer or clip runs, unless `force`. Sets `parked` in `/gw/status` so pages don't auto-load a model until the next `/gw/use`. The page's power button on the GPU pill calls it.
+- Studio: `/gw/gallery`, `/gw/delete`, `/gw/upscale`, `/gw/voice/*`, `/gw/music`, `/gw/clip` (`{url}` or `{upload}`, optional `min`/`max` clip length in seconds) + `/gw/clip/cancel` (needs engine `llm`; one job at a time; `/gw/status` `clip` = the running job's task id), `/gw/clip/upload?name=` (raw video body, MP4/MOV/M4V/MKV/WebM/AVI, <= 4 GB, needs ~3x its size + 5 GB free; answers `{upload}`) + `/gw/clip/discard`, `/gw/task/<id>`; `/sdcpp/*`, `/v1/*` → sd-server.
+- Chat: `/gw/chats`, `/gw/chats/save`, `/gw/chats/delete`; memory `GET /gw/memory`, `POST /gw/memory/add {text}`, `/gw/memory/delete {ids}`, `/gw/memory/enabled {on}` (`gw\memory.ps1`; at most 200 notes of 1000 characters; the page adds them to the system prompt); `/llm/*` streams to llama-server (OpenAI- and Anthropic-style endpoints). The page's own answers use `/gw/llm/start?id=`, `/gw/llm/stream/<id>?from=N` and `/gw/llm/stop` (`gw\llmstream.ps1`): the answer is kept on the host PC for an hour, so a phone that sleeps or loses its network reconnects and carries on.
+- Code: `/gw/code/projects|new|rename|tree|raw|zip|all|delete|upload|import|model|models|chats|settings`. `GET/POST /gw/code/settings` reads or saves what the agent may do; `POST /gw/code/settings/apply` runs `mode.ps1 ocsync` off the main loop.
 - Cost: `/gw/energy`, `/gw/energy/details?range=`, `POST /gw/energy/rate`.
 
 The full list is in the header comment of `desktop\gateway.ps1`.
@@ -168,18 +172,21 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 ## 10. Lumen Code
 
 - Page → `https://<publicHost>:8443/` → gate (4097) → OpenCode (4096) → llama-server (`lumen-code`).
-- Projects: one folder each under the Code root. New = blank, upload (≤2 GB/file), or public GitHub import (zip). Rename moves OpenCode's sessions too. Several chats per project.
-- Tabs: Workspace, Artifacts (file tree + zip download), Preview (sandboxed HTML/media/PDF/Markdown/text), Settings (multi-select download or **permanent** delete: warn first).
-- Fence (`opencode.json`, written by `mode.ps1`): `external_directory: deny`, `bash: ask`, `edit: allow`, `webfetch: allow`.
+- Projects: one folder each under the Code root. The Code page shows **New project** and the project list; every piece of work is its own project. New = blank, upload (≤2 GB/file), or public GitHub import (zip). Rename moves OpenCode's sessions too. Several chats per project.
+- Tabs: Workspace, Artifacts (file tree + zip download), Preview (sandboxed HTML/media/PDF/Markdown/text), Settings (what the agent may do, see below; multi-select download or **permanent** delete of projects: warn first).
+- What the agent may do (Settings tab, saved in `C:\AI\config\code-settings.json`, read by `Get-CodeSettings` in `llm-config.ps1`, written into `opencode.json` by `mode.ps1`): web search (OpenCode's built-in, needs `OPENCODE_ENABLE_EXA`, set by `mode.ps1`), read web pages (`webfetch`), shell commands ask first or run without asking (`bash: ask|allow`), the **GitHub add-on** (GitHub's own MCP server, read-only, `repos,issues,pull_requests`: browse a repo without cloning it; needs a token, docs/SECRETS.md), and the user's own MCP add-ons (`mcp` in that file, passed to OpenCode as written; the page toggles their `enabled`). Changes apply on OpenCode's next start, or at once with Restart workspace (`mode.ps1 ocsync`).
+- The fence is not a setting: `external_directory: deny` and `edit: allow` are always written. With shell commands set to run without asking, a command can still reach outside the project folder: say so when a user turns it on.
 - Sign-in: the page's own form; the gate checks `secrets\opencode-*.txt`, sets a 30-day HttpOnly cookie, and adds OpenCode's Basic auth itself. Change the login with `scripts\set-opencode-login.ps1`. Rollback of the gate (brings back the browser pop-up; ask first): `tailscale serve --bg --https=8443 http://127.0.0.1:4096`.
 
 ## 11. Cost tracker, launcher, deploy, tests
 
 - **Cost**: GPU measured by `nvidia-smi` every 2 s + CPU estimated from load + rest-of-PC watts, divided by PSU efficiency (`desktop\gw\energy.ps1`). Rate in `C:\AI\config\electricity.json` (set from the page). Ledger stores Wh, so a new rate re-prices history. Rough accuracy ±15-20%.
 - **Updating on a single PC**: copy the repo's `desktop\*` over `C:\AI` (keep your own `config\*.json`), then restart the gateway (section 12). Page-only changes (`desktop\web\*`) need no restart.
-- **Second machine (optional)**: `scripts\deploy.ps1` does the same over SSH (`-WebOnly` for the page). It refuses `.ps1` that doesn't parse, backs up live files to `C:\AI\archive\deploy-<stamp>\`, copies, and restarts the gateway task if gateway files changed. `config\*.json` are not deployed. It reads `lumen.config.json`.
+- **Second machine (optional)**: `scripts\deploy.ps1` does the same over SSH (`-WebOnly` for the page). It refuses uncommitted files under `desktop\` and any branch other than the live one (`liveBranch` in `lumen.config.json`, default `main`), takes a lock (`C:\AI\deploy.lock`) so two deploys can't overlap, and waits up to 10 minutes while anything is running (a gateway restart ends running jobs; `-NoWait` refuses at once). It refuses `.ps1` that doesn't parse and page JavaScript with syntax errors or undefined names (`scripts\check-js.js`, needs Node), backs up live files (page, gateway, `gw\`, `tools\` and `audio\` scripts) to `C:\AI\archive\deploy-<stamp>\` (keeps the 10 newest plus one per week for 5 weeks), copies, restarts the gateway task if gateway files changed, writes `C:\AI\DEPLOYED.txt` (commit, time), then runs `tests\smoke.ps1` and rolls back by itself if it fails. `-Force` skips the safety checks (emergencies only). `scripts\rollback.ps1` lists backups; `rollback.ps1 latest` or `rollback.ps1 deploy-<stamp>` puts one back (saving the current files first) and restarts the gateway. `config\*.json` are not deployed. It reads `lumen.config.json`.
 - **Launcher (optional)**: `LumenLauncher.pyw` opens `publicUrl/#launch` (from `lumen.config.json`) as a private app window in portable ungoogled-chromium (`app\engine\`, gitignored) or a Firefox fallback, wipes history/cache on close, and connects Tailscale if it's off. Only useful with remote access.
-- **After every update**: `tests\smoke.ps1 -Base http://127.0.0.1:1240` on a single PC (or no argument if `lumen.config.json` has `publicUrl`). Read-only. Playwright tests in `tests\*.js` need `LUMEN_URL`.
+- **Tests, in three layers** (`tests\run.ps1 fast|smoke|live`): **fast** needs no desktop and no GPU (every script parses, page JavaScript check, `md_fuzz.js`, `page_mock_e2e.js` = the page against a fake gateway at desktop and iPhone size); `deploy.ps1` runs it before copying. **smoke** = `smoke.ps1` (read-only endpoints; `deploy.ps1` runs it after copying) plus `gateway_freeze_test.ps1` on the host. **live** uses the GPU (`image_job_api_test.ps1`, `task_cancel_test.ps1`, `chat_resume_e2e.js`); run it only when nobody is using Lumen. On a single PC: `tests\smoke.ps1 -Base http://127.0.0.1:1240`. Playwright tests need `playwright-core` (`cd %TEMP%\lumen-e2e && npm i playwright-core`) and `LUMEN_URL` for live ones.
+- **Done checklist for any feature or fix** (add the test that proves it to `tests\`): works on desktop and iPhone size; Cancel stops it within 5 s with no leftover processes or files; engine off / bad input / full disk show a plain message; every wait has a timeout; reloading mid-job shows the job again; a gateway restart mid-job ends it cleanly; two devices at once don't collide; temp files are deleted; hard limits are checked in code, not only in a prompt; nothing slow on the gateway's main loop; one CHANGELOG line.
+- **The gateway is one loop serving every device.** Never wait on the network inside a route: no `.Result` on an unfinished task, no blocking reads of a request body. Start the work as a .NET task and `Park $ctx $task ${function:Your-Done} $state <seconds>`; the loop finishes it when the task completes. Request bodies are read ahead before `Handle` (`Begin-Request`), except routes that stream their own body (`$NoReadAhead`). Big file sends and long streams use runspaces (`$FilePool`, `$LlmPool`). Check with `tests\gateway_freeze_test.ps1` on the host.
 - **PowerShell 5.1 gotchas** (gateway): return byte arrays as `, $bytes`; cast cmdlet results to plain types (`[bool](Test-Path ...)`) before `$Json.Serialize`; never read `$Switch` inside a `switch` block (use `$script:Switch`); processes started inside SSH die when it closes (use `Start-Detached` in `mode.ps1`).
 - A broken `gateway.ps1` takes the whole site down. Test parsing before deploying.
 
@@ -223,10 +230,11 @@ Start-Sleep 2; Start-ScheduledTask -TaskName 'Lumen Gateway'; Start-Sleep 4
 # Stop all GPU engines
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 stop
 
-# Roll back the last deploy (confirm the folder first), then restart the gateway
+# Roll back the last deploy (from a second machine: scripts\rollback.ps1 latest). On the PC itself: confirm the folder first, copy, then restart the gateway
 $b = Get-ChildItem C:\AI\archive -Directory -Filter 'deploy-*' | Sort-Object Name -Descending | Select-Object -First 1
 $b.FullName
 Copy-Item "$($b.FullName)\*.ps1" C:\AI\ -Force; Copy-Item "$($b.FullName)\web\*" C:\AI\web\ -Force; Copy-Item "$($b.FullName)\gw\*" C:\AI\gw\ -Force
+foreach ($d in 'tools', 'audio') { if (Test-Path "$($b.FullName)\$d") { Copy-Item "$($b.FullName)\$d\*" "C:\AI\$d\" -Force } }
 ```
 
 ## 13. Do-not-touch (unless the user explicitly says so)
@@ -310,6 +318,9 @@ Only add `extra_args` your chosen model's card recommends. **Check:** every file
 
 ### Step 6. Voice and music (optional)
 `C:\AI\tools\setup-audio.ps1`, then `install-ffmpeg.ps1`, then `prefetch-music-models.ps1`. Check: `C:\AI\audio\voice\.venv\Scripts\python.exe` and `C:\AI\audio\ace-step\.venv` exist. Skip this and the page's Voice/Music tabs will report "not installed".
+
+### Step 6b. Clip (optional)
+`C:\AI\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\AI\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys). Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\AI\clip\home\config.json`.
 
 ### Step 7. Start the gateway
 Quick test first (works anywhere, stops when the window closes): `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\gateway.ps1`.

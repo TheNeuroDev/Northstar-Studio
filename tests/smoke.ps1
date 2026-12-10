@@ -6,6 +6,7 @@ $fail = 0
 $checks = [ordered]@{
     '/'                              = 'Lumen Studio'
     '/gw/status'                     = '"engine"'
+    '/gw/health'                     = '"status"'
     '/gw/gallery'                    = '"items"'
     '/gw/chats'                      = '"chats"'
     '/gw/code/projects'              = '"projects"'

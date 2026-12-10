@@ -1,0 +1,23 @@
+# Live: switch the GPU through every engine and image profile and time each switch. USES THE GPU (minutes).
+#   powershell -ExecutionPolicy Bypass -File tests\switch_test.ps1 [-Base https://your-host] [-Steps image:turbo,voice,music]
+# Each step is engine or engine:profile. Puts back the engine that was loaded before.
+param([string]$Base = $(if ($env:LUMEN_URL) { $env:LUMEN_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\lumen-config.ps1')).publicUrl.TrimEnd('/') }),
+      [string[]]$Steps = @('image', 'voice', 'music'))
+$fail = 0
+$was = (Invoke-RestMethod -UseBasicParsing "$Base/gw/status").engine
+foreach ($step in @($Steps) + @($(if ($was -and $was -ne 'off') { $was }))) {
+    $engine, $profile = $step -split ':'
+    $body = @{ engine = $engine; profile = $profile; force = $true } | ConvertTo-Json -Compress
+    $t0 = Get-Date
+    try { [void](Invoke-RestMethod -UseBasicParsing "$Base/gw/use" -Method Post -ContentType 'application/json' -Body $body) } catch { Write-Host "FAIL $step use: $_"; $fail++; continue }
+    do {
+        Start-Sleep -Milliseconds 1500
+        $st = Invoke-RestMethod -UseBasicParsing "$Base/gw/status"
+        $sw = $st.switching; $busy = $sw -and $sw.stage -notin 'done', 'error'
+    } while (($busy -or -not $st.ready) -and ((Get-Date) - $t0).TotalSeconds -lt 900)
+    $ok = $st.engine -eq $engine -and $st.ready -and (-not $profile -or $st.profile -eq $profile)
+    if (-not $ok) { $fail++ }
+    Write-Host ("{0} {1} in {2}s (engine={3} ready={4} profile={5} error={6})" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $step, [int]((Get-Date) - $t0).TotalSeconds, $st.engine, $st.ready, $st.profile, $sw.error)
+}
+if ($fail) { Write-Host "$fail switch(es) failed"; exit 1 }
+Write-Host 'all ok'

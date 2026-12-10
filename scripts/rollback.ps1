@@ -1,0 +1,48 @@
+# Put a deploy backup back on the desktop and restart the gateway.
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\rollback.ps1              # list the backups
+#   powershell -ExecutionPolicy Bypass -File scripts\rollback.ps1 latest       # the newest backup
+#   powershell -ExecutionPolicy Bypass -File scripts\rollback.ps1 deploy-20261206-101500 [-Yes]
+#
+# A backup holds the live files from just before that deploy (C:\AI\archive\deploy-<stamp>\):
+# *.ps1, web\, gw\, tools\ scripts, audio\ scripts. Files a later deploy added are left in place.
+# The current live files are saved first as deploy-<stamp>-before-rollback, so a rollback can be undone.
+param([string]$Backup, [switch]$Yes)
+
+$ErrorActionPreference = 'Stop'
+$Lumen = . (Join-Path $PSScriptRoot 'lumen-config.ps1')
+$DesktopHost = $Lumen.desktopSsh
+$Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
+function Remote($script) {
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
+    & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |
+        Where-Object { $_ -notmatch '#< CLIXML|<Objs' }
+}
+
+$list = @(Remote "Get-ChildItem C:\AI\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -notlike '*-before-rollback' } | Sort-Object Name -Descending | ForEach-Object Name")
+if (-not $Backup) { Write-Host 'Deploy backups on the desktop (newest first):'; $list | ForEach-Object { Write-Host "  $_" }; return }
+if ($Backup -eq 'latest') { $Backup = $list | Select-Object -First 1 }
+if ($Backup -notmatch '^deploy-[\w\-]+$' -or $Backup -notin $list) { throw "no backup named '$Backup' (run without arguments to list them)" }
+if (-not $Yes) {
+    $a = Read-Host "Put $Backup back on the live site and restart the gateway? (y/n)"
+    if ($a -ne 'y') { Write-Host 'Nothing changed.'; return }
+}
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+Remote @"
+`$b = 'C:\AI\archive\$Backup'; `$s = 'C:\AI\archive\deploy-$stamp-before-rollback'
+New-Item -ItemType Directory -Force "`$s\web", "`$s\gw", "`$s\tools", "`$s\audio" | Out-Null
+Copy-Item C:\AI\*.ps1, C:\AI\DEPLOYED.txt `$s\ -ErrorAction SilentlyContinue
+Copy-Item C:\AI\web\* "`$s\web\" -ErrorAction SilentlyContinue
+Copy-Item C:\AI\gw\* "`$s\gw\" -ErrorAction SilentlyContinue
+Get-ChildItem C:\AI\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$s\tools\" -ErrorAction SilentlyContinue
+Get-ChildItem C:\AI\audio -File | Copy-Item -Destination "`$s\audio\" -ErrorAction SilentlyContinue
+Get-ChildItem `$b -File -Filter *.ps1 | Copy-Item -Destination C:\AI\ -Force
+foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$b\`$d") { Get-ChildItem "`$b\`$d" -File | Copy-Item -Destination "C:\AI\`$d\" -Force } }
+[IO.File]::WriteAllText('C:\AI\DEPLOYED.txt', "rolled back to $Backup on `$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n(what was live before the rollback: `$s)`r`n")
+Stop-ScheduledTask -TaskName 'Lumen Gateway'
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { `$_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }
+Start-Sleep -Seconds 2
+Start-ScheduledTask -TaskName 'Lumen Gateway'
+for (`$i = 0; `$i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); `$i++) { Start-Sleep -Seconds 1 }
+"restored $Backup; gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
+"@ | ForEach-Object { Write-Host $_ }

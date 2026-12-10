@@ -112,7 +112,7 @@ async function shots(browser) {
     const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
-    await page.goto(URL, { waitUntil: 'networkidle' }); await page.waitForTimeout(2000);
+    await page.goto(URL, { waitUntil: 'load', timeout: 60000 }); await page.waitForTimeout(2000);
     for (const t of ['Image', 'Edit', 'Voice', 'Music']) {
       await tab(page, t); await page.waitForTimeout(500);
       await page.screenshot({ path: path.join(OUT, `${name}-${t.toLowerCase()}.png`), fullPage: name === 'phone' });
@@ -148,7 +148,7 @@ async function shots(browser) {
       const page = await ctx.newPage();
       page.on('pageerror', e => errors.push(e.message));
       page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-      await page.goto(URL, { waitUntil: 'networkidle' }); await page.waitForTimeout(2000);
+      await page.goto(URL, { waitUntil: 'load', timeout: 60000 }); await page.waitForTimeout(2000);
       for (const j of run) {
         try { const it = await JOBS[j](page); await checkFile(page, it); }
         catch (e) { log(`FAIL ${j}: ${e.message.split('\n')[0]}`); await page.screenshot({ path: path.join(OUT, `e2e-${j}-fail.png`) }).catch(() => {}); }

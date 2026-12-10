@@ -1,0 +1,176 @@
+// Fast page test with NO desktop and NO GPU: the page files come from this repo and every /gw/* and /llm/* call is
+// answered by a fake gateway inside the test. Runs in about 30 s, at desktop size and at iPhone 13 size.
+//   cd %TEMP%\lumen-e2e && npm i playwright-core   (once; uses the installed Microsoft Edge)
+//   node "<repo>\tests\page_mock_e2e.js" [--shots]      (NODE_PATH=%TEMP%\lumen-e2e\node_modules if run from elsewhere)
+// Checks: the page loads with no script errors; Studio, Chat, Code and Archive open; a chat answer streams in and
+// renders (including a U+2028 line separator inside a list, which once froze phones: tests\md_fuzz.js covers md()
+// itself); the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
+// a reload picks a running job back up, and a job lost to a desktop restart says so; a gateway that answers 503 shows no script errors either;
+// Chat memory: "Remember that…" saves a note that the next request carries, Chat settings lists it, Forget removes it; Code has no workspace button;
+// Archive select mode: tick 3 tiles, delete (two taps), Undo brings them back; Select all covers every match, not only the tiles on screen.
+const { chromium, devices } = require('playwright-core');
+const fs = require('fs'), path = require('path');
+const WEB = path.join(__dirname, '..', 'desktop', 'web');
+const SHOTS = process.argv.includes('--shots') ? path.join(__dirname, 'shots') : null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const ORIGIN = 'http://lumen.test';
+const log = m => console.log(m);
+let USES = 0;   // POST /gw/use calls (model switches) the page sent
+let MEM = [], LAST_START = null;   // fake Chat memory notes, and the last /gw/llm/start body
+let RUNNING = [], TASKS = {};   // work the fake desktop says is running, and its /gw/task answers
+// A fake archive of 60 images (more than one page of 40 tiles), newest first; DELETED keeps what Undo can bring back.
+const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i}-0`, job: `job${60 - i}`, kind: 'image', mode: 'generate',
+  file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
+let GALLERY = mkGallery(), DELETED = [];
+
+// A small, generic image setup (the real one comes from C:\AI\config\models.json).
+const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
+  steps: { fast: [4, 12, 8, ''], slow: [10, 40, 20, ''] }, engines: { voice: 'Test Voice', music: 'Test Music' },
+  defaultModel: 'fast', editProfile: 'slow', fallbackProfile: 'fast', preloadProfile: 'fast' };
+const STATUS = { engine: 'llm', ready: true, profile: null, profile_label: null, image: 'off', llm: true, code: true,
+  chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 0,
+  cost: { today_c: 1.2, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: false,
+  installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, slow: true, code: true, clip: true } };
+const ANSWER = 'Here you go:\n\n- first item\u2028still the first item\n- second item\n\n**Done.**';
+const sse = () => {
+  const ev = d => 'data: ' + JSON.stringify({ choices: [{ delta: d }] }) + '\n\n';
+  let s = '';
+  for (let k = 0; k < 5; k++) s += ev({ reasoning_content: 'thinking step ' + k + '. ' });
+  for (const part of ANSWER.match(/[\s\S]{1,12}/g)) s += ev({ content: part });
+  return s + 'data: ' + JSON.stringify({ timings: { predicted_per_second: 42 } }) + '\n\ndata: [DONE]\n\n';
+};
+
+async function fakeGateway(route, mode) {
+  const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
+  const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
+  const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
+  if (file) return route.fulfill({ status: 200, body: fs.readFileSync(file === 'app.js' && process.env.LUMEN_APPJS || path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
+  if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.LUMEN_UI = ' + JSON.stringify(UI) + ';' });
+  if (mode === 'down' && (p.startsWith('/gw/') || p.startsWith('/llm/'))) return json({ error: 'The gateway is not running.' }, 503);
+  if (p === '/gw/status') return json({ ...STATUS, saved: GALLERY.length, running: RUNNING });
+  if (m === 'GET' && p.startsWith('/gw/task/')) { const t = TASKS[decodeURIComponent(p.slice(9))]; return t ? json(t) : json({ error: 'Unknown task.' }, 404); }
+  if (p === '/gw/use') { USES++; return json({ ok: true, ready: true }); }
+  if (p === '/gw/gallery') return json({ items: GALLERY, count: GALLERY.length });
+  if (m === 'POST' && (p === '/gw/delete' || p === '/gw/restore')) {
+    const want = new Set((route.request().postDataJSON() || {}).ids || []);
+    const [from, keep] = p === '/gw/delete' ? [GALLERY, 'GALLERY'] : [DELETED, 'DELETED'];
+    const moved = from.filter(g => want.has(g.id));
+    if (keep === 'GALLERY') { GALLERY = GALLERY.filter(g => !want.has(g.id)); DELETED.push(...moved); }
+    else { DELETED = DELETED.filter(g => !want.has(g.id)); GALLERY = [...GALLERY, ...moved].sort((a, b) => b.created - a.created); }
+    const ids = moved.map(g => g.id);
+    return json(p === '/gw/delete' ? { removed: ids.length, ids } : { restored: ids.length, ids });
+  }
+  if (p === '/gw/memory') return json({ enabled: true, items: MEM });
+  if (m === 'POST' && p === '/gw/memory/add') { const b = route.request().postDataJSON(); const it = { id: 'm_' + MEM.length, text: b.text.trim(), at: Date.now() }; MEM.push(it); return json({ enabled: true, items: MEM, item: it }); }
+  if (m === 'POST' && p === '/gw/memory/delete') { const ids = route.request().postDataJSON().ids; MEM = MEM.filter(x => !ids.includes(x.id)); return json({ enabled: true, items: MEM }); }
+  if (p === '/gw/chats') return json({ chats: [] });
+  if (p.startsWith('/gw/chats/')) return json({ ok: true });
+  if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'lumen.test' });
+  if (p === '/gw/code/models') return json({ models: [], current: null });
+  if (p === '/gw/code/chats') return json({ chats: [] });
+  if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 8 }, today_c: 1.2, month_c: 30 });
+  if (p.startsWith('/gw/energy/details')) return json({ studio: [], chat: [], code: [], days: [] });
+  if (p === '/gw/voice/voices') return json({ voices: [] });
+  if (p === '/gw/llm/start') { LAST_START = route.request().postDataJSON(); return json({ ok: true }); }
+  if (p.startsWith('/gw/llm/stream/')) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse() });
+  if (p.startsWith('/llm/')) return json({ choices: [{ message: { content: 'Mock title' } }] });
+  if (p.startsWith('/gw/') || p.startsWith('/sdcpp/')) return m === 'GET' ? json({}) : json({ ok: true });
+  return route.fulfill({ status: 404, body: '' });
+}
+
+(async () => {
+  const browser = await chromium.launch({ channel: 'msedge' });
+  let fails = 0;
+  const check = (ok, what) => { log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; };
+  for (const [name, opts] of [['desktop', { viewport: { width: 1366, height: 900 } }], ['phone', devices['iPhone 13']]]) {
+    for (const mode of ['up', 'down']) {
+      const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
+      await ctx.route('**/*', r => fakeGateway(r, mode));
+      const page = await ctx.newPage(); const errs = [];
+      page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
+      const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${name}-${mode}-${tag}.png`) }); };
+      await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(1500); await shot('studio');
+      const alive = async () => page.evaluate(() => 1).then(() => true, () => false);
+      if (mode === 'down') {
+        check(await alive(), `${name}: page loads while the gateway answers 503`);
+        check(errs.length === 0, `${name}, gateway down: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
+        await ctx.close(); continue;
+      }
+      for (const v of ['chat', 'code', 'archive', 'studio']) {
+        await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900); await shot(v);
+        check(await alive(), `${name}: ${v} opens`);
+      }
+      // Archive select mode: tick three, delete with two taps, Undo puts them back.
+      GALLERY = mkGallery(); DELETED = [];
+      await page.goto(ORIGIN + '/#archive', { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => document.querySelectorAll('#grid .tile').length >= 40, null, { timeout: 8000 }).catch(() => {});
+      await page.click('#selBtn');
+      check(await page.isVisible('#selBar'), `${name}: Select shows the selection bar`);
+      for (let k = 0; k < 3; k++) await page.click(`#grid .tile >> nth=${k}`);
+      check(await page.locator('#grid .tile.sel').count() === 3 && /3 selected/.test(await page.textContent('#selCount')), `${name}: 3 tiles ticked`);
+      check(!(await page.isVisible('#lb').catch(() => false)), `${name}: tapping a tile in select mode does not open the viewer`);
+      await shot('select');
+      await page.click('#selDel');
+      check(GALLERY.length === 60 && /confirm/i.test(await page.textContent('#selDel')), `${name}: first Delete tap only asks to confirm`);
+      await page.click('#selDel');
+      await page.waitForFunction(() => !document.querySelector('#archive.selecting') && /Deleted 3/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
+      check(GALLERY.length === 57 && !(await page.isVisible('#selBar')), `${name}: second tap deleted 3 and left select mode (left ${GALLERY.length})`);
+      check(!(await page.locator('#grid .tile[data-id="job60-0"]').count()), `${name}: deleted tiles are gone from the grid`);
+      await shot('deleted');
+      await page.click('.toast .t-act');
+      await page.waitForFunction(() => document.querySelector('#grid .tile[data-id="job60-0"]'), null, { timeout: 8000 }).catch(() => {});
+      check(GALLERY.length === 60 && await page.locator('#grid .tile[data-id="job60-0"]').count() === 1, `${name}: Undo restored them (${GALLERY.length})`);
+      await page.click('#selBtn'); await page.click('#selAll');
+      check(/60 selected/.test(await page.textContent('#selCount')) && /Delete 60/.test(await page.textContent('#selDel')), `${name}: Select all picks all 60, not only the 40 on screen`);
+      await page.click('#selCancel');
+      check(!(await page.isVisible('#selBar')) && !(await page.locator('#grid .tile.sel').count()), `${name}: Cancel clears the selection`);
+      await page.goto(ORIGIN + '/#chat', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200);
+      for (let k = 0; k < 5 && await page.isVisible('#bootGo').catch(() => false); k++) { await page.click('#bootGo'); await page.waitForTimeout(600); }
+      const hasInput = await page.isVisible('#chatInput').catch(() => false);
+      check(hasInput, `${name}: chat box visible`);
+      if (hasInput) {
+        await page.fill('#chatInput', 'test question'); await page.click('#sendBtn');
+        const got = await page.waitForFunction(() => /second item/.test((([...document.querySelectorAll('.msg.assistant')].pop() || {}).innerText) || ''), null, { timeout: 15000 }).then(() => true, () => false);
+        check(got, `${name}: streamed answer rendered (list with U+2028)`);
+        const t0 = Date.now(); const ok = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise(r => setTimeout(() => r(false), 3000))]);
+        check(ok, `${name}: page still responsive after the answer (${Date.now() - t0} ms)`);
+        await shot('chat-answer');
+        // Memory: "Remember that ..." saves a note, and that answer's system prompt already carries it.
+        MEM = []; LAST_START = null;
+        await page.fill('#chatInput', 'Remember that my test cat is called Tom'); await page.click('#sendBtn');
+        await page.waitForFunction(() => /second item/.test((([...document.querySelectorAll('.msg.assistant')].pop() || {}).innerText) || '') && document.querySelectorAll('.msg.assistant').length >= 2, null, { timeout: 15000 }).catch(() => {});
+        const sys = JSON.stringify(LAST_START || {});
+        check(MEM.length === 1 && MEM[0].text === 'my test cat is called Tom', `${name}: "Remember that…" saved a memory note (${JSON.stringify(MEM.map(x => x.text))})`);
+        check(/my test cat is called Tom/.test(sys), `${name}: the answer's request carries the memory note`);
+        check(await page.locator('.mem-chip').count() === 1, `${name}: the message shows "Saved to memory"`);
+        await page.click('#chatSetBtn'); await page.waitForTimeout(400);
+        check(/my test cat is called Tom/.test(await page.textContent('#memList')), `${name}: Chat settings lists the note`);
+        await shot('memory');
+        await page.click('#memList .mem-item .icon-btn'); await page.waitForTimeout(400);
+        check(MEM.length === 0 && /Nothing saved yet/.test(await page.textContent('#memList')), `${name}: Forget removes the note`);
+        await page.keyboard.press('Escape');
+      }
+      await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800);
+      check(!(await page.locator('#codeOpen').count()) && await page.isVisible('#codeNew'), `${name}: Code shows New project and no workspace button`);
+      // Quick taps Chat <-> Code (same model) must not send a model switch per tap.
+      USES = 0;
+      await page.evaluate(async () => { for (let k = 0; k < 9; k++) { document.querySelector(`#views button[data-view="${k % 2 ? 'chat' : 'code'}"]`).click(); await new Promise(r => setTimeout(r, 120)); } });
+      await page.waitForTimeout(1200);
+      check(USES === 1, `${name}: 9 quick Chat/Code taps (ending on Code) sent ${USES} switch(es) (want 1)`);
+      // Reload while a song is being made: the page shows it again. Then the desktop restarts (the task is unknown): it says so.
+      RUNNING = [{ id: 'music-t1', kind: 'music', mode: '', title: 'Test song' }]; TASKS = { 'music-t1': { status: 'running', stage: 'compose', progress: 'Composing', pct: 0.3 } };
+      await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+      const back = await page.waitForFunction(() => document.querySelector('#hud.on'), null, { timeout: 8000 }).then(() => true, () => false);
+      check(back, `${name}: after a reload, a running song shows again`); await shot('resumed');
+      RUNNING = []; TASKS = {};
+      const told = await page.waitForFunction(() => /restarted/.test(document.querySelector('#toasts').innerText), null, { timeout: 8000 }).then(() => true, () => false);
+      check(told, `${name}: a job lost to a desktop restart says so`); await shot('restarted');
+      check(errs.length === 0, `${name}: no script errors${errs.length ? ' (' + errs.join(' | ') + ')' : ''}`);
+      await ctx.close();
+    }
+  }
+  await browser.close();
+  log(fails ? `${fails} check(s) failed` : 'all ok');
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

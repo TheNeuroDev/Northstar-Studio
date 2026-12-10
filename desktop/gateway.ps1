@@ -1,4 +1,4 @@
-﻿# C:\AI\gateway.ps1 - always-on front door for Lumen Studio (images, edits, upscales, video, voice, music).
+# C:\AI\gateway.ps1 - always-on front door for Lumen Studio (images, edits, upscales, video, voice, music).
 # Video is an experimental placeholder.
 #
 # Listens on port 1240 and only answers requests from this PC (tailscale serve and the laptop's
@@ -13,16 +13,24 @@
 # Page-facing API (all JSON):
 #   GET  /gw/status                      engine, profile, readiness, switching progress
 #   POST /gw/use      {engine, profile, force}   switch engine/profile (async; watch /gw/status)
+#   POST /gw/unload   {force}                    stop every GPU engine (async; 409 in-use while work runs, unless force)
 #   GET  /gw/gallery                     archive, newest first
 #   GET  /gw/file/<path>                 archive file (supports Range for video/audio)
-#   POST /gw/delete   {ids}              move to <Studio>\.trash
+#   POST /gw/delete   {ids}              move to <Studio>\.trash (emptied after 30 days)
+#   POST /gw/restore  {ids}              put deleted items back from the trash (Undo)
 #   POST /gw/upscale  {id, repeats}      -> {task}
 #   POST /gw/voice/tts {text, voice, temperature} -> {task}
 #   GET  /gw/voice/voices, POST /gw/voice/voices {name, wav}, POST /gw/voice/delete {name}
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
-#   GET  /gw/task/<id>                   {status: running|done|failed, stage, elapsed, entry, error}
+#   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
+#   POST /gw/clip/cancel {task}
+#   GET  /gw/health                 is Lumen OK? errors, disk, leftovers (gw\health.ps1)
+#   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
+#   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
+#   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on}   Chat memory (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Lumen Code thread folders ($CodeRoot, paths.json)
+#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, mcp}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -33,7 +41,8 @@
 #   *    /llm/*                          streamed straight through to llama-server (127.0.0.1:8099),
 #                                        on a background runspace so a long answer never blocks the gateway
 # Header X-Lumen-Meta (JSON) on /sdcpp/v1/img_gen|vid_gen: {model, mode, parent} stored with the result.
-# Header X-Lumen-Chat (chat id) on /llm/* lets the cost tracker charge that answer to its Chat thread.
+#   POST /gw/llm/start?id=, GET /gw/llm/stream/<id>?from=N, POST /gw/llm/stop {id}   resumable Chat answers (gw\llmstream.ps1)
+# Header X-Lumen-Chat (chat id) on /llm/* and /gw/llm/start lets the cost tracker charge that answer to its Chat thread.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -48,6 +57,7 @@ $Out    = $LumenPaths.studio
 $Thumbs = "$Out\.thumbs"
 $Trash  = "$Out\.trash"
 $Index  = "$Out\gallery.jsonl"
+$DeletedIndex = "$Out\deleted.jsonl"   # notes for Undo / restore of trashed archive items (pruned with the trash)
 $LogDir = "$Root\logs"
 $Port   = 1240
 $Sd     = 'http://127.0.0.1:1234'
@@ -95,6 +105,7 @@ function Get-UiConfig {
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     return $r
 }
+$EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)
 $EngineTimeout = @{ image = 240; voice = 240; music = 600; llm = 300; code = 360 }   # seconds to become ready
 
 foreach ($d in $Web, $Out, $Thumbs, $Trash, $LogDir, $Chats, "$Chats\.trash") { New-Item -ItemType Directory -Force -Path $d | Out-Null }
@@ -120,8 +131,10 @@ $Page.Timeout = [TimeSpan]::FromSeconds(30)
 $Quick = New-Object System.Net.Http.HttpClient       # readiness checks
 $Quick.Timeout = [TimeSpan]::FromSeconds(2)
 
+$LogLines = 0
 function Log($msg) {
     try { [IO.File]::AppendAllText("$LogDir\gateway.log", "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg`r`n", $Utf8) } catch {}
+    if ((++$script:LogLines % 500) -eq 0 -and (Get-Command Rotate-Log -ErrorAction SilentlyContinue)) { Rotate-Log "$LogDir\gateway.log" }   # gw\health.ps1
 }
 if ($ModelsCfg.error) { Log "models: $($ModelsCfg.error)" }
 function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
@@ -263,10 +276,18 @@ function Save-Job($job) {
 }
 
 # Check jobs submitted through us, so results are saved even if the page was closed mid-run.
+# Each check is a .NET task picked up on a later pass, so a busy image engine never holds up the main loop.
+$PendingPolls = @{}
 function Poll-Pending {
+    foreach ($id in @($PendingPolls.Keys)) { if (-not $Pending.ContainsKey($id)) { $PendingPolls.Remove($id) } }
     foreach ($id in @($Pending.Keys)) {
+        $t = $PendingPolls[$id]
+        if (-not $t) { try { $PendingPolls[$id] = $Quick.GetAsync("$Sd/sdcpp/v1/jobs/$id") } catch {}; continue }
+        if (-not $t.IsCompleted) { continue }
+        $PendingPolls.Remove($id)
         try {
-            $r = $Quick.GetAsync("$Sd/sdcpp/v1/jobs/$id").Result
+            if ($t.Status -ne 'RanToCompletion' -or -not $t.Result) { throw 'the image engine did not answer' }
+            $r = $t.Result
             if ([int]$r.StatusCode -eq 404) { $Pending.Remove($id); continue }
             $job = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
             Note-Preview $id $job
@@ -305,13 +326,44 @@ function Engine-Running {
 function Ping($url) {
     try { $r = $Quick.GetAsync($url).Result; return [int]$r.StatusCode } catch { return 0 }
 }
-$ReadyCache = @{}   # engine -> @{ at; value }: many open tabs poll /gw/status, and each ping can take up to 2 s
+$ReadyCache = @{}   # engine -> @{ at; value; tasks }: many open tabs poll /gw/status, and each ping can take up to 2 s
+# The first check of an engine waits for its answer. After that a stale answer is refreshed in the background
+# (the last known answer is used meanwhile), so a busy or hung engine can't stall every request by 2 s.
+function Code-Of($task) { if ($task.Status -eq 'RanToCompletion' -and $task.Result) { return [int]$task.Result.StatusCode }; return 0 }
+function Ready-Urls($engine) {
+    switch ($engine) {
+        'image' { return @("$Sd/v1/models") }
+        'voice' { return @("$Voice/health") }
+        'music' { return @("$Music/health") }
+        'llm'   { return @("$Llm/health") }
+        'code'  { return @("$Llm/health", "$Code/") }
+    }
+    return @()
+}
+function Ready-From($engine, $codes) {
+    switch ($engine) {
+        'music' { return ($codes[0] -ge 200 -and $codes[0] -lt 500) }
+        'code'  { return ($codes[0] -eq 200 -and $codes[1] -gt 0) }   # 401 = up, behind its password
+    }
+    return ($codes[0] -eq 200)
+}
 function Engine-Ready($engine) {
     $c = $ReadyCache[$engine]
-    if ($c -and ((Get-Date) - $c.at).TotalSeconds -lt 2) { return $c.value }
-    $v = Engine-ReadyNow $engine
-    $ReadyCache[$engine] = @{ at = Get-Date; value = $v }
-    return $v
+    if (-not $c) {
+        $v = Engine-ReadyNow $engine
+        $ReadyCache[$engine] = @{ at = Get-Date; value = $v; tasks = $null }
+        return $v
+    }
+    if ($c.tasks) {
+        if (@($c.tasks | Where-Object { -not $_.IsCompleted }).Count -eq 0) {
+            $c.value = Ready-From $engine @($c.tasks | ForEach-Object { Code-Of $_ }); $c.at = Get-Date; $c.tasks = $null
+        }
+        return $c.value
+    }
+    if (((Get-Date) - $c.at).TotalSeconds -ge 2) {
+        try { $c.tasks = @(Ready-Urls $engine | ForEach-Object { $Quick.GetAsync($_) }) } catch { $c.tasks = $null; $c.value = $false; $c.at = Get-Date }
+    }
+    return $c.value
 }
 function Engine-ReadyNow($engine) {
     switch ($engine) {
@@ -323,13 +375,43 @@ function Engine-ReadyNow($engine) {
     }
     return $false
 }
+# Same idea as Engine-Ready: the first check waits; later ones refresh in the background every 2 s.
+$ProfileCache = @{ at = [DateTime]::MinValue; value = $null; task = $null; known = $false }
 function Image-Profile {
+    $c = $ProfileCache
+    if ($c.task) {
+        if (-not $c.task.IsCompleted) { return $c.value }
+        $c.value = Image-ProfileFrom $c.task; $c.task = $null; $c.at = Get-Date; $c.known = $true
+        return $c.value
+    }
+    if (-not $c.known) {
+        $t = $null; try { $t = $Quick.GetAsync("$Sd/sdcpp/v1/models/status"); [void]$t.Wait(2500) } catch {}
+        $c.value = Image-ProfileFrom $t; $c.at = Get-Date; $c.known = $true
+        return $c.value
+    }
+    if (((Get-Date) - $c.at).TotalSeconds -ge 2) { try { $c.task = $Quick.GetAsync("$Sd/sdcpp/v1/models/status") } catch {} }
+    return $c.value
+}
+function Image-ProfileFrom($task) {
     try {
-        $r = $Quick.GetAsync("$Sd/sdcpp/v1/models/status").Result
+        if (-not $task -or $task.Status -ne 'RanToCompletion' -or -not $task.Result) { return $null }
+        $r = $task.Result
         $s = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
         if ([string]$s['state'] -eq 'loading') { return 'loading' }
         if ($s['origin'] -eq 'command_line') { return 'turbo' }
-        foreach ($k in $Profiles.Keys) { if ($Profiles[$k].recipe -eq [string]$s['recipe']) { return $k } }
+        # Two profiles can share a recipe (2.1 Turbo and Lightning both use qwen-image-21-turbo), so match the loaded
+        # component files too; a recipe-only match is the fallback for a model loaded some other way.
+        $byRecipe = $null; $loaded = $s['models']
+        foreach ($k in $Profiles.Keys) {
+            $pr = $Profiles[$k]
+            if ($pr.recipe -ne [string]$s['recipe']) { continue }
+            if (-not $byRecipe) { $byRecipe = $k }
+            if (-not $loaded) { continue }
+            $same = $loaded.Count -eq $pr.models.Count
+            foreach ($slot in $pr.models.Keys) { if (-not $same) { break }; $same = [string]$loaded[$slot] -eq [string]$pr.models[$slot] }
+            if ($same) { return $k }
+        }
+        if ($byRecipe) { return $byRecipe }
         if ([string]$s['state'] -eq 'empty') { return 'none' }
         return [string]$s['recipe']
     } catch { return $null }
@@ -355,16 +437,18 @@ function Installed {
         foreach ($f in $Profiles[$k].models.Values) { if (-not (Test-Path "$Root\image-models\$($f -replace '/', '\').done")) { $ok = $false; break } }
         $v[$k] = [bool]$ok
     }
-    $v['edit'] = [bool]$v['real']   # Edit runs on the 'real' profile since 2026-11-17
+    $v['edit'] = [bool]$v[$EditProfile]
     $v['upscale'] = [bool](Test-Path "$Root\image-models\upscale_models\RealESRGAN_x4plus.pth.done")
     $v['voice'] = [bool](Test-Path "$Root\audio\voice\.venv\Scripts\python.exe")
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
+    $v['clip'] = [bool](Clip-Installed)
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v
 }
 
 $Switch = $null   # @{ engine; profile; stage; started; proc; task; outFile; error; retryAt }
+$Parked = $false  # set by /gw/unload, cleared by the next /gw/use
 function Status {
     $run = Engine-Running
     $engine = 'off'
@@ -388,7 +472,10 @@ function Status {
         chat_model = $models.chat; code_model = $models.code; same_model = $models.same
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)
-        installed = (Installed)
+        answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
+        installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
+        running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
+        parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
     }
 }
 
@@ -398,7 +485,7 @@ function Start-Switch($engine, $profile) {
         -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", $engine)
     $script:Switch = @{ engine = $engine; profile = $profile; stage = 'engine'; started = Get-Date; proc = $proc
                         outFile = $outFile; task = $null; error = $null; retryAt = [DateTime]::MinValue }
-    $EngineCache.at = [DateTime]::MinValue; $ReadyCache.Clear()
+    $EngineCache.at = [DateTime]::MinValue; $ReadyCache.Clear(); $ProfileCache.known = $false; $ProfileCache.task = $null
     Log "switch -> $engine $profile"
 }
 function Start-ProfileLoad {
@@ -422,7 +509,9 @@ function Tick-Switch {
             if (-not $cur.proc.HasExited) { return }
             $txt = (Get-Content $cur.outFile -ErrorAction SilentlyContinue | Out-String).Trim()
             if ($txt -notmatch '(?m)^ok') { $cur.stage = 'error'; $cur.error = $(if ($txt) { $txt -replace '^error:\s*', '' } else { 'could not start the engine' }); Log "switch failed: $txt"; return }
-            $cur.stage = 'wait'; $EngineCache.at = [DateTime]::MinValue
+            $EngineCache.at = [DateTime]::MinValue
+            if ($cur.engine -eq 'stop') { $cur.stage = 'done'; Log "unload done in $([int]$age)s"; return }   # /gw/unload: nothing to wait for
+            $cur.stage = 'wait'
         }
         'wait' {
             if (Engine-Ready $cur.engine) {
@@ -459,12 +548,38 @@ function Tick-Switch {
 }
 
 # ---------------- background tasks (upscale, voice, music) ----------------
+# Image/video jobs and tasks still running, as plain values (the JSON serializer chokes on PowerShell-wrapped ones).
+function Running-Work {
+    $out = New-Object System.Collections.ArrayList
+    foreach ($id in @($Pending.Keys)) {
+        $p = $Pending[$id]; if ([string]$p.status -in 'completed', 'failed', 'cancelled') { continue }
+        $rq = $p.request; $sp = if ($rq -and $rq['sample_params']) { $rq['sample_params']['sample_steps'] } else { $null }
+        $body = @{ prompt = [string]$rq['prompt']; width = [int]$rq['width']; height = [int]$rq['height']; seed = [string]$rq['seed']; sample_params = @{ sample_steps = [string]$sp } }
+        [void]$out.Add(@{ id = [string]$id; kind = [string]$p.gen; mode = [string]$(if ($p.meta) { $p.meta['mode'] }); title = [string]$rq['prompt']; body = $body })
+    }
+    foreach ($t in @($Tasks.Values)) {
+        if ($t.status -ne 'running' -or $t.kind -eq 'import') { continue }
+        $title = switch ($t.kind) { 'voice' { $t.text } 'music' { $t.prompt } 'clip' { $t.prompt } 'upscale' { if ($t.source) { $t.source['prompt'] } } }
+        $title = [string]$title; if ($title.Length -gt 140) { $title = $title.Substring(0, 140) }
+        [void]$out.Add(@{ id = [string]$t.id; kind = [string]$t.kind; mode = ''; title = $title })
+    }
+    return ,$out.ToArray()
+}
 function New-Task($kind, $extra) {
     $t = @{ id = (NewId $kind); kind = $kind; status = 'running'; stage = 'starting'; started = Get-Date
-            http = $null; entry = $null; error = $null; nextPoll = [DateTime]::MinValue }
+            http = $null; entry = $null; error = $null; nextPoll = [DateTime]::MinValue
+            cts = (New-Object System.Threading.CancellationTokenSource) }   # Cancel aborts the task's engine request
     foreach ($k in $extra.Keys) { $t[$k] = $extra[$k] }
     $Tasks[$t.id] = $t
     return $t
+}
+# Cancel (upscale, voice, music): stop waiting at once and drop the result. The engines have no way to stop a
+# render midway, so a song may keep the GPU busy until ACE-Step finishes it; nothing is saved either way.
+# The GPU power button (unload) is the hard stop.
+function Cancel-Task($t) {
+    $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date
+    try { $t.cts.Cancel() } catch {}
+    Log "task $($t.id) cancelled ($($t.kind), stage $($t.stage))"; Energy-Close "task:$($t.id)" 'cancelled' $null
 }
 function Fail-Task($t, $msg) { $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null }
 function Done-Task($t, $entry) {
@@ -490,6 +605,7 @@ function Tick-Tasks {
                 'voice'   { Tick-Voice $t }
                 'music'   { Tick-Music $t }
                 'import'  { Tick-Import $t }
+                'clip'    { Tick-Clip $t }
             }
         } catch { Fail-Task $t "$($_.Exception.Message)" }
     }
@@ -545,7 +661,7 @@ function Tick-Music($t) {
             if ($s['keyscale']) { $body['key_scale'] = [string]$s['keyscale'] }
             if ($s['timesignature']) { $body['time_signature'] = [string]$s['timesignature'] }
             $t.stage = 'starting'
-            $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body))
+            $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body), $t.cts.Token)
         }
         'starting' {   # release_task answered
             $r = $t.http.Result
@@ -557,7 +673,7 @@ function Tick-Music($t) {
         }
         'composing' {
             if (-not $t.http) {
-                $t.http = $Http.PostAsync("$Music/query_result", (JsonBody @{ task_id_list = @($t.aceId) })); return
+                $t.http = $Http.PostAsync("$Music/query_result", (JsonBody @{ task_id_list = @($t.aceId) }), $t.cts.Token); return
             }
             $r = $t.http.Result; $t.http = $null; $t.nextPoll = (Get-Date).AddSeconds(2)
             if (-not $r.IsSuccessStatusCode) { return }   # transient; poll again
@@ -572,7 +688,7 @@ function Tick-Music($t) {
             $t.audioUrl = [string]$first['file']
             if (-not $t.audioUrl) { Fail-Task $t 'ACE-Step finished but saved no audio file (see C:\AI\logs\music-server.log)'; return }
             $t.stage = 'downloading'
-            $t.http = $Http.GetAsync("$Music$($t.audioUrl)")
+            $t.http = $Http.GetAsync("$Music$($t.audioUrl)", $t.cts.Token)
         }
         'downloading' {
             $r = $t.http.Result
@@ -654,7 +770,8 @@ function Send-File($ctx, $path, $cache) {
     $ext = [IO.Path]::GetExtension($path).ToLower()
     $type = $Mime[$ext]; if (-not $type) { $type = 'application/octet-stream' }
     $res = $ctx.Response
-    $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+    # Delete share: a file still streaming to a <video> can be moved to the trash (Delete used to fail with 'in use').
+    $fs = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
     try {
         $len = $fs.Length
         # ETag: file size + last write time (UTC ticks). Changes on every deploy, no hashing needed.
@@ -680,6 +797,17 @@ function Send-File($ctx, $path, $cache) {
         $res.Headers['Accept-Ranges'] = 'bytes'; $res.Headers['Cache-Control'] = $cache
         $count = $end - $start + 1
         $res.ContentLength64 = $count
+        if ($ctx.Request.HttpMethod -ne 'HEAD' -and $count -gt 1MB) {
+            # Big bodies (clips, songs, videos) go out on their own runspace. Written here they block the whole gateway
+            # while the client reads, and a <video> that buffers enough and stops reading would hold it until the
+            # browser gives up the connection: every page would freeze.
+            [void]$fs.Seek($start, 'Begin')
+            $ps = [PowerShell]::Create(); $ps.RunspacePool = $FilePool
+            [void]$ps.AddScript($FileScript).AddArgument($fs).AddArgument($res).AddArgument($count)
+            [void]$FileJobs.Add(@{ ps = $ps; handle = $ps.BeginInvoke() })
+            $fs = $null; $res = $null   # the runspace owns them now
+            return
+        }
         if ($ctx.Request.HttpMethod -ne 'HEAD') {
             [void]$fs.Seek($start, 'Begin')
             $buf = New-Object byte[] 262144
@@ -689,10 +817,76 @@ function Send-File($ctx, $path, $cache) {
                 $res.OutputStream.Write($buf, 0, $n); $count -= $n
             }
         }
-    } catch {} finally { $fs.Dispose(); try { $res.Close() } catch {} }
+    } catch {} finally { if ($fs) { $fs.Dispose() }; if ($res) { try { $res.Close() } catch {} } }
+}
+$FilePool = [RunspaceFactory]::CreateRunspacePool(1, 8)
+$FilePool.Open()
+$FileJobs = New-Object System.Collections.ArrayList
+$FileScript = {
+    param($fs, $res, [long]$count)
+    try {
+        $buf = New-Object byte[] 262144
+        while ($count -gt 0) {
+            $n = $fs.Read($buf, 0, [int][Math]::Min($buf.Length, $count))
+            if ($n -le 0) { break }
+            # A client that stops reading (a paused <video>) for 2 minutes is cut off, so it cannot hold a slot for good.
+            if (-not $res.OutputStream.WriteAsync($buf, 0, $n).Wait(120000)) { $res.Abort(); $res = $null; break }
+            $count -= $n
+        }
+    } catch {} finally { $fs.Dispose(); if ($res) { try { $res.Close() } catch { try { $res.Abort() } catch {} } } }
+}
+function Reap-FileJobs {
+    for ($i = $FileJobs.Count - 1; $i -ge 0; $i--) {
+        $j = $FileJobs[$i]
+        if ($j.handle.IsCompleted) { try { [void]$j.ps.EndInvoke($j.handle) } catch {}; $j.ps.Dispose(); $FileJobs.RemoveAt($i) }
+    }
+}
+# ---------------- waiting without blocking ----------------
+# The gateway serves every device from one loop. Anything that can take more than a moment (a request body
+# arriving over the slow Tailscale relay, an answer from a busy engine) starts as a .NET task and is parked
+# here; the loop keeps serving everyone else and finishes each parked request when its task completes.
+# Before this, one slow request froze every page on every device.
+$Waits = New-Object System.Collections.ArrayList
+$BodyCache = @{}   # request context -> its body, read ahead of Handle
+function Park($ctx, $task, [scriptblock]$then, $state, [int]$seconds) {
+    [void]$Waits.Add(@{ ctx = $ctx; task = $task; then = $then; state = $state; until = (Get-Date).AddSeconds($seconds) })
+}
+function Reap-Waits {
+    for ($i = $Waits.Count - 1; $i -ge 0; $i--) {
+        $w = $Waits[$i]
+        $late = (Get-Date) -gt $w.until
+        if (-not $w.task.IsCompleted -and -not $late) { continue }
+        $Waits.RemoveAt($i)
+        try { & $w.then $w.ctx $w.task $w.state $late }
+        catch {
+            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.PathAndQuery): $_"
+            try { Send-Json $w.ctx 500 @{ error = "$_" } } catch {}
+        }
+    }
+}
+# These read their own body as a stream (big uploads, chat answers): no read-ahead.
+$NoReadAhead = '^/gw/(clip/upload|code/upload|llm/start)$|^/llm/'
+function Begin-Request($ctx) {
+    $req = $ctx.Request
+    if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
+        $ms = New-Object IO.MemoryStream
+        Park $ctx ($req.InputStream.CopyToAsync($ms)) ${function:Body-Arrived} $ms 600
+        return
+    }
+    Handle $ctx
+}
+function Body-Arrived($ctx, $task, $ms, $late) {
+    if ($late -or $task.Status -ne 'RanToCompletion') {
+        Log "request body never arrived: $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
+        try { $ctx.Response.Abort() } catch {}
+        return
+    }
+    $BodyCache[$ctx] = $ms.ToArray()
+    try { Handle $ctx } finally { $BodyCache.Remove($ctx) }
 }
 function Read-Body($ctx) {
     # The leading comma stops PowerShell from unrolling the byte array into the pipeline.
+    if ($BodyCache.ContainsKey($ctx)) { return , ([byte[]]$BodyCache[$ctx]) }   # read ahead by Begin-Request
     if (-not $ctx.Request.HasEntityBody) { return , ([byte[]]@()) }
     $ms = New-Object IO.MemoryStream
     $ctx.Request.InputStream.CopyTo($ms)
@@ -709,7 +903,8 @@ function Inside($base, $rel) {
     return $null
 }
 
-# Pass a request through to sd-server and return the response.
+# Pass a request through to sd-server and return the response. The answer is waited for off the main loop
+# (Park): sd-server answers slowly while it generates, and a 30 s wait here used to freeze every page.
 function Proxy($ctx, $pathAndQuery) {
     $req = $ctx.Request
     $body = Read-Body $ctx
@@ -719,11 +914,18 @@ function Proxy($ctx, $pathAndQuery) {
         $ct = if ($req.ContentType) { $req.ContentType } else { 'application/json' }
         $msg.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse($ct)
     }
+    $task = $null
+    try { $task = $Page.SendAsync($msg) } catch {}
+    if (-not $task) { Send-Json $ctx 503 @{ error = 'The image engine is not running.'; engine = 'off' }; return }
+    Park $ctx $task ${function:Proxy-Done} @{ pq = $pathAndQuery; body = $body } 40
+}
+function Proxy-Done($ctx, $task, $st, $late) {
+    $req = $ctx.Request; $pathAndQuery = $st.pq; $body = $st.body
     # With sd-server down, .Result sometimes yields $null instead of throwing (seen in PS 5.1), so check both.
     $r = $null
-    try { $r = $Page.SendAsync($msg).Result } catch {}
+    if (-not $late -and $task.Status -eq 'RanToCompletion') { $r = $task.Result }
     if (-not $r) { Send-Json $ctx 503 @{ error = 'The image engine is not running.'; engine = 'off' }; return }
-    $bytes = $r.Content.ReadAsByteArrayAsync().Result
+    $bytes = $r.Content.ReadAsByteArrayAsync().Result   # already buffered: SendAsync completes after the body
     $type = if ($r.Content.Headers.ContentType) { $r.Content.Headers.ContentType.ToString() } else { 'application/json' }
     $code = [int]$r.StatusCode
 
@@ -753,10 +955,15 @@ function Proxy($ctx, $pathAndQuery) {
 
 # Forward to one of the audio engines and relay the JSON answer.
 function Relay($ctx, $url, $method, $obj) {
-    try {
-        $r = if ($method -eq 'GET') { $Page.GetAsync($url).Result } else { $Page.PostAsync($url, (JsonBody $obj)).Result }
-        Send $ctx ([int]$r.StatusCode) ($r.Content.ReadAsByteArrayAsync().Result) 'application/json; charset=utf-8'
-    } catch { Send-Json $ctx 503 @{ error = 'The voice engine is not running.'; engine = 'off' } }
+    $task = $null
+    try { $task = if ($method -eq 'GET') { $Page.GetAsync($url) } else { $Page.PostAsync($url, (JsonBody $obj)) } } catch {}
+    if (-not $task) { Send-Json $ctx 503 @{ error = 'The voice engine is not running.'; engine = 'off' }; return }
+    Park $ctx $task ${function:Relay-Done} $null 40
+}
+function Relay-Done($ctx, $task, $st, $late) {
+    if ($late -or $task.Status -ne 'RanToCompletion' -or -not $task.Result) { Send-Json $ctx 503 @{ error = 'The voice engine is not running.'; engine = 'off' }; return }
+    $r = $task.Result
+    Send $ctx ([int]$r.StatusCode) ($r.Content.ReadAsByteArrayAsync().Result) 'application/json; charset=utf-8'
 }
 
 function Handle($ctx) {
@@ -771,16 +978,19 @@ function Handle($ctx) {
         $o = $req.Headers['Origin']
         if ($o -and $o -notmatch $OriginOk) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
-    if ($path -like '/gw/code/*' -and ((Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
+    if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
+    if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path)) { return }
+    if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
-    if ($m -eq 'GET' -and $path -in '/app.css', '/app.js') { Send-File $ctx "$Web$($path -replace '/', '\')" 'no-cache'; return }   # no-cache: a deploy is seen on the next load
+    if ($m -eq 'GET' -and $path -in '/app.css', '/app.js', '/clip-ai.css', '/clip-ai.js') { Send-File $ctx "$Web$($path -replace '/', '\')" 'no-cache'; return }   # no-cache: a deploy is seen on the next load
     if ($m -eq 'GET' -and $path -match '^/(manifest\.webmanifest|apple-touch-icon\.png|icon-\d+\.png|favicon\.ico)$') {
         $f = if ($path -eq '/favicon.ico') { "$Web\icon-192.png" } else { "$Web$($path -replace '/', '\')" }
         Send-File $ctx $f 'public, max-age=86400'; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.LUMEN_UI = ' + (ConvertTo-Json -InputObject (Get-UiConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
     if ($path -eq '/gw/status') { Send-Json $ctx 200 (Status); return }
+    if ($m -eq 'GET' -and $path -eq '/gw/health') { Send-Json $ctx 200 (Health); return }
     if ($path -eq '/gw/gallery') {
         $items = New-Object System.Collections.Generic.List[object]
         for ($i = $Gallery.Count - 1; $i -ge 0; $i--) { $items.Add($Gallery[$i]) }
@@ -794,29 +1004,86 @@ function Handle($ctx) {
     }
     if ($m -eq 'POST' -and $path -eq '/gw/delete') {
         $data = Read-Json $ctx
-        $removed = 0
-        foreach ($id in @($data['ids'])) {
-            for ($i = $Gallery.Count - 1; $i -ge 0; $i--) {
-                if ([string]$Gallery[$i]['id'] -ne [string]$id) { continue }
-                $e = $Gallery[$i]
-                foreach ($rel in @($e['file'], $e['thumb']) | Where-Object { $_ } | Select-Object -Unique) {
-                    $full = Inside $Out $rel
-                    if ($full -and (Test-Path -LiteralPath $full)) {
-                        Move-Item -LiteralPath $full -Destination (Join-Path $Trash ($rel -replace '[\\/]', '_')) -Force
-                    }
+        $want = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($id in @($data['ids'])) { if ($id) { [void]$want.Add([string]$id) } }
+        $gone = New-Object System.Collections.Generic.List[string]
+        $notes = New-Object System.Collections.Generic.List[string]
+        # One pass over the archive (bulk deletes of hundreds stay fast), newest first like the page.
+        for ($i = $Gallery.Count - 1; $i -ge 0 -and $want.Count; $i--) {
+            $e = $Gallery[$i]; $id = [string]$e['id']
+            if (-not $want.Remove($id)) { continue }
+            $moved = New-Object System.Collections.Generic.List[object]
+            foreach ($rel in @($e['file'], $e['thumb']) | Where-Object { $_ } | Select-Object -Unique) {
+                $full = Inside $Out $rel
+                if ($full -and (Test-Path -LiteralPath $full)) {
+                    $name = $rel -replace '[\\/]', '_'
+                    $dest = Join-Path $Trash $name
+                    Move-Item -LiteralPath $full -Destination $dest -Force
+                    try { [IO.File]::SetLastWriteTime($dest, (Get-Date)) } catch {}   # trash age counts from the delete
+                    $moved.Add(@{ rel = [string]$rel; trash = $name })
                 }
-                $Gallery.RemoveAt($i); $removed++
             }
+            $notes.Add($Json.Serialize(@{ at = NowMs; pos = $i; entry = $e; moved = $moved.ToArray() }))
+            $Gallery.RemoveAt($i); $gone.Add($id)
         }
-        if ($removed) { Rewrite-Index }
-        Send-Json $ctx 200 @{ removed = $removed }; return
+        if ($gone.Count) {
+            Rewrite-Index
+            # Deleted entries are kept beside the index so Undo / restore can put them back while the files are in the trash.
+            [IO.File]::AppendAllText($DeletedIndex, (($notes -join "`r`n") + "`r`n"), $Utf8)
+        }
+        Send-Json $ctx 200 @{ removed = $gone.Count; ids = [string[]]$gone.ToArray() }; return
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/restore') {
+        $data = Read-Json $ctx
+        $want = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($id in @($data['ids'])) { if ($id) { [void]$want.Add([string]$id) } }
+        $back = New-Object System.Collections.Generic.List[string]
+        $keep = New-Object System.Collections.Generic.List[string]
+        $live = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($g in $Gallery) { [void]$live.Add([string]$g['id']) }
+        $lines = @(); if (Test-Path -LiteralPath $DeletedIndex) { $lines = [IO.File]::ReadAllLines($DeletedIndex, $Utf8) }
+        # Newest note first, so restoring after a re-delete uses the latest copy; restore in original order after.
+        $put = New-Object System.Collections.Generic.List[object]
+        for ($k = $lines.Count - 1; $k -ge 0; $k--) {
+            $line = $lines[$k]; if (-not $line.Trim()) { continue }
+            $n = $null; try { $n = $Json.DeserializeObject($line) } catch { continue }
+            $id = [string]$n['entry']['id']
+            if (-not $want.Contains($id) -or $live.Contains($id)) { $keep.Insert(0, $line); continue }
+            $ok = $true
+            foreach ($mv in @($n['moved'])) {
+                $src = Join-Path $Trash ([string]$mv['trash']); $dst = Inside $Out ([string]$mv['rel'])
+                if (-not $dst -or -not ((Test-Path -LiteralPath $src) -or (Test-Path -LiteralPath $dst))) { $ok = $false }
+            }
+            if (-not $ok) { continue }   # files already pruned: the note is useless, drop it
+            foreach ($mv in @($n['moved'])) {
+                $src = Join-Path $Trash ([string]$mv['trash']); $dst = Inside $Out ([string]$mv['rel'])
+                if ((Test-Path -LiteralPath $src) -and -not (Test-Path -LiteralPath $dst)) {
+                    New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+                    Move-Item -LiteralPath $src -Destination $dst
+                }
+            }
+            [void]$live.Add($id); [void]$want.Remove($id); $put.Add($n)
+        }
+        # Put each entry back where it was (by creation time), so the archive order does not change.
+        foreach ($n in @($put | Sort-Object { [double]$_['entry']['created'] })) {
+            $e = $n['entry']; $c = [double]$e['created']; $at = $Gallery.Count
+            for ($i = 0; $i -lt $Gallery.Count; $i++) { if ([double]$Gallery[$i]['created'] -gt $c) { $at = $i; break } }
+            $Gallery.Insert($at, $e); $back.Add([string]$e['id'])
+        }
+        if ($back.Count) { Rewrite-Index }
+        if ($back.Count -or $keep.Count -ne @($lines | Where-Object { $_.Trim() }).Count) {
+            [IO.File]::WriteAllLines("$DeletedIndex.tmp", [string[]]$keep.ToArray(), $Utf8); Move-Item -Force "$DeletedIndex.tmp" $DeletedIndex
+        }
+        Send-Json $ctx 200 @{ restored = $back.Count; ids = [string[]]$back.ToArray() }; return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/use') {
         $data = Read-Json $ctx
         $engine = [string]$data['engine']; $profile = [string]$data['profile']
+        Chat-Log (Caller $ctx) "gpu request: $engine $profile force=$([bool]$data['force'])"
         if ($engine -notin 'image', 'voice', 'music', 'llm', 'code') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        $script:Parked = $false
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
-        if ($profile -eq 'edit') { $profile = 'real' }   # Edit runs on Qwen-Image 2.1 since 2026-11-17 (older pages ask for 'edit')
+        if ($profile -eq 'edit') { $profile = $EditProfile }   # older pages ask for 'edit'
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
         $st = Status
         $toLlm = $engine -in 'llm', 'code'
@@ -845,6 +1112,18 @@ function Handle($ctx) {
         } else { Start-Switch $engine $profile }
         Send-Json $ctx 202 @{ ok = $true; switching = $true }; return
     }
+    if ($m -eq 'POST' -and $path -eq '/gw/unload') {
+        # Free the GPU (mode.ps1 stop), e.g. before gaming. 409 'in-use' while a job, chat answer or clip runs, unless force.
+        $data = Read-Json $ctx
+        Chat-Log (Caller $ctx) "gpu unload force=$([bool]$data['force'])"
+        if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return }
+        $st = Status
+        $script:Parked = $true
+        if ($st.engine -eq 'off' -and -not $st.llm) { Send-Json $ctx 200 @{ ok = $true; off = $true }; return }
+        if (-not $data['force'] -and ($st.busy -gt 0 -or $st.answering -gt 0 -or $st.clip)) { $script:Parked = $false; Send-Json $ctx 409 @{ error = 'in-use'; status = $st }; return }
+        Start-Switch 'stop' $null
+        Send-Json $ctx 202 @{ ok = $true; switching = $true }; return
+    }
     if ($m -eq 'POST' -and $path -eq '/gw/upscale') {
         $data = Read-Json $ctx
         $src = Find-Entry $data['id']
@@ -857,7 +1136,7 @@ function Handle($ctx) {
         $mime = $Mime[[IO.Path]::GetExtension($full).ToLower()]
         $t = New-Task 'upscale' @{ source = $src }
         $t.stage = 'upscaling'
-        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }))
+        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }), $t.cts.Token)
         Send-Json $ctx 202 @{ task = $t.id }; return
     }
     if ($path -eq '/gw/voice/voices') {
@@ -870,7 +1149,7 @@ function Handle($ctx) {
         if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
         $t = New-Task 'voice' @{ text = [string]$data['text']; voice = [string]$data['voice'] }
         $t.stage = 'speaking'
-        $t.http = $Http.PostAsync("$Voice/tts", (JsonBody @{ text = $t.text; voice = $t.voice; temperature = $data['temperature'] }))
+        $t.http = $Http.PostAsync("$Voice/tts", (JsonBody @{ text = $t.text; voice = $t.voice; temperature = $data['temperature'] }), $t.cts.Token)
         Send-Json $ctx 202 @{ task = $t.id }; return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/music') {
@@ -892,12 +1171,14 @@ function Handle($ctx) {
             # only polishes given text: with empty lyrics the small LM drifted genre and wrote none.
             # release_task's own sample mode would also replace the user's length with the LM's.)
             $t.stage = 'writing'
-            $t.http = $Http.PostAsync("$Music/v1/create_sample", (JsonBody @{ query = "$($body.prompt) (a $([int]$duration)-second song)"; instrumental = $false; vocal_language = 'en' }))
+            $t.http = $Http.PostAsync("$Music/v1/create_sample", (JsonBody @{ query = "$($body.prompt) (a $([int]$duration)-second song)"; instrumental = $false; vocal_language = 'en' }), $t.cts.Token)
         } else {
-            $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body))
+            $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body), $t.cts.Token)
         }
         Send-Json $ctx 202 @{ task = $t.id }; return
     }
+    if ($m -eq 'POST' -and $path -eq '/gw/debug') { Handle-Debug $ctx; return }
+    if ($path -like '/gw/llm/*' -and (Handle-LlmStream $ctx $m $path)) { return }
     if ($path -like '/llm/*') {
         $chat = [string]$req.Headers['X-Lumen-Chat']; if ($chat -notmatch '^c_[A-Za-z0-9]{6,40}$') { $chat = $null }
         Start-LlmProxy $ctx ($Llm + $pq.Substring(4)) $chat; return
@@ -945,7 +1226,7 @@ function Handle($ctx) {
         foreach ($id in @($data['ids'])) {
             $id = [string]$id; if ($id -notmatch '^c_[A-Za-z0-9]{6,40}$') { continue }
             $f = "$Chats\$id.json"
-            if (Test-Path -LiteralPath $f) { Move-Item -LiteralPath $f "$Chats\.trash\$id.json" -Force }
+            if (Test-Path -LiteralPath $f) { Move-Item -LiteralPath $f "$Chats\.trash\$id.json" -Force; try { [IO.File]::SetLastWriteTime("$Chats\.trash\$id.json", (Get-Date)) } catch {} }
             $ChatIndex.Remove($id)
         }
         Send-Json $ctx 200 @{ ok = $true }; return
@@ -983,8 +1264,15 @@ function Handle($ctx) {
         $list = New-Object System.Collections.ArrayList
         foreach ($f in @(Get-ChildItem -LiteralPath $LlmModels -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
             if ($f.Name -like '*mmproj*') { continue }
+            # A model split in parts (name-00001-of-00003.gguf): llama.cpp is given part 1 and loads the rest, so list only part 1, with the total size.
+            $bytes = [long]$f.Length
+            if ($f.Name -match '-(\d{5})-of-(\d{5})\.gguf$') {
+                if ([int]$Matches[1] -ne 1) { continue }
+                $stem = $f.Name.Substring(0, $f.Name.Length - '-00001-of-00000.gguf'.Length)
+                $bytes = [long](@(Get-ChildItem -LiteralPath $LlmModels -Filter "$stem-*-of-$($Matches[2]).gguf" -File -ErrorAction SilentlyContinue) | Measure-Object Length -Sum).Sum
+            }
             # Our downloads leave a .done marker; a file without one may still be downloading.
-            [void]$list.Add([ordered]@{ file = [string]$f.Name; name = [string]$f.BaseName; bytes = [long]$f.Length
+            [void]$list.Add([ordered]@{ file = [string]$f.Name; name = [string]$f.BaseName; bytes = $bytes
                                         complete = [bool](Test-Path -LiteralPath "$($f.FullName).done") })
         }
         Send-Json $ctx 200 ([ordered]@{ models = $list.ToArray(); current = [string](Split-Path -Leaf $cur.gguf); current_name = [string]$cur.name
@@ -1014,6 +1302,9 @@ function Handle($ctx) {
         }
         $prev = (Get-LlmCfg 'code').gguf
         if ($prev -ne $full -and $cfg.Contains('extra_args')) { $cfg.Remove('extra_args') }   # flags tuned for the old model
+        # Picking Chat's own model: copy Chat's server settings too, so Chat and Code share one server (no reload on switch).
+        $chat = Get-LlmCfg 'chat'
+        if ($full -eq $chat.gguf) { foreach ($k in 'ctx', 'cpu_moe', 'kv_type', 'extra_args') { $cfg[$k] = $chat[$k] } }
         New-Item -ItemType Directory -Force -Path $LlmCfgDir | Out-Null
         [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", ($cfg | ConvertTo-Json -Depth 5), $Utf8)
         $ModelCache.at = [DateTime]::MinValue
@@ -1056,11 +1347,20 @@ function Handle($ctx) {
         Log "import github.com/$owner/$repo$(if ($branch) { " ($branch)" }) -> $dir"
         Send-Json $ctx 202 ([ordered]@{ task = $t.id; name = $name; path = [string]$dir }); return
     }
+    if ($m -eq 'POST' -and $path -eq '/gw/task/cancel') {
+        $data = Read-Json $ctx
+        $t = $Tasks[[string]$data['task']]
+        if (-not $t) { Send-Json $ctx 404 @{ error = 'unknown task' }; return }
+        if ($t.kind -notin 'upscale', 'voice', 'music') { Send-Json $ctx 400 @{ error = "a $($t.kind) task is cancelled elsewhere" }; return }
+        if ($t.status -eq 'running') { Cancel-Task $t }
+        Send-Json $ctx 200 @{ ok = $true; status = $t.status }; return
+    }
     if ($m -eq 'GET' -and $path -like '/gw/task/*') {
         $t = $Tasks[$path.Substring(9)]
         if (-not $t) { Send-Json $ctx 404 @{ error = 'unknown task' }; return }
         Send-Json $ctx 200 ([ordered]@{ id = $t.id; kind = $t.kind; status = $t.status; stage = $t.stage; progress = $t.progress
-            elapsed = [int](((Get-Date) - $t.started).TotalSeconds); entry = $t.entry; error = $t.error }); return
+            elapsed = [int](((Get-Date) - $t.started).TotalSeconds); entry = $t.entry; error = $t.error
+            pct = $t.pct; entries = $t.entries; title = $(if ($t.kind -eq 'clip') { [string]$t.prompt } else { $null }) }); return
     }
     if ($path -like '/sdcpp/*' -or $path -like '/v1/*' -or $path -like '/sdapi/*') { Proxy $ctx $pq; return }
     Send-Json $ctx 404 @{ error = 'not found' }
@@ -1082,8 +1382,8 @@ foreach ($f in (Get-ChildItem -LiteralPath $Chats -Filter 'c_*.json' -File -Erro
 
 # ---------------- /llm/* streaming proxy ----------------
 # Runs on a small runspace pool: chat answers stream for a minute or more, and the main loop must keep
-# serving status, archive and media while they do. Closing the browser request aborts the upstream call,
-# which makes llama-server stop generating (that is how the page's Stop button works).
+# serving status, archive and media while they do. A caller that hangs up does NOT stop the model (write errors
+# are ignored, see IgnoreWriteExceptions): the page's answers go through gw\llmstream.ps1, which has a real stop.
 $LlmPool = [RunspaceFactory]::CreateRunspacePool(1, 6)
 $LlmPool.Open()
 $LlmJobs = New-Object System.Collections.ArrayList
@@ -1127,6 +1427,14 @@ function Start-LlmProxy($ctx, $target, $chat) {
     [void]$ps.AddScript($LlmScript).AddArgument($ctx).AddArgument($target)
     [void]$LlmJobs.Add(@{ ps = $ps; handle = $ps.BeginInvoke(); chat = $chat })
 }
+# Chat: answers that survive a dropped connection.
+. "$Root\gw\llmstream.ps1"
+# Studio > Clip: YouTube link -> short clips with autoclip (C:\AI\clip, tools\setup-clip.ps1).
+. "$Root\gw\clip.ps1"
+# Chat memory: notes to remember across chats (GET/POST /gw/memory*).
+. "$Root\gw\memory.ps1"
+# Health check (GET /gw/health) and log rotation.
+. "$Root\gw\health.ps1"
 # Code: uploads and GitHub imports (background runspaces).
 . "$Root\gw\code.ps1"
 
@@ -1143,6 +1451,26 @@ function Reap-LlmJobs {
 # Electricity cost tracker (power sampler, ledger, /gw/energy data).
 . "$Root\gw\energy.ps1"
 
+# Deleted media and chats stay in .trash for 30 days, then go for good. Runs at start and once a day.
+function Prune-Trash {
+    $cut = (Get-Date).AddDays(-30); $n = 0; $bytes = 0L
+    foreach ($d in $Trash, "$Chats\.trash") {
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cut })) {
+            try { $len = $f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $n++; $bytes += $len } catch {}
+        }
+    }
+    if ($n) { Log "trash: removed $n items older than 30 days ($([Math]::Round($bytes / 1MB)) MB)" }
+    # Drop restore notes as old as the trash files they point to.
+    if (Test-Path -LiteralPath $DeletedIndex) {
+        $cutMs = [DateTimeOffset]::new($cut).ToUnixTimeMilliseconds()
+        $all = [IO.File]::ReadAllLines($DeletedIndex, $Utf8)
+        $keep = @(foreach ($l in $all) { if (-not $l.Trim()) { continue }; try { if ([double]$Json.DeserializeObject($l)['at'] -ge $cutMs) { $l } } catch {} })
+        if ($keep.Count -ne $all.Count) { [IO.File]::WriteAllLines("$DeletedIndex.tmp", [string[]]$keep, $Utf8); Move-Item -Force "$DeletedIndex.tmp" $DeletedIndex }
+    }
+}
+try { Prune-Trash } catch { Log "trash prune error: $_" }
+$nextPrune = (Get-Date).AddDays(1)
+
 # ---------------- main loop ----------------
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://+:$Port/")   # any Host header; non-local callers are refused in Handle
@@ -1152,10 +1480,10 @@ Log "gateway listening on $Port ($($Gallery.Count) saved items)"
 $task = $listener.GetContextAsync()
 $nextPoll = Get-Date
 while ($listener.IsListening) {
-    if ($task.Wait(250)) {
+    if ($task.Wait($(if ($Waits.Count) { 25 } else { 250 }))) {
         $ctx = $task.Result
         $task = $listener.GetContextAsync()
-        try { Handle $ctx } catch {
+        try { Begin-Request $ctx } catch {
             Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.PathAndQuery): $_"
             try { Send-Json $ctx 500 @{ error = "$_" } } catch {}
         }
@@ -1164,8 +1492,11 @@ while ($listener.IsListening) {
     try { Tick-Tasks } catch { Log "task error: $_" }
     try { Tick-Energy } catch { Log "energy error: $_" }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
+    if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
+    if ($Waits.Count) { try { Reap-Waits } catch { Log "wait error: $_" } }
     if ((Get-Date) -ge $nextPoll) {
         if ($Pending.Count) { try { Poll-Pending } catch { Log "poll error: $_" } }
         $nextPoll = (Get-Date).AddSeconds(1)
+        if ((Get-Date) -ge $nextPrune) { $nextPrune = (Get-Date).AddDays(1); try { Prune-Trash } catch { Log "trash prune error: $_" }; Rotate-Log "$LogDir\gateway.log" }
     }
 }

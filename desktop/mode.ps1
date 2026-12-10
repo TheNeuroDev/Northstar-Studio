@@ -1,12 +1,13 @@
 ﻿# C:\AI\mode.ps1 - switch the desktop's GPU between its engines (one at a time).
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync
 # Prints one line starting with "ok" or "error". Exit code 0 = ok.
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
 #   code   llm + OpenCode web workspace (thread folders: paths.json 'code')                        127.0.0.1:4096
 #   image  sd-server (preloads the model in $ImgArgs; Lumen loads other profiles on demand)       127.0.0.1:1234
 #   voice  voice server (desktop\audio\voice_server.py)  127.0.0.1:8002
 #   music  music engine REST API (setup-audio.ps1)      127.0.0.1:8001
-param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'stop', 'gate')][string]$Mode)
+#   ocsync apply Code settings (code-settings.json) to OpenCode and restart the workspace if it runs (no GPU change)
+param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'stop', 'gate', 'ocsync')][string]$Mode)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -155,7 +156,12 @@ function Start-Llm($role) {
     return 'started'
 }
 # House rules for the agent, read by OpenCode from its global config folder (AGENTS.md).
-function Sync-AgentRules {
+function Sync-AgentRules($cs) {
+    $shellRule = if ($cs.bash -eq 'allow') { '- Shell commands run without asking. Keep them few, stay in the project folder, and never delete anything outside it.' }
+                 else { '- Shell commands ask the user first. Keep them few and say why each is needed.' }
+    $ghRule = if ($cs.github) { '- To look at a GitHub repository, read it with the github tools (files, search, issues) instead of cloning it. Clone only when the user asks or the code must run here.' }
+              elseif ($cs.webfetch) { '- To look at a public GitHub repository, read single files with webfetch (raw.githubusercontent.com) instead of cloning it, unless the user asks for a clone.' }
+              else { '' }
     $rules = @"
 # Lumen Code rules
 
@@ -170,7 +176,8 @@ the Lumen page. Everything you make must be reachable from there.
   relative to the project folder and that they can open it from Lumen's **Artifacts** or **Preview** tab.
 - Prefer self-contained static files for previews (an index.html with its CSS/JS next to it, relative paths),
   because the Preview tab serves the folder as static files. It cannot run a server.
-- Shell commands ask the user first. Keep them few and say why each is needed.
+$shellRule
+$ghRule
 "@
     $f = Join-Path (Split-Path $OcConfig) 'AGENTS.md'
     $cur = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '' }
@@ -190,18 +197,46 @@ function Sync-OpenCodeConfig {
     }
     $oc['enabled_providers'] = @('lumen'); $oc['model'] = 'lumen/lumen-code'; $oc['small_model'] = 'lumen/lumen-code'
     if (-not $oc.ContainsKey('permission') -or -not $oc['permission']) { $oc['permission'] = @{} }
-    $oc['permission']['webfetch'] = 'allow'   # lets the agent read GitHub (and other) links pasted into a chat
-    # The fence: the agent's file tools stay inside the thread's own folder, and every
-    # shell command asks first. Keep it unless you have a reason to loosen it.
+    # Code settings (code-settings.json, the page's Code > Settings tab): web tools, shell, MCP add-ons.
+    $cs = Get-CodeSettings
+    $oc['permission']['webfetch'] = $(if ($cs.webfetch) { 'allow' } else { 'deny' })     # read links pasted into a chat
+    $oc['permission']['websearch'] = $(if ($cs.websearch) { 'allow' } else { 'deny' })   # needs OPENCODE_ENABLE_EXA (Start-OpenCode)
+    $oc['permission']['bash'] = $cs.bash
+    # The fence: the agent's file tools stay inside the thread's own folder. Not a setting on purpose.
     $oc['permission']['external_directory'] = 'deny'
-    $oc['permission']['bash'] = 'ask'
     $oc['permission']['edit'] = 'allow'
+    if (-not $oc.ContainsKey('mcp') -or $oc['mcp'] -isnot [System.Collections.IDictionary]) { $oc['mcp'] = @{} }
+    # GitHub add-on: GitHub's own MCP server, read-only, token from the environment (Start-OpenCode reads it from
+    # secrets\github-token.txt), so it never sits in opencode.json. Off without a token.
+    $oc['mcp']['github'] = [ordered]@{
+        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; enabled = [bool]($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
+        oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:LUMEN_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
+    }
+    foreach ($k in $cs.mcp.Keys) { $oc['mcp'][$k] = $cs.mcp[$k] }   # your own add-ons, as written
     $after = $LlmSer.Serialize($oc)
-    Sync-AgentRules
+    Sync-AgentRules $cs
     if ($after -eq $before) { return $false }
     if (Test-Path -LiteralPath $OcConfig) { Copy-Item -LiteralPath $OcConfig "$OcConfig.bak" -Force }
     [IO.File]::WriteAllText($OcConfig, ($oc | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding $false))
     return $true
+}
+
+# (Re)start the OpenCode web workspace with the current settings.
+function Start-OpenCode {
+    Get-Engine 'code' | Stop-Process -Force -ErrorAction SilentlyContinue
+    # OpenCode itself starts in an empty folder: a session opened without a project then sees nothing.
+    # Every real session is opened on one project folder in $CodeRoot and fenced to it.
+    $CodeHome = "$root\code-home"
+    New-Item -ItemType Directory -Force -Path $CodeRoot, $CodeHome | Out-Null
+    # cmd reads secrets from their files, so they never appear on a process command line ("&", not "&&": set /p fails on an empty file).
+    $envs = if (Test-Path $CodePass) { "set /p OPENCODE_SERVER_PASSWORD=<`"$CodePass`"& " } else { '' }
+    # Optional custom login name (default 'opencode'): one line in secrets\opencode-username.txt.
+    if (Test-Path $CodeUser) { $envs += "set /p OPENCODE_SERVER_USERNAME=<`"$CodeUser`"& " }
+    $cs = Get-CodeSettings
+    if ($cs.github -and (Test-Path $CodeGithubToken)) { $envs += "set /p LUMEN_GITHUB_TOKEN=<`"$CodeGithubToken`"& " }
+    # OpenCode 1.x offers its web search tool only with this set (Exa's hosted search, no API key).
+    if ($cs.websearch) { $envs += 'set OPENCODE_ENABLE_EXA=1& ' }
+    Start-Detached "$envs`"$CodeExe`" web --hostname 127.0.0.1 --port $CodePort" "$logs\opencode.log" $CodeHome
 }
 
 switch ($Mode) {
@@ -210,6 +245,13 @@ switch ($Mode) {
         Write-Output 'ok stopped'
     }
     'llm' { Write-Output "ok llm $(Start-Llm 'chat')" }
+    'ocsync' {
+        # Code settings changed on the page: rewrite opencode.json, and restart OpenCode if it runs so they apply now.
+        if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }
+        $changed = Sync-OpenCodeConfig
+        if ((Get-Engine 'code') -or (Test-Listening $CodePort)) { Start-OpenCode; Write-Output "ok ocsync restarted$(if ($changed) { ' (config updated)' })" }
+        else { Write-Output "ok ocsync$(if ($changed) { ' (config updated)' }) next-start" }
+    }
     'gate' {
         # Only the sign-in gate (no GPU change).
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }
@@ -224,16 +266,7 @@ switch ($Mode) {
         $s = Get-LlmState; if ($s) { $s['oc'] = Get-LlmSig (Get-LlmCfg 'code'); Save-LlmState $s }
         $g = Ensure-CodeGate
         if (-not $changed -and (Get-Engine 'code') -and (Test-Listening $CodePort)) { Write-Output "ok code llm-$r workspace-already-running $g"; exit 0 }
-        Get-Engine 'code' | Stop-Process -Force -ErrorAction SilentlyContinue
-        # OpenCode itself starts in an empty folder: a session opened without a project then sees nothing.
-        # Every real session is opened on one project folder in $CodeRoot and fenced to it.
-        $CodeHome = "$root\code-home"
-        New-Item -ItemType Directory -Force -Path $CodeRoot, $CodeHome | Out-Null
-        # cmd reads the password from its file, so it never appears on a process command line ("&", not "&&": set /p fails on an empty file).
-        $envs = if (Test-Path $CodePass) { "set /p OPENCODE_SERVER_PASSWORD=<`"$CodePass`"& " } else { '' }
-        # Optional custom login name (default 'opencode'): one line in secrets\opencode-username.txt.
-        if (Test-Path $CodeUser) { $envs += "set /p OPENCODE_SERVER_USERNAME=<`"$CodeUser`"& " }
-        Start-Detached "$envs`"$CodeExe`" web --hostname 127.0.0.1 --port $CodePort" "$logs\opencode.log" $CodeHome
+        Start-OpenCode
         Write-Output "ok code llm-$r workspace-started $g$(if ($changed) { ' (config updated)' })"
     }
     'image' {

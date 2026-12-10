@@ -1,0 +1,13 @@
+{
+  "websearch": true,
+  "webfetch": true,
+  "bash": "ask",
+  "github": false,
+  "mcp": {
+    "example-docs": {
+      "type": "remote",
+      "url": "https://YOUR-MCP-SERVER.example/mcp",
+      "enabled": false
+    }
+  }
+}

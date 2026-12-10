@@ -2,76 +2,205 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1            # deploy everything
 #   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -WebOnly   # just the page (no restart)
+#   ... -Force      skip the safety checks below (uncommitted files, branch, busy, lock); use only in an emergency
+#   ... -SkipTests  skip tests\run.ps1 fast (emergencies only)
+#   ... -NoWait     refuse at once instead of waiting up to 10 minutes for running jobs to finish
+#
+# Safety rules (each one stopped a real problem):
+#   - Only committed code on the live branch ships (lumen.config.json "liveBranch", default main).
+#     Two assistants can share this folder; shipping uncommitted files shipped each other's half-done work.
+#   - A lock file on the desktop (C:\AI\deploy.lock) stops two deploys at once.
+#   - A gateway restart ends every running job (they live in its memory), so a deploy that restarts the
+#     gateway waits until nothing is generating, answering, clipping or switching models.
+#   - Live files (page, gateway, gw\, tools\ scripts, audio\ scripts) are backed up first. Keeps the 10 newest
+#     backups plus the newest one of each of the last 5 weeks. C:\AI\DEPLOYED.txt says what is live.
+#   - After copying, tests\smoke.ps1 runs. If it fails, the backup is put back (scripts\rollback.ps1).
 #
 # The page (desktop\web) is read fresh on every request, so page changes are live immediately.
-# If gateway.ps1 changed, the "Lumen Gateway" scheduled task is restarted so it picks it up.
-param([switch]$WebOnly)
+# If gateway.ps1, llm-config.ps1 or gw\*.ps1 changed, the "Lumen Gateway" scheduled task is restarted.
+param([switch]$WebOnly, [switch]$Force, [switch]$NoWait, [switch]$SkipTests)
 
 $ErrorActionPreference = 'Stop'
 $Lumen = . (Join-Path $PSScriptRoot 'lumen-config.ps1')   # lumen.config.json (your values; not in git)
 $DesktopHost = $Lumen.desktopSsh                 # you@<desktop Tailscale IP or name>
+$PublicUrl = "$($Lumen.publicUrl)".TrimEnd('/')
+$LiveBranch = if ($Lumen.liveBranch) { [string]$Lumen.liveBranch } else { 'main' }
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'   # Windows OpenSSH (uses the ssh-agent key)
 $Scp = 'C:\Windows\System32\OpenSSH\scp.exe'
-$Src = Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop'
+$Repo = Split-Path -Parent $PSScriptRoot
+$Src = Join-Path $Repo 'desktop'
 
 function Remote($script) {
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
     & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |
         Where-Object { $_ -notmatch '#< CLIXML|<Objs' }
 }
-function Push($local, $remoteDir) {
-    & $Scp -q -o BatchMode=yes $local "${DesktopHost}:$($remoteDir -replace '\\', '/')"
-    if ($LASTEXITCODE) { throw "copy failed: $local" }
-    Write-Host "  pushed $(Split-Path -Leaf $local) -> $remoteDir"
+# What the gateway is doing right now, or $null if it can't be reached.
+function Busy-Reason {
+    try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 10 "$PublicUrl/gw/status" } catch { return $null }
+    $why = @()
+    if ([int]$s.busy -gt 0) { $why += "$($s.busy) job(s) running" }
+    if ([int]$s.answering -gt 0) { $why += 'a chat answer is being written' }
+    if ($s.clip) { $why += 'a clip job is running' }
+    if ($s.switching -and $s.switching.stage -notin 'done', 'error') { $why += "loading the $($s.switching.engine) engine" }
+    return ($why -join ', ')
 }
 
 Write-Host "Deploying Lumen Studio to $DesktopHost ..."
+
+# 1. Only committed code on the live branch.
+$git = Get-Command git -ErrorAction SilentlyContinue
+$commit = 'unknown'; $branch = 'unknown'; $dirty = ''
+if ($git) {
+    $branch = (& git -C $Repo rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+    $commit = (& git -C $Repo rev-parse --short HEAD 2>$null | Out-String).Trim()
+    $dirty = (& git -C $Repo status --porcelain -- desktop 2>$null | Out-String).Trim()
+    if ($dirty) {
+        Write-Host '  uncommitted files under desktop\:'; $dirty -split "`n" | ForEach-Object { Write-Host "    $_" }
+        if (-not $Force) { throw 'commit (or stash) these first; nothing deployed. Another assistant may be working in this folder.' }
+        Write-Host '  -Force: deploying them anyway'
+    }
+    if ($branch -ne $LiveBranch) {
+        if (-not $Force) { throw "this folder is on branch '$branch', the live branch is '$LiveBranch'. Merge into $LiveBranch first; nothing deployed." }
+        Write-Host "  -Force: deploying branch $branch"
+    }
+} elseif (-not $Force) { throw 'git not found, so the commit check cannot run; use -Force to deploy anyway' }
+
 # The Lumen launcher disconnects this laptop from Tailscale when the Lumen window closes: reconnect first.
 $Ts = 'C:\Program Files\Tailscale\tailscale.exe'
 if ((Test-Path $Ts) -and -not ((& $Ts status --json 2>$null) -match '"BackendState": "Running"')) {
     & $Ts up | Out-Null; Start-Sleep -Seconds 2; Write-Host '  connected Tailscale'
 }
-# Refuse to deploy PowerShell that doesn't parse: a broken gateway.ps1 takes the live site down.
-foreach ($f in Get-ChildItem $Src -Recurse -File -Filter *.ps1) {
-    $errs = $null
-    [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
-    if ($errs) { $errs | ForEach-Object { Write-Host "  $($f.Name) line $($_.Extent.StartLineNumber): $($_.Message)" }; throw "$($f.Name) has syntax errors; nothing deployed" }
+
+# 2. Fast tests (tests\run.ps1 fast): every script parses, page JavaScript check, md() fuzz, and the page against a
+#    fake gateway at desktop and phone size. A broken gateway.ps1 takes the live site down. -SkipTests: emergencies only.
+if ($SkipTests) { Write-Host '  -SkipTests: fast tests skipped' }
+else {
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'tests\run.ps1') fast 2>&1
+    $code = $LASTEXITCODE
+    $out | Where-Object { "$_" -match '^== |FAIL|line \d+:' } | ForEach-Object { Write-Host "  $_" }
+    if ($code) { throw 'the fast tests failed; nothing deployed (run tests\run.ps1 fast to see everything)' }
 }
-# Keep the live files before overwriting them. Roll back = copy this folder's files back over C:\AI.
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-Remote @"
-New-Item -ItemType Directory -Force C:\AI\web, C:\AI\audio, C:\AI\gw, C:\AI\archive\deploy-$stamp\web, C:\AI\archive\deploy-$stamp\gw | Out-Null
-Copy-Item C:\AI\*.ps1 C:\AI\archive\deploy-$stamp\ -ErrorAction SilentlyContinue
-Copy-Item C:\AI\web\* C:\AI\archive\deploy-$stamp\web\ -ErrorAction SilentlyContinue
-Copy-Item C:\AI\gw\* C:\AI\archive\deploy-$stamp\gw\ -ErrorAction SilentlyContinue
-"@ | Out-Null
-Write-Host "  backup of the live files: C:\AI\archive\deploy-$stamp"
 
-Get-ChildItem "$Src\web" -File | ForEach-Object { Push $_.FullName 'C:/AI/web/' }
-if ($WebOnly) { Write-Host 'Done (page only).'; return }
-
-# The gateway reads gateway.ps1, llm-config.ps1 and gw\*.ps1 at start: restart it when any of them changes.
+# 3. Will the gateway restart? Compare the local gateway files with the live ones.
 $hashCmd = '(Get-FileHash C:\AI\gateway.ps1, C:\AI\llm-config.ps1, C:\AI\gw\*.ps1 -ErrorAction SilentlyContinue).Hash -join ","'
-$before = Remote $hashCmd
-foreach ($f in 'llm-config.ps1', 'mode.ps1') { Push "$Src\$f" 'C:/AI/' }
-Get-ChildItem "$Src\gw" -File -Filter *.ps1 | ForEach-Object { Push $_.FullName 'C:/AI/gw/' }
-Push "$Src\gateway.ps1" 'C:/AI/'   # last: it needs the gw\ files above
-Remote 'New-Item -ItemType Directory -Force C:\AI\tools | Out-Null' | Out-Null
-Get-ChildItem "$Src\tools" -File | Where-Object { $_.Extension -in '.ps1', '.js' } | ForEach-Object { Push $_.FullName 'C:/AI/tools/' }
-if (Test-Path "$Src\audio") {
-    Get-ChildItem "$Src\audio" -File | ForEach-Object { Push $_.FullName 'C:/AI/audio/' }
-}
-$after = Remote $hashCmd
+$before = (Remote $hashCmd | Out-String).Trim()
+$localFiles = @("$Src\gateway.ps1", "$Src\llm-config.ps1") + @(Get-ChildItem "$Src\gw" -File -Filter *.ps1 | Sort-Object Name | ForEach-Object FullName)
+$localHash = (Get-FileHash $localFiles).Hash -join ','
+$restart = -not $WebOnly -and ($localHash -ne $before)
+if ($restart) { Write-Host '  gateway files changed: the gateway will restart' }
 
-if ($before -ne $after) {
-    Write-Host '  gateway changed: restarting the Lumen Gateway task...'
-    Remote @'
+# 4. Don't cut off running work.
+if ($restart -and -not $Force) {
+    $deadline = (Get-Date).AddMinutes($(if ($NoWait) { 0 } else { 10 }))
+    while ($true) {
+        $why = Busy-Reason
+        if ($null -eq $why) { Write-Host '  could not read /gw/status (gateway down?): going ahead'; break }
+        if (-not $why) { break }
+        if ((Get-Date) -ge $deadline) { throw "Lumen is busy ($why). Try again later, or use -Force to cut it off; nothing deployed." }
+        Write-Host "  waiting: $why"; Start-Sleep -Seconds 15
+    }
+}
+
+# 5. Lock, so two deploys can't overlap. A lock older than 30 minutes is a leftover and is taken over.
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$me = "$env:COMPUTERNAME $stamp"
+$lock = (Remote @"
+`$f = 'C:\AI\deploy.lock'
+if ((Test-Path `$f) -and ((Get-Date) - (Get-Item `$f).LastWriteTime).TotalMinutes -lt 30) { 'LOCKED ' + (Get-Content `$f -Raw) }
+else { Set-Content -Path `$f -Value '$me' -NoNewline; 'OK' }
+"@ | Out-String).Trim()
+if ($lock -ne 'OK') {
+    if (-not $Force) { throw "another deploy is running ($($lock -replace '^LOCKED ', '')); nothing deployed" }
+    Write-Host "  -Force: ignoring the deploy lock ($lock)"
+    Remote "Set-Content -Path C:\AI\deploy.lock -Value '$me' -NoNewline" | Out-Null
+}
+
+$ok = $false
+try {
+    # 6. Back up the live files. Roll back = scripts\rollback.ps1 deploy-<stamp>.
+    Remote @"
+`$b = 'C:\AI\archive\deploy-$stamp'
+New-Item -ItemType Directory -Force C:\AI\web, C:\AI\audio, C:\AI\gw, C:\AI\tools, "`$b\web", "`$b\gw", "`$b\tools", "`$b\audio" | Out-Null
+Copy-Item C:\AI\*.ps1 `$b\ -ErrorAction SilentlyContinue
+Copy-Item C:\AI\DEPLOYED.txt `$b\ -ErrorAction SilentlyContinue
+Copy-Item C:\AI\web\* "`$b\web\" -ErrorAction SilentlyContinue
+Copy-Item C:\AI\gw\* "`$b\gw\" -ErrorAction SilentlyContinue
+Get-ChildItem C:\AI\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$b\tools\" -ErrorAction SilentlyContinue
+Get-ChildItem C:\AI\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorAction SilentlyContinue
+# Keep the 10 newest backups plus the newest of each of the last 5 weeks.
+`$all = @(Get-ChildItem C:\AI\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -match '^deploy-\d{8}-\d{6}' } | Sort-Object Name -Descending)
+`$keep = @{}; `$all | Select-Object -First 10 | ForEach-Object { `$keep[`$_.Name] = 1 }
+`$cal = [Globalization.CultureInfo]::InvariantCulture.Calendar
+`$all | Group-Object { `$d = [datetime]::ParseExact(`$_.Name.Substring(7, 8), 'yyyyMMdd', `$null); "`$(`$d.Year)-`$(`$cal.GetWeekOfYear(`$d, 'FirstFourDayWeek', 'Monday'))" } |
+    Select-Object -First 5 | ForEach-Object { `$keep[`$_.Group[0].Name] = 1 }
+`$all | Where-Object { -not `$keep[`$_.Name] } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+"@ | Out-Null
+    Write-Host "  backup of the live files: C:\AI\archive\deploy-$stamp"
+
+    # 7. Copy. One zip and one scp instead of a new SSH connection per file.
+    $stage = Join-Path $env:TEMP "lumen-deploy-$stamp"
+    New-Item -ItemType Directory -Force "$stage\web" | Out-Null
+    Get-ChildItem "$Src\web" -File | Copy-Item -Destination "$stage\web\"
+    if (-not $WebOnly) {
+        New-Item -ItemType Directory -Force "$stage\gw", "$stage\tools", "$stage\audio" | Out-Null
+        foreach ($f in 'gateway.ps1', 'llm-config.ps1', 'mode.ps1') { Copy-Item "$Src\$f" "$stage\" }
+        Get-ChildItem "$Src\gw" -File -Filter *.ps1 | Copy-Item -Destination "$stage\gw\"
+        Get-ChildItem "$Src\tools" -File | Where-Object { $_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "$stage\tools\"
+        if (Test-Path "$Src\audio") { Get-ChildItem "$Src\audio" -File | Copy-Item -Destination "$stage\audio\" }
+    }
+    $zip = "$stage.zip"
+    Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+    & $Scp -q -o BatchMode=yes $zip "${DesktopHost}:C:/AI/archive/incoming-$stamp.zip"
+    if ($LASTEXITCODE) { throw 'copy to the desktop failed; nothing changed on the live site' }
+    $placed = Remote @"
+`$z = 'C:\AI\archive\incoming-$stamp.zip'; `$x = 'C:\AI\archive\incoming-$stamp'
+Expand-Archive -LiteralPath `$z -DestinationPath `$x -Force
+foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$x\`$d") { New-Item -ItemType Directory -Force "C:\AI\`$d" | Out-Null; Get-ChildItem "`$x\`$d" -File | Copy-Item -Destination "C:\AI\`$d\" -Force } }
+Get-ChildItem `$x -File -Filter *.ps1 | Where-Object Name -ne 'gateway.ps1' | Copy-Item -Destination C:\AI\ -Force
+if (Test-Path "`$x\gateway.ps1") { Copy-Item "`$x\gateway.ps1" C:\AI\ -Force }   # last: it needs the gw\ files above
+`$n = (Get-ChildItem `$x -Recurse -File).Count
+Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
+"placed `$n"
+"@
+    Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "  copied: $(($placed | Out-String).Trim()) files"
+    if (-not $WebOnly) {
+        $after = (Remote $hashCmd | Out-String).Trim()
+        if ($before -ne $after) {
+            Write-Host '  gateway changed: restarting the Lumen Gateway task...'
+            Remote @'
 Stop-ScheduledTask -TaskName 'Lumen Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Start-Sleep -Seconds 2
 Start-ScheduledTask -TaskName 'Lumen Gateway'
-Start-Sleep -Seconds 4
+for ($i = 0; $i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
 "  gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
-'@
+'@ | ForEach-Object { Write-Host $_ }
+        }
+    }
+
+    # 8. Record what is live.
+    $mode = if ($WebOnly) { 'page only' } else { 'full' }
+    $note = "commit $commit on $branch$(if ($dirty) { ' + UNCOMMITTED files' })`r`ndeployed $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') from $env:COMPUTERNAME ($mode)`r`nbackup C:\AI\archive\deploy-$stamp"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($note))
+    Remote "[IO.File]::WriteAllText('C:\AI\DEPLOYED.txt', [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$enc')))" | Out-Null
+
+    # 9. Smoke test; put the backup back if the live site is broken.
+    $smoke = Join-Path $Repo 'tests\smoke.ps1'
+    $passed = $false
+    for ($try = 1; $try -le 3 -and -not $passed; $try++) {
+        if ($try -gt 1) { Start-Sleep -Seconds 10 }
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $smoke -Base $PublicUrl | ForEach-Object { Write-Host "  $_" }
+        $passed = ($LASTEXITCODE -eq 0)
+    }
+    if (-not $passed) {
+        Write-Host '  smoke test FAILED: rolling back'
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rollback.ps1') "deploy-$stamp" -Yes | ForEach-Object { Write-Host "  $_" }
+        throw "the live site failed its smoke test after the deploy; rolled back to deploy-$stamp"
+    }
+    $ok = $true
+} finally {
+    Remote "if ((Test-Path C:\AI\deploy.lock) -and (Get-Content C:\AI\deploy.lock -Raw) -eq '$me') { Remove-Item C:\AI\deploy.lock -Force }" | Out-Null
 }
-Write-Host 'Done.'
+if ($ok) { Write-Host "Done: $commit is live." }

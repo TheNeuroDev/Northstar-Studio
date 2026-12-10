@@ -143,7 +143,7 @@ function Energy-Keys($s) {
     # 2. gateway tasks: upscale, voice, music
     foreach ($t in @($Tasks.Values)) {
         if ($t.status -ne 'running' -or $t.kind -eq 'import') { continue }
-        $kind = switch ($t.kind) { 'upscale' { 'image' } 'voice' { 'voice' } 'music' { 'music' } default { 'other' } }
+        $kind = switch ($t.kind) { 'upscale' { 'image' } 'voice' { 'voice' } 'music' { 'music' } 'clip' { 'video' } default { 'other' } }
         $label = if ($t.kind -eq 'voice') { [string]$t.text } elseif ($t.kind -eq 'upscale' -and $t.source) { [string]$t.source['prompt'] } elseif ($t.prompt) { [string]$t.prompt } else { '' }
         [void](Energy-Item "task:$($t.id)" @{ kind = $kind; sub = $(if ($t.kind -eq 'upscale') { 'upscale' } else { $t.kind }); label = $label })
         return @("task:$($t.id)")
@@ -162,11 +162,12 @@ function Energy-Keys($s) {
         foreach ($c in $talking) { [void](Energy-Item "chat:$c" @{ kind = 'chat'; chat = [string]$c; label = '' }) }
         return @($talking | ForEach-Object { "chat:$_" })
     }
-    # 5. GPU busy with something the gateway didn't start
+    # 5. GPU busy with something the gateway didn't start. With the chat model loaded and no Lumen chat answering,
+    #    this is almost always a game or another app on the GPU, so it is labelled "Not Lumen".
     if ($s.gu -ge 15) {
         switch ($eng) {
             'code' { [void](Energy-Item "code:$day" @{ kind = 'code'; label = 'Code workspace' }); return @("code:$day") }
-            'llm'  { [void](Energy-Item "llm:$day" @{ kind = 'llm'; label = 'Chat model, outside Lumen Chat' }); return @("llm:$day") }
+            'llm'  { [void](Energy-Item "llm:$day" @{ kind = 'llm'; label = 'Not Lumen (games, other apps)' }); return @("llm:$day") }
         }
     }
     return @('idle')

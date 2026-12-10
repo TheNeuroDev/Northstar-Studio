@@ -3,5 +3,6 @@
   "publicUrl": "https://YOUR-DESKTOP.YOUR-TAILNET.ts.net",
   "desktopSsh": "YOUR-WINDOWS-USER@YOUR-DESKTOP-TAILSCALE-IP",
   "laptopRoot": "D:\\Lumen",
+  "liveBranch": "main",
   "disconnectTailscaleOnClose": false
 }
