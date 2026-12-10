@@ -234,7 +234,7 @@ const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Ob
 // Debug log: what this page saw (drops, retries, sleep/wake), never message text. Kept in localStorage until
 // the desktop has it, so events from a lost connection arrive later. Ends up in logs\chat-debug.log.
 const Dbg = (() => {
-  const V = 'b1210b', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
+  const V = 'b1210c', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
   if (!Array.isArray(q)) q = [];
   function log(msg) {
     q.push(`${new Date().toISOString().slice(11, 23)} ${V}/${tag} ${String(msg).slice(0, 300)}`);
@@ -257,7 +257,7 @@ const Dbg = (() => {
   function layout(why) {
     const p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)';
     document.body.appendChild(p); const cs = getComputedStyle(p), r = s => { const e = document.querySelector(s); if (!e) return '-'; const b = e.getBoundingClientRect(); return `${Math.round(b.top)}-${Math.round(b.bottom)}`; };
-    log(`layout ${why} inner=${innerWidth}x${innerHeight} screen=${screen.width}x${screen.height} vv=${visualViewport ? Math.round(visualViewport.height) : '-'} client=${document.documentElement.clientHeight} safe=${cs.paddingTop}/${cs.paddingBottom} rail=${r('.siderail')} stage=${r('.ws-stage')} gap=${getComputedStyle(document.documentElement).getPropertyValue('--vp-gap')}`);
+    log(`layout ${why} inner=${innerWidth}x${innerHeight} screen=${screen.width}x${screen.height} vv=${visualViewport ? Math.round(visualViewport.height) : '-'} client=${document.documentElement.clientHeight} safe=${cs.paddingTop}/${cs.paddingBottom} rail=${r('.siderail')} stage=${r('.ws-stage')} gap=${document.documentElement.dataset.vpGap} scrollY=${Math.round(scrollY)} vvTop=${visualViewport ? Math.round(visualViewport.offsetTop) : '-'} docH=${document.documentElement.scrollHeight} bodyH=${Math.round(document.body.getBoundingClientRect().height)} lvh=${(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;height:100lvh;visibility:hidden'; document.body.appendChild(d); const h = d.offsetHeight; d.remove(); return h; })()}`);
     p.remove();
   }
   addEventListener('load', () => setTimeout(() => layout('load'), 1500)); let lt = 0;
@@ -272,7 +272,7 @@ function fitViewport() {
   const vv = window.visualViewport, upright = matchMedia('(orientation: portrait)').matches;
   const kbClosed = !vv || Math.abs(vv.height - innerHeight) < 2;
   const gap = navigator.standalone && upright && kbClosed ? screen.height - innerHeight : 0;
-  document.documentElement.style.setProperty('--vp-gap', (gap > 0 && gap <= 120 ? gap : 0) + 'px');
+  document.documentElement.dataset.vpGap = gap > 0 && gap <= 120 ? gap : 0;   // measured and logged only: moving the tab bar into it put it under the screen edge on iOS 27
 }
 fitViewport(); addEventListener('resize', fitViewport); addEventListener('orientationchange', () => setTimeout(fitViewport, 300));
 const api = {
