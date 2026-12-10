@@ -7,6 +7,7 @@
 // itself); the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
 // a reload picks a running job back up, and a job lost to a desktop restart says so; a gateway that answers 503 shows no script errors either;
 // Chat memory: "Remember that…" saves a note that the next request carries, Chat settings lists it, Forget removes it; Code has no workspace button;
+// Code Settings: web search and add-ons ask "Leave private mode?" before turning on, add-ons add and remove;
 // Archive select mode: tick 3 tiles, delete (two taps), Undo brings them back; Select all covers every match, not only the tiles on screen.
 const { chromium, devices } = require('playwright-core');
 const fs = require('fs'), path = require('path');
@@ -22,6 +23,10 @@ let RUNNING = [], TASKS = {};   // work the fake desktop says is running, and it
 const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i}-0`, job: `job${60 - i}`, kind: 'image', mode: 'generate',
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
+// Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
+const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', github: false, github_token: false, workspace: true, mcp: [],
+  catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
+let AGENT = mkAgent();
 
 // A small, generic image setup (the real one comes from C:\AI\config\models.json).
 const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
@@ -65,6 +70,16 @@ async function fakeGateway(route, mode) {
   if (m === 'POST' && p === '/gw/memory/delete') { const ids = route.request().postDataJSON().ids; MEM = MEM.filter(x => !ids.includes(x.id)); return json({ enabled: true, items: MEM }); }
   if (p === '/gw/chats') return json({ chats: [] });
   if (p.startsWith('/gw/chats/')) return json({ ok: true });
+  if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
+  if (m === 'POST' && p === '/gw/code/settings') {
+    const b = route.request().postDataJSON() || {};
+    for (const k of ['websearch', 'webfetch', 'github']) if (k in b) AGENT[k] = b[k];
+    if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
+    if (b.mcp_add && b.mcp_add.name) { if (!/^https:/.test(b.mcp_add.url)) return json({ error: 'Address: paste the full server address, starting with https://' }, 400); AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'remote', host: new URL(b.mcp_add.url).host, builtin: false, asks: true, token: false }); }
+    if (b.mcp_remove) AGENT.mcp = AGENT.mcp.filter(x => x.name !== b.mcp_remove);
+    return json(AGENT);
+  }
+  if (p === '/gw/code/all') return json({ projects: [], bytes: 0, free: 1e11 });
   if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
   if (p === '/gw/code/models') return json({ models: [], current: null });
   if (p === '/gw/code/chats') return json({ chats: [] });
@@ -101,6 +116,31 @@ async function fakeGateway(route, mode) {
         await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900); await shot(v);
         check(await alive(), `${name}: ${v} opens`);
       }
+      // Code > Settings: anything that reaches the internet asks "Leave private mode?" first; add-ons add and remove.
+      AGENT = mkAgent();
+      await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(700);
+      // The fake desktop has no Code model loaded: hide the loading screen and show the workspace so the Settings tab is on screen.
+      await page.evaluate(() => { const b = document.querySelector('#boot'); if (b) b.style.display = 'none'; document.querySelector('.codev').dataset.state = 'workspace'; document.querySelector('[data-tab="set"]').click(); });
+      await page.waitForFunction(() => document.querySelector('#agAdd') && document.querySelector('#agMcp .ag-empty'), null, { timeout: 5000 }).catch(() => {});
+      await page.evaluate(() => document.querySelector('#agWebsearch').click());
+      check(await page.isVisible('#privSheet'), `${name}: turning on web search asks "Leave private mode?" first`);
+      await shot('private-ask');
+      await page.click('#privNo');
+      check(!AGENT.websearch && !(await page.isChecked('#agWebsearch')), `${name}: Keep it private leaves web search off`);
+      await page.evaluate(() => document.querySelector('#agAdd').click());
+      check(await page.isVisible('#mcpSheet') && /Context7/.test(await page.textContent('#mcpCat')), `${name}: Add lists the built-in add-ons`);
+      await shot('addons');
+      await page.click('#mcpCat .btn');
+      check(await page.isVisible('#privSheet') && /Context7/.test(await page.textContent('#privWhat')), `${name}: adding one asks first, naming where data goes`);
+      await page.click('#privYes');
+      await page.waitForFunction(() => document.querySelectorAll('#agMcp .ag-row').length === 1, null, { timeout: 4000 }).catch(() => {});
+      check(AGENT.mcp.length === 1 && await page.isVisible('#agApplyRow'), `${name}: Turn it on adds it and offers Restart workspace`);
+      await shot('addon-added');
+      await page.click('#agMcp .ag-rm'); await page.click('#agMcp .ag-rm');
+      await page.waitForFunction(() => !document.querySelector('#agMcp .ag-row'), null, { timeout: 4000 }).catch(() => {});
+      check(AGENT.mcp.length === 0, `${name}: two taps on the remove button remove it`);
+      // Undo the forced workspace view: start the next checks from a fresh Studio page, as before.
+      await page.goto(ORIGIN + '/#studio', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900);
       // Archive select mode: tick three, delete with two taps, Undo puts them back.
       GALLERY = mkGallery(); DELETED = [];
       await page.goto(ORIGIN + '/#archive', { waitUntil: 'domcontentloaded' });

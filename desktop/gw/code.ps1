@@ -486,20 +486,28 @@ function Rename-CodeProject($from, $to) {
 }
 
 # ---------------- Code settings: what the agent may do (C:\AI\config\code-settings.json, llm-config.ps1) ----------------
-#   GET  /gw/code/settings   {websearch, webfetch, bash, github, github_token, mcp:[{name, enabled, kind}], workspace}
-#   POST /gw/code/settings   {websearch?, webfetch?, bash?, github?, mcp?:{name: on}} -> same as GET; saved for the next start
+#   GET  /gw/code/settings   {websearch, webfetch, bash, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
+#                             catalog:[{id, title, about, sends, who, added}], workspace}
+#   POST /gw/code/settings   {websearch?, webfetch?, bash?, github?, mcp?:{name: on}, mcp_add?:{catalog} | {name, url}, mcp_remove?:name}
+#                            -> same as GET; saved for the next start
 #   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
 function Code-SettingsOut {
     $cs = Get-CodeSettings
     $list = New-Object System.Collections.ArrayList
     foreach ($k in $cs.mcp.Keys) {
         $e = $cs.mcp[$k]
-        [void]$list.Add([ordered]@{ name = [string]$k; enabled = -not ($e.ContainsKey('enabled') -and $e['enabled'] -eq $false); kind = [string]$e['type'] })
+        $u = $null; $host_ = if ($e['type'] -eq 'remote' -and [Uri]::TryCreate([string]$e['url'], [UriKind]::Absolute, [ref]$u)) { $u.Host } else { '' }
+        $builtin = Test-McpBuiltin $k $e
+        [void]$list.Add([ordered]@{ name = [string]$k; enabled = -not ($e['enabled'] -eq $false); kind = [string]$e['type']
+            host = $host_; builtin = $builtin; asks = -not $builtin; token = [bool](Test-Path -LiteralPath (Get-McpTokenFile $k))
+            title = $(if ($builtin) { $CodeMcpCatalog[$k].title } else { [string]$k }) })
     }
+    $cat = New-Object System.Collections.ArrayList
+    foreach ($k in $CodeMcpCatalog.Keys) { $c = $CodeMcpCatalog[$k]; [void]$cat.Add([ordered]@{ id = $k; title = $c.title; about = $c.about; sends = $c.sends; who = $c.who; added = $cs.mcp.Contains($k) }) }
     return [ordered]@{
         websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
-        mcp = $list.ToArray(); workspace = [bool](Engine-Ready 'ws')
+        mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
     }
 }
 $CodeApply = $null   # @{ proc; outFile; started }: the running mode.ps1 ocsync
@@ -517,6 +525,23 @@ function Handle-CodeSettings($ctx, $m, $path) {
         }
         if ($data['mcp'] -is [System.Collections.IDictionary]) {
             foreach ($k in $data['mcp'].Keys) { if ($cs.mcp.Contains($k)) { $cs.mcp[$k]['enabled'] = [bool]$data['mcp'][$k] } }
+        }
+        # Add a remote add-on: a built-in one by id, or the user's own by name + address. Local add-ons (commands that
+        # run on this PC, outside the project fence) can't be added from the page on purpose.
+        if ($data['mcp_add'] -is [System.Collections.IDictionary]) {
+            $a = $data['mcp_add']; $id = [string]$a['catalog']
+            if ($id) {
+                if (-not $CodeMcpCatalog.Contains($id)) { Send-Json $ctx 400 @{ error = 'Unknown add-on.' }; return $true }
+                $name = $id; $url = $CodeMcpCatalog[$id].url
+            } else { $name = ([string]$a['name']).Trim(); $url = ([string]$a['url']).Trim() }
+            $bad = Test-McpAddon $name $url $cs
+            if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true }
+            $cs.mcp[$name] = [ordered]@{ type = 'remote'; url = $url; oauth = $false; enabled = $true }
+            Log "code settings: add-on added: $name ($(([Uri]$url).Host))"
+        }
+        if ($data['mcp_remove']) {
+            $name = [string]$data['mcp_remove']
+            if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); Log "code settings: add-on removed: $name" }
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
         Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) github=$($cs.github)"

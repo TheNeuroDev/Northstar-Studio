@@ -124,8 +124,10 @@ function Get-ModelsCfg {
 #   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
 #                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
-#   mcp        { name: {...} } your own MCP add-ons, passed to OpenCode's "mcp" config as they are
-#                              (type 'remote' + url, or 'local' + command; "enabled" is the page's toggle)
+#   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
+#                              type 'remote' + url (the page adds these), or 'local' + command (only by
+#                              editing this file: a local add-on runs as you, outside the project fence).
+#                              "enabled" is the page's toggle. Every add-on reaches outside this PC.
 # The fence (file tools stay in the project folder: external_directory deny) is not a setting.
 $CodeSettingsFile = "$LlmCfgDir\code-settings.json"
 $CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
@@ -142,6 +144,53 @@ function Get-CodeSettings {
         } catch {}
     }
     return $c
+}
+# Add-ons the page offers ready-made: remote, read-only lookups that need no key. Their tools run without asking;
+# any other add-on's tools ask the user before each use. Keep this list to servers anyone can use.
+$CodeMcpCatalog = [ordered]@{
+    context7 = [ordered]@{ url = 'https://mcp.context7.com/mcp'; title = 'Library docs (Context7)'
+        about = 'Current docs and code examples for programming libraries, so the agent stops guessing APIs.'
+        who = 'Context7 (Upstash)'; sends = 'Library names and your question go to Context7 (Upstash).' }
+    gh_grep = [ordered]@{ url = 'https://mcp.grep.app'; title = 'Code search (Grep)'
+        about = 'Searches public code on GitHub for real-world examples.'
+        who = 'grep.app (Vercel)'; sends = 'Search terms go to grep.app (Vercel).' }
+}
+# A remote add-on's key (optional): one line in secrets\mcp-<name>-token.txt, sent as "Authorization: Bearer".
+# OpenCode reads it from an environment variable, so the key never sits in opencode.json or on the page.
+function Get-McpTokenFile($name) { return "$NorthstarRoot\secrets\mcp-$name-token.txt" }
+function Get-McpTokenEnv($name) { return 'NORTHSTAR_MCP_TOKEN_' + ($name.ToUpperInvariant() -replace '-', '_') }
+function Test-McpBuiltin($name, $entry) { return [bool]($CodeMcpCatalog.Contains($name) -and $entry['url'] -eq $CodeMcpCatalog[$name].url) }
+# A new remote add-on from the page: returns '' when it is fine, else what is wrong (plain words).
+function Test-McpAddon($name, $url, $cs) {
+    if ($name -notmatch '^[A-Za-z][A-Za-z0-9_-]{0,39}$') { return 'Name: letters, numbers, - and _ only, starting with a letter (40 at most).' }
+    if ($name -eq 'github' -or $cs.mcp.Contains($name)) { return "There is already an add-on called $name." }
+    $u = $null
+    if (-not [Uri]::TryCreate([string]$url, [UriKind]::Absolute, [ref]$u)) { return 'Address: paste the full server address, starting with https://' }
+    if ($u.UserInfo) { return 'Address: leave the user name and password out. Put a key in secrets instead (docs/SECRETS.md).' }
+    if ($u.Scheme -eq 'http' -and -not $u.IsLoopback) { return 'Address: use https:// (plain http is only allowed for a server on this PC).' }
+    if ($u.Scheme -notin 'https', 'http') { return 'Address: paste the full server address, starting with https://' }
+    return ''
+}
+# OpenCode's "mcp" block, the add-on permission rules and the key variables, from code-settings.json.
+#   returns @{ mcp = {name: entry}; perm = {"name_*": 'allow'|'ask'}; env = {VAR: token file} }
+function Build-OcMcp($cs) {
+    $mcp = [ordered]@{}; $perm = [ordered]@{}; $vars = [ordered]@{}
+    # GitHub add-on: GitHub's own MCP server, read-only, token from the environment. Off without a token.
+    $mcp['github'] = [ordered]@{
+        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; enabled = [bool]($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
+        oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:NORTHSTAR_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
+    }
+    foreach ($k in $cs.mcp.Keys) {
+        $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { $e[$f] = $cs.mcp[$k][$f] }
+        if ($e['type'] -eq 'remote' -and (Test-Path -LiteralPath (Get-McpTokenFile $k))) {
+            $h = [ordered]@{}; if ($e['headers'] -is [System.Collections.IDictionary]) { foreach ($f in $e['headers'].Keys) { $h[$f] = $e['headers'][$f] } }
+            if (-not $h.Contains('Authorization')) { $h['Authorization'] = 'Bearer {env:' + (Get-McpTokenEnv $k) + '}'; $vars[(Get-McpTokenEnv $k)] = Get-McpTokenFile $k }
+            $e['headers'] = $h
+        }
+        $mcp[$k] = $e
+        $perm["${k}_*"] = $(if (Test-McpBuiltin $k $e) { 'allow' } else { 'ask' })
+    }
+    return @{ mcp = $mcp; perm = $perm; env = $vars }
 }
 function Save-CodeSettings($c) {
     $tmp = "$CodeSettingsFile.tmp"

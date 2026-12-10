@@ -3465,23 +3465,71 @@ const Code = (() => {
     $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only.'
       : 'Needs a GitHub token on the desktop first (see docs/SECRETS.md). Without it, public files still open with Read web pages.';
     const box = $('#agMcp'); box.innerHTML = '';
+    if (!(ag.mcp || []).length) box.append(el('div', 'ag-empty', 'None yet. Add one to give the agent library docs, code search and more.'));
     for (const x of ag.mcp || []) {
-      const l = el('label', 'toggle'); const s = el('span'); s.append(el('b', null, x.name), el('small', null, 'Your MCP add-on' + (x.kind ? ' (' + x.kind + ')' : '')));
-      const i = el('input'); i.type = 'checkbox'; i.checked = x.enabled; i.onchange = () => agSave({ mcp: { [x.name]: i.checked } });
-      l.append(s, i, el('span', 'switch')); box.append(l);
+      const row = el('div', 'ag-row'), l = el('label', 'toggle'), s = el('span');
+      const where = x.kind === 'local' ? 'Runs on this PC, outside the project folder' : (x.host || 'remote');
+      s.append(el('b', null, x.title || x.name), el('small', null, [where, x.asks ? 'asks before each use' : '', x.token ? 'key set' : ''].filter(Boolean).join(' · ')));
+      const i = el('input'); i.type = 'checkbox'; i.checked = x.enabled;
+      i.onchange = async () => { if (i.checked && !await askOutside(x.title || x.name, x.host || 'a program on this PC')) { i.checked = false; return; } agSave({ mcp: { [x.name]: i.checked } }); };
+      const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + (x.title || x.name)); rm.innerHTML = IC.x;
+      rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ mcp_remove: x.name }); else { rm.classList.add('armed'); rm.title = 'Tap again to remove'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
+      l.append(s, i, el('span', 'switch')); row.append(l, rm); box.append(row);
     }
     $('#agApplyRow').hidden = !agDirty;
   }
+  // Anything that sends data off this PC asks first, in plain words (Northstar is private by default).
+  function askOutside(what, who) {
+    const d = $('#privSheet');
+    $('#privWhat').textContent = `${what} sends requests to ${who}.`;
+    return new Promise(res => {
+      let ok = false;
+      $('#privYes').onclick = () => { ok = true; d.close(); };
+      $('#privNo').onclick = () => d.close();
+      d.addEventListener('close', () => res(ok), { once: true });
+      d.showModal(); $('#privNo').focus();
+    });
+  }
+  function openAddons() {
+    const cat = $('#mcpCat'); cat.innerHTML = '';
+    for (const c of ag.catalog || []) {
+      const card = el('div', 'mcp-card'), t = el('div');
+      t.append(el('b', null, c.title), el('p', null, c.about), el('small', null, c.sends));
+      const b = el('button', 'btn' + (c.added ? '' : ' primary inline'), c.added ? 'Added' : 'Add'); b.type = 'button'; b.disabled = c.added;
+      b.onclick = () => addAddon({ catalog: c.id }, c.title, c.who);
+      card.append(t, b); cat.append(card);
+    }
+    const n = $('#mcpName'), u = $('#mcpUrl'), go = $('#mcpAddOwn');
+    n.value = ''; u.value = ''; $('#mcpErr').hidden = true;
+    n.oninput = u.oninput = () => { go.disabled = !n.value.trim() || !u.value.trim(); };
+    go.disabled = true;
+    go.onclick = () => { let h = u.value.trim(); try { h = new URL(h).host; } catch { } addAddon({ name: n.value.trim(), url: u.value.trim() }, n.value.trim(), h); };
+    $('#mcpSheet').showModal();
+  }
+  async function addAddon(add, what, who) {
+    const d = $('#mcpSheet'), err = $('#mcpErr'); err.hidden = true;
+    d.close();   // one dialog at a time (the privacy question)
+    if (!await askOutside(what, who)) { d.showModal(); return; }
+    try { ag = await post('/gw/code/settings', { mcp_add: add }); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; renderAgent(); toast(what + ' added.', 'ok', 2400); }
+    catch (e) { err.hidden = false; err.innerHTML = IC.info + `<span>${esc(e.message)}</span>`; d.showModal(); }
+  }
+  $('#agAdd').onclick = () => { if (ag) openAddons(); };
   async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } }   // older gateway
   async function agSave(patch) {
     try { ag = await post('/gw/code/settings', patch); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; }
     catch (e) { toast(e.message, 'error'); }
     renderAgent();
   }
-  $('#agWebsearch').onchange = e => agSave({ websearch: e.target.checked });
-  $('#agWebfetch').onchange = e => agSave({ webfetch: e.target.checked });
+  // Turning on a feature that reaches the internet asks first; turning it off never does.
+  const outside = (key, what, who) => async e => {
+    const on = e.target.checked;
+    if (on && !await askOutside(what, who)) { e.target.checked = false; return; }
+    agSave({ [key]: on });
+  };
+  $('#agWebsearch').onchange = outside('websearch', 'Web search', "OpenCode's search service (Exa)");
+  $('#agWebfetch').onchange = outside('webfetch', 'Read web pages', 'the websites the agent opens');
   $('#agBash').onchange = e => agSave({ bash: e.target.checked ? 'allow' : 'ask' });
-  $('#agGithub').onchange = e => agSave({ github: e.target.checked });
+  $('#agGithub').onchange = outside('github', 'The GitHub add-on', 'GitHub');
   $('#agApply').onclick = async () => {
     const b = $('#agApply'); b.disabled = true; $('#agApplyText').textContent = 'Restarting the workspace…';
     try {

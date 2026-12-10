@@ -4,9 +4,10 @@
   "bash": "ask",
   "github": false,
   "mcp": {
-    "example-docs": {
+    "context7": {
       "type": "remote",
-      "url": "https://YOUR-MCP-SERVER.example/mcp",
+      "url": "https://mcp.context7.com/mcp",
+      "oauth": false,
       "enabled": false
     }
   }

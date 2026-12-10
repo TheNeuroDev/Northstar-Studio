@@ -30,7 +30,7 @@
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on}   Chat memory (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
-#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, mcp}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
+#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, mcp, mcp_add, mcp_remove}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project

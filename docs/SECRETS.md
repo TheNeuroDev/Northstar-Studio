@@ -14,6 +14,7 @@
 | SSH key (laptop → desktop) | your Windows user's `.ssh` + ssh-agent | `ssh-keygen`, then add the public key to the desktop's `authorized_keys` |
 | Electricity rate (cost tracker) | `C:\AI\config\electricity.json` | the page (Cost panel) |
 | GitHub token for the Code GitHub add-on (optional) | `C:\AI\secrets\github-token.txt` (desktop), one line | you (see below) |
+| Key for a Code add-on (optional, one per add-on) | `C:\AI\secrets\mcp-<name>-token.txt` (desktop), one line | you (see below) |
 | Hugging Face / other API tokens | your user profile (for example `huggingface-cli login`) | you |
 
 ## Set up the Code login
@@ -31,6 +32,15 @@ The Code page's GitHub add-on lets the agent read repositories, files, issues an
 3. In Northstar: Code > Settings > GitHub add-on, then Restart workspace.
 
 `mode.ps1` reads the file into an environment variable when it starts OpenCode, so the token never sits in `opencode.json`. Delete the file to turn the add-on off for good.
+
+## Add-on keys (optional)
+
+Most add-ons in Code > Settings > Add need no key. If your own add-on's server wants one (an API key or token sent as `Authorization: Bearer ...`):
+
+1. On the desktop, save the key as the only line of `C:\AI\secrets\mcp-<name>-token.txt`, where `<name>` is the add-on's name in Northstar (for example `mcp-my-docs-token.txt`).
+2. In Northstar: Code > Settings > Restart workspace. The add-on's row then says "key set".
+
+Like the GitHub token, `mode.ps1` hands it to OpenCode through an environment variable, so it never sits in `opencode.json` or on the page. Servers that need a browser sign-in (OAuth) aren't supported from the page yet.
 
 ## Lock down the secrets folder (recommended)
 
