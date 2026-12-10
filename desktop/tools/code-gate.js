@@ -13,8 +13,13 @@ const COOKIE = 'lumen_code', MAX_AGE = 30 * 24 * 3600;
 const STORE = path.join(SECRETS, 'code-gate-sessions.txt');   // sha256 of each token + expiry, never the token itself
 // Hide OpenCode's session tab strip (it lists sessions from every project); Lumen's own Projects page replaces it.
 // frame.js tells the Lumen page (same host, port 443) which chat is open, so re-entering a project reopens it.
-const INJECT = '<style id="lumen-gate">header[data-slot="titlebar-v2"]{display:none!important}</style><script src="/__lumen/frame.js"></script>';
-const FRAME_JS = `(function(){if(parent===window)return;var o=location.protocol+'//'+location.hostname,last='';
+// Safe areas: OpenCode pads its layout with env(safe-area-inset-top/bottom) (an inline style, viewport-fit=cover).
+// iOS Safari gives an iframe the whole screen's insets even though Lumen's frame sits between its own top bar and
+// tab bar, so on an iPhone the workspace showed empty bands above and below OpenCode. frame.js marks the page
+// html.lumen-framed only when it is inside Lumen's frame, and only then is that padding removed (Lumen's own page
+// already handles the safe areas). If OpenCode stops using that inline style, the rule matches nothing.
+const INJECT = '<style id="lumen-gate">header[data-slot="titlebar-v2"]{display:none!important}html.lumen-framed [style*="safe-area-inset"]{padding-top:0!important;padding-bottom:0!important}</style><script src="/__lumen/frame.js"></script>';
+const FRAME_JS = `(function(){if(parent===window)return;document.documentElement.classList.add('lumen-framed');var o=location.protocol+'//'+location.hostname,last='';
 function tell(){var p=location.pathname;if(p===last)return;last=p;try{parent.postMessage({lumen:'oc-loc',path:p},o)}catch(e){}}
 ['pushState','replaceState'].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);tell();return r}});
 addEventListener('popstate',tell);setInterval(tell,1000);tell()})();`;
