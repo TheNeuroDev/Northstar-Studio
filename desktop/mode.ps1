@@ -1,4 +1,4 @@
-﻿# C:\AI\mode.ps1 - switch the desktop's GPU between its engines (one at a time).
+# C:\AI\mode.ps1 - switch the desktop's GPU between its engines (one at a time).
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync
 # Prints one line starting with "ok" or "error". Exit code 0 = ok.
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
@@ -191,6 +191,8 @@ function Sync-OpenCodeConfig {
     if (-not $oc) { $oc = New-Object 'System.Collections.Generic.Dictionary[string,object]'; $oc['$schema'] = 'https://opencode.ai/config.json' }
     $before = $LlmSer.Serialize($oc)
     if (-not $oc.ContainsKey('provider') -or -not $oc['provider']) { $oc['provider'] = @{} }
+    # 'lumen' was this provider's name before the 2026-12-10 rename: drop it. Remove this line on or after 2026-12-24.
+    if ($oc['provider'].ContainsKey('lumen')) { [void]$oc['provider'].Remove('lumen') }
     $oc['provider']['northstar'] = [ordered]@{
         npm = '@ai-sdk/openai-compatible'; name = 'Northstar desktop'; options = @{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
         models = @{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 } } }
