@@ -1,13 +1,13 @@
 ﻿// Live test of the header views (Studio / Chat / Code) on the real page, at desktop and iPhone size.
-// Run like e2e.js (from %TEMP%\lumen-e2e with playwright-core and the installed Edge):
-//   node chat_e2e.js            screenshots go to LUMEN_SHOTS or tests\shots (chat-*.png, code-*.png); set OCPW for the Code workspace
+// Run like e2e.js (from %TEMP%\northstar-e2e with playwright-core and the installed Edge):
+//   node chat_e2e.js            screenshots go to NORTHSTAR_SHOTS or tests\shots (chat-*.png, code-*.png); set OCPW for the Code workspace
 // Each view switch moves the desktop GPU, so this takes a few minutes; it ends back on Studio.
 const { chromium, devices } = require('playwright-core');
 const path = require('path');
-const URL = process.env.LUMEN_URL || (() => { throw new Error('Set LUMEN_URL to your Lumen address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
+const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
 // The Code workspace (OpenCode, behind basic auth). Set OCPW to its password (C:\AI\secrets\opencode-password.txt).
 const WS = new globalThis.URL(URL).origin + ':8443';
-const OUT = process.env.LUMEN_SHOTS || path.join(__dirname, 'shots');
+const OUT = process.env.NORTHSTAR_SHOTS || path.join(__dirname, 'shots');
 const t0 = Date.now();
 const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 
@@ -61,7 +61,7 @@ async function run(browser, name, opts) {
   await page.waitForTimeout(300); await shot('3-code-loading');
   await waitBoot(page, 'code');
   await page.waitForSelector('#codeView', { state: 'visible', timeout: 20000 });
-  // Code opens the embedded OpenCode workspace (an iframe under the Lumen header).
+  // Code opens the embedded OpenCode workspace (an iframe under the Northstar header).
   const cshot = s => page.screenshot({ path: path.join(OUT, `code-${name}-${s}.png`) });
   const wsFrame = () => page.frames().find(f => f.url().startsWith(WS));
   if (await page.getAttribute('#codeView', 'data-state') !== 'workspace') await page.click('#codeOpen');
@@ -69,7 +69,7 @@ async function run(browser, name, opts) {
   await page.waitForTimeout(5000);
   let wf = wsFrame();
   log(`  code workspace: ${wf && wf.url()} title=${wf && await wf.title()} sign-in card=${await page.isVisible('#wsAuth')}`);
-  await wf.evaluate(() => { window.__lumenMark = 1; });
+  await wf.evaluate(() => { window.__northstarMark = 1; });
   await cshot('1-workspace');
   await page.click('#views button[data-view="chat"]');
   await waitBoot(page, 'chat (from code)');
@@ -78,7 +78,7 @@ async function run(browser, name, opts) {
   await waitBoot(page, 'code again');
   await page.waitForTimeout(800);
   wf = wsFrame();
-  const kept = wf && (await wf.evaluate(() => window.__lumenMark)) === 1;
+  const kept = wf && (await wf.evaluate(() => window.__northstarMark)) === 1;
   log(`  code again: iframes=${await page.locator('#wsStage iframe').count()} same document (not reloaded)=${kept}`);
   if (!kept) errs.push('workspace iframe was reloaded on view switch');
   await cshot('3-workspace-again');
@@ -93,7 +93,7 @@ async function run(browser, name, opts) {
   wf = wsFrame();
   log(`  imported octocat/Hello-World in ${((Date.now() - ti) / 1000).toFixed(1)}s -> bar="${await page.innerText('#wsName')}" frame=${wf && wf.url()}`);
   await cshot('4-imported');
-  const dir = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'lumen-e2e-'));
+  const dir = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'northstar-e2e-'));
   const sub = path.join(dir, 'assets'); require('fs').mkdirSync(path.join(sub, 'img'), { recursive: true });
   require('fs').writeFileSync(path.join(sub, 'readme.txt'), 'uploaded by chat_e2e.js');
   require('fs').writeFileSync(path.join(sub, 'img', 'pixel.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');

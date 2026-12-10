@@ -1,6 +1,6 @@
 # Installs the Clip engine: autoclip (github.com/artbyjazi/autoclip, MIT) into C:\AI\clip.
 # Studio > Clip runs it through tools\clip_run.py: YouTube link in, captioned vertical clips out.
-# Everything runs locally: Whisper (faster-whisper) for the transcript, your own llama-server (lumen-chat)
+# Everything runs locally: Whisper (faster-whisper) for the transcript, your own llama-server (northstar-chat)
 # to pick the moments, MediaPipe for speaker tracking, ffmpeg for the export. No API keys, no telemetry.
 #
 #   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-clip.ps1
@@ -33,7 +33,7 @@ if (Test-Path "$Dir\src") { Remove-Item -Recurse -Force "$Dir\src" }
 Expand-Archive $zip "$Dir\unzip" -Force
 Move-Item (Get-ChildItem "$Dir\unzip" -Directory | Select-Object -First 1).FullName "$Dir\src"
 Remove-Item -Recurse -Force "$Dir\unzip"
-Set-Content "$Dir\src\LUMEN-COMMIT.txt" $Commit
+Set-Content "$Dir\src\NORTHSTAR-COMMIT.txt" $Commit
 
 Write-Host '2/5 Python 3.11 environment'
 if (-not (Test-Path "$Dir\.venv\Scripts\python.exe")) { & $Uv venv --python 3.11 "$Dir\.venv"; if ($LASTEXITCODE) { throw 'uv venv failed' } }
@@ -46,11 +46,11 @@ Write-Host '4/5 face-tracking models and the Whisper model'
 & "$Dir\.venv\Scripts\autoclip.exe" fetch-models; if ($LASTEXITCODE) { throw 'fetch-models failed' }
 & $Py -I -c "from faster_whisper import download_model; print(download_model('$Whisper'))"; if ($LASTEXITCODE) { throw 'whisper download failed' }
 
-Write-Host '5/5 settings: local llama-server (lumen-chat) picks the clips'
+Write-Host '5/5 settings: local llama-server (northstar-chat) picks the clips'
 # The OpenAI-compatible provider pointed at llama-server: nothing leaves this PC and no key is needed.
 $cfg = [ordered]@{
     active_provider = 'openai'
-    providers = [ordered]@{ openai = [ordered]@{ model = 'lumen-chat'; base_url = 'http://127.0.0.1:8099/v1' } }
+    providers = [ordered]@{ openai = [ordered]@{ model = 'northstar-chat'; base_url = 'http://127.0.0.1:8099/v1' } }
     whisper = [ordered]@{ model = $Whisper; compute_type = ''; language = ''; diarization = $false }
     clips = [ordered]@{ min_duration_s = 20; max_duration_s = 75; max_clips = 3 }
     ingest = [ordered]@{ cookies_from_browser = ''; prefer_youtube_captions = $false }

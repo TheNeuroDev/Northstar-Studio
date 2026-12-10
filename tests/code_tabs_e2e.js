@@ -1,11 +1,11 @@
 // Live test of Code's Artifacts / Preview / Settings tabs on the real page, desktop + iPhone size.
-// Run like e2e.js (from %TEMP%\lumen-e2e with playwright-core and the installed Edge):
+// Run like e2e.js (from %TEMP%\northstar-e2e with playwright-core and the installed Edge):
 //   set OCPW=<C:\AI\secrets\opencode-password.txt> & node code_tabs_e2e.js [project]
 const { chromium, devices } = require('playwright-core');
 const path = require('path');
-const URL = process.env.LUMEN_URL || (() => { throw new Error('Set LUMEN_URL to your Lumen address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
+const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
 const WS = new globalThis.URL(URL).origin + ':8443';
-const OUT = process.env.LUMEN_SHOTS || path.join(__dirname, 'shots');
+const OUT = process.env.NORTHSTAR_SHOTS || path.join(__dirname, 'shots');
 const PROJECT = process.argv[2] || 'Snake Game';
 const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 async function waitBoot(page, label, timeout = 240000) {
@@ -32,7 +32,7 @@ async function run(browser, name, opts) {
   const p = projects.projects.find(x => x.name === PROJECT);
   if (!p) throw new Error('no project ' + PROJECT);
   const b64 = Buffer.from(p.path, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  await page.evaluate(([u]) => { localStorage.setItem('lumen.code.ws', JSON.stringify(u)); localStorage.setItem('lumen.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64 + '/session']);
+  await page.evaluate(([u]) => { localStorage.setItem('northstar.code.ws', JSON.stringify(u)); localStorage.setItem('northstar.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64 + '/session']);
   await page.click('#views button[data-view="code"]');
   await waitBoot(page, 'code');
   await page.waitForTimeout(2500); await shot('1-workspace');
@@ -48,7 +48,7 @@ async function run(browser, name, opts) {
   if (fr) {
     const sb = await fr.getAttribute('sandbox'); const f = await fr.contentFrame();
     log(`  [${name}] preview iframe sandbox="${sb}" url=${f && f.url()}`);
-    // The previewed page must not be able to read Lumen's API (opaque origin).
+    // The previewed page must not be able to read Northstar's API (opaque origin).
     const leak = await f.evaluate(() => fetch('/gw/status').then(r => r.text()).then(t => 'READ ' + t.slice(0, 40)).catch(e => 'blocked: ' + e.message)).catch(e => 'eval failed: ' + e.message);
     log(`  [${name}] preview -> /gw/status: ${leak}`);
     if (/^READ/.test(leak)) errs.push('preview page could read the gateway API');

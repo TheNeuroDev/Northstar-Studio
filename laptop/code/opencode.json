@@ -1,18 +1,18 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "provider": {
-    "lumen": {
+    "northstar": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Lumen desktop GPU",
+      "name": "Northstar desktop GPU",
       "options": { "baseURL": "https://YOUR-DESKTOP.YOUR-TAILNET.ts.net/llm/v1" },
       "models": {
-        "lumen-code": { "name": "Your code model", "limit": { "context": 131072, "output": 16384 } }
+        "northstar-code": { "name": "Your code model", "limit": { "context": 131072, "output": 16384 } }
       }
     }
   },
-  "enabled_providers": ["lumen"],
-  "model": "lumen/lumen-code",
-  "small_model": "lumen/lumen-code",
+  "enabled_providers": ["northstar"],
+  "model": "northstar/northstar-code",
+  "small_model": "northstar/northstar-code",
   "autoupdate": false,
   "share": "disabled",
   "permission": {

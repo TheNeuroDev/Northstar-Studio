@@ -1,14 +1,14 @@
-# Sets up Lumen's Code mode on the desktop (run once, as the Windows user that runs the gateway):
+# Sets up Northstar's Code mode on the desktop (run once, as the Windows user that runs the gateway):
 #   - OpenCode (MIT) in C:\AI\tools\opencode
-#   - its config, pointing at the local llama-server (model alias "lumen-chat")
+#   - its config, pointing at the local llama-server (model alias "northstar-chat")
 #   - a random password for its web UI in C:\AI\secrets\opencode-password.txt
-#   - the projects folder C:\Lumen\Code
-#   - tailscale serve: https://<desktop>.ts.net:8443 -> Lumen's sign-in gate 127.0.0.1:4097 -> OpenCode 4096
+#   - the projects folder C:\Northstar\Code
+#   - tailscale serve: https://<desktop>.ts.net:8443 -> Northstar's sign-in gate 127.0.0.1:4097 -> OpenCode 4096
 #   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Dir = 'C:\AI\tools\opencode'
-New-Item -ItemType Directory -Force -Path $Dir, 'C:\AI\secrets', 'C:\Lumen\Code' | Out-Null
+New-Item -ItemType Directory -Force -Path $Dir, 'C:\AI\secrets', 'C:\Northstar\Code' | Out-Null
 
 if (-not (Test-Path "$Dir\opencode.exe")) {
     $zip = Join-Path $env:TEMP 'opencode-windows-x64.zip'
@@ -35,21 +35,21 @@ $cfg = @'
 {
   "$schema": "https://opencode.ai/config.json",
   "provider": {
-    "lumen": {
+    "northstar": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Lumen desktop",
+      "name": "Northstar desktop",
       "options": { "baseURL": "http://127.0.0.1:8099/v1" },
       "models": {
-        "lumen-chat": {
-          "name": "Lumen local model",
+        "northstar-chat": {
+          "name": "Northstar local model",
           "limit": { "context": 131072, "output": 16384 }
         }
       }
     }
   },
-  "enabled_providers": ["lumen"],
-  "model": "lumen/lumen-chat",
-  "small_model": "lumen/lumen-chat",
+  "enabled_providers": ["northstar"],
+  "model": "northstar/northstar-chat",
+  "small_model": "northstar/northstar-chat",
   "autoupdate": false,
   "share": "disabled",
   "permission": { "edit": "allow", "bash": "ask" }

@@ -1,14 +1,14 @@
-# Give the Lumen app window its own taskbar identity, so it groups with (and pins as) the Lumen Studio
-# shortcut, with the Lumen icon, instead of Chromium's. Run by LumenLauncher.pyw once the window is up.
+# Give the Northstar app window its own taskbar identity, so it groups with (and pins as) the Northstar Studio
+# shortcut, with the Northstar icon, instead of Chromium's. Run by NorthstarLauncher.pyw once the window is up.
 #   powershell -File scripts\window-aumid.ps1 [-Show]
 param([switch]$Show)
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $PSScriptRoot
-$Id = 'LumenStudio.App'
-$Icon = Join-Path $Here 'lumen-icon.ico'
+$Id = 'NorthstarStudio.App'
+$Icon = Join-Path $Here 'northstar-icon.ico'
 $Py = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source   # set your own path here if pythonw is not on PATH
 if (-not $Py) { throw 'pythonw.exe not found: install Python 3.11+ or set $Py' }
-$Relaunch = "`"$Py`" `"$(Join-Path $Here 'LumenLauncher.pyw')`""
+$Relaunch = "`"$Py`" `"$(Join-Path $Here 'NorthstarLauncher.pyw')`""
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 [StructLayout(LayoutKind.Sequential, Pack = 4)] public struct PK { public Guid fmtid; public uint pid; }
@@ -28,12 +28,12 @@ public static class A {
 }
 '@
 $wins = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like "$Here\app\engine\*" }
-if (-not $wins) { 'no Lumen window'; exit 1 }
+if (-not $wins) { 'no Northstar window'; exit 1 }
 foreach ($w in $wins) {
   $h = $w.MainWindowHandle
   if (-not $Show) {
     # Relaunch props first, the ID last (changing the ID re-registers the window with the taskbar).
-    [A]::Set($h, 2, $Relaunch); [A]::Set($h, 3, "$Icon,0"); [A]::Set($h, 4, 'Lumen Studio'); [A]::Set($h, 5, $Id)
+    [A]::Set($h, 2, $Relaunch); [A]::Set($h, 3, "$Icon,0"); [A]::Set($h, 4, 'Northstar Studio'); [A]::Set($h, 5, $Id)
   }
   "window $h ID=$([A]::Get($h, 5)) icon=$([A]::Get($h, 3)) name=$([A]::Get($h, 4))"
 }

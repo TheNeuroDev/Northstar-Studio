@@ -1,4 +1,4 @@
-# Change the OpenCode (Lumen Code) login on the desktop, from this laptop.
+# Change the OpenCode (Northstar Code) login on the desktop, from this laptop.
 #   Right-click > Run with PowerShell, or:  powershell -ExecutionPolicy Bypass -File scripts\set-opencode-login.ps1
 # Asks for the new username and password here, sends them over SSH on stdin (never on a command line or
 # in a file on this laptop), writes C:\AI\secrets\opencode-username.txt / opencode-password.txt on the
@@ -6,8 +6,8 @@
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'   # Windows OpenSSH: uses this laptop's ssh-agent key
-$Lumen = . (Join-Path $PSScriptRoot 'lumen-config.ps1')   # lumen.config.json (your values; not in git)
-$DesktopHost = $Lumen.desktopSsh
+$Northstar = . (Join-Path $PSScriptRoot 'northstar-config.ps1')   # northstar.config.json (your values; not in git)
+$DesktopHost = $Northstar.desktopSsh
 $Ts = 'C:\Program Files\Tailscale\tailscale.exe'
 if ((Test-Path $Ts) -and -not ((& $Ts status --json 2>$null) -match '"BackendState": "Running"')) { & $Ts up | Out-Null; Start-Sleep 2 }
 

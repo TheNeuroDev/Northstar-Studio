@@ -1,4 +1,4 @@
-# C:\AI\gateway.ps1 - always-on front door for Lumen Studio (images, edits, upscales, video, voice, music).
+# C:\AI\gateway.ps1 - always-on front door for Northstar Studio (images, edits, upscales, video, voice, music).
 # Video is an experimental placeholder.
 #
 # Listens on port 1240 and only answers requests from this PC (tailscale serve and the laptop's
@@ -7,8 +7,8 @@
 #   - passes /sdcpp/*, /v1/*, /sdapi/* through to sd-server (127.0.0.1:1234)
 #   - switches the GPU between engines (mode.ps1) and the image engine between model profiles
 #   - runs slow work (upscale, voice, music) as background tasks the page polls
-#   - saves everything to the Studio folder (C:\Lumen\Studio; + thumbnails/posters and a line in gallery.jsonl)
-# Runs at boot as the scheduled task "Lumen Gateway". Log: C:\AI\logs\gateway.log
+#   - saves everything to the Studio folder (C:\Northstar\Studio; + thumbnails/posters and a line in gallery.jsonl)
+# Runs at boot as the scheduled task "Northstar Gateway". Log: C:\AI\logs\gateway.log
 #
 # Page-facing API (all JSON):
 #   GET  /gw/status                      engine, profile, readiness, switching progress
@@ -24,12 +24,12 @@
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
 #   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
-#   GET  /gw/health                 is Lumen OK? errors, disk, leftovers (gw\health.ps1)
+#   GET  /gw/health                 is Northstar OK? errors, disk, leftovers (gw\health.ps1)
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on}   Chat memory (gw\memory.ps1)
-#   GET  /gw/code/projects, POST /gw/code/new {name}      Lumen Code thread folders ($CodeRoot, paths.json)
+#   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, mcp}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
@@ -40,20 +40,25 @@
 #   POST /gw/energy/rate {supply_c, delivery_c}           cents per kWh (C:\AI\config\electricity.json)
 #   *    /llm/*                          streamed straight through to llama-server (127.0.0.1:8099),
 #                                        on a background runspace so a long answer never blocks the gateway
-# Header X-Lumen-Meta (JSON) on /sdcpp/v1/img_gen|vid_gen: {model, mode, parent} stored with the result.
+# Header X-Northstar-Meta (JSON) on /sdcpp/v1/img_gen|vid_gen: {model, mode, parent} stored with the result.
 #   POST /gw/llm/start?id=, GET /gw/llm/stream/<id>?from=N, POST /gw/llm/stop {id}   resumable Chat answers (gw\llmstream.ps1)
-# Header X-Lumen-Chat (chat id) on /llm/* and /gw/llm/start lets the cost tracker charge that answer to its Chat thread.
+# Header X-Northstar-Chat (chat id) on /llm/* and /gw/llm/start lets the cost tracker charge that answer to its Chat thread.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root   = 'C:\AI'
 $Web    = "$Root\web"
-. "$Root\llm-config.ps1"   # Chat / Code models (C:\AI\config\chat-model.json, code-model.json) + Get-LumenPaths
-$LumenPaths = Get-LumenPaths   # C:\AI\config\paths.json: where Code, Studio and Chats live
-$LumenCfg = Get-LumenCfg       # C:\AI\config\lumen.json: your public tailnet name etc. (see config\lumen.example.json)
-$PublicHost = [string]$LumenCfg['publicHost']   # e.g. your-desktop.your-tailnet.ts.net
+# A file still streaming in. .lumen-upload: partial uploads from before the 2026-12-10 rename; drop it on or after 2026-12-24.
+$UploadPartial = '\.(northstar|lumen)-upload$'
+. "$Root\llm-config.ps1"   # Chat / Code models (C:\AI\config\chat-model.json, code-model.json) + Get-NorthstarPaths
+$NorthstarPaths = Get-NorthstarPaths   # C:\AI\config\paths.json: where Code, Studio and Chats live
+$NorthstarCfg = Get-NorthstarCfg       # C:\AI\config\northstar.json: your public tailnet name etc. (see config\northstar.example.json)
+# The app's name (brand block in C:\AI\config\northstar.json): page title, install name, toasts, download file names.
+$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar' }
+if ($NorthstarCfg.ContainsKey('brand') -and $NorthstarCfg['brand']) { $b = $NorthstarCfg['brand']; foreach ($k in @($Brand.Keys)) { if ($b.ContainsKey($k) -and $b[$k]) { $Brand[$k] = [string]$b[$k] } } }
+$PublicHost = [string]$NorthstarCfg['publicHost']   # e.g. your-desktop.your-tailnet.ts.net
 $OriginOk = '^https?://(' + $(if ($PublicHost) { [regex]::Escape($PublicHost) + '|' } else { '' }) + '127\.0\.0\.1|localhost)(:\d+)?$'
-$Out    = $LumenPaths.studio
+$Out    = $NorthstarPaths.studio
 $Thumbs = "$Out\.thumbs"
 $Trash  = "$Out\.trash"
 $Index  = "$Out\gallery.jsonl"
@@ -65,8 +70,8 @@ $Voice  = 'http://127.0.0.1:8002'
 $Music  = 'http://127.0.0.1:8001'
 $Llm    = 'http://127.0.0.1:8099'
 $Code   = 'http://127.0.0.1:4096'
-$Chats  = $LumenPaths.chats
-$CodeRoot = $LumenPaths.code
+$Chats  = $NorthstarPaths.chats
+$CodeRoot = $NorthstarPaths.code
 $UploadMax = 2GB   # per file, /gw/code/upload
 
 # Image-engine model profiles: sd-server recipe + component files (relative to C:\AI\image-models).
@@ -103,6 +108,7 @@ function Get-UiConfig {
     if (-not $r.editProfile) { $r.editProfile = $first }
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
+    $r.brand = $Brand
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)
@@ -480,7 +486,7 @@ function Status {
 }
 
 function Start-Switch($engine, $profile) {
-    $outFile = Join-Path $env:TEMP "lumen-mode-$engine.txt"
+    $outFile = Join-Path $env:TEMP "northstar-mode-$engine.txt"
     $proc = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $outFile `
         -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", $engine)
     $script:Switch = @{ engine = $engine; profile = $profile; stage = 'engine'; started = Get-Date; proc = $proc
@@ -938,7 +944,8 @@ function Proxy-Done($ctx, $task, $st, $late) {
             $sp = $request['sample_params']
             $slim = @{ prompt = $request['prompt']; width = $request['width']; height = $request['height']; seed = $request['seed']
                        sample_params = @{ sample_steps = $(if ($sp) { $sp['sample_steps'] } else { $null }) } }
-            $meta = @{}; try { if ($req.Headers['X-Lumen-Meta']) { $meta = $Json.DeserializeObject($req.Headers['X-Lumen-Meta']) } } catch {}
+            $hm = [string]$req.Headers['X-Northstar-Meta']; if (-not $hm) { $hm = [string]$req.Headers['X-Lumen-Meta'] }   # X-Lumen-*: pre-rename page still open; remove on or after 2026-12-24
+            $meta = @{}; try { if ($hm) { $meta = $Json.DeserializeObject($hm) } } catch {}
             $Pending[[string]$job['id']] = @{ submitted = NowMs; request = $slim; meta = $meta; preview = $null; gen = $gen; status = 'queued' }
         } catch { Log "could not track job: $_" }
     }
@@ -972,7 +979,7 @@ function Handle($ctx) {
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
     $m = $req.HttpMethod
-    # Changes only from Lumen's own page: a page from elsewhere (or one the model wrote, previewed with an opaque
+    # Changes only from Northstar's own page: a page from elsewhere (or one the model wrote, previewed with an opaque
     # "null" origin) can't post to the gateway. Requests without an Origin (scripts, curl) are unaffected.
     if ($m -notin 'GET', 'HEAD', 'OPTIONS') {
         $o = $req.Headers['Origin']
@@ -984,11 +991,15 @@ function Handle($ctx) {
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
     if ($m -eq 'GET' -and $path -in '/app.css', '/app.js', '/clip-ai.css', '/clip-ai.js') { Send-File $ctx "$Web$($path -replace '/', '\')" 'no-cache'; return }   # no-cache: a deploy is seen on the next load
-    if ($m -eq 'GET' -and $path -match '^/(manifest\.webmanifest|apple-touch-icon\.png|icon-\d+\.png|favicon\.ico)$') {
+    if ($m -eq 'GET' -and $path -eq '/manifest.webmanifest') {   # install name follows the brand block
+        $mf = $Json.DeserializeObject([IO.File]::ReadAllText("$Web\manifest.webmanifest")); $mf['name'] = "$($Brand.appName) Studio"; $mf['short_name'] = $Brand.shortName
+        Send $ctx 200 ($Utf8.GetBytes($Json.Serialize($mf))) 'application/manifest+json' 'no-cache'; return
+    }
+    if ($m -eq 'GET' -and $path -match '^/(apple-touch-icon\.png|icon-\d+\.png|favicon\.ico)$') {
         $f = if ($path -eq '/favicon.ico') { "$Web\icon-192.png" } else { "$Web$($path -replace '/', '\')" }
         Send-File $ctx $f 'public, max-age=86400'; return
     }
-    if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.LUMEN_UI = ' + (ConvertTo-Json -InputObject (Get-UiConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
+    if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-UiConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
     if ($path -eq '/gw/status') { Send-Json $ctx 200 (Status); return }
     if ($m -eq 'GET' -and $path -eq '/gw/health') { Send-Json $ctx 200 (Health); return }
     if ($path -eq '/gw/gallery') {
@@ -1180,7 +1191,8 @@ function Handle($ctx) {
     if ($m -eq 'POST' -and $path -eq '/gw/debug') { Handle-Debug $ctx; return }
     if ($path -like '/gw/llm/*' -and (Handle-LlmStream $ctx $m $path)) { return }
     if ($path -like '/llm/*') {
-        $chat = [string]$req.Headers['X-Lumen-Chat']; if ($chat -notmatch '^c_[A-Za-z0-9]{6,40}$') { $chat = $null }
+        $chat = [string]$req.Headers['X-Northstar-Chat']; if (-not $chat) { $chat = [string]$req.Headers['X-Lumen-Chat'] }   # pre-rename header; remove on or after 2026-12-24
+        if ($chat -notmatch '^c_[A-Za-z0-9]{6,40}$') { $chat = $null }
         Start-LlmProxy $ctx ($Llm + $pq.Substring(4)) $chat; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/energy') { Send-Json $ctx 200 (Energy-Summary); return }
@@ -1366,7 +1378,7 @@ function Handle($ctx) {
     Send-Json $ctx 404 @{ error = 'not found' }
 }
 
-# ---------------- chats (C:\Lumen\Chats\<id>.json, written by the page) ----------------
+# ---------------- chats (C:\Northstar\Chats\<id>.json, written by the page) ----------------
 function Chat-Meta($c) {
     $msgs = @(if ($c['messages']) { $c['messages'] })   # @($null) would count as 1 message
     $first = ''

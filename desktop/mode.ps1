@@ -3,7 +3,7 @@
 # Prints one line starting with "ok" or "error". Exit code 0 = ok.
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
 #   code   llm + OpenCode web workspace (thread folders: paths.json 'code')                        127.0.0.1:4096
-#   image  sd-server (preloads the model in $ImgArgs; Lumen loads other profiles on demand)       127.0.0.1:1234
+#   image  sd-server (preloads the model in $ImgArgs; Northstar loads other profiles on demand)       127.0.0.1:1234
 #   voice  voice server (desktop\audio\voice_server.py)  127.0.0.1:8002
 #   music  music engine REST API (setup-audio.ps1)      127.0.0.1:8001
 #   ocsync apply Code settings (code-settings.json) to OpenCode and restart the workspace if it runs (no GPU change)
@@ -16,14 +16,14 @@ $logs = "$root\logs"
 
 # Chat and Code models: C:\AI\config\chat-model.json / code-model.json (see llm-config.ps1 and docs/INSTALL-MODELS.md).
 # You choose the model (gguf), context size, KV-cache type and how many MoE expert layers stay on the CPU.
-# Model ids: Chat asks for "lumen-chat", OpenCode for "lumen-code".
+# Model ids: Chat asks for "northstar-chat", OpenCode for "northstar-code".
 . "$root\llm-config.ps1"
 $LlmPort  = 8099   # not 8080: other vendors' services often take that one
 
 # Code workspace: OpenCode's web UI (tools\setup-code.ps1 installs it), password in C:\AI\secrets.
 $CodeExe  = "$root\tools\opencode\opencode.exe"
 $CodePort = 4096
-$CodeRoot = (Get-LumenPaths).code   # C:\AI\config\paths.json; one folder per Lumen Code thread
+$CodeRoot = (Get-NorthstarPaths).code   # C:\AI\config\paths.json; one folder per Northstar Code thread
 $CodePass = "$root\secrets\opencode-password.txt"
 $CodeUser = "$root\secrets\opencode-username.txt"
 $OcConfig = Join-Path $env:USERPROFILE '.config\opencode\opencode.json'
@@ -32,7 +32,7 @@ $ImgExe   = "$root\sd\sd-server.exe"
 $ImgPort  = 1234
 $ImgDir   = "$root\image-models"
 # The image model sd-server preloads comes from C:\AI\config\models.json ("preload": diffusion_model, vae, llm, paths
-# relative to image-models; see config\models.example.json and docs/INSTALL-MODELS.md). --model-dir lets the Lumen
+# relative to image-models; see config\models.example.json and docs/INSTALL-MODELS.md). --model-dir lets the Northstar
 # gateway load other profiles at runtime; --hires-upscalers-dir provides the ESRGAN upscaler for /sdcpp/v1/upscale.
 $ModelsCfg = Get-ModelsCfg
 $pre = $ModelsCfg.preload
@@ -93,15 +93,15 @@ function Start-Detached($cmdline, $log, $cwd) {
     if ($r.ReturnValue -ne 0) { Fail "could not start $cmdline (code $($r.ReturnValue))" }
 }
 
-# Lumen's sign-in gate in front of OpenCode: tailscale serve :8443 -> gate 4097 -> OpenCode 4096.
+# Northstar's sign-in gate in front of OpenCode: tailscale serve :8443 -> gate 4097 -> OpenCode 4096.
 # The page signs in with its own form; the gate adds OpenCode's password, so the browser never asks.
 # It runs tools\code-gate.js on OpenCode's own binary in Bun mode, copied under another name so
 # Get-Engine 'code' (and the gateway's status) never count it as OpenCode. Uses no GPU.
-$GateExe  = "$root\tools\code-gate\lumen-gate.exe"
+$GateExe  = "$root\tools\code-gate\northstar-gate.exe"
 $GatePort = 4097
 function Ensure-CodeGate {
     if (Test-Listening $GatePort) { return 'gate-running' }
-    Get-Process lumen-gate -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     $src = Get-Item -LiteralPath $CodeExe
     if (-not (Test-Path $GateExe) -or (Get-Item $GateExe).Length -ne $src.Length) {
         New-Item -ItemType Directory -Force -Path (Split-Path $GateExe) | Out-Null
@@ -143,7 +143,7 @@ function Start-Llm($role) {
     }
     if (Get-Process llama-server -ErrorAction SilentlyContinue) { Fail 'the previous llama-server did not exit' }
     $other = Get-LlmCfg $(if ($role -eq 'chat') { 'code' } else { 'chat' })
-    $aliases = if ((Get-LlmSig $other) -eq $sig) { 'lumen-chat,lumen-code' } else { "lumen-$role" }
+    $aliases = if ((Get-LlmSig $other) -eq $sig) { 'northstar-chat,northstar-code' } else { "northstar-$role" }
     $launched = Get-Date
     Start-Detached "`"$($cfg.server)`" $(Get-LlmArgs $cfg $aliases $LlmPort)" "$logs\llama-server.log"
     $p = $null
@@ -163,17 +163,17 @@ function Sync-AgentRules($cs) {
               elseif ($cs.webfetch) { '- To look at a public GitHub repository, read single files with webfetch (raw.githubusercontent.com) instead of cloning it, unless the user asks for a clone.' }
               else { '' }
     $rules = @"
-# Lumen Code rules
+# Northstar Code rules
 
 You run on the user's desktop PC, but the user is usually on another device (laptop or phone) looking at
-the Lumen page. Everything you make must be reachable from there.
+the Northstar page. Everything you make must be reachable from there.
 
 - Work only inside the current project folder (the folder this session was opened in). Create every file
   there, in sub-folders if useful. Never read, write or list anything outside it.
 - Never try to open a browser, a file viewer or any GUI program (no ``start``, ``explorer``, ``Invoke-Item``,
   ``open``, ``xdg-open``). Nobody is looking at the desktop's screen.
 - When you make something viewable (an HTML page, an image, a PDF, a Markdown file), tell the user its path
-  relative to the project folder and that they can open it from Lumen's **Artifacts** or **Preview** tab.
+  relative to the project folder and that they can open it from Northstar's **Artifacts** or **Preview** tab.
 - Prefer self-contained static files for previews (an index.html with its CSS/JS next to it, relative paths),
   because the Preview tab serves the folder as static files. It cannot run a server.
 $shellRule
@@ -191,11 +191,11 @@ function Sync-OpenCodeConfig {
     if (-not $oc) { $oc = New-Object 'System.Collections.Generic.Dictionary[string,object]'; $oc['$schema'] = 'https://opencode.ai/config.json' }
     $before = $LlmSer.Serialize($oc)
     if (-not $oc.ContainsKey('provider') -or -not $oc['provider']) { $oc['provider'] = @{} }
-    $oc['provider']['lumen'] = [ordered]@{
-        npm = '@ai-sdk/openai-compatible'; name = 'Lumen desktop'; options = @{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
-        models = @{ 'lumen-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 } } }
+    $oc['provider']['northstar'] = [ordered]@{
+        npm = '@ai-sdk/openai-compatible'; name = 'Northstar desktop'; options = @{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
+        models = @{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 } } }
     }
-    $oc['enabled_providers'] = @('lumen'); $oc['model'] = 'lumen/lumen-code'; $oc['small_model'] = 'lumen/lumen-code'
+    $oc['enabled_providers'] = @('northstar'); $oc['model'] = 'northstar/northstar-code'; $oc['small_model'] = 'northstar/northstar-code'
     if (-not $oc.ContainsKey('permission') -or -not $oc['permission']) { $oc['permission'] = @{} }
     # Code settings (code-settings.json, the page's Code > Settings tab): web tools, shell, MCP add-ons.
     $cs = Get-CodeSettings
@@ -210,7 +210,7 @@ function Sync-OpenCodeConfig {
     # secrets\github-token.txt), so it never sits in opencode.json. Off without a token.
     $oc['mcp']['github'] = [ordered]@{
         type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; enabled = [bool]($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
-        oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:LUMEN_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
+        oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:NORTHSTAR_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
     }
     foreach ($k in $cs.mcp.Keys) { $oc['mcp'][$k] = $cs.mcp[$k] }   # your own add-ons, as written
     $after = $LlmSer.Serialize($oc)
@@ -233,7 +233,7 @@ function Start-OpenCode {
     # Optional custom login name (default 'opencode'): one line in secrets\opencode-username.txt.
     if (Test-Path $CodeUser) { $envs += "set /p OPENCODE_SERVER_USERNAME=<`"$CodeUser`"& " }
     $cs = Get-CodeSettings
-    if ($cs.github -and (Test-Path $CodeGithubToken)) { $envs += "set /p LUMEN_GITHUB_TOKEN=<`"$CodeGithubToken`"& " }
+    if ($cs.github -and (Test-Path $CodeGithubToken)) { $envs += "set /p NORTHSTAR_GITHUB_TOKEN=<`"$CodeGithubToken`"& " }
     # OpenCode 1.x offers its web search tool only with this set (Exa's hosted search, no API key).
     if ($cs.websearch) { $envs += 'set OPENCODE_ENABLE_EXA=1& ' }
     Start-Detached "$envs`"$CodeExe`" web --hostname 127.0.0.1 --port $CodePort" "$logs\opencode.log" $CodeHome

@@ -1,8 +1,8 @@
-﻿# Studio > Clip: a YouTube link or an uploaded video in, captioned short clips out (dot-sourced by gateway.ps1).
+# Studio > Clip: a YouTube link or an uploaded video in, captioned short clips out (dot-sourced by gateway.ps1).
 #
 # Runs autoclip (github.com/artbyjazi/autoclip, MIT; installed by tools\setup-clip.ps1 into C:\AI\clip) through
 # tools\clip_run.py, which writes its progress to a JSON file this script polls. autoclip transcribes with
-# faster-whisper, asks the local chat model (llama-server, lumen-chat) for the best moments, tracks the speaker,
+# faster-whisper, asks the local chat model (llama-server, northstar-chat) for the best moments, tracks the speaker,
 # burns in captions and exports MP4s. Finished clips are copied into the Studio folder as archive items
 # (kind 'video', mode 'clip'), so they show in the archive and download like any other video.
 #
@@ -32,7 +32,7 @@ function Clip-PruneUploads($hours) {
     foreach ($d in @(Get-ChildItem -LiteralPath $ClipUploads -Directory -ErrorAction SilentlyContinue)) {
         if ($d.FullName -in $busy) { continue }
         if ($hours -and $d.LastWriteTime -gt (Get-Date).AddHours(-$hours)) { continue }
-        if (@(Get-ChildItem -LiteralPath $d.FullName -Filter '*.lumen-upload' -ErrorAction SilentlyContinue).Count -and $d.LastWriteTime -gt (Get-Date).AddHours(-1)) { continue }   # still streaming in
+        if (@(Get-ChildItem -LiteralPath $d.FullName -Filter '*-upload' -ErrorAction SilentlyContinue | Where-Object Name -match $UploadPartial).Count -and $d.LastWriteTime -gt (Get-Date).AddHours(-1)) { continue }   # still streaming in
         try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop; Log "clip: removed upload $($d.Name)" } catch {}
     }
 }
@@ -47,10 +47,10 @@ function Clip-DropUpload($t) {
     try { if (Test-Path -LiteralPath $t.upload) { Remove-Item -LiteralPath $t.upload -Recurse -Force -ErrorAction Stop } } catch { Log "clip $($t.id): could not remove upload: $($_.Exception.Message)" }
     $t.upload = $null
 }
-# Streams the body into <dir>\<name>.lumen-upload, renames it when complete and answers {upload, bytes}.
+# Streams the body into <dir>\<name>.northstar-upload, renames it when complete and answers {upload, bytes}.
 $ClipUploadScript = {
     param($ctx, $full, $limit, $id)
-    $res = $ctx.Response; $tmp = "$full.lumen-upload"; $code = 200; $msg = $null; $total = 0
+    $res = $ctx.Response; $tmp = "$full.northstar-upload"; $code = 200; $msg = $null; $total = 0
     try {
         $fs = [IO.File]::Create($tmp)
         try {
@@ -106,8 +106,8 @@ function Start-Clip($url, $count, $style, $ratio, $file, $upload, [int]$lenMin =
     # The link travels in an environment variable, not on the command line: no quoting or cmd.exe expansion.
     $psi.Arguments = "/d /c `"`"$ClipPy`" -I -u -X utf8 `"$ClipRun`" --status `"$($t.status_file)`" --count $count --style $style --ratio $ratio$(if ($lenMax) { " --min $lenMin --max $lenMax" }) >`"$($t.log)`" 2>&1`""
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $ClipDir
-    $psi.EnvironmentVariables['LUMEN_CLIP_SOURCE'] = $(if ($file) { $file } else { $url })
-    if ($file) { $psi.EnvironmentVariables['LUMEN_CLIP_UPLOAD'] = '1' }   # clip_run.py moves it in and deletes it after
+    $psi.EnvironmentVariables['NORTHSTAR_CLIP_SOURCE'] = $(if ($file) { $file } else { $url })
+    if ($file) { $psi.EnvironmentVariables['NORTHSTAR_CLIP_UPLOAD'] = '1' }   # clip_run.py moves it in and deletes it after
     $psi.EnvironmentVariables['AUTOCLIP_HOME'] = "$ClipDir\home"
     $psi.EnvironmentVariables['HF_HOME'] = "$ClipDir\hf"
     $psi.EnvironmentVariables['HF_HUB_DISABLE_TELEMETRY'] = '1'

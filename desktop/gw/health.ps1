@@ -1,5 +1,5 @@
 # C:\AI\gw\health.ps1 - dot-sourced by C:\AI\gateway.ps1 (shares its variables and functions).
-# ---------------- Health: is Lumen OK? ----------------
+# ---------------- Health: is Northstar OK? ----------------
 #   GET /gw/health   read-only, no GPU, cached for 60 s
 #   {status: ok|warn, problems: [plain-English lines], deployed, started, uptime_h, disk_free_gb, errors_24h,
 #    last_errors: [up to 8 log lines], folders: {MB per folder}, strays: [leftover helper processes], logs: {MB}}
@@ -41,7 +41,7 @@ function Health {
     if ($errs.Count -gt 20) { [void]$problems.Add("$($errs.Count) errors in the gateway log in the last 24 hours") }
 
     $free = 0; try { $free = [Math]::Round((New-Object IO.DriveInfo($Root.Substring(0, 1))).AvailableFreeSpace / 1GB, 1) } catch {}
-    if ($free -lt 30) { [void]$problems.Add("only $free GB free on the Lumen drive") }
+    if ($free -lt 30) { [void]$problems.Add("only $free GB free on the Northstar drive") }
 
     $folders = [ordered]@{
         clip_uploads = [double](Dir-MB "$ClipDir\uploads"); clip_work = [double]((Dir-MB "$ClipDir\home\media") + (Dir-MB "$ClipDir\home\work"))

@@ -1,9 +1,9 @@
 // Chat answers survive a dropped connection (2026-12-01), at phone size. Needs a running chat model.
-// Run where playwright-core is installed:  LUMEN_URL=... node chat_resume_e2e.js
+// Run where playwright-core is installed:  NORTHSTAR_URL=... node chat_resume_e2e.js
 //  1. connection lost for 6 s mid-answer: the answer finishes, no "Load failed";  2. page reloaded mid-answer: same;
 //  3. Stop works;  4. U+2028 in a list line does not freeze md().
 const { chromium, devices } = require('playwright-core');
-const URL = process.env.LUMEN_URL || 'http://127.0.0.1:1240/';
+const URL = process.env.NORTHSTAR_URL || 'http://127.0.0.1:1240/';
 const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge' });
@@ -72,6 +72,6 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
   const r = new Function('esc', 'IC', fn('mdInline') + fn('md') + 'return md;')(x => x, { copy: '' })('Here:\n\n- one\u2028still one\n- two');
   check(/<li>/.test(r), 'U+2028 in a list line renders: ' + r.slice(0, 120));
   check(!errs.length, 'no page errors ' + errs.join(' | '));
-  if (process.env.LUMEN_DELETE) await page.evaluate(async () => { const r = await (await fetch('/gw/chats')).json(); await fetch('/gw/chats/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: r.chats.filter(c => c.preview === 'What is 17 times 23? Explain briefly.').map(c => c.id) }) }); });
+  if (process.env.NORTHSTAR_DELETE) await page.evaluate(async () => { const r = await (await fetch('/gw/chats')).json(); await fetch('/gw/chats/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: r.chats.filter(c => c.preview === 'What is 17 times 23? Explain briefly.').map(c => c.id) }) }); });
   await browser.close(); log(ok ? 'ALL PASSED' : 'FAILED'); process.exit(ok ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Lumen Studio</title>
+<title>Northstar Studio</title>
 <meta name="description" content="Images, edits, video, voice, music, chat and code, made on your desktop and reachable anywhere on your tailnet.">
 <meta name="theme-color" content="#07070a">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Lumen">
+<meta name="apple-mobile-web-app-title" content="Northstar">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -22,7 +22,7 @@
 
 <div class="shell">
   <nav class="siderail" id="siderail" aria-label="Sections">
-    <a class="mark-link rail-mark" href="#" aria-label="Lumen Studio home"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></a>
+    <a class="mark-link rail-mark" href="#" aria-label="Northstar Studio home"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></a>
     <div class="views" id="views" role="tablist" aria-label="Mode">
       <button type="button" role="tab" data-view="studio" aria-selected="true"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="vdot"></span></span><span class="vl">Studio</span></button>
       <button type="button" role="tab" data-view="chat" aria-selected="false"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 01-11.6 7.1L4 20l1-4.1A8 8 0 1120 12z"/></svg><span class="vdot"></span></span><span class="vl">Chat</span></button>
@@ -32,8 +32,8 @@
   </nav>
   <header class="top" id="top">
     <div class="brand">
-      <a class="mark-link" href="#" data-view-link="studio" aria-label="Lumen Studio home"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></a>
-      <span class="brand-name">Lumen<em id="viewName">Studio</em></span>
+      <a class="mark-link" href="#" data-view-link="studio" aria-label="Northstar Studio home"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></a>
+      <span class="brand-name"><span data-brand>Northstar</span><em id="viewName">Studio</em></span>
     </div>
     <nav class="modes" id="modes" role="tablist" aria-label="What to make"></nav>
     <div class="top-right">
@@ -368,7 +368,7 @@
           <div class="cai-max">
             <label for="clipAskMax">Max characters</label>
             <input type="number" id="clipAskMax" inputmode="numeric" min="10" max="5000" step="1" placeholder="No limit">
-            <span>Lumen checks the length itself and re-asks the AI if it goes over.</span>
+            <span><span data-brand>Northstar</span> checks the length itself and re-asks the AI if it goes over.</span>
           </div>
           <p class="hint">Your Chat model reads this plus what's said in each clip. Pick YouTube or Instagram, then tap Write on a clip and Copy. Instagram is capped at 5 hashtags.</p>
         </div>
@@ -451,7 +451,7 @@
           <div class="edit-chip" id="editChip" hidden><span>Editing an earlier message. Sending replaces everything after it.</span><button type="button" id="editCancel">Cancel</button></div>
           <div class="prompt-wrap chat-box">
             <div class="attach-row" id="attachRow"></div>
-            <textarea id="chatInput" rows="1" placeholder="Message Lumen…" aria-label="Message"></textarea>
+            <textarea id="chatInput" rows="1" placeholder="Message Northstar…" aria-label="Message"></textarea>
             <div class="chat-tools">
               <button class="icon-btn" id="attachBtn" type="button" title="Attach an image" aria-label="Attach an image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
               <button class="pill" id="thinkBtn" type="button" aria-pressed="false" title="Let the model reason before it answers (slower, better on hard questions)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>Think</button>
@@ -500,11 +500,11 @@
         <div><b>@review</b> <span>› sub-agent checks the diff</span></div>
       </div>
     </section>
-    <div class="sec-head"><h2>Your <em>projects</em></h2><span id="codeRoot">C:\Lumen\Code</span><button class="btn sm" id="codeManage" type="button">Manage</button></div>
+    <div class="sec-head"><h2>Your <em>projects</em></h2><span id="codeRoot">C:\Northstar\Code</span><button class="btn sm" id="codeManage" type="button">Manage</button></div>
     <div class="proj-grid" id="projGrid"></div>
     <details class="tips-wrap" id="codeTips"><summary>How it works</summary>
     <div class="tips">
-      <div class="tip"><b>One folder per project</b>Each project is its own folder in <code id="tipRoot">C:\Lumen\Code</code> on the desktop, and the agent can only touch that folder. Start each new piece of work with New project. Its files show up in Artifacts and Preview.</div>
+      <div class="tip"><b>One folder per project</b>Each project is its own folder in <code id="tipRoot">C:\Northstar\Code</code> on the desktop, and the agent can only touch that folder. Start each new piece of work with New project. Its files show up in Artifacts and Preview.</div>
       <div class="tip"><b>Sign in once</b>The workspace asks you to sign in the first time on each device.</div>
       <div class="tip"><b>Files and GitHub</b>Drop files or folders on the workspace bar to upload them into the open project, or start a project from a folder or a public GitHub repo. Paste a GitHub link into a chat and the agent can read it too.</div>
     </div>
@@ -616,8 +616,8 @@
 </div>
 
   <footer class="foot">
-    <span>Lumen Studio · everything runs on your own desktop</span>
-    <span>Saved on the desktop in <code>C:\Lumen\Studio</code></span>
+    <span><span data-brand>Northstar</span> Studio · everything runs on your own desktop</span>
+    <span>Saved on the desktop in <code>C:\Northstar\Studio</code></span>
   </footer>
 </div>
 

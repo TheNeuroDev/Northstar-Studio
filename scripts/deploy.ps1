@@ -1,4 +1,4 @@
-# Push Lumen Studio from this project folder to the desktop (C:\AI) over SSH.
+# Push Northstar Studio from this project folder to the desktop (C:\AI) over SSH.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1            # deploy everything
 #   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -WebOnly   # just the page (no restart)
@@ -7,7 +7,7 @@
 #   ... -NoWait     refuse at once instead of waiting up to 10 minutes for running jobs to finish
 #
 # Safety rules (each one stopped a real problem):
-#   - Only committed code on the live branch ships (lumen.config.json "liveBranch", default main).
+#   - Only committed code on the live branch ships (northstar.config.json "liveBranch", default main).
 #     Two assistants can share this folder; shipping uncommitted files shipped each other's half-done work.
 #   - A lock file on the desktop (C:\AI\deploy.lock) stops two deploys at once.
 #   - A gateway restart ends every running job (they live in its memory), so a deploy that restarts the
@@ -17,14 +17,14 @@
 #   - After copying, tests\smoke.ps1 runs. If it fails, the backup is put back (scripts\rollback.ps1).
 #
 # The page (desktop\web) is read fresh on every request, so page changes are live immediately.
-# If gateway.ps1, llm-config.ps1 or gw\*.ps1 changed, the "Lumen Gateway" scheduled task is restarted.
+# If gateway.ps1, llm-config.ps1 or gw\*.ps1 changed, the "Northstar Gateway" scheduled task is restarted.
 param([switch]$WebOnly, [switch]$Force, [switch]$NoWait, [switch]$SkipTests)
 
 $ErrorActionPreference = 'Stop'
-$Lumen = . (Join-Path $PSScriptRoot 'lumen-config.ps1')   # lumen.config.json (your values; not in git)
-$DesktopHost = $Lumen.desktopSsh                 # you@<desktop Tailscale IP or name>
-$PublicUrl = "$($Lumen.publicUrl)".TrimEnd('/')
-$LiveBranch = if ($Lumen.liveBranch) { [string]$Lumen.liveBranch } else { 'main' }
+$Northstar = . (Join-Path $PSScriptRoot 'northstar-config.ps1')   # northstar.config.json (your values; not in git)
+$DesktopHost = $Northstar.desktopSsh                 # you@<desktop Tailscale IP or name>
+$PublicUrl = "$($Northstar.publicUrl)".TrimEnd('/')
+$LiveBranch = if ($Northstar.liveBranch) { [string]$Northstar.liveBranch } else { 'main' }
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'   # Windows OpenSSH (uses the ssh-agent key)
 $Scp = 'C:\Windows\System32\OpenSSH\scp.exe'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -46,7 +46,7 @@ function Busy-Reason {
     return ($why -join ', ')
 }
 
-Write-Host "Deploying Lumen Studio to $DesktopHost ..."
+Write-Host "Deploying Northstar Studio to $DesktopHost ..."
 
 # 1. Only committed code on the live branch.
 $git = Get-Command git -ErrorAction SilentlyContinue
@@ -66,7 +66,7 @@ if ($git) {
     }
 } elseif (-not $Force) { throw 'git not found, so the commit check cannot run; use -Force to deploy anyway' }
 
-# The Lumen launcher disconnects this laptop from Tailscale when the Lumen window closes: reconnect first.
+# The Northstar launcher disconnects this laptop from Tailscale when the Northstar window closes: reconnect first.
 $Ts = 'C:\Program Files\Tailscale\tailscale.exe'
 if ((Test-Path $Ts) -and -not ((& $Ts status --json 2>$null) -match '"BackendState": "Running"')) {
     & $Ts up | Out-Null; Start-Sleep -Seconds 2; Write-Host '  connected Tailscale'
@@ -97,7 +97,7 @@ if ($restart -and -not $Force) {
         $why = Busy-Reason
         if ($null -eq $why) { Write-Host '  could not read /gw/status (gateway down?): going ahead'; break }
         if (-not $why) { break }
-        if ((Get-Date) -ge $deadline) { throw "Lumen is busy ($why). Try again later, or use -Force to cut it off; nothing deployed." }
+        if ((Get-Date) -ge $deadline) { throw "Northstar is busy ($why). Try again later, or use -Force to cut it off; nothing deployed." }
         Write-Host "  waiting: $why"; Start-Sleep -Seconds 15
     }
 }
@@ -139,7 +139,7 @@ Get-ChildItem C:\AI\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorActi
     Write-Host "  backup of the live files: C:\AI\archive\deploy-$stamp"
 
     # 7. Copy. One zip and one scp instead of a new SSH connection per file.
-    $stage = Join-Path $env:TEMP "lumen-deploy-$stamp"
+    $stage = Join-Path $env:TEMP "northstar-deploy-$stamp"
     New-Item -ItemType Directory -Force "$stage\web" | Out-Null
     Get-ChildItem "$Src\web" -File | Copy-Item -Destination "$stage\web\"
     if (-not $WebOnly) {
@@ -168,12 +168,12 @@ Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
     if (-not $WebOnly) {
         $after = (Remote $hashCmd | Out-String).Trim()
         if ($before -ne $after) {
-            Write-Host '  gateway changed: restarting the Lumen Gateway task...'
+            Write-Host '  gateway changed: restarting the Northstar Gateway task...'
             Remote @'
-Stop-ScheduledTask -TaskName 'Lumen Gateway'
+Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Start-Sleep -Seconds 2
-Start-ScheduledTask -TaskName 'Lumen Gateway'
+Start-ScheduledTask -TaskName 'Northstar Gateway'
 for ($i = 0; $i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
 "  gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
 '@ | ForEach-Object { Write-Host $_ }

@@ -1,6 +1,6 @@
-"""Lumen voice server: Chatterbox-Turbo text-to-speech with optional voice cloning.
+"""Northstar voice server: Chatterbox-Turbo text-to-speech with optional voice cloning.
 
-Runs on the desktop in C:\\AI\\audio\\voice\\.venv, listening on 127.0.0.1:8002 (the Lumen gateway
+Runs on the desktop in C:\\AI\\audio\\voice\\.venv, listening on 127.0.0.1:8002 (the Northstar gateway
 proxies to it). Started and stopped by C:\\AI\\mode.ps1 voice|stop.
 
   GET  /health                 {"ok": true, "sr": 24000, "device": "cuda"}

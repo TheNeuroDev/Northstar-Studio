@@ -1,17 +1,17 @@
-"""Lumen Studio launcher (laptop). No window, no tray icon: the Lumen app window is the app.
+"""Northstar Studio launcher (laptop). No window, no tray icon: the Northstar app window is the app.
 
-Double-click the "Lumen Studio" Desktop shortcut:
+Double-click the "Northstar" Desktop shortcut (named after brand.appName in northstar.config.json):
   1. Connects Tailscale if it is off (about half a second).
-  2. Opens Lumen as an app window (no tabs, no address bar) in a private, portable
+  2. Opens Northstar as an app window (no tabs, no address bar) in a private, portable
      ungoogled-chromium kept in app\\engine (no Google or Microsoft services, no sync, no
      accounts, no auto-update). Its profile lives in app\\profile. If app\\engine is missing,
      it falls back to a separate Firefox profile in browser-profile\\.
      The page (#launch) lands on whatever model the desktop already runs, or loads the
      Studio image model when nothing is running.
-  3. Waits in the background. When you close the last Lumen window it wipes the session's
+  3. Waits in the background. When you close the last Northstar window it wipes the session's
      history, cache and logs (settings and permissions stay), then disconnects this laptop
      from Tailscale (DISCONNECT_ON_CLOSE = False keeps it connected).
-Clicking the shortcut again while Lumen is open opens another Lumen window.
+Clicking the shortcut again while Northstar is open opens another Northstar window.
 Standard library only; the .pyw extension runs it with pythonw (no console).
 """
 
@@ -27,13 +27,15 @@ import time
 from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Your values live in lumen.config.json next to this file (copy lumen.config.example.json; not in git).
+# Your values live in northstar.config.json next to this file (copy northstar.config.example.json; not in git).
 try:
-    with open(os.path.join(HERE, "lumen.config.json"), encoding="utf-8-sig") as _f:
+    with open(os.path.join(HERE, "northstar.config.json"), encoding="utf-8-sig") as _f:
         _CFG = json.load(_f)
 except (OSError, ValueError):
     _CFG = {}
 PAGE_URL = _CFG.get("publicUrl", "https://YOUR-DESKTOP.YOUR-TAILNET.ts.net").rstrip("/") + "/#launch"
+# The app's name: window relaunch title and the Desktop/Start menu shortcut names (brand.appName).
+APP_NAME = str((_CFG.get("brand") or {}).get("appName") or "Northstar")
 DISCONNECT_ON_CLOSE = bool(_CFG.get("disconnectTailscaleOnClose", False))  # keep False if you run the Syncthing mirror
 TAILSCALE = r"C:\Program Files\Tailscale\tailscale.exe"
 CHROMIUM = os.path.join(HERE, "app", "engine", "chrome.exe")
@@ -65,7 +67,7 @@ LOCAL_STATE = {
     "browser": {"has_seen_welcome_page": True},
 }
 PREFERENCES = {
-    # Password saving ON (for the Lumen Code login): kept on this laptop only, in the
+    # Password saving ON (for the Northstar Code login): kept on this laptop only, in the
     # profile's Login Data (encrypted with your Windows account), never synced, not wiped on close.
     "credentials_enable_service": True,
     "profile": {"password_manager_enabled": True,
@@ -227,9 +229,9 @@ def browser_open():
 # ---------------- taskbar identity ----------------
 # Chromium gives each app window an AppUserModelID but no icon of its own, so the taskbar shows Chromium's
 # blue icon. Windows takes a group's icon from a shortcut carrying the same ID, so the Desktop and Start menu
-# "Lumen Studio" shortcuts get the window's ID (sync_shortcut_ids). Each window also gets this launcher as
-# its relaunch command, with the Lumen icon, so pinning it pins Lumen.
-ICON = os.path.join(HERE, "lumen-icon.ico")
+# "Northstar Studio" shortcuts get the window's ID (sync_shortcut_ids). Each window also gets this launcher as
+# its relaunch command, with the Northstar icon, so pinning it pins Northstar.
+ICON = os.path.join(HERE, "northstar-icon.ico")
 # The Store Python's app-execution alias (sys.executable points inside WindowsApps, which can't be launched).
 PYTHONW = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps",
                        "PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0", "pythonw.exe")
@@ -274,7 +276,7 @@ def _stamp(hwnd):
     get_value, set_value = _GetValue(vtbl[5]), _SetValue(vtbl[6])
     commit, release = _Commit(vtbl[7]), _Release(vtbl[2])
     # Read the window's own ID (Chromium's). We keep it: changing it makes the taskbar regroup the window,
-    # which shows Chromium's icon for a moment. Instead the Lumen shortcuts carry this same ID.
+    # which shows Chromium's icon for a moment. Instead the Northstar shortcuts carry this same ID.
     key = _PK((ctypes.c_byte * 16).from_buffer_copy(_APPUSERMODEL), 5)
     pv = _PV()
     app_id = None
@@ -282,7 +284,7 @@ def _stamp(hwnd):
         app_id = ctypes.wstring_at(pv.p)
         _ole32.CoTaskMemFree(ctypes.c_void_p(pv.p))
     relaunch = f'"{PYTHONW}" "{os.path.abspath(__file__)}"'
-    for pid, val in ((2, relaunch), (3, ICON + ",0"), (4, "Lumen Studio")):
+    for pid, val in ((2, relaunch), (3, ICON + ",0"), (4, APP_NAME)):
         key = _PK((ctypes.c_byte * 16).from_buffer_copy(_APPUSERMODEL), pid)
         buf = ctypes.create_unicode_buffer(val)
         pv = _PV(31, 0, 0, 0, ctypes.cast(buf, ctypes.c_void_p), None)  # VT_LPWSTR
@@ -292,8 +294,8 @@ def _stamp(hwnd):
     return app_id
 
 
-def stamp_lumen_windows():
-    """Give every new top-level Lumen window our taskbar identity."""
+def stamp_northstar_windows():
+    """Give every new top-level Northstar window our taskbar identity."""
     if not USE_CHROMIUM:
         return
     want = os.path.normcase(CHROMIUM)
@@ -321,13 +323,13 @@ def stamp_lumen_windows():
 
 AUMID_FILE = os.path.join(HERE, "app", "aumid.txt")
 START_MENU_LNK = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu",
-                              "Programs", "Lumen Studio.lnk")
-DESKTOP_LNK = os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "Lumen Studio.lnk")
+                              "Programs", APP_NAME + ".lnk")
+DESKTOP_LNK = os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", APP_NAME + ".lnk")
 
 
 def sync_shortcut_ids(app_id):
-    """Give the Lumen shortcuts (Desktop + Start menu) the window's own ID, so Windows shows the
-    shortcut's Lumen icon for the window from the moment it opens. Only does work when the ID changes."""
+    """Give the Northstar shortcuts (Desktop + Start menu) the window's own ID, so Windows shows the
+    shortcut's Northstar icon for the window from the moment it opens. Only does work when the ID changes."""
     try:
         with open(AUMID_FILE, encoding="utf-8") as f:
             if f.read().strip() == app_id:
@@ -365,7 +367,7 @@ def main():
     lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         lock.bind(("127.0.0.1", LOCK_PORT))
-    except OSError:  # already running: open another Lumen window
+    except OSError:  # already running: open another Northstar window
         open_page(False)
         # The running launcher may be mid-shutdown (window just closed) and about to turn Tailscale off.
         # If it exits within 15 s, take over: reconnect and watch this window instead.
@@ -396,17 +398,17 @@ def main():
         open_page(not browser_open())
         log(("chromium" if USE_CHROMIUM else "firefox") + " opened " + PAGE_URL)
 
-    # Give the browser time to take the profile lock, then wait for the last Lumen window to close.
+    # Give the browser time to take the profile lock, then wait for the last Northstar window to close.
     # Stamp the new window as soon as it appears (polled fast for the first 15 s).
     for _ in range(60):
-        stamp_lumen_windows()
+        stamp_northstar_windows()
         if _stamped or (not USE_CHROMIUM and browser_open()):
             break
         time.sleep(0.25)
     while not browser_closed_for_good():
-        stamp_lumen_windows()  # windows opened later (another click of the shortcut)
+        stamp_northstar_windows()  # windows opened later (another click of the shortcut)
         time.sleep(1)
-    log("Lumen window closed")
+    log("Northstar window closed")
     if USE_CHROMIUM:
         wipe_chromium_session()
     if DISCONNECT_ON_CLOSE:

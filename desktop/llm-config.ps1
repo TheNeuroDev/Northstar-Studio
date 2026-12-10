@@ -1,13 +1,13 @@
 # C:\AI\llm-config.ps1 - which model llama-server runs for Chat and for Code. Dot-sourced by mode.ps1 and gateway.ps1.
 #
 # C:\AI\config\chat-model.json and C:\AI\config\code-model.json (copy desktop\config\*-model.example.json; only
-# 'gguf' is required: Lumen ships no model and prefers none. Missing fields fall back to neutral values below):
-#   name        label shown in Lumen and OpenCode
+# 'gguf' is required: Northstar ships no model and prefers none. Missing fields fall back to neutral values below):
+#   name        label shown in Northstar and OpenCode
 #   gguf        model file;  mmproj  vision projector ("" = none; defaults to none when gguf is set)
 #   ctx         context tokens;  cpu_moe  MoE expert layers kept on the CPU;  kv_type  KV-cache type (q8_0, f16, ...)
 #   extra_args  appended to llama-server's command line (e.g. speculative-decoding flags)
 #   server      llama-server.exe to use (e.g. a newer llama.cpp build)
-# Chat and Code share one llama-server process (aliases lumen-chat,lumen-code) when all of these match, so switching
+# Chat and Code share one llama-server process (aliases northstar-chat,northstar-code) when all of these match, so switching
 # between them is instant; otherwise switching reloads llama-server with the other model.
 Add-Type -AssemblyName System.Web.Extensions
 $LlmCfgDir = 'C:\AI\config'
@@ -66,13 +66,13 @@ function Save-LlmState($s) {
 }
 function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; Save-LlmState $s } }
 
-# Where Lumen keeps its files: C:\AI\config\paths.json {code, studio, chats} (every field optional).
-#   code    Lumen Code thread folders (one folder per thread; OpenCode is fenced to the open one)
+# Where Northstar keeps its files: C:\AI\config\paths.json {code, studio, chats} (every field optional).
+#   code    Northstar Code thread folders (one folder per thread; OpenCode is fenced to the open one)
 #   studio  Studio outputs: images, video, voice, music, thumbnails, gallery.jsonl
 #   chats   Chat history (c_*.json)
 # Moving a folder = move it on disk, then point this file at the new place and restart the gateway.
-function Get-LumenPaths {
-    $p = [ordered]@{ code = 'C:\Lumen\Code'; studio = 'C:\Lumen\Studio'; chats = 'C:\Lumen\Chats' }   # since 2026-11-18 (everything Lumen lives in C:\Lumen)
+function Get-NorthstarPaths {
+    $p = [ordered]@{ code = 'C:\Northstar\Code'; studio = 'C:\Northstar\Studio'; chats = 'C:\Northstar\Chats' }   # since 2026-11-18 (everything Northstar lives in C:\Northstar)
     $f = "$LlmCfgDir\paths.json"
     if (Test-Path -LiteralPath $f) {
         try {
@@ -83,11 +83,11 @@ function Get-LumenPaths {
     return $p
 }
 
-# Your own settings: C:\AI\config\lumen.json (copy config\lumen.example.json). Not in git.
+# Your own settings: C:\AI\config\northstar.json (copy config\northstar.example.json). Not in git.
 #   publicHost  the desktop's tailnet name (https://<publicHost>/ is the page)
 #   opencodeDb  OpenCode's database, only needed when the gateway runs without a user profile
-function Get-LumenCfg {
-    $f = "$LlmCfgDir\lumen.json"
+function Get-NorthstarCfg {
+    $f = "$LlmCfgDir\northstar.json"
     if (Test-Path -LiteralPath $f) { try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($f)); if ($d) { return $d } } catch {} }
     return @{}
 }

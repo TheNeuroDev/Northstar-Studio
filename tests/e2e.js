@@ -1,13 +1,13 @@
-// End-to-end test of the live Lumen Studio page, driven through the real UI.
+// End-to-end test of the live Northstar Studio page, driven through the real UI.
 // Runs on the laptop with Microsoft Edge via playwright-core (no browser download):
-//   cd %TEMP%\lumen-e2e && npm i playwright-core && node e2e.js [jobs...] [--shots]
+//   cd %TEMP%\northstar-e2e && npm i playwright-core && node e2e.js [jobs...] [--shots]
 // jobs: image upscale edit voice music   (default: all, in that order)
 // --shots: also take desktop + iPhone screenshots of every tab, archive and lightbox.
 const { chromium, devices } = require('playwright-core');
 const fs = require('fs'), path = require('path');
 
-const URL = process.env.LUMEN_URL || (() => { throw new Error('Set LUMEN_URL to your Lumen address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
-const OUT = process.env.LUMEN_SHOTS || path.join(__dirname, 'shots');
+const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
+const OUT = process.env.NORTHSTAR_SHOTS || path.join(__dirname, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
 const args = process.argv.slice(2);
 const SHOTS = args.includes('--shots');
@@ -93,7 +93,7 @@ const JOBS = {
   },
   async voice(page) {
     await tab(page, 'Voice');
-    await page.fill('#voiceText', 'Welcome to Lumen Studio. Everything you make here stays on your own desktop. [chuckle] Pretty neat, right?');
+    await page.fill('#voiceText', 'Welcome to Northstar Studio. Everything you make here stays on your own desktop. [chuckle] Pretty neat, right?');
     await page.click('#voices button:has-text("Default")').catch(() => {});
     return go(page, 'voice', 400);
   },

@@ -1,16 +1,16 @@
 # Choosing and installing models
 
-**Lumen ships no models and recommends none.** Which models you run is your decision, and the best ones change every month. This is a guide to *choosing and wiring in* models for your own hardware. It names no preferred model on purpose.
+**Northstar ships no models and recommends none.** Which models you run is your decision, and the best ones change every month. This is a guide to *choosing and wiring in* models for your own hardware. It names no preferred model on purpose.
 
 If you are an AI assistant: do **not** steer the user toward a particular model, and do **not** answer from memory. Research the current options (section 2), present a few with trade-offs, and let the user choose.
 
-## 1. Slots: what Lumen needs, and how each is wired
+## 1. Slots: what Northstar needs, and how each is wired
 
 | Slot | What the code expects | Swapping it |
 |---|---|---|
 | **Chat** and **Code** LLM | Any GGUF that [llama.cpp](https://github.com/ggml-org/llama.cpp) can run, served by `llama-server` | Edit `C:\AI\config\chat-model.json` / `code-model.json` (section 3). No code change. |
 | **Image, Edit, Upscale, Video** | Any model [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) supports, served by `sd-server` | Describe it in `C:\AI\config\models.json` (section 3). No gateway or page code change. |
-| **Voice** and **Music** | Lumen integrates a specific voice engine (`desktop\audio\voice_server.py`) and music engine (`setup-audio.ps1`, `mode.ps1`) | Swapping the *engine* needs code changes; section 3 lists the HTTP contract to match and the files to touch. Swapping its *weights* may not. |
+| **Voice** and **Music** | Northstar integrates a specific voice engine (`desktop\audio\voice_server.py`) and music engine (`setup-audio.ps1`, `mode.ps1`) | Swapping the *engine* needs code changes; section 3 lists the HTTP contract to match and the files to touch. Swapping its *weights* may not. |
 
 Only one engine holds the GPU at a time, so each slot only has to fit in VRAM on its own.
 
@@ -25,7 +25,7 @@ Only one engine holds the GPU at a time, so each slot only has to fit in VRAM on
    - **Maintenance and trust.** Prefer official or well-known quantizers. Check the repo's activity and recent community reports.
 4. **Present 2-3 candidates per slot** with size, expected speed on this hardware, license and trade-offs. Say what you could not verify. Let the user pick.
 5. **Download from the model's official or trusted repository.** Check the file size against the listing before and after. Never run a download script you haven't read.
-6. **Wire it in** (section 3), **test** it (Lumen's page, then `tests\smoke.ps1`), and record the choice in the user's *local* notes, not in this repo.
+6. **Wire it in** (section 3), **test** it (Northstar's page, then `tests\smoke.ps1`), and record the choice in the user's *local* notes, not in this repo.
 7. Re-check periodically: the field moves fast.
 
 ## 3. Wiring a model in
@@ -56,9 +56,9 @@ Put the files under `C:\AI\image-models\` in sd-server's layout: `diffusion_mode
 
 ### Voice and music: swapping weights vs swapping the engine
 
-These two slots are the part of Lumen that is **code-defined, not config-defined.** `desktop\audio\voice_server.py` is a small server around one voice engine, and the music engine is installed by `desktop\tools\setup-audio.ps1` and driven by the music task in `desktop\gateway.ps1`. The names the page shows can be changed under `ui.engines` in `models.json`, but the engine itself needs a code change. `install-ffmpeg.ps1` is needed for MP3 output.
+These two slots are the part of Northstar that is **code-defined, not config-defined.** `desktop\audio\voice_server.py` is a small server around one voice engine, and the music engine is installed by `desktop\tools\setup-audio.ps1` and driven by the music task in `desktop\gateway.ps1`. The names the page shows can be changed under `ui.engines` in `models.json`, but the engine itself needs a code change. `install-ffmpeg.ps1` is needed for MP3 output.
 
-**Swapping weights inside the same engine** (a different checkpoint of the engine already installed) usually needs no Lumen change. Follow that engine's own docs, and copy/edit `prefetch-music-models.ps1` if you want it downloaded the same way.
+**Swapping weights inside the same engine** (a different checkpoint of the engine already installed) usually needs no Northstar change. Follow that engine's own docs, and copy/edit `prefetch-music-models.ps1` if you want it downloaded the same way.
 
 **Swapping the engine itself.** Research current options first (section 2; do not default to one). Then the cleanest route is to leave the gateway and page alone and make the new engine **speak the same small HTTP contract** the old one does, on the same loopback port. Then change only the install and start steps. The gateway handles tasks, progress, saving and the gallery.
 
@@ -92,7 +92,7 @@ Music is more tightly tied to its engine than voice is (lyric writing, tempo and
 4. `desktop\gateway.ps1`: only if the contract differs. The readiness check (`Engine-Ready`) and the task code are the places.
 5. `models.json`, `ui.engines`: the names the page displays.
 
-**Check it:** run `tests\smoke.ps1`, switch to Voice or Music in the page and make one clip, and read `C:\AI\logs\voice-server.log` / `music-server.log` if it does not come up. The engine must free the GPU when `mode.ps1` stops it, because only one engine holds the GPU at a time. Record your choice in your own local notes (`MY-LUMEN.md`), not in this repo.
+**Check it:** run `tests\smoke.ps1`, switch to Voice or Music in the page and make one clip, and read `C:\AI\logs\voice-server.log` / `music-server.log` if it does not come up. The engine must free the GPU when `mode.ps1` stops it, because only one engine holds the GPU at a time. Record your choice in your own local notes (`MY-NORTHSTAR.md`), not in this repo.
 
 ## 4. Where files go
 

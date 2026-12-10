@@ -1,9 +1,13 @@
-// C:\AI\tools\oc-rename.js - re-points OpenCode's saved sessions when a Lumen Code project folder is renamed.
+// C:\AI\tools\oc-rename.js - re-points OpenCode's saved sessions when a Northstar Code project folder is renamed.
 // Run on OpenCode's own binary in Bun mode (it has bun:sqlite built in):
-//   set BUN_BE_BUN=1 && lumen-gate.exe oc-rename.js <opencode.db> <old folder> <new folder> <backup dir>
+//   set BUN_BE_BUN=1 && northstar-gate.exe oc-rename.js <opencode.db> <old folder> <new folder> <backup dir>
 // OpenCode keys every session to its folder (session.directory / session.path, the session events it replays,
-// and each message's path.cwd). Lumen projects have no git commits, so they all sit in OpenCode's "global"
+// and each message's path.cwd). Northstar projects have no git commits, so they all sit in OpenCode's "global"
 // project and the folder is the only link. Prints one JSON line; exit code 0 = ok.
+// Prefix mode: give a parent folder (for example the whole data root, C:\Lumen -> C:\Northstar, after renaming it)
+// and every session under it moves too: folders under <old> become the same folders under <new>, and the
+// relative path Lumen/Code/<name> becomes Northstar/Code/<name>. Folders that only start with the same letters
+// (C:\Lumen Studio) are left alone.
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
 import { join } from 'path';
@@ -24,7 +28,7 @@ function moveDir(v) {
   const nd = newDir.replace(/[\\/]+$/, '');
   return (v.includes('\\') ? nd.replace(/\//g, '\\') : nd.replace(/\\/g, '/')) + tail;
 }
-// session.path is the folder relative to the worktree ("/" for the global project): Lumen/Code/<name>
+// session.path is the folder relative to the worktree ("/" for the global project): Northstar/Code/<name>
 function movePath(v) {
   if (typeof v !== 'string') return v;
   const n = v.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();

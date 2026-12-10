@@ -1,11 +1,11 @@
 // Phone screenshots (iPhone 13) of every error screen, against a fake gateway: no desktop, no GPU.
-//   node tests\error_shots.js     (NODE_PATH=%TEMP%\lumen-e2e\node_modules) -> tests\shots\err-*.png
+//   node tests\error_shots.js     (NODE_PATH=%TEMP%\northstar-e2e\node_modules) -> tests\shots\err-*.png
 // Each scenario also checks the page shows its message and throws no script errors.
 const { chromium, devices } = require('playwright-core');
 const fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '..', 'desktop', 'web');
 const SHOTS = path.join(__dirname, 'shots'); fs.mkdirSync(SHOTS, { recursive: true });
-const ORIGIN = 'http://lumen.test';
+const ORIGIN = 'http://northstar.test';
 const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
   steps: { fast: [4, 12, 8, ''], slow: [10, 40, 20, ''] }, engines: { voice: 'Test Voice', music: 'Test Music' },
   defaultModel: 'fast', editProfile: 'slow', fallbackProfile: 'fast', preloadProfile: 'fast' };
@@ -17,7 +17,7 @@ const BASE = { engine: 'llm', ready: true, profile: null, profile_label: null, i
 // name, what the user should see (regex on page text), start hash, status overrides, route overrides, steps
 const SCENARIOS = [
   { name: 'offline', expect: /can.t reach/i, hash: '#chat', offline: true, steps: async p => p.waitForTimeout(5000) },
-  { name: 'offline-then-back', expect: /Message Lumen|Think it/i, hash: '#chat', offlineFor: 6000, steps: async p => p.waitForTimeout(12000), noBoot: true },
+  { name: 'offline-then-back', expect: /Message Northstar|Think it/i, hash: '#chat', offlineFor: 6000, steps: async p => p.waitForTimeout(12000), noBoot: true },
   { name: 'gateway-503', expect: /unreachable|reach/i, hash: '', down: true },
   { name: 'model-load-failed', expect: /couldn.t load|went wrong/i, hash: '#chat',
     st: { engine: 'off', llm: false, ready: false, switching: { engine: 'llm', stage: 'error', error: 'llama-server exited: out of memory (CUDA)', elapsed: 40 } },
@@ -33,7 +33,7 @@ const SCENARIOS = [
   { name: 'chat-answer-error', expect: /error|went wrong|try again|stopp/i, hash: '#chat', stream500: true,
     steps: async p => { await p.fill('#chatInput', 'hello'); await p.click('#sendBtn'); await p.waitForTimeout(3500); } },
   { name: 'clip-bad-link', expect: /YouTube links only/, hash: '', clipErr: 'Paste a YouTube video link, or download the video and use Upload a video.',
-    steps: async p => { await p.evaluate(() => window.LumenKit && 0); const b = await p.$('[data-mode="clip"]'); if (b) await b.click(); await p.waitForTimeout(600);
+    steps: async p => { await p.evaluate(() => window.NorthstarKit && 0); const b = await p.$('[data-mode="clip"]'); if (b) await b.click(); await p.waitForTimeout(600);
       const inp = await p.$('#clipUrl, input[type="url"]'); if (inp) { await inp.fill('https://example.com/not-a-video'); }
       await p.waitForTimeout(800); } },   // the page itself blocks a non-YouTube link (Make clips stays off)
 ];
@@ -46,7 +46,7 @@ function gateway(sc) {
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
     const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
     if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
-    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.LUMEN_UI = ' + JSON.stringify(UI) + ';' });
+    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
     if (sc.offlineFor && Date.now() - T0 < sc.offlineFor && (p.startsWith('/gw/') || p.startsWith('/llm/'))) return route.abort('internetdisconnected');
     if (sc.offline && (p.startsWith('/gw/') || p.startsWith('/llm/') || p.startsWith('/sdcpp/'))) return route.abort('internetdisconnected');
     if (sc.down && (p.startsWith('/gw/') || p.startsWith('/llm/'))) return json({ error: 'The gateway is not running.' }, 503);
@@ -60,7 +60,7 @@ function gateway(sc) {
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/memory') return json({ enabled: true, items: [] });
-    if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'lumen.test' });
+    if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
     if (p === '/gw/code/models') return json({ models: [], current: null });
     if (p === '/gw/code/chats') return json({ chats: [] });
     if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 8 }, today_c: 1.2, month_c: 30 });

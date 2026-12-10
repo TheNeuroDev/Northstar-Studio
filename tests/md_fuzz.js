@@ -1,7 +1,7 @@
 // Fuzz the page's markdown renderer (md() in web/app.js) for hangs: run each input in a worker with a time limit.
 //   node tests/md_fuzz.js        (about 10 s; no browser, no desktop)
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const src = fs.readFileSync(process.env.LUMEN_APPJS || path.join(__dirname, '..', 'desktop', 'web', 'app.js'), 'utf8');   // LUMEN_APPJS: test another copy
+const src = fs.readFileSync(process.env.NORTHSTAR_APPJS || path.join(__dirname, '..', 'desktop', 'web', 'app.js'), 'utf8');   // NORTHSTAR_APPJS: test another copy
 const a = src.indexOf('function mdInline('), b = src.indexOf("document.addEventListener('click'", a);
 const code = src.slice(a, b);
 const ctx = { IC: { copy: '' }, esc: s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';') };

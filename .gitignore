@@ -1,6 +1,6 @@
 # ---- Your personal values: never commit ----
-lumen.config.json
-desktop/config/lumen.json
+northstar.config.json
+desktop/config/northstar.json
 desktop/config/models.json
 desktop/config/paths.json
 desktop/config/electricity.json
@@ -48,11 +48,12 @@ tests/shots/
 node_modules/
 __pycache__/
 .venv/
-*.lumen-upload
+*.northstar-upload
+*.lumen-upload   # partial uploads from before the 2026-12-10 rename; drop on or after 2026-12-24
 .pii-patterns.local
 
-# ---- Personal notes (see docs/MY-LUMEN.example.md) ----
-MY-LUMEN.md
+# ---- Personal notes (see docs/MY-NORTHSTAR.example.md) ----
+MY-NORTHSTAR.md
 
 # local test screenshots
 tests/out/

@@ -1,7 +1,7 @@
 # Live: switch the GPU through every engine and image profile and time each switch. USES THE GPU (minutes).
 #   powershell -ExecutionPolicy Bypass -File tests\switch_test.ps1 [-Base https://your-host] [-Steps image:turbo,voice,music]
 # Each step is engine or engine:profile. Puts back the engine that was loaded before.
-param([string]$Base = $(if ($env:LUMEN_URL) { $env:LUMEN_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\lumen-config.ps1')).publicUrl.TrimEnd('/') }),
+param([string]$Base = $(if ($env:NORTHSTAR_URL) { $env:NORTHSTAR_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') }),
       [string[]]$Steps = @('image', 'voice', 'music'))
 $fail = 0
 $was = (Invoke-RestMethod -UseBasicParsing "$Base/gw/status").engine

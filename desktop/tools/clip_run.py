@@ -1,4 +1,4 @@
-"""Run one autoclip job for Lumen Studio's Clip mode and report progress as JSON.
+"""Run one autoclip job for Northstar Studio's Clip mode and report progress as JSON.
 
 Started by the gateway (gw\\clip.ps1) with the Clip engine's own Python (C:\\AI\\clip\\.venv, see
 tools\\setup-clip.ps1). It does what `autoclip clip <url>` does, but writes its progress to a small
@@ -11,7 +11,7 @@ JSON file the gateway polls instead of drawing a terminal progress bar:
 Cancel: create <status file>.cancel and the job stops within about a second (see watch_cancel).
 
 Every job deletes autoclip's copy of the video and the job's work files when it ends, whatever the outcome (the
-gateway copies the finished clips into Studio, then removes the exports). Uploaded videos (LUMEN_CLIP_UPLOAD=1)
+gateway copies the finished clips into Studio, then removes the exports). Uploaded videos (NORTHSTAR_CLIP_UPLOAD=1)
 are moved, not copied, into autoclip's media store, and the gateway removes the upload folder.
 
 Sources: a YouTube link, or an uploaded video. (Share links from Dropbox, Drive, OneDrive and Frame.io were
@@ -108,9 +108,9 @@ def _no_thinking() -> None:
 
     Picking moments from a transcript window is a JSON task; a reasoning model otherwise thinks for
     minutes per window first. llama-server reads chat_template_kwargs from the request body (models
-    without a thinking switch ignore it). Set LUMEN_CLIP_THINK=1 to keep thinking on.
+    without a thinking switch ignore it). Set NORTHSTAR_CLIP_THINK=1 to keep thinking on.
     """
-    if os.environ.get("LUMEN_CLIP_THINK") == "1":
+    if os.environ.get("NORTHSTAR_CLIP_THINK") == "1":
         return
     try:
         from openai.resources.chat.completions import AsyncCompletions
@@ -152,8 +152,8 @@ def clip_words(job_id: str):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--source", default=os.environ.get("LUMEN_CLIP_SOURCE", ""),
-                    help="YouTube URL or local media file (default: $LUMEN_CLIP_SOURCE, which the gateway sets)")
+    ap.add_argument("--source", default=os.environ.get("NORTHSTAR_CLIP_SOURCE", ""),
+                    help="YouTube URL or local media file (default: $NORTHSTAR_CLIP_SOURCE, which the gateway sets)")
     ap.add_argument("--status", required=True, help="JSON progress file to write")
     ap.add_argument("--count", type=int, default=3)
     ap.add_argument("--style", default="")
@@ -162,8 +162,8 @@ def main() -> int:
     ap.add_argument("--max", type=float, default=0)
     a = ap.parse_args()
     if not a.source:
-        ap.error("no source: pass --source or set LUMEN_CLIP_SOURCE")
-    upload = os.environ.get("LUMEN_CLIP_UPLOAD") == "1"
+        ap.error("no source: pass --source or set NORTHSTAR_CLIP_SOURCE")
+    upload = os.environ.get("NORTHSTAR_CLIP_UPLOAD") == "1"
 
     status_path = Path(a.status)
     cancel_path = Path(str(status_path) + ".cancel")

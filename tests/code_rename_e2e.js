@@ -1,12 +1,12 @@
-// NOTE: brought over from the archived Lumen Studio repo on 2026-12-06 and not re-run since 2026-11-19; fix it up the first time it is used.
+// NOTE: brought over from the archived Northstar Studio repo on 2026-12-06 and not re-run since 2026-11-19; fix it up the first time it is used.
 // Live test of renaming a Code project from the page (Settings pencil + workspace-bar pencil), desktop + phone.
-// Uses throwaway projects (zz-ui-rename-*), deleted at the end. Run from %TEMP%\lumen-e2e (playwright-core + Edge):
+// Uses throwaway projects (zz-ui-rename-*), deleted at the end. Run from %TEMP%\northstar-e2e (playwright-core + Edge):
 //   node code_rename_e2e.js
 const { chromium, devices } = require('playwright-core');
 const path = require('path');
-const URL = process.env.LUMEN_URL || (() => { throw new Error('Set LUMEN_URL to your Lumen address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
+const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
 const WS = new globalThis.URL(URL).origin + ':8443';
-const OUT = process.env.LUMEN_SHOTS || path.join(__dirname, 'shots');
+const OUT = process.env.NORTHSTAR_SHOTS || path.join(__dirname, 'shots');
 const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 const b64 = s => Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function run(browser, name, opts) {
@@ -21,7 +21,7 @@ async function run(browser, name, opts) {
   await post('/gw/code/delete', { names: [from, to] });   // leftovers from an earlier failed run
   const made = await post('/gw/code/new', { name: from });
   if (!made.ok) throw new Error('could not make test project: ' + JSON.stringify(made));
-  await page.evaluate(([u]) => { localStorage.setItem('lumen.code.ws', JSON.stringify(u)); localStorage.setItem('lumen.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64(made.path) + '/session']);
+  await page.evaluate(([u]) => { localStorage.setItem('northstar.code.ws', JSON.stringify(u)); localStorage.setItem('northstar.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64(made.path) + '/session']);
   await page.click('#views button[data-view="code"]');
   // Code opens on the Projects page: open the test project from its card.
   await page.locator('#projGrid a.proj', { hasText: from }).click();
@@ -52,9 +52,9 @@ async function run(browser, name, opts) {
   await tryName(to); await shot('2-valid');
   await page.press('.set-row.renaming .ren-in', 'Enter');
   await page.waitForFunction(t => [...document.querySelectorAll('#setList .set-row .nm a')].some(a => a.textContent === t), to, { timeout: 20000 });
-  const ws = await page.evaluate(() => JSON.parse(localStorage.getItem('lumen.code.ws')));
+  const ws = await page.evaluate(() => JSON.parse(localStorage.getItem('northstar.code.ws')));
   const wsName = await page.textContent('#wsName');
-  if (!ws.includes(b64('C:\\Lumen\\Code\\' + to))) throw new Error('workspace not re-pointed: ' + ws);
+  if (!ws.includes(b64('C:\\Northstar\\Code\\' + to))) throw new Error('workspace not re-pointed: ' + ws);
   if (wsName !== to) throw new Error('bar shows ' + wsName);
   log(`  ${name}: renamed ${from} -> ${to}; workspace follows (${wsName})`);
   await page.waitForTimeout(600); await shot('3-renamed');

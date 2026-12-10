@@ -1,4 +1,4 @@
-# Chat memory: notes the user asked Lumen to remember. Stored on the host PC in <Chats>\memory.json and
+# Chat memory: notes the user asked Northstar to remember. Stored on the host PC in <Chats>\memory.json and
 # added to the system prompt of every Chat answer (the page does that, see memoryPrompt in app.js).
 #   GET  /gw/memory                       {enabled, items: [{id, text, at}]}
 #   POST /gw/memory/add     {text}        -> {item, enabled, items}   (an identical note is not added twice)

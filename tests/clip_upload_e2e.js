@@ -1,11 +1,11 @@
 // Live test of Studio > Clip with an uploaded video, on the real page at iPhone size.
-// Run like e2e.js (from %TEMP%\lumen-e2e with playwright-core and the installed Edge):
-//   set LUMEN_URL=https://<desktop>/ & node clip_upload_e2e.js <video.mp4> [count]
+// Run like e2e.js (from %TEMP%\northstar-e2e with playwright-core and the installed Edge):
+//   set NORTHSTAR_URL=https://<desktop>/ & node clip_upload_e2e.js <video.mp4> [count]
 // The upload is throttled to ~2 MB/s so the mid-upload screenshot has something to show.
 const { chromium, devices } = require('playwright-core');
 const fs = require('fs'), path = require('path');
-const URL = process.env.LUMEN_URL || (() => { throw new Error('Set LUMEN_URL to your Lumen address'); })();
-const OUT = process.env.LUMEN_SHOTS || path.join(__dirname, 'shots');
+const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address'); })();
+const OUT = process.env.NORTHSTAR_SHOTS || path.join(__dirname, 'shots');
 const FILE = process.argv[2] || (() => { throw new Error('Pass the video file to upload'); })();
 const COUNT = process.argv[3] || '2';
 fs.mkdirSync(OUT, { recursive: true });

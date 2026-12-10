@@ -1,6 +1,6 @@
 {
-  "name": "Lumen Studio",
-  "short_name": "Lumen",
+  "name": "Northstar Studio",
+  "short_name": "Northstar",
   "description": "Image generation on your desktop, from anywhere on your tailnet.",
   "start_url": "/",
   "scope": "/",

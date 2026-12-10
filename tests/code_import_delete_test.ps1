@@ -2,7 +2,7 @@
 # (octocat/Hello-World) as a test project, checks it lists with its files, checks a delete during the import is
 # refused, deletes it for good and checks it is gone from the list and from the disk listing.
 #   powershell -ExecutionPolicy Bypass -File tests\code_import_delete_test.ps1 [-Base https://your-host]
-param([string]$Base = $(if ($env:LUMEN_URL) { $env:LUMEN_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\lumen-config.ps1')).publicUrl.TrimEnd('/') }))
+param([string]$Base = $(if ($env:NORTHSTAR_URL) { $env:NORTHSTAR_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') }))
 $ErrorActionPreference = 'Stop'
 $fail = 0
 function Check($ok, $what) { Write-Host ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what); if (-not $ok) { $script:fail++ } }
@@ -10,7 +10,7 @@ function Get($p) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "$Base$p" }
 function Post($p, $o) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType 'application/json' -Body ($o | ConvertTo-Json -Depth 6 -Compress) "$Base$p" }
 function Names { @((Get '/gw/code/all').projects | ForEach-Object { $_.name }) }
 
-$stem = 'lumen-test-import'
+$stem = 'northstar-test-import'
 $r = Post '/gw/code/import' @{ url = 'https://github.com/octocat/Hello-World'; name = $stem }
 $name = $r.name
 Check ($r.task -and $name -like "$stem*") "import started ($name)"
