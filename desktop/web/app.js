@@ -234,7 +234,7 @@ const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Ob
 // Debug log: what this page saw (drops, retries, sleep/wake), never message text. Kept in localStorage until
 // the desktop has it, so events from a lost connection arrive later. Ends up in logs\chat-debug.log.
 const Dbg = (() => {
-  const V = 'b1210c', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
+  const V = 'b1210d', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
   if (!Array.isArray(q)) q = [];
   function log(msg) {
     q.push(`${new Date().toISOString().slice(11, 23)} ${V}/${tag} ${String(msg).slice(0, 300)}`);
@@ -272,7 +272,8 @@ function fitViewport() {
   const vv = window.visualViewport, upright = matchMedia('(orientation: portrait)').matches;
   const kbClosed = !vv || Math.abs(vv.height - innerHeight) < 2;
   const gap = navigator.standalone && upright && kbClosed ? screen.height - innerHeight : 0;
-  document.documentElement.dataset.vpGap = gap > 0 && gap <= 120 ? gap : 0;   // measured and logged only: moving the tab bar into it put it under the screen edge on iOS 27
+  document.documentElement.dataset.vpGap = gap > 0 && gap <= 120 ? gap : 0;
+  document.documentElement.classList.toggle('vp-short', gap > 0 && gap <= 120);   // CSS uses 100lvh, not this number
 }
 fitViewport(); addEventListener('resize', fitViewport); addEventListener('orientationchange', () => setTimeout(fitViewport, 300));
 const api = {
