@@ -234,7 +234,7 @@ const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Ob
 // Debug log: what this page saw (drops, retries, sleep/wake), never message text. Kept in localStorage until
 // the desktop has it, so events from a lost connection arrive later. Ends up in logs\chat-debug.log.
 const Dbg = (() => {
-  const V = 'b1210d', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
+  const V = 'b1203a', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
   if (!Array.isArray(q)) q = [];
   function log(msg) {
     q.push(`${new Date().toISOString().slice(11, 23)} ${V}/${tag} ${String(msg).slice(0, 300)}`);
@@ -253,29 +253,8 @@ const Dbg = (() => {
   addEventListener('error', e => log(`jserror ${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
   addEventListener('unhandledrejection', e => log(`rejection ${(e.reason && (e.reason.name + ': ' + e.reason.message)) || e.reason}`));
   log(`loaded standalone=${!!navigator.standalone} ua=${navigator.userAgent.slice(0, 140)}`);
-  // Layout facts for phone bugs (safe areas, viewport height vs the screen): no personal data.
-  function layout(why) {
-    const p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)';
-    document.body.appendChild(p); const cs = getComputedStyle(p), r = s => { const e = document.querySelector(s); if (!e) return '-'; const b = e.getBoundingClientRect(); return `${Math.round(b.top)}-${Math.round(b.bottom)}`; };
-    log(`layout ${why} inner=${innerWidth}x${innerHeight} screen=${screen.width}x${screen.height} vv=${visualViewport ? Math.round(visualViewport.height) : '-'} client=${document.documentElement.clientHeight} safe=${cs.paddingTop}/${cs.paddingBottom} rail=${r('.siderail')} stage=${r('.ws-stage')} gap=${document.documentElement.dataset.vpGap} scrollY=${Math.round(scrollY)} vvTop=${visualViewport ? Math.round(visualViewport.offsetTop) : '-'} docH=${document.documentElement.scrollHeight} bodyH=${Math.round(document.body.getBoundingClientRect().height)} lvh=${(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;height:100lvh;visibility:hidden'; document.body.appendChild(d); const h = d.offsetHeight; d.remove(); return h; })()}`);
-    p.remove();
-  }
-  addEventListener('load', () => setTimeout(() => layout('load'), 1500)); let lt = 0;
-  addEventListener('resize', () => { clearTimeout(lt); lt = setTimeout(() => layout('resize'), 800); });
   return { log };
 })();
-// iOS home-screen apps (seen on iOS 26/27, WebKit bug 301108 and friends) can give the page a viewport that stops short of
-// the screen bottom (an iPhone 15 Pro: 793 of 852 px, the status-bar height), leaving a dead strip under the tab bar.
-// Measure it from the device instead of guessing: only in a home-screen app, upright, keyboard closed, and only a
-// plausible gap. CSS moves the tab bar down by --vp-gap. In Safari tabs and on other systems it stays 0.
-function fitViewport() {
-  const vv = window.visualViewport, upright = matchMedia('(orientation: portrait)').matches;
-  const kbClosed = !vv || Math.abs(vv.height - innerHeight) < 2;
-  const gap = navigator.standalone && upright && kbClosed ? screen.height - innerHeight : 0;
-  document.documentElement.dataset.vpGap = gap > 0 && gap <= 120 ? gap : 0;
-  document.documentElement.classList.toggle('vp-short', gap > 0 && gap <= 120);   // CSS uses 100lvh, not this number
-}
-fitViewport(); addEventListener('resize', fitViewport); addEventListener('orientationchange', () => setTimeout(fitViewport, 300));
 const api = {
   status: () => req('/gw/status'),
   use: (engine, profile, force) => post('/gw/use', { engine, profile: profile || '', force: !!force }),

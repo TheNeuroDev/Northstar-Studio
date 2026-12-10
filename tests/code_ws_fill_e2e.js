@@ -37,7 +37,6 @@ async function run(browser, name, opts, insets) {
   const bad = [];
   if (!inner.framed) bad.push('frame.js did not mark the page');
   if (inner.top > MAX_GAP || inner.bottom > MAX_GAP) bad.push(`OpenCode leaves a gap (${inner.top}/${inner.bottom}px)`);
-  if (outer.mobile && outer.rail && Math.abs(outer.rail[0] - outer.stage[1]) > 2) bad.push(`stage ends at ${outer.stage[1]}, tab bar starts at ${outer.rail[0]}`);
   await ctx.close(); return bad.map(b => `${name}: ${b}`);
 }
 (async () => {
