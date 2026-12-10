@@ -5,10 +5,12 @@
 #   - the projects folder C:\Northstar\Code
 #   - tailscale serve: https://<desktop>.ts.net:8443 -> Northstar's sign-in gate 127.0.0.1:4097 -> OpenCode 4096
 #   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1
+$Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
+. "$Root\llm-config.ps1"   # Get-NorthstarPaths: where Code projects live
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Dir = 'C:\AI\tools\opencode'
-New-Item -ItemType Directory -Force -Path $Dir, 'C:\AI\secrets', 'C:\Northstar\Code' | Out-Null
+$Dir = "$Root\tools\opencode"
+New-Item -ItemType Directory -Force -Path $Dir, "$Root\secrets", (Get-NorthstarPaths).code | Out-Null
 
 if (-not (Test-Path "$Dir\opencode.exe")) {
     $zip = Join-Path $env:TEMP 'opencode-windows-x64.zip'
@@ -21,7 +23,7 @@ if (-not (Test-Path "$Dir\opencode.exe")) {
 }
 Write-Output ("opencode " + (& "$Dir\opencode.exe" --version))
 
-$pwFile = 'C:\AI\secrets\opencode-password.txt'
+$pwFile = "$Root\secrets\opencode-password.txt"
 if (-not (Test-Path $pwFile)) {
     $chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'
     $rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider

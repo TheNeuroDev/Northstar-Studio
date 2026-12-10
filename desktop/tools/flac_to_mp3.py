@@ -3,9 +3,10 @@
 # Stop or restart the Northstar Gateway afterwards so it reloads gallery.jsonl.
 import json, os, shutil, subprocess
 
-OUT = r"C:\AI\outputs"
+ROOT = os.environ.get("NORTHSTAR_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "outputs")
 INDEX = os.path.join(OUT, "gallery.jsonl")
-FFMPEG = r"C:\AI\tools\ffmpeg\bin\ffmpeg.exe"
+FFMPEG = os.path.join(ROOT, "tools", "ffmpeg", "bin", "ffmpeg.exe")
 TRASH = os.path.join(OUT, ".trash")
 os.makedirs(TRASH, exist_ok=True)
 

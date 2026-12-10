@@ -25,7 +25,9 @@ import soundfile as sf
 import torch
 
 HOST, PORT = "127.0.0.1", 8002
-VOICES_DIR = r"C:\AI\audio\voices"
+# The Northstar folder: NORTHSTAR_ROOT (set by mode.ps1), else the folder above this file's audio folder.
+NORTHSTAR_ROOT = os.environ.get("NORTHSTAR_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VOICES_DIR = os.path.join(NORTHSTAR_ROOT, "audio", "voices")
 MAX_CHARS = 280            # Turbo is happiest with sentence-sized chunks
 GAP_S = 0.12               # silence between chunks
 

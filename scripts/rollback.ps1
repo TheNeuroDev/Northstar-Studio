@@ -12,6 +12,7 @@ param([string]$Backup, [switch]$Yes)
 $ErrorActionPreference = 'Stop'
 $Northstar = . (Join-Path $PSScriptRoot 'northstar-config.ps1')
 $DesktopHost = $Northstar.desktopSsh
+$DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (default C:\AI)
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 function Remote($script) {
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
@@ -19,7 +20,7 @@ function Remote($script) {
         Where-Object { $_ -notmatch '#< CLIXML|<Objs' }
 }
 
-$list = @(Remote "Get-ChildItem C:\AI\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -notlike '*-before-rollback' } | Sort-Object Name -Descending | ForEach-Object Name")
+$list = @(Remote "Get-ChildItem $DR\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -notlike '*-before-rollback' } | Sort-Object Name -Descending | ForEach-Object Name")
 if (-not $Backup) { Write-Host 'Deploy backups on the desktop (newest first):'; $list | ForEach-Object { Write-Host "  $_" }; return }
 if ($Backup -eq 'latest') { $Backup = $list | Select-Object -First 1 }
 if ($Backup -notmatch '^deploy-[\w\-]+$' -or $Backup -notin $list) { throw "no backup named '$Backup' (run without arguments to list them)" }
@@ -29,16 +30,16 @@ if (-not $Yes) {
 }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 Remote @"
-`$b = 'C:\AI\archive\$Backup'; `$s = 'C:\AI\archive\deploy-$stamp-before-rollback'
+`$b = '$DR\archive\$Backup'; `$s = '$DR\archive\deploy-$stamp-before-rollback'
 New-Item -ItemType Directory -Force "`$s\web", "`$s\gw", "`$s\tools", "`$s\audio" | Out-Null
-Copy-Item C:\AI\*.ps1, C:\AI\DEPLOYED.txt `$s\ -ErrorAction SilentlyContinue
-Copy-Item C:\AI\web\* "`$s\web\" -ErrorAction SilentlyContinue
-Copy-Item C:\AI\gw\* "`$s\gw\" -ErrorAction SilentlyContinue
-Get-ChildItem C:\AI\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$s\tools\" -ErrorAction SilentlyContinue
-Get-ChildItem C:\AI\audio -File | Copy-Item -Destination "`$s\audio\" -ErrorAction SilentlyContinue
-Get-ChildItem `$b -File -Filter *.ps1 | Copy-Item -Destination C:\AI\ -Force
-foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$b\`$d") { Get-ChildItem "`$b\`$d" -File | Copy-Item -Destination "C:\AI\`$d\" -Force } }
-[IO.File]::WriteAllText('C:\AI\DEPLOYED.txt', "rolled back to $Backup on `$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n(what was live before the rollback: `$s)`r`n")
+Copy-Item $DR\*.ps1, $DR\DEPLOYED.txt `$s\ -ErrorAction SilentlyContinue
+Copy-Item $DR\web\* "`$s\web\" -ErrorAction SilentlyContinue
+Copy-Item $DR\gw\* "`$s\gw\" -ErrorAction SilentlyContinue
+Get-ChildItem $DR\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$s\tools\" -ErrorAction SilentlyContinue
+Get-ChildItem $DR\audio -File | Copy-Item -Destination "`$s\audio\" -ErrorAction SilentlyContinue
+Get-ChildItem `$b -File -Filter *.ps1 | Copy-Item -Destination $DR\ -Force
+foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$b\`$d") { Get-ChildItem "`$b\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
+[IO.File]::WriteAllText('$DR\DEPLOYED.txt', "rolled back to $Backup on `$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n(what was live before the rollback: `$s)`r`n")
 Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { `$_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }
 Start-Sleep -Seconds 2

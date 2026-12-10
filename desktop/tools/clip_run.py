@@ -293,7 +293,7 @@ def main() -> int:
             msg = str(exc).strip() or name
             if "Sign in to confirm" in msg or "bot" in msg.lower():
                 msg = ("YouTube asked for a sign-in check. Try again later, or set ingest.cookies_from_browser "
-                       "in C:\\AI\\clip\\home\\config.json. " + msg)
+                       "in the clip engine's home\\config.json. " + msg)
             state.update(status="failed", error=msg[:600])
             traceback.print_exc()
     finished.set()

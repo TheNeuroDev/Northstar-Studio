@@ -3,9 +3,10 @@
 # Downloads the Northstar Studio model files into C:\AI\image-models (sd-server's --model-dir layout).
 # Re-runnable: finished files are skipped, partial files resume. Progress: C:\AI\logs\model-download.log
 #   powershell -ExecutionPolicy Bypass -File C:\AI\tools\download-models.ps1
+$Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Continue'
-$Dir = 'C:\AI\image-models'
-$Log = 'C:\AI\logs\model-download.log'
+$Dir = "$Root\image-models"
+$Log = "$Root\logs\model-download.log"
 $HF = 'https://huggingface.co'
 
 # folder, file name, url

@@ -5,9 +5,10 @@
 # Re-runnable: finished files are skipped, partial files resume. mode.ps1 switches to it once both
 # files have their .done marker. Progress: C:\AI\logs\chat-model-download.log
 #   powershell -ExecutionPolicy Bypass -File C:\AI\tools\download-chat-model.ps1
+$Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Continue'
-$Dir  = 'C:\AI\models'
-$Log  = 'C:\AI\logs\chat-model-download.log'
+$Dir  = "$Root\models"
+$Log  = "$Root\logs\chat-model-download.log"
 $Repo = 'https://huggingface.co/llmfan46/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-GGUF/resolve/main'
 $Files = @(
     'Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-mmproj-BF16.gguf',

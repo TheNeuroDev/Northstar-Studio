@@ -43,8 +43,8 @@ if ($Layer -eq 'smoke') {
     $cfg = . (Join-Path $Repo 'scripts\northstar-config.ps1')
     Step 'gateway freeze test (on the host, over ssh)' {
         $h = $cfg.desktopSsh
-        & C:\Windows\System32\OpenSSH\scp.exe -q -o BatchMode=yes (Join-Path $PSScriptRoot 'gateway_freeze_test.ps1') "${h}:C:/AI/archive/gateway_freeze_test.ps1"
-        & C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes $h 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\archive\gateway_freeze_test.ps1'
+        & C:\Windows\System32\OpenSSH\scp.exe -q -o BatchMode=yes (Join-Path $PSScriptRoot 'gateway_freeze_test.ps1') "${h}:$($cfg.desktopRoot -replace '\\', '/')/archive/gateway_freeze_test.ps1"
+        & C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes $h "powershell -NoProfile -ExecutionPolicy Bypass -File $($cfg.desktopRoot)\archive\gateway_freeze_test.ps1"
     }
 }
 if ($Layer -eq 'live') {

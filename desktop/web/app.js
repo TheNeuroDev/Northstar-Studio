@@ -832,7 +832,7 @@ function syncComposer() {
   // notes
   const i = (S.st && S.st.installed) || {};
   setNote('#editNote', i.edit === false ? 'The editing model is still downloading on your desktop.' : '');
-  setNote('#clipNote', i.clip === false ? 'The clip engine is not installed on your desktop yet (C:\\AI\\tools\\setup-clip.ps1).' : '');
+  setNote('#clipNote', i.clip === false ? 'The clip engine is not installed on your desktop yet (run tools\\setup-clip.ps1 in the Northstar folder).' : '');
   setNote('#vidNote', i.video === false ? 'The video model is still downloading on your desktop. It will appear here when it finishes.' : '');
   syncGo();
 }
@@ -1321,7 +1321,7 @@ async function onJobDone(job, data) {
     if (job.kind === 'img_gen' && r.images && r.images[0]) {
       $('#ph').style.display = 'none'; const f = $('#final'); f.src = `data:image/${r.output_format || 'png'};base64,${r.images[0].b64_json}`; f.classList.add('instant');
     }
-    toast('Finished, but the desktop could not save it. Check C:\\AI\\logs\\gateway.log.', 'error', 7000);
+    toast('Finished, but the desktop could not save it. Check logs\\gateway.log in the Northstar folder on the desktop.', 'error', 7000);
   }
 }
 async function onTaskDone(t, entry, d) {
@@ -3068,7 +3068,7 @@ const Code = (() => {
     const u = wsUrl(), note = $('#codeNote');
     const installed = isInstalled();
     note.hidden = true;
-    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on the desktop yet (C:\\AI\\tools\\setup-code.ps1).</span>'; }
+    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on the desktop yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
     else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace only works from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }

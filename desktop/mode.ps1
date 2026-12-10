@@ -11,7 +11,8 @@ param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice'
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$root = 'C:\AI'
+$root = $PSScriptRoot   # the Northstar folder (where mode.ps1 lives)
+$env:NORTHSTAR_ROOT = $root   # the engines started below read it
 $logs = "$root\logs"
 
 # Chat and Code models: C:\AI\config\chat-model.json / code-model.json (see llm-config.ps1 and docs/INSTALL-MODELS.md).
@@ -131,7 +132,7 @@ function Ensure($name, $port, [scriptblock]$check, [scriptblock]$start) {
 function Start-Llm($role) {
     $cfg = Get-LlmCfg $role; $sig = Get-LlmSig $cfg
     if (-not (Test-Path -LiteralPath $cfg.server)) { Fail "llama-server not found at $($cfg.server)" }
-    if (-not $cfg.gguf) { Fail "no model configured: copy desktop\config\$role-model.example.json to C:\AI\config\$role-model.json and set gguf (docs/INSTALL-MODELS.md)" }
+    if (-not $cfg.gguf) { Fail "no model configured: copy desktop\config\$role-model.example.json to $root\config\$role-model.json and set gguf (docs/INSTALL-MODELS.md)" }
     if (-not (Test-Path -LiteralPath $cfg.gguf)) { Fail "model file missing: $($cfg.gguf)" }
     $st = Get-LlmState
     if ($st -and $st['sig'] -eq $sig -and (Test-Listening $LlmPort)) { Set-LlmRole $role; return 'already-running' }
@@ -262,7 +263,7 @@ switch ($Mode) {
     }
     'code' {
         # The code model plus OpenCode. OpenCode uses no GPU, so it is left running when other engines start.
-        if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet (run C:\AI\tools\setup-code.ps1)' }
+        if (-not (Test-Path $CodeExe)) { Fail "the code workspace is not installed yet (run $root\tools\setup-code.ps1)" }
         $r = Start-Llm 'code'
         $changed = Sync-OpenCodeConfig
         $s = Get-LlmState; if ($s) { $s['oc'] = Get-LlmSig (Get-LlmCfg 'code'); Save-LlmState $s }
@@ -274,17 +275,17 @@ switch ($Mode) {
     'image' {
         Ensure 'image' $ImgPort {
             if (-not (Test-Path $ImgExe)) { Fail "sd-server not found at $ImgExe" }
-            if (-not $ModelsCfg.preload.diffusion_model) { Fail "no image model configured: copy desktop\config\models.example.json to C:\AI\config\models.json and set preload (see docs/INSTALL-MODELS.md)" }
+            if (-not $ModelsCfg.preload.diffusion_model) { Fail "no image model configured: copy desktop\config\models.example.json to $root\config\models.json and set preload (see docs/INSTALL-MODELS.md)" }
         } { Start-Detached "`"$ImgExe`" $ImgArgs" "$logs\sd-server.log" }
     }
     'voice' {
         Ensure 'voice' $VoicePort {
-            if (-not (Test-Path $VoicePy)) { Fail 'the voice engine is not installed yet (run C:\AI\tools\setup-audio.ps1)' }
+            if (-not (Test-Path $VoicePy)) { Fail "the voice engine is not installed yet (run $root\tools\setup-audio.ps1)" }
         } { Start-Detached "`"$VoicePy`" -u `"$root\audio\voice_server.py`"" "$logs\voice-server.log" $VoiceDir }
     }
     'music' {
         Ensure 'music' $AcePort {
-            if (-not (Test-Path "$AceDir\.venv")) { Fail 'the music engine is not installed yet (run C:\AI\tools\setup-audio.ps1)' }
+            if (-not (Test-Path "$AceDir\.venv")) { Fail "the music engine is not installed yet (run $root\tools\setup-audio.ps1)" }
         } {
             $env:UV_PYTHON_INSTALL_DIR = "$root\tools\python"; $env:UV_CACHE_DIR = "$root\tools\uv-cache"
             Start-Detached "set UV_PYTHON_INSTALL_DIR=$root\tools\python&& set UV_CACHE_DIR=$root\tools\uv-cache&& `"$Uv`" run --no-sync acestep-api --host 127.0.0.1 --port $AcePort" "$logs\music-server.log" $AceDir

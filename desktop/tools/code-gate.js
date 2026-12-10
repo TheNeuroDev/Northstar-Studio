@@ -4,7 +4,7 @@
 // It never sends WWW-Authenticate, so the browser never shows its own password prompt.
 // Runs on Bun (Northstar starts it with OpenCode's own binary and BUN_BE_BUN=1). Never logs passwords.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const ROOT = process.env.NORTHSTAR_ROOT || 'C:\\AI';
+const ROOT = process.env.NORTHSTAR_ROOT || path.join(__dirname, '..');   // the Northstar folder (mode.ps1 sets it)
 const SECRETS = path.join(ROOT, 'secrets');
 const PORT = +(process.env.NORTHSTAR_GATE_PORT || 4097);
 const UP = process.env.NORTHSTAR_GATE_UPSTREAM || 'http://127.0.0.1:4096';

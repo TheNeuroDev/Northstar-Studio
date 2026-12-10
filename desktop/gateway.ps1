@@ -46,7 +46,10 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Root   = 'C:\AI'
+# The Northstar folder is wherever this file lives (C:\AI unless you deploy elsewhere: desktopRoot in northstar.config.json).
+$Root   = $PSScriptRoot
+if (-not $Root) { throw 'Start gateway.ps1 with -File so it knows its own folder.' }
+$env:NORTHSTAR_ROOT = $Root   # passed down to mode.ps1, the sign-in gate, the clip and voice engines
 $Web    = "$Root\web"
 # A file still streaming in. .lumen-upload: partial uploads from before the 2026-12-10 rename; drop it on or after 2026-12-24.
 $UploadPartial = '\.(northstar|lumen)-upload$'
@@ -527,7 +530,7 @@ function Tick-Switch {
                 if ($cur.engine -eq 'image' -and $cur.profile -and (Image-Profile) -ne $cur.profile) { Start-ProfileLoad }
                 else { $cur.stage = 'done'; Log "switch done: $($cur.engine) $($cur.profile) in $([int]$age)s" }
             } elseif ($age -gt $EngineTimeout[$cur.engine]) {
-                $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see C:\AI\logs)"
+                $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"
             }
         }
         'load' {
@@ -695,7 +698,7 @@ function Tick-Music($t) {
             $first = @($res)[0]
             $t.result = $first
             $t.audioUrl = [string]$first['file']
-            if (-not $t.audioUrl) { Fail-Task $t 'ACE-Step finished but saved no audio file (see C:\AI\logs\music-server.log)'; return }
+            if (-not $t.audioUrl) { Fail-Task $t "ACE-Step finished but saved no audio file (see $Root\logs\music-server.log)"; return }
             $t.stage = 'downloading'
             $t.http = $Http.GetAsync("$Music$($t.audioUrl)", $t.cts.Token)
         }
@@ -1297,7 +1300,7 @@ function Handle($ctx) {
         $data = Read-Json $ctx
         $file = Split-Path -Leaf ([string]$data['gguf'])
         $full = Join-Path $LlmModels $file
-        if (-not $file -or $file -notlike '*.gguf' -or $file -like '*mmproj*' -or -not (Test-Path -LiteralPath $full -PathType Leaf)) { Send-Json $ctx 404 @{ error = 'No such model in C:\AI\models.' }; return }
+        if (-not $file -or $file -notlike '*.gguf' -or $file -like '*mmproj*' -or -not (Test-Path -LiteralPath $full -PathType Leaf)) { Send-Json $ctx 404 @{ error = "No such model in $LlmModels." }; return }
         $d = Read-LlmFile 'code'
         $cfg = [ordered]@{}
         if ($d) { foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] } }

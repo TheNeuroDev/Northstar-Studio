@@ -16,7 +16,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Root = 'C:\AI'; $Dir = "$Root\clip"
+$Root = Split-Path -Parent $PSScriptRoot; $Dir = "$Root\clip"
 $Uv = "$Root\tools\uv\uv.exe"
 if (-not (Test-Path $Uv)) { throw "uv not found at $Uv (setup-audio.ps1 installs it)" }
 $env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"; $env:UV_CACHE_DIR = "$Root\tools\uv-cache"

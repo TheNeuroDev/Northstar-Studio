@@ -1,4 +1,3 @@
-// NOTE: brought over from the archived Northstar Studio repo on 2026-12-06 and not re-run since 2026-11-19; fix it up the first time it is used.
 // Live test of chats per Code project (2026-11-19), desktop + phone: re-entering a project reopens its chat;
 // New chat / switch / rename / delete from the workspace bar's Chats menu; OpenCode moving to another chat
 // (via the gate's frame.js) is remembered. Throwaway projects zz-chats-*, deleted with their chats at the end.
@@ -51,7 +50,8 @@ async function run(browser, name, opts) {
     await menu(); await shot('1-menu');
     await page.click('#wsChatMenu .occ-new');
     await page.waitForFunction(([k, a]) => { const v = JSON.parse(localStorage.getItem('northstar.code.chat.' + k)); return v && v !== a; }, [seg, id1], { timeout: 15000 });
-    const id2 = await remembered(); assert((await frameSrc()).endsWith('/session/' + id2), 'new chat not in frame');
+    const id2 = await remembered();
+    assert((await frameSrc()).endsWith('/session/' + id2), 'new chat not in frame: ' + JSON.stringify({ id2, src: await frameSrc(), ws: await page.evaluate(() => localStorage.getItem('northstar.code.ws')) }));
     await menu(); await page.waitForFunction(() => document.querySelectorAll('#wsChatMenu .occ-row').length === 2, null, { timeout: 15000 });
     log(`  ${name}: new chat ${id2}; menu lists 2`);
     // 3. Rename the open chat; the bar shows the name.
@@ -95,7 +95,8 @@ async function run(browser, name, opts) {
     assert(left.length === 1 && left[0] === id1, 'after delete: ' + left);
     log(`  ${name}: deleted the open chat, moved to ${id1}`);
     assert(!errs.length, errs.join('\n'));
-  } finally { await wipe(); await ctx.close(); }
+  } catch (e) { await shot('failed').catch(() => {}); throw e; }
+  finally { await wipe(); await ctx.close(); }
 }
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });

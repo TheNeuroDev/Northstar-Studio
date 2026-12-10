@@ -13,16 +13,18 @@ if ((Test-Path $Ts) -and -not ((& $Ts status --json 2>$null) -match '"BackendSta
 
 $remote = @'
 $ErrorActionPreference = 'Stop'
+$R = '__ROOT__'   # the Northstar folder (desktopRoot)
 $u = [Console]::In.ReadLine(); $p = [Console]::In.ReadLine()
 if ($u -eq '__check__') { 'connected to ' + $env:COMPUTERNAME; exit 0 }
 if (-not $u -or -not $p) { 'username or password was empty: nothing changed'; exit 1 }
 $enc = New-Object System.Text.UTF8Encoding $false
-[IO.File]::WriteAllText('C:\AI\secrets\opencode-username.txt', $u, $enc)
-[IO.File]::WriteAllText('C:\AI\secrets\opencode-password.txt', $p, $enc)
+[IO.File]::WriteAllText("$R\secrets\opencode-username.txt", $u, $enc)
+[IO.File]::WriteAllText("$R\secrets\opencode-password.txt", $p, $enc)
 Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force
-powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 code   # scripts are blocked by default over SSH
+powershell -NoProfile -ExecutionPolicy Bypass -File "$R\mode.ps1" code   # scripts are blocked by default over SSH
 'OpenCode login changed.'
 '@
+$remote = $remote.Replace('__ROOT__', $Northstar.desktopRoot)
 $enc64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($remote))
 
 if ($Check) { $u = '__check__'; $p = 'x' } else {

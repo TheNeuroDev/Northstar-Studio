@@ -1,4 +1,3 @@
-// NOTE: brought over from the archived Northstar Studio repo on 2026-12-06 and not re-run since 2026-11-19; fix it up the first time it is used.
 // Live test of renaming a Code project from the page (Settings pencil + workspace-bar pencil), desktop + phone.
 // Uses throwaway projects (zz-ui-rename-*), deleted at the end. Run from %TEMP%\northstar-e2e (playwright-core + Edge):
 //   node code_rename_e2e.js
@@ -17,10 +16,12 @@ async function run(browser, name, opts) {
   await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(1500);
   const post = (u, b) => page.evaluate(([u, b]) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()), [u, b]);
-  const from = `zz-ui-rename-${name}`, to = `zz ui renamed ${name}`;
-  await post('/gw/code/delete', { names: [from, to] });   // leftovers from an earlier failed run
+  const from = `zz-ui-rename-${name}`, to = `zz ui renamed ${name}`, taken = `zz-ui-taken-${name}`;
+  await post('/gw/code/delete', { names: [from, to, taken] });   // leftovers from an earlier failed run
   const made = await post('/gw/code/new', { name: from });
   if (!made.ok) throw new Error('could not make test project: ' + JSON.stringify(made));
+  const other = await post('/gw/code/new', { name: taken });   // a name that is already in use
+  if (!other.ok) throw new Error('could not make test project: ' + JSON.stringify(other));
   await page.evaluate(([u]) => { localStorage.setItem('northstar.code.ws', JSON.stringify(u)); localStorage.setItem('northstar.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64(made.path) + '/session']);
   await page.click('#views button[data-view="code"]');
   // Code opens on the Projects page: open the test project from its card.
@@ -39,7 +40,7 @@ async function run(browser, name, opts) {
   if (fieldVal !== from) throw new Error('edit row is for ' + fieldVal);
   await shot('1-editing');
   const tryName = async v => { await page.fill('.set-row.renaming .ren-in', v); return page.evaluate(() => ({ err: document.querySelector('.set-row.renaming .ren-err').textContent, off: document.querySelector('.set-row.renaming [type=submit]').disabled })); };
-  for (const [v, want] of [['a/b', 'Only letters'], ['craft-anything', 'already'], ['con', 'Windows'], ['', 'Type a name']]) {
+  for (const [v, want] of [['a/b', 'Only letters'], [taken, 'already'], ['con', 'Windows'], ['', 'Type a name']]) {
     const r = await tryName(v);
     if (!r.off || !r.err.includes(want)) throw new Error(`"${v}": expected "${want}", got "${r.err}" disabled=${r.off}`);
     log(`  ${name}: "${v}" refused: ${r.err}`);
@@ -54,11 +55,11 @@ async function run(browser, name, opts) {
   await page.waitForFunction(t => [...document.querySelectorAll('#setList .set-row .nm a')].some(a => a.textContent === t), to, { timeout: 20000 });
   const ws = await page.evaluate(() => JSON.parse(localStorage.getItem('northstar.code.ws')));
   const wsName = await page.textContent('#wsName');
-  if (!ws.includes(b64('C:\\Northstar\\Code\\' + to))) throw new Error('workspace not re-pointed: ' + ws);
+  if (!ws.includes(b64(made.path.replace(/[^\\/]+$/, '') + to))) throw new Error('workspace not re-pointed: ' + ws);
   if (wsName !== to) throw new Error('bar shows ' + wsName);
   log(`  ${name}: renamed ${from} -> ${to}; workspace follows (${wsName})`);
   await page.waitForTimeout(600); await shot('3-renamed');
-  const del = await post('/gw/code/delete', { names: [to] });
+  const del = await post('/gw/code/delete', { names: [to, taken] });
   log(`  ${name}: cleanup ${JSON.stringify(del.deleted)}`);
   if (errs.length) throw new Error(errs.join('\n'));
   await ctx.close();

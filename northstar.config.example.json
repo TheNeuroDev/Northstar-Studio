@@ -2,6 +2,7 @@
   "_readme": "Copy this file to northstar.config.json (ignored by git) and replace the YOUR- values. Used by NorthstarLauncher.pyw and scripts\\*.ps1 on the laptop.",
   "publicUrl": "https://YOUR-DESKTOP.YOUR-TAILNET.ts.net",
   "desktopSsh": "YOUR-WINDOWS-USER@YOUR-DESKTOP-TAILSCALE-IP",
+  "desktopRoot": "C:\\AI",
   "laptopRoot": "D:\\Northstar",
   "liveBranch": "main",
   "disconnectTailscaleOnClose": false,

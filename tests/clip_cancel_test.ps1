@@ -1,17 +1,17 @@
-param([string]$Source = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', [switch]$Link, [int]$Wait = 20)
+param([string]$Source = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', [switch]$Link, [int]$Wait = 20, [string]$Root = 'C:\AI')   # -Root: the Northstar folder (desktopRoot)
 # Cancel test for Clip mode: start clip_run.py the way the gateway does, cancel mid-fetch, time the stop,
 # then check for leftover processes and files. Run on the Data Center.
 $ProgressPreference = 'SilentlyContinue'
-$ClipDir = 'C:\AI\clip'; $Home2 = "$ClipDir\home"
+$ClipDir = "$Root\clip"; $Home2 = "$ClipDir\home"
 $id = 'canceltest' + (Get-Random)
 $status = "$Home2\status-$id.json"; $log = "$env:TEMP\$id.log"
 $up = $null
 if ($Link) { $up = "$ClipDir\uploads\up$id"; New-Item -ItemType Directory -Force $up | Out-Null }
 $before = @{}; foreach ($s in 'media', 'work', 'exports') { $before[$s] = @(Get-ChildItem "$Home2\$s" -Directory -EA SilentlyContinue | % Name) }
-$ffDir = 'C:\AI\tools\ffmpeg\bin'   # same as $ClipFf in desktop\gw\clip.ps1
+$ffDir = "$Root\tools\ffmpeg\bin"   # same as $ClipFf in desktop\gw\clip.ps1
 $psi = New-Object Diagnostics.ProcessStartInfo
 $psi.FileName = "$env:SystemRoot\System32\cmd.exe"
-$psi.Arguments = "/d /c `"`"$ClipDir\.venv\Scripts\python.exe`" -I -u -X utf8 `"C:\AI\tools\clip_run.py`" --status `"$status`" --count 1 >`"$log`" 2>&1`""
+$psi.Arguments = "/d /c `"`"$ClipDir\.venv\Scripts\python.exe`" -I -u -X utf8 `"$Root\tools\clip_run.py`" --status `"$status`" --count 1 >`"$log`" 2>&1`""
 $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $ClipDir
 $psi.EnvironmentVariables['NORTHSTAR_CLIP_SOURCE'] = $Source
 if ($Link) { $psi.EnvironmentVariables['NORTHSTAR_CLIP_LINK_DIR'] = $up }

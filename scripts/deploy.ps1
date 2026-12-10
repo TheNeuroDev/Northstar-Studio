@@ -27,6 +27,7 @@ $PublicUrl = "$($Northstar.publicUrl)".TrimEnd('/')
 $LiveBranch = if ($Northstar.liveBranch) { [string]$Northstar.liveBranch } else { 'main' }
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'   # Windows OpenSSH (uses the ssh-agent key)
 $Scp = 'C:\Windows\System32\OpenSSH\scp.exe'
+$DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (northstar.config.json desktopRoot, default C:\AI)
 $Repo = Split-Path -Parent $PSScriptRoot
 $Src = Join-Path $Repo 'desktop'
 
@@ -83,7 +84,7 @@ else {
 }
 
 # 3. Will the gateway restart? Compare the local gateway files with the live ones.
-$hashCmd = '(Get-FileHash C:\AI\gateway.ps1, C:\AI\llm-config.ps1, C:\AI\gw\*.ps1 -ErrorAction SilentlyContinue).Hash -join ","'
+$hashCmd = "(Get-FileHash $DR\gateway.ps1, $DR\llm-config.ps1, $DR\gw\*.ps1 -ErrorAction SilentlyContinue).Hash -join ','"
 $before = (Remote $hashCmd | Out-String).Trim()
 $localFiles = @("$Src\gateway.ps1", "$Src\llm-config.ps1") + @(Get-ChildItem "$Src\gw" -File -Filter *.ps1 | Sort-Object Name | ForEach-Object FullName)
 $localHash = (Get-FileHash $localFiles).Hash -join ','
@@ -106,37 +107,37 @@ if ($restart -and -not $Force) {
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $me = "$env:COMPUTERNAME $stamp"
 $lock = (Remote @"
-`$f = 'C:\AI\deploy.lock'
+`$f = '$DR\deploy.lock'
 if ((Test-Path `$f) -and ((Get-Date) - (Get-Item `$f).LastWriteTime).TotalMinutes -lt 30) { 'LOCKED ' + (Get-Content `$f -Raw) }
 else { Set-Content -Path `$f -Value '$me' -NoNewline; 'OK' }
 "@ | Out-String).Trim()
 if ($lock -ne 'OK') {
     if (-not $Force) { throw "another deploy is running ($($lock -replace '^LOCKED ', '')); nothing deployed" }
     Write-Host "  -Force: ignoring the deploy lock ($lock)"
-    Remote "Set-Content -Path C:\AI\deploy.lock -Value '$me' -NoNewline" | Out-Null
+    Remote "Set-Content -Path $DR\deploy.lock -Value '$me' -NoNewline" | Out-Null
 }
 
 $ok = $false
 try {
     # 6. Back up the live files. Roll back = scripts\rollback.ps1 deploy-<stamp>.
     Remote @"
-`$b = 'C:\AI\archive\deploy-$stamp'
-New-Item -ItemType Directory -Force C:\AI\web, C:\AI\audio, C:\AI\gw, C:\AI\tools, "`$b\web", "`$b\gw", "`$b\tools", "`$b\audio" | Out-Null
-Copy-Item C:\AI\*.ps1 `$b\ -ErrorAction SilentlyContinue
-Copy-Item C:\AI\DEPLOYED.txt `$b\ -ErrorAction SilentlyContinue
-Copy-Item C:\AI\web\* "`$b\web\" -ErrorAction SilentlyContinue
-Copy-Item C:\AI\gw\* "`$b\gw\" -ErrorAction SilentlyContinue
-Get-ChildItem C:\AI\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$b\tools\" -ErrorAction SilentlyContinue
-Get-ChildItem C:\AI\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorAction SilentlyContinue
+`$b = '$DR\archive\deploy-$stamp'
+New-Item -ItemType Directory -Force $DR\web, $DR\audio, $DR\gw, $DR\tools, "`$b\web", "`$b\gw", "`$b\tools", "`$b\audio" | Out-Null
+Copy-Item $DR\*.ps1 `$b\ -ErrorAction SilentlyContinue
+Copy-Item $DR\DEPLOYED.txt `$b\ -ErrorAction SilentlyContinue
+Copy-Item $DR\web\* "`$b\web\" -ErrorAction SilentlyContinue
+Copy-Item $DR\gw\* "`$b\gw\" -ErrorAction SilentlyContinue
+Get-ChildItem $DR\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$b\tools\" -ErrorAction SilentlyContinue
+Get-ChildItem $DR\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorAction SilentlyContinue
 # Keep the 10 newest backups plus the newest of each of the last 5 weeks.
-`$all = @(Get-ChildItem C:\AI\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -match '^deploy-\d{8}-\d{6}' } | Sort-Object Name -Descending)
+`$all = @(Get-ChildItem $DR\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -match '^deploy-\d{8}-\d{6}' } | Sort-Object Name -Descending)
 `$keep = @{}; `$all | Select-Object -First 10 | ForEach-Object { `$keep[`$_.Name] = 1 }
 `$cal = [Globalization.CultureInfo]::InvariantCulture.Calendar
 `$all | Group-Object { `$d = [datetime]::ParseExact(`$_.Name.Substring(7, 8), 'yyyyMMdd', `$null); "`$(`$d.Year)-`$(`$cal.GetWeekOfYear(`$d, 'FirstFourDayWeek', 'Monday'))" } |
     Select-Object -First 5 | ForEach-Object { `$keep[`$_.Group[0].Name] = 1 }
 `$all | Where-Object { -not `$keep[`$_.Name] } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 "@ | Out-Null
-    Write-Host "  backup of the live files: C:\AI\archive\deploy-$stamp"
+    Write-Host "  backup of the live files: $DR\archive\deploy-$stamp"
 
     # 7. Copy. One zip and one scp instead of a new SSH connection per file.
     $stage = Join-Path $env:TEMP "northstar-deploy-$stamp"
@@ -151,14 +152,14 @@ Get-ChildItem C:\AI\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorActi
     }
     $zip = "$stage.zip"
     Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
-    & $Scp -q -o BatchMode=yes $zip "${DesktopHost}:C:/AI/archive/incoming-$stamp.zip"
+    & $Scp -q -o BatchMode=yes $zip "${DesktopHost}:$($DR -replace '\\', '/')/archive/incoming-$stamp.zip"
     if ($LASTEXITCODE) { throw 'copy to the desktop failed; nothing changed on the live site' }
     $placed = Remote @"
-`$z = 'C:\AI\archive\incoming-$stamp.zip'; `$x = 'C:\AI\archive\incoming-$stamp'
+`$z = '$DR\archive\incoming-$stamp.zip'; `$x = '$DR\archive\incoming-$stamp'
 Expand-Archive -LiteralPath `$z -DestinationPath `$x -Force
-foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$x\`$d") { New-Item -ItemType Directory -Force "C:\AI\`$d" | Out-Null; Get-ChildItem "`$x\`$d" -File | Copy-Item -Destination "C:\AI\`$d\" -Force } }
-Get-ChildItem `$x -File -Filter *.ps1 | Where-Object Name -ne 'gateway.ps1' | Copy-Item -Destination C:\AI\ -Force
-if (Test-Path "`$x\gateway.ps1") { Copy-Item "`$x\gateway.ps1" C:\AI\ -Force }   # last: it needs the gw\ files above
+foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$x\`$d") { New-Item -ItemType Directory -Force "$DR\`$d" | Out-Null; Get-ChildItem "`$x\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
+Get-ChildItem `$x -File -Filter *.ps1 | Where-Object Name -ne 'gateway.ps1' | Copy-Item -Destination $DR\ -Force
+if (Test-Path "`$x\gateway.ps1") { Copy-Item "`$x\gateway.ps1" $DR\ -Force }   # last: it needs the gw\ files above
 `$n = (Get-ChildItem `$x -Recurse -File).Count
 Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
 "placed `$n"
@@ -182,9 +183,9 @@ for ($i = 0; $i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Li
 
     # 8. Record what is live.
     $mode = if ($WebOnly) { 'page only' } else { 'full' }
-    $note = "commit $commit on $branch$(if ($dirty) { ' + UNCOMMITTED files' })`r`ndeployed $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') from $env:COMPUTERNAME ($mode)`r`nbackup C:\AI\archive\deploy-$stamp"
+    $note = "commit $commit on $branch$(if ($dirty) { ' + UNCOMMITTED files' })`r`ndeployed $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') from $env:COMPUTERNAME ($mode)`r`nbackup $DR\archive\deploy-$stamp"
     $enc = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($note))
-    Remote "[IO.File]::WriteAllText('C:\AI\DEPLOYED.txt', [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$enc')))" | Out-Null
+    Remote "[IO.File]::WriteAllText('$DR\DEPLOYED.txt', [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$enc')))" | Out-Null
 
     # 9. Smoke test; put the backup back if the live site is broken.
     $smoke = Join-Path $Repo 'tests\smoke.ps1'
@@ -201,6 +202,6 @@ for ($i = 0; $i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Li
     }
     $ok = $true
 } finally {
-    Remote "if ((Test-Path C:\AI\deploy.lock) -and (Get-Content C:\AI\deploy.lock -Raw) -eq '$me') { Remove-Item C:\AI\deploy.lock -Force }" | Out-Null
+    Remote "if ((Test-Path $DR\deploy.lock) -and (Get-Content $DR\deploy.lock -Raw) -eq '$me') { Remove-Item $DR\deploy.lock -Force }" | Out-Null
 }
 if ($ok) { Write-Host "Done: $commit is live." }

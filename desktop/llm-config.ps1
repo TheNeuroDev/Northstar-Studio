@@ -10,9 +10,10 @@
 # Chat and Code share one llama-server process (aliases northstar-chat,northstar-code) when all of these match, so switching
 # between them is instant; otherwise switching reloads llama-server with the other model.
 Add-Type -AssemblyName System.Web.Extensions
-$LlmCfgDir = 'C:\AI\config'
-$LlmModels = 'C:\AI\models'
-$LlmStateFile = 'C:\AI\logs\llm-state.json'   # {sig, aliases, role, pid, oc} of the llama-server mode.ps1 started
+$NorthstarRoot = $PSScriptRoot   # the Northstar folder (llm-config.ps1 lives in it)
+$LlmCfgDir = "$NorthstarRoot\config"
+$LlmModels = "$NorthstarRoot\models"
+$LlmStateFile = "$NorthstarRoot\logs\llm-state.json"   # {sig, aliases, role, pid, oc} of the llama-server mode.ps1 started
 $LlmSer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $LlmSer.MaxJsonLength = [int]::MaxValue
 
@@ -23,7 +24,7 @@ function Get-LlmDefault {
         name = 'Local model'
         gguf = ''
         mmproj = ''
-        ctx = 32768; cpu_moe = 0; kv_type = 'q8_0'; extra_args = ''; server = 'C:\AI\llama.cpp\llama-server.exe'
+        ctx = 32768; cpu_moe = 0; kv_type = 'q8_0'; extra_args = ''; server = "$NorthstarRoot\llama.cpp\llama-server.exe"
     }
 }
 function Read-LlmFile($role) {
@@ -127,7 +128,7 @@ function Get-ModelsCfg {
 #                              (type 'remote' + url, or 'local' + command; "enabled" is the page's toggle)
 # The fence (file tools stay in the project folder: external_directory deny) is not a setting.
 $CodeSettingsFile = "$LlmCfgDir\code-settings.json"
-$CodeGithubToken  = 'C:\AI\secrets\github-token.txt'
+$CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
 function Get-CodeSettings {
     $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; github = $false; mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {

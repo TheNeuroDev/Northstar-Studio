@@ -347,7 +347,7 @@ Check: open the tailnet address, choose Code; `mode.ps1 code` prints `ok`; `Get-
 
 ### Step 10. A second machine *(bonus)*
 Only for users who deploy or back up from another Windows PC.
-1. Copy `northstar.config.example.json` to `northstar.config.json` and fill in `publicUrl`, `desktopSsh` (`user@host-pc-ip-or-name`), `laptopRoot`.
+1. Copy `northstar.config.example.json` to `northstar.config.json` and fill in `publicUrl`, `desktopSsh` (`user@host-pc-ip-or-name`), `laptopRoot`, and `desktopRoot` if Northstar is not in `C:\AI` on the desktop.
 2. `scripts\deploy.ps1` pushes later changes (SSH from step 1).
 3. `tests\smoke.ps1` is the post-deploy check. Playwright tests need `NORTHSTAR_URL`.
 4. `NorthstarLauncher.pyw` (run with pythonw) opens the page as an app window; put a portable ungoogled-chromium in `app\engine\` for a private window, else it uses Firefox.
