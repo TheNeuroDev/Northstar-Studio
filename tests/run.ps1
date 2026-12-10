@@ -36,6 +36,7 @@ if ($Layer -eq 'fast') {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
+        if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
         else { Write-Host '== skipped page_mock_e2e.js: playwright-core not found (see the top of this file)' }
     } else { Write-Host '== skipped the Node tests: Node not found' }
 }

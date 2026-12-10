@@ -631,6 +631,9 @@ function renderOverlay() {
     else if (st && st.switching) S.dismissed = st.switching.engine + '/' + (st.switching.profile || '');
     renderEngine();
   };
+  // Phones: Generate sits at the bottom of a long page, so bring a newly shown notice into view.
+  if (show && !sl.classList.contains('on') && matchMedia('(max-width: 900px)').matches && V.view === 'studio')
+    requestAnimationFrame(() => $('#canvas').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   sl.classList.toggle('on', show);
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1348,13 +1351,13 @@ let stageAR = 1;
 function layoutStage() {
   const mobile = matchMedia('(max-width: 900px)').matches;
   const framed = canvas.classList.contains('has-frame'), audio = canvas.classList.contains('audio-mode');
-  if (mobile) {
-    const w = canvas.clientWidth;
-    canvas.style.height = framed && !audio ? Math.round(Math.min(w / stageAR, window.innerHeight * 0.72) + 24) + 'px' : '';
-  } else canvas.style.height = '';
+  // Phones: min-height, not height, so the canvas can still grow when the GPU notice is taller than the picture.
+  const frameH = mobile && framed && !audio ? Math.round(Math.min(canvas.clientWidth / stageAR, window.innerHeight * 0.72) + 24) : 0;
+  canvas.style.height = '';
+  canvas.style.minHeight = frameH ? frameH + 'px' : '';
   if (audio) return;
   const pad = mobile ? 12 : 28;
-  const cw = canvas.clientWidth - pad * 2, ch = canvas.clientHeight - pad * 2 - (mobile ? 0 : 20);
+  const cw = canvas.clientWidth - pad * 2, ch = (frameH || canvas.clientHeight) - pad * 2 - (mobile ? 0 : 20);
   let w = cw, h = cw / stageAR;
   if (h > ch) { h = ch; w = ch * stageAR; }
   fit.style.width = Math.max(0, Math.round(w)) + 'px'; fit.style.height = Math.max(0, Math.round(h)) + 'px';

@@ -536,8 +536,12 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
   .src { grid-template-columns: 76px minmax(0, 1fr); }
   .src-thumb { width: 76px; height: 76px; }
   .audio-stage { position: relative; inset: auto; padding: 14px; }
-  .canvas.audio-mode:has(.sleep.on) { min-height: 470px; }
-  .archive { scroll-margin-top: 128px; }
+  /* The canvas is one grid cell on phones: hero, audio stage and the GPU notice (.sleep) stack in it,
+     so the canvas grows to the tallest of them and the notice and its buttons are never cut off. */
+  .canvas { display: grid; }
+  .canvas > .hero, .canvas > .audio-stage, .canvas > .sleep { grid-area: 1 / 1; }
+  .sleep { position: relative; inset: auto; padding: 16px; }
+  .archive, .canvas { scroll-margin-top: 128px; }
     .canvas.audio-mode { height: auto !important; }
   .canvas.audio-mode .fit { display: none; }
   .acard { padding: 16px; gap: 14px; }
