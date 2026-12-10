@@ -343,6 +343,7 @@ function Ready-Urls($engine) {
         'music' { return @("$Music/health") }
         'llm'   { return @("$Llm/health") }
         'code'  { return @("$Llm/health", "$Code/") }
+        'ws'    { return @("$Code/") }   # OpenCode alone (the Code workspace), whatever runs on the GPU
     }
     return @()
 }
@@ -350,6 +351,7 @@ function Ready-From($engine, $codes) {
     switch ($engine) {
         'music' { return ($codes[0] -ge 200 -and $codes[0] -lt 500) }
         'code'  { return ($codes[0] -eq 200 -and $codes[1] -gt 0) }   # 401 = up, behind its password
+        'ws'    { return ($codes[0] -gt 0) }
     }
     return ($codes[0] -eq 200)
 }
@@ -378,6 +380,7 @@ function Engine-ReadyNow($engine) {
         'music' { $c = Ping "$Music/health"; return ($c -ge 200 -and $c -lt 500) }
         'llm'   { return (Ping "$Llm/health") -eq 200 }
         'code'  { return ((Ping "$Llm/health") -eq 200) -and ((Ping "$Code/") -gt 0) }   # 401 = up, behind its password
+        'ws'    { return (Ping "$Code/") -gt 0 }
     }
     return $false
 }
@@ -474,7 +477,7 @@ function Status {
         engine = $engine; ready = $ready; profile = $profile
         profile_label = $(if ($profile -and $Profiles.Contains($profile)) { $Profiles[$profile].label } else { $null })
         image = $(if ($engine -eq 'image') { if ($ready) { 'ready' } else { 'starting' } } else { 'off' })
-        llm = [bool]$run['llm']; code = [bool]($run['code'] -and $run['llm'] -and (Ping "$Code/") -gt 0)
+        llm = [bool]$run['llm']; code = [bool]($run['code'] -and $run['llm'] -and (Engine-Ready 'ws'))
         chat_model = $models.chat; code_model = $models.code; same_model = $models.same
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)
