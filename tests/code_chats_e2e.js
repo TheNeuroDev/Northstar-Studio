@@ -39,7 +39,9 @@ async function run(browser, name, opts) {
     await page.waitForTimeout(1500);
     if (await page.isVisible('#wsAuth')) {
       await page.fill('#wsUser', process.env.OCUSER || 'opencode'); await page.fill('#wsPass', process.env.OCPW || '');
-      await page.click('#wsSignIn'); await page.waitForSelector('#wsAuth', { state: 'hidden', timeout: 15000 });
+      await page.click('#wsSignIn');
+      try { await page.waitForSelector('#wsAuth', { state: 'hidden', timeout: 15000 }); }
+      catch (e) { throw new Error('sign-in card stayed up: "' + (await page.textContent('#wsAuthErr').catch(() => '?')) + '" button=' + (await page.textContent('#wsSignIn').catch(() => '?'))); }
     }
     // 1. A project with no chats gets one, and the frame opens it by id (not a blank /session).
     await page.waitForFunction(s => ((document.querySelector('#wsStage iframe') || {}).src || '').includes(s + '/session/ses'), seg, { timeout: 20000 });
@@ -65,9 +67,11 @@ async function run(browser, name, opts) {
     assert(await remembered() === id1, 'switch not remembered');
     log(`  ${name}: renamed + switched back to ${id1}`);
     // 5. OpenCode itself moving to another chat (frame.js -> postMessage) is remembered.
-    const fr = page.frames().find(f => f.url().startsWith(WS));
-    assert(fr, 'no OpenCode frame');
-    await page.waitForTimeout(1500);
+    // Wait until OpenCode has really moved to that chat and finished loading (the switch reloads the frame).
+    let fr = null;
+    for (let t = 0; t < 40 && !fr; t++) { fr = page.frames().find(f => f.url().startsWith(WS) && f.url().endsWith('/session/' + id1)) || null; if (!fr) await page.waitForTimeout(250); }
+    assert(fr, 'OpenCode frame never reached ' + id1 + ': ' + page.frames().map(f => f.url()).join(' | '));
+    await fr.waitForLoadState('load'); await page.waitForTimeout(1500);
     await fr.evaluate(([s, i]) => history.pushState({}, '', '/' + s + '/session/' + i), [seg, id2]);
     await page.waitForFunction(([k, i]) => JSON.parse(localStorage.getItem('northstar.code.chat.' + k)) === i, [seg, id2], { timeout: 8000 });
     log(`  ${name}: chat picked inside OpenCode remembered`);

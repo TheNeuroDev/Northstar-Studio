@@ -30,7 +30,9 @@ async function run(browser, name, opts) {
   // Sign in with the page's own form (OCUSER / OCPW), so the workspace frame loads like it does for a person.
   if (await page.isVisible('#wsAuth')) {
     await page.fill('#wsUser', process.env.OCUSER || 'opencode'); await page.fill('#wsPass', process.env.OCPW || '');
-    await page.click('#wsSignIn'); await page.waitForSelector('#wsAuth', { state: 'hidden', timeout: 15000 });
+    await page.click('#wsSignIn');
+    try { await page.waitForSelector('#wsAuth', { state: 'hidden', timeout: 15000 }); }
+    catch (e) { await shot('signin-failed'); throw new Error('sign-in card stayed up: "' + (await page.textContent('#wsAuthErr').catch(() => '?')) + '" button=' + (await page.textContent('#wsSignIn').catch(() => '?'))); }
   }
   // Workspace-bar pencil -> Settings with that row in edit mode
   await page.waitForSelector('#wsRename:not([hidden])', { timeout: 15000 });

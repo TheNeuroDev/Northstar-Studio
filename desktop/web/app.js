@@ -2959,6 +2959,10 @@ const Code = (() => {
     const nb = el('button', 'occ-new'); nb.type = 'button'; nb.innerHTML = IC.plus + '<span>New chat</span>'; nb.disabled = chatBusy;
     nb.onclick = newChat;
     const list = el('div', 'occ-list');
+    // A background refresh (every 20 s, or when OpenCode moves) rebuilds the menu: keep what is being typed in a rename box.
+    const was = chatMenu.querySelector('.occ-row form input[data-id]');
+    const kept = was ? { id: was.dataset.id, v: was.value, a: was.selectionStart, b: was.selectionEnd, f: document.activeElement === was } : null;
+    let refocus = null;
     if (!chats) list.innerHTML = '<div class="occ-empty">Loading…</div>';
     else if (!chats.length) list.innerHTML = '<div class="occ-empty">No chats yet. New chat starts one.</div>';
     for (const x of chats || []) {
@@ -2966,10 +2970,11 @@ const Code = (() => {
       if (chatEdit === x.id) {
         r.innerHTML = '<form><input type="text" maxlength="100" autocomplete="off" spellcheck="false" aria-label="Chat name"><button class="btn solid" type="submit">Save</button></form>';
         const f = r.querySelector('form'), inp = f.querySelector('input');
-        inp.value = t === 'New chat' ? '' : t; inp.placeholder = 'Name this chat';
+        inp.dataset.id = x.id; inp.placeholder = 'Name this chat';
+        if (kept && kept.id === x.id) { inp.value = kept.v; if (kept.f) refocus = () => { inp.focus(); inp.setSelectionRange(kept.a, kept.b); }; }
+        else { inp.value = t === 'New chat' ? '' : t; setTimeout(() => { inp.focus(); inp.select(); }, 20); }
         inp.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); chatEdit = null; renderChats(); } };
         f.onsubmit = e => { e.preventDefault(); renameChat(x.id, inp.value); };
-        setTimeout(() => { inp.focus(); inp.select(); }, 20);
       } else if (chatDel === x.id) {
         r.innerHTML = `<div class="occ-confirm" role="alert"><span>Delete “${esc(t)}” for good? The project's files stay.</span><button class="btn danger solid" type="button" data-y>Delete chat</button><button class="btn" type="button" data-n>Cancel</button></div>`;
         r.querySelector('[data-y]').onclick = () => deleteChat(x.id);
@@ -2987,6 +2992,7 @@ const Code = (() => {
       list.append(r);
     }
     chatMenu.replaceChildren(head, nb, list);
+    if (refocus) refocus();
   }
   async function newChat() {
     const proj = wsProject(); if (!proj || chatBusy) return;
@@ -3055,6 +3061,7 @@ const Code = (() => {
     } catch { err = "Couldn't reach the workspace."; }
     btn.disabled = false; btn.textContent = 'Sign in';
     if (err) { showAuth(true, err); $('#wsPass').select(); return; }
+    probeN++;   // a sign-in check sent before this sign-in must not answer "signed out" after it
     authed = true; $('#wsPass').value = ''; showAuth(false); ensureFrame();
   }
   function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; }

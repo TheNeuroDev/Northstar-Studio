@@ -60,10 +60,11 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
   check(await tt(() => [...document.querySelectorAll('.tt')].pop() === window.__tt && window.__tt.scrollTop === 60) && await tt(() => window.__tt.scrollHeight) > h0, 'reasoning box keeps its scroll while it grows');
   await tt(() => { window.__tt.scrollTop = window.__tt.scrollHeight; }); await page.waitForTimeout(1500);
   check(await tt(() => window.__tt.scrollHeight - window.__tt.scrollTop - window.__tt.clientHeight < 40), 'reasoning box follows the end when scrolled there');
+  // Looking at Studio doesn't touch the GPU (Generate asks before stopping Chat), so the answer keeps going.
   await page.locator('#views button[data-view="studio"]').click(); await page.waitForTimeout(1200);
-  check(/still answering/i.test(await page.innerText('#boot')), 'tapping Studio mid-answer asks first');
-  await page.click('#bootBack'); await page.waitForTimeout(800);
-  check(await page.getAttribute('#sendBtn', 'aria-label') === 'Stop', 'Back returns to the running answer');
+  check(await page.isHidden('#boot') && (await page.evaluate(() => fetch('/gw/status').then(r => r.json()))).answering > 0, 'tapping Studio mid-answer leaves the answer running');
+  await page.locator('#views button[data-view="chat"]').click(); await page.waitForTimeout(800);
+  check(await page.getAttribute('#sendBtn', 'aria-label') === 'Stop', 'back in Chat, the answer is still running');
   await page.click('#sendBtn');
   check(await idle(3000), 'Stop ends the answer');
   // md() is inside app.js's closure: pull it (and its helpers) out of the source.
