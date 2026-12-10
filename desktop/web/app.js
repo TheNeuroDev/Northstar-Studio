@@ -234,7 +234,7 @@ const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Ob
 // Debug log: what this page saw (drops, retries, sleep/wake), never message text. Kept in localStorage until
 // the desktop has it, so events from a lost connection arrive later. Ends up in logs\chat-debug.log.
 const Dbg = (() => {
-  const V = 'b1210a', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
+  const V = 'b1210b', tag = Math.random().toString(36).slice(2, 6); let q = store.get('dbg', []), t = 0, busy = false;
   if (!Array.isArray(q)) q = [];
   function log(msg) {
     q.push(`${new Date().toISOString().slice(11, 23)} ${V}/${tag} ${String(msg).slice(0, 300)}`);
@@ -257,13 +257,24 @@ const Dbg = (() => {
   function layout(why) {
     const p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)';
     document.body.appendChild(p); const cs = getComputedStyle(p), r = s => { const e = document.querySelector(s); if (!e) return '-'; const b = e.getBoundingClientRect(); return `${Math.round(b.top)}-${Math.round(b.bottom)}`; };
-    log(`layout ${why} inner=${innerWidth}x${innerHeight} screen=${screen.width}x${screen.height} vv=${visualViewport ? Math.round(visualViewport.height) : '-'} client=${document.documentElement.clientHeight} safe=${cs.paddingTop}/${cs.paddingBottom} rail=${r('.siderail')} stage=${r('.ws-stage')}`);
+    log(`layout ${why} inner=${innerWidth}x${innerHeight} screen=${screen.width}x${screen.height} vv=${visualViewport ? Math.round(visualViewport.height) : '-'} client=${document.documentElement.clientHeight} safe=${cs.paddingTop}/${cs.paddingBottom} rail=${r('.siderail')} stage=${r('.ws-stage')} gap=${getComputedStyle(document.documentElement).getPropertyValue('--vp-gap')}`);
     p.remove();
   }
   addEventListener('load', () => setTimeout(() => layout('load'), 1500)); let lt = 0;
   addEventListener('resize', () => { clearTimeout(lt); lt = setTimeout(() => layout('resize'), 800); });
   return { log };
 })();
+// iOS home-screen apps (seen on iOS 26/27, WebKit bug 301108 and friends) can give the page a viewport that stops short of
+// the screen bottom (an iPhone 15 Pro: 793 of 852 px, the status-bar height), leaving a dead strip under the tab bar.
+// Measure it from the device instead of guessing: only in a home-screen app, upright, keyboard closed, and only a
+// plausible gap. CSS moves the tab bar down by --vp-gap. In Safari tabs and on other systems it stays 0.
+function fitViewport() {
+  const vv = window.visualViewport, upright = matchMedia('(orientation: portrait)').matches;
+  const kbClosed = !vv || Math.abs(vv.height - innerHeight) < 2;
+  const gap = navigator.standalone && upright && kbClosed ? screen.height - innerHeight : 0;
+  document.documentElement.style.setProperty('--vp-gap', (gap > 0 && gap <= 120 ? gap : 0) + 'px');
+}
+fitViewport(); addEventListener('resize', fitViewport); addEventListener('orientationchange', () => setTimeout(fitViewport, 300));
 const api = {
   status: () => req('/gw/status'),
   use: (engine, profile, force) => post('/gw/use', { engine, profile: profile || '', force: !!force }),

@@ -1176,12 +1176,14 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .chat-recent { display: none; }
 
 @media (max-width: 900px) {
-  :root { --rail-w: 0px; --tab-h: 60px; }   /* tab bar sits flush on the home-indicator area (no bottom safe-area padding), by request */
+  /* --vp-gap: how far the page's viewport stops short of the screen bottom in an iOS home-screen app (set by app.js, else 0).
+     The tab bar is moved down into that strip, so everything above it gets the space back. */
+  :root { --rail-w: 0px; --tab-bar: calc(60px + var(--safe-b)); --tab-h: calc(var(--tab-bar) - var(--vp-gap, 0px)); }
   body { padding-bottom: var(--tab-h); }
   .top .brand > .mark-link { display: inline-grid; }
   .top { flex-wrap: wrap; }
   .top-right { margin-left: auto; }
-  .siderail { top: auto; right: 0; width: auto; height: var(--tab-h); flex-direction: row; align-items: stretch; gap: 0; padding: 4px max(6px, env(safe-area-inset-left, 0px)) 0 max(6px, env(safe-area-inset-right, 0px));
+  .siderail { top: auto; right: 0; width: auto; height: var(--tab-bar); flex-direction: row; align-items: stretch; gap: 0; padding: 4px max(6px, env(safe-area-inset-left, 0px)) var(--safe-b) max(6px, env(safe-area-inset-right, 0px)); bottom: calc(-1 * var(--vp-gap, 0px));
     border-right: 0; border-top: 1px solid var(--line-2); background: rgba(9,9,13,.94); }
   .rail-mark { display: none; }
   .siderail .views { flex-direction: row; flex: 3; gap: 0; align-items: stretch; }
