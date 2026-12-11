@@ -250,7 +250,20 @@ function Sync-OpenCodeConfig {
 
 # (Re)start the OpenCode web workspace with the current settings.
 function Start-OpenCode {
-    Get-Engine 'code' | Stop-Process -Force -ErrorAction SilentlyContinue
+    # Wait until the old OpenCode is really gone (same trap as llama-server in Start-Llm): while it and its cmd
+    # wrapper exit they still hold opencode.log and the port, the new cmd's log redirect fails and nothing starts,
+    # yet a restart used to report "ok" and leave Code down (seen 2026-12-11).
+    $log = "$logs\opencode.log"
+    for ($i = 0; $i -lt 40; $i++) {
+        Get-Engine 'code' | Stop-Process -Force -ErrorAction SilentlyContinue
+        $free = -not (Get-Engine 'code') -and -not (Test-Listening $CodePort)
+        if ($free -and (Test-Path -LiteralPath $log)) {
+            try { [IO.File]::Open($log, 'Open', 'Write', 'None').Close() } catch { $free = $false }
+        }
+        if ($free) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $free) { Fail "the previous OpenCode did not exit (port $CodePort or $log still in use)" }
     # OpenCode itself starts in an empty folder: a session opened without a project then sees nothing.
     # Every real session is opened on one project folder in $CodeRoot and fenced to it.
     $CodeHome = "$root\code-home"
@@ -265,7 +278,10 @@ function Start-OpenCode {
     foreach ($v in $mk.Keys) { $envs += "set /p $v=<`"$($mk[$v])`"& " }   # add-on keys (secrets\mcp-<name>-token.txt)
     # OpenCode 1.x offers its web search tool only with this set (Exa's hosted search, no API key).
     if ($cs.websearch) { $envs += 'set OPENCODE_ENABLE_EXA=1& ' }
-    Start-Detached "$envs`"$CodeExe`" web --hostname 127.0.0.1 --port $CodePort" "$logs\opencode.log" $CodeHome
+    Start-Detached "$envs`"$CodeExe`" web --hostname 127.0.0.1 --port $CodePort" $log $CodeHome
+    # Only report a restart once the workspace answers.
+    for ($i = 0; $i -lt 60 -and -not (Test-Listening $CodePort); $i++) { Start-Sleep -Milliseconds 500 }
+    if (-not (Test-Listening $CodePort)) { Fail "OpenCode did not start (see $log)" }
 }
 
 switch ($Mode) {
