@@ -21,7 +21,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const MODES = ['image', 'edit', 'video', 'voice', 'music', 'clip'];
 const TEXT = { image: 'a lighthouse at dusk', edit: 'make it night', video: 'waves rolling in', voice: 'Hello there.', music: 'calm piano', clip: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' };
 
-function gateway(pix) {
+function gateway(pix, G) {
   const gallery = pix ? [{ id: 'job1-0', job: 'job1', kind: 'image', mode: 'generate', file: '2026-12/img1.png', thumb: 'thumbs/2026-12/img1.jpg',
     prompt: 'test picture', width: pix[0], height: pix[1], created: 1765000000000 }] : [];
   return async route => {
@@ -35,7 +35,8 @@ function gateway(pix) {
     }
     if (/\.(png|jpg)$/.test(p)) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
     if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
-    if (p === '/gw/status') return json(STATUS);
+    if (p === '/gw/status') return json({ ...STATUS, running: G.running });
+    if (p.startsWith('/gw/task/')) { G.running = []; return json({ status: 'done', entry: gallery[0] }); }
     if (p === '/gw/use') return json({ error: 'llm-busy' }, 409);          // Chat holds the GPU -> "The GPU is busy with Chat"
     if (p === '/gw/gallery') return json({ items: gallery, count: gallery.length });
     if (p === '/gw/chats') return json({ chats: [] });
@@ -73,17 +74,17 @@ const measure = async () => {
   for (const [sz, dev] of Object.entries(sizes)) for (const [pk, pix] of Object.entries(PIX)) {
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.addInitScript(() => { window.confirm = () => true; });
-    await ctx.route('**/*', gateway(pix));
+    // Studio opens on its start page: with a picture, an upscale finishes on load and puts it on the canvas.
+    const G = { running: pix ? [{ id: 'up1', kind: 'upscale', mode: '', title: 'test picture' }] : [] };
+    await ctx.route('**/*', gateway(pix, G));
     const page = await ctx.newPage(); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(pix ? 4500 : 1800);   // with a picture, let its 'saved' toast go
     for (const mode of MODES) {
       runs++;
       await page.evaluate(() => { const c = document.querySelector('#sleepCancel'); if (document.querySelector('#sleep.on') && c) c.click(); });
       await page.evaluate(() => scrollTo(0, 0)); await page.click(`#modes button[data-mode="${mode}"]`); await page.waitForTimeout(250);
-      if (pix) { await page.evaluate(() => { const t = document.querySelector('.grid .tile, .grid [data-id]'); if (t) t.click(); }); await page.waitForTimeout(250);
-        await page.evaluate(() => { const lb = document.querySelector('#lbClose, .lb .close'); if (lb && lb.offsetParent) lb.click(); }); }
       const ta = await page.$({ image: '#imgPrompt', edit: '#editPrompt', video: '#vidPrompt', voice: '#voiceText', music: '#musicPrompt', clip: '#clipUrl' }[mode]);
       if (ta && await ta.isVisible()) await ta.fill(TEXT[mode]);
       if (mode === 'edit') {   // Generate needs a source picture: the one on the canvas, or an upload

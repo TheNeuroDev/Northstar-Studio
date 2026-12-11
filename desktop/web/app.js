@@ -1492,6 +1492,8 @@ function resetStage() {
   $('#meta').classList.remove('on'); $('#strip').innerHTML = ''; layoutStage();
 }
 $('#expandBtn').onclick = () => { if (S.shown) openLb(S.shown); };
+// Close: back to the Studio start page (like New chat). A running job keeps its progress on the canvas.
+$('#homeBtn').onclick = () => { S.shown = null; if (S.jobs.size || S.tasks.size) $('#meta').classList.remove('on'); else resetStage(); };
 $('#remixBtn').onclick = () => { if (S.shown) remix(S.shown); };
 $('#rerollBtn').onclick = () => { if (S.shown) reroll(S.shown); };
 
@@ -1661,7 +1663,6 @@ async function loadGallery(force) {
   } else if (added.length || removed || force === 'reset' || !S.rendered) applyFilter();
   $('#archEmpty').hidden = items.length > 0;
   restoreSources();
-  if (!S.shown && items.length && !S.jobs.size && !S.tasks.size) showEntry(items[0]);
   syncGo();
 }
 function matches(it) {
