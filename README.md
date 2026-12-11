@@ -110,3 +110,11 @@ Nothing in that folder belongs in git. `.gitignore` already blocks the usual sus
 ## Models and licenses
 
 You choose the models; this repo ships none. Each model has its own license (some are non-commercial or research-only). Check it before you use a model's output commercially.
+
+## Disclaimer
+
+Northstar Studio is a bring-your-own-model system. You supply and run your own models, engines, add-ons and code. The authors and contributors of Northstar Studio don't review, control or endorse any third-party model, engine, add-on or code you load into it.
+
+Northstar Studio is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). The authors and contributors are not liable for any damage, data loss, security breach or other loss caused by models, add-ons or code you choose to download or run with it, including malicious code.
+
+Only download models and tools from sources you trust. You use Northstar Studio at your own risk.
