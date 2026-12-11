@@ -126,6 +126,8 @@ async function fakeGateway(route, mode) {
       check(await page.isVisible('#privSheet'), `${name}: turning on web search asks "Leave private mode?" first`);
       await shot('private-ask');
       await page.click('#privNo');
+      // The dialog's close event (which unticks the box) fires on the next task, not inside the click: wait for it.
+      await page.waitForFunction(() => !document.querySelector('#privSheet').open && !document.querySelector('#agWebsearch').checked, null, { timeout: 2000 }).catch(() => {});
       check(!AGENT.websearch && !(await page.isChecked('#agWebsearch')), `${name}: Keep it private leaves web search off`);
       await page.evaluate(() => document.querySelector('#agAdd').click());
       check(await page.isVisible('#mcpSheet') && /Context7/.test(await page.textContent('#mcpCat')), `${name}: Add lists the built-in add-ons`);
