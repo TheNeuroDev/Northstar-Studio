@@ -1211,10 +1211,12 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   .hero .idea { flex: none; max-width: 230px; }
   .go-wrap { bottom: var(--tab-h); }
 
-  /* Code on phones: buttons first, then projects */
+  /* Code on phones: a compact welcome (title on one line, like Studio's start page), then the buttons, then projects */
   .code-hero { padding: 18px; }
-  .code-hero h1, .code-hero > p { display: none; }
-  .code-hero .eyebrow { margin-bottom: 14px; }
+  .code-hero h1 { margin: 16px 0 8px; font-size: 30px; }
+  .code-hero h1 br { display: none; }
+  .code-hero h1 em { margin-left: .22em; }
+  .code-hero > p { margin: 0 0 16px; font-size: 14px; line-height: 1.45; }
   .sec-head { flex-wrap: wrap; }
   .sec-head span { overflow-wrap: anywhere; }
 
