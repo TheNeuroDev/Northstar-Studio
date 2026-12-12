@@ -2558,11 +2558,15 @@ const Chat = (() => {
     const c = C.cur; if (!c) return;
     $('#chatTitle').textContent = c.title || 'New chat';
     $('#chatHero').hidden = c.messages.length > 0;
-    msgs.innerHTML = '';
+    msgs.classList.remove('skim'); msgs.innerHTML = '';
     c.messages.forEach((m, i) => msgs.append(msgNode(m, i, i === c.messages.length - 1)));
     $('#thinkBtn').setAttribute('aria-pressed', !!pref.think);
     renderCtx(); syncSend();
-    if (toBottom) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+    if (toBottom) requestAnimationFrame(() => toEnd(false));
+    // Lay every message out once so the browser remembers its real height, then let it skip the ones off screen
+    // (.msgs.skim in app.css). Skipping keeps typing and streaming fast in long chats; the remembered heights keep
+    // scrolling steady and the end of the chat where it really is.
+    requestAnimationFrame(() => requestAnimationFrame(() => msgs.classList.add('skim')));
   }
   function renderLast() {
     const c = C.cur, i = c.messages.length - 1, m = c.messages[i];
@@ -2586,8 +2590,23 @@ const Chat = (() => {
   let raf = 0;
   function renderSoon() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const stick = nearBottom(); renderLast(); if (stick) thread.scrollTop = thread.scrollHeight; }); }
   const nearBottom = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
+  // Scroll to the end of the chat. From far up, jump to one screen above the end first, then glide the rest. If the
+  // end moves on the way (a message taking its real height), follow it for up to a second; stop if the user scrolls.
+  let endRun = 0;
+  function toEnd(smooth) {
+    const run = ++endRun, t0 = performance.now(); let h = thread.scrollHeight;
+    if (smooth && h - thread.scrollTop - thread.clientHeight > 2 * thread.clientHeight) thread.scrollTop = h - 2 * thread.clientHeight;
+    thread.scrollTo({ top: h, behavior: smooth ? 'smooth' : 'auto' });
+    const chase = () => {
+      if (run !== endRun || performance.now() - t0 > 1000) return;
+      if (thread.scrollHeight !== h) { h = thread.scrollHeight; thread.scrollTo({ top: h, behavior: smooth ? 'smooth' : 'auto' }); }
+      requestAnimationFrame(chase);
+    };
+    requestAnimationFrame(chase);
+  }
+  for (const e of ['wheel', 'touchstart']) thread.addEventListener(e, () => { endRun++; }, { passive: true });
   thread.addEventListener('scroll', () => $('#jumpBtn').classList.toggle('on', !nearBottom() && C.cur && C.cur.messages.length > 1), { passive: true });
-  $('#jumpBtn').onclick = () => thread.scrollTo({ top: thread.scrollHeight, behavior: 'smooth' });
+  $('#jumpBtn').onclick = () => toEnd(true);
   function renderCtx() {
     const c = C.cur, u = c && c.usage;
     const w = $('#ctxWrap'), N = C.nctx; w.hidden = !N; if (!N) return;
@@ -2615,7 +2634,15 @@ const Chat = (() => {
   }
 
   /* ----- composer ----- */
-  function autosizeIn() { input.style.height = 'auto'; input.style.height = Math.min(260, Math.max(54, input.scrollHeight)) + 'px'; }
+  // Grow the box with its text up to its CSS max-height (smaller on phones, so the answer above stays in view);
+  // past that the text scrolls inside the box. If the chat was at its end, keep it there while the box grows.
+  function autosizeIn() {
+    const stick = nearBottom(), before = input.offsetHeight;
+    input.style.height = 'auto';
+    const max = parseFloat(getComputedStyle(input).maxHeight) || 260;
+    input.style.height = Math.min(max, Math.max(54, input.scrollHeight)) + 'px';
+    if (stick && input.offsetHeight !== before) thread.scrollTop = thread.scrollHeight;
+  }
   input.addEventListener('input', () => { autosizeIn(); syncSend(); store.set('chatDraft', input.value); });
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover) and (pointer: fine)').matches) { e.preventDefault(); if (!C.streaming) send(); }

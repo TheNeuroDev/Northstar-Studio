@@ -675,7 +675,12 @@ body[data-view="chat"] #chatView, body[data-view="code"] #codeView { display: gr
 .chat-hero p { margin: 0 auto; max-width: 440px; color: var(--muted); }
 .chat-hero[hidden] { display: none; }
 
-.msg { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.msg { display: flex; flex-direction: column; gap: 8px; min-width: 0; contain-intrinsic-size: auto 320px; }
+/* Long chats: the browser skips layout and painting for messages that are off screen. Without this, every
+   keystroke in the message box re-laid out and re-composited the whole chat, so typing got slower with each
+   message until a phone stopped responding. render() in app.js lays every message out once first, so each one's
+   real height is remembered (contain-intrinsic-size: auto) and scrolling stays steady. */
+.msgs.skim .msg { content-visibility: auto; }
 .msg.user { align-items: flex-end; }
 .msg.user .bubble { max-width: min(560px, 88%); padding: 11px 15px; border-radius: 18px 18px 6px 18px; background: var(--surface-3); border: 1px solid var(--line); white-space: pre-wrap; word-wrap: break-word; font-size: 15px; }
 .msg .imgs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
@@ -723,7 +728,7 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .md th, .md td { padding: 7px 12px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }
 .md th { background: var(--surface); font-weight: 600; }
 
-.chat-compose { padding: 0 18px calc(14px + var(--safe-b)); }
+.chat-compose { position: relative; padding: 0 18px calc(14px + var(--safe-b)); }
 .chat-compose .inner { max-width: 780px; margin: 0 auto; }
 .chat-box { background: rgba(10,10,14,.75); }
 .edit-chip { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: 12.5px; color: var(--muted); }
@@ -772,7 +777,8 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .send[disabled] { filter: grayscale(.9) brightness(.5); box-shadow: none; cursor: not-allowed; }
 .send svg { width: 18px; height: 18px; }
 .chat-foot { margin: 9px 0 0; text-align: center; font-size: 12px; color: var(--faint); }
-.jump { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 3; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(16,16,23,.9); color: var(--muted); font-size: 12px; display: none; align-items: center; gap: 6px; }
+/* "Latest" sits just above the message box, however tall the box is. */
+.jump { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); z-index: 3; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(16,16,23,.9); color: var(--muted); font-size: 12px; display: none; align-items: center; gap: 6px; }
 .jump.on { display: inline-flex; }
 .jump svg { width: 14px; height: 14px; }
 .rail-scrim { display: none; }
@@ -1070,7 +1076,7 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
   .chat-foot { display: none; }
   #chatInput { font-size: 16px; }
   .chat-tools .send { margin-left: 0; }
-  .jump { bottom: 120px; }
+  #chatInput { max-height: 140px; }   /* about 5 lines; then the text scrolls inside the box */
   .tips { grid-template-columns: minmax(0, 1fr); }
   .proj { flex-direction: row; align-items: center; padding: 12px 14px; }
   .proj > div { min-width: 0; }
