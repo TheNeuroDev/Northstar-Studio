@@ -1,0 +1,83 @@
+// The Code start page shows its welcome (title + one line on what Code does) on phones too, like Studio's start page,
+// and New project still sits on the first screen. Fake gateway, no desktop, no GPU. Phone and desktop.
+//   node tests\code_welcome_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\code-welcome-*.png
+let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
+const { chromium, devices } = pw;
+const fs = require('fs'), path = require('path');
+const WEB = path.join(__dirname, '..', 'desktop', 'web');
+const SHOTS = process.env.SHOTS ? path.join(__dirname, 'shots') : null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const ORIGIN = 'http://northstar.test';
+const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] },
+  engines: { voice: 'Test Voice', music: 'Test Music' }, defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
+const STATUS = { engine: 'code', ready: true, profile: 'fast', profile_label: 'Test Fast', image: 'fast', llm: true, code: true, ws: true,
+  chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 0,
+  cost: { today_c: 1.2, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: false, running: [],
+  installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, code: true, clip: true } };
+const PROJECTS = [1, 2, 3].map(i => ({ name: 'project-' + i, git: i === 1, modified: 1765000000000 - i * 864e5 }));
+
+function gateway() {
+  return async route => {
+    const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
+    const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
+    const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
+    if (file) {
+      const f = path.join(WEB, file);
+      if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
+    }
+    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
+    if (p === '/gw/status') return json(STATUS);
+    if (p === '/gw/gallery') return json({ items: [], count: 0 });
+    if (p === '/gw/chats') return json({ chats: [] });
+    if (p === '/gw/memory') return json({ enabled: true, items: [] });
+    if (p === '/gw/code/projects') return json({ root: 'C:\\Northstar\\Code', port: 8443, projects: PROJECTS, publicHost: 'northstar.test' });
+    if (p === '/gw/code/models') return json({ models: [{ file: 'test.gguf', name: 'Test Chat', bytes: 2e10 }], current: 'test.gguf', chat: 'test.gguf', chat_name: 'Test Chat' });
+    if (p === '/gw/code/chats') return json({ chats: [] });
+    if (p === '/gw/voice/voices') return json({ voices: [] });
+    if (p.startsWith('/gw/') || p.startsWith('/llm/') || p.startsWith('/sdcpp/')) return m === 'GET' ? json({}) : json({ ok: true });
+    return route.fulfill({ status: 404, body: '' });
+  };
+}
+
+// What the Code start page shows: welcome title + text visible, and where New project ends up.
+const state = () => {
+  const vis = e => { if (!e || e.offsetParent === null) return false; const s = getComputedStyle(e), r = e.getBoundingClientRect();
+    return s.visibility !== 'hidden' && +s.opacity > 0 && r.width > 0 && r.height > 0; };
+  const h1 = document.querySelector('.code-hero h1'), p = document.querySelector('.code-hero > p'), go = document.querySelector('#codeNew');
+  const r = go.getBoundingClientRect(), hr = h1.getBoundingClientRect();
+  return { view: document.body.dataset.view, title: vis(h1), text: vis(p), titleText: h1.textContent.replace(/\s+/g, ' ').trim(),
+    titleFits: hr.right <= innerWidth + 1 && h1.scrollWidth <= h1.clientWidth + 1,
+    goOnScreen: vis(go) && r.bottom <= innerHeight, goBottom: Math.round(r.bottom), vh: innerHeight };
+};
+
+(async () => {
+  const opts = { headless: true };
+  let browser;
+  try { browser = await chromium.launch({ ...opts, channel: 'msedge' }); } catch { browser = await chromium.launch(opts); }
+  const sizes = { phone: { ...devices['iPhone 13'] }, 'small-phone': { ...devices['iPhone SE'] }, desktop: { viewport: { width: 1440, height: 900 } } };
+  let fails = 0, runs = 0;
+  const check = (ok, msg) => { runs++; if (!ok) fails++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); };
+  for (const [sz, dev] of Object.entries(sizes)) {
+    const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
+    await ctx.route('**/*', gateway());
+    const page = await ctx.newPage(); const errs = [];
+    page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
+    await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.querySelector('#projGrid a, #projGrid .proj'), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+    // The fake desktop has no real workspace: close the loading screen if it is still up, like the page does once Code is ready.
+    await page.evaluate(() => { const b = document.querySelector('#boot'); if (b) b.style.display = 'none'; });
+    const s = await page.evaluate(state);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-welcome-${sz}.png`) });
+    check(s.view === 'code', `${sz}: Code view is open (${s.view})`);
+    check(s.title && s.text, `${sz}: welcome shows ("${s.titleText}" + intro line)`);
+    check(s.titleFits, `${sz}: the welcome title fits the screen width`);
+    check(s.goOnScreen, `${sz}: New project is on the first screen (bottom ${s.goBottom} of ${s.vh})`);
+    check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  await browser.close();
+  console.log(fails ? `${fails} of ${runs} failed` : `all ${runs} ok`);
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
