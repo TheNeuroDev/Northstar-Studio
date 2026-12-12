@@ -1400,13 +1400,23 @@ function showProgress(w) {
     const t = w, secs = (Date.now() - t.t0) / 1000;
     const est = t.kind === 'voice' ? estimateTask('voice', t.title) : t.kind === 'music' ? estimate('music') : 30;
     pct = t.kind === 'clip' ? 3 + 95 * Math.max(0, Math.min(1, +t.pct || 0)) : Math.min(92, 6 + 86 * (est ? secs / est : 0.5));
-    if (t.kind === 'clip') { const pc = Math.round((+t.pct || 0) * 100); label = `<strong>Clipping</strong> · ${esc(String(t.progress || 'Starting').slice(0, 60))}${pc > 0 ? ' · ' + pc + '%' : ''}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; renderClipJob(t); return; }
+    if (t.kind === 'clip') { const pc = Math.round((+t.pct || 0) * 100); label = `<strong>Clipping</strong> · ${esc(plainProgress(t.progress) || 'Starting')}${pc > 0 ? ' · ' + pc + '%' : ''}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; renderClipJob(t); return; }
     label = `<strong>${t.label}</strong>`;
-    if (t.progress) label += ' · ' + esc(String(t.progress).slice(0, 60));
+    const say = plainProgress(t.progress);
+    if (say) { if (say.toLowerCase() !== String(t.label).toLowerCase()) label += ' · ' + esc(say); }
     else if (t.stage && !['starting', 'speaking', 'upscaling'].includes(t.stage)) label += ' · ' + esc(t.stage);
   }
   $('#bar').classList.add('on'); $('#bar').style.width = pct + '%';
   $('#hud').classList.add('on'); $('#hudText').innerHTML = label;
+}
+// Engines hand over their last log line as progress (ACE-Step: "06:29:35 | INFO | loading 5Hz LM tokenizer...",
+// loguru: "2026-12-12 06:29:35.123 | INFO | module:func:42 - message"). Show only the message, in plain words.
+function plainProgress(s) {
+  let m = String(s || '').replace(/\s+/g, ' ').trim();
+  m = m.replace(/^\[?\d{4}-\d{2}-\d{2}[ T]?/, '').replace(/^\d{1,2}:\d{2}(:\d{2}([.,]\d+)?)?\]?\s*/, '');
+  m = m.replace(/^(\|\s*)?(TRACE|DEBUG|INFO|SUCCESS|WARNING|WARN|ERROR|CRITICAL)\s*\|\s*/i, '').replace(/^\|\s*/, '');
+  m = m.replace(/^[\w.<>-]+:[\w.<>-]+:\d+\s+-\s+/, '');
+  return m ? m[0].toUpperCase() + m.slice(1, 160) : '';
 }
 function estimateTask(kind, text) { const r = rateFor(g => kindOf(g) === kind, g => (g.prompt || '').length) || FALLBACK_RATE.voice; return r * (text || '').length / 1000; }
 function hideProgress() { $('#bar').classList.remove('on'); $('#hud').classList.remove('on'); setTimeout(() => { if (!S.jobs.size && !S.tasks.size) $('#bar').style.width = '0'; }, 500); }
@@ -1943,7 +1953,7 @@ function clipJobRow(t) {
   const top = el('div', 'clip-job-top');
   top.append(el('b', null, t.title && t.title !== 'YouTube video' && t.title !== 'Video link' ? t.title : 'Fetching the video…'), el('span', null, pc + '%'));
   const bar = el('div', 'clip-job-bar'); const fill = el('i'); fill.style.width = Math.max(3, pc) + '%'; bar.append(fill);
-  const sub = el('div', 'clip-job-sub', t.progress || 'Starting');
+  const sub = el('div', 'clip-job-sub', plainProgress(t.progress) || 'Starting');
   const stop = el('button', 'tool'); stop.type = 'button';
   const stopping = /^Cancelling/.test(t.progress || '');
   stop.innerHTML = IC.x + (stopping ? 'Cancelling…' : 'Cancel'); stop.disabled = stopping;

@@ -109,15 +109,20 @@ img { display: block; max-width: 100%; }
 .final.instant { opacity: 1; animation: none; }
 .bar { position: absolute; left: 0; top: 0; height: 3px; width: 0; z-index: 3; background: var(--grad); box-shadow: 0 0 16px rgba(255,93,143,.8); transition: width .5s var(--ease), opacity .4s; opacity: 0; }
 .bar.on { opacity: 1; }
+/* Progress pill. Centred with left/right + auto margins (not left:50% + translate) so its width is capped by the
+   canvas: long engine messages end in "…" inside the pill instead of running off both edges of a phone. */
 .hud {
-  position: absolute; left: 50%; bottom: 20px; transform: translate(-50%, 12px); z-index: 4;
-  display: inline-flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 999px;
+  position: absolute; left: 12px; right: 12px; bottom: 20px; margin: 0 auto; width: fit-content; max-width: calc(100% - 24px);
+  transform: translateY(12px); z-index: 4;
+  display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 999px;
   background: rgba(12,12,18,.72); border: 1px solid var(--line-2);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   font-size: 13px; color: var(--muted); white-space: nowrap; opacity: 0; pointer-events: none;
   transition: opacity .3s, transform .4s var(--ease);
 }
-.hud.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.hud.on { opacity: 1; transform: none; pointer-events: auto; }
+.hud > * { flex: none; }
+.hud > #hudText { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hud strong { color: var(--text); font-weight: 600; }
 .hud .t { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.15); border-top-color: var(--rose); animation: spin .8s linear infinite; flex: none; }
@@ -538,8 +543,12 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
   .audio-stage { position: relative; inset: auto; padding: 14px; }
   /* The canvas is one grid cell on phones: hero, audio stage and the GPU notice (.sleep) stack in it,
      so the canvas grows to the tallest of them and the notice and its buttons are never cut off. */
-  .canvas { display: grid; }
+  .canvas { display: grid; grid-template-columns: minmax(0, 1fr); }
   .canvas > .hero, .canvas > .audio-stage, .canvas > .sleep { grid-area: 1 / 1; }
+  /* The progress pill gets its own row under the welcome / song card, so it never covers the title or the card.
+     Over a picture it stays floating on the picture's bottom edge (nothing to cover there). */
+  .canvas:not(.has-frame) > .hud { grid-area: 2 / 1; position: relative; left: auto; right: auto; bottom: auto; margin: 0 12px 14px; justify-self: center; max-width: calc(100% - 24px); }
+  .canvas:not(.has-frame) > .hud:not(.on) { display: none; }
   .sleep { position: relative; inset: auto; padding: 16px; }
   .archive, .canvas { scroll-margin-top: 128px; }
     .canvas.audio-mode { height: auto !important; }
