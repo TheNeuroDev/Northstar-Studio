@@ -2554,19 +2554,28 @@ const Chat = (() => {
     }
     return a;
   }
+  let renderGen = 0;   // counts render() calls, so a late skim() of an older render does nothing
   function render(toBottom) {
     const c = C.cur; if (!c) return;
     $('#chatTitle').textContent = c.title || 'New chat';
     $('#chatHero').hidden = c.messages.length > 0;
-    msgs.classList.remove('skim'); msgs.innerHTML = '';
+    const g = ++renderGen; msgs.classList.remove('skim'); msgs.innerHTML = '';
     c.messages.forEach((m, i) => msgs.append(msgNode(m, i, i === c.messages.length - 1)));
     $('#thinkBtn').setAttribute('aria-pressed', !!pref.think);
     renderCtx(); syncSend();
     if (toBottom) requestAnimationFrame(() => toEnd(false));
-    // Lay every message out once so the browser remembers its real height, then let it skip the ones off screen
-    // (.msgs.skim in app.css). Skipping keeps typing and streaming fast in long chats; the remembered heights keep
-    // scrolling steady and the end of the chat where it really is.
-    requestAnimationFrame(() => requestAnimationFrame(() => msgs.classList.add('skim')));
+    requestAnimationFrame(() => requestAnimationFrame(() => skim(g)));
+  }
+  // Lay every message out once, give each its measured height as its stand-in size, then let the browser skip the
+  // ones off screen (.msgs.skim in app.css). Skipping keeps typing and streaming fast in long chats; the measured
+  // heights keep scrolling steady and the end of the chat where it really is. Measured here rather than left to the
+  // browser's remembered size ('auto'), which some Chromium builds (Edge on Windows) don't record before the first skip.
+  function skim(g) {
+    if (g !== renderGen) return;   // a newer render() took over
+    if (!msgs.offsetWidth) { setTimeout(() => skim(g), 400); return; }   // chat not on screen yet: measure once it is
+    const ns = [...msgs.children], hs = ns.map(n => n.offsetHeight);   // one layout for all
+    ns.forEach((n, k) => { n.style.containIntrinsicSize = `auto ${hs[k]}px`; });
+    msgs.classList.add('skim');
   }
   function renderLast() {
     const c = C.cur, i = c.messages.length - 1, m = c.messages[i];

@@ -678,8 +678,8 @@ body[data-view="chat"] #chatView, body[data-view="code"] #codeView { display: gr
 .msg { display: flex; flex-direction: column; gap: 8px; min-width: 0; contain-intrinsic-size: auto 320px; }
 /* Long chats: the browser skips layout and painting for messages that are off screen. Without this, every
    keystroke in the message box re-laid out and re-composited the whole chat, so typing got slower with each
-   message until a phone stopped responding. render() in app.js lays every message out once first, so each one's
-   real height is remembered (contain-intrinsic-size: auto) and scrolling stays steady. */
+   message until a phone stopped responding. render() in app.js lays every message out once first and sets each
+   one's measured height as its stand-in size (skim()), so scrolling stays steady. */
 .msgs.skim .msg { content-visibility: auto; }
 .msg.user { align-items: flex-end; }
 .msg.user .bubble { max-width: min(560px, 88%); padding: 11px 15px; border-radius: 18px 18px 6px 18px; background: var(--surface-3); border: 1px solid var(--line); white-space: pre-wrap; word-wrap: break-word; font-size: 15px; }
