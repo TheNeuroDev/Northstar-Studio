@@ -81,9 +81,11 @@ function gateway(chat) {
   const steady = await page.evaluate(async () => {
     const t = document.getElementById('thread'), h0 = t.scrollHeight, f = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     let worst = 0; for (let y = t.scrollHeight; y > 0; y -= t.clientHeight * 3) { t.scrollTop = y; await f(); worst = Math.max(worst, Math.abs(t.scrollHeight - h0)); }
-    return { worst, skim: document.getElementById('msgs').classList.contains('skim') };
+    const sized = [...document.querySelectorAll('#msgs .msg')].every(n => /\d+px/.test(n.style.containIntrinsicSize));
+    return { worst, sized, skim: document.getElementById('msgs').classList.contains('skim') };
   });
   check(steady.skim, 'phone: off-screen messages are skipped once the chat is laid out');
+  check(steady.sized, 'phone: every message keeps its measured height as its stand-in size (not left to the browser to remember)');
   check(steady.worst < 5, `phone: the chat's length stays the same while scrolling through it (moved ${steady.worst} px)`);
   await page.evaluate(() => { const t = document.getElementById('thread'); t.scrollTop = t.scrollHeight; }); await page.waitForTimeout(300);
   check(await page.isVisible('text=END-OF-ANSWER-299'), 'phone: the last answer is in view at the end of the chat');
