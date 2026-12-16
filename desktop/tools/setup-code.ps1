@@ -1,27 +1,44 @@
-# Sets up Northstar's Code mode on the desktop (run once, as the Windows user that runs the gateway):
-#   - OpenCode (MIT) in C:\AI\tools\opencode
-#   - its config, pointing at the local llama-server (model alias "northstar-chat")
-#   - a random password for its web UI in C:\AI\secrets\opencode-password.txt
+# Sets up Northstar's Code mode on the desktop (run as the Windows user that runs the gateway, from an admin
+# PowerShell; safe to run again, also to move from OpenCode 1 to 2):
+#   - OpenCode 2 (MIT) in C:\AI\tools\opencode: the version pinned below, checked against its SHA-256
+#   - OpenCode's system config folder %ProgramData%\opencode, where Northstar writes its settings (mode.ps1
+#     Sync-OpenCodeConfig): only administrators may change it, so a project or the agent can't loosen them
+#   - a random password for your Code sign-in in C:\AI\secrets\opencode-password.txt (if there is none yet)
 #   - the projects folder C:\Northstar\Code
 #   - tailscale serve: https://<desktop>.ts.net:8443 -> Northstar's sign-in gate 127.0.0.1:4097 -> OpenCode 4096
 #   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1
+# To move to a newer OpenCode: check its release notes (the settings Northstar writes, plugins and the API it uses),
+# set $Version and $Sha256 from the release page, run this again, then Restart workspace in Code > Settings.
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 . "$Root\llm-config.ps1"   # Get-NorthstarPaths: where Code projects live
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$Version = '2.5.1'
+$Sha256 = '0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430'   # opencode-windows-x64.zip of that release
 $Dir = "$Root\tools\opencode"
 New-Item -ItemType Directory -Force -Path $Dir, "$Root\secrets", (Get-NorthstarPaths).code | Out-Null
 
-if (-not (Test-Path "$Dir\opencode.exe")) {
-    $zip = Join-Path $env:TEMP 'opencode-windows-x64.zip'
-    & curl.exe -L --fail -s -S -o $zip 'https://github.com/sst/opencode/releases/latest/download/opencode-windows-x64.zip'
+$have = if (Test-Path "$Dir\opencode.exe") { "$(& "$Dir\opencode.exe" --version 2>$null)".Trim() -replace '^[^\d]*', '' } else { '' }
+if ($have -ne $Version) {
+    if (Get-Process opencode -ErrorAction SilentlyContinue) { throw 'OpenCode is running: stop the Code workspace first (mode.ps1 stop, or close Code), then run this again.' }
+    $zip = Join-Path $env:TEMP "opencode-$Version-windows-x64.zip"
+    & curl.exe -L --fail -s -S -o $zip "https://github.com/anomalyco/opencode/releases/download/v$Version/opencode-windows-x64.zip"
     if ($LASTEXITCODE) { throw "OpenCode download failed (curl exit $LASTEXITCODE)" }
-    Expand-Archive -Path $zip -DestinationPath $Dir -Force
-    $exe = Get-ChildItem $Dir -Recurse -Filter opencode.exe | Select-Object -First 1
+    if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $Sha256) { Remove-Item $zip -Force; throw 'The OpenCode download does not match its expected SHA-256: nothing was installed.' }
+    $tmp = "$Dir.new"; if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    $exe = Get-ChildItem $tmp -Recurse -Filter opencode.exe | Select-Object -First 1
     if (-not $exe) { throw 'opencode.exe not found in the download' }
-    if ($exe.DirectoryName -ne $Dir) { Move-Item $exe.FullName "$Dir\opencode.exe" -Force }
+    if ($have) { New-Item -ItemType Directory -Force "$Root\archive" | Out-Null; Copy-Item "$Dir\opencode.exe" "$Root\archive\opencode-$have.exe" -Force -ErrorAction SilentlyContinue }   # the old one, for a rollback
+    Move-Item $exe.FullName "$Dir\opencode.exe" -Force
+    Remove-Item $tmp -Recurse -Force; Remove-Item $zip -Force
+    # The sign-in gate runs on a copy of this binary; mode.ps1 copies it again when it differs.
+    Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 Write-Output ("opencode " + (& "$Dir\opencode.exe" --version))
+
+$sys = Lock-OcSystemDir   # llm-config.ps1
+Write-Output "locked $sys (administrators change it, everyone else reads)"
 
 $pwFile = "$Root\secrets\opencode-password.txt"
 if (-not (Test-Path $pwFile)) {
@@ -30,36 +47,6 @@ if (-not (Test-Path $pwFile)) {
     $b = New-Object byte[] 20; $rng.GetBytes($b)
     Set-Content -Path $pwFile -Value (-join ($b | ForEach-Object { $chars[$_ % $chars.Length] })) -NoNewline
 }
-
-$cfgDir = Join-Path $env:USERPROFILE '.config\opencode'
-New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
-$cfg = @'
-{
-  "$schema": "https://opencode.ai/config.json",
-  "provider": {
-    "northstar": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "Northstar desktop",
-      "options": { "baseURL": "http://127.0.0.1:8099/v1" },
-      "models": {
-        "northstar-chat": {
-          "name": "Northstar local model",
-          "limit": { "context": 131072, "output": 16384 }
-        }
-      }
-    }
-  },
-  "enabled_providers": ["northstar"],
-  "model": "northstar/northstar-chat",
-  "small_model": "northstar/northstar-chat",
-  "autoupdate": false,
-  "share": "disabled",
-  "permission": { "edit": "allow", "bash": "ask" }
-}
-'@
-$cfgFile = Join-Path $cfgDir 'opencode.json'
-if (-not (Test-Path $cfgFile)) { [IO.File]::WriteAllText($cfgFile, $cfg) ; Write-Output "wrote $cfgFile" }
-else { Write-Output "kept existing $cfgFile" }
 
 $ts = 'C:\Program Files\Tailscale\tailscale.exe'
 & $ts serve --bg --https=8443 http://127.0.0.1:4097 | Out-Null   # the gate (mode.ps1 code/gate starts it)

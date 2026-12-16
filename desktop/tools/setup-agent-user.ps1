@@ -7,7 +7,8 @@
 #   2. locks Northstar's folders (engine, Studio, Chats, Code and the folder that holds them) to SYSTEM,
 #      Administrators and you: Windows' default lets every account on the PC change folders made at the top of a drive
 #   3. the agent may change only the Code folder's projects and its own folder (<engine>\agent\home); it may read
-#      OpenCode and its config (<engine>\agent\config), which it can't change
+#      OpenCode, its config (<engine>\agent\config) and Northstar's OpenCode settings (%ProgramData%\opencode),
+#      which it can't change
 #   4. other folders at the top of your drives (and the shared Public user folder) get a "deny" for the agent only,
 #      and so does anything made at the top of the system drive later
 #   5. scheduled task "Northstar Code Agent" starts OpenCode as the agent (mode.ps1 code / ocsync use it)
@@ -80,6 +81,7 @@ icacls $paths.code /grant "*${sid}:(OI)(CI)(IO)M" "*${sid}:RX" /Q | Out-Null
 # OpenCode itself (and the sign-in gate's copy of it are not needed by the agent).
 icacls "$Root\tools\opencode" /grant "*${sid}:(OI)(CI)RX" /Q | Out-Null
 Say "agent may change: $($paths.code) (projects), $AgentHome; may read: $AgentDir, $Root\tools\opencode"
+Say "OpenCode settings folder locked: $(Lock-OcSystemDir) (Northstar writes it; the agent may only read it)"
 
 # 4. Everything else at the top of the drives.
 $skip = @('Windows', 'Program Files', 'Program Files (x86)', 'ProgramData', 'Users', '$Recycle.Bin', 'System Volume Information', 'Recovery', 'PerfLogs', 'Documents and Settings', '$WinREAgent', 'OneDriveTemp')
@@ -156,7 +158,7 @@ if ((Test-Path -LiteralPath $oldData) -and -not (Test-Path -LiteralPath "$AgentH
 Save-AgentSandbox $sb
 Write-Output "ok: $AgentUser set up"
 
-# Write OpenCode's config into the new place and protect the projects; start it again (as the agent) if it ran.
+# Write OpenCode's settings; start it again (as the agent) if it ran.
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\mode.ps1" $(if ($wasRunning) { 'workspace' } else { 'ocsync' })
 if (-not $SkipTest) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\agent-sandbox-test.ps1"

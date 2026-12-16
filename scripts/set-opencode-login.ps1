@@ -2,7 +2,7 @@
 #   Right-click > Run with PowerShell, or:  powershell -ExecutionPolicy Bypass -File scripts\set-opencode-login.ps1
 # Asks for the new username and password here, sends them over SSH on stdin (never on a command line or
 # in a file on this laptop), writes C:\AI\secrets\opencode-username.txt / opencode-password.txt on the
-# desktop, and restarts OpenCode so the new login takes effect. -Check only tests the connection.
+# desktop. The sign-in gate checks it at the next sign-in. -Check only tests the connection.
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'   # Windows OpenSSH: uses this laptop's ssh-agent key
@@ -20,9 +20,7 @@ if (-not $u -or -not $p) { 'username or password was empty: nothing changed'; ex
 $enc = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllText("$R\secrets\opencode-username.txt", $u, $enc)
 [IO.File]::WriteAllText("$R\secrets\opencode-password.txt", $p, $enc)
-Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force
-powershell -NoProfile -ExecutionPolicy Bypass -File "$R\mode.ps1" code   # scripts are blocked by default over SSH
-'OpenCode login changed.'
+'Code login changed.'   # the sign-in gate reads it on every sign-in: no restart needed
 '@
 $remote = $remote.Replace('__ROOT__', $Northstar.desktopRoot)
 $enc64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($remote))

@@ -28,7 +28,7 @@ async function run(browser, name, opts) {
   const frameSrc = () => page.evaluate(() => (document.querySelector('#wsStage iframe') || {}).src || '');
   const openFromProjects = async () => {
     await page.locator('#projGrid a.proj', { hasText: proj }).click();
-    await page.waitForFunction(s => ((document.querySelector('#wsStage iframe') || {}).src || '').includes(s + '/session/ses'), seg, { timeout: 20000 });
+    await page.waitForFunction(s => ((document.querySelector('#wsStage iframe') || {}).src || '').includes('/session/ses') && localStorage.getItem('northstar.code.ws.dir') === JSON.stringify(s), made.path, { timeout: 20000 });
   };
   const menu = async () => { if (await page.isHidden('#wsChatMenu')) await page.click('#wsChats'); await page.waitForSelector('#wsChatMenu .occ-row .occ-open', { timeout: 15000 }); };
   const rows = () => page.$$eval('#wsChatMenu .occ-row', rs => rs.map(r => ({ cur: r.classList.contains('cur'), t: (r.querySelector('b') || {}).textContent })));
@@ -44,7 +44,7 @@ async function run(browser, name, opts) {
       catch (e) { throw new Error('sign-in card stayed up: "' + (await page.textContent('#wsAuthErr').catch(() => '?')) + '" button=' + (await page.textContent('#wsSignIn').catch(() => '?'))); }
     }
     // 1. A project with no chats gets one, and the frame opens it by id (not a blank /session).
-    await page.waitForFunction(s => ((document.querySelector('#wsStage iframe') || {}).src || '').includes(s + '/session/ses'), seg, { timeout: 20000 });
+    await page.waitForFunction(s => ((document.querySelector('#wsStage iframe') || {}).src || '').includes('/session/ses') && localStorage.getItem('northstar.code.ws.dir') === JSON.stringify(s), made.path, { timeout: 20000 });
     const id1 = await remembered(); assert(id1 && (await frameSrc()).endsWith('/session/' + id1), 'first chat not opened: ' + (await frameSrc()));
     await page.waitForSelector('#wsChats:not([hidden])');
     log(`  ${name}: opened with chat ${id1}`);
@@ -72,7 +72,7 @@ async function run(browser, name, opts) {
     for (let t = 0; t < 40 && !fr; t++) { fr = page.frames().find(f => f.url().startsWith(WS) && f.url().endsWith('/session/' + id1)) || null; if (!fr) await page.waitForTimeout(250); }
     assert(fr, 'OpenCode frame never reached ' + id1 + ': ' + page.frames().map(f => f.url()).join(' | '));
     await fr.waitForLoadState('load'); await page.waitForTimeout(1500);
-    await fr.evaluate(([s, i]) => history.pushState({}, '', '/' + s + '/session/' + i), [seg, id2]);
+    await fr.evaluate(([s, i]) => history.pushState({}, '', location.pathname.replace(/\/session\/.*$/, '') + '/session/' + i), [0, id2]);
     await page.waitForFunction(([k, i]) => JSON.parse(localStorage.getItem('northstar.code.chat.' + k)) === i, [seg, id2], { timeout: 8000 });
     log(`  ${name}: chat picked inside OpenCode remembered`);
     // 6. The bug: leave the workspace and come back -> same chat, not a new one.

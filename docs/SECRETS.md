@@ -8,6 +8,7 @@
 |---|---|---|
 | Northstar Code (OpenCode) password | `C:\AI\secrets\opencode-password.txt` (desktop) | `setup-code.ps1` makes a random one |
 | Northstar Code username (optional, default `opencode`) | `C:\AI\secrets\opencode-username.txt` | you, or `scripts\set-opencode-login.ps1` |
+| OpenCode's own server key (new random one at every start; only the gate uses it) | `C:\AI\secrets\opencode-server-key.txt` | `mode.ps1`, automatically |
 | Code sign-in sessions (hashes only) | `C:\AI\secrets\code-gate-sessions.txt` | the gate, automatically |
 | Desktop tailnet name | `C:\AI\config\northstar.json` → `publicHost` | you (copy `desktop\config\northstar.example.json`) |
 | Laptop settings: page URL, SSH target, laptop folder | `northstar.config.json` in the repo root (gitignored) | you (copy `northstar.config.example.json`) |

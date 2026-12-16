@@ -22,14 +22,18 @@ $logs = "$root\logs"
 . "$root\llm-config.ps1"
 $LlmPort  = 8099   # not 8080: other vendors' services often take that one
 
-# Code workspace: OpenCode's web UI (tools\setup-code.ps1 installs it), password in C:\AI\secrets.
+# Code workspace: OpenCode 2's web UI (tools\setup-code.ps1 installs it). Your Code sign-in (secrets\opencode-username.txt,
+# opencode-password.txt) is checked by the gate; OpenCode itself gets a new random key at each start (Start-OpenCode).
 $CodeExe  = "$root\tools\opencode\opencode.exe"
 $CodePort = 4096
 $CodeRoot = (Get-NorthstarPaths).code   # C:\AI\config\paths.json; one folder per Northstar Code thread
-$CodePass = "$root\secrets\opencode-password.txt"
-$CodeUser = "$root\secrets\opencode-username.txt"
-$OcDirs = Get-OcDirs   # OpenCode's config/data folders: the agent's own (agent user set up) or OpenCode's defaults
-$OcConfig = Join-Path $OcDirs.config 'opencode\opencode.json'
+$CodeKey  = "$root\secrets\opencode-server-key.txt"
+$OcDirs = Get-OcDirs   # OpenCode's data folders: the agent's own (agent user set up) or OpenCode's defaults
+# Northstar's OpenCode settings go in OpenCode's system config folder (%ProgramData%\opencode): it outranks the
+# user's and every project's opencode.json, and its policies can't be loosened by them (checked on OpenCode 2.5.1).
+# Only administrators can change it (tools\setup-code.ps1 locks it). Without admin rights (the gateway started by
+# hand, not as its task) the user-level config is used instead, which a project can override.
+$OcSys = "$env:ProgramData\opencode"
 
 $ImgExe   = "$root\sd\sd-server.exe"
 $ImgPort  = 1234
@@ -158,13 +162,13 @@ function Start-Llm($role) {
     Save-LlmState @{ sig = $sig; aliases = $aliases; role = $role; pid = $p.Id; oc = '' }
     return 'started'
 }
-# House rules for the agent, read by OpenCode from its global config folder (AGENTS.md).
-function Sync-AgentRules($cs) {
+# House rules for the agent: northstar-rules.md in the config folder, given to every chat ("instructions").
+function Sync-AgentRules($cs, $dir) {
     $shellRule = if ($cs.bash -eq 'allow') { '- Shell commands run without asking. Keep them few, stay in the project folder, and never delete anything outside it.' }
                  else { '- Shell commands ask the user first. Keep them few.' }
     # The user may not read code: every command comes with plain words in the chat (setting 'explain', on by default).
-    # OpenCode's shell tool has no description field and its approve/deny card shows only the command, so the reply
-    # text is the only place; Sync-OcPlugins installs the plugin that enforces it.
+    # OpenCode's approve/deny card shows only the command, so the reply text is the only place; Sync-OcPlugins
+    # installs the plugin that enforces it.
     if ($cs.explain) { $shellRule += "`n- Right before each shell command, tell the user in one or two plain sentences what it does, what it changes on`n  their PC, and whether it uses the internet. Write them as normal reply text, not only in your thinking:`n  Northstar refuses a shell command that comes without them." }
     $fenceRule = if ($cs.fence) { "- Work only inside the current project folder (the folder this session was opened in). Create every file`n  there, in sub-folders if useful. Never read, write or list anything outside it." }
                  else { "- Create new files inside the current project folder. You may read and change files elsewhere on this PC only`n  when the user asks for it." }
@@ -190,18 +194,22 @@ $shellRule
 $mcpRule
 $ghRule
 "@
-    $f = Join-Path (Split-Path $OcConfig) 'AGENTS.md'
+    $f = Join-Path $dir 'northstar-rules.md'   # listed in "instructions" (Sync-OpenCodeConfig)
     $cur = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '' }
-    if ($cur -ne $rules) { [IO.File]::WriteAllText($f, $rules, (New-Object Text.UTF8Encoding $false)) }
+    if ($cur -ne $rules) { [IO.File]::WriteAllText($f, $rules, (New-Object Text.UTF8Encoding $false)); return $true }
+    return $false
 }
-# Northstar's OpenCode plugins (tools\northstar-*.js), copied into OpenCode's global plugins folder. OpenCode loads
-# plugins only when it starts, so returns $true when one changed (the 'code' mode then restarts it).
+# Northstar's OpenCode plugins (tools\northstar-*.js), copied into the config folder's plugins\ (OpenCode loads every
+# .js there; a policy lets only these run). OpenCode loads plugins when it starts, so returns $true when one changed.
 #   northstar-shell-explain.js: a shell command runs only after plain words the user can see (house rule above;
 #   removed when the user turns the 'explain' setting off).
-function Sync-OcPlugins($cs) {
-    $dir = Join-Path (Split-Path $OcConfig) 'plugins'
+function Sync-OcPlugins($cs, $dir) {
+    $dir = Join-Path $dir 'plugins'
     $changed = $false
     $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain }
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.js' -File -ErrorAction SilentlyContinue)) {
+        if (-not $want.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force; $changed = $true }   # only Northstar's own
+    }
     foreach ($name in $want.Keys) {
         $dst = Join-Path $dir $name
         if (-not $want[$name]) {
@@ -219,42 +227,64 @@ function Sync-OcPlugins($cs) {
     }
     return $changed
 }
-# OpenCode's provider entry follows code-model.json. Returns $true when opencode.json or a Northstar plugin changed.
+# The folder Northstar writes OpenCode's settings to: the system folder when this runs with admin rights, else the
+# user-level one (see $OcSys).
+function Get-OcConfigDir {
+    try {
+        New-Item -ItemType Directory -Force $OcSys | Out-Null
+        $t = Join-Path $OcSys '.northstar-write-test'; [IO.File]::WriteAllText($t, ''); Remove-Item -LiteralPath $t -Force
+        return $OcSys
+    } catch { return (Join-Path $OcDirs.config 'opencode') }
+}
+# OpenCode's settings from code-model.json and code-settings.json (the page's Code > Settings tab).
+# Returns $true when the settings, the house rules or a Northstar plugin changed.
 function Sync-OpenCodeConfig {
+    $dir = Get-OcConfigDir
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir 'opencode.json'
     $cfg = Get-LlmCfg 'code'
-    $oc = $null
-    if (Test-Path -LiteralPath $OcConfig) { try { $oc = $LlmSer.DeserializeObject([IO.File]::ReadAllText($OcConfig)) } catch {} }
-    if (-not $oc) { $oc = New-Object 'System.Collections.Generic.Dictionary[string,object]'; $oc['$schema'] = 'https://opencode.ai/config.json' }
-    $before = $LlmSer.Serialize($oc)
-    if (-not $oc.ContainsKey('provider') -or -not $oc['provider']) { $oc['provider'] = @{} }
-    # 'lumen' was this provider's name before the 2026-12-10 rename: drop it. Remove this line on or after 2026-12-24.
-    if ($oc['provider'].ContainsKey('lumen')) { [void]$oc['provider'].Remove('lumen') }
-    $oc['provider']['northstar'] = [ordered]@{
-        npm = '@ai-sdk/openai-compatible'; name = 'Northstar desktop'; options = @{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
-        models = @{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 } } }
-    }
-    $oc['enabled_providers'] = @('northstar'); $oc['model'] = 'northstar/northstar-code'; $oc['small_model'] = 'northstar/northstar-code'
-    if (-not $oc.ContainsKey('permission') -or -not $oc['permission']) { $oc['permission'] = @{} }
-    # Code settings (code-settings.json, the page's Code > Settings tab): web tools, shell, MCP add-ons.
     $cs = Get-CodeSettings
-    $oc['permission']['webfetch'] = $(if ($cs.webfetch) { 'allow' } else { 'deny' })     # read links pasted into a chat
-    $oc['permission']['websearch'] = $(if ($cs.websearch) { 'allow' } else { 'deny' })   # needs OPENCODE_ENABLE_EXA (Start-OpenCode)
-    $oc['permission']['bash'] = $cs.bash
-    # The fence: the agent's file tools stay inside the thread's own folder (setting 'fence', on by default).
-    $oc['permission']['external_directory'] = $(if ($cs.fence) { 'deny' } else { 'allow' })
-    $oc['permission']['edit'] = 'allow'
-    # MCP add-ons (Build-OcMcp in llm-config.ps1), rebuilt from code-settings.json every time so a removed add-on
-    # and its permission rule really go away. Built-in add-ons' tools run freely; every other add-on asks first.
+    $allow = { param($a, $on) [ordered]@{ action = $a; resource = '*'; effect = $(if ($on) { 'allow' } else { 'deny' }) } }
+    # Permissions: OpenCode applies the last rule that matches, and this file's come after a project's.
+    $perm = New-Object System.Collections.ArrayList
+    [void]$perm.Add((& $allow 'webfetch' $cs.webfetch))     # read links pasted into a chat (also fetch() in Code Mode)
+    [void]$perm.Add((& $allow 'websearch' $cs.websearch))
+    [void]$perm.Add([ordered]@{ action = 'shell'; resource = '*'; effect = [string]$cs.bash })
+    # The fence: the agent's file tools stay inside the chat's own project folder (setting 'fence', on by default).
+    [void]$perm.Add((& $allow 'external_directory' (-not $cs.fence)))
+    # MCP add-ons (Build-OcMcp in llm-config.ps1), rebuilt every time so a removed add-on and its rule really go away.
     $b = Build-OcMcp $cs
-    $oc['mcp'] = $b.mcp
-    foreach ($k in @($oc['permission'].Keys)) { if ($k -match '^[A-Za-z0-9_-]+_\*$') { [void]$oc['permission'].Remove($k) } }
-    foreach ($k in $b.perm.Keys) { $oc['permission'][$k] = $b.perm[$k] }
-    $after = $LlmSer.Serialize($oc)
-    Sync-AgentRules $cs
-    $plugin = Sync-OcPlugins $cs
-    if ($after -eq $before) { return $plugin }
-    if (Test-Path -LiteralPath $OcConfig) { Copy-Item -LiteralPath $OcConfig "$OcConfig.bak" -Force }
-    [IO.File]::WriteAllText($OcConfig, ($oc | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding $false))
+    foreach ($k in $b.perm.Keys) { [void]$perm.Add([ordered]@{ action = $k; resource = '*'; effect = $b.perm[$k] }) }
+    # Policies outrank every permission and every other config file: only Northstar's model, plugins and add-ons run.
+    $pol = New-Object System.Collections.ArrayList
+    foreach ($p in @(@('provider.use', '*', 'deny'), @('provider.use', 'northstar', 'allow'), @('plugin.use', '*', 'deny'), @('mcp.use', '*', 'deny'))) {
+        [void]$pol.Add([ordered]@{ action = $p[0]; resource = $p[1]; effect = $p[2] })
+    }
+    if ($cs.explain) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-shell-explain.js'); effect = 'allow' }) }
+    foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
+    if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask
+    $oc = [ordered]@{
+        '$schema' = 'https://opencode.ai/config.json'
+        update = 'disable'; share = 'disabled'
+        automations = $false   # OpenCode's own timed jobs: off until Northstar's automations step builds them in
+        model = 'northstar/northstar-code'
+        providers = [ordered]@{ northstar = [ordered]@{
+            name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
+            models = [ordered]@{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 } } }
+        } }
+        instructions = @((Join-Path $dir 'northstar-rules.md'))
+        mcp = [ordered]@{ servers = $b.mcp }
+        permissions = $perm.ToArray()
+        policies = $pol.ToArray()
+    }
+    if (-not $cs.websearch) { $oc['websearch'] = $false }
+    $text = $oc | ConvertTo-Json -Depth 20
+    $rules = Sync-AgentRules $cs $dir
+    $plugin = Sync-OcPlugins $cs $dir
+    $cur = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { '' }
+    if ($cur -eq $text) { return ($rules -or $plugin) }
+    if ($cur) { Copy-Item -LiteralPath $file "$file.bak" -Force }
+    [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false))
     return $true
 }
 
@@ -287,19 +317,19 @@ function Sync-AgentFolders($cs) {
     $sb['granted'] = @(foreach ($p in $want.Keys) { [ordered]@{ path = $p; write = $want[$p] } }); $sb['undenied'] = $undenied.ToArray()
     Save-AgentSandbox $sb
 }
-# OpenCode installs its plugin package into its config folder on first use. The agent can't write there, so it is
-# done as you, again after every OpenCode update; then every project gets its locked copies (Protect-CodeProject).
-function Prime-OcConfig {
-    $sb = Get-AgentSandbox; if (-not $sb) { return }
-    $dir = "$AgentConfigDir\opencode"; $mark = "$dir\.northstar-opencode"
-    $ver = "$((Get-Item -LiteralPath $CodeExe).Length)-$((Get-Item -LiteralPath $CodeExe).LastWriteTimeUtc.Ticks)"
-    if (-not ((Test-Path -LiteralPath $mark) -and [IO.File]::ReadAllText($mark) -eq $ver -and (Test-Path -LiteralPath "$dir\node_modules"))) {
-        $keep = $env:XDG_CONFIG_HOME; $env:XDG_CONFIG_HOME = $AgentConfigDir
-        try { $null = & $CodeExe debug config 2>&1 } finally { $env:XDG_CONFIG_HOME = $keep }
-        [IO.File]::WriteAllText($mark, $ver)
-    }
+# OpenCode 1 needed locked stand-in settings files in every project (Northstar before OpenCode 2). The system
+# config folder replaces them: take them out so they don't show up as the user's files.
+function Remove-OcStandIns {
     foreach ($p in @(Get-ChildItem -LiteralPath $CodeRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '.*' })) {
-        try { Protect-CodeProject $p.FullName $sb } catch { Write-Warning "could not protect $($p.FullName): $($_.Exception.Message)" }
+        $d = Join-Path $p.FullName '.opencode'
+        if (-not (Test-Path -LiteralPath "$d\.northstar")) { continue }
+        try {
+            foreach ($n in 'opencode.json', 'opencode.jsonc') {
+                $f = Join-Path $p.FullName $n
+                if ((Test-Path -LiteralPath $f) -and [IO.File]::ReadAllText($f).Trim() -eq '{ "$schema": "https://opencode.ai/config.json" }') { Remove-Item -LiteralPath $f -Force }
+            }
+            Remove-Item -LiteralPath $d -Recurse -Force
+        } catch { Write-Warning "could not tidy $($p.FullName): $($_.Exception.Message)" }
     }
 }
 # (Re)start the OpenCode web workspace with the current settings.
@@ -326,29 +356,33 @@ function Start-OpenCode {
     $cs = Get-CodeSettings
     $how = Get-OcLaunch $cs
     Sync-AgentFolders $cs
-    Prime-OcConfig
+    Remove-OcStandIns
+    # A new random server key at each start, for the gate and the gateway. It is not your Code sign-in: the agent's
+    # own process holds this key, so it never learns your password.
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $kb = New-Object byte[] 24; $rng.GetBytes($kb)
+    $key = [Convert]::ToBase64String($kb) -replace '[+/=]', ''
+    [IO.File]::WriteAllText($CodeKey, $key)
     # Secrets go from their files into OpenCode's environment, never onto a process command line.
-    $secretEnv = [ordered]@{}
-    if (Test-Path $CodePass) { $secretEnv['OPENCODE_SERVER_PASSWORD'] = $CodePass }
-    if (Test-Path $CodeUser) { $secretEnv['OPENCODE_SERVER_USERNAME'] = $CodeUser }   # optional login name (default 'opencode')
+    $secretEnv = [ordered]@{ OPENCODE_PASSWORD = $CodeKey }
     if ($cs.github -and (Test-Path $CodeGithubToken)) { $secretEnv['NORTHSTAR_GITHUB_TOKEN'] = $CodeGithubToken }
     $mk = (Build-OcMcp $cs).env
     foreach ($v in $mk.Keys) { $secretEnv[$v] = $mk[$v] }   # add-on keys (secrets\mcp-<name>-token.txt)
     $plain = [ordered]@{}
-    if ($cs.websearch) { $plain['OPENCODE_ENABLE_EXA'] = '1' }   # OpenCode 1.x offers web search only with this (Exa, no key)
+    # Private by default: no model list, update check or free cloud models from opencode.ai.
+    $plain['OPENCODE_DISABLE_MODELS_FETCH'] = '1'; $plain['OPENCODE_DISABLE_AUTOUPDATE'] = '1'; $plain['OPENCODE_DISABLE_FREE_MODELS'] = '1'
     if ($OcDirs.data) { $plain['XDG_CONFIG_HOME'] = $OcDirs.config; $plain['XDG_DATA_HOME'] = $OcDirs.data; $plain['XDG_STATE_HOME'] = $OcDirs.state; $plain['XDG_CACHE_HOME'] = $OcDirs.cache }
     if ($how -eq 'direct') {
         # cmd reads secrets from their files ("&", not "&&": set /p fails on an empty file).
         $envs = ''
         foreach ($v in $secretEnv.Keys) { $envs += "set /p $v=<`"$($secretEnv[$v])`"& " }
         foreach ($v in $plain.Keys) { $envs += "set `"$v=$($plain[$v])`"& " }
-        Start-Detached "$envs`"$CodeExe`" web --hostname 127.0.0.1 --port $CodePort" $log $CodeHome
+        Start-Detached "$envs`"$CodeExe`" serve --hostname 127.0.0.1 --port $CodePort" $log $CodeHome
     } else {
         # A scheduled task as the agent user (or as you, without admin rights): tools\agent-launch.ps1 reads run.json.
         $e = [ordered]@{}
         foreach ($v in $secretEnv.Keys) { $e[$v] = ([IO.File]::ReadAllText($secretEnv[$v])).Trim() }
         foreach ($v in $plain.Keys) { $e[$v] = $plain[$v] }
-        $run = [ordered]@{ exe = $CodeExe; args = @('web', '--hostname', '127.0.0.1', '--port', "$CodePort"); cwd = $AgentHome; log = $log; env = $e }
+        $run = [ordered]@{ exe = $CodeExe; args = @('serve', '--hostname', '127.0.0.1', '--port', "$CodePort"); cwd = $AgentHome; log = $log; env = $e }
         Copy-Item -LiteralPath "$root\tools\agent-launch.ps1" "$AgentDir\launch.ps1" -Force
         [IO.File]::WriteAllText("$AgentDir\run.json", ($run | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
         Start-ScheduledTask -TaskName $(if ($how -eq 'agent') { $AgentTask } else { $AgentTaskOwner })

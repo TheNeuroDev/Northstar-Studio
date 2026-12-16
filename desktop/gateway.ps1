@@ -1277,7 +1277,6 @@ function Handle($ctx) {
         if (Get-Command git -ErrorAction SilentlyContinue) {
             try { Start-Process git -ArgumentList @('init', '-q') -WorkingDirectory $dir -WindowStyle Hidden -Wait } catch { Log "git init failed: $_" }
         }
-        Start-ProtectProject $dir
         Log "code project created: $dir"
         Send-Json $ctx 200 ([ordered]@{ ok = $true; name = $name; path = [string]$dir }); return
     }
