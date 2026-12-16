@@ -233,7 +233,7 @@ $OcWork = {
         param($d)
         $out = New-Object System.Collections.ArrayList
         $born = [long]0; try { $born = [long]([DateTimeOffset][IO.Directory]::GetCreationTimeUtc($d)).ToUnixTimeMilliseconds() - 5000 } catch {}
-        foreach ($x in @(& $list $d 'false')) {
+        foreach ($x in (& $list $d 'false')) {
             if ($x['parentID']) { continue }
             $up = [long]0; $cr = [long]0; $ar = [long]0; try { $up = [long]$x['time']['updated']; $cr = [long]$x['time']['created']; $ar = [long]$x['time']['archived'] } catch {}
             if ($ar -or ($born -gt 0 -and $cr -gt 0 -and $cr -lt $born)) { continue }
@@ -253,7 +253,7 @@ $OcWork = {
             'purge' {
                 # A deleted project's chats, for good (sub-agent runs included), so a new project of that name starts empty.
                 $n = 0
-                foreach ($x in @(& $list $dir '')) { if ((& $oc 'DELETE' "/session/$($x['id'])" $null).ok) { $n++ } }
+                foreach ($x in (& $list $dir '')) { if ((& $oc 'DELETE' "/session/$($x['id'])" $null).ok) { $n++ } }
                 & $log "code chats of deleted project removed: $dir ($n)"
             }
             'list' { & $send 200 ([ordered]@{ project = [string](Split-Path -Leaf $dir); chats = (& $sessions $dir) }) }
