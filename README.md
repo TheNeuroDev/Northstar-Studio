@@ -10,7 +10,7 @@ Three modes in one dark, phone-friendly web page:
 
 - **Studio**: images, image edits, upscales, (experimental) video, voice cloning, music.
 - **Chat**: a private chat with your local LLM. History is saved on your desktop.
-- **Code**: an AI coding workspace (OpenCode) with one folder per project, fenced so the model can only touch that folder (every guard can be switched off in Code > Settings > Advanced).
+- **Code**: an AI coding workspace (OpenCode) with one folder per project, with the model's file tools fenced to that folder (every guard can be switched off in Code > Settings > Advanced). The fence is not a sandbox yet: a shell command you approve can reach other folders, so read each one before approving.
 
 This repo is a **template**. It holds the code only. You bring your own models, secrets and (if you want remote access) network names. Northstar runs local models only; it does not use cloud AI services.
 
@@ -104,7 +104,7 @@ Nothing in that folder belongs in git. `.gitignore` already blocks the usual sus
 
 - The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
 - POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
-- Northstar Code's model can only touch its own project folder, and every shell command asks first.
+- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). The fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can.
 - Never commit `northstar.config.json`, `C:\AI\config\northstar.json`, anything in `secrets\`, or model files.
 
 ## Models and licenses

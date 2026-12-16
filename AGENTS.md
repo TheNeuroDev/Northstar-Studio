@@ -263,7 +263,7 @@ foreach ($d in 'tools', 'audio') { if (Test-Path "$($b.FullName)\$d") { Copy-Ite
 - **Gateway**: `gateway.ps1`, the web server that serves the page and controls the engines.
 - **Mode**: which engine holds the GPU.
 - **Profile**: which image model sd-server has loaded (`turbo21`, `real`, `video`, ...).
-- **Fence**: Northstar Code's rule that a session only touches its own project folder.
+- **Fence**: Northstar Code's rule that a session's file tools only touch its own project folder. It does not cover shell commands (they run as the Windows user), so it is not a sandbox.
 - **Gate**: the sign-in proxy in front of OpenCode.
 - **Tailnet**: the user's private Tailscale network (optional bonus).
 - **publicHost**: the host PC's tailnet name, set in `C:\AI\config\northstar.json`. Only needed for remote access.
