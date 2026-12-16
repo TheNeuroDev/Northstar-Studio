@@ -146,6 +146,8 @@ function Code-Files($dir, $cap) {
     # Files under $dir (skips .git, and .opencode: the add-ons Northstar puts in each project); [ordered] rows the page turns into a tree.
     $rows = New-Object System.Collections.ArrayList; $bytes = [long]0; $count = 0; $last = [long]0
     $stack = New-Object System.Collections.Stack; $stack.Push($dir)
+    # The agent wall's locked opencode.json(c) stand-ins (marker .opencode\.northstar) aren't the user's files either.
+    $wall = Test-Path -LiteralPath (Join-Path $dir '.opencode\.northstar')
     while ($stack.Count) {
         $d = $stack.Pop()
         try { $subs = [IO.Directory]::GetDirectories($d) } catch { $subs = @() }
@@ -154,6 +156,7 @@ function Code-Files($dir, $cap) {
         foreach ($f in $files) {
             try { $fi = New-Object IO.FileInfo($f) } catch { continue }
             if ($fi.Name -match $UploadPartial) { continue }
+            if ($wall -and $d -eq $dir -and $fi.Name -in 'opencode.json', 'opencode.jsonc') { continue }
             $count++; $bytes += $fi.Length
             $ms = [long]([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeMilliseconds(); if ($ms -gt $last) { $last = $ms }
             if ($cap -and $rows.Count -lt $cap) {
@@ -310,8 +313,11 @@ $ZipScript = {
         try {
             foreach ($d in $dirs) {
                 $base = [IO.Path]::GetDirectoryName($d)
+                $wall = Test-Path -LiteralPath (Join-Path $d '.opencode\.northstar')
+                $top = (Split-Path -Leaf $d) + '/'
                 foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', 'AllDirectories')) {
                     $rel = $f.Substring($base.Length + 1) -replace '\\', '/'
+                    if ($wall -and $rel -in "${top}opencode.json", "${top}opencode.jsonc") { continue }
                     if ($rel -match '(^|/)\.(git|opencode)/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
                     try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f, $rel) } catch {}
                 }
