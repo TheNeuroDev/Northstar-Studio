@@ -8,7 +8,8 @@
 #   music  music engine REST API (setup-audio.ps1)      127.0.0.1:8001
 #   ocsync apply Code settings (code-settings.json) to OpenCode and restart the workspace if it runs (no GPU change)
 #   workspace  (re)start only the OpenCode workspace with the current settings (no GPU change)
-param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'stop', 'gate', 'ocsync', 'workspace')][string]$Mode)
+#   rules  rewrite only the agent's rules (after Code > Settings > Your profile; no restart)
+param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'stop', 'gate', 'ocsync', 'workspace', 'rules')][string]$Mode)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -177,6 +178,27 @@ function Sync-AgentRules($cs, $dir) {
     $ghRule = if ($cs.github) { '- To look at a GitHub repository, read it with the github tools (files, search, issues) instead of cloning it. Clone only when the user asks or the code must run here.' }
               elseif ($cs.webfetch) { '- To look at a public GitHub repository, read single files with webfetch (raw.githubusercontent.com) instead of cloning it, unless the user asks for a clone.' }
               else { '' }
+    $habits = if (-not $cs.habits) { '' } else { @'
+
+## How you work
+- Read before you change: open the files a change touches, and find every caller before you edit shared code.
+- Follow the conventions of the code you are in. Finish every part a change needs: callers, tests, config.
+- Fix the root cause, not the symptom. If a fix would only hide a bigger problem, say so.
+- For work with several steps, keep a todo list and keep it current.
+- Done means seen working: run it, test it, or open it in Preview. If you can't check it, say exactly what is
+  unchecked and give the user a quick test.
+- Your training is old: search (when web search is on) before answering about models, versions or APIs.
+- Say plainly when you are stuck or unsure instead of guessing.
+
+## Talking to the user
+- Lead with the result or the question. Short sentences, plain words.
+- Ask only when the answer changes what you do; otherwise take the safest reading, say which, and go.
+- End a piece of work with one line: what you skipped or didn't check, and any risk.
+- Ask before anything that deletes, can't be undone, reaches outside this PC, or costs money.
+'@ }
+    $about = if ($cs.aboutpc) { "`n## This PC and you (checked when Code started)`n$(Get-AboutPc)`n" } else { '' }
+    $prof = if (Test-Path -LiteralPath $AgentProfileFile) { ([IO.File]::ReadAllText($AgentProfileFile)).Trim() } else { '' }
+    if ($prof) { $prof = "`n## About the user (their own words, from Code > Settings > Your profile)`n$prof`n" }
     $rules = @"
 # Northstar Code rules
 
@@ -193,11 +215,46 @@ $fenceRule
 $shellRule
 $mcpRule
 $ghRule
+$habits$about$prof
 "@
     $f = Join-Path $dir 'northstar-rules.md'   # listed in "instructions" (Sync-OpenCodeConfig)
     $cur = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '' }
     if ($cur -ne $rules) { [IO.File]::WriteAllText($f, $rules, (New-Object Text.UTF8Encoding $false)); return $true }
     return $false
+}
+# Facts the agent can't know by itself: its own model and context, this PC's GPU, RAM and OS (setting 'aboutpc').
+function Get-AboutPc {
+    $l = New-Object System.Collections.ArrayList
+    $c = Get-LlmCfg 'code'
+    [void]$l.Add("- You are ``$($c.name)``, a local model on this PC (llama.cpp), with a context of $($c.ctx) tokens. Big files and long chats fill it: read only what you need.")
+    $smi = @("$env:SystemRoot\System32\nvidia-smi.exe", 'C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($smi) { try { $g = @(& $smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null)[0] -split ',\s*'
+        if ($g[0]) { [void]$l.Add("- GPU: $($g[0]), $([math]::Round([int]$g[1] / 1024)) GB. One GPU engine runs at a time: while a Studio job (image, video, voice, music) runs, you are unloaded.") } } catch {} }
+    try {
+        $os = Get-CimInstance Win32_OperatingSystem; $cpu = (@(Get-CimInstance Win32_Processor)[0].Name).Trim()
+        [void]$l.Add("- PC: $cpu, $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)) GB RAM, $($os.Caption) (build $($os.BuildNumber)).")
+    } catch {}
+    try { [void]$l.Add("- Free disk where projects live: $([math]::Round((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($CodeRoot))).AvailableFreeSpace / 1GB)) GB.") } catch {}
+    [void]$l.Add('- Shell: Windows PowerShell 5.1.')
+    return ($l -join "`n")
+}
+# Skills: instructions the agent loads only when a task needs them (OpenCode lists their names and descriptions).
+# Northstar's own (skills\<name>.md, from this repo) and yours (config\skills\<name>\SKILL.md, never in git; yours win
+# on the same name) are copied to the config folder's skills\<name>\SKILL.md, which only administrators can change.
+function Sync-OcSkills($dir) {
+    $dir = Join-Path $dir 'skills'
+    $want = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath "$root\skills" -Filter '*.md' -File -ErrorAction SilentlyContinue)) { $want[$f.BaseName] = $f.FullName }
+    foreach ($d in @(Get-ChildItem -LiteralPath $AgentSkillsDir -Directory -ErrorAction SilentlyContinue)) { $m = Join-Path $d.FullName 'SKILL.md'; if (Test-Path -LiteralPath $m) { $want[$d.Name] = $m } }
+    $changed = $false
+    foreach ($d in @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) { if (-not $want.ContainsKey($d.Name)) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $changed = $true } }
+    foreach ($n in $want.Keys) {
+        $to = Join-Path $dir "$n\SKILL.md"; $text = [IO.File]::ReadAllText($want[$n])
+        if ((Test-Path -LiteralPath $to) -and [IO.File]::ReadAllText($to) -eq $text) { continue }
+        New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+        [IO.File]::WriteAllText($to, $text, (New-Object Text.UTF8Encoding $false)); $changed = $true
+    }
+    return @{ changed = $changed; paths = @($want.Keys | Sort-Object | ForEach-Object { Join-Path $dir $_ }) }
 }
 # Northstar's OpenCode plugins (tools\northstar-*.js), copied into the config folder's plugins\ (OpenCode loads every
 # .js there; a policy lets only these run). OpenCode loads plugins when it starts, so returns $true when one changed.
@@ -254,6 +311,7 @@ function Sync-OpenCodeConfig {
     [void]$perm.Add((& $allow 'external_directory' (-not $cs.fence)))
     # MCP add-ons (Build-OcMcp in llm-config.ps1), rebuilt every time so a removed add-on and its rule really go away.
     $b = Build-OcMcp $cs
+    $skills = Sync-OcSkills $dir
     foreach ($k in $b.perm.Keys) { [void]$perm.Add([ordered]@{ action = $k; resource = '*'; effect = $b.perm[$k] }) }
     # Policies outrank every permission and every other config file: only Northstar's model, plugins and add-ons run.
     $pol = New-Object System.Collections.ArrayList
@@ -273,6 +331,7 @@ function Sync-OpenCodeConfig {
             models = [ordered]@{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 } } }
         } }
         instructions = @((Join-Path $dir 'northstar-rules.md'))
+        skills = $skills.paths
         mcp = [ordered]@{ servers = $b.mcp }
         permissions = $perm.ToArray()
         policies = $pol.ToArray()
@@ -282,7 +341,7 @@ function Sync-OpenCodeConfig {
     $rules = Sync-AgentRules $cs $dir
     $plugin = Sync-OcPlugins $cs $dir
     $cur = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { '' }
-    if ($cur -eq $text) { return ($rules -or $plugin) }
+    if ($cur -eq $text) { return ($rules -or $plugin -or $skills.changed) }
     if ($cur) { Copy-Item -LiteralPath $file "$file.bak" -Force }
     [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false))
     return $true
@@ -370,6 +429,7 @@ function Start-OpenCode {
     $plain = [ordered]@{}
     # Private by default: no model list, update check or free cloud models from opencode.ai.
     $plain['OPENCODE_DISABLE_MODELS_FETCH'] = '1'; $plain['OPENCODE_DISABLE_AUTOUPDATE'] = '1'; $plain['OPENCODE_DISABLE_FREE_MODELS'] = '1'
+    $plain['OPENCODE_DISABLE_CLAUDE_CODE_SKILLS'] = '1'   # only Northstar's and your skills (above), not ~\.claude's
     if ($OcDirs.data) { $plain['XDG_CONFIG_HOME'] = $OcDirs.config; $plain['XDG_DATA_HOME'] = $OcDirs.data; $plain['XDG_STATE_HOME'] = $OcDirs.state; $plain['XDG_CACHE_HOME'] = $OcDirs.cache }
     if ($how -eq 'direct') {
         # cmd reads secrets from their files ("&", not "&&": set /p fails on an empty file).
@@ -405,6 +465,11 @@ switch ($Mode) {
         $changed = Sync-OpenCodeConfig
         if ((Get-Engine 'code') -or (Test-Listening $CodePort)) { Start-OpenCode; Write-Output "ok ocsync restarted$(if ($changed) { ' (config updated)' })" }
         else { Write-Output "ok ocsync$(if ($changed) { ' (config updated)' }) next-start" }
+    }
+    'rules' {
+        # Your profile changed (Code > Settings): rewrite the agent's rules only. OpenCode reads them again on the next message.
+        $null = Sync-AgentRules (Get-CodeSettings) (Get-OcConfigDir)
+        Write-Output 'ok rules'
     }
     'workspace' {
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }

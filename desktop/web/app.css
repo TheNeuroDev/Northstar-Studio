@@ -1369,6 +1369,10 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .ag-addons-head b { display: block; font-size: 13.5px; font-weight: 550; }
 .ag-addons-head small { display: block; font-size: 12px; color: var(--faint); margin-top: 1px; }
 .ag-addons-head .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+.ag-profile { height: auto; min-height: 128px; padding: 10px 14px; line-height: 1.45; resize: vertical; font: inherit; font-size: 14px; }
+.ag-profile-row { display: flex; align-items: center; gap: 12px; }
+.ag-profile-row small { flex: 1; font-size: 12px; color: var(--faint); }
+.ag-profile-row .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
 .ag-row { display: flex; align-items: center; gap: 8px; }
 .ag-row .toggle { flex: 1; min-width: 0; }
 .ag-row .toggle small { overflow-wrap: anywhere; }

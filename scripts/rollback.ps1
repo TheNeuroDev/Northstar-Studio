@@ -31,14 +31,15 @@ if (-not $Yes) {
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 Remote @"
 `$b = '$DR\archive\$Backup'; `$s = '$DR\archive\deploy-$stamp-before-rollback'
-New-Item -ItemType Directory -Force "`$s\web", "`$s\gw", "`$s\tools", "`$s\audio" | Out-Null
+New-Item -ItemType Directory -Force "`$s\web", "`$s\gw", "`$s\tools", "`$s\audio", "`$s\skills" | Out-Null
 Copy-Item $DR\*.ps1, $DR\DEPLOYED.txt `$s\ -ErrorAction SilentlyContinue
 Copy-Item $DR\web\* "`$s\web\" -ErrorAction SilentlyContinue
 Copy-Item $DR\gw\* "`$s\gw\" -ErrorAction SilentlyContinue
 Get-ChildItem $DR\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$s\tools\" -ErrorAction SilentlyContinue
 Get-ChildItem $DR\audio -File | Copy-Item -Destination "`$s\audio\" -ErrorAction SilentlyContinue
+Get-ChildItem $DR\skills -File -ErrorAction SilentlyContinue | Copy-Item -Destination "`$s\skills\" -ErrorAction SilentlyContinue
 Get-ChildItem `$b -File -Filter *.ps1 | Copy-Item -Destination $DR\ -Force
-foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$b\`$d") { Get-ChildItem "`$b\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
+foreach (`$d in 'web', 'gw', 'tools', 'audio', 'skills') { if (Test-Path "`$b\`$d") { Get-ChildItem "`$b\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
 [IO.File]::WriteAllText('$DR\DEPLOYED.txt', "rolled back to $Backup on `$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n(what was live before the rollback: `$s)`r`n")
 Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { `$_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }

@@ -526,7 +526,7 @@ function Code-SettingsOut {
     $fo = New-Object System.Collections.ArrayList   # a foreach statement: dictionaries from a pipeline come out PSObject-wrapped
     foreach ($f in @($cs.folders)) { if ($f) { [void]$fo.Add([ordered]@{ path = [string]$f.path; write = [bool]$f.write; exists = [bool](Test-Path -LiteralPath $f.path -PathType Container) }) } }
     return [ordered]@{
-        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; github = [bool]$cs.github
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; aboutpc = [bool]$cs.aboutpc; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
         sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray()
@@ -549,14 +549,31 @@ function Tick-CodeApply {
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { return }
     Start-CodeApply
 }
+# GET/POST /gw/code/profile {text}: your own words for the agent (agent-profile.md). Saving rewrites the agent's rules
+# (mode.ps1 rules, no restart): OpenCode picks them up on the next message, in open chats too.
+function Handle-CodeProfile($ctx, $m) {
+    if ($m -eq 'POST') {
+        $t = (([string](Read-Json $ctx)['text']) -replace "`r`n", "`n").Trim()
+        if ($t.Length -gt 20000) { Send-Json $ctx 400 @{ error = 'Keep your profile under 20,000 characters: it goes into every chat.' }; return }
+        try {
+            if ($t) { [IO.File]::WriteAllText($AgentProfileFile, $t + "`n", (New-Object Text.UTF8Encoding $false)) }
+            elseif (Test-Path -LiteralPath $AgentProfileFile) { Remove-Item -LiteralPath $AgentProfileFile -Force }
+        } catch { Send-Json $ctx 500 @{ error = "Couldn't save your profile: $($_.Exception.Message)" }; return }
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'rules') | Out-Null
+        Log "code profile: saved ($($t.Length) characters)"
+    } elseif ($m -ne 'GET') { Send-Json $ctx 405 @{ error = 'method' }; return }
+    $t = if (Test-Path -LiteralPath $AgentProfileFile) { [IO.File]::ReadAllText($AgentProfileFile).TrimEnd() } else { '' }
+    Send-Json $ctx 200 @{ text = $t }
+}
 function Handle-CodeSettings($ctx, $m, $path) {
+    if ($path -eq '/gw/code/profile') { Handle-CodeProfile $ctx $m; return $true }
     if ($path -ne '/gw/code/settings' -and $path -ne '/gw/code/settings/apply') { return $false }
     if ($m -eq 'GET' -and $path -eq '/gw/code/settings') { Send-Json $ctx 200 (Code-SettingsOut); return $true }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
     if ($path -eq '/gw/code/settings') {
         $data = Read-Json $ctx
         $cs = Get-CodeSettings
-        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'aboutpc', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
         if ($data['folders'] -is [array]) {
             $fl = New-Object System.Collections.ArrayList
             foreach ($x in $data['folders']) {
@@ -592,7 +609,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
             if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); Log "code settings: add-on removed: $name" }
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
-        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) folders=$(@($cs.folders).Count) github=$($cs.github)"
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) aboutpc=$($cs.aboutpc) folders=$(@($cs.folders).Count) github=$($cs.github)"
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)

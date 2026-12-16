@@ -3555,6 +3555,7 @@ const Code = (() => {
   function renderAgent() {
     if (!ag) return;
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
+    $('#agHabits').checked = ag.habits !== false; $('#agAboutPc').checked = ag.aboutpc !== false;
     // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
     const wall = !!ag.sandbox, open = ag.fence === false;
     $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
@@ -3633,7 +3634,23 @@ const Code = (() => {
     catch (e) { err.hidden = false; err.innerHTML = IC.info + `<span>${esc(e.message)}</span>`; d.showModal(); }
   }
   $('#agAdd').onclick = () => { if (ag) openAddons(); };
-  async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } }   // older gateway
+  async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } loadProfile(); }   // older gateway
+  // Your profile (/gw/code/profile): the user's own words, added to the agent's rules; OpenCode reads them on its next message.
+  let profSaved = null;
+  const profBox = $('#agProfile'), profBtn = $('#agProfileSave');
+  const profState = () => { profBtn.disabled = profSaved === null || profBox.value.trim() === profSaved; };
+  async function loadProfile() {
+    if (profSaved !== null && profBox.value.trim() !== profSaved) return;   // don't wipe unsaved typing
+    try { profSaved = (await req('/gw/code/profile')).text || ''; profBox.value = profSaved; $('#agProfileNote').textContent = ''; } catch { profSaved = null; }
+    profState();
+  }
+  profBox.oninput = profState;
+  profBtn.onclick = async () => {
+    profBtn.disabled = true;
+    try { profSaved = (await post('/gw/code/profile', { text: profBox.value })).text || ''; profBox.value = profSaved; $('#agProfileNote').textContent = 'Saved. The agent uses it from its next message.'; }
+    catch (e) { toast(e.message, 'error'); }
+    profState();
+  };
   async function agSave(patch) {
     try { ag = await post('/gw/code/settings', patch); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; }
     catch (e) { toast(e.message, 'error'); }
@@ -3648,6 +3665,8 @@ const Code = (() => {
   $('#agWebsearch').onchange = outside('websearch', 'Web search', "OpenCode's search service (Exa)");
   $('#agWebfetch').onchange = outside('webfetch', 'Read web pages', 'the websites the agent opens');
   $('#agExplain').onchange = e => agSave({ explain: e.target.checked });
+  $('#agHabits').onchange = e => agSave({ habits: e.target.checked });
+  $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
   // The red switches ask first, in plain words; turning one off never asks. Every safety guard is the user's choice.
   function askDanger(title, lead, items) {
     const d = $('#dangerSheet');
