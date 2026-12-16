@@ -24,7 +24,7 @@ const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
-const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, github: false, github_token: false, workspace: true, mcp: [],
+const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
 let AGENT = mkAgent();
 
@@ -73,7 +73,8 @@ async function fakeGateway(route, mode) {
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
   if (m === 'POST' && p === '/gw/code/settings') {
     const b = route.request().postDataJSON() || {};
-    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence']) if (k in b) AGENT[k] = b[k];
+    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin']) if (k in b) AGENT[k] = b[k];
+    if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
     if (b.mcp_add && b.mcp_add.name) { if (!/^https:/.test(b.mcp_add.url)) return json({ error: 'Address: paste the full server address, starting with https://' }, 400); AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'remote', host: new URL(b.mcp_add.url).host, builtin: false, asks: true, token: false }); }
     if (b.mcp_remove) AGENT.mcp = AGENT.mcp.filter(x => x.name !== b.mcp_remove);
@@ -154,6 +155,30 @@ async function fakeGateway(route, mode) {
       await page.click('#dangerYes');
       await until(() => AGENT.fence === false);
       check(AGENT.fence === false, `${name}: the fence can be turned off`);
+      check(/Not walled off/.test(await page.textContent('#agWall')) && !(await page.isVisible('#agAdminRow')) && !(await page.isVisible('#agFoldersBox')), `${name}: without the agent user the page says it is not walled off`);
+      // With the agent user set up: wall on, admin switch, extra folders.
+      AGENT.sandbox = true; AGENT.fence = true;
+      await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === true);
+      await page.waitForFunction(() => /Walled off/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
+      check(/Walled off/.test(await page.textContent('#agWall')) && /Code folder/.test(await page.textContent('#agNoFenceTitle')), `${name}: with the agent user the wall shows on`);
+      check(await page.isVisible('#agAdminRow') && await page.isDisabled('#agAdmin'), `${name}: admin switch waits for the wall switch`);
+      await page.fill('#agFolderNew', 'D:\\Photos'); await page.click('#agFolderAdd');
+      await until(() => AGENT.folders.length === 1);
+      await page.waitForFunction(() => document.querySelectorAll('#agFolders .ag-row').length === 1, null, { timeout: 3000 }).catch(() => {});
+      check(AGENT.folders.length === 1 && !AGENT.folders[0].write && /Read only/.test(await page.textContent('#agFolders')), `${name}: an added folder starts read only`);
+      await page.evaluate(() => document.querySelector('#agFolders input').click()); await until(() => AGENT.folders[0].write);
+      check(AGENT.folders[0].write === true, `${name}: a folder can get full access`);
+      await shot('folders');
+      await page.click('#agFolders .ag-rm'); await page.click('#agFolders .ag-rm'); await until(() => !AGENT.folders.length);
+      check(AGENT.folders.length === 0, `${name}: two taps remove a folder`);
+      await page.evaluate(() => document.querySelector('#agNoFence').click());
+      check(/wall/i.test(await page.textContent('#dangerTitle')), `${name}: taking the wall down asks first`);
+      await page.click('#dangerYes'); await until(() => AGENT.fence === false);
+      await page.waitForFunction(() => !document.querySelector('#agAdmin').disabled, null, { timeout: 3000 }).catch(() => {});
+      await page.evaluate(() => document.querySelector('#agAdmin').click());
+      check(await page.isVisible('#dangerSheet') && /administrator/.test(await page.textContent('#dangerTitle')), `${name}: admin asks first`);
+      await page.click('#dangerYes'); await until(() => AGENT.admin === true);
+      check(AGENT.admin === true && /administrator/.test(await page.textContent('#agWall')), `${name}: admin can be turned on`);
       await page.evaluate(() => document.querySelector('#agAdd').click());
       check(await page.isVisible('#mcpSheet') && /Context7/.test(await page.textContent('#mcpCat')), `${name}: Add lists the built-in add-ons`);
       await shot('addons');

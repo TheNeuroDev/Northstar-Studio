@@ -982,6 +982,9 @@ function Relay-Done($ctx, $task, $st, $late) {
 function Handle($ctx) {
     $req = $ctx.Request
     if (-not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { Send-Json $ctx 403 @{ error = 'local only' }; return }
+    # The Code agent's own Windows user may not use the gateway at all (gw\agentguard.ps1).
+    $why = Test-AgentCaller $req
+    if ($why) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $why"; Send-Json $ctx 403 @{ error = 'Not allowed from the Code agent.' }; return }
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
     $m = $req.HttpMethod
@@ -1274,6 +1277,7 @@ function Handle($ctx) {
         if (Get-Command git -ErrorAction SilentlyContinue) {
             try { Start-Process git -ArgumentList @('init', '-q') -WorkingDirectory $dir -WindowStyle Hidden -Wait } catch { Log "git init failed: $_" }
         }
+        Start-ProtectProject $dir
         Log "code project created: $dir"
         Send-Json $ctx 200 ([ordered]@{ ok = $true; name = $name; path = [string]$dir }); return
     }
@@ -1455,6 +1459,7 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\health.ps1"
 # Code: uploads and GitHub imports (background runspaces).
 . "$Root\gw\code.ps1"
+. "$Root\gw\agentguard.ps1"
 
 function Reap-LlmJobs {
     for ($i = $LlmJobs.Count - 1; $i -ge 0; $i--) {

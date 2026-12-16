@@ -578,8 +578,15 @@
               <div class="ag-addons-head"><span><b>Advanced</b><small>Safety switches. The red ones are dangerous: read what they do first.</small></span></div>
               <div class="toggles">
                 <label class="toggle"><span><b>Explain every shell command</b><small>The agent says in plain words what a command does before you approve it. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
-                <label class="toggle danger"><span><b>Let file tools work outside the project</b><small>Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b id="agNoFenceTitle">Let file tools work outside the project</b><small id="agNoFenceNote">Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
+                <label class="toggle danger" id="agAdminRow" hidden><span><b>Give the agent administrator rights</b><small id="agAdminNote">Most dangerous. With the switch above on, the agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.</small></span><input type="checkbox" id="agAdmin"><span class="switch"></span></label>
                 <label class="toggle danger"><span><b>Approve all shell commands automatically</b><small>Dangerous. Commands run without your OK and can read, change or delete files anywhere on this PC, not only in the project.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
+              </div>
+              <p class="ag-wall" id="agWall"></p>
+              <div class="ag-folders" id="agFoldersBox" hidden>
+                <div class="ag-addons-head"><span><b>Extra folders</b><small>Folders outside Code the agent may use. Windows enforces this list.</small></span></div>
+                <div class="toggles" id="agFolders"></div>
+                <div class="mem-add"><input class="text-input" id="agFolderNew" type="text" placeholder="Folder on the desktop, e.g. D:\Photos" autocomplete="off" spellcheck="false"><button class="btn inline" id="agFolderAdd" type="button">Add</button></div>
               </div>
             </div>
             <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>

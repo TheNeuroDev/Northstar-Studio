@@ -1,0 +1,125 @@
+# Puts Northstar Code's agent in its own Windows user, so Windows keeps it inside the Code folder: its file tools,
+# its shell commands and its add-ons alike. Run once, in an administrator PowerShell (again any time: it repairs).
+#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-agent-user.ps1
+# What it does (tools\uninstall.ps1 undoes all of it):
+#   1. a standard Windows user "NorthstarAgent" ("Northstar Agent"), hidden from the sign-in screen, random password
+#      nobody knows (the scheduled task keeps it), allowed to run scheduled tasks ("log on as a batch job")
+#   2. locks Northstar's folders (engine, Studio, Chats, Code and the folder that holds them) to SYSTEM,
+#      Administrators and you: Windows' default lets every account on the PC change folders made at the top of a drive
+#   3. the agent may change only the Code folder's projects and its own folder (<engine>\agent\home); it may read
+#      OpenCode and its config (<engine>\agent\config), which it can't change
+#   4. other folders at the top of your drives (and the shared Public user folder) get a "deny" for the agent only
+#   5. scheduled task "Northstar Code Agent" starts OpenCode as the agent (mode.ps1 code / ocsync use it)
+#   6. moves OpenCode's chats (a copy; the old folder stays) and runs the break-out test (tools\agent-sandbox-test.ps1)
+param([switch]$SkipTest)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$Root = Split-Path -Parent $PSScriptRoot
+. "$Root\llm-config.ps1"
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this in an administrator PowerShell (right-click PowerShell > Run as administrator).'
+}
+$sys = $env:SystemDrive.TrimEnd('\') + '\'
+function Say($t) { Write-Output "  $t" }
+
+# Who owns Northstar: the user the gateway task runs as (else whoever runs this).
+$owner = "$env:USERDOMAIN\$env:USERNAME"
+$gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
+if ($gt -and $gt.Principal.UserId) { $owner = $gt.Principal.UserId; if ($owner -notmatch '\\') { $owner = "$env:COMPUTERNAME\$owner" } }
+$ownerSid = (New-Object Security.Principal.NTAccount($owner)).Translate([Security.Principal.SecurityIdentifier]).Value
+Write-Output "Northstar owner: $owner"
+
+# 1. The user.
+Add-Type -AssemblyName System.Web
+$pw = [Web.Security.Membership]::GeneratePassword(40, 8)
+$sec = ConvertTo-SecureString $pw -AsPlainText -Force
+if (Get-LocalUser -Name $AgentUser -ErrorAction SilentlyContinue) { Set-LocalUser -Name $AgentUser -Password $sec; Say "user ${AgentUser}: exists (new password)" }
+else {
+    New-LocalUser -Name $AgentUser -Password $sec -FullName 'Northstar Agent' -Description 'Runs the Northstar Code agent' -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $AgentUser   # Users (standard account; never Administrators)
+    Say "user ${AgentUser}: created"
+}
+$sid = (New-Object Security.Principal.NTAccount($AgentUser)).Translate([Security.Principal.SecurityIdentifier]).Value
+$k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
+New-Item -Path $k -Force | Out-Null; New-ItemProperty -Path $k -Name $AgentUser -Value 0 -PropertyType DWord -Force | Out-Null
+. "$PSScriptRoot\agent-lsa.ps1"
+$e = [NsLsa]::Set($sid, 'SeBatchLogonRight', $true); if ($e) { throw "could not allow $AgentUser to run scheduled tasks (error $e)" }
+$sb = [ordered]@{ user = $AgentUser; sid = $sid; owner = $owner; ownerSid = $ownerSid; created = (Get-Date).ToString('s'); denied = @(); granted = @() }
+$old = Get-AgentSandbox
+if ($old) { $sb.created = $old['created']; if ($old['denied']) { $sb.denied = @($old['denied']) }; if ($old['granted']) { $sb.granted = @($old['granted']) } }
+
+# Stop OpenCode while its folders change.
+$wasRunning = [bool](Get-Process opencode -ErrorAction SilentlyContinue)
+Get-ScheduledTask -TaskName $AgentTask -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue
+Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+# 2. Lock Northstar's folders.
+$paths = Get-NorthstarPaths
+$eng = (Get-Item -LiteralPath $NorthstarRoot).FullName
+$t = (Get-Item -LiteralPath $NorthstarRoot).Target; if ($t) { $eng = @($t)[0] }   # C:\AI is a junction to the real folder
+$roots = @($eng, $paths.code, $paths.studio, $paths.chats) | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') } | Select-Object -Unique
+$parent = Split-Path $roots[0]
+if ($parent -and ($roots | Where-Object { (Split-Path $_) -ne $parent }).Count -eq 0 -and $parent.Length -gt 3 -and $parent -notlike "$env:SystemDrive\Users*") { $roots = @($parent) }
+foreach ($r in $roots) {
+    if (-not (Test-Path -LiteralPath $r)) { continue }
+    icacls $r /inheritance:r /grant:r (Get-AclOwnerOnly $sb $true $null) /Q | Out-Null
+    # Explicit grants further down to Everyone, Authenticated Users, Users or Interactive (the agent is in some of them).
+    icacls "$r\*" /remove:g '*S-1-1-0' '*S-1-5-11' '*S-1-5-32-545' '*S-1-5-4' /T /C /Q 2>$null | Out-Null
+    Say "locked $r to SYSTEM, Administrators and $owner"
+}
+
+# 3. What the agent may use.
+New-Item -ItemType Directory -Force -Path $AgentDir | Out-Null
+icacls $AgentDir /inheritance:r /grant:r (Get-AclOwnerOnly $sb $true 'RX') /Q | Out-Null
+New-Item -ItemType Directory -Force -Path "$AgentConfigDir\opencode", $AgentHome, $paths.code | Out-Null
+icacls $AgentHome /grant "*${sid}:(OI)(CI)M" /Q | Out-Null
+Copy-Item -LiteralPath "$PSScriptRoot\agent-launch.ps1" "$AgentDir\launch.ps1" -Force
+# Projects: change anything inside them; the Code folder itself only listed (new projects come from Northstar).
+icacls $paths.code /grant "*${sid}:(OI)(CI)(IO)M" "*${sid}:RX" /Q | Out-Null
+# OpenCode itself (and the sign-in gate's copy of it are not needed by the agent).
+icacls "$Root\tools\opencode" /grant "*${sid}:(OI)(CI)RX" /Q | Out-Null
+Say "agent may change: $($paths.code) (projects), $AgentHome; may read: $AgentDir, $Root\tools\opencode"
+
+# 4. Everything else at the top of the drives.
+$skip = @('Windows', 'Program Files', 'Program Files (x86)', 'ProgramData', 'Users', '$Recycle.Bin', 'System Volume Information', 'Recovery', 'PerfLogs', 'Documents and Settings', '$WinREAgent', 'OneDriveTemp')
+$deny = New-Object System.Collections.ArrayList
+foreach ($dv in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
+    $d = $dv.DeviceID + '\'
+    if ($d -ne $sys) { [void]$deny.Add($d); continue }
+    foreach ($x in Get-ChildItem -LiteralPath $d -Force -Directory -ErrorAction SilentlyContinue) {
+        if ($x.Name -in $skip -or $x.LinkType) { continue }   # Windows' own folders; links (C:\AI) point into locked folders
+        $full = $x.FullName.TrimEnd('\')
+        if ($roots | Where-Object { $full -eq $_ -or $_.StartsWith("$full\") -or $full.StartsWith("$_\") }) { continue }
+        [void]$deny.Add($full)
+    }
+}
+[void]$deny.Add("$env:SystemDrive\Users\Public")
+foreach ($d in $deny) {
+    icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0 -and $sb.denied -notcontains $d) { $sb.denied += $d }
+}
+Say "agent denied: $($sb.denied -join ', ')"
+
+# 5. The scheduled task (the password is given to Task Scheduler only).
+$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$AgentDir\launch.ps1`""
+$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName $AgentTask -Action $a -Settings $s -User $AgentUser -Password $pw -RunLevel Limited -Force | Out-Null
+$pw = $null; $sec = $null
+# With the fence switched off the agent runs as you, without your administrator rights (S4U: no password stored).
+Register-ScheduledTask -TaskName $AgentTaskOwner -Action $a -Settings $s -Principal (New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U -RunLevel Limited) -Force | Out-Null
+Say "tasks: $AgentTask, $AgentTaskOwner"
+
+# 6. OpenCode's chats move along (copied; the old folder stays as a backup).
+$oldData = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.local\share\opencode'
+if ($owner -ne "$env:USERDOMAIN\$env:USERNAME") { $oldData = "$env:SystemDrive\Users\$($owner.Split('\')[-1])\.local\share\opencode" }
+if ((Test-Path -LiteralPath $oldData) -and -not (Test-Path -LiteralPath "$AgentHome\data\opencode")) {
+    robocopy $oldData "$AgentHome\data\opencode" /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+    icacls "$AgentHome\data" /reset /T /C /Q | Out-Null
+    Say "copied OpenCode's chats from $oldData"
+}
+Save-AgentSandbox $sb
+Write-Output "ok: $AgentUser set up"
+
+# Write OpenCode's config into the new place and protect the projects; start it again (as the agent) if it ran.
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\mode.ps1" $(if ($wasRunning) { 'workspace' } else { 'ocsync' })
+if (-not $SkipTest) { & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\agent-sandbox-test.ps1" }
