@@ -97,6 +97,11 @@ $ImportScript = {
         $sync.finished = $true
     }
 }
+# With the agent user set up, a new project gets locked OpenCode settings (tools\protect-project.ps1), in the background.
+function Start-ProtectProject($dir) {
+    if (-not (Get-AgentSandbox)) { return }
+    Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\tools\protect-project.ps1", '-Dir', "`"$dir`"")
+}
 function Tick-Import($t) {
     $s = $t.sync
     if ($s.stage -eq 'downloading' -and $s.bytes) { $t.stage = "downloading ($([Math]::Round($s.bytes / 1MB, 1)) MB)" } else { $t.stage = [string]$s.stage }
@@ -110,6 +115,7 @@ function Tick-Import($t) {
         if (-not @(Get-ChildItem -LiteralPath $t.dir -Force -ErrorAction SilentlyContinue).Count) { Remove-Item -LiteralPath $t.dir -Force -ErrorAction SilentlyContinue }
         return
     }
+    Start-ProtectProject $t.dir
     Done-Task $t ([ordered]@{ name = [string]$t.name; path = [string]$t.dir; repo = [string]$t.repo; branch = [string]$s.branch })
 }
 
@@ -457,7 +463,8 @@ function Rename-CodeProject($from, $to) {
     # Re-point OpenCode's sessions (its database, backed up first). On failure, put the folder back.
     $sessions = 0
     $db = "$env:USERPROFILE\.local\share\opencode\opencode.db"
-    if ((-not $env:USERPROFILE -or -not (Test-Path -LiteralPath $db)) -and $NorthstarCfg['opencodeDb']) { $db = [string]$NorthstarCfg['opencodeDb'] }   # S4U task: USERPROFILE may be unset
+    $od = Get-OcDirs; if ($od.data) { $db = "$($od.data)\opencode\opencode.db" }   # the agent user's OpenCode data
+    elseif ((-not $env:USERPROFILE -or -not (Test-Path -LiteralPath $db)) -and $NorthstarCfg['opencodeDb']) { $db = [string]$NorthstarCfg['opencodeDb'] }   # S4U task: USERPROFILE may be unset
     if (Test-Path -LiteralPath $db) {
         $exe = "$Root\tools\code-gate\northstar-gate.exe"; if (-not (Test-Path -LiteralPath $exe)) { $exe = "$Root\tools\opencode\opencode.exe" }
         $out = ''; $ok = $false
@@ -504,10 +511,13 @@ function Code-SettingsOut {
     }
     $cat = New-Object System.Collections.ArrayList
     foreach ($k in $CodeMcpCatalog.Keys) { $c = $CodeMcpCatalog[$k]; [void]$cat.Add([ordered]@{ id = $k; title = $c.title; about = $c.about; sends = $c.sends; who = $c.who; added = $cs.mcp.Contains($k) }) }
+    $fo = New-Object System.Collections.ArrayList   # a foreach statement: dictionaries from a pipeline come out PSObject-wrapped
+    foreach ($f in @($cs.folders)) { if ($f) { [void]$fo.Add([ordered]@{ path = [string]$f.path; write = [bool]$f.write; exists = [bool](Test-Path -LiteralPath $f.path -PathType Container) }) } }
     return [ordered]@{
-        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; github = [bool]$cs.github
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
+        sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray()
         applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
     }
 }
@@ -534,7 +544,17 @@ function Handle-CodeSettings($ctx, $m, $path) {
     if ($path -eq '/gw/code/settings') {
         $data = Read-Json $ctx
         $cs = Get-CodeSettings
-        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        if ($data['folders'] -is [array]) {
+            $fl = New-Object System.Collections.ArrayList
+            foreach ($x in $data['folders']) {
+                $fp = ([string]$x['path']).Trim().TrimEnd('\')
+                if (-not $fp) { continue }
+                if (-not [IO.Path]::IsPathRooted($fp) -or -not (Test-Path -LiteralPath $fp -PathType Container)) { Send-Json $ctx 400 @{ error = "Not a folder on the desktop: $fp" }; return $true }
+                [void]$fl.Add([ordered]@{ path = [IO.Path]::GetFullPath($fp); write = [bool]$x['write'] })
+            }
+            $cs.folders = $fl.ToArray()
+        }
         if ($data.ContainsKey('bash')) {
             if ([string]$data['bash'] -notin 'ask', 'allow') { Send-Json $ctx 400 @{ error = "bash must be 'ask' or 'allow'." }; return $true }
             $cs.bash = [string]$data['bash']
@@ -560,7 +580,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
             if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); Log "code settings: add-on removed: $name" }
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
-        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) github=$($cs.github)"
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) folders=$(@($cs.folders).Count) github=$($cs.github)"
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)

@@ -124,7 +124,11 @@ function Get-ModelsCfg {
 #   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
 #                              ('allow' also lets commands reach files outside the project: the fence only covers file tools)
 #   explain    true|false      the agent must explain each shell command in plain words first     default true
-#   fence      true|false      the agent's file tools stay in the project folder (external_directory) default true
+#   fence      true|false      the agent stays in the Code folder. With the agent user set up (tools\setup-agent-user.ps1)
+#                              Windows enforces it for everything the agent runs, shell included; without it only the
+#                              file tools are fenced (external_directory). Off = the agent runs as you        default true
+#   admin      true|false      with the fence off: the agent runs with your administrator rights              default false
+#   folders    [{path, write}] with the fence on: more folders the agent user may read (write: also change)  default []
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
 #                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
 #   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
@@ -134,12 +138,15 @@ function Get-ModelsCfg {
 $CodeSettingsFile = "$LlmCfgDir\code-settings.json"
 $CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; github = $false; mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
+            if ($d -and $d['folders'] -is [array]) {
+                $c.folders = @(foreach ($x in $d['folders']) { if ($x -is [System.Collections.IDictionary] -and [string]$x['path']) { [ordered]@{ path = [string]$x['path']; write = [bool]$x['write'] } } })
+            }
             if ($d -and $d['mcp'] -is [System.Collections.IDictionary]) {
                 foreach ($k in $d['mcp'].Keys) { if ($k -ne 'github' -and $k -match '^[A-Za-z0-9_-]{1,40}$' -and $d['mcp'][$k] -is [System.Collections.IDictionary]) { $c.mcp[$k] = $d['mcp'][$k] } }
             }
@@ -198,4 +205,71 @@ function Save-CodeSettings($c) {
     $tmp = "$CodeSettingsFile.tmp"
     [IO.File]::WriteAllText($tmp, ($c | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
     Move-Item -LiteralPath $tmp -Destination $CodeSettingsFile -Force
+}
+
+# ---- The agent's own Windows user (tools\setup-agent-user.ps1) --------------------------------------------------
+# Northstar Code's agent (OpenCode, its shell commands and its add-ons) runs as a standard Windows user, NorthstarAgent,
+# so Windows itself keeps it inside the Code folder. config\agent-sandbox.json says it is set up: { user, sid, owner,
+# denied: [folders where setup added a deny for it], granted: [extra folders from the 'folders' setting] }.
+$AgentUser = 'NorthstarAgent'
+$AgentDir = "$NorthstarRoot\agent"                 # owner-only; the agent may read it
+$AgentConfigDir = "$AgentDir\config"               # OpenCode's config (XDG_CONFIG_HOME): read-only for the agent
+$AgentHome = "$AgentDir\home"                      # OpenCode's data, state, cache and log: the agent may change it
+$AgentTask = 'Northstar Code Agent'                # scheduled task that starts OpenCode as the agent user
+$AgentTaskOwner = 'Northstar Code (you)'          # the same, as the owner without admin rights (fence off)
+$AgentSandboxFile = "$LlmCfgDir\agent-sandbox.json"
+function Get-AgentSandbox {
+    if (-not (Test-Path -LiteralPath $AgentSandboxFile)) { return $null }
+    try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($AgentSandboxFile)); if ($d -and $d['sid']) { return $d } } catch {}
+    return $null
+}
+function Save-AgentSandbox($d) { [IO.File]::WriteAllText($AgentSandboxFile, ($d | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false)) }
+# OpenCode's folders. Both the agent user and "the agent runs as you" use them, so chats survive switching.
+function Get-OcDirs {
+    $sb = Get-AgentSandbox
+    if (-not $sb) { return @{ config = "$env:USERPROFILE\.config"; data = $null } }   # not set up: OpenCode's own defaults
+    return @{ config = $AgentConfigDir; data = "$AgentHome\data"; state = "$AgentHome\state"; cache = "$AgentHome\cache" }
+}
+# Owner-only access (SYSTEM, Administrators, the owner) plus the agent: icacls grant strings.
+function Get-AclOwnerOnly($sb, $inherit, $agentRights) {
+    $i = if ($inherit) { '(OI)(CI)' } else { '' }
+    $g = @("*S-1-5-18:$($i)F", "*S-1-5-32-544:$($i)F", "*$($sb['ownerSid']):$($i)F")
+    if ($agentRights) { $g += "*$($sb['sid']):$i$agentRights" }
+    return $g
+}
+# A Code project: OpenCode also reads settings and plugins from opencode.json, opencode.jsonc and .opencode\ in the
+# project, which would let the agent loosen its own rules. Northstar puts its own copies there that the agent can read
+# but not change, delete or rename (owner-only ACL; the agent has no delete right on the project's own entries).
+# OpenCode writes a package install into .opencode on first use, so that is filled from the primed config folder.
+# Anything the agent made there itself is renamed to *.blocked-<time> first.
+function Protect-CodeProject($dir, $sb) {
+    if (-not $sb) { $sb = Get-AgentSandbox }
+    if (-not $sb -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return }
+    $agentName = (New-Object Security.Principal.SecurityIdentifier($sb['sid'])).Translate([Security.Principal.NTAccount]).Value
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $prime = "$AgentConfigDir\opencode"
+    $ver = if (Test-Path -LiteralPath "$prime\package.json") { [IO.File]::ReadAllText("$prime\package.json").Trim() } else { '' }
+    foreach ($n in 'opencode.json', 'opencode.jsonc', '.opencode') {
+        $f = Join-Path $dir $n
+        if ((Test-Path -LiteralPath $f) -and ((Get-Acl -LiteralPath $f).Owner -eq $agentName -or ($n -eq '.opencode' -and (Test-Path -LiteralPath $f -PathType Leaf)))) {
+            Rename-Item -LiteralPath $f "$n.blocked-$stamp"
+        }
+    }
+    foreach ($n in 'opencode.json', 'opencode.jsonc') {
+        $f = Join-Path $dir $n
+        if (-not (Test-Path -LiteralPath $f)) { [IO.File]::WriteAllText($f, "{ `"`$schema`": `"https://opencode.ai/config.json`" }`n") }
+        icacls $f /inheritance:r /grant:r (Get-AclOwnerOnly $sb $false 'RX') /Q | Out-Null
+    }
+    $d = Join-Path $dir '.opencode'
+    if ((Test-Path -LiteralPath "$d\.northstar") -and [IO.File]::ReadAllText("$d\.northstar") -eq $ver) { return }   # done for this OpenCode
+    if (-not $ver) { return }   # OpenCode's config folder isn't primed yet (mode.ps1 Prime-OcConfig)
+    # A new .opencode is built next to the project's files and renamed into place, so OpenCode never sees half of it.
+    $w = if (Test-Path -LiteralPath $d) { $d } else { "$d.northstar-tmp" }
+    New-Item -ItemType Directory -Force -Path $w | Out-Null
+    icacls $w /inheritance:r /grant:r (Get-AclOwnerOnly $sb $true 'RX') /Q | Out-Null
+    foreach ($f in '.gitignore', 'package.json', 'package-lock.json') { if (Test-Path -LiteralPath "$prime\$f") { Copy-Item -LiteralPath "$prime\$f" $w -Force } }
+    robocopy "$prime\node_modules" "$w\node_modules" /MIR /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+    icacls "$w\*" /reset /T /C /Q | Out-Null   # anything from before the lock takes the folder's rules
+    [IO.File]::WriteAllText("$w\.northstar", $ver)
+    if ($w -ne $d) { Rename-Item -LiteralPath $w '.opencode' }
 }

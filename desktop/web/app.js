@@ -3511,6 +3511,31 @@ const Code = (() => {
   function renderAgent() {
     if (!ag) return;
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
+    // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
+    const wall = !!ag.sandbox, open = ag.fence === false;
+    $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
+    $('#agNoFenceNote').textContent = wall
+      ? 'Dangerous. The agent runs as you instead of its own walled-off Windows user, so it can read, change or delete anything you can.'
+      : "Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.";
+    $('#agAdminRow').hidden = !wall; $('#agAdmin').checked = !!ag.admin; $('#agAdmin').disabled = !open;
+    $('#agAdminNote').textContent = open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
+      : 'Turn on the switch above first. Then this gives the agent your administrator rights too.';
+    $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on the desktop as administrator.'
+      : open ? (ag.admin ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
+      : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
+    $('#agFoldersBox').hidden = !wall;
+    const fl = $('#agFolders'); fl.innerHTML = '';
+    const folders = ag.folders || [];
+    if (!folders.length) fl.append(el('div', 'ag-empty', 'None. The agent can only use the Code folder.'));
+    folders.forEach((f, i) => {
+      const row = el('div', 'ag-row'), l = el('label', 'toggle'), sp = el('span');
+      sp.append(el('b', null, f.path), el('small', null, (f.exists ? '' : 'Not found on the desktop · ') + (f.write ? 'Can change files here' : 'Read only (switch on to let it change files)')));
+      const w = el('input'); w.type = 'checkbox'; w.checked = !!f.write;
+      w.onchange = () => agSave({ folders: folders.map((x, j) => ({ path: x.path, write: j === i ? w.checked : x.write })) });
+      const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + f.path); rm.innerHTML = IC.x;
+      rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ folders: folders.filter((_, j) => j !== i) }); else { rm.classList.add('armed'); rm.title = 'Tap again to remove'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
+      l.append(sp, w, el('span', 'switch')); row.append(l, rm); fl.append(row);
+    });
     const gh = $('#agGithub'); gh.checked = ag.github && ag.github_token; gh.disabled = !ag.github_token;
     $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only.'
       : 'Needs a GitHub token on the desktop first (see docs/SECRETS.md). Without it, public files still open with Read web pages.';
@@ -3590,16 +3615,29 @@ const Code = (() => {
       d.addEventListener('close', () => res(ok), { once: true }); d.showModal(); $('#dangerNo').focus();
     });
   }
+  // Read the switch before asking: a settings refresh while the sheet is open redraws it from the saved value.
   const danger = (save, title, lead, items) => async e => {
-    if (e.target.checked && !await askDanger(title, lead, items)) { e.target.checked = false; return; }
-    agSave(save(e.target.checked));
+    const on = e.target.checked;
+    if (on && !await askDanger(title, lead, items)) { e.target.checked = false; return; }
+    agSave(save(on));
   };
   $('#agBash').onchange = danger(on => ({ bash: on ? 'allow' : 'ask' }), 'Approve every shell command?', 'The agent will run shell commands without waiting for you.',
     ["The project-folder fence only covers the agent's file tools. A shell command can read, change or delete files anywhere on this PC, including your settings and keys.",
      'A web page, file or add-on can try to trick the agent into running a harmful command, and nobody will stop it.']);
-  $('#agNoFence').onchange = danger(on => ({ fence: !on }), 'Let file tools leave the project?', 'The agent will be able to read and edit files anywhere on this PC.',
-    ['That includes your other projects, your Northstar settings and your keys.', 'A web page, file or add-on can try to trick the agent into reading or changing them.']);
+  $('#agNoFence').onchange = async e => {
+    const wall = ag && ag.sandbox, on = e.target.checked;
+    if (on && !await askDanger(wall ? 'Take down the wall?' : 'Let file tools leave the project?',
+      wall ? 'The agent will run as you instead of its own walled-off Windows user.' : 'The agent will be able to read and edit files anywhere on this PC.',
+      ['It can then read, change or delete anything you can: other projects, your documents, your Northstar settings and your keys.', 'A web page, file or add-on can try to trick the agent into reading or changing them.'])) { e.target.checked = false; return; }
+    agSave({ fence: !on });
+  };
   $('#agGithub').onchange = outside('github', 'The GitHub add-on', 'GitHub');
+  $('#agAdmin').onchange = danger(on => ({ admin: on }), 'Give the agent administrator rights?', 'The agent will run with your administrator rights.',
+    ['It can change Windows settings, install or remove programs, and edit system folders.', 'One harmful command, from a mistake or a trick hidden in a web page or file, can damage Windows itself.']);
+  $('#agFolderAdd').onclick = () => {
+    const v = $('#agFolderNew').value.trim(); if (!v || !ag) return;
+    agSave({ folders: [...(ag.folders || []).map(x => ({ path: x.path, write: x.write })), { path: v, write: false }] }).then(() => { $('#agFolderNew').value = ''; });
+  };
   $('#agApply').onclick = async () => {
     const b = $('#agApply'); b.disabled = true; $('#agApplyText').textContent = 'Restarting the workspace…';
     try {
