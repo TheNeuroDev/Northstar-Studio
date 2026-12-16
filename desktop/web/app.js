@@ -206,7 +206,7 @@ const DEFAULTS = {
   image: { prompt: '', model: DEFAULT_MODEL, ratio: '1:1', size: 'standard', count: 1, steps: Object.fromEntries(Object.entries(STEP_RANGE).map(([k, v]) => [k, v[2]])), format: 'png', seed: '', seedLock: false },
   edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true },
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
-  voice: { text: '', voice: '', temp: 0.8 },
+  voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
   clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 }
 };
@@ -986,9 +986,44 @@ function deleteVoice(name) {
 
 /* ----- add-voice sheet: record or upload, convert to WAV in the browser ----- */
 const VS = { blob: null, rec: null, stream: null, t0: 0, timer: null, url: null };
+/* Read-aloud passages for a voice sample. Each fits the 20 s limit at a normal pace and covers most English
+   consonants and vowels, a question and an exclamation (pitch), and words that show an accent: aunt/laughed
+   (bath vowel), Mary/ferry (merger), car/harbor/north (r after a vowel), caught/coffee (cot-caught), water/buttered
+   (t sound), about/house (ou vowel), orange, route, usual/measure (zh). The user can edit, replace or hide it. */
+const VOICE_SCRIPTS = [
+  ['Accent check', 'Can you guess where I\u2019m from? My aunt Mary parked the car by the harbor and caught the early ferry. She brought a jug of water, buttered toast and her usual coffee. Is this the right route? Yes, thanks! Just keep going north and follow the noisy birds.'],
+  ['A short story', 'Wait, did you hear that? Something tapped on the window last night. I grabbed a flashlight, my heart pounding, and tiptoed down the stairs. It was only the neighbor\u2019s orange cat, purring loudly and wanting dinner. Honestly, I laughed so hard I nearly woke the whole house.'],
+  ['Calm and clear', 'Good morning. Today will be cool and cloudy, about sixty degrees, with light rain after four. Measure twice, cut once, and remember why you began. The quick brown fox jumps over the lazy dog. Thank you, and have a pleasant evening.']
+];
+function showVoiceScript() {
+  const v = cfg.voice, n = VOICE_SCRIPTS.length, i = ((+v.scriptIdx || 0) % n + n) % n;
+  $('#vScriptOn').checked = v.scriptOn !== false;
+  $('#vScriptBox').hidden = v.scriptOn === false;
+  $('#vScript').value = v.scriptText || VOICE_SCRIPTS[i][1];
+  $('#vScriptName').textContent = v.scriptText ? 'Your text' : `${VOICE_SCRIPTS[i][0]} \u00b7 ${i + 1} of ${n}`;
+  $('#vScriptReset').hidden = !v.scriptText;
+  fitVoiceScript();
+}
+function fitVoiceScript() {   // grow to the whole passage so nothing scrolls inside the box while reading
+  const t = $('#vScript'); t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
+}
+$('#vScriptOn').addEventListener('change', e => { cfg.voice.scriptOn = e.target.checked; save(); showVoiceScript(); });
+$('#vScript').addEventListener('input', e => {
+  const t = e.target.value, i = (+cfg.voice.scriptIdx || 0) % VOICE_SCRIPTS.length;
+  cfg.voice.scriptText = t.trim() && t !== VOICE_SCRIPTS[i][1] ? t : ''; save();
+  $('#vScriptName').textContent = cfg.voice.scriptText ? 'Your text' : `${VOICE_SCRIPTS[i][0]} \u00b7 ${i + 1} of ${VOICE_SCRIPTS.length}`;
+  $('#vScriptReset').hidden = !cfg.voice.scriptText;
+  fitVoiceScript();
+});
+$('#vScriptNext').onclick = () => {
+  if (cfg.voice.scriptText && !confirm('Replace your text with another passage?')) return;
+  cfg.voice.scriptText = ''; cfg.voice.scriptIdx = ((+cfg.voice.scriptIdx || 0) + 1) % VOICE_SCRIPTS.length; save(); showVoiceScript();
+};
+$('#vScriptReset').onclick = () => { cfg.voice.scriptText = ''; save(); showVoiceScript(); };
 function openVoiceSheet() {
   resetVoiceSheet();
   $('#voiceSheet').showModal();
+  showVoiceScript();   // after showModal: the box can only measure its text once the sheet is shown
   setTimeout(() => $('#vName').focus(), 50);
 }
 function resetVoiceSheet() {
@@ -1023,6 +1058,7 @@ $('#vRecBtn').onclick = async () => {
     };
     VS.discard = false; VS.t0 = Date.now(); VS.rec.start();
     $('#vRec').classList.add('live'); $('#vRecBtn span').textContent = 'Stop';
+    if (!$('#vScriptBox').hidden) $('#vScriptBox').scrollIntoView({ block: 'start', behavior: 'smooth' });   // passage and Stop on screen together (phones)
     VS.timer = setInterval(() => {
       const s = (Date.now() - VS.t0) / 1000; $('#vRecTime').textContent = `Recording… ${s.toFixed(1)}s`;
       if (s >= 20) stopRecording(false);

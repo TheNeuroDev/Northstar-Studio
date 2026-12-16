@@ -673,6 +673,18 @@
       <label class="label" for="vName"><span>Name</span></label>
       <input class="text-input" id="vName" maxlength="40" placeholder="e.g. Narrator, Me, Grandpa" autocomplete="off">
     </div>
+    <div class="field vscript">
+      <label class="toggle"><span><b>Read-aloud script</b><small>Read it while you record: it covers the sounds of English and of your accent</small></span><input type="checkbox" id="vScriptOn" checked><span class="switch"></span></label>
+      <div class="vscript-box" id="vScriptBox">
+        <div class="label"><label for="vScript">Read this aloud</label><span id="vScriptName"></span></div>
+        <textarea id="vScript" class="vscript-text" maxlength="2000" spellcheck="true" aria-label="Passage to read aloud"></textarea>
+        <div class="vscript-tools">
+          <button class="tool" id="vScriptNext" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0113.7-5.7L20 8.6M20 4v4.6h-4.6M20 12a8 8 0 01-13.7 5.7L4 15.4M4 20v-4.6h4.6"/></svg>Another passage</button>
+          <button class="tool right" id="vScriptReset" type="button" hidden>Undo my edits</button>
+        </div>
+        <p class="hint">Read at your normal pace in your normal voice, like talking to a friend (about 15 seconds). You can edit or replace the text.</p>
+      </div>
+    </div>
     <div class="field">
       <div class="label"><span>Sample</span><span>5–20 seconds, one speaker, no music</span></div>
       <div class="rec" id="vRec"><span class="rec-dot"></span><span class="rec-time" id="vRecTime">No sample yet</span>
