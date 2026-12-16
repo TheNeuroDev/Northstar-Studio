@@ -37,7 +37,7 @@ function gateway() {
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/memory') return json({ enabled: true, items: [] });
     if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
-    if (p === '/gw/voice/voices') return json({ voices: [] });
+    if (p === '/gw/voice/voices') return json({ voices: [], ref: { min: 5, max: 15 } });   // what Chatterbox-Turbo reports
     if (p.startsWith('/gw/') || p.startsWith('/llm/') || p.startsWith('/sdcpp/')) return m === 'GET' ? json({}) : json({ ok: true });
     return route.fulfill({ status: 404, body: '' });
   };
@@ -115,12 +115,16 @@ const MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stre
     await page.click('#vScriptOn + .switch'); s = await page.evaluate(read);
     check(s.on && s.shown, `${sz}: the switch brings it back`);
 
+    // The slider follows what the engine says it uses (15 s here), not a fixed number.
+    const eng = await page.evaluate(() => ({ max: document.querySelector('#vMax').max, val: document.querySelector('#vMax').value,
+      note: document.querySelector('#vMaxNote').textContent }));
+    check(eng.max === '15' && eng.val === '15' && /first 15 seconds/.test(eng.note), `${sz}: Longest recording stops at the engine's 15 s and says so (max ${eng.max}, "${eng.note.slice(0, 70)}…")`);
     // Longest recording is the user's setting: 10 s stops a recording at 10 s, shows in the labels and survives a reload.
     await page.evaluate(() => { const r = document.querySelector('#vMax'); r.value = '10'; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.click('#vRecBtn'); await page.waitForTimeout(11500);
     const lim = await page.evaluate(() => ({ live: document.querySelector('#vRec').classList.contains('live'), time: document.querySelector('#vRecTime').textContent,
       out: document.querySelector('#vMaxOut').textContent, note: document.querySelector('#vSampleNote').textContent }));
-    check(!lim.live && /Recorded 1[01]\.\d/.test(lim.time) && lim.out === '10 s' && /5.10 seconds/.test(lim.note), `${sz}: Longest recording 10 s stops at 10 s (${lim.time}, ${lim.note})`);
+    check(!lim.live && /Recorded 1[01]\.\d/.test(lim.time) && lim.out === '10 s' && /6.10 seconds/.test(lim.note), `${sz}: Longest recording 10 s stops at 10 s (${lim.time}, ${lim.note})`);
     await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800); await openSheet(page);
     check(await page.evaluate(() => document.querySelector('#vMax').value === '10'), `${sz}: Longest recording is kept after a reload`);
     check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);

@@ -693,8 +693,8 @@
       </div>
       <div class="vmax">
         <div class="label"><label for="vMax">Longest recording</label><span id="vMaxOut">20 s</span></div>
-        <input type="range" id="vMax" min="10" max="120" step="5" value="20" aria-label="Longest recording in seconds">
-        <p class="hint">Recording stops by itself here. Chatterbox Turbo only listens to the first 15 seconds of a sample, so longer only helps another voice engine.</p>
+        <input type="range" id="vMax" min="6" max="60" step="1" value="15" aria-label="Longest recording in seconds">
+        <p class="hint" id="vMaxNote"></p>
       </div>
       <audio id="vPreview" controls hidden></audio>
       <input type="file" id="vFile" accept="audio/*" hidden>
