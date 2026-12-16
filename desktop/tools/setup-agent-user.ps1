@@ -8,7 +8,8 @@
 #      Administrators and you: Windows' default lets every account on the PC change folders made at the top of a drive
 #   3. the agent may change only the Code folder's projects and its own folder (<engine>\agent\home); it may read
 #      OpenCode and its config (<engine>\agent\config), which it can't change
-#   4. other folders at the top of your drives (and the shared Public user folder) get a "deny" for the agent only
+#   4. other folders at the top of your drives (and the shared Public user folder) get a "deny" for the agent only,
+#      and so does anything made at the top of the system drive later
 #   5. scheduled task "Northstar Code Agent" starts OpenCode as the agent (mode.ps1 code / ocsync use it)
 #   6. moves OpenCode's chats (a copy; the old folder stays) and runs the break-out test (tools\agent-sandbox-test.ps1)
 param([switch]$SkipTest)
@@ -94,6 +95,17 @@ foreach ($dv in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
     }
 }
 [void]$deny.Add("$env:SystemDrive\Users\Public")
+# The top of the system drive itself: Windows lets every account make files and folders there, and a folder made there
+# later inherits that. The agent gets no files or folders of its own there, and an inherited deny on everything below
+# that doesn't keep its own permissions (Windows, Program Files, ProgramData and Users do, so they stay readable).
+icacls $sys /deny "*${sid}:(WD,AD,WEA,WA)" "*${sid}:(OI)(CI)(IO)F" /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "could not deny $AgentUser at the top of $sys" }
+if ($sb.denied -notcontains $sys) { $sb.denied += $sys }
+# Links there that lead into Northstar (the engine's C:\AI link) inherit that deny on the link itself: let the agent through.
+foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LinkType }) {
+    $tg = [IO.Path]::GetFullPath(@($x.Target)[0]).TrimEnd('\')
+    if ($roots | Where-Object { $tg -eq $_ -or $tg.StartsWith("$_\") }) { icacls $x.FullName /grant "*${sid}:RX" /L /Q | Out-Null }
+}
 foreach ($d in $deny) {
     icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0 -and $sb.denied -notcontains $d) { $sb.denied += $d }
@@ -122,4 +134,7 @@ Write-Output "ok: $AgentUser set up"
 
 # Write OpenCode's config into the new place and protect the projects; start it again (as the agent) if it ran.
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\mode.ps1" $(if ($wasRunning) { 'workspace' } else { 'ocsync' })
-if (-not $SkipTest) { & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\agent-sandbox-test.ps1" }
+if (-not $SkipTest) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\agent-sandbox-test.ps1"
+    if ($LASTEXITCODE -ne 0) { Write-Output 'The break-out test failed: the wall is NOT complete (see the FAIL lines above).'; exit 1 }
+}
