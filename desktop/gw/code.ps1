@@ -12,8 +12,9 @@ function Start-Work($script, $argList) {
     [void]$LlmJobs.Add($job)
     return $job
 }
-# Deletes that could not finish (a file was still locked): the project was already moved out of the list.
-foreach ($x in @(Get-ChildItem -LiteralPath $CodeRoot -Directory -Filter '.deleting-*' -ErrorAction SilentlyContinue)) {
+# Deletes that could not finish (a file was still locked; the project was already moved out of the list), and
+# GitHub imports cut off by a gateway restart.
+foreach ($x in @(Get-ChildItem -LiteralPath $CodeRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.deleting-*' -or $_.Name -like '.importing-*' })) {
     try { Remove-Item -LiteralPath $x.FullName -Recurse -Force -ErrorAction Stop; Log "code: removed $($x.Name)" } catch {}
 }
 function Project-Dir($name) {
@@ -54,7 +55,9 @@ $UploadScript = {
 $ImportScript = {
     param($owner, $repo, $branch, $dir, $sync)
     $zip = Join-Path $env:TEMP "northstar-import-$([Guid]::NewGuid().ToString('N')).zip"
-    $tmp = "$zip.d"; $c = $null
+    # Unpack next to the project, not in %TEMP%: a moved file keeps the folder rights it was made with, and the agent
+    # user can't read files made in the gateway user's temp folder.
+    $tmp = Join-Path (Split-Path $dir) ".importing-$([Guid]::NewGuid().ToString('N'))"; $c = $null
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Add-Type -AssemblyName System.Net.Http

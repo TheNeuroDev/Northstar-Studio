@@ -30,7 +30,8 @@ if ($have -ne $Version) {
     $exe = Get-ChildItem $tmp -Recurse -Filter opencode.exe | Select-Object -First 1
     if (-not $exe) { throw 'opencode.exe not found in the download' }
     if ($have) { New-Item -ItemType Directory -Force "$Root\archive" | Out-Null; Copy-Item "$Dir\opencode.exe" "$Root\archive\opencode-$have.exe" -Force -ErrorAction SilentlyContinue }   # the old one, for a rollback
-    Move-Item $exe.FullName "$Dir\opencode.exe" -Force
+    # Copy, not move: a copy takes this folder's rights (the agent user may run it); a moved file keeps the old ones.
+    Copy-Item $exe.FullName "$Dir\opencode.exe" -Force
     Remove-Item $tmp -Recurse -Force; Remove-Item $zip -Force
     # The sign-in gate runs on a copy of this binary; mode.ps1 copies it again when it differs.
     Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force
