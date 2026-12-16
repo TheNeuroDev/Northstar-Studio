@@ -206,7 +206,7 @@ const DEFAULTS = {
   image: { prompt: '', model: DEFAULT_MODEL, ratio: '1:1', size: 'standard', count: 1, steps: Object.fromEntries(Object.entries(STEP_RANGE).map(([k, v]) => [k, v[2]])), format: 'png', seed: '', seedLock: false },
   edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true },
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
-  voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '', maxSecs: 0 },
+  voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
   clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 }
 };
@@ -951,7 +951,7 @@ for (const d of $$('dialog.sheet')) {
 /* ---------------- voices ---------------- */
 async function loadVoices() {
   try { const d = await api.voices(); S.voices = (d.voices || []).map(v => v.name); S.voicesLoaded = true; store.set('voices', S.voices);
-    if (d.ref && d.ref.max) { store.set('voiceRef', d.ref); if ($('#voiceSheet').open) showVoiceMax(); } }
+    if (d.ref && d.ref.max) { store.set('voiceRef', d.ref); if ($('#voiceSheet').open) showVoiceRef(); } }
   catch {}
   if (cfg.voice.voice && !S.voices.includes(cfg.voice.voice) && S.voicesLoaded) { cfg.voice.voice = ''; save(); }
   renderVoices();
@@ -987,7 +987,7 @@ function deleteVoice(name) {
 
 /* ----- add-voice sheet: record or upload, convert to WAV in the browser ----- */
 const VS = { blob: null, rec: null, stream: null, t0: 0, timer: null, url: null };
-/* Read-aloud passages for a voice sample. Each fits the default 20 s limit at a normal pace and covers most English
+/* Read-aloud passages for a voice sample. Each takes about 15 s at a normal pace and covers most English
    consonants and vowels, a question and an exclamation (pitch), and words that show an accent: aunt/laughed
    (bath vowel), Mary/ferry (merger), car/harbor/north (r after a vowel), caught/coffee (cot-caught), water/buttered
    (t sound), about/house (ou vowel), orange, route, usual/measure (zh). The user can edit, replace or hide it. */
@@ -1021,27 +1021,17 @@ $('#vScriptNext').onclick = () => {
   cfg.voice.scriptText = ''; cfg.voice.scriptIdx = ((+cfg.voice.scriptIdx || 0) + 1) % VOICE_SCRIPTS.length; save(); showVoiceScript();
 };
 $('#vScriptReset').onclick = () => { cfg.voice.scriptText = ''; save(); showVoiceScript(); };
-/* Longest recording: the user's own limit, inside what the voice engine actually uses. The engine reports that in
-   GET /gw/voice/voices (ref {min, max} seconds); it is remembered for when the engine is off. maxSecs 0 = the engine's max. */
-function voiceRange() {
-  const r = store.get('voiceRef', null), known = !!(r && r.max);
-  const lo = Math.floor((r && r.min) || 5) + 1, hi = known ? Math.max(lo, Math.round(r.max)) : 60;
-  return { lo, hi, known, min: (r && r.min) || 5 };
+/* What the voice engine needs and uses of a sample: GET /gw/voice/voices reports ref {min, max} seconds (remembered for
+   when the engine is off). Recording never stops by itself: only the user's Stop ends it. */
+function voiceRef() { const r = store.get('voiceRef', null) || {}; return { min: +r.min || 5, max: +r.max || 0 }; }
+function showVoiceRef() {
+  const r = voiceRef();
+  $('#vSampleNote').textContent = r.max ? `${r.min + 1}\u2013${Math.round(r.max)} s is plenty, one speaker, no music` : `over ${r.min} s, one speaker, no music`;
 }
-const voiceMax = () => { const { lo, hi } = voiceRange(); return Math.max(lo, Math.min(hi, +cfg.voice.maxSecs || hi)); };
-function showVoiceMax() {
-  const g = voiceRange(), m = voiceMax(), r = $('#vMax');
-  r.min = g.lo; r.max = g.hi; r.value = m; $('#vMaxOut').textContent = `${m} s`;
-  $('#vSampleNote').textContent = `${g.lo}\u2013${m} seconds, one speaker, no music`;
-  $('#vMaxNote').textContent = g.known
-    ? `Recording stops by itself here. The voice engine uses the first ${g.hi} seconds of a sample and needs more than ${g.min}, so the slider stops at ${g.hi}.`
-    : 'Recording stops by itself here. The voice engine hasn\u2019t said yet how much of a sample it uses; once it has run, this slider fits it.';
-}
-$('#vMax').addEventListener('input', e => { cfg.voice.maxSecs = +e.target.value; save(); showVoiceMax(); });
 function openVoiceSheet() {
   resetVoiceSheet();
   $('#voiceSheet').showModal();
-  showVoiceMax();
+  showVoiceRef();
   showVoiceScript();   // after showModal: the box can only measure its text once the sheet is shown
   setTimeout(() => $('#vName').focus(), 50);
 }
@@ -1079,8 +1069,8 @@ $('#vRecBtn').onclick = async () => {
     $('#vRec').classList.add('live'); $('#vRecBtn span').textContent = 'Stop';
     if (!$('#vScriptBox').hidden) $('#vScriptBox').scrollIntoView({ block: 'start', behavior: 'smooth' });   // passage and Stop on screen together (phones)
     VS.timer = setInterval(() => {
-      const s = (Date.now() - VS.t0) / 1000; $('#vRecTime').textContent = `Recording… ${s.toFixed(1)}s`;
-      if (s >= voiceMax()) stopRecording(false);
+      const s = (Date.now() - VS.t0) / 1000, max = voiceRef().max;   // no time limit: only Stop ends it
+      $('#vRecTime').textContent = `Recording… ${s.toFixed(1)}s` + (max && s >= max ? ` \u00b7 enough, tap Stop` : '');
     }, 100);
   } catch (e) { toast('Microphone unavailable: ' + (e.message || e.name), 'error'); stopRecording(true); }
 };
@@ -1093,7 +1083,7 @@ function stopRecording(discard) {
 let AC = null;
 const audioCtx = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
 function decode(buf) { const c = audioCtx(); return new Promise((res, rej) => { const p = c.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); }); }
-function wavBase64(abuf, maxSecs = voiceMax()) {
+function wavBase64(abuf, maxSecs = Infinity) {
   const sr = abuf.sampleRate, n = Math.min(abuf.length, Math.floor(sr * maxSecs)), chs = abuf.numberOfChannels;
   const mono = new Float32Array(n);
   for (let c = 0; c < chs; c++) { const d = abuf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / chs; }
@@ -1113,7 +1103,7 @@ $('#vSave').onclick = async () => {
   try {
     const abuf = await decode(await VS.blob.arrayBuffer());
     const { b64, secs } = wavBase64(abuf);
-    if (secs <= voiceRange().min) throw new Error(`The sample is too short. The voice engine needs more than ${voiceRange().min} seconds of clear speech.`);
+    if (secs <= voiceRef().min) throw new Error(`The sample is too short. The voice engine needs more than ${voiceRef().min} seconds of clear speech.`);
     $('#voiceSheet').close();
     ensure({ engine: 'voice', profile: null }, 'the voice engine', async () => {
       try { const r = await api.addVoice(name, b64); cfg.voice.voice = r.name || name; save(); toast(`Saved “${r.name || name}”.`, 'ok', 2200); await loadVoices(); }

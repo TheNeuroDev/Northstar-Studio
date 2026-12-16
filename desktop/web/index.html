@@ -686,15 +686,10 @@
       </div>
     </div>
     <div class="field">
-      <div class="label"><span>Sample</span><span id="vSampleNote">5–20 seconds, one speaker, no music</span></div>
+      <div class="label"><span>Sample</span><span id="vSampleNote">over 5 s, one speaker, no music</span></div>
       <div class="rec" id="vRec"><span class="rec-dot"></span><span class="rec-time" id="vRecTime">No sample yet</span>
         <button class="tool" id="vRecBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><span>Record</span></button>
         <button class="tool" id="vUpBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/></svg>Upload</button>
-      </div>
-      <div class="vmax">
-        <div class="label"><label for="vMax">Longest recording</label><span id="vMaxOut">20 s</span></div>
-        <input type="range" id="vMax" min="6" max="60" step="1" value="15" aria-label="Longest recording in seconds">
-        <p class="hint" id="vMaxNote"></p>
       </div>
       <audio id="vPreview" controls hidden></audio>
       <input type="file" id="vFile" accept="audio/*" hidden>

@@ -1,5 +1,5 @@
 // Studio > Voice > Add voice: the read-aloud script shows while recording, can be swapped, edited, undone and turned off,
-// the longest recording is a setting, and all of that survives a reload. Fake gateway, no desktop, no GPU. Phone and desktop.
+// recording runs until Stop (no time limit), and all of that survives a reload. Fake gateway, no desktop, no GPU. Phone and desktop.
 //   node tests\\voice_script_e2e.js   (NODE_PATH=%TEMP%\\northstar-e2e\\node_modules)   SHOTS=1 -> tests\\shots\\vscript-*.png
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
@@ -115,18 +115,16 @@ const MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stre
     await page.click('#vScriptOn + .switch'); s = await page.evaluate(read);
     check(s.on && s.shown, `${sz}: the switch brings it back`);
 
-    // The slider follows what the engine says it uses (15 s here), not a fixed number.
-    const eng = await page.evaluate(() => ({ max: document.querySelector('#vMax').max, val: document.querySelector('#vMax').value,
-      note: document.querySelector('#vMaxNote').textContent }));
-    check(eng.max === '15' && eng.val === '15' && /first 15 seconds/.test(eng.note), `${sz}: Longest recording stops at the engine's 15 s and says so (max ${eng.max}, "${eng.note.slice(0, 70)}…")`);
-    // Longest recording is the user's setting: 10 s stops a recording at 10 s, shows in the labels and survives a reload.
-    await page.evaluate(() => { const r = document.querySelector('#vMax'); r.value = '10'; r.dispatchEvent(new Event('input', { bubbles: true })); });
-    await page.click('#vRecBtn'); await page.waitForTimeout(11500);
-    const lim = await page.evaluate(() => ({ live: document.querySelector('#vRec').classList.contains('live'), time: document.querySelector('#vRecTime').textContent,
-      out: document.querySelector('#vMaxOut').textContent, note: document.querySelector('#vSampleNote').textContent }));
-    check(!lim.live && /Recorded 1[01]\.\d/.test(lim.time) && lim.out === '10 s' && /6.10 seconds/.test(lim.note), `${sz}: Longest recording 10 s stops at 10 s (${lim.time}, ${lim.note})`);
-    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800); await openSheet(page);
-    check(await page.evaluate(() => document.querySelector('#vMax').value === '10'), `${sz}: Longest recording is kept after a reload`);
+    // No time limit: recording runs until Stop, past the engine's 15 s (and the old 20 s auto-stop), and says when it's enough.
+    const note = await page.evaluate(() => document.querySelector('#vSampleNote').textContent);
+    check(/6.15 s is plenty/.test(note), `${sz}: the sample note uses what the engine reports ("${note}")`);
+    await page.click('#vRecBtn'); await page.waitForTimeout(21500);
+    const run = await page.evaluate(() => ({ live: document.querySelector('#vRec').classList.contains('live'), time: document.querySelector('#vRecTime').textContent }));
+    check(run.live && /enough, tap Stop/.test(run.time), `${sz}: still recording after 21 s, with a nudge (${run.time})`);
+    await page.click('#vRecBtn'); await page.waitForTimeout(500);
+    const done = await page.evaluate(() => document.querySelector('#vRecTime').textContent);
+    check(/Recorded 2[12]\.\d/.test(done), `${sz}: Stop ends it and keeps all of it (${done})`);
+    check(await page.evaluate(() => !document.querySelector('#vMax')), `${sz}: no recording-length slider`);
     check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }

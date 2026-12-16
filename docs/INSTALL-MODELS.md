@@ -67,7 +67,7 @@ These two slots are the part of Northstar that is **code-defined, not config-def
 | Route | Gateway sends | Server answers |
 |---|---|---|
 | `GET /health` | | `200` once the model is loaded |
-| `GET /voices` | | `{"voices":[{"name","seconds"}],"ref":{"min","max"}}`, the saved voice samples; `ref` = seconds of a sample the engine needs (more than `min`) and uses (`max`, or null if unknown); the page sizes its Longest recording slider by it |
+| `GET /voices` | | `{"voices":[{"name","seconds"}],"ref":{"min","max"}}`, the saved voice samples; `ref` = seconds of a sample the engine needs (more than `min`) and uses (`max`, or null if unknown); the page shows it next to the recorder |
 | `POST /voices` | `{"name","wav"}` (base64 WAV, longer than `ref.min` s) | `{"ok":true,"name","seconds"}` |
 | `POST /voices/delete` | `{"name"}` | `{"ok":true}` |
 | `POST /tts` | `{"text","voice","temperature"}` (`voice` empty = built-in voice) | `{"wav": <base64 WAV>, "sr","seconds","ms"}`, or `{"error"}` with a 4xx |
