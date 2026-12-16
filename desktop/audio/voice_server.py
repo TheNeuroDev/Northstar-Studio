@@ -4,8 +4,9 @@ Runs on the desktop in C:\\AI\\audio\\voice\\.venv, listening on 127.0.0.1:8002 
 proxies to it). Started and stopped by C:\\AI\\mode.ps1 voice|stop.
 
   GET  /health                 {"ok": true, "sr": 24000, "device": "cuda"}
-  GET  /voices                 {"voices": [{"name": ..., "seconds": ...}]}
-  POST /voices                 {"name": str, "wav": base64 WAV}       save a reference voice (5-20 s)
+  GET  /voices                 {"voices": [{"name": ..., "seconds": ...}], "ref": {"min": 5, "max": 15}}
+                               ref = how much of a sample this engine uses (the page sizes its recording slider by it)
+  POST /voices                 {"name": str, "wav": base64 WAV}       save a reference voice (longer than ref.min seconds)
   POST /voices/delete          {"name": str}
   POST /tts                    {"text": str, "voice": str|"", "temperature": float?}
                                -> {"wav": base64 WAV, "sr": int, "seconds": float, "ms": int}
@@ -40,7 +41,22 @@ MODEL = ChatterboxTurboTTS.from_pretrained(device=DEVICE)
 SR = MODEL.sr
 DEFAULT_CONDS = getattr(MODEL, "conds", None)  # the built-in voice; cloning replaces model.conds
 LOCK = threading.Lock()
-print(f"ready, sample rate {SR}", flush=True)
+
+
+def ref_limits():
+    """How much of a reference sample Chatterbox-Turbo uses, read from the model so a new release can't make it wrong.
+    prepare_conditionals keeps the first ENC_COND_LEN (speech tokens, 16 kHz) and DEC_COND_LEN (voice decoder) samples,
+    and refuses a sample of 5 s or less. (Its speaker embedding reads the whole sample, but that is a single average.)"""
+    try:
+        from chatterbox.models.s3tokenizer import S3_SR
+        from chatterbox.models.s3gen import S3GEN_SR
+        return {"min": 5, "max": round(max(MODEL.ENC_COND_LEN / S3_SR, MODEL.DEC_COND_LEN / S3GEN_SR), 1)}
+    except Exception:
+        return {"min": 5, "max": None}
+
+
+REF = ref_limits()
+print(f"ready, sample rate {SR}, uses up to {REF['max']} s of a voice sample", flush=True)
 
 
 def safe_name(name):
@@ -132,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
                         out.append({"name": f[:-4], "seconds": round(info.duration, 1)})
                     except Exception:
                         pass
-            return self.send_json(200, {"voices": out})
+            return self.send_json(200, {"voices": out, "ref": REF})
         self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -149,11 +165,10 @@ class Handler(BaseHTTPRequestHandler):
                 audio, sr = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
                 audio = audio.mean(axis=1)
                 secs = len(audio) / sr
-                if secs < 3:
-                    return self.send_json(400, {"error": "the sample is too short; use 5-20 seconds"})
-                audio = audio[: int(sr * 30)]
+                if secs <= REF["min"]:   # Chatterbox refuses a reference this short when it is used (prepare_conditionals)
+                    return self.send_json(400, {"error": f"the sample is too short; use more than {REF['min']} seconds"})
                 sf.write(path, audio, sr, subtype="PCM_16")
-                return self.send_json(200, {"ok": True, "name": os.path.basename(path)[:-4], "seconds": round(min(secs, 30), 1)})
+                return self.send_json(200, {"ok": True, "name": os.path.basename(path)[:-4], "seconds": round(secs, 1)})
             if self.path == "/voices/delete":
                 path = voice_path(data.get("name"))
                 if path and os.path.exists(path):
