@@ -418,6 +418,9 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr) 380px; an
 .toggle input:checked + .switch { background: var(--rose); }
 .toggle input:checked + .switch::after { transform: translateX(16px); }
 .toggle input:focus-visible + .switch { outline: 2px solid rgba(255,93,143,.7); outline-offset: 2px; }
+.toggle.danger { border-color: rgba(248,113,113,.4); }
+.toggle.danger b { color: #f87171; }
+.toggle.danger input:checked + .switch { background: #ef4444; }
 
 /* voices */
 .voices { display: flex; flex-wrap: wrap; gap: 6px; }

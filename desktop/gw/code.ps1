@@ -486,9 +486,9 @@ function Rename-CodeProject($from, $to) {
 }
 
 # ---------------- Code settings: what the agent may do (C:\AI\config\code-settings.json, llm-config.ps1) ----------------
-#   GET  /gw/code/settings   {websearch, webfetch, bash, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
+#   GET  /gw/code/settings   {websearch, webfetch, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
 #                             catalog:[{id, title, about, sends, who, added}], workspace}
-#   POST /gw/code/settings   {websearch?, webfetch?, bash?, github?, mcp?:{name: on}, mcp_add?:{catalog} | {name, url}, mcp_remove?:name}
+#   POST /gw/code/settings   {websearch?, webfetch?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_add?:{catalog} | {name, url}, mcp_remove?:name}
 #                            -> same as GET; saved for the next start
 #   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
 function Code-SettingsOut {
@@ -505,7 +505,7 @@ function Code-SettingsOut {
     $cat = New-Object System.Collections.ArrayList
     foreach ($k in $CodeMcpCatalog.Keys) { $c = $CodeMcpCatalog[$k]; [void]$cat.Add([ordered]@{ id = $k; title = $c.title; about = $c.about; sends = $c.sends; who = $c.who; added = $cs.mcp.Contains($k) }) }
     return [ordered]@{
-        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; github = [bool]$cs.github
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
     }
@@ -518,7 +518,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
     if ($path -eq '/gw/code/settings') {
         $data = Read-Json $ctx
         $cs = Get-CodeSettings
-        foreach ($k in 'websearch', 'webfetch', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
         if ($data.ContainsKey('bash')) {
             if ([string]$data['bash'] -notin 'ask', 'allow') { Send-Json $ctx 400 @{ error = "bash must be 'ask' or 'allow'." }; return $true }
             $cs.bash = [string]$data['bash']
@@ -544,7 +544,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
             if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); Log "code settings: add-on removed: $name" }
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
-        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) github=$($cs.github)"
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) github=$($cs.github)"
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)

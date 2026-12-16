@@ -3510,7 +3510,7 @@ const Code = (() => {
   let ag = null, agDirty = false;
   function renderAgent() {
     if (!ag) return;
-    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow';
+    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
     const gh = $('#agGithub'); gh.checked = ag.github && ag.github_token; gh.disabled = !ag.github_token;
     $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only.'
       : 'Needs a GitHub token on the desktop first (see docs/SECRETS.md). Without it, public files still open with Read web pages.';
@@ -3578,7 +3578,27 @@ const Code = (() => {
   };
   $('#agWebsearch').onchange = outside('websearch', 'Web search', "OpenCode's search service (Exa)");
   $('#agWebfetch').onchange = outside('webfetch', 'Read web pages', 'the websites the agent opens');
-  $('#agBash').onchange = e => agSave({ bash: e.target.checked ? 'allow' : 'ask' });
+  $('#agExplain').onchange = e => agSave({ explain: e.target.checked });
+  // The red switches ask first, in plain words; turning one off never asks. Every safety guard is the user's choice.
+  function askDanger(title, lead, items) {
+    const d = $('#dangerSheet');
+    $('#dangerTitle').textContent = title; $('#dangerLead').textContent = lead;
+    $('#dangerList').replaceChildren(...[...items, 'You can turn this off again here at any time.'].map(t => el('li', null, t)));
+    return new Promise(res => {
+      let ok = false;
+      $('#dangerYes').onclick = () => { ok = true; d.close(); }; $('#dangerNo').onclick = () => d.close();
+      d.addEventListener('close', () => res(ok), { once: true }); d.showModal(); $('#dangerNo').focus();
+    });
+  }
+  const danger = (save, title, lead, items) => async e => {
+    if (e.target.checked && !await askDanger(title, lead, items)) { e.target.checked = false; return; }
+    agSave(save(e.target.checked));
+  };
+  $('#agBash').onchange = danger(on => ({ bash: on ? 'allow' : 'ask' }), 'Approve every shell command?', 'The agent will run shell commands without waiting for you.',
+    ["The project-folder fence only covers the agent's file tools. A shell command can read, change or delete files anywhere on this PC, including your settings and keys.",
+     'A web page, file or add-on can try to trick the agent into running a harmful command, and nobody will stop it.']);
+  $('#agNoFence').onchange = danger(on => ({ fence: !on }), 'Let file tools leave the project?', 'The agent will be able to read and edit files anywhere on this PC.',
+    ['That includes your other projects, your Northstar settings and your keys.', 'A web page, file or add-on can try to trick the agent into reading or changing them.']);
   $('#agGithub').onchange = outside('github', 'The GitHub add-on', 'GitHub');
   $('#agApply').onclick = async () => {
     const b = $('#agApply'); b.disabled = true; $('#agApplyText').textContent = 'Restarting the workspace…';

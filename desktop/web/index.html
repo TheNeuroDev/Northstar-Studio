@@ -568,12 +568,19 @@
             <div class="toggles">
               <label class="toggle"><span><b>Web search</b><small>Look things up online (OpenCode's built-in search, no key needed)</small></span><input type="checkbox" id="agWebsearch"><span class="switch"></span></label>
               <label class="toggle"><span><b>Read web pages</b><small>Open links and docs you paste, including GitHub files</small></span><input type="checkbox" id="agWebfetch"><span class="switch"></span></label>
-              <label class="toggle"><span><b>Run shell commands without asking</b><small>Off: every command waits for your OK. On: commands can reach outside the project folder.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
               <label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label>
             </div>
             <div class="ag-addons">
               <div class="ag-addons-head"><span><b>Add-ons</b><small>Extra tools from outside services (MCP). Each one connects to the internet.</small></span><button class="btn" id="agAdd" type="button">Add</button></div>
               <div class="toggles" id="agMcp"></div>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>Advanced</b><small>Safety switches. The red ones are dangerous: read what they do first.</small></span></div>
+              <div class="toggles">
+                <label class="toggle"><span><b>Explain every shell command</b><small>The agent says in plain words what a command does before you approve it. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b>Let file tools work outside the project</b><small>Dangerous. The agent can read and edit files anywhere on this PC. Off keeps it in the project folder.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b>Approve all shell commands automatically</b><small>Dangerous. Commands run without your OK and can read, change or delete files anywhere on this PC, not only in the project.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
+              </div>
             </div>
             <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
           </details>
@@ -730,6 +737,15 @@
       <li>You can turn it off again here at any time.</li>
     </ul>
     <div class="sheet-actions"><button class="btn" id="privNo" type="button">Keep it private</button><button class="btn primary inline" id="privYes" type="button">Turn it on</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="dangerSheet" aria-labelledby="dangerTitle">
+  <div class="sheet-head"><h3 id="dangerTitle"></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="priv-lead" id="dangerLead"></p>
+    <ul class="priv-list" id="dangerList"></ul>
+    <div class="sheet-actions"><button class="btn" id="dangerNo" type="button">Keep it safe</button><button class="btn danger solid" id="dangerYes" type="button">Turn it on</button></div>
   </div>
 </dialog>
 

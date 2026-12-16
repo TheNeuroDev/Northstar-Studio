@@ -10,7 +10,7 @@ Three modes in one dark, phone-friendly web page:
 
 - **Studio**: images, image edits, upscales, (experimental) video, voice cloning, music.
 - **Chat**: a private chat with your local LLM. History is saved on your desktop.
-- **Code**: an AI coding workspace (OpenCode) with one folder per project, fenced so the model can only touch that folder.
+- **Code**: an AI coding workspace (OpenCode) with one folder per project, fenced so the model can only touch that folder (every guard can be switched off in Code > Settings > Advanced).
 
 This repo is a **template**. It holds the code only. You bring your own models, secrets and (if you want remote access) network names. Northstar runs local models only; it does not use cloud AI services.
 
