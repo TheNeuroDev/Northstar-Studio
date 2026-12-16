@@ -8,7 +8,7 @@
 #      Administrators and you: Windows' default lets every account on the PC change folders made at the top of a drive
 #   3. the agent may change only the Code folder's projects and its own folder (<engine>\agent\home); it may read
 #      OpenCode and its config (<engine>\agent\config), which it can't change
-#   4. other folders at the top of your drives (and C:\Users\Public) get a "deny" for the agent only
+#   4. other folders at the top of your drives (and the shared Public user folder) get a "deny" for the agent only
 #   5. scheduled task "Northstar Code Agent" starts OpenCode as the agent (mode.ps1 code / ocsync use it)
 #   6. moves OpenCode's chats (a copy; the old folder stays) and runs the break-out test (tools\agent-sandbox-test.ps1)
 param([switch]$SkipTest)
