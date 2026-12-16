@@ -8,7 +8,8 @@
 #      Administrators and you: Windows' default lets every account on the PC change folders made at the top of a drive
 #   3. the agent may change only the Code folder's projects and its own folder (<engine>\agent\home); it may read
 #      OpenCode and its config (<engine>\agent\config), which it can't change
-#   4. other folders at the top of your drives (and the shared Public user folder) get a "deny" for the agent only
+#   4. other folders at the top of your drives (and the shared Public user folder) get a "deny" for the agent only,
+#      and so does anything made at the top of the system drive later
 #   5. scheduled task "Northstar Code Agent" starts OpenCode as the agent (mode.ps1 code / ocsync use it)
 #   6. moves OpenCode's chats (a copy; the old folder stays) and runs the break-out test (tools\agent-sandbox-test.ps1)
 param([switch]$SkipTest)
@@ -64,7 +65,7 @@ foreach ($r in $roots) {
     if (-not (Test-Path -LiteralPath $r)) { continue }
     icacls $r /inheritance:r /grant:r (Get-AclOwnerOnly $sb $true $null) /Q | Out-Null
     # Explicit grants further down to Everyone, Authenticated Users, Users or Interactive (the agent is in some of them).
-    icacls "$r\*" /remove:g '*S-1-1-0' '*S-1-5-11' '*S-1-5-32-545' '*S-1-5-4' /T /C /Q 2>$null | Out-Null
+    & { $ErrorActionPreference = 'Continue'; icacls "$r\*" /remove:g '*S-1-1-0' '*S-1-5-11' '*S-1-5-32-545' '*S-1-5-4' /T /C /Q 2>$null | Out-Null }
     Say "locked $r to SYSTEM, Administrators and $owner"
 }
 
@@ -94,8 +95,43 @@ foreach ($dv in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
     }
 }
 [void]$deny.Add("$env:SystemDrive\Users\Public")
+# The top of the system drive itself: Windows lets every account make files and folders there, and a folder made there
+# later inherits that. The agent gets no files or folders of its own there, and an inherited deny on everything below
+# that doesn't keep its own permissions (Windows, Program Files, ProgramData and Users do, so they stay readable).
+# A drive's top folder has no parent, yet some PCs mark its entries "inherited": rewriting its list (icacls does) then
+# drops them all, locking everyone out. So turn them into plain entries first, and add the denies in the same write.
+function Add-RootDeny($root, [switch]$Whole) {
+    $acl = Get-Acl -LiteralPath $root
+    if (@($acl.Access | Where-Object { $_.IsInherited }).Count) { $acl.SetAccessRuleProtection($true, $true) }
+    $id = New-Object Security.Principal.SecurityIdentifier($sid)
+    $all = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    if ($Whole) { $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'FullControl', $all, 'None', 'Deny'))) }
+    else {
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes', 'None', 'None', 'Deny')))
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'FullControl', $all, 'InheritOnly', 'Deny')))
+    }
+    [IO.Directory]::SetAccessControl($root, $acl)
+    $chk = (Get-Acl -LiteralPath $root).Access
+    if (-not ($chk | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' })) { throw "$root lost its Administrators entry: stop and repair it" }
+}
+Add-RootDeny $sys
+if ($sb.denied -notcontains $sys) { $sb.denied += $sys }
+# Links there that lead into Northstar (the engine's C:\AI link) inherit that deny on the link itself: let the agent through.
+foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LinkType }) {
+    $tg = [IO.Path]::GetFullPath(@($x.Target)[0]).TrimEnd('\')
+    if ($roots | Where-Object { $tg -eq $_ -or $tg.StartsWith("$_\") }) {
+        # An allow next to the inherited deny was not enough (OpenCode's stat of the link got EPERM): keep the link's
+        # other entries but stop it inheriting, drop the deny, and let the agent read it.
+        icacls $x.FullName /L /inheritance:d /Q | Out-Null
+        icacls $x.FullName /L /remove:d "*$sid" /Q | Out-Null
+        icacls $x.FullName /L /grant "*${sid}:RX" /Q | Out-Null
+    }
+}
 foreach ($d in $deny) {
-    icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null
+    # A folder Windows won't let us change (error text on stderr) must not stop setup: $LASTEXITCODE decides.
+    if ($d -match '^[A-Za-z]:\\?$') { try { Add-RootDeny $d -Whole; $global:LASTEXITCODE = 0 } catch { Say "$_"; $global:LASTEXITCODE = 1 } }
+    else { & { $ErrorActionPreference = 'Continue'; icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null } }
+    if ($LASTEXITCODE -ne 0) { Say "could not add a deny on $d (the deny at the top of $sys still covers it if it inherits)" }
     if ($LASTEXITCODE -eq 0 -and $sb.denied -notcontains $d) { $sb.denied += $d }
 }
 Say "agent denied: $($sb.denied -join ', ')"
@@ -122,4 +158,7 @@ Write-Output "ok: $AgentUser set up"
 
 # Write OpenCode's config into the new place and protect the projects; start it again (as the agent) if it ran.
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\mode.ps1" $(if ($wasRunning) { 'workspace' } else { 'ocsync' })
-if (-not $SkipTest) { & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\agent-sandbox-test.ps1" }
+if (-not $SkipTest) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\agent-sandbox-test.ps1"
+    if ($LASTEXITCODE -ne 0) { Write-Output 'The break-out test failed: the wall is NOT complete (see the FAIL lines above).'; exit 1 }
+}

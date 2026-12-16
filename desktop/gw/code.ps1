@@ -143,17 +143,20 @@ foreach ($kv in @{ '.md' = 'text/plain; charset=utf-8'; '.markdown' = 'text/plai
 }
 $CodeFileCap = 5000   # entries listed per folder
 function Code-Files($dir, $cap) {
-    # Files under $dir (skips .git); [ordered] rows the page turns into a tree.
+    # Files under $dir (skips .git, and .opencode: the add-ons Northstar puts in each project); [ordered] rows the page turns into a tree.
     $rows = New-Object System.Collections.ArrayList; $bytes = [long]0; $count = 0; $last = [long]0
     $stack = New-Object System.Collections.Stack; $stack.Push($dir)
+    # The agent wall's locked opencode.json(c) stand-ins (marker .opencode\.northstar) aren't the user's files either.
+    $wall = Test-Path -LiteralPath (Join-Path $dir '.opencode\.northstar')
     while ($stack.Count) {
         $d = $stack.Pop()
         try { $subs = [IO.Directory]::GetDirectories($d) } catch { $subs = @() }
-        foreach ($s in $subs) { if ([IO.Path]::GetFileName($s) -ne '.git') { $stack.Push($s) } }
+        foreach ($s in $subs) { if ([IO.Path]::GetFileName($s) -notin '.git', '.opencode') { $stack.Push($s) } }
         try { $files = [IO.Directory]::GetFiles($d) } catch { $files = @() }
         foreach ($f in $files) {
             try { $fi = New-Object IO.FileInfo($f) } catch { continue }
             if ($fi.Name -match $UploadPartial) { continue }
+            if ($wall -and $d -eq $dir -and $fi.Name -in 'opencode.json', 'opencode.jsonc') { continue }
             $count++; $bytes += $fi.Length
             $ms = [long]([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeMilliseconds(); if ($ms -gt $last) { $last = $ms }
             if ($cap -and $rows.Count -lt $cap) {
@@ -208,10 +211,12 @@ $OcWork = {
             return @{ ok = [bool]$r.IsSuccessStatusCode; data = $(if ($txt) { try { $json.DeserializeObject($txt) } catch { $null } }) }
         } catch { return @{ ok = $false; data = $null } }
     }
-    # Chats of one folder, newest first: not sub-agent runs (parentID), not archived.
+    # Chats of one folder, newest first: not sub-agent runs (parentID), not archived, and not from an earlier project
+    # of the same name (OpenCode files chats by folder: a chat older than the folder belonged to a deleted one).
     $sessions = {
         param($d)
         $out = New-Object System.Collections.ArrayList
+        $born = [long]0; try { $born = [long]([DateTimeOffset][IO.Directory]::GetCreationTimeUtc($d)).ToUnixTimeMilliseconds() - 5000 } catch {}
         $r = & $oc 'GET' "/session?directory=$([Uri]::EscapeDataString($d))" $null
         if (-not $r.ok) { return , $out }
         foreach ($x in @($r.data)) {
@@ -219,7 +224,7 @@ $OcWork = {
             if ($x['directory'] -and ([string]$x['directory']).TrimEnd('\') -ne $d.TrimEnd('\')) { continue }
             if ($x['parentID']) { continue }
             $up = [long]0; $cr = [long]0; $ar = [long]0; try { $up = [long]$x['time']['updated']; $cr = [long]$x['time']['created']; $ar = [long]$x['time']['archived'] } catch {}
-            if ($ar) { continue }
+            if ($ar -or ($born -gt 0 -and $cr -gt 0 -and $cr -lt $born)) { continue }
             [void]$out.Add([ordered]@{ id = [string]$x['id']; title = [string]$x['title']; updated = $up; created = $cr })
         }
         $a = $out.ToArray(); $k = New-Object 'long[]' $a.Length
@@ -233,6 +238,16 @@ $OcWork = {
             'all' {
                 foreach ($p in $extra['projects']) { $p['sessions'] = & $sessions ([string]$p['path']) }
                 & $send 200 $extra
+            }
+            'purge' {
+                # A deleted project's chats, for good (sub-agent runs included), so a new project of that name starts empty.
+                $r = & $oc 'GET' "/session$q" $null; $n = 0
+                foreach ($x in @($r.data)) {
+                    if (-not ($x -is [Collections.IDictionary]) -or -not $x.ContainsKey('id')) { continue }
+                    if (([string]$x['directory']).TrimEnd('\') -ne ([string]$dir).TrimEnd('\')) { continue }
+                    if ((& $oc 'DELETE' "/session/$($x['id'])$q" $null).ok) { $n++ }
+                }
+                & $log "code chats of deleted project removed: $dir ($n)"
             }
             'list' { & $send 200 ([ordered]@{ project = [string](Split-Path -Leaf $dir); chats = (& $sessions $dir) }) }
             'new' {
@@ -298,9 +313,12 @@ $ZipScript = {
         try {
             foreach ($d in $dirs) {
                 $base = [IO.Path]::GetDirectoryName($d)
+                $wall = Test-Path -LiteralPath (Join-Path $d '.opencode\.northstar')
+                $top = (Split-Path -Leaf $d) + '/'
                 foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', 'AllDirectories')) {
                     $rel = $f.Substring($base.Length + 1) -replace '\\', '/'
-                    if ($rel -match '(^|/)\.git/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
+                    if ($wall -and $rel -in "${top}opencode.json", "${top}opencode.jsonc") { continue }
+                    if ($rel -match '(^|/)\.(git|opencode)/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
                     try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f, $rel) } catch {}
                 }
             }
@@ -336,7 +354,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
         if ($i -lt 1) { Send-Json $ctx 404 @{ error = 'not found' }; return $true }
         $dir = Project-Dir ([Uri]::UnescapeDataString($rest.Substring(0, $i)))
         $rel = [Uri]::UnescapeDataString($rest.Substring($i + 1))
-        $full = if ($dir -and $rel -and $rel -notmatch '(^|/)\.git(/|$)') { Inside $dir $rel } else { $null }
+        $full = if ($dir -and $rel -and $rel -notmatch '(^|/)\.(git|opencode)(/|$)') { Inside $dir $rel } else { $null }
         if (-not $full) { Send-Json $ctx 404 @{ error = 'not found' }; return $true }
         if ((Test-Path -LiteralPath $full -PathType Container)) { $full = Join-Path $full 'index.html' }
         # Pages the model wrote run with an opaque origin: they can't read Northstar's data or call its API.
@@ -385,6 +403,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
     if ($m -eq 'POST' -and $path -eq '/gw/code/delete') {
         $data = Read-Json $ctx
         $gone = New-Object System.Collections.ArrayList; $failed = New-Object System.Collections.ArrayList
+        $ws = Engine-Ready 'ws'
         foreach ($n in @($data['names'])) {
             $d = Project-Dir ([string]$n)
             if (-not $d) { continue }
@@ -396,6 +415,8 @@ function Handle-CodeFiles($ctx, $m, $path) {
             try { [IO.Directory]::Move($d, $tmp) }
             catch { [void]$failed.Add([ordered]@{ name = [string]$n; error = 'A file in it is open (in Code, an editor or a terminal). Close it and try again.' }); Log "code project delete refused: $d ($($_.Exception.Message))"; continue }
             [void]$gone.Add([string]$n); Log "code project deleted: $d"
+            # Its chats go too (if the workspace is down they stay in OpenCode, hidden from a new project of that name).
+            if ($ws) { Start-Work $OcWork @($null, 'purge', $d, $null, $null, $Code, $Root, $LogDir, $null) | Out-Null }
             try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Log "code: $tmp left for the next start ($($_.Exception.Message))" }
         }
         Send-Json $ctx 200 ([ordered]@{ ok = ($failed.Count -eq 0); deleted = $gone.ToArray(); failed = $failed.ToArray() }); return $true
