@@ -65,7 +65,7 @@ foreach ($r in $roots) {
     if (-not (Test-Path -LiteralPath $r)) { continue }
     icacls $r /inheritance:r /grant:r (Get-AclOwnerOnly $sb $true $null) /Q | Out-Null
     # Explicit grants further down to Everyone, Authenticated Users, Users or Interactive (the agent is in some of them).
-    icacls "$r\*" /remove:g '*S-1-1-0' '*S-1-5-11' '*S-1-5-32-545' '*S-1-5-4' /T /C /Q 2>$null | Out-Null
+    & { $ErrorActionPreference = 'Continue'; icacls "$r\*" /remove:g '*S-1-1-0' '*S-1-5-11' '*S-1-5-32-545' '*S-1-5-4' /T /C /Q 2>$null | Out-Null }
     Say "locked $r to SYSTEM, Administrators and $owner"
 }
 
@@ -107,7 +107,9 @@ foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction Si
     if ($roots | Where-Object { $tg -eq $_ -or $tg.StartsWith("$_\") }) { icacls $x.FullName /grant "*${sid}:RX" /L /Q | Out-Null }
 }
 foreach ($d in $deny) {
-    icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null
+    # A folder Windows won't let us change (error text on stderr) must not stop setup: $LASTEXITCODE decides.
+    & { $ErrorActionPreference = 'Continue'; icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null }
+    if ($LASTEXITCODE -ne 0) { Say "could not add a deny on $d (the deny at the top of $sys still covers it if it inherits)" }
     if ($LASTEXITCODE -eq 0 -and $sb.denied -notcontains $d) { $sb.denied += $d }
 }
 Say "agent denied: $($sb.denied -join ', ')"
