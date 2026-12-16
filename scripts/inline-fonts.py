@@ -1,6 +1,6 @@
 """Self-host the page's fonts: fetch the Google Fonts CSS once (here, on the laptop), keep only the
-latin / latin-ext faces, embed each woff2 as a data: URI, and write the @font-face block between
-markers at the top of desktop/web/app.css. After this the page makes no requests to Google.
+latin / latin-ext faces, embed each woff2 as a data: URI, and write the @font-face block to
+desktop/web/fonts.css (its own file, so a style change doesn't re-download ~330 KB of fonts). After this the page makes no requests to Google.
     python scripts/inline-fonts.py
 """
 import base64, os, re, urllib.request
@@ -8,7 +8,7 @@ import base64, os, re, urllib.request
 FAMILIES = ("family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1"
             "&family=JetBrains+Mono:wght@400;500&display=swap")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
-CSS = os.path.join(os.path.dirname(__file__), "..", "desktop", "web", "app.css")
+CSS = os.path.join(os.path.dirname(__file__), "..", "desktop", "web", "fonts.css")
 START, END = "/* fonts:start (scripts/inline-fonts.py) */", "/* fonts:end */"
 KEEP = ("latin", "latin-ext")
 
@@ -40,9 +40,6 @@ for (url, _), (subset, face, weights) in faces.items():
     out.append(f"/* {subset} */ " + face.replace(url, "data:font/woff2;base64," + data).replace("\n", " "))
 block = START + "\n" + "\n".join(out) + "\n" + END + "\n"
 
-with open(CSS, encoding="utf-8") as f:
-    css = f.read()
-css = re.sub(re.escape(START) + r".*?" + re.escape(END) + r"\n", "", css, flags=re.S)
 with open(CSS, "w", encoding="utf-8", newline="") as f:
-    f.write(block + css)
-print(f"{len(out)} faces embedded, app.css now {len(block + css) // 1024} KB")
+    f.write(block)
+print(f"{len(out)} faces embedded, fonts.css is {len(block) // 1024} KB")

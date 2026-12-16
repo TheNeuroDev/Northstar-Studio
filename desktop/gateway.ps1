@@ -996,7 +996,7 @@ function Handle($ctx) {
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
-    if ($m -eq 'GET' -and $path -in '/app.css', '/app.js', '/clip-ai.css', '/clip-ai.js') { Send-File $ctx "$Web$($path -replace '/', '\')" 'no-cache'; return }   # no-cache: a deploy is seen on the next load
+    if ($m -eq 'GET' -and $path -in '/fonts.css', '/app.css', '/app.js', '/clip-ai.css', '/clip-ai.js') { Send-File $ctx "$Web$($path -replace '/', '\')" 'no-cache'; return }   # no-cache: a deploy is seen on the next load
     if ($m -eq 'GET' -and $path -eq '/manifest.webmanifest') {   # install name follows the brand block
         $mf = $Json.DeserializeObject([IO.File]::ReadAllText("$Web\manifest.webmanifest")); $mf['name'] = "$($Brand.appName) Studio"; $mf['short_name'] = $Brand.shortName
         Send $ctx 200 ($Utf8.GetBytes($Json.Serialize($mf))) 'application/manifest+json' 'no-cache'; return

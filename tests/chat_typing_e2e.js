@@ -28,7 +28,7 @@ function gateway(chat) {
   return async route => {
     const p = new URL(route.request().url()).pathname;
     const json = o => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
-    const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
+    const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/fonts.css': 'fonts.css', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
     if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
     if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = {};' });
     if (p === '/gw/status') return json(STATUS);

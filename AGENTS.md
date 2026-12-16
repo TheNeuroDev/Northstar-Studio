@@ -165,7 +165,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 
 ## 9. The page
 
-- `desktop\web\index.html` (markup), `app.css` (styles; fonts embedded by `scripts\inline-fonts.py`, so no Google requests), `app.js` (behaviour), `manifest.webmanifest`. Served no-cache: a deploy is live on the next load.
+- `desktop\web\index.html` (markup), `app.css` (styles), `fonts.css` (fonts embedded by `scripts\inline-fonts.py`, so no Google requests; kept apart so style changes stay small), `app.js` (behaviour), `manifest.webmanifest`. Served no-cache: a deploy is live on the next load.
 - Edit `app.js` / `app.css`, not inline tags.
 - `#launch` lands on whatever the GPU runs, else Studio Image.
 
