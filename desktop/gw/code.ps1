@@ -508,9 +508,25 @@ function Code-SettingsOut {
         websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
+        applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
     }
 }
-$CodeApply = $null   # @{ proc; outFile; started }: the running mode.ps1 ocsync
+$CodeApply = $null        # @{ proc; outFile; started }: the running mode.ps1 ocsync
+$CodeApplyAgain = $false  # an apply came in while one ran: its settings were saved after that run read them, so run again
+function Test-CodeApplying { return [bool]($script:CodeApply -and -not $script:CodeApply.proc.HasExited) }
+function Start-CodeApply {
+    $out = Join-Path $env:TEMP 'northstar-mode-ocsync.txt'
+    $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $out `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'ocsync')
+    $script:CodeApply = @{ proc = $p; outFile = $out; started = Get-Date }; $script:CodeApplyAgain = $false
+    Log 'code settings: applying (mode.ps1 ocsync)'
+}
+# Main loop: start the queued apply once the running one is done (and no model switch is under way).
+function Tick-CodeApply {
+    if (-not $script:CodeApplyAgain -or (Test-CodeApplying)) { return }
+    if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { return }
+    Start-CodeApply
+}
 function Handle-CodeSettings($ctx, $m, $path) {
     if ($path -ne '/gw/code/settings' -and $path -ne '/gw/code/settings/apply') { return $false }
     if ($m -eq 'GET' -and $path -eq '/gw/code/settings') { Send-Json $ctx 200 (Code-SettingsOut); return $true }
@@ -548,12 +564,9 @@ function Handle-CodeSettings($ctx, $m, $path) {
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)
-    if ($script:CodeApply -and -not $script:CodeApply.proc.HasExited) { Send-Json $ctx 202 @{ ok = $true; applying = $true }; return $true }
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'The desktop is switching models. Try again in a moment.' }; return $true }
-    $out = Join-Path $env:TEMP 'northstar-mode-ocsync.txt'
-    $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $out `
-        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'ocsync')
-    $script:CodeApply = @{ proc = $p; outFile = $out; started = Get-Date }
-    Log 'code settings: applying (mode.ps1 ocsync)'
+    # One already running read the settings before this request's changes: queue one more run (Tick-CodeApply).
+    if (Test-CodeApplying) { $script:CodeApplyAgain = $true; Log 'code settings: apply queued behind the running one' }
+    else { Start-CodeApply }
     Send-Json $ctx 202 @{ ok = $true; applying = $true }; return $true
 }

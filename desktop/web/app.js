@@ -3604,7 +3604,7 @@ const Code = (() => {
     const b = $('#agApply'); b.disabled = true; $('#agApplyText').textContent = 'Restarting the workspace…';
     try {
       await post('/gw/code/settings/apply', {});
-      for (let k = 0; k < 40; k++) { await sleep(1500); try { const s = await req('/gw/code/settings'); if (k > 1 && s.workspace) { ag = s; break; } } catch { } }
+      for (let k = 0; k < 40; k++) { await sleep(1500); try { const s = await req('/gw/code/settings'); if (!s.applying && s.workspace) { ag = s; break; } } catch { } }
       agDirty = false; renderAgent(); toast('Workspace restarted with the new settings.', 'info', 2400); reload();
     } catch (e) { $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; toast(e.message, 'error'); }
     b.disabled = false;

@@ -1509,6 +1509,7 @@ while ($listener.IsListening) {
     try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }
     try { Tick-Tasks } catch { Log "task error: $_" }
     try { Tick-Energy } catch { Log "energy error: $_" }
+    if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
     if ($Waits.Count) { try { Reap-Waits } catch { Log "wait error: $_" } }
