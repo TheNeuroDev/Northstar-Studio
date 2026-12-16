@@ -22,7 +22,6 @@ async function run(browser, name, opts) {
   if (!made.ok) throw new Error('could not make test project: ' + JSON.stringify(made));
   const other = await post('/gw/code/new', { name: taken });   // a name that is already in use
   if (!other.ok) throw new Error('could not make test project: ' + JSON.stringify(other));
-  await page.evaluate(([u]) => { localStorage.setItem('northstar.code.ws', JSON.stringify(u)); localStorage.setItem('northstar.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64(made.path) + '/session']);
   await page.click('#views button[data-view="code"]');
   // Code opens on the Projects page: open the test project from its card.
   await page.locator('#projGrid a.proj', { hasText: from }).click();
@@ -55,9 +54,9 @@ async function run(browser, name, opts) {
   await tryName(to); await shot('2-valid');
   await page.press('.set-row.renaming .ren-in', 'Enter');
   await page.waitForFunction(t => [...document.querySelectorAll('#setList .set-row .nm a')].some(a => a.textContent === t), to, { timeout: 20000 });
-  const ws = await page.evaluate(() => JSON.parse(localStorage.getItem('northstar.code.ws')));
+  const ws = await page.evaluate(() => JSON.parse(localStorage.getItem('northstar.code.ws.dir')));
   const wsName = await page.textContent('#wsName');
-  if (!ws.includes(b64(made.path.replace(/[^\\/]+$/, '') + to))) throw new Error('workspace not re-pointed: ' + ws);
+  if (ws !== made.path.replace(/[^\\/]+$/, '') + to) throw new Error('workspace not re-pointed: ' + ws);
   if (wsName !== to) throw new Error('bar shows ' + wsName);
   log(`  ${name}: renamed ${from} -> ${to}; workspace follows (${wsName})`);
   await page.waitForTimeout(600); await shot('3-renamed');

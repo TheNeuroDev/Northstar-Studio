@@ -24,7 +24,7 @@ try {
     Check 'existing name refused' ((Test-McpAddon 'my-docs' 'https://a.example.com' $cs) -ne '')
 
     $b = Build-OcMcp $cs
-    Check 'github entry always written, off without token' ($b.mcp.Contains('github') -and $b.mcp['github'].enabled -eq $false)
+    Check 'github entry always written, off without token' ($b.mcp.Contains('github') -and $b.mcp['github'].disabled -eq $true)
     Check 'built-in add-on tools run freely' ($b.perm['context7_*'] -eq 'allow')
     Check 'own add-on tools ask first' ($b.perm['my-docs_*'] -eq 'ask')
     Check 'local add-on tools ask first' ($b.perm['tool_*'] -eq 'ask')

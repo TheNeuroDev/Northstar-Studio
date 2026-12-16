@@ -86,7 +86,6 @@ function Get-NorthstarPaths {
 
 # Your own settings: C:\AI\config\northstar.json (copy config\northstar.example.json). Not in git.
 #   publicHost  the desktop's tailnet name (https://<publicHost>/ is the page)
-#   opencodeDb  OpenCode's database, only needed when the gateway runs without a user profile
 function Get-NorthstarCfg {
     $f = "$LlmCfgDir\northstar.json"
     if (Test-Path -LiteralPath $f) { try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($f)); if ($d) { return $d } } catch {} }
@@ -119,7 +118,7 @@ function Get-ModelsCfg {
 
 # C:\AI\config\code-settings.json: what the Code agent (OpenCode) may do. The page's Code > Settings tab writes it;
 # mode.ps1 (Sync-OpenCodeConfig) turns it into OpenCode's permissions and MCP add-ons. Not in git.
-#   websearch  true|false      web search tool (OpenCode's built-in, Exa's hosted search, no key)   default true
+#   websearch  true|false      web search tool (OpenCode's built-in web search)                      default true
 #   webfetch   true|false      read web pages and links the user pastes                             default true
 #   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
 #                              ('allow' also lets commands reach files outside the project: the fence only covers file tools)
@@ -133,7 +132,7 @@ function Get-ModelsCfg {
 #                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
 #   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
 #                              type 'remote' + url (the page adds these), or 'local' + command (only by
-#                              editing this file: a local add-on runs as you, outside the project fence).
+#                              editing this file: a local add-on runs with the agent's rights).
 #                              "enabled" is the page's toggle. Every add-on reaches outside this PC.
 $CodeSettingsFile = "$LlmCfgDir\code-settings.json"
 $CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
@@ -180,17 +179,19 @@ function Test-McpAddon($name, $url, $cs) {
     if ($u.Scheme -notin 'https', 'http') { return 'Address: paste the full server address, starting with https://' }
     return ''
 }
-# OpenCode's "mcp" block, the add-on permission rules and the key variables, from code-settings.json.
+# OpenCode's MCP servers ("mcp": {"servers": ...}), the add-on permission rules and the key variables, from
+# code-settings.json. code-settings.json keeps the page's "enabled"; OpenCode 2 wants its inverse, "disabled".
 #   returns @{ mcp = {name: entry}; perm = {"name_*": 'allow'|'ask'}; env = {VAR: token file} }
 function Build-OcMcp($cs) {
     $mcp = [ordered]@{}; $perm = [ordered]@{}; $vars = [ordered]@{}
     # GitHub add-on: GitHub's own MCP server, read-only, token from the environment. Off without a token.
     $mcp['github'] = [ordered]@{
-        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; enabled = [bool]($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
+        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; disabled = -not ($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
         oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:NORTHSTAR_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
     }
     foreach ($k in $cs.mcp.Keys) {
-        $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { $e[$f] = $cs.mcp[$k][$f] }
+        $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { if ($f -ne 'enabled') { $e[$f] = $cs.mcp[$k][$f] } }
+        $e['disabled'] = ($cs.mcp[$k].Contains('enabled') -and -not $cs.mcp[$k]['enabled'])
         if ($e['type'] -eq 'remote' -and (Test-Path -LiteralPath (Get-McpTokenFile $k))) {
             $h = [ordered]@{}; if ($e['headers'] -is [System.Collections.IDictionary]) { foreach ($f in $e['headers'].Keys) { $h[$f] = $e['headers'][$f] } }
             if (-not $h.Contains('Authorization')) { $h['Authorization'] = 'Bearer {env:' + (Get-McpTokenEnv $k) + '}'; $vars[(Get-McpTokenEnv $k)] = Get-McpTokenFile $k }
@@ -230,46 +231,22 @@ function Get-OcDirs {
     if (-not $sb) { return @{ config = "$env:USERPROFILE\.config"; data = $null } }   # not set up: OpenCode's own defaults
     return @{ config = $AgentConfigDir; data = "$AgentHome\data"; state = "$AgentHome\state"; cache = "$AgentHome\cache" }
 }
+# OpenCode's system config folder (%ProgramData%\opencode), where mode.ps1 writes Northstar's OpenCode settings:
+# every user may read it (OpenCode may run as the agent user), only SYSTEM and administrators may change it. Any user
+# may make folders in ProgramData, so this is done at setup, before OpenCode or the agent can create it. Needs admin.
+function Lock-OcSystemDir {
+    $d = "$env:ProgramData\opencode"
+    New-Item -ItemType Directory -Force -Path "$d\plugins" | Out-Null
+    icacls $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /Q | Out-Null
+    if ($LASTEXITCODE) { throw "could not lock $d (run this from an administrator PowerShell)" }
+    icacls $d /setowner '*S-1-5-32-544' /T /C /Q | Out-Null   # someone else who made it first would still own it
+    icacls "$d\*" /reset /T /C /Q | Out-Null                    # anything made before the lock takes the folder's rules
+    return $d
+}
 # Owner-only access (SYSTEM, Administrators, the owner) plus the agent: icacls grant strings.
 function Get-AclOwnerOnly($sb, $inherit, $agentRights) {
     $i = if ($inherit) { '(OI)(CI)' } else { '' }
     $g = @("*S-1-5-18:$($i)F", "*S-1-5-32-544:$($i)F", "*$($sb['ownerSid']):$($i)F")
     if ($agentRights) { $g += "*$($sb['sid']):$i$agentRights" }
     return $g
-}
-# A Code project: OpenCode also reads settings and plugins from opencode.json, opencode.jsonc and .opencode\ in the
-# project, which would let the agent loosen its own rules. Northstar puts its own copies there that the agent can read
-# but not change, delete or rename (owner-only ACL; the agent has no delete right on the project's own entries).
-# OpenCode writes a package install into .opencode on first use, so that is filled from the primed config folder.
-# Anything the agent made there itself is renamed to *.blocked-<time> first.
-function Protect-CodeProject($dir, $sb) {
-    if (-not $sb) { $sb = Get-AgentSandbox }
-    if (-not $sb -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return }
-    $agentName = (New-Object Security.Principal.SecurityIdentifier($sb['sid'])).Translate([Security.Principal.NTAccount]).Value
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $prime = "$AgentConfigDir\opencode"
-    $ver = if (Test-Path -LiteralPath "$prime\package.json") { [IO.File]::ReadAllText("$prime\package.json").Trim() } else { '' }
-    foreach ($n in 'opencode.json', 'opencode.jsonc', '.opencode') {
-        $f = Join-Path $dir $n
-        if ((Test-Path -LiteralPath $f) -and ((Get-Acl -LiteralPath $f).Owner -eq $agentName -or ($n -eq '.opencode' -and (Test-Path -LiteralPath $f -PathType Leaf)))) {
-            Rename-Item -LiteralPath $f "$n.blocked-$stamp"
-        }
-    }
-    foreach ($n in 'opencode.json', 'opencode.jsonc') {
-        $f = Join-Path $dir $n
-        if (-not (Test-Path -LiteralPath $f)) { [IO.File]::WriteAllText($f, "{ `"`$schema`": `"https://opencode.ai/config.json`" }`n") }
-        icacls $f /inheritance:r /grant:r (Get-AclOwnerOnly $sb $false 'RX') /Q | Out-Null
-    }
-    $d = Join-Path $dir '.opencode'
-    if ((Test-Path -LiteralPath "$d\.northstar") -and [IO.File]::ReadAllText("$d\.northstar") -eq $ver) { return }   # done for this OpenCode
-    if (-not $ver) { return }   # OpenCode's config folder isn't primed yet (mode.ps1 Prime-OcConfig)
-    # A new .opencode is built next to the project's files and renamed into place, so OpenCode never sees half of it.
-    $w = if (Test-Path -LiteralPath $d) { $d } else { "$d.northstar-tmp" }
-    New-Item -ItemType Directory -Force -Path $w | Out-Null
-    icacls $w /inheritance:r /grant:r (Get-AclOwnerOnly $sb $true 'RX') /Q | Out-Null
-    foreach ($f in '.gitignore', 'package.json', 'package-lock.json') { if (Test-Path -LiteralPath "$prime\$f") { Copy-Item -LiteralPath "$prime\$f" $w -Force } }
-    robocopy "$prime\node_modules" "$w\node_modules" /MIR /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
-    icacls "$w\*" /reset /T /C /Q | Out-Null   # anything from before the lock takes the folder's rules
-    [IO.File]::WriteAllText("$w\.northstar", $ver)
-    if ($w -ne $d) { Rename-Item -LiteralPath $w '.opencode' }
 }

@@ -2962,20 +2962,19 @@ const Code = (() => {
   let data = null;
   const wsUrl = () => location.protocol === 'https:' && !/^(localhost|127\.)/.test(location.hostname) ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
   function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-  // OpenCode's web app keys a project by its folder: /<base64url(path)>/session
-  const projUrl = p => { const u = wsUrl(); return u ? u + b64url(p.path) + '/session' : null; };
+  // OpenCode 2's web app opens a chat at /server/<base64url(server address)>/session/<id>; the chat carries its folder.
+  // A project has no address of its own, so its link is the chat Northstar last opened in it.
+  const projUrl = p => chatUrl(store.get('code.chat.' + b64url(p.path), null));
   // Two states: 'workspace' = OpenCode in an iframe under the Northstar header; 'launcher' = hero + projects.
   // The iframe is made the first time it's needed and then only hidden, so a session survives view switches.
   let state = null, frame = null, frameUrl = null, probeN = 0, authed = false;
   const isInstalled = () => !(S.st && S.st.installed && S.st.installed.code === false);
   const canEmbed = () => !!wsUrl() && isInstalled();
-  const current = () => { const base = wsUrl(), u = store.get('code.ws', null); return base && typeof u === 'string' && u.startsWith(base) ? u : base; };
-  function nameOf(u) {
-    const base = wsUrl(), seg = u && base && u.startsWith(base) ? u.slice(base.length).split('/')[0] : '';
-    if (!seg) return 'Workspace';
-    try { const p = decodeURIComponent(escape(atob(seg.replace(/-/g, '+').replace(/_/g, '/')))); return p.split(/[\\/]/).filter(Boolean).pop() || p; }
-    catch { return 'Workspace'; }
-  }
+  // code.ws = the open chat's address, code.ws.dir = its project folder (the address no longer names the folder).
+  // A v1 address (/<folder>/session) left in storage fails the test and counts as no project open.
+  const wsDir = () => { const d = store.get('code.ws.dir', null); return typeof d === 'string' && d ? d : null; };
+  const current = () => { const base = wsUrl(), u = store.get('code.ws', null); return base && wsDir() && typeof u === 'string' && u.startsWith(base + 'server/') && chatOf(u) ? u : base; };
+  const nameOf = () => { const p = wsDir() || ''; return p.split(/[\\/]/).filter(Boolean).pop() || 'Workspace'; };
   function setState(s) {
     if (s === 'workspace' && !canEmbed()) s = 'launcher';
     state = s; store.set('code.state', s); $('#codeView').dataset.state = s;
@@ -2992,22 +2991,22 @@ const Code = (() => {
       frame.addEventListener('load', frameLoaded);
       $('#wsStage').prepend(frame);
     }
-    $('#wsName').textContent = nameOf(u); $('#wsNewTab').href = u; $('#wsRename').hidden = !wsProject(); renderChats();
+    $('#wsName').textContent = nameOf(); $('#wsNewTab').href = u; $('#wsRename').hidden = !wsProject(); renderChats();
     if (frameUrl === u) return;
     // The workspace sits behind Northstar's sign-in gate: load it only once signed in.
     if (!authed) return checkAuth();
     frameUrl = u; frame.src = u;
   }
-  function openWs(u) {
+  function openWs(u, dir) {
     if (!u || !canEmbed()) return;
+    if (dir) store.set('code.ws.dir', dir);
     store.set('code.ws', u); setState('workspace');
   }
   // ---- chats: a project can hold many OpenCode chats; they all share the project's folder ----
-  // /<dir>/session with no id makes OpenCode start a blank chat, which is why re-entering a project used to look
-  // like the chat was gone. Northstar now remembers the open chat per project (code.chat.<dir>) and reopens it.
-  const segOf = u => { const base = wsUrl(); return u && base && u.startsWith(base) ? u.slice(base.length).split('/')[0] : ''; };
+  // Northstar remembers the open chat per project (code.chat.<base64url(folder)>) and reopens it.
+  const segOf = () => { const d = wsDir(); return d ? b64url(d) : ''; };
   const chatOf = u => { const m = /\/session\/(ses_?[A-Za-z0-9]+)/.exec(u || ''); return m ? m[1] : null; };
-  const chatUrl = (seg, id) => wsUrl() + seg + '/session' + (id ? '/' + id : '');
+  const chatUrl = id => { const base = wsUrl(); return base && id ? base + 'server/' + b64url(base.replace(/\/$/, '')) + '/session/' + id : null; };
   const chatTitle = c => c.title && !/^(New session|Child session) - \d{4}-/.test(c.title) ? c.title : 'New chat';
   let chats = null, chatEdit = null, chatDel = null, chatBusy = false;   // chats: the open project's, newest first
   const fetchChats = proj => req('/gw/code/chats?project=' + encodeURIComponent(proj)).then(d => d.chats || []);
@@ -3017,9 +3016,11 @@ const Code = (() => {
     try {
       const list = await fetchChats(p.name);
       if (!list.some(c => c.id === id)) id = list.length ? list[0].id : (await post('/gw/code/chats/new', { project: p.name })).id;
-    } catch { /* workspace not up yet: the remembered chat, or OpenCode's own new one */ }
-    if (id) store.set('code.chat.' + seg, id);
-    chats = null; openWs(chatUrl(seg, id)); refreshChats();
+    } catch { /* workspace not up yet: the remembered chat, if any */ }
+    // Never open OpenCode without a chat in this folder: its own new-chat page isn't tied to a project.
+    if (!id) return toast('Code is still starting. Try again in a moment.', 'error');
+    store.set('code.chat.' + seg, id);
+    chats = null; openWs(chatUrl(id), p.path); refreshChats();
   }
   async function refreshChats() {
     const proj = wsProject();
@@ -3027,19 +3028,19 @@ const Code = (() => {
     renderChats();
   }
   function switchChat(id) {
-    const seg = segOf(current()); if (!seg || !id) return;
+    const seg = segOf(); if (!seg || !id) return;
     store.set('code.chat.' + seg, id); chatEdit = chatDel = null; closeChats();
     if (tab !== 'ws') setTab('ws');
-    openWs(chatUrl(seg, id)); renderChats();
+    openWs(chatUrl(id)); renderChats();
   }
   // OpenCode (through the gate's frame.js) says where it is; a chat opened or made inside it becomes the remembered one.
   addEventListener('message', e => {
     const d = e.data;
     if (!frame || e.source !== frame.contentWindow || e.origin + '/' !== wsUrl() || !d || d.northstar !== 'oc-loc' || typeof d.path !== 'string') return;
-    const id = chatOf(d.path), seg = segOf(current());
-    if (!id || !seg || chatOf(current()) === id) return;
+    const id = chatOf(d.path), seg = segOf();
+    if (!id || !seg || current() === wsUrl() || chatOf(current()) === id) return;
     store.set('code.chat.' + seg, id);
-    const u = chatUrl(seg, id); store.set('code.ws', u); frameUrl = u; $('#wsNewTab').href = u;   // frameUrl too, so it isn't reloaded
+    const u = chatUrl(id); store.set('code.ws', u); frameUrl = u; $('#wsNewTab').href = u;   // frameUrl too, so it isn't reloaded
     refreshChats();
   });
   const chatMenu = $('#wsChatMenu'), chatBtn = $('#wsChats');
@@ -3185,9 +3186,9 @@ const Code = (() => {
     const nb = el('button', 'proj new'); nb.type = 'button'; nb.innerHTML = `<span class="ic">${IC.plus}</span><div><b>New project</b><small>empty, from files, or GitHub</small></div>`;
     nb.onclick = newProject; grid.append(nb);
     for (const p of (data && data.projects) || []) {
-      const a = el('a', 'proj'); const pu = projUrl(p); if (pu) { a.href = pu; a.target = '_blank'; a.rel = 'noopener';
-        // A plain click opens it in the embedded workspace; Ctrl/middle-click still gets a new tab.
-        a.onclick = e => { if (!canEmbed() || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); openProject(p); }; }
+      const a = el('a', 'proj'); const pu = projUrl(p); if (pu) { a.href = pu; a.target = '_blank'; a.rel = 'noopener'; }
+      // A plain click opens it in the embedded workspace; Ctrl/middle-click still gets a new tab.
+      if (canEmbed()) a.onclick = e => { if (pu && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return; e.preventDefault(); openProject(p); };
       else a.onclick = e => { e.preventDefault(); copyText(p.path); };
       a.innerHTML = `<span class="ic">${IC.folder}</span><div><b>${esc(p.name)}</b><small>${p.git ? '<span>git</span>·' : ''}<span>${esc(fmtDate(p.modified))}</span></small></div>`;
       a.title = p.path;
@@ -3321,9 +3322,7 @@ const Code = (() => {
   }
   // The project open in the workspace, when it's one of the folders in AI Projects.
   function wsProject() {
-    const base = wsUrl(), u = current(), seg = u && base && u.startsWith(base) ? u.slice(base.length).split('/')[0] : '';
-    if (!seg) return null;
-    let p; try { p = decodeURIComponent(escape(atob(seg.replace(/-/g, '+').replace(/_/g, '/')))); } catch { return null; }
+    const p = current() !== wsUrl() && wsDir(); if (!p) return null;
     const root = ((data && data.root) || ROOT0).toLowerCase() + '\\';
     if (!p.toLowerCase().startsWith(root)) return null;
     const rest = p.slice(root.length).replace(/[\\/]+$/, '');
@@ -3760,12 +3759,15 @@ const Code = (() => {
         const res = await post('/gw/code/rename', { from: p.name, to });
         renaming = null;
         if (picked2.delete(p.name)) picked2.add(res.name);
-        if (wasOpen) {   // keep the workspace on this project (same session) under its new folder
-          const base = wsUrl(), u = store.get('code.ws', '') || '', rest = u.startsWith(base) ? u.slice(base.length).replace(/^[^/]*/, '') : '/session';
-          store.set('code.ws', base + b64url(res.path) + (rest || '/session'));
+        // Chats keep their ids when they move, so only the remembered folder changes.
+        const oldKey = 'code.chat.' + b64url(p.path), keep = store.get(oldKey, null);
+        if (keep) store.set('code.chat.' + b64url(res.path), keep);
+        if (wasOpen) {   // keep the workspace on this project (same chat) under its new folder
+          store.set('code.ws.dir', res.path);
           lastProj = res.name; art = null; ensureFrame();
         }
         toast(`Renamed to ${res.name}${res.sessions ? ` · ${res.sessions} chat${res.sessions === 1 ? '' : 's'} moved with it` : ''}`, 'ok', 3200);
+        if (res.warning) toast(res.warning, 'error', 8000);
         await loadSet(); load();
         if (wasOpen) { renderArt(); loadArt(true); }
       } catch (er) {

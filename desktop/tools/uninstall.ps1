@@ -24,14 +24,17 @@ $home2 = Split-Path $eng   # the folder that holds engine, Studio, Chats, Code (
 $mine = @($paths.studio, $paths.chats, $paths.code)
 $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Northstar*' })
 $ocCfg = Join-Path $env:USERPROFILE '.config\opencode'
-$ocOurs = (Test-Path -LiteralPath "$ocCfg\AGENTS.md") -and (Select-String -LiteralPath "$ocCfg\AGENTS.md" -Pattern '^# Northstar Code rules' -Quiet)
+$ocOurs = (Test-Path -LiteralPath "$ocCfg\northstar-rules.md") -or ((Test-Path -LiteralPath "$ocCfg\AGENTS.md") -and (Select-String -LiteralPath "$ocCfg\AGENTS.md" -Pattern '^# Northstar Code rules' -Quiet))
+$ocSys = "$env:ProgramData\opencode"   # OpenCode 2's system settings: Northstar's when it holds its house rules
+$ocSysOurs = Test-Path -LiteralPath "$ocSys\northstar-rules.md"
 
 Write-Output 'Northstar uninstall'
 Write-Output "  scheduled tasks: $(if ($tasks) { ($tasks.TaskName) -join ', ' } else { 'none' })"
 Write-Output "  agent user: $(if ($sb) { "$($sb['user']) (+ its profile, rights, $(@($sb['denied']).Count) folder denies, $(@($sb['granted']).Count) extra folders)" } elseif (Get-LocalUser $AgentUser -ErrorAction SilentlyContinue) { $AgentUser } else { 'none' })"
 Write-Output "  tailscale serve: ports 443 and 8443 (if Northstar's)"
 Write-Output "  engine folder: $eng$(if ($link) { " and the link $link" })"
-Write-Output "  OpenCode config: $(if ($ocOurs) { $ocCfg } else { 'none of Northstar''s' })"
+$ocList = @(); if ($ocOurs) { $ocList += $ocCfg }; if ($ocSysOurs) { $ocList += $ocSys }
+Write-Output "  OpenCode config: $(if ($ocList) { $ocList -join ', ' } else { 'none of Northstar''s' })"
 if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED FOR GOOD: $($mine -join ', '), models, Code chat history$(if ((Test-Path $home2) -and $home2.Length -gt 3) { ", and then $home2 if empty" })" }
 else { Write-Output "  your files are KEPT: $($mine -join ', '); models move to $home2\models-kept" }
 if (-not $Yes) { Write-Output 'Nothing changed. Run again with -Yes to remove it.'; exit 0 }
@@ -66,6 +69,7 @@ if ($u) {
 # Files.
 $ocData = Join-Path $env:USERPROFILE '.local\share\opencode'
 if ($ocOurs) { Remove-Item -LiteralPath $ocCfg -Recurse -Force; Write-Output "removed $ocCfg" }
+if ($ocSysOurs) { Remove-Item -LiteralPath $ocSys -Recurse -Force; Write-Output "removed $ocSys" }
 if ($DeleteMyFiles) {
     foreach ($d in $mine + @($ocData)) { if ($d -and (Test-Path -LiteralPath $d)) { cmd /c rmdir /s /q "`"$d`""; Write-Output "deleted $d" } }
 } else {

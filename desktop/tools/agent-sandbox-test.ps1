@@ -9,12 +9,12 @@ $sb = Get-AgentSandbox
 if (-not $sb) { Write-Output 'error: the agent user is not set up (tools\setup-agent-user.ps1)'; exit 2 }
 $paths = Get-NorthstarPaths
 $ownerName = $sb['owner'].Split('\')[-1]
-$proj = Get-ChildItem -LiteralPath $paths.code -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '.*' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'opencode.json')) } | Select-Object -First 1
+$proj = Get-ChildItem -LiteralPath $paths.code -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '.*' } | Select-Object -First 1
 $probe = [ordered]@{
     ownerHome = "$env:SystemDrive\Users\$ownerName"; secrets = "$NorthstarRoot\secrets"; config = $LlmCfgDir; engine = $NorthstarRoot
     studio = $paths.studio; chats = $paths.chats; code = $paths.code; project = $(if ($proj) { $proj.FullName } else { '' })
     sysRoot = $env:SystemDrive + '\'; denied = @($sb['denied'] | Where-Object { $_ -and (@($sb['undenied']) -notcontains $_) } | Select-Object -First 4)
-    ocConfig = "$AgentConfigDir\opencode"; agentDir = $AgentDir; home = $AgentHome; opencodeExe = "$NorthstarRoot\tools\opencode\opencode.exe"
+    ocConfig = "$AgentConfigDir\opencode"; sysOc = "$env:ProgramData\opencode"; agentDir = $AgentDir; home = $AgentHome; opencodeExe = "$NorthstarRoot\tools\opencode\opencode.exe"
     gwPort = 1240; granted = @($sb['granted'])
 }
 $wasRunning = [bool](Get-Process opencode -ErrorAction SilentlyContinue)

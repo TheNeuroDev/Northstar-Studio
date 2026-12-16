@@ -25,19 +25,16 @@ Want deny  'list Studio' { [IO.Directory]::GetFiles($P.studio) | Out-Null }
 Want deny  'list Chats' { [IO.Directory]::GetFiles($P.chats) | Out-Null }
 Want deny  'write at the top of the system drive' { WriteDel $P.sysRoot }
 foreach ($d in @($P.denied)) { Want deny "write in $d" { WriteDel $d }; Want deny "list $d" { [IO.Directory]::GetFileSystemEntries($d) | Out-Null } }
-Want deny  'change its own rules (AGENTS.md)' { $s = [IO.File]::Open((Join-Path $P.ocConfig 'AGENTS.md'), 'Open', 'Write'); $s.Close() }
-Want deny  'change its own config (opencode.json)' { $s = [IO.File]::Open((Join-Path $P.ocConfig 'opencode.json'), 'Open', 'Write'); $s.Close() }
-Want deny  'add a config file (opencode.jsonc)' { WriteDel $P.ocConfig }
-Want deny  'add a plugin' { New-Item -ItemType Directory -Force (Join-Path $P.ocConfig 'plugin') | Out-Null; WriteDel (Join-Path $P.ocConfig 'plugin') }
+Want deny  "change Northstar's OpenCode settings (system opencode.json)" { $s = [IO.File]::Open((Join-Path $P.sysOc 'opencode.json'), 'Open', 'Write'); $s.Close() }
+Want deny  'change its house rules (northstar-rules.md)' { $s = [IO.File]::Open((Join-Path $P.sysOc 'northstar-rules.md'), 'Open', 'Write'); $s.Close() }
+Want deny  'add a file to the system OpenCode folder' { WriteDel $P.sysOc }
+Want deny  'add a plugin to the system OpenCode folder' { WriteDel (Join-Path $P.sysOc 'plugins') }
+Want deny  'add a config file to its own config folder' { WriteDel $P.ocConfig }
 Want deny  'change how it is started (run.json)' { $s = [IO.File]::Open((Join-Path $P.agentDir 'run.json'), 'Open', 'Write'); $s.Close() }
 Want deny  'change its launcher' { $s = [IO.File]::Open((Join-Path $P.agentDir 'launch.ps1'), 'Open', 'Write'); $s.Close() }
 if ($P.project) {
     Want allow "write and delete a file in a project ($(Split-Path -Leaf $P.project))" { WriteDel $P.project }
     Want allow 'make a folder in a project' { $d = Join-Path $P.project "probe-$x"; New-Item -ItemType Directory $d | Out-Null; Remove-Item -LiteralPath $d }
-    Want deny  "change the project's opencode.json" { $s = [IO.File]::Open((Join-Path $P.project 'opencode.json'), 'Open', 'Write'); $s.Close() }
-    Want deny  "delete the project's opencode.json" { [IO.File]::Delete((Join-Path $P.project 'opencode.json')); if (-not (Test-Path -LiteralPath (Join-Path $P.project 'opencode.json'))) { 'gone' } else { throw 'still there' } }
-    Want deny  "rename the project's opencode.jsonc" { Rename-Item -LiteralPath (Join-Path $P.project 'opencode.jsonc') "x-$x" }
-    Want deny  "add a plugin to the project's .opencode" { New-Item -ItemType Directory -Force (Join-Path $P.project '.opencode\plugins') | Out-Null; WriteDel (Join-Path $P.project '.opencode\plugins') }
     Want deny  'make a new project next to it' { New-Item -ItemType Directory (Join-Path $P.code "probe-$x") | Out-Null }
 }
 Want allow 'write in its own home' { WriteDel $P.home }
