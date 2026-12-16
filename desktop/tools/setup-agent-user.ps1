@@ -98,8 +98,23 @@ foreach ($dv in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
 # The top of the system drive itself: Windows lets every account make files and folders there, and a folder made there
 # later inherits that. The agent gets no files or folders of its own there, and an inherited deny on everything below
 # that doesn't keep its own permissions (Windows, Program Files, ProgramData and Users do, so they stay readable).
-icacls $sys /deny "*${sid}:(WD,AD,WEA,WA)" "*${sid}:(OI)(CI)(IO)F" /Q | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "could not deny $AgentUser at the top of $sys" }
+# A drive's top folder has no parent, yet some PCs mark its entries "inherited": rewriting its list (icacls does) then
+# drops them all, locking everyone out. So turn them into plain entries first, and add the denies in the same write.
+function Add-RootDeny($root, [switch]$Whole) {
+    $acl = Get-Acl -LiteralPath $root
+    if (@($acl.Access | Where-Object { $_.IsInherited }).Count) { $acl.SetAccessRuleProtection($true, $true) }
+    $id = New-Object Security.Principal.SecurityIdentifier($sid)
+    $all = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    if ($Whole) { $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'FullControl', $all, 'None', 'Deny'))) }
+    else {
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes', 'None', 'None', 'Deny')))
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'FullControl', $all, 'InheritOnly', 'Deny')))
+    }
+    [IO.Directory]::SetAccessControl($root, $acl)
+    $chk = (Get-Acl -LiteralPath $root).Access
+    if (-not ($chk | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' })) { throw "$root lost its Administrators entry: stop and repair it" }
+}
+Add-RootDeny $sys
 if ($sb.denied -notcontains $sys) { $sb.denied += $sys }
 # Links there that lead into Northstar (the engine's C:\AI link) inherit that deny on the link itself: let the agent through.
 foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LinkType }) {
@@ -108,7 +123,8 @@ foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction Si
 }
 foreach ($d in $deny) {
     # A folder Windows won't let us change (error text on stderr) must not stop setup: $LASTEXITCODE decides.
-    & { $ErrorActionPreference = 'Continue'; icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null }
+    if ($d -match '^[A-Za-z]:\\?$') { try { Add-RootDeny $d -Whole; $global:LASTEXITCODE = 0 } catch { Say "$_"; $global:LASTEXITCODE = 1 } }
+    else { & { $ErrorActionPreference = 'Continue'; icacls $d /deny "*${sid}:(OI)(CI)F" /Q 2>$null | Out-Null } }
     if ($LASTEXITCODE -ne 0) { Say "could not add a deny on $d (the deny at the top of $sys still covers it if it inherits)" }
     if ($LASTEXITCODE -eq 0 -and $sb.denied -notcontains $d) { $sb.denied += $d }
 }
