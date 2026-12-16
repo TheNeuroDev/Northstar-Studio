@@ -119,7 +119,13 @@ if ($sb.denied -notcontains $sys) { $sb.denied += $sys }
 # Links there that lead into Northstar (the engine's C:\AI link) inherit that deny on the link itself: let the agent through.
 foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LinkType }) {
     $tg = [IO.Path]::GetFullPath(@($x.Target)[0]).TrimEnd('\')
-    if ($roots | Where-Object { $tg -eq $_ -or $tg.StartsWith("$_\") }) { icacls $x.FullName /grant "*${sid}:RX" /L /Q | Out-Null }
+    if ($roots | Where-Object { $tg -eq $_ -or $tg.StartsWith("$_\") }) {
+        # An allow next to the inherited deny was not enough (OpenCode's stat of the link got EPERM): keep the link's
+        # other entries but stop it inheriting, drop the deny, and let the agent read it.
+        icacls $x.FullName /L /inheritance:d /Q | Out-Null
+        icacls $x.FullName /L /remove:d "*$sid" /Q | Out-Null
+        icacls $x.FullName /L /grant "*${sid}:RX" /Q | Out-Null
+    }
 }
 foreach ($d in $deny) {
     # A folder Windows won't let us change (error text on stderr) must not stop setup: $LASTEXITCODE decides.
