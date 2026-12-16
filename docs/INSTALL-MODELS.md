@@ -68,7 +68,7 @@ These two slots are the part of Northstar that is **code-defined, not config-def
 |---|---|---|
 | `GET /health` | | `200` once the model is loaded |
 | `GET /voices` | | `{"voices":[{"name","seconds"}]}`, the saved voice samples |
-| `POST /voices` | `{"name","wav"}` (base64 WAV, 5-20 s) | `{"ok":true,"name","seconds"}` |
+| `POST /voices` | `{"name","wav"}` (base64 WAV, over 5 s; the page's **Longest recording** setting caps it, 20 s by default) | `{"ok":true,"name","seconds"}` |
 | `POST /voices/delete` | `{"name"}` | `{"ok":true}` |
 | `POST /tts` | `{"text","voice","temperature"}` (`voice` empty = built-in voice) | `{"wav": <base64 WAV>, "sr","seconds","ms"}`, or `{"error"}` with a 4xx |
 

@@ -5,7 +5,7 @@ proxies to it). Started and stopped by C:\\AI\\mode.ps1 voice|stop.
 
   GET  /health                 {"ok": true, "sr": 24000, "device": "cuda"}
   GET  /voices                 {"voices": [{"name": ..., "seconds": ...}]}
-  POST /voices                 {"name": str, "wav": base64 WAV}       save a reference voice (5-20 s)
+  POST /voices                 {"name": str, "wav": base64 WAV}       save a reference voice (over 5 s; the page sets the longest, 20 s by default; Turbo uses the first 15 s)
   POST /voices/delete          {"name": str}
   POST /tts                    {"text": str, "voice": str|"", "temperature": float?}
                                -> {"wav": base64 WAV, "sr": int, "seconds": float, "ms": int}
@@ -149,11 +149,10 @@ class Handler(BaseHTTPRequestHandler):
                 audio, sr = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
                 audio = audio.mean(axis=1)
                 secs = len(audio) / sr
-                if secs < 3:
-                    return self.send_json(400, {"error": "the sample is too short; use 5-20 seconds"})
-                audio = audio[: int(sr * 30)]
+                if secs <= 5:   # Chatterbox refuses a reference of 5 s or less when it is used (prepare_conditionals)
+                    return self.send_json(400, {"error": "the sample is too short; use more than 5 seconds"})
                 sf.write(path, audio, sr, subtype="PCM_16")
-                return self.send_json(200, {"ok": True, "name": os.path.basename(path)[:-4], "seconds": round(min(secs, 30), 1)})
+                return self.send_json(200, {"ok": True, "name": os.path.basename(path)[:-4], "seconds": round(secs, 1)})
             if self.path == "/voices/delete":
                 path = voice_path(data.get("name"))
                 if path and os.path.exists(path):
