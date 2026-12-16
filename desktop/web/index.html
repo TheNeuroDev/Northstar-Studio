@@ -571,6 +571,16 @@
               <label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label>
             </div>
             <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>What the agent knows</b><small>Added to every chat and stays on this PC. Longer text makes replies start a little slower.</small></span></div>
+              <div class="toggles">
+                <label class="toggle"><span><b>Work habits</b><small>Read before changing, check its work, say plainly what it didn't check.</small></span><input type="checkbox" id="agHabits"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Tell it about this PC</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
+              </div>
+              <div class="ag-addons-head"><span><b>Your profile</b><small>Your own words for the agent: who you are, how you like answers, rules to follow. Used from its next message.</small></span></div>
+              <textarea class="text-input ag-profile" id="agProfile" rows="6" maxlength="20000" aria-label="Your profile for the agent" placeholder="For example: I'm new to coding, so explain things simply. Keep answers short. Ask before deleting anything."></textarea>
+              <div class="ag-profile-row"><small id="agProfileNote"></small><button class="btn" id="agProfileSave" type="button" disabled>Save profile</button></div>
+            </div>
+            <div class="ag-addons">
               <div class="ag-addons-head"><span><b>Add-ons</b><small>Extra tools from outside services (MCP). Each one connects to the internet.</small></span><button class="btn" id="agAdd" type="button">Add</button></div>
               <div class="toggles" id="agMcp"></div>
             </div>

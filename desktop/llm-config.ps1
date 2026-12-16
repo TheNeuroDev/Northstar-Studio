@@ -128,6 +128,8 @@ function Get-ModelsCfg {
 #                              file tools are fenced (external_directory). Off = the agent runs as you        default true
 #   admin      true|false      with the fence off: the agent runs with your administrator rights              default false
 #   folders    [{path, write}] with the fence on: more folders the agent user may read (write: also change)  default []
+#   habits     true|false      Northstar's work habits in the agent's rules (read first, verify, say what's unchecked) default true
+#   aboutpc    true|false      tell the agent about this PC and itself (model, context, GPU, RAM, OS)          default true
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
 #                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
 #   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
@@ -136,12 +138,16 @@ function Get-ModelsCfg {
 #                              "enabled" is the page's toggle. Every add-on reaches outside this PC.
 $CodeSettingsFile = "$LlmCfgDir\code-settings.json"
 $CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
+# Your own words for the agent (Code > Settings > Your profile), added to its rules as written. Never in git.
+$AgentProfileFile = "$LlmCfgDir\agent-profile.md"
+# Your own skills for the agent: <name>\SKILL.md each (instructions it loads only when a task needs them). Never in git.
+$AgentSkillsDir = "$LlmCfgDir\skills"
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; github = $false; folders = @(); mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; aboutpc = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'aboutpc', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
             if ($d -and $d['folders'] -is [array]) {
                 $c.folders = @(foreach ($x in $d['folders']) { if ($x -is [System.Collections.IDictionary] -and [string]$x['path']) { [ordered]@{ path = [string]$x['path']; write = [bool]$x['write'] } } })

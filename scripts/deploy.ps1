@@ -122,13 +122,14 @@ try {
     # 6. Back up the live files. Roll back = scripts\rollback.ps1 deploy-<stamp>.
     Remote @"
 `$b = '$DR\archive\deploy-$stamp'
-New-Item -ItemType Directory -Force $DR\web, $DR\audio, $DR\gw, $DR\tools, "`$b\web", "`$b\gw", "`$b\tools", "`$b\audio" | Out-Null
+New-Item -ItemType Directory -Force $DR\web, $DR\audio, $DR\gw, $DR\tools, $DR\skills, "`$b\web", "`$b\gw", "`$b\tools", "`$b\audio", "`$b\skills" | Out-Null
 Copy-Item $DR\*.ps1 `$b\ -ErrorAction SilentlyContinue
 Copy-Item $DR\DEPLOYED.txt `$b\ -ErrorAction SilentlyContinue
 Copy-Item $DR\web\* "`$b\web\" -ErrorAction SilentlyContinue
 Copy-Item $DR\gw\* "`$b\gw\" -ErrorAction SilentlyContinue
 Get-ChildItem $DR\tools -File | Where-Object { `$_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "`$b\tools\" -ErrorAction SilentlyContinue
 Get-ChildItem $DR\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorAction SilentlyContinue
+Get-ChildItem $DR\skills -File | Copy-Item -Destination "`$b\skills\" -ErrorAction SilentlyContinue
 # Keep the 10 newest backups plus the newest of each of the last 5 weeks.
 `$all = @(Get-ChildItem $DR\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -match '^deploy-\d{8}-\d{6}' } | Sort-Object Name -Descending)
 `$keep = @{}; `$all | Select-Object -First 10 | ForEach-Object { `$keep[`$_.Name] = 1 }
@@ -149,6 +150,7 @@ Get-ChildItem $DR\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorAction
         Get-ChildItem "$Src\gw" -File -Filter *.ps1 | Copy-Item -Destination "$stage\gw\"
         Get-ChildItem "$Src\tools" -File | Where-Object { $_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "$stage\tools\"
         if (Test-Path "$Src\audio") { Get-ChildItem "$Src\audio" -File | Copy-Item -Destination "$stage\audio\" }
+        if (Test-Path "$Src\skills") { New-Item -ItemType Directory -Force "$stage\skills" | Out-Null; Get-ChildItem "$Src\skills" -File -Filter *.md | Copy-Item -Destination "$stage\skills\" }
     }
     $zip = "$stage.zip"
     Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
@@ -157,7 +159,7 @@ Get-ChildItem $DR\audio -File | Copy-Item -Destination "`$b\audio\" -ErrorAction
     $placed = Remote @"
 `$z = '$DR\archive\incoming-$stamp.zip'; `$x = '$DR\archive\incoming-$stamp'
 Expand-Archive -LiteralPath `$z -DestinationPath `$x -Force
-foreach (`$d in 'web', 'gw', 'tools', 'audio') { if (Test-Path "`$x\`$d") { New-Item -ItemType Directory -Force "$DR\`$d" | Out-Null; Get-ChildItem "`$x\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
+foreach (`$d in 'web', 'gw', 'tools', 'audio', 'skills') { if (Test-Path "`$x\`$d") { New-Item -ItemType Directory -Force "$DR\`$d" | Out-Null; Get-ChildItem "`$x\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
 Get-ChildItem `$x -File -Filter *.ps1 | Where-Object Name -ne 'gateway.ps1' | Copy-Item -Destination $DR\ -Force
 if (Test-Path "`$x\gateway.ps1") { Copy-Item "`$x\gateway.ps1" $DR\ -Force }   # last: it needs the gw\ files above
 `$n = (Get-ChildItem `$x -Recurse -File).Count
