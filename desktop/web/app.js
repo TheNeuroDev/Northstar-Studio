@@ -3874,7 +3874,9 @@ const Notify = (() => {
     if (!N) return;
     $('#notifyBtn').classList.toggle('on', !!N.on);
     $('#ntOn').checked = N.on; $('#ntSetup').hidden = !N.on;
-    $('#ntTopic').textContent = N.server.replace(/\/$/, '') + '/' + N.topic;
+    $('#ntTopic').textContent = N.topic; // ntfy's subscribe box wants the bare topic; the server is a separate field there
+    const own = !/^https:\/\/ntfy\.sh\/?$/.test(N.server);
+    $('#ntSrvNote').hidden = !own; $('#ntSrvNote').textContent = own ? `In ntfy, turn on "Use another server" and enter ${N.server}` : '';
     $('#ntOpen').href = 'ntfy://' + host() + '/' + N.topic + '?display=Northstar' + (N.server.startsWith('http://') ? '&secure=false' : '');
     $('#ntDetails').checked = N.details;
     $('#ntQuiet').checked = N.quiet.on; $('#ntFrom').value = N.quiet.from; $('#ntTo').value = N.quiet.to; $('#ntQuietTimes').hidden = !N.quiet.on;
