@@ -105,6 +105,7 @@ function Tick-Notify {
         $t = $s.perms[$id]; if (-not $t.IsCompleted) { continue }
         $s.perms.Remove($id)
         $d = Notify-OcRead $t
+        if (-not $d) { continue }   # OpenCode didn't answer (restarting, or the model is switching): ask again next pass
         foreach ($r in @($d['data'])) {
             if (-not $r -or $s.asked.ContainsKey([string]$r['id'])) { continue }
             $s.asked[[string]$r['id']] = 1
@@ -128,6 +129,7 @@ function Notify-ComingUp($n) {
         [void]$out.Add([ordered]@{ what = "Studio: $mode"; ping = [bool]($n.on -and $n.types.studio) })
     }
     foreach ($t in @($Tasks.Values)) { if ($t.status -eq 'running' -and $t.kind -ne 'import') { [void]$out.Add([ordered]@{ what = "Studio: $($t.kind)"; ping = [bool]($n.on -and $n.types.studio) }) } }
+    foreach ($j in @($AgentJobs)) { [void]$out.Add([ordered]@{ what = "Code agent's Studio job: $($j.mode)"; ping = [bool]($n.on -and $n.types.studio) }) }
     foreach ($name in @($NotifyOc.busy.Values)) { [void]$out.Add([ordered]@{ what = "Code: working in $name"; ping = [bool]($n.on -and $n.types.codeDone) }) }
     return , $out.ToArray()
 }

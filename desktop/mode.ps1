@@ -79,13 +79,15 @@ function Get-Engine($name) {
 }
 
 function Stop-Others($keep) {
-    $any = $false
+    $gone = @()
     foreach ($e in 'llm', 'image', 'voice', 'music') {
         if ($e -eq $keep) { continue }
         $p = Get-Engine $e
-        if ($p) { $p | Stop-Process -Force -ErrorAction SilentlyContinue; $any = $true }
+        if ($p) { $p | Stop-Process -Force -ErrorAction SilentlyContinue; $gone += $p }
     }
-    if ($any) { Start-Sleep -Seconds 3 }
+    # Wait until they have really exited: a big model takes a while to hand its RAM back, and loading the next one
+    # meanwhile fills RAM, so Windows pages everything out (the gateway stalled for a minute at a time).
+    if ($gone) { $gone | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
 }
 
 # Start detached from this SSH session (Windows kills ordinary children when the session closes).
@@ -279,7 +281,7 @@ function Sync-OcSkills($dir) {
 function Sync-OcPlugins($cs, $dir) {
     $dir = Join-Path $dir 'plugins'
     $changed = $false
-    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true }   # memory, notify: the gateway decides (the user's switches)
+    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.js' -File -ErrorAction SilentlyContinue)) {
         if (-not $want.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force; $changed = $true }   # only Northstar's own
     }
@@ -335,7 +337,7 @@ function Sync-OpenCodeConfig {
         [void]$pol.Add([ordered]@{ action = $p[0]; resource = $p[1]; effect = $p[2] })
     }
     if ($cs.explain) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-shell-explain.js'); effect = 'allow' }) }
-    foreach ($pl in 'northstar-memory.js', 'northstar-notify.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
+    foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
     if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask
     $oc = [ordered]@{

@@ -600,6 +600,22 @@ function renderOverlay() {
     title.innerHTML = "Can't reach <em>your desktop.</em>";
     text.textContent = 'Check that the desktop is on and that Tailscale is connected on this device.';
     row.style.display = 'none';
+  } else if (st && st.agent_job && ['switching', 'returning'].concat(p ? ['running'] : []).includes(st.agent_job.stage) && (p || S.dismissed !== 'agent')) {
+    // The Code agent's Studio job holds the GPU (gw\agentjob.ps1). Anything asked for here waits for it, unless stopped.
+    // While it renders, this stays out of the way so Studio shows the job's progress like any other (unless the user
+    // asked for something that has to wait).
+    show = true;
+    const aj = st.agent_job, what = { image: 'an image', voice: 'speech', music: 'music' }[aj.mode] || 'a Studio job';
+    title.innerHTML = 'Northstar Code is using <em>the GPU right now.</em>';
+    text.textContent = (aj.stage === 'returning' ? `The ${aj.mode === 'image' ? 'image' : aj.mode === 'voice' ? 'speech' : 'song'} is done. Loading Code again so the agent can carry on (about 2 minutes).`
+                       : aj.stage === 'switching' ? `Loading Studio to make ${what} for the agent.` : `It's making ${what} for the agent.`) +
+      ` You'll get a ping when the agent has finished.` + (p ? ` ${p.label} starts after that.` : '');
+    $('#wakeLabel').textContent = 'Stop it and use the GPU'; go.disabled = false;
+    go.onclick = () => post('/gw/agent/job/cancel', {}).then(() => toast('Stopped. The agent hears about it next time it runs.', 'info', 3200)).catch(x => toast(x.message, 'error')).finally(pollStatusSoon);
+    cancel.textContent = p ? 'Cancel' : 'Hide';
+    cancel.onclick = () => { if (S.pending) S.pending = null; else S.dismissed = 'agent'; renderEngine(); };
+    sl.classList.add('on');
+    return;
   } else if (p && p.llm) {
     show = true;
     title.innerHTML = 'The GPU is busy with <em>Chat.</em>';
@@ -3658,7 +3674,7 @@ const Code = (() => {
   function renderAgent() {
     if (!ag) return;
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
-    $('#agHabits').checked = ag.habits !== false; $('#agAboutPc').checked = ag.aboutpc !== false;
+    $('#agHabits').checked = ag.habits !== false; $('#agAboutPc').checked = ag.aboutpc !== false; $('#agStudio').checked = ag.studio !== false;
     // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
     const wall = !!ag.sandbox, open = ag.fence === false;
     $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
@@ -3765,6 +3781,8 @@ const Code = (() => {
   $('#agExplain').onchange = e => agSave({ explain: e.target.checked });
   $('#agHabits').onchange = e => agSave({ habits: e.target.checked });
   $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
+  // The gateway reads this switch on every job, so it needs no workspace restart.
+  $('#agStudio').onchange = async e => { try { ag = await post('/gw/code/settings', { studio: e.target.checked }); } catch (x) { toast(x.message, 'error'); } renderAgent(); };
   // The red switches ask first, in plain words; turning one off never asks. Every safety guard is the user's choice.
   function askDanger(title, lead, items) {
     const d = $('#dangerSheet');
