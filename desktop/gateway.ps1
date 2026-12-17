@@ -28,7 +28,9 @@
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
-#   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on}   Chat memory (gw\memory.ps1)
+#   GET  /gw/notify, POST /gw/notify {on, server, topic, details, quiet, types} | newtopic | test | send {text}   phone pings via ntfy (gw\notify.ps1)
+#   POST /gw/agent/job {session, mode, prompt, note, options} | /gw/agent/job/cancel   the Code agent's Studio jobs (gw\agentjob.ps1)
+#   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, aboutpc, mcp, mcp_add, mcp_remove}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
@@ -250,6 +252,7 @@ function Save-Job($job) {
             [void](Add-Entry $entry)
         } catch { Log "video save failed for ${id}: $_" }
         Energy-Close "job:$id" 'done' @("$id-0")
+        [void](Notify 'studio' 'Video finished' ([string]$req['prompt']) 'archive')
         Log "saved video $id"; return
     }
 
@@ -282,6 +285,8 @@ function Save-Job($job) {
     $made = New-Object System.Collections.Generic.List[string]
     foreach ($im in $result['images']) { $eid = "$id-$([int]$im['index'])"; if (Find-Entry $eid) { $made.Add($eid) } }
     Energy-Close "job:$id" 'done' $made.ToArray()
+    # The Code agent's own job (gw\agentjob.ps1): no ping here, Code pings once the agent has carried on.
+    if (-not ($meta -and $meta['agent'])) { [void](Notify 'studio' $(if ($made.Count -gt 1) { "$($made.Count) images finished" } else { 'Image finished' }) ([string]$req['prompt']) 'archive') }
     Log "saved $id ($($result['images'].Count) image(s))"
 }
 
@@ -304,7 +309,10 @@ function Poll-Pending {
             $Pending[$id]['status'] = [string]$job['status']; $Pending[$id]['seen'] = NowMs
             switch ([string]$job['status']) {
                 'completed' { Save-Job $job }
-                { $_ -in 'failed', 'cancelled' } { $Pending.Remove($id); Energy-Close "job:$id" ([string]$job['status']) $null }
+                { $_ -in 'failed', 'cancelled' } {
+                    $pm = $Pending[$id]['meta']; $Pending.Remove($id); Energy-Close "job:$id" ([string]$job['status']) $null
+                    if ([string]$job['status'] -eq 'failed' -and -not ($pm -and $pm['agent'])) { [void](Notify 'studio' 'A Studio job failed' ([string]$job['error']) 'studio') }
+                }
             }
         } catch {
             if ((NowMs) - $Pending[$id]['submitted'] -gt 3600000) { $Pending.Remove($id); Energy-Close "job:$id" 'lost' $null }
@@ -489,6 +497,7 @@ function Status {
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
+        agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
     }
 }
 
@@ -594,10 +603,14 @@ function Cancel-Task($t) {
     try { $t.cts.Cancel() } catch {}
     Log "task $($t.id) cancelled ($($t.kind), stage $($t.stage))"; Energy-Close "task:$($t.id)" 'cancelled' $null
 }
-function Fail-Task($t, $msg) { $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null }
+function Fail-Task($t, $msg) {
+    $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null
+    if ($t.kind -ne 'import' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
+}
 function Done-Task($t, $entry) {
     $t.status = 'done'; $t.entry = $entry; $t.finished = Get-Date; Log "task $($t.id) done"
     if ($t.kind -ne 'import' -and $entry -and $entry['id']) { Energy-Close "task:$($t.id)" 'done' @([string]$entry['id']) }
+    if ($t.kind -ne 'import' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) finished" $(if ($entry) { [string]$entry['prompt'] }) 'archive') }
 }
 function Http-Error($r) {
     $body = $r.Content.ReadAsStringAsync().Result
@@ -722,6 +735,45 @@ function Tick-Music($t) {
             Done-Task $t (Add-Entry $entry)
         }
     }
+}
+
+# Start a voice or music task (the page's /gw/voice/tts and /gw/music, and the Code agent's Studio jobs, gw\agentjob.ps1).
+# The caller checks that the engine is ready.
+function Start-Voice($data) {
+    $t = New-Task 'voice' @{ text = [string]$data['text']; voice = [string]$data['voice'] }
+    $t.stage = 'speaking'
+    $t.http = $Http.PostAsync("$Voice/tts", (JsonBody @{ text = $t.text; voice = $t.voice; temperature = $data['temperature'] }), $t.cts.Token)
+    return $t
+}
+function Start-Music($data) {
+    $duration = [Math]::Max(10, [Math]::Min(300, [double]$(if ($data['duration']) { $data['duration'] } else { 60 })))
+    $lyrics = [string]$data['lyrics']
+    if ($data['instrumental']) { $lyrics = '[Instrumental]' }
+    # MP3 needs ffmpeg on ACE-Step's PATH (tools\install-ffmpeg.ps1; mode.ps1 adds C:\AI\tools\ffmpeg\bin).
+    $body = [ordered]@{
+        prompt = [string]$data['prompt']; lyrics = $lyrics; audio_duration = $duration; batch_size = 1
+        audio_format = 'mp3'; inference_steps = 8; thinking = $true; vocal_language = 'en'
+        use_random_seed = -not $data['seed']; seed = $(if ($data['seed']) { [int]$data['seed'] } else { -1 })
+    }
+    $t = New-Task 'music' @{ prompt = $body.prompt; lyrics = $lyrics; duration = $duration; body = $body }
+    if ($data['auto_lyrics'] -and -not $data['instrumental']) {
+        # "Write the lyrics for me": first have ACE-Step's LM turn the style into a caption, lyrics, BPM
+        # and key (/v1/create_sample), then generate with those and the user's length. (use_format
+        # only polishes given text: with empty lyrics the small LM drifted genre and wrote none.
+        # release_task's own sample mode would also replace the user's length with the LM's.)
+        $t.stage = 'writing'
+        $t.http = $Http.PostAsync("$Music/v1/create_sample", (JsonBody @{ query = "$($body.prompt) (a $([int]$duration)-second song)"; instrumental = $false; vocal_language = 'en' }), $t.cts.Token)
+    } else {
+        $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body), $t.cts.Token)
+    }
+    return $t
+}
+# Remember an sd-server job so its result is saved to the archive (the page's jobs pass through Proxy-Done).
+function Add-Pending($gen, $jobId, $request, $meta) {
+    $sp = $request['sample_params']
+    $slim = @{ prompt = $request['prompt']; width = $request['width']; height = $request['height']; seed = $request['seed']
+               sample_params = @{ sample_steps = $(if ($sp) { $sp['sample_steps'] } else { $null }) } }
+    $Pending[[string]$jobId] = @{ submitted = NowMs; request = $slim; meta = $meta; preview = $null; gen = $gen; status = 'queued' }
 }
 
 # ---------------- icons (drawn once) ----------------
@@ -948,12 +1000,9 @@ function Proxy-Done($ctx, $task, $st, $late) {
         try {
             $job = $Json.DeserializeObject($Utf8.GetString($bytes))
             $request = @{}; try { $request = $Json.DeserializeObject($Utf8.GetString($body)) } catch {}
-            $sp = $request['sample_params']
-            $slim = @{ prompt = $request['prompt']; width = $request['width']; height = $request['height']; seed = $request['seed']
-                       sample_params = @{ sample_steps = $(if ($sp) { $sp['sample_steps'] } else { $null }) } }
             $hm = [string]$req.Headers['X-Northstar-Meta']; if (-not $hm) { $hm = [string]$req.Headers['X-Lumen-Meta'] }   # X-Lumen-*: pre-rename page still open; remove on or after 2026-12-24
             $meta = @{}; try { if ($hm) { $meta = $Json.DeserializeObject($hm) } } catch {}
-            $Pending[[string]$job['id']] = @{ submitted = NowMs; request = $slim; meta = $meta; preview = $null; gen = $gen; status = 'queued' }
+            Add-Pending $gen $job['id'] $request $meta
         } catch { Log "could not track job: $_" }
     }
     # A job passing by: keep its preview; save it when finished, before the page asks for the gallery.
@@ -985,6 +1034,10 @@ function Handle($ctx) {
     if (-not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { Send-Json $ctx 403 @{ error = 'local only' }; return }
     # The Code agent's own Windows user may not use the gateway at all (gw\agentguard.ps1).
     $why = Test-AgentCaller $req
+    $fromAgent = $false
+    # Three exceptions, each only while the user's switch allows it: saving a memory note (gw\memory.ps1), the
+    # agent's notify tool (gw\notify.ps1) and its studio_job tool (gw\agentjob.ps1).
+    if ($why -eq 'Northstar Code agent' -and ((Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentNotify $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentJobCall $req.HttpMethod $req.Url.AbsolutePath))) { $why = ''; $fromAgent = $true }
     if ($why) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $why"; Send-Json $ctx 403 @{ error = 'Not allowed from the Code agent.' }; return }
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
@@ -996,7 +1049,9 @@ function Handle($ctx) {
         if ($o -and $o -notmatch $OriginOk) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
-    if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path)) { return }
+    if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
+    if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
+    if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
@@ -1102,6 +1157,11 @@ function Handle($ctx) {
         $engine = [string]$data['engine']; $profile = [string]$data['profile']
         Chat-Log (Caller $ctx) "gpu request: $engine $profile force=$([bool]$data['force'])"
         if ($engine -notin 'image', 'voice', 'music', 'llm', 'code') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        # The Code agent's Studio job holds the GPU (gw\agentjob.ps1): wait, or force = stop that job.
+        if (AgentJob-HoldsGpu) {
+            if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
+            Stop-AgentJob 'the user needed the GPU for something else'
+        }
         $script:Parked = $false
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
         if ($profile -eq 'edit') { $profile = $EditProfile }   # older pages ask for 'edit'
@@ -1137,6 +1197,10 @@ function Handle($ctx) {
         # Free the GPU (mode.ps1 stop), e.g. before gaming. 409 'in-use' while a job, chat answer or clip runs, unless force.
         $data = Read-Json $ctx
         Chat-Log (Caller $ctx) "gpu unload force=$([bool]$data['force'])"
+        if (AgentJob-HoldsGpu) {
+            if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'in-use'; status = (Status) }; return }
+            Stop-AgentJob 'the user freed the GPU'
+        }
         if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return }
         $st = Status
         $script:Parked = $true
@@ -1166,37 +1230,12 @@ function Handle($ctx) {
     }
     if ($m -eq 'POST' -and $path -eq '/gw/voice/delete') { Relay $ctx "$Voice/voices/delete" 'POST' (Read-Json $ctx); return }
     if ($m -eq 'POST' -and $path -eq '/gw/voice/tts') {
-        $data = Read-Json $ctx
         if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
-        $t = New-Task 'voice' @{ text = [string]$data['text']; voice = [string]$data['voice'] }
-        $t.stage = 'speaking'
-        $t.http = $Http.PostAsync("$Voice/tts", (JsonBody @{ text = $t.text; voice = $t.voice; temperature = $data['temperature'] }), $t.cts.Token)
-        Send-Json $ctx 202 @{ task = $t.id }; return
+        Send-Json $ctx 202 @{ task = (Start-Voice (Read-Json $ctx)).id }; return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/music') {
-        $data = Read-Json $ctx
         if (-not (Engine-Ready 'music')) { Send-Json $ctx 409 @{ error = 'needs-music-engine' }; return }
-        $duration = [Math]::Max(10, [Math]::Min(300, [double]$(if ($data['duration']) { $data['duration'] } else { 60 })))
-        $lyrics = [string]$data['lyrics']
-        if ($data['instrumental']) { $lyrics = '[Instrumental]' }
-        # MP3 needs ffmpeg on ACE-Step's PATH (tools\install-ffmpeg.ps1; mode.ps1 adds C:\AI\tools\ffmpeg\bin).
-        $body = [ordered]@{
-            prompt = [string]$data['prompt']; lyrics = $lyrics; audio_duration = $duration; batch_size = 1
-            audio_format = 'mp3'; inference_steps = 8; thinking = $true; vocal_language = 'en'
-            use_random_seed = -not $data['seed']; seed = $(if ($data['seed']) { [int]$data['seed'] } else { -1 })
-        }
-        $t = New-Task 'music' @{ prompt = $body.prompt; lyrics = $lyrics; duration = $duration; body = $body }
-        if ($data['auto_lyrics'] -and -not $data['instrumental']) {
-            # "Write the lyrics for me": first have ACE-Step's LM turn the style into a caption, lyrics, BPM
-            # and key (/v1/create_sample), then generate with those and the user's length. (use_format
-            # only polishes given text: with empty lyrics the small LM drifted genre and wrote none.
-            # release_task's own sample mode would also replace the user's length with the LM's.)
-            $t.stage = 'writing'
-            $t.http = $Http.PostAsync("$Music/v1/create_sample", (JsonBody @{ query = "$($body.prompt) (a $([int]$duration)-second song)"; instrumental = $false; vocal_language = 'en' }), $t.cts.Token)
-        } else {
-            $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body), $t.cts.Token)
-        }
-        Send-Json $ctx 202 @{ task = $t.id }; return
+        Send-Json $ctx 202 @{ task = (Start-Music (Read-Json $ctx)).id }; return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/debug') { Handle-Debug $ctx; return }
     if ($path -like '/gw/llm/*' -and (Handle-LlmStream $ctx $m $path)) { return }
@@ -1455,11 +1494,15 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\clip.ps1"
 # Chat memory: notes to remember across chats (GET/POST /gw/memory*).
 . "$Root\gw\memory.ps1"
+# Phone pings through ntfy (GET/POST /gw/notify*).
+. "$Root\gw\notify.ps1"
 # Health check (GET /gw/health) and log rotation.
 . "$Root\gw\health.ps1"
 # Code: uploads and GitHub imports (background runspaces).
 . "$Root\gw\code.ps1"
 . "$Root\gw\agentguard.ps1"
+# The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
+. "$Root\gw\agentjob.ps1"
 
 function Reap-LlmJobs {
     for ($i = $LlmJobs.Count - 1; $i -ge 0; $i--) {
@@ -1502,24 +1545,31 @@ $listener.Start()
 Log "gateway listening on $Port ($($Gallery.Count) saved items)"
 $task = $listener.GetContextAsync()
 $nextPoll = Get-Date
+# Every device shares this one loop, so anything that holds it up stalls every page. Log what did, to find it.
+$Lap = [Diagnostics.Stopwatch]::StartNew()
+function Lap-Check($what) { if ($Lap.ElapsedMilliseconds -ge 1500) { Log "slow: $what took $($Lap.ElapsedMilliseconds) ms (every page waited)" }; $Lap.Restart() }
 while ($listener.IsListening) {
     if ($task.Wait($(if ($Waits.Count) { 25 } else { 250 }))) {
         $ctx = $task.Result
         $task = $listener.GetContextAsync()
+        $Lap.Restart()
         try { Begin-Request $ctx } catch {
             Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.PathAndQuery): $_"
             try { Send-Json $ctx 500 @{ error = "$_" } } catch {}
         }
+        Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
     }
-    try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }
-    try { Tick-Tasks } catch { Log "task error: $_" }
-    try { Tick-Energy } catch { Log "energy error: $_" }
+    $Lap.Restart(); try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }; Lap-Check 'Tick-Switch'
+    try { Tick-Tasks } catch { Log "task error: $_" }; Lap-Check 'Tick-Tasks'
+    try { Tick-Energy } catch { Log "energy error: $_" }; Lap-Check 'Tick-Energy'
+    try { Tick-Notify } catch { Log "notify error: $_" }; Lap-Check 'Tick-Notify'
+    if ($AgentJobs.Count) { try { Tick-AgentJob } catch { AgentJob-Error "$_" }; Lap-Check 'Tick-AgentJob' }
     if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
     if ($Waits.Count) { try { Reap-Waits } catch { Log "wait error: $_" } }
     if ((Get-Date) -ge $nextPoll) {
-        if ($Pending.Count) { try { Poll-Pending } catch { Log "poll error: $_" } }
+        if ($Pending.Count) { $Lap.Restart(); try { Poll-Pending } catch { Log "poll error: $_" }; Lap-Check 'Poll-Pending' }
         $nextPoll = (Get-Date).AddSeconds(1)
         if ((Get-Date) -ge $nextPrune) { $nextPrune = (Get-Date).AddDays(1); try { Prune-Trash } catch { Log "trash prune error: $_" }; Rotate-Log "$LogDir\gateway.log" }
     }

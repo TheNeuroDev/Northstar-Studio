@@ -130,6 +130,8 @@ function Get-ModelsCfg {
 #   folders    [{path, write}] with the fence on: more folders the agent user may read (write: also change)  default []
 #   habits     true|false      Northstar's work habits in the agent's rules (read first, verify, say what's unchecked) default true
 #   aboutpc    true|false      tell the agent about this PC and itself (model, context, GPU, RAM, OS)          default true
+#   studio     true|false      the agent may run Studio jobs (image, voice, music; gw\agentjob.ps1): its code model
+#                              is unloaded while the job runs, then it gets the result and carries on    default true
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
 #                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
 #   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
@@ -143,11 +145,11 @@ $AgentProfileFile = "$LlmCfgDir\agent-profile.md"
 # Your own skills for the agent: <name>\SKILL.md each (instructions it loads only when a task needs them). Never in git.
 $AgentSkillsDir = "$LlmCfgDir\skills"
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; aboutpc = $true; github = $false; folders = @(); mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; aboutpc = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'aboutpc', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'aboutpc', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
             if ($d -and $d['folders'] -is [array]) {
                 $c.folders = @(foreach ($x in $d['folders']) { if ($x -is [System.Collections.IDictionary] -and [string]$x['path']) { [ordered]@{ path = [string]$x['path']; write = [bool]$x['write'] } } })

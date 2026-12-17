@@ -17,7 +17,8 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'http://northstar.test';
 const log = m => console.log(m);
 let USES = 0;   // POST /gw/use calls (model switches) the page sent
-let MEM = [], LAST_START = null;   // fake Chat memory notes, and the last /gw/llm/start body
+let NT = null, NTSENT = 0;   // fake phone-ping settings, test pings sent
+let MEM = [], MEMAUTO = true, MEMON = true, LAST_START = null;   // fake Chat memory notes, and the last /gw/llm/start body
 let RUNNING = [], TASKS = {};   // work the fake desktop says is running, and its /gw/task answers
 // A fake archive of 60 images (more than one page of 40 tiles), newest first; DELETED keeps what Undo can bring back.
 const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i}-0`, job: `job${60 - i}`, kind: 'image', mode: 'generate',
@@ -36,7 +37,7 @@ const STATUS = { engine: 'llm', ready: true, profile: null, profile_label: null,
   chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 0,
   cost: { today_c: 1.2, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: false,
   installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, slow: true, code: true, clip: true } };
-const ANSWER = 'Here you go:\n\n- first item\u2028still the first item\n- second item\n\n**Done.**';
+let ANSWER = 'Here you go:\n\n- first item\u2028still the first item\n- second item\n\n**Done.**';
 const sse = () => {
   const ev = d => 'data: ' + JSON.stringify({ choices: [{ delta: d }] }) + '\n\n';
   let s = '';
@@ -65,9 +66,21 @@ async function fakeGateway(route, mode) {
     const ids = moved.map(g => g.id);
     return json(p === '/gw/delete' ? { removed: ids.length, ids } : { restored: ids.length, ids });
   }
-  if (p === '/gw/memory') return json({ enabled: true, items: MEM });
-  if (m === 'POST' && p === '/gw/memory/add') { const b = route.request().postDataJSON(); const it = { id: 'm_' + MEM.length, text: b.text.trim(), at: Date.now() }; MEM.push(it); return json({ enabled: true, items: MEM, item: it }); }
-  if (m === 'POST' && p === '/gw/memory/delete') { const ids = route.request().postDataJSON().ids; MEM = MEM.filter(x => !ids.includes(x.id)); return json({ enabled: true, items: MEM }); }
+  if (p === '/gw/notify' || p.startsWith('/gw/notify/')) {
+    NT = NT || { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdef0123', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: { studio: true, codeDone: true, codeAsk: true, agent: true } };
+    const out = () => json(Object.assign({}, NT, { labels: { studio: 'Studio jobs finish or fail', codeDone: 'Code finishes a reply', codeAsk: 'Code needs your OK', agent: 'The Code agent sends you a ping' }, coming: [{ what: 'Studio: music', ping: NT.on && NT.types.studio }], error: '', click: true }));
+    if (m === 'GET') return out();
+    const b = route.request().postDataJSON() || {};
+    if (p === '/gw/notify/test') NTSENT++;
+    if (p === '/gw/notify') { for (const k of ['on', 'details', 'server']) if (k in b) NT[k] = b[k]; if (b.types) Object.assign(NT.types, b.types); if (b.quiet) Object.assign(NT.quiet, b.quiet); }
+    return out();
+  }
+  const memOut = x => json(Object.assign({ enabled: MEMON, auto: MEMAUTO, items: MEM }, x));
+  if (p === '/gw/memory') return memOut();
+  if (m === 'POST' && p === '/gw/memory/add') { const b = route.request().postDataJSON(); const it = { id: 'm_' + MEM.length, text: b.text.trim(), at: Date.now(), from: b.from }; MEM.push(it); return memOut({ item: it }); }
+  if (m === 'POST' && p === '/gw/memory/delete') { const ids = route.request().postDataJSON().ids; MEM = MEM.filter(x => !ids.includes(x.id)); return memOut(); }
+  if (m === 'POST' && p === '/gw/memory/auto') { MEMAUTO = !!route.request().postDataJSON().on; return memOut(); }
+  if (m === 'POST' && p === '/gw/memory/enabled') { MEMON = !!route.request().postDataJSON().on; return memOut(); }
   if (p === '/gw/chats') return json({ chats: [] });
   if (p.startsWith('/gw/chats/')) return json({ ok: true });
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
@@ -118,6 +131,25 @@ async function fakeGateway(route, mode) {
         await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900); await shot(v);
         check(await alive(), `${name}: ${v} opens`);
       }
+      // Phone pings: off by default; turning them on asks "Leave private mode?" first, then shows the setup.
+      NT = null; NTSENT = 0;
+      await page.click('#notifyBtn'); await page.waitForTimeout(300);
+      check(await page.isVisible('#notifySheet') && !(await page.isChecked('#ntOn')) && !(await page.isVisible('#ntSetup')), `${name}: phone pings open from the bell, off by default`);
+      await page.evaluate(() => document.querySelector('#ntOn').click());
+      check(await page.isVisible('#privSheet'), `${name}: turning pings on asks before leaving private mode`);
+      await page.click('#privYes');
+      await page.waitForFunction(() => !document.querySelector('#ntSetup').hidden, null, { timeout: 3000 }).catch(() => {});
+      check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote'), `${name}: pings on, the topic shows`);
+      await page.click('#ntTest'); await page.waitForFunction(() => /Sent/.test(document.querySelector('#ntTestNote').textContent), null, { timeout: 3000 }).catch(() => {});
+      check(NTSENT === 1, `${name}: Send a test ping reaches the gateway`);
+      check(await page.locator('#ntTypes .toggle').count() === 4 && /pings when done/.test(await page.textContent('#ntComing')), `${name}: a switch per ping type, and Coming up lists what's running`);
+      await page.evaluate(() => document.querySelector('#ntTypes input').click());
+      for (let i = 0; i < 30 && NT.types.studio; i++) await page.waitForTimeout(100);
+      check(NT.types.studio === false, `${name}: a ping type can be turned off`);
+      const fits = await page.evaluate(() => { const r = document.querySelector('#notifyBtn').getBoundingClientRect(); return r.right <= innerWidth && r.width > 0; });
+      check(fits, `${name}: the bell fits in the top bar`);
+      await shot('notify');
+      await page.keyboard.press('Escape');
       // Code > Settings: anything that reaches the internet asks "Leave private mode?" first; add-ons add and remove.
       AGENT = mkAgent();
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(700);
@@ -142,6 +174,13 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agHabits').click());
       for (let i = 0; i < 30 && AGENT.habits !== false; i++) await page.waitForTimeout(100);
       check(AGENT.habits === false, `${name}: work habits can be turned off`);
+      // Memory shared with Chat: both switches on by default; turning auto-save off reaches the gateway.
+      MEMAUTO = true; MEMON = true;
+      check(await page.isChecked('#agMem') && await page.isChecked('#agMemAuto') && /Shared with Chat/.test(await page.textContent('#agMemNote')), `${name}: Code shows the shared memory switches, on`);
+      await page.evaluate(() => document.querySelector('#agMemAuto').click());
+      for (let i = 0; i < 30 && MEMAUTO; i++) await page.waitForTimeout(100);
+      check(MEMAUTO === false && !(await page.isChecked('#agMemAuto')), `${name}: auto-save can be turned off from Code`);
+      MEMAUTO = true;
       // Advanced: explanations on by default; auto-approving shell commands is a red switch that asks first.
       check(await page.isChecked('#agExplain'), `${name}: Explain every shell command is on by default`);
       check(await page.evaluate(() => getComputedStyle(document.querySelector('.toggle.danger b')).color === 'rgb(248, 113, 113)'), `${name}: auto-approve switch is red`);
@@ -253,7 +292,19 @@ async function fakeGateway(route, mode) {
         await shot('memory');
         await page.click('#memList .mem-item .icon-btn'); await page.waitForTimeout(400);
         check(MEM.length === 0 && /Nothing saved yet/.test(await page.textContent('#memList')), `${name}: Forget removes the note`);
+        check(await page.isChecked('#memAuto'), `${name}: Save automatically is on by default`);
         await page.keyboard.press('Escape');
+        // Saving by itself: the model ends its reply with [remember: …]; the page saves it and hides the tag.
+        const plainAnswer = ANSWER; ANSWER += '\n\n[remember: likes green tea]';
+        LAST_START = null;
+        await page.fill('#chatInput', 'I always drink green tea while coding'); await page.click('#sendBtn');
+        for (let i = 0; i < 60 && !MEM.length; i++) await page.waitForTimeout(100);
+        await page.waitForTimeout(300);
+        const lastA = await page.evaluate(() => ([...document.querySelectorAll('.msg.assistant')].pop() || {}).innerText || '');
+        check(MEM.length === 1 && MEM[0].text === 'likes green tea' && MEM[0].from === 'chat', `${name}: auto-save stored the tagged note (${JSON.stringify(MEM)})`);
+        check(!/\[remember/i.test(lastA) && /Saved to memory/.test(lastA), `${name}: the tag is hidden and the answer shows "Saved to memory"`);
+        check(/\[remember: one short sentence\]/.test(JSON.stringify(LAST_START || {})), `${name}: the request tells the model how to save`);
+        ANSWER = plainAnswer; MEM = [];
       }
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800);
       check(!(await page.locator('#codeOpen').count()) && await page.isVisible('#codeNew'), `${name}: Code shows New project and no workspace button`);

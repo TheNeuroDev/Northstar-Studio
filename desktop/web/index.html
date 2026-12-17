@@ -42,6 +42,9 @@
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.2 2 4.5 13.4h6.1L9.8 22l8.7-11.4h-6.1z"/></svg>
         <b id="costPillVal">–</b><span class="long">today</span>
       </button>
+      <button class="gpu-btn notify-btn" id="notifyBtn" type="button" aria-haspopup="dialog" aria-controls="notifySheet" aria-label="Phone pings" title="Phone pings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/></svg>
+      </button>
       <div class="engine" id="engine" data-state="unknown" role="status" aria-live="polite">
         <span class="dot"></span><span id="engineText">Connecting<span class="long"> to desktop</span>…</span>
       </div>
@@ -542,6 +545,16 @@
       <div class="ws-progress" id="wsProgress" hidden><i></i></div>
       <div class="ws-drop" id="wsDrop" hidden><span>Drop to upload into <b id="wsDropInto"></b></span></div>
       <div class="ws-stage" id="wsStage">
+        <div class="ws-load" id="wsLoad" hidden>
+          <canvas class="ws-load-sky" id="wsLoadSky" aria-hidden="true"></canvas>
+          <div class="ws-load-card">
+            <span class="ws-load-glow" aria-hidden="true"></span>
+            <span class="mark ws-load-mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span>
+            <b class="ws-load-title" id="wsLoadTitle">Opening your workspace</b>
+            <div class="ws-load-bar" id="wsLoadBar" role="progressbar" aria-label="Loading the workspace" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+            <small class="ws-load-text" id="wsLoadText">Connecting to your desktop</small>
+          </div>
+        </div>
         <section class="ws-pane art" id="wsArt" role="tabpanel" aria-label="Artifacts" hidden>
           <div class="pane-head">
             <div class="pane-title"><b id="artTitle">Artifacts</b><small id="artMeta"></small></div>
@@ -570,12 +583,19 @@
               <label class="toggle"><span><b>Web search</b><small>Look things up online (OpenCode's built-in search, no key needed)</small></span><input type="checkbox" id="agWebsearch"><span class="switch"></span></label>
               <label class="toggle"><span><b>Read web pages</b><small>Open links and docs you paste, including GitHub files</small></span><input type="checkbox" id="agWebfetch"><span class="switch"></span></label>
               <label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label>
+              <label class="toggle"><span><b>Studio jobs</b><small>Make images, speech and music. The GPU switches to Studio while a job runs, then the agent carries on. Applies at once.</small></span><input type="checkbox" id="agStudio"><span class="switch"></span></label>
             </div>
             <div class="ag-addons">
               <div class="ag-addons-head"><span><b>What the agent knows</b><small>Added to every chat and stays on this PC. Longer text makes replies start a little slower.</small></span></div>
               <div class="toggles">
                 <label class="toggle"><span><b>Work habits</b><small>Read before changing, check its work, say plainly what it didn't check.</small></span><input type="checkbox" id="agHabits"><span class="switch"></span></label>
                 <label class="toggle"><span><b>Tell it about this PC</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
+              </div>
+              <div id="agMemBox">
+                <div class="toggles">
+                  <label class="toggle"><span><b>Use memory</b><small id="agMemNote">Shared with Chat.</small></span><input type="checkbox" id="agMem"><span class="switch"></span></label>
+                  <label class="toggle"><span><b>Save memories automatically</b><small>The agent saves preferences and decisions worth keeping by itself. A web page could get it to save something too: check the notes now and then.</small></span><input type="checkbox" id="agMemAuto"><span class="switch"></span></label>
+                </div>
               </div>
               <div class="ag-addons-head"><span><b>Your profile</b><small>Your own words for the agent: who you are, how you like answers, rules to follow. Used from its next message.</small></span></div>
               <textarea class="text-input ag-profile" id="agProfile" rows="6" maxlength="20000" aria-label="Your profile for the agent" placeholder="For example: I'm new to coding, so explain things simply. Keep answers short. Ask before deleting anything."></textarea>
@@ -601,6 +621,12 @@
               </div>
             </div>
             <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
+          </details>
+          <details class="set-agent" id="setLook">
+            <summary><b>Look</b><small>this device only</small></summary>
+            <div class="toggles">
+              <label class="toggle"><span><b>Loading animation</b><small>A moving starfield while the workspace opens. Off keeps only the progress bar.</small></span><input type="checkbox" id="setLoadAnim"><span class="switch"></span></label>
+            </div>
           </details>
           <div class="set-bar">
             <label class="chk"><input type="checkbox" id="setAll"><span>Select all</span></label>
@@ -717,7 +743,8 @@
     <div class="field"><div class="label"><span>System prompt</span><span>this chat</span></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
     <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"></div>
     <div class="field mem"><div class="label"><span>Memory</span><span id="memCount">every chat</span></div>
-      <label class="toggle"><span><b>Use memory</b><small>Notes below are given to the model in every chat. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
+      <label class="toggle"><span><b>Use memory</b><small>Notes below are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
+      <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself. Delete any note here.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
       <div class="mem-list" id="memList"></div>
       <div class="mem-add"><input class="text-input" id="memNew" type="text" maxlength="1000" placeholder="Add something to remember" autocomplete="off"><button class="btn inline" id="memAddBtn" type="button">Add</button></div>
     </div>
@@ -776,6 +803,36 @@
     <p class="priv-lead" id="dangerLead"></p>
     <ul class="priv-list" id="dangerList"></ul>
     <div class="sheet-actions"><button class="btn" id="dangerNo" type="button">Keep it safe</button><button class="btn danger solid" id="dangerYes" type="button">Turn it on</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="notifySheet" aria-label="Phone pings">
+  <div class="sheet-head"><h3>Phone <em>pings</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body nt" id="ntBody">
+    <label class="toggle"><span><b>Phone pings</b><small>A ping when something finishes or Code needs you, through the free ntfy app. Approvals still happen here, in the page.</small></span><input type="checkbox" id="ntOn"><span class="switch"></span></label>
+    <div id="ntSetup" hidden>
+      <div class="field"><div class="label"><span>Set up your phone</span></div>
+        <ol class="nt-steps">
+          <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">iPhone</a> or <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Android</a>.</li>
+          <li>In ntfy, tap <b>+</b> and subscribe to this topic:<div class="nt-topic"><code id="ntTopic"></code><button class="btn inline" id="ntCopy" type="button">Copy</button><button class="btn inline" id="ntNew" type="button">New topic</button></div><small id="ntSrvNote" hidden></small></li>
+          <li><button class="btn inline" id="ntTest" type="button">Send a test ping</button> <small id="ntTestNote"></small></li>
+        </ol>
+        <small class="nt-note">Anyone who knows the topic can read your pings, so it's long and random. Keep it to yourself.</small>
+        <small class="nt-err" id="ntErr"></small>
+      </div>
+      <div class="field"><div class="label"><span>Ping me when</span></div><div class="toggles" id="ntTypes"></div></div>
+      <div class="field"><div class="label"><span>Privacy and quiet</span></div>
+        <div class="toggles">
+          <label class="toggle"><span><b>Include details</b><small>Prompts, project names and the agent's words. ntfy's server sees what's sent; off sends only what happened.</small></span><input type="checkbox" id="ntDetails"><span class="switch"></span></label>
+          <label class="toggle"><span><b>Quiet hours</b><small>Pings still arrive, without sound.</small></span><input type="checkbox" id="ntQuiet"><span class="switch"></span></label>
+        </div>
+        <div class="nt-times" id="ntQuietTimes" hidden><label>From <input class="text-input" type="time" id="ntFrom"></label><label>to <input class="text-input" type="time" id="ntTo"></label></div>
+      </div>
+      <div class="field"><div class="label"><span>Coming up</span><span>running now</span></div><div class="mem-list" id="ntComing"></div></div>
+      <div class="field"><div class="label"><span>Advanced</span></div>
+        <label class="nt-server">ntfy server <input class="text-input" id="ntServer" type="url" placeholder="https://ntfy.sh" autocomplete="off"></label>
+      </div>
+    </div>
   </div>
 </dialog>
 
