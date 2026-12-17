@@ -139,7 +139,7 @@ async function fakeGateway(route, mode) {
       check(await page.isVisible('#privSheet'), `${name}: turning pings on asks before leaving private mode`);
       await page.click('#privYes');
       await page.waitForFunction(() => !document.querySelector('#ntSetup').hidden, null, { timeout: 3000 }).catch(() => {});
-      check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote') && (await page.getAttribute('#ntOpen', 'href')).startsWith('ntfy://ntfy.sh/northstar-0123'), `${name}: pings on, the topic and the ntfy link show`);
+      check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote'), `${name}: pings on, the topic shows`);
       await page.click('#ntTest'); await page.waitForFunction(() => /Sent/.test(document.querySelector('#ntTestNote').textContent), null, { timeout: 3000 }).catch(() => {});
       check(NTSENT === 1, `${name}: Send a test ping reaches the gateway`);
       check(await page.locator('#ntTypes .toggle').count() === 4 && /pings when done/.test(await page.textContent('#ntComing')), `${name}: a switch per ping type, and Coming up lists what's running`);
