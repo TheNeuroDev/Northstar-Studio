@@ -1,0 +1,69 @@
+/* Northstar page: Power & cost tracker. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
+/* ================= power & cost tracker (2026-11-18) ================= */
+.cost-pill { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; transition: color .2s, background .2s, border-color .2s; }
+.cost-pill:hover { color: var(--text); background: var(--surface-2); }
+.cost-pill svg { width: 14px; height: 14px; color: var(--amber); flex: none; }
+.cost-pill b { font-family: var(--mono); font-size: 12.5px; font-weight: 500; color: var(--text); }
+.cost-pill.live svg { filter: drop-shadow(0 0 6px rgba(255,180,107,.8)); animation: blink 1.6s ease-in-out infinite; }
+@media (max-width: 900px) { .cost-pill { height: 32px; padding: 0 10px 0 9px; font-size: 12.5px; } .cost-pill .long { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cost-pill.live svg { animation: none; } }
+/* Power button next to the GPU pill: unload the model (free the GPU), or load it again when parked. */
+.gpu-btn { display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; transition: color .2s, background .2s, border-color .2s; }
+.gpu-btn[hidden] { display: none; }
+.gpu-btn svg { width: 15px; height: 15px; }
+.gpu-btn:hover { color: var(--text); background: var(--surface-2); }
+.gpu-btn[data-act="unload"]:hover { color: var(--bad); border-color: var(--bad); }
+.gpu-btn[data-act="load"] { color: var(--ok); }
+.gpu-btn:disabled { opacity: .5; cursor: progress; }
+.gpu-btn:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+@media (max-width: 900px) { .gpu-btn { width: 32px; height: 32px; } }
+
+#costSheet .sheet-body { gap: 18px; }
+#costSheet .sheet-body[hidden] { display: none; }
+#costSheet .sheet-body > * { flex-shrink: 0; }
+.cost-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px 16px; }
+.cost-hero .big { font-family: var(--serif); font-size: 52px; line-height: 1; letter-spacing: -.01em; color: var(--text); }
+.cost-hero .big small { font-family: var(--sans); font-size: 15px; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.cost-hero .sub { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.cost-hero .sub b { color: var(--text); font-weight: 600; font-family: var(--mono); font-size: 12.5px; }
+.cost-now { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; color: var(--faint); text-align: right; }
+.cost-now b { font-family: var(--mono); font-size: 18px; font-weight: 500; color: var(--amber); }
+.cost-split { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-2); }
+.cost-split i { display: block; height: 100%; min-width: 2px; }
+.cost-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
+.cost-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.cost-legend i { width: 8px; height: 8px; border-radius: 3px; display: inline-block; }
+.cost-legend b { font-family: var(--mono); font-weight: 500; font-size: 12px; color: var(--text); }
+.cost-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cost-stats div { padding: 11px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.cost-stats span { display: block; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.cost-stats b { display: block; margin-top: 3px; font-family: var(--mono); font-size: 15px; font-weight: 500; color: var(--text); }
+.cost-stats small { display: block; font-size: 12px; color: var(--faint); font-family: var(--mono); }
+.cost-rows { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.cost-rows li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 6px; border-radius: 11px; }
+.cost-rows li:hover { background: var(--surface); }
+.cost-rows .th { width: 40px; height: 40px; border-radius: 9px; background: var(--surface-2) center / cover no-repeat; display: grid; place-items: center; color: var(--faint); }
+.cost-rows .th svg { width: 17px; height: 17px; }
+.cost-rows .t { min-width: 0; }
+.cost-rows .t p { margin: 0; font-size: 13.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cost-rows .t span { display: block; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cost-rows .c { text-align: right; font-family: var(--mono); font-size: 13px; color: var(--text); white-space: nowrap; }
+.cost-rows .c small { display: block; font-size: 12px; color: var(--faint); }
+.cost-rows .tag { color: var(--warn); }
+.cost-empty { margin: 6px 0; font-size: 13.5px; color: var(--faint); text-align: center; padding: 18px 0; }
+.cost-foot { display: flex; gap: 8px; }
+.cost-foot .btn { flex: 1; }
+.cost-rate { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.cost-rate summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; font-size: 13px; color: var(--muted); }
+.cost-rate summary::-webkit-details-marker { display: none; }
+.cost-rate summary b { font-family: var(--mono); font-weight: 500; color: var(--text); }
+.cost-rate .in { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; color: var(--faint); line-height: 1.5; }
+.cost-rate .in p { margin: 0; }
+.cost-rate .in a { color: var(--muted); }
+.cost-rate .grid { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+.cost-rate label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.cost-rate input { height: 40px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(0,0,0,.25); padding: 0 10px; font-family: var(--mono); font-size: 14px; color: var(--text); outline: 0; width: 100%; }
+.cost-rate input:focus { border-color: rgba(255,93,143,.45); }
+.cost-rate .btn { height: 40px; }
+.cost-back { align-self: flex-start; height: 34px; }
+@media (max-width: 600px) { .cost-hero .big { font-size: 44px; } .cost-stats b { font-size: 13.5px; } .cost-rate .grid { grid-template-columns: 1fr 1fr; } .cost-rate .grid .btn { grid-column: 1 / -1; } }

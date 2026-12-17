@@ -1,0 +1,77 @@
+/* Northstar page: Archive select mode (bulk delete). Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
+/* ---------- archive select mode (bulk delete) ---------- */
+.sel-btn { height: 42px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 13.5px; font-weight: 550; }
+.sel-btn[aria-pressed="true"] { background: var(--surface-3); border-color: var(--line-2); }
+.tile .tick { position: absolute; right: 10px; bottom: 10px; z-index: 3; width: 28px; height: 28px; border-radius: 50%; display: none; place-items: center; border: 2px solid rgba(255,255,255,.85); background: rgba(8,8,12,.45); box-shadow: 0 2px 8px rgba(0,0,0,.5); color: #fff; }
+.tile .tick svg { width: 16px; height: 16px; opacity: 0; }
+.archive.selecting .tile .tick { display: grid; }
+.archive.selecting .tile { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.archive.selecting .tile:hover { transform: none; }
+.archive.selecting .tile .cap, .archive.selecting .tile video.hover { display: none; }
+.archive.selecting .tile.sel { box-shadow: 0 0 0 3px var(--rose); }
+.archive.selecting .tile.sel img.ld { transform: scale(.94); opacity: .82; }
+.archive.selecting .tile.sel .tick { background: var(--rose); border-color: var(--rose); }
+.archive.selecting .tile.sel .tick svg { opacity: 1; }
+.archive.selecting { padding-bottom: 96px; }
+.sel-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--safe-b, 0px) + var(--tab-h, 0px)); z-index: 55; display: flex; align-items: center; gap: 8px; width: min(560px, calc(100vw - 24px)); padding: 8px; border-radius: 16px; background: rgba(20,20,28,.94); border: 1px solid var(--line-2); box-shadow: 0 20px 50px -14px rgba(0,0,0,.9); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); animation: toastIn .35s var(--ease); }
+.sel-bar[hidden] { display: none; }
+.sel-bar button { height: 44px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-size: 13.5px; font-weight: 550; white-space: nowrap; }
+.sel-bar .sb-n { flex: 1; min-width: 0; text-align: center; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sel-bar .sb-del { background: rgba(248,113,113,.14); border-color: rgba(248,113,113,.45); color: #ffb4b4; }
+.sel-bar .sb-del.armed { background: rgba(248,113,113,.85); border-color: rgba(248,113,113,1); color: #fff; }
+.sel-bar .sb-del:disabled { opacity: .4; }
+.toast .t-act { margin-left: auto; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--surface-3); color: var(--text); font-size: 13px; font-weight: 600; flex: none; }
+@media (max-width: 420px) { .sel-bar button { padding: 0 11px; } .sel-bar .sb-x { padding: 0 10px; } }
+
+/* Code > Settings: MCP add-ons + the "leave private mode" question */
+.ag-addons { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ag-addons-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ag-addons-head b { display: block; font-size: 13.5px; font-weight: 550; }
+.ag-addons-head small { display: block; font-size: 12px; color: var(--faint); margin-top: 1px; }
+.ag-addons-head .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+.ag-profile { height: auto; min-height: 128px; padding: 10px 14px; line-height: 1.45; resize: vertical; font: inherit; font-size: 14px; }
+.ag-profile-row { display: flex; align-items: center; gap: 12px; }
+.ag-profile-row small { flex: 1; font-size: 12px; color: var(--faint); }
+.ag-profile-row .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+.ag-row { display: flex; align-items: center; gap: 8px; }
+.ag-row .toggle { flex: 1; min-width: 0; }
+.ag-row .toggle small { overflow-wrap: anywhere; }
+.ag-rm { flex: none; width: 44px; height: 44px; }
+.ag-rm svg { width: 16px; height: 16px; }
+.ag-rm.armed { color: #fff; background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.55); }
+.ag-empty { font-size: 12.5px; color: var(--faint); padding: 4px 2px; }
+.ag-wall { font-size: 12.5px; color: var(--muted); margin: 10px 2px 0; line-height: 1.5; }
+.ag-folders { margin-top: 12px; }
+.ag-folders .mem-add { margin-top: 8px; }
+.mcp-cat { display: flex; flex-direction: column; gap: 10px; }
+.mcp-card { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+.mcp-card > div { flex: 1; min-width: 0; }
+.mcp-card b { display: block; font-size: 14px; font-weight: 550; }
+.mcp-card p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.mcp-card small { display: block; margin-top: 4px; font-size: 12px; color: var(--faint); }
+.mcp-card .btn { flex: none; min-width: 76px; height: 38px; }
+#mcpSheet .field .text-input + .text-input { margin-top: -2px; }
+#mcpAddOwn { height: 44px; }
+dialog.priv-sheet { width: min(520px, calc(100vw - 32px)); }
+.priv-lead { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.3); color: #f6dfa4; font-size: 14px; line-height: 1.5; font-weight: 550; }
+.priv-what { margin: 0; font-size: 13.5px; color: var(--text); }
+.priv-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.priv-sheet .sheet-actions .btn { height: 44px; }
+@media (max-width: 900px) { dialog.priv-sheet { width: 100vw; } .mcp-card { flex-wrap: wrap; } .mcp-card .btn { width: 100%; } }
+
+/* phone pings sheet */
+.notify-btn.on { color: var(--accent, var(--text)); }
+.nt { display: flex; flex-direction: column; gap: 18px; }
+.nt-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+.nt-steps a { color: var(--text); }
+.nt-topic { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.nt-topic code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.3); border: 1px solid var(--line); font-size: 12.5px; color: var(--text); }
+.nt-note, .nt-err { display: block; margin-top: 8px; font-size: 12px; color: var(--faint); }
+.nt-err { color: var(--bad); }
+.nt-err:empty { display: none; }
+.nt-times { display: flex; gap: 12px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.nt-times label { display: flex; align-items: center; gap: 6px; }
+.nt-times .text-input { width: auto; }
+.nt-server { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.nt-ping { flex: none; font-size: 12px; color: var(--faint); padding: 3px 6px 0 0; }
+#ntNew.armed { color: var(--bad); border-color: var(--bad); }

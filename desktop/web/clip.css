@@ -1,0 +1,78 @@
+/* Northstar page: Clip mode: link box, running job, clip library. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
+/* ---------------- Clip mode: link box, running job, clip library (big tap targets for phones) ---------------- */
+.text.line { min-height: 50px; resize: none; font-family: var(--mono); font-size: 13px; word-break: break-all; }
+#clipUrlState.bad { color: var(--warn); }
+#clipFileState.bad { color: var(--warn); }
+.clip-file { display: grid; gap: 10px; padding: 12px; border-radius: var(--r-md); background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+.clip-file:not(.uploading):not(.ready):not(.error) { padding: 0; border: 0; background: none; }
+.clip-file.error { border-color: rgba(248,113,113,.35); }
+.clip-file-pick { width: 100%; min-height: 84px; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 16px; border-radius: var(--r-md); border: 1px dashed var(--line-2); background: rgba(0,0,0,.25); color: var(--muted); cursor: pointer; text-align: left; transition: border-color .2s, background .2s, color .2s; }
+.clip-file-pick:hover, .clip-file-pick:focus-visible { border-color: var(--rose); color: var(--text); background: rgba(255,93,143,.06); }
+.clip-file-pick > svg { width: 24px; height: 24px; flex: none; color: var(--rose); }
+.clip-file-pick span { display: grid; gap: 3px; }
+.clip-file-pick b { font-size: 14px; font-weight: 600; color: var(--text); }
+.clip-file-pick small { font-size: 12px; color: var(--faint); }
+.clip-file-top { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; }
+.clip-file-ic { width: 40px; height: 40px; border-radius: 10px; background: var(--surface-2); display: grid; place-items: center; color: var(--rose); }
+.clip-file-ic svg { width: 18px; height: 18px; }
+.clip-file-meta { display: grid; gap: 2px; min-width: 0; }
+.clip-file-meta b { font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-file-meta small { font-size: 12px; color: var(--faint); font-family: var(--mono); overflow-wrap: anywhere; }
+.clip-file.error .clip-file-meta small { font-family: inherit; color: #f87171; }
+.clip-file-btns { display: flex; gap: 6px; }
+.clip-file-btns .tool { height: 34px; }
+.clip-file-btns .tool.right { margin-left: auto; }
+.clip-lib { border-top: 1px solid var(--line); padding-top: 16px; }
+.clip-list { display: grid; gap: 10px; }
+.clip-empty { padding: 18px 14px; border-radius: var(--r-md); border: 1px dashed var(--line-2); color: var(--faint); font-size: 13px; text-align: center; }
+.clip-job { padding: 14px; border-radius: var(--r-md); background: rgba(255,93,143,.06); border: 1px solid rgba(255,93,143,.25); display: grid; gap: 10px; }
+.clip-job-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.clip-job-top b { font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clip-job-top span { font-family: var(--mono); font-size: 12.5px; color: var(--rose); flex: none; }
+.clip-job-bar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; }
+.clip-job-bar i { display: block; height: 100%; border-radius: 6px; background: var(--grad); transition: width .6s var(--ease); }
+.clip-job-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.clip-job-sub { font-size: 12.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-group { border-radius: var(--r-md); background: rgba(0,0,0,.25); border: 1px solid var(--line); overflow: hidden; }
+.clip-group summary { list-style: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 20px; gap: 12px; align-items: center; padding: 10px 12px; cursor: pointer; min-height: 64px; }
+.clip-group summary::-webkit-details-marker { display: none; }
+.clip-cover { width: 44px; height: 44px; border-radius: 10px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; color: var(--faint); }
+.clip-cover img { width: 100%; height: 100%; object-fit: cover; }
+.clip-cover svg { width: 18px; height: 18px; }
+.clip-meta { display: grid; gap: 2px; min-width: 0; }
+.clip-meta b { font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-meta small { font-size: 12px; color: var(--faint); }
+.clip-group .chev { color: var(--faint); display: grid; place-items: center; }
+.clip-group .chev svg { width: 16px; height: 16px; transition: transform .3s var(--ease); }
+.clip-group[open] .chev svg { transform: rotate(180deg); }
+.clip-items { display: grid; gap: 2px; padding: 0 6px 6px; }
+.clip-item { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 6px; border-radius: 12px; }
+.clip-item + .clip-item { border-top: 1px solid var(--line); border-radius: 0; }
+.clip-play { position: relative; width: 56px; height: 72px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); padding: 0; cursor: pointer; }
+.clip-play img { width: 100%; height: 100%; object-fit: cover; }
+.clip-play i { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.28); color: #fff; transition: background .2s; }
+.clip-play i svg { width: 20px; height: 20px; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); }
+.clip-play:hover i { background: rgba(0,0,0,.12); }
+.clip-info { display: grid; gap: 3px; min-width: 0; }
+.clip-info b { font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.clip-info small { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+.clip-hook { font-size: 12px; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.clip-dl { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; transition: background .2s, border-color .2s; }
+.clip-dl:hover, .clip-dl:focus-visible { background: var(--surface-3); border-color: rgba(255,93,143,.45); }
+.clip-dl svg { width: 16px; height: 16px; }
+@media (max-width: 420px) { .clip-dl span { display: none; } .clip-dl { padding: 0; width: 44px; } }
+.clip-acts { display: flex; gap: 8px; align-items: center; }
+.clip-share.busy { cursor: progress; border-color: rgba(255,93,143,.45); font-variant-numeric: tabular-nums; }
+.clip-share.ready { color: var(--text); background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, var(--grad) border-box; border-color: transparent; }
+@media (max-width: 420px) { .clip-share.busy span, .clip-share.ready span { display: inline; font-size: 11px; } .clip-share.busy svg, .clip-share.ready svg { display: none; } .clip-share.busy, .clip-share.ready { width: auto; padding: 0 10px; } }
+#lbActions .btn.ready { background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, var(--grad) border-box; border-color: transparent; }
+/* Save in progress: the button fills left to right and shows the percent (also on phones, where the label is hidden) */
+.clip-dl[data-state="busy"] { position: relative; overflow: hidden; cursor: progress; background: linear-gradient(90deg, rgba(255,93,143,.32) var(--p, 0%), var(--surface-2) var(--p, 0%)); border-color: rgba(255,93,143,.45); font-variant-numeric: tabular-nums; }
+.clip-dl[data-state="busy"] svg { animation: clipDlBob 1s ease-in-out infinite; }
+@keyframes clipDlBob { 50% { transform: translateY(2px); } }
+.clip-dl[data-state="done"] { color: var(--ok); border-color: rgba(74,222,128,.45); }
+@media (max-width: 420px) { .clip-dl[data-state="busy"] span { display: inline; font-size: 11px; } .clip-dl[data-state="busy"] svg { display: none; } }
+@media (prefers-reduced-motion: reduce) { .clip-dl[data-state="busy"] svg { animation: none; } }
+/* Delete in progress in the viewer */
+#lbActions .btn.busy { opacity: .75; cursor: progress; }
+#lbActions .btn.busy svg { animation: clipDlBob 1s ease-in-out infinite; }
