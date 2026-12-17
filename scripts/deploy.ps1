@@ -1,4 +1,5 @@
-# Push Northstar Studio from this project folder to the desktop (C:\AI) over SSH.
+# Push Northstar Studio from this project folder to the desktop (C:\AI): over SSH from a second machine, or directly
+# when run on the desktop itself (desktopSsh 'local', or this PC's own name or IP, in northstar.config.json).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1            # deploy everything
 #   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -WebOnly   # just the page (no restart)
@@ -31,8 +32,10 @@ $DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (northstar.
 $Repo = Split-Path -Parent $PSScriptRoot
 $Src = Join-Path $Repo 'desktop'
 
+$Local = [bool]$Northstar.desktopLocal   # running on the desktop itself: same steps, no SSH
 function Remote($script) {
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
+    if ($Local) { & powershell -NoProfile -EncodedCommand $enc 2>$null | Where-Object { $_ -notmatch '#< CLIXML|<Objs' }; return }
     & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |
         Where-Object { $_ -notmatch '#< CLIXML|<Objs' }
 }
@@ -47,10 +50,14 @@ function Busy-Reason {
     return ($why -join ', ')
 }
 
-Write-Host "Deploying Northstar Studio to $DesktopHost ..."
+Write-Host "Deploying Northstar Studio to $(if ($Local) { "this PC ($DR)" } else { $DesktopHost }) ..."
 
 # 1. Only committed code on the live branch.
 $git = Get-Command git -ErrorAction SilentlyContinue
+if (-not $git) {   # a portable Git (MinGit) that isn't on PATH
+    $mg = Join-Path $env:LOCALAPPDATA 'Programs\MinGit\cmd\git.exe'
+    if (Test-Path $mg) { Set-Alias git $mg -Scope Script; $git = Get-Command git -ErrorAction SilentlyContinue }
+}
 $commit = 'unknown'; $branch = 'unknown'; $dirty = ''
 if ($git) {
     $branch = (& git -C $Repo rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
@@ -67,9 +74,10 @@ if ($git) {
     }
 } elseif (-not $Force) { throw 'git not found, so the commit check cannot run; use -Force to deploy anyway' }
 
-# The Northstar launcher disconnects this laptop from Tailscale when the Northstar window closes: reconnect first.
+# The Northstar launcher disconnects a laptop from Tailscale when the Northstar window closes: reconnect first.
+# (Not on the desktop itself: its Tailscale is left alone.)
 $Ts = 'C:\Program Files\Tailscale\tailscale.exe'
-if ((Test-Path $Ts) -and -not ((& $Ts status --json 2>$null) -match '"BackendState": "Running"')) {
+if (-not $Local -and (Test-Path $Ts) -and -not ((& $Ts status --json 2>$null) -match '"BackendState": "Running"')) {
     & $Ts up | Out-Null; Start-Sleep -Seconds 2; Write-Host '  connected Tailscale'
 }
 
@@ -154,8 +162,11 @@ Get-ChildItem $DR\skills -File | Copy-Item -Destination "`$b\skills\" -ErrorActi
     }
     $zip = "$stage.zip"
     Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
-    & $Scp -q -o BatchMode=yes $zip "${DesktopHost}:$($DR -replace '\\', '/')/archive/incoming-$stamp.zip"
-    if ($LASTEXITCODE) { throw 'copy to the desktop failed; nothing changed on the live site' }
+    if ($Local) { Copy-Item -LiteralPath $zip "$DR\archive\incoming-$stamp.zip" -Force }
+    else {
+        & $Scp -q -o BatchMode=yes $zip "${DesktopHost}:$($DR -replace '\\', '/')/archive/incoming-$stamp.zip"
+        if ($LASTEXITCODE) { throw 'copy to the desktop failed; nothing changed on the live site' }
+    }
     $placed = Remote @"
 `$z = '$DR\archive\incoming-$stamp.zip'; `$x = '$DR\archive\incoming-$stamp'
 Expand-Archive -LiteralPath `$z -DestinationPath `$x -Force
