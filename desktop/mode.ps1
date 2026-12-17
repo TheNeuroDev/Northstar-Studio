@@ -195,6 +195,8 @@ function Sync-AgentRules($cs, $dir) {
 - Ask only when the answer changes what you do; otherwise take the safest reading, say which, and go.
 - End a piece of work with one line: what you skipped or didn't check, and any risk.
 - Ask before anything that deletes, can't be undone, reaches outside this PC, or costs money.
+- The user is often away from the page. When long work is done, or you are blocked and need them, send one short
+  ping with the `notify` tool (if pings are off it tells you; then just say it in your reply). Not for every step.
 '@ }
     $about = if ($cs.aboutpc) { "`n## This PC and you (checked when Code started)`n$(Get-AboutPc)`n" } else { '' }
     $prof = if (Test-Path -LiteralPath $AgentProfileFile) { ([IO.File]::ReadAllText($AgentProfileFile)).Trim() } else { '' }
@@ -277,7 +279,7 @@ function Sync-OcSkills($dir) {
 function Sync-OcPlugins($cs, $dir) {
     $dir = Join-Path $dir 'plugins'
     $changed = $false
-    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-memory.js' = $true }   # memory: the gateway decides (auto-save switch)
+    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true }   # memory, notify: the gateway decides (the user's switches)
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.js' -File -ErrorAction SilentlyContinue)) {
         if (-not $want.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force; $changed = $true }   # only Northstar's own
     }
@@ -333,7 +335,7 @@ function Sync-OpenCodeConfig {
         [void]$pol.Add([ordered]@{ action = $p[0]; resource = $p[1]; effect = $p[2] })
     }
     if ($cs.explain) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-shell-explain.js'); effect = 'allow' }) }
-    [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-memory.js'); effect = 'allow' })
+    foreach ($pl in 'northstar-memory.js', 'northstar-notify.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
     if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask
     $oc = [ordered]@{

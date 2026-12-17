@@ -32,10 +32,12 @@ if ($Layer -eq 'fast') {
     }
     Step 'archive delete + Undo + trash prune (gallery_trash_test.ps1)' { & $ps 'gallery_trash_test.ps1' }
     Step 'Code add-ons: address checks + OpenCode config (code_mcp_test.ps1)' { & $ps 'code_mcp_test.ps1' }
+    Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
         Step 'Code remember tool saves to shared memory (memory_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'memory_plugin_test.js') }
+        Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }

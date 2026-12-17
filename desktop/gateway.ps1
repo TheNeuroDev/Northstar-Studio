@@ -28,6 +28,7 @@
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
+#   GET  /gw/notify, POST /gw/notify {on, server, topic, details, quiet, types} | newtopic | test | send {text}   phone pings via ntfy (gw\notify.ps1)
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
@@ -250,6 +251,7 @@ function Save-Job($job) {
             [void](Add-Entry $entry)
         } catch { Log "video save failed for ${id}: $_" }
         Energy-Close "job:$id" 'done' @("$id-0")
+        [void](Notify 'studio' 'Video finished' ([string]$req['prompt']) 'archive')
         Log "saved video $id"; return
     }
 
@@ -282,6 +284,7 @@ function Save-Job($job) {
     $made = New-Object System.Collections.Generic.List[string]
     foreach ($im in $result['images']) { $eid = "$id-$([int]$im['index'])"; if (Find-Entry $eid) { $made.Add($eid) } }
     Energy-Close "job:$id" 'done' $made.ToArray()
+    [void](Notify 'studio' $(if ($made.Count -gt 1) { "$($made.Count) images finished" } else { 'Image finished' }) ([string]$req['prompt']) 'archive')
     Log "saved $id ($($result['images'].Count) image(s))"
 }
 
@@ -304,7 +307,10 @@ function Poll-Pending {
             $Pending[$id]['status'] = [string]$job['status']; $Pending[$id]['seen'] = NowMs
             switch ([string]$job['status']) {
                 'completed' { Save-Job $job }
-                { $_ -in 'failed', 'cancelled' } { $Pending.Remove($id); Energy-Close "job:$id" ([string]$job['status']) $null }
+                { $_ -in 'failed', 'cancelled' } {
+                    $Pending.Remove($id); Energy-Close "job:$id" ([string]$job['status']) $null
+                    if ([string]$job['status'] -eq 'failed') { [void](Notify 'studio' 'A Studio job failed' ([string]$job['error']) 'studio') }
+                }
             }
         } catch {
             if ((NowMs) - $Pending[$id]['submitted'] -gt 3600000) { $Pending.Remove($id); Energy-Close "job:$id" 'lost' $null }
@@ -594,10 +600,14 @@ function Cancel-Task($t) {
     try { $t.cts.Cancel() } catch {}
     Log "task $($t.id) cancelled ($($t.kind), stage $($t.stage))"; Energy-Close "task:$($t.id)" 'cancelled' $null
 }
-function Fail-Task($t, $msg) { $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null }
+function Fail-Task($t, $msg) {
+    $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null
+    if ($t.kind -ne 'import') { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
+}
 function Done-Task($t, $entry) {
     $t.status = 'done'; $t.entry = $entry; $t.finished = Get-Date; Log "task $($t.id) done"
     if ($t.kind -ne 'import' -and $entry -and $entry['id']) { Energy-Close "task:$($t.id)" 'done' @([string]$entry['id']) }
+    if ($t.kind -ne 'import') { [void](Notify 'studio' "Studio $($t.kind) finished" $(if ($entry) { [string]$entry['prompt'] }) 'archive') }
 }
 function Http-Error($r) {
     $body = $r.Content.ReadAsStringAsync().Result
@@ -986,8 +996,9 @@ function Handle($ctx) {
     # The Code agent's own Windows user may not use the gateway at all (gw\agentguard.ps1).
     $why = Test-AgentCaller $req
     $fromAgent = $false
-    # One exception: saving a memory note, while the user has "save automatically" on (gw\memory.ps1).
-    if ($why -eq 'Northstar Code agent' -and (Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath)) { $why = ''; $fromAgent = $true }
+    # Two exceptions, each only while the user's switch allows it: saving a memory note (gw\memory.ps1) and the
+    # agent's notify tool (gw\notify.ps1).
+    if ($why -eq 'Northstar Code agent' -and ((Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentNotify $req.HttpMethod $req.Url.AbsolutePath))) { $why = ''; $fromAgent = $true }
     if ($why) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $why"; Send-Json $ctx 403 @{ error = 'Not allowed from the Code agent.' }; return }
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
@@ -1000,6 +1011,7 @@ function Handle($ctx) {
     }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
+    if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
@@ -1458,6 +1470,8 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\clip.ps1"
 # Chat memory: notes to remember across chats (GET/POST /gw/memory*).
 . "$Root\gw\memory.ps1"
+# Phone pings through ntfy (GET/POST /gw/notify*).
+. "$Root\gw\notify.ps1"
 # Health check (GET /gw/health) and log rotation.
 . "$Root\gw\health.ps1"
 # Code: uploads and GitHub imports (background runspaces).
@@ -1517,6 +1531,7 @@ while ($listener.IsListening) {
     try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }
     try { Tick-Tasks } catch { Log "task error: $_" }
     try { Tick-Energy } catch { Log "energy error: $_" }
+    try { Tick-Notify } catch { Log "notify error: $_" }
     if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
