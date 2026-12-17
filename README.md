@@ -41,7 +41,7 @@ Optional remote access is shown on the left. With one PC you skip it and open th
 
 ## Setup (about an hour, mostly downloads)
 
-> An AI assistant can do this for you: point it at [AGENTS.md](AGENTS.md) section 16, a step-by-step runbook with a check after each step.
+> An AI assistant can do this for you: point it at [docs/INSTALL.md](docs/INSTALL.md), a step-by-step runbook with a check after each step.
 
 Do these in order. Each step is one thing.
 
