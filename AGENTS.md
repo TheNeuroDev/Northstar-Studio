@@ -2,6 +2,8 @@
 
 Last reviewed: 2026-11-27 (Code section: 2026-12-16). Nothing in this repo is a "standard" or a "default": every file is either working code or a guide, and every model, host name and path named here is an example unless it says otherwise. Audience: any AI assistant (a local model inside Northstar Code / OpenCode, Northstar Chat, Claude Code, Copilot, etc.) that is reading this repo to explain, support, set up or change Northstar.
 
+Before reading big files: the **code map** in section 9 says which small file holds each feature.
+
 Markers:
 - **[UNKNOWN]** = this guide can't know it (it depends on the user's setup). Ask or check; don't guess.
 - **[STOP]** = don't do this, and don't tell the user to do it, without their explicit OK in this conversation.
@@ -167,8 +169,27 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 
 ## 9. The page
 
-- `desktop\web\index.html` (markup), `app.css` (styles; fonts embedded by `scripts\inline-fonts.py`, so no Google requests), `app.js` (behaviour), `manifest.webmanifest`. Served no-cache: a deploy is live on the next load.
-- Edit `app.js` / `app.css`, not inline tags.
+- `desktop\web\index.html` is markup only. Behaviour and styles are split by area into small files (see the code map below); edit those, not inline tags. Order matters: scripts share globals and run in the order `index.html` lists them, and later CSS files win.
+- `fonts.css` holds the fonts (embedded by `scripts\inline-fonts.py`, so no Google requests; kept apart so style changes stay small).
+
+### Code map (read this first, then open only the file you need)
+
+| Area | Page script (`desktop\web\`) | Styles | Gateway (`desktop\gw\` unless noted) |
+|---|---|---|---|
+| Shared basics: `$`/`el`/`svg`, icons, models & modes, settings, `req`/`post`, state, helpers | `core.js` | `base.css` | `gateway.ps1` (setup, paths, main loop), `http.ps1` (Send, files, waits, proxy) |
+| Engine status pill, GPU switching, GPU notices | `status.js` | `base.css` | `engines.ps1`, `..\mode.ps1` (starts/stops engines), `..\llm-config.ps1` (Chat/Code model) |
+| Studio composer, sources, voices, Run, Clip upload, background jobs | `studio.js` | `base.css`, `studio.css` | `tasks.ps1` (upscale/voice/music), `gallery.ps1` (image jobs) |
+| Stage, audio cards, remix, Archive grid + select, clip library, viewer | `archive.js` | `studio.css`, `select.css`, `clip.css` | `gallery.ps1`, `routes.ps1` (`/gw/delete`, `/gw/restore`, trash) |
+| Clip mode | `studio.js`, `archive.js`, `clip-ai.js` | `clip.css`, `clip-ai.css` | `clip.ps1`, `..\tools\clip_run.py` |
+| View switching (Studio / Chat / Code), boot screen, rail | `views.js` | `views.css`, `rail.css` | `engines.ps1` (`/gw/use`) |
+| Chat + markdown `md()` | `chat.js` | `chat.css` | `routes.ps1` (`/gw/chats*`), `llmstream.ps1` (`/llm/*`), `memory.ps1` |
+| Code view, workspace, files, settings, add-ons | `code.js` | `code.css` | `code.ps1`, `agentguard.ps1`, `agentjob.ps1`, `..\tools\code-gate.js`, `..\mode.ps1` (OpenCode config) |
+| Phone pings | `notify.js` | `base.css` | `notify.ps1` |
+| Power & cost tracker | `cost.js` | `cost.css` | `energy.ps1` |
+| Health | | | `health.ps1` |
+| Start-up (runs last) | `main.js` | | |
+
+Any route not listed here is in `gw\routes.ps1` (`Handle`); the full API list is the header comment of `gateway.ps1`. Find a function with a search (`function name(` / `function Name`) before reading whole files.
 - `#launch` lands on whatever the GPU runs, else Studio Image.
 
 ## 10. Northstar Code

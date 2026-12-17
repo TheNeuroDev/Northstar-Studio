@@ -44,7 +44,7 @@ function AgentJob-Image($prompt, $o) {
     $sp = [ordered]@{ sample_steps = $(if ($st) { [int]@($st)[2] } else { 20 }) }
     $smp = $ui.sampler[$key]
     if ($smp) { foreach ($k in $smp.Keys) { if ($k -ne 'shift_sigmas') { $sp[$k] = $smp[$k] } } }
-    if ($smp -and $smp['shift_sigmas']) {   # same as the page's samplerFor (app.js)
+    if ($smp -and $smp['shift_sigmas']) {   # same as the page's samplerFor (web/core.js)
         $sh = $smp['shift_sigmas']; $seq = ($w / 16) * ($h / 16)
         $e = [Math]::Exp([double]$sh['base_shift'] + ([double]$sh['max_shift'] - [double]$sh['base_shift']) * ($seq - 256) / (8192 - 256))
         $sp['custom_sigmas'] = @(@(foreach ($s in $sh['sigmas']) { [Math]::Round($e / ($e + (1 / [double]$s - 1)), 6) }) + 0)

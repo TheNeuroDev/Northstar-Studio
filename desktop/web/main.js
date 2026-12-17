@@ -1,0 +1,16 @@
+// Northstar page: Start-up: runs once every other file is loaded (order in index.html matters).
+// One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
+'use strict';
+Cost.init();
+
+buildComposer(); buildFilters(); layoutStage();
+{
+  const h = location.hash.slice(1);
+  V.launch = h === 'launch';
+  const v0 = VIEWS.includes(h) ? h : (h ? 'studio' : store.get('view', 'studio'));
+  applyView(VIEWS.includes(v0) ? v0 : 'studio');
+  addEventListener('hashchange', () => { const x = location.hash.slice(1); if (VIEWS.includes(x) && x !== V.view) goView(x, { passive: true }); });
+}
+// clip-ai.js (Clip > Instructions for AI) builds on these
+window.NorthstarKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor };
+tickStatus();

@@ -69,7 +69,7 @@ if ($Layer -eq 'live') {
         Step 'chat answers survive a dropped connection (chat_resume_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_resume_e2e.js') }
     }
     Write-Host '== Not run by this script (run by hand when that area changes): e2e.js (all Studio modes through the UI),'
-    Write-Host '   clip_*_e2e.js, clip_cancel_test.ps1, code_*_e2e.js, switch_test.ps1,'
+    Write-Host '   chat_e2e.js, clip_*_e2e.js, clip_cancel_test.ps1, code_*_e2e.js, switch_test.ps1,'
     Write-Host '   error_shots.js (no desktop needed: phone screenshots of every error screen, about 1 minute)'
 }
 if ($fails.Count) { Write-Host "FAILED: $($fails -join '; ')"; exit 1 }

@@ -7,7 +7,7 @@ const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'northstar.con
 const base = (process.argv[2] || process.env.NORTHSTAR_URL || cfg.publicUrl).replace(/\/$/, '');
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'clip-ai.js'), 'utf8');
-// Load clip-ai.js with a tiny stand-in for app.js's NorthstarKit. post() goes to the live gateway.
+// Load clip-ai.js with a tiny stand-in for the page's NorthstarKit (main.js). post() goes to the live gateway.
 function load(kit) {
   const window = { NorthstarKit: kit };
   vm.runInNewContext(src, { window, localStorage: { removeItem() {} }, console });

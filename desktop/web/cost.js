@@ -1,0 +1,112 @@
+// Northstar page: Power & cost tracker.
+// One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
+'use strict';
+/* ---------------- power & cost tracker ---------------- */
+
+const Cost = (() => {
+  const KIND = {
+    image: ['Images', '#ffb46b'], video: ['Video', '#ff8a5c'], voice: ['Voice', '#ff5d8f'], music: ['Music', '#d46bff'],
+    chat: ['Chat', '#8d6bff'], code: ['Code', '#5b8cff'], llm: [`Not ${BRAND.appName} (games, other apps)`, '#8a8f98'], load: ['Model loads', '#67636f']
+  };
+  const ICON = {
+    image: '<path d="M4 5h16v14H4z"/><path d="M4 16l5-5 4 4 3-3 4 4"/>', video: '<path d="M4 6h11v12H4z"/><path d="M15 10l5-3v10l-5-3"/>',
+    voice: '<path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+    chat: '<path d="M4 5h16v11H8l-4 4z"/>', code: '<path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/>', llm: '<path d="M7 8h10a4 4 0 0 1 0 8l-2-2H9l-2 2a4 4 0 0 1 0-8z"/><path d="M8.5 10.5v3M7 12h3"/>',
+    load: '<path d="M12 4v10M8 10l4 4 4-4M5 20h14"/>', idle: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
+  };
+  const SUB = { create: 'Image', edit: 'Edit', upscale: 'Upscale', animate: 'Video', video: 'Video', voice: 'Voice', music: 'Song', clip: 'Clip' };
+  let range = 'today', tab = 'studio', sum = null, det = null, detRange = null;
+  const money = c => { c = +c || 0; if (c >= 100) return '$' + (c / 100).toFixed(2); if (c >= 10) return c.toFixed(1) + '¢'; if (c >= 0.01) return c.toFixed(2) + '¢'; return c > 0 ? '<0.01¢' : '0¢'; };
+  const energy = wh => { wh = +wh || 0; return wh >= 1000 ? (wh / 1000).toFixed(2) + ' kWh' : wh >= 10 ? Math.round(wh) + ' Wh' : wh.toFixed(1) + ' Wh'; };
+  const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ICON.idle}</svg>`;
+  const secs = s => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.max(1, s) + ' s';
+  const when = ms => { if (!ms) return ''; const d = new Date(ms), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+
+  function onStatus(st) {
+    const c = st && st.cost, pill = $('#costPill'); if (!pill) return;
+    pill.hidden = !c; if (!c) return;
+    $('#costPillVal').textContent = money(c.today_c);
+    pill.classList.toggle('live', !!(st.busy || (st.switching && st.switching.stage !== 'done')));
+    pill.title = `${BRAND.appName} work today ${money(c.today_c)} · idle ${money(c.idle_c)}${c.w ? ` · ${Math.round(c.w)} W now` : ''}`;
+  }
+  async function load() {
+    try { sum = await req('/gw/energy'); } catch { sum = null; }
+    render();
+  }
+  function render() {
+    for (const b of $$('#costRange button')) b.setAttribute('aria-pressed', b.dataset.r === range);
+    if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach the desktop."; return; }
+    const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {};
+    $('#costBig').innerHTML = esc(money(t.jobs_c)) + '<small>' + esc(BRAND.appName) + ' work</small>';
+    $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while the desktop sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
+    $('#costWatts').textContent = p.w ? Math.round(p.w) + ' W' : '– W';
+    const by = t.by_kind || {}, total = Object.values(by).reduce((a, b) => a + b, 0);
+    const keys = Object.keys(KIND).filter(k => by[k] > 0);
+    $('#costSplit').innerHTML = total ? keys.map(k => `<i style="width:${(by[k] / total * 100).toFixed(2)}%;background:${KIND[k][1]}"></i>`).join('') : '';
+    $('#costLegend').innerHTML = keys.length ? keys.map(k => `<li><i style="background:${KIND[k][1]}"></i>${esc(KIND[k][0])} <b>${esc(money(by[k]))}</b></li>`).join('') : '<li>Nothing made yet in this period.</li>';
+    const since = sum.since ? new Date(sum.since + 'T00:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) : '';
+    $('#costStats').innerHTML = [['Today', sum.today], ['7 days', sum.week], ['Month', sum.month]]
+      .map(([l, x]) => `<div><span>${l}</span><b>${esc(money(x.jobs_c))}</b><small>${esc(money(x.cents))} with idle</small></div>`).join('');
+    $('#costUtil').textContent = (r.utility || 'Rate').split(',')[0];
+    $('#costRateVal').textContent = (+r.total_c).toFixed(3) + '¢/kWh';
+    const inS = $('#rateSupply'), inD = $('#rateDelivery');
+    if (document.activeElement !== inS) inS.value = r.supply_c; if (document.activeElement !== inD) inD.value = r.delivery_c;
+    const src = (r.sources || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">source ${i + 1}</a>`).join(', ');
+    $('#rateNote').innerHTML = `${esc(r.town || '')}: ${esc(r.utility || '')}. Supply ${esc(r.supply_c)}¢ (${esc(r.supply_note || '')}). Delivery ${esc(r.delivery_c)}¢ (${esc(r.delivery_note || '')}). ` +
+      `The $${esc(r.customer_charge)} monthly customer charge isn't counted. ${src ? 'From ' + src + '. ' : ''}Changing the rate re-prices all history. Tracking since ${esc(since)}.`;
+    $('#powerNote').textContent = `How it's measured: the GPU reports its own draw${p.gpu_measured ? '' : ' (not reading right now, using an estimate)'}` +
+      `${p.gpu_w != null ? ` (${Math.round(p.gpu_w)} W now)` : ''}. CPU is estimated from its load (${p.cpu_w != null ? Math.round(p.cpu_w) + ' W now' : 'n/a'}), plus ${esc(r.rest_w)} W for the rest of the PC, ` +
+      `divided by ${Math.round((r.psu_eff || .88) * 100)}% power-supply efficiency. The monitor isn't included. Expect roughly ±15–20%; a smart plug would make it exact.`;
+  }
+  async function loadDetails() {
+    $('#costRows').innerHTML = '<li class="cost-empty" style="display:block">Loading…</li>';
+    try { det = await req('/gw/energy/details?range=' + range); detRange = range; } catch { det = null; }
+    renderDetails();
+  }
+  function renderDetails() {
+    for (const b of $$('#costTab button')) b.setAttribute('aria-pressed', b.dataset.t === tab);
+    const box = $('#costRows');
+    if (!det) { box.innerHTML = `<li class="cost-empty" style="display:block">Couldn't load the details.</li>`; return; }
+    let rows = [];
+    if (tab === 'studio') rows = det.studio.map(x => {
+      const kind = x.kind || 'image', sub = SUB[x.sub] || SUB[kind] || kind;
+      const th = x.thumb ? `<span class="th" style="background-image:url('${esc(fileUrl(x.thumb))}')"></span>` : `<span class="th">${svg(kind)}</span>`;
+      const extra = x.status && x.status !== 'done' ? ` · <span class="tag">${esc(x.status === 'deleted' ? 'deleted' : x.status)}</span>` : '';
+      const batch = x.batch > 1 ? ` · 1 of ${x.batch}` : '';
+      return `<li>${th}<div class="t"><p>${esc(x.label || sub)}</p><span>${esc(sub)} · ${esc(secs(x.secs))}${batch} · ${esc(when(x.at))}${extra}</span></div><div class="c">${esc(money(x.cents))}<small>${esc(energy(x.wh))}</small></div></li>`;
+    });
+    else if (tab === 'chats') rows = det.chats.map(x =>
+      `<li><span class="th">${svg('chat')}</span><div class="t"><p>${esc(x.label || (x.exists ? 'New chat' : 'Deleted chat'))}</p><span>${x.exists ? esc(x.messages + ' messages') : 'deleted'} · last ${esc(when(x.at))}</span></div><div class="c">${esc(money(x.cents))}<small>${esc(energy(x.wh))}</small></div></li>`);
+    else {
+      rows = det.other.map(x => `<li><span class="th">${svg(x.kind)}</span><div class="t"><p>${esc((KIND[x.kind] || [x.label])[0] === 'Code' ? 'Code workspace' : (KIND[x.kind] || [x.label])[0])}</p><span>${esc(x.days + (x.days === 1 ? ' day' : ' days'))} · last ${esc(when(x.at))}</span></div><div class="c">${esc(money(x.cents))}<small>${esc(energy(x.wh))}</small></div></li>`);
+      const t = det.total;
+      rows.push(`<li><span class="th">${svg('idle')}</span><div class="t"><p>Desktop on, ${esc(BRAND.appName)} idle</p><span>Not counted as ${esc(BRAND.appName)} work. Includes anything else the PC does.</span></div><div class="c">${esc(money(t.idle_c))}<small>${esc(energy(t.idle_wh))}</small></div></li>`);
+    }
+    const label = { today: 'today', week: 'in the last 7 days', month: 'this month', all: 'yet' }[detRange] || '';
+    box.innerHTML = rows.length ? rows.join('') : `<li class="cost-empty" style="display:block">Nothing here ${esc(label)}.</li>`;
+  }
+  function showDetail(on) {
+    $('#costBody').hidden = on; $('#costDetail').hidden = !on;
+    if (on) loadDetails();
+  }
+  function open() { showDetail(false); render(); load(); $('#costSheet').showModal(); }
+  function init() {
+    applyUiLabels();
+    if (!$('#costPill')) return;
+    $('#costPill').addEventListener('click', open);
+    $('#costRange').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; range = b.dataset.r; render(); });
+    $('#costTab').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; renderDetails(); });
+    $('#costDetailsBtn').addEventListener('click', () => showDetail(true));
+    $('#costBack').addEventListener('click', () => showDetail(false));
+    $('#rateSave').addEventListener('click', async () => {
+      const s = parseFloat($('#rateSupply').value), d = parseFloat($('#rateDelivery').value), btn = $('#rateSave');
+      if (!(s >= 0 && s <= 200 && d >= 0 && d <= 200)) { btn.textContent = 'Check the numbers'; setTimeout(() => btn.textContent = 'Save', 1800); return; }
+      try { sum = await post('/gw/energy/rate', { supply_c: s, delivery_c: d }); btn.textContent = 'Saved'; render(); refreshStatus(); }
+      catch (e) { btn.textContent = 'Not saved'; }
+      setTimeout(() => btn.textContent = 'Save', 1800);
+    });
+    setInterval(() => { if ($('#costSheet').open && !$('#costBody').hidden) load(); }, 5000);
+  }
+  return { init, onStatus };
+})();

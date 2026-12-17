@@ -1,0 +1,255 @@
+# App icons, HTTP helpers (Send, Send-File with ranges/ETags), non-blocking waits, request bodies, proxy/relay to engines.
+# Dot-sourced by gateway.ps1 at this point (shares its variables and functions). Map: AGENTS.md "Code map".
+
+# ---------------- icons (drawn once) ----------------
+function Make-Icon($size, $path) {
+    $bmp = New-Object Drawing.Bitmap($size, $size)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = 'AntiAlias'
+    $g.Clear([Drawing.Color]::FromArgb(255, 9, 9, 14))
+    $rect = New-Object Drawing.RectangleF(0, 0, $size, $size)
+    $path1 = New-Object Drawing.Drawing2D.GraphicsPath
+    $path1.AddEllipse([float]($size * -0.15), [float]($size * -0.1), [float]($size * 1.0), [float]($size * 0.95))
+    $glow = New-Object Drawing.Drawing2D.PathGradientBrush($path1)
+    $glow.CenterColor = [Drawing.Color]::FromArgb(230, 255, 140, 90)
+    $glow.SurroundColors = @([Drawing.Color]::FromArgb(0, 120, 70, 240))
+    $g.FillRectangle($glow, $rect)
+    $path2 = New-Object Drawing.Drawing2D.GraphicsPath
+    $path2.AddEllipse([float]($size * 0.25), [float]($size * 0.3), [float]($size * 0.95), [float]($size * 0.9))
+    $glow2 = New-Object Drawing.Drawing2D.PathGradientBrush($path2)
+    $glow2.CenterColor = [Drawing.Color]::FromArgb(200, 139, 92, 246)
+    $glow2.SurroundColors = @([Drawing.Color]::FromArgb(0, 139, 92, 246))
+    $g.FillRectangle($glow2, $rect)
+    $c = $size / 2.0; $r = $size * 0.30; $t = $size * 0.055
+    $pts = @(
+        (New-Object Drawing.PointF($c, ($c - $r))), (New-Object Drawing.PointF(($c + $t), ($c - $t))),
+        (New-Object Drawing.PointF(($c + $r), $c)), (New-Object Drawing.PointF(($c + $t), ($c + $t))),
+        (New-Object Drawing.PointF($c, ($c + $r))), (New-Object Drawing.PointF(($c - $t), ($c + $t))),
+        (New-Object Drawing.PointF(($c - $r), $c)), (New-Object Drawing.PointF(($c - $t), ($c - $t))))
+    $g.FillPolygon([Drawing.Brushes]::White, [Drawing.PointF[]]$pts)
+    $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+}
+foreach ($s in 180, 192, 512) {
+    $f = if ($s -eq 180) { "$Web\apple-touch-icon.png" } else { "$Web\icon-$s.png" }
+    if (-not (Test-Path $f)) { try { Make-Icon $s $f } catch { Log "icon failed: $_" } }
+}
+
+# ---------------- HTTP helpers ----------------
+$Mime = @{ '.html' = 'text/html; charset=utf-8'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'
+           '.webp' = 'image/webp'; '.webmanifest' = 'application/manifest+json'; '.json' = 'application/json'
+           '.svg' = 'image/svg+xml'; '.js' = 'text/javascript'; '.css' = 'text/css'
+           '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.avi' = 'video/x-msvideo'
+           '.mp3' = 'audio/mpeg'; '.wav' = 'audio/wav'; '.flac' = 'audio/flac'; '.ogg' = 'audio/ogg'; '.opus' = 'audio/ogg' }
+
+function Send($ctx, [int]$code, [byte[]]$bytes, $type, $cache = 'no-store') {
+    $res = $ctx.Response
+    try {
+        $res.StatusCode = $code
+        if ($type) { $res.ContentType = $type }
+        $res.Headers['Cache-Control'] = $cache
+        $res.Headers['X-Content-Type-Options'] = 'nosniff'
+        $res.ContentLength64 = $bytes.Length
+        if ($bytes.Length) { $res.OutputStream.Write($bytes, 0, $bytes.Length) }
+    } catch {} finally { try { $res.Close() } catch {} }
+}
+function Send-Json($ctx, [int]$code, $obj) { Send $ctx $code ($Utf8.GetBytes($Json.Serialize($obj))) 'application/json; charset=utf-8' }
+# Files, with byte ranges (iPhone Safari will not play video/audio without them) and ETags.
+function Send-File($ctx, $path, $cache) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Send-Json $ctx 404 @{ error = 'not found' }; return }
+    $ext = [IO.Path]::GetExtension($path).ToLower()
+    $type = $Mime[$ext]; if (-not $type) { $type = 'application/octet-stream' }
+    $res = $ctx.Response
+    # Delete share: a file still streaming to a <video> can be moved to the trash (Delete used to fail with 'in use').
+    $fs = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        $len = $fs.Length
+        # ETag: file size + last write time (UTC ticks). Changes on every deploy, no hashing needed.
+        $fw = [IO.File]::GetLastWriteTimeUtc($path).Ticks
+        $etag = '"' + (($len -bxor $fw).ToString('x8') + '-' + $len.ToString('x8')) + '"'
+        $res.Headers['ETag'] = $etag
+        # Conditional request: answer 304 if the client already has this version.
+        $ifNoneMatch = $ctx.Request.Headers['If-None-Match']
+        if ($ifNoneMatch -and -not $ctx.Request.Headers['Range'] -and ($ifNoneMatch -split ',' | ForEach-Object { $_.Trim() }) -contains $etag) {
+            $res.StatusCode = 304; $res.Headers['Cache-Control'] = $cache; $res.Close(); return
+        }
+        $start = 0; $end = $len - 1; $code = 200
+        $range = $ctx.Request.Headers['Range']
+        if ($range -match '^bytes=(\d*)-(\d*)$') {
+            if ($Matches[1] -ne '') { $start = [long]$Matches[1]; if ($Matches[2] -ne '') { $end = [Math]::Min([long]$Matches[2], $len - 1) } }
+            elseif ($Matches[2] -ne '') { $start = [Math]::Max(0, $len - [long]$Matches[2]) }
+            if ($start -gt $end -or $start -ge $len) {
+                $res.StatusCode = 416; $res.Headers['Content-Range'] = "bytes */$len"; $res.Close(); return
+            }
+            $code = 206; $res.Headers['Content-Range'] = "bytes $start-$end/$len"
+        }
+        $res.StatusCode = $code; $res.ContentType = $type
+        $res.Headers['Accept-Ranges'] = 'bytes'; $res.Headers['Cache-Control'] = $cache
+        $count = $end - $start + 1
+        $res.ContentLength64 = $count
+        if ($ctx.Request.HttpMethod -ne 'HEAD' -and $count -gt 1MB) {
+            # Big bodies (clips, songs, videos) go out on their own runspace. Written here they block the whole gateway
+            # while the client reads, and a <video> that buffers enough and stops reading would hold it until the
+            # browser gives up the connection: every page would freeze.
+            [void]$fs.Seek($start, 'Begin')
+            $ps = [PowerShell]::Create(); $ps.RunspacePool = $FilePool
+            [void]$ps.AddScript($FileScript).AddArgument($fs).AddArgument($res).AddArgument($count)
+            [void]$FileJobs.Add(@{ ps = $ps; handle = $ps.BeginInvoke() })
+            $fs = $null; $res = $null   # the runspace owns them now
+            return
+        }
+        if ($ctx.Request.HttpMethod -ne 'HEAD') {
+            [void]$fs.Seek($start, 'Begin')
+            $buf = New-Object byte[] 262144
+            while ($count -gt 0) {
+                $n = $fs.Read($buf, 0, [int][Math]::Min($buf.Length, $count))
+                if ($n -le 0) { break }
+                $res.OutputStream.Write($buf, 0, $n); $count -= $n
+            }
+        }
+    } catch {} finally { if ($fs) { $fs.Dispose() }; if ($res) { try { $res.Close() } catch {} } }
+}
+$FilePool = [RunspaceFactory]::CreateRunspacePool(1, 8)
+$FilePool.Open()
+$FileJobs = New-Object System.Collections.ArrayList
+$FileScript = {
+    param($fs, $res, [long]$count)
+    try {
+        $buf = New-Object byte[] 262144
+        while ($count -gt 0) {
+            $n = $fs.Read($buf, 0, [int][Math]::Min($buf.Length, $count))
+            if ($n -le 0) { break }
+            # A client that stops reading (a paused <video>) for 2 minutes is cut off, so it cannot hold a slot for good.
+            if (-not $res.OutputStream.WriteAsync($buf, 0, $n).Wait(120000)) { $res.Abort(); $res = $null; break }
+            $count -= $n
+        }
+    } catch {} finally { $fs.Dispose(); if ($res) { try { $res.Close() } catch { try { $res.Abort() } catch {} } } }
+}
+function Reap-FileJobs {
+    for ($i = $FileJobs.Count - 1; $i -ge 0; $i--) {
+        $j = $FileJobs[$i]
+        if ($j.handle.IsCompleted) { try { [void]$j.ps.EndInvoke($j.handle) } catch {}; $j.ps.Dispose(); $FileJobs.RemoveAt($i) }
+    }
+}
+# ---------------- waiting without blocking ----------------
+# The gateway serves every device from one loop. Anything that can take more than a moment (a request body
+# arriving over the slow Tailscale relay, an answer from a busy engine) starts as a .NET task and is parked
+# here; the loop keeps serving everyone else and finishes each parked request when its task completes.
+# Before this, one slow request froze every page on every device.
+$Waits = New-Object System.Collections.ArrayList
+$BodyCache = @{}   # request context -> its body, read ahead of Handle
+function Park($ctx, $task, [scriptblock]$then, $state, [int]$seconds) {
+    [void]$Waits.Add(@{ ctx = $ctx; task = $task; then = $then; state = $state; until = (Get-Date).AddSeconds($seconds) })
+}
+function Reap-Waits {
+    for ($i = $Waits.Count - 1; $i -ge 0; $i--) {
+        $w = $Waits[$i]
+        $late = (Get-Date) -gt $w.until
+        if (-not $w.task.IsCompleted -and -not $late) { continue }
+        $Waits.RemoveAt($i)
+        try { & $w.then $w.ctx $w.task $w.state $late }
+        catch {
+            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.PathAndQuery): $_"
+            try { Send-Json $w.ctx 500 @{ error = "$_" } } catch {}
+        }
+    }
+}
+# These read their own body as a stream (big uploads, chat answers): no read-ahead.
+$NoReadAhead = '^/gw/(clip/upload|code/upload|llm/start)$|^/llm/'
+function Begin-Request($ctx) {
+    $req = $ctx.Request
+    if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
+        $ms = New-Object IO.MemoryStream
+        Park $ctx ($req.InputStream.CopyToAsync($ms)) ${function:Body-Arrived} $ms 600
+        return
+    }
+    Handle $ctx
+}
+function Body-Arrived($ctx, $task, $ms, $late) {
+    if ($late -or $task.Status -ne 'RanToCompletion') {
+        Log "request body never arrived: $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
+        try { $ctx.Response.Abort() } catch {}
+        return
+    }
+    $BodyCache[$ctx] = $ms.ToArray()
+    try { Handle $ctx } finally { $BodyCache.Remove($ctx) }
+}
+function Read-Body($ctx) {
+    # The leading comma stops PowerShell from unrolling the byte array into the pipeline.
+    if ($BodyCache.ContainsKey($ctx)) { return , ([byte[]]$BodyCache[$ctx]) }   # read ahead by Begin-Request
+    if (-not $ctx.Request.HasEntityBody) { return , ([byte[]]@()) }
+    $ms = New-Object IO.MemoryStream
+    $ctx.Request.InputStream.CopyTo($ms)
+    return , $ms.ToArray()
+}
+function Read-Json($ctx) {
+    $b = Read-Body $ctx
+    if ($b.Length -eq 0) { return @{} }
+    return $Json.DeserializeObject($Utf8.GetString($b))
+}
+function Inside($base, $rel) {
+    $full = [IO.Path]::GetFullPath((Join-Path $base ($rel -replace '/', '\')))
+    if ($full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full }
+    return $null
+}
+
+# Pass a request through to sd-server and return the response. The answer is waited for off the main loop
+# (Park): sd-server answers slowly while it generates, and a 30 s wait here used to freeze every page.
+function Proxy($ctx, $pathAndQuery) {
+    $req = $ctx.Request
+    $body = Read-Body $ctx
+    $msg = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($req.HttpMethod)), "$Sd$pathAndQuery")
+    if ($body.Length -gt 0 -or $req.HttpMethod -eq 'POST') {
+        $msg.Content = New-Object System.Net.Http.ByteArrayContent(, $body)
+        $ct = if ($req.ContentType) { $req.ContentType } else { 'application/json' }
+        $msg.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse($ct)
+    }
+    $task = $null
+    try { $task = $Page.SendAsync($msg) } catch {}
+    if (-not $task) { Send-Json $ctx 503 @{ error = 'The image engine is not running.'; engine = 'off' }; return }
+    Park $ctx $task ${function:Proxy-Done} @{ pq = $pathAndQuery; body = $body } 40
+}
+function Proxy-Done($ctx, $task, $st, $late) {
+    $req = $ctx.Request; $pathAndQuery = $st.pq; $body = $st.body
+    # With sd-server down, .Result sometimes yields $null instead of throwing (seen in PS 5.1), so check both.
+    $r = $null
+    if (-not $late -and $task.Status -eq 'RanToCompletion') { $r = $task.Result }
+    if (-not $r) { Send-Json $ctx 503 @{ error = 'The image engine is not running.'; engine = 'off' }; return }
+    $bytes = $r.Content.ReadAsByteArrayAsync().Result   # already buffered: SendAsync completes after the body
+    $type = if ($r.Content.Headers.ContentType) { $r.Content.Headers.ContentType.ToString() } else { 'application/json' }
+    $code = [int]$r.StatusCode
+
+    # Remember new jobs so we can save their results.
+    if ($req.HttpMethod -eq 'POST' -and $pathAndQuery -match '^/sdcpp/v1/(img_gen|vid_gen)' -and $r.IsSuccessStatusCode) {
+        $gen = $Matches[1]
+        try {
+            $job = $Json.DeserializeObject($Utf8.GetString($bytes))
+            $request = @{}; try { $request = $Json.DeserializeObject($Utf8.GetString($body)) } catch {}
+            $hm = [string]$req.Headers['X-Northstar-Meta']; if (-not $hm) { $hm = [string]$req.Headers['X-Lumen-Meta'] }   # X-Lumen-*: pre-rename page still open; remove on or after 2026-12-24
+            $meta = @{}; try { if ($hm) { $meta = $Json.DeserializeObject($hm) } } catch {}
+            Add-Pending $gen $job['id'] $request $meta
+        } catch { Log "could not track job: $_" }
+    }
+    # A job passing by: keep its preview; save it when finished, before the page asks for the gallery.
+    if ($req.HttpMethod -eq 'GET' -and $pathAndQuery -match '^/sdcpp/v1/jobs/([^/?]+)$' -and $code -eq 200 -and $Pending.ContainsKey($Matches[1])) {
+        try {
+            $job = $Json.DeserializeObject($Utf8.GetString($bytes))
+            Note-Preview ([string]$job['id']) $job
+            if ([string]$job['status'] -eq 'completed') { Save-Job $job }
+        } catch { Log "intercept save failed: $_" }
+    }
+    Send $ctx $code $bytes $type
+}
+
+# Forward to one of the audio engines and relay the JSON answer.
+function Relay($ctx, $url, $method, $obj) {
+    $task = $null
+    try { $task = if ($method -eq 'GET') { $Page.GetAsync($url) } else { $Page.PostAsync($url, (JsonBody $obj)) } } catch {}
+    if (-not $task) { Send-Json $ctx 503 @{ error = 'The voice engine is not running.'; engine = 'off' }; return }
+    Park $ctx $task ${function:Relay-Done} $null 40
+}
+function Relay-Done($ctx, $task, $st, $late) {
+    if ($late -or $task.Status -ne 'RanToCompletion' -or -not $task.Result) { Send-Json $ctx 503 @{ error = 'The voice engine is not running.'; engine = 'off' }; return }
+    $r = $task.Result
+    Send $ctx ([int]$r.StatusCode) ($r.Content.ReadAsByteArrayAsync().Result) 'application/json; charset=utf-8'
+}
