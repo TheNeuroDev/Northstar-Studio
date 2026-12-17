@@ -25,7 +25,8 @@ const INJECT = sizes => '<style id="northstar-gate">header[data-slot="titlebar-v
 // Loading progress for Northstar's loading screen (oc-load messages): the gate puts the byte size of each file the page
 // preloads on the script tag (data-sizes), and frame.js counts the ones the browser has finished (cached ones count too).
 // Then 'start' when the page has loaded, files fetched after that (the chat view's own) as 'more', and 'ready' once the
-// message box is on screen (or 8 s after load, so the screen never sticks).
+// message box is on screen (or 8 s after load, so the screen never sticks). The message box is looked for from the start,
+// not only after load: on a slow link OpenCode shows it seconds before its last files (and so 'load') arrive.
 const FRAME_JS = `(function(){if(parent===window)return;document.documentElement.classList.add('northstar-framed');var o=location.protocol+'//'+location.hostname,last='';
 function tell(){var p=location.pathname;if(p===last)return;last=p;try{parent.postMessage({northstar:'oc-loc',path:p},o)}catch(e){}}
 ['pushState','replaceState'].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);tell();return r}});
@@ -37,7 +38,8 @@ function add(en){var p;try{p=new URL(en.name).pathname}catch(e){return}if(seen[p
 try{new PerformanceObserver(function(l){l.getEntries().forEach(add);if(!done)say()}).observe({type:'resource',buffered:true})}catch(e){}
 function ready(){return document.querySelector('[contenteditable="true"],textarea')}
 function end(){if(done)return;done=1;ph='ready';say()}
-addEventListener('load',function(){ph='start';t0=Date.now();say();(function chk(){if(done)return;if(ready()||Date.now()-t0>8000)return end();setTimeout(chk,150)})()});
+addEventListener('load',function(){if(done)return;ph='start';t0=Date.now();say()});
+(function chk(){if(done)return;if(ready()||(t0&&Date.now()-t0>8000))return end();setTimeout(chk,150)})();
 say()})();`;
 
 const read = f => { try { return fs.readFileSync(path.join(SECRETS, f), 'utf8').trim(); } catch { return ''; } };
