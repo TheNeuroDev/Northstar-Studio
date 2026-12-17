@@ -14,7 +14,8 @@ let problems = 0;
 const say = m => console.log('  ' + m);
 
 function findTs() {
-  try { return require('typescript'); } catch {}
+  const usable = t => t && t.createProgram && t.ScriptTarget ? t : null;   // Bun can hand back a stub for 'typescript'
+  try { const t = usable(require('typescript')); if (t) return t; } catch {}
   const roots = [];
   for (const base of [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code'),
                       process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Microsoft VS Code')]) {
@@ -25,13 +26,17 @@ function findTs() {
   const found = roots.map(r => path.join(r, 'extensions', 'node_modules', 'typescript'))
     .filter(p => fs.existsSync(path.join(p, 'package.json')))
     .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
-  for (const p of found) { try { return require(p); } catch {} }
+  for (const p of found) { try { const t = usable(require(p)); if (t) return t; } catch {} }
   return null;
 }
 
-// Syntax check with Node itself, for every file (page and tools).
+// Syntax check with Node itself (or Bun's parser when run on Bun, which has no --check), for every file (page and tools).
+function bunCheck(f) {
+  try { new Bun.Transpiler({ loader: 'js' }).transformSync(fs.readFileSync(f, 'utf8')); return { status: 0 }; }
+  catch (e) { return { status: 1, stderr: String(e && e.message || e) }; }
+}
 for (const f of [...pageJs, ...toolJs]) {
-  const r = cp.spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' });
+  const r = process.versions.bun ? bunCheck(f) : cp.spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' });
   if (r.status) { problems++; say(`${path.basename(f)}: syntax error\n${(r.stderr || '').trim().split('\n').slice(0, 6).join('\n')}`); }
 }
 

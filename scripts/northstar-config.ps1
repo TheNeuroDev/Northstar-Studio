@@ -14,4 +14,10 @@ $dRoot = if ($c.desktopRoot) { "$($c.desktopRoot)".TrimEnd('\') } else { 'C:\AI'
 if ($dRoot -notmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]*$') { throw "northstar.config.json: desktopRoot must be a plain folder path like C:\AI (no spaces or quotes), not '$dRoot'." }
 $c | Add-Member -NotePropertyName desktopRoot -NotePropertyValue $dRoot -Force
 if (-not $c.laptopRoot) { $c | Add-Member -NotePropertyName laptopRoot -NotePropertyValue 'D:\Northstar' -Force }
+# desktopLocal: these scripts are running on the desktop itself, so they act on it directly instead of over SSH.
+# True when desktopSsh is 'local', or names this PC (its name, localhost, or one of its IP addresses, e.g. its Tailscale IP).
+$sshHost = ("$($c.desktopSsh)" -split '@')[-1]
+$isLocal = ($c.desktopSsh -eq 'local') -or ($sshHost -in @('localhost', '127.0.0.1', '::1', $env:COMPUTERNAME)) -or
+    (@(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object IPAddress) -contains $sshHost)
+$c | Add-Member -NotePropertyName desktopLocal -NotePropertyValue ([bool]$isLocal) -Force
 return $c

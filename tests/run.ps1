@@ -3,6 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 smoke   # live site, no GPU, under a minute
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 live    # live site WITH the GPU, 10-20 minutes; only when nobody is using Northstar
 # Node tests need playwright-core: cd %TEMP%\northstar-e2e && npm i playwright-core (uses the installed Microsoft Edge).
+# They run on Node, Bun, or on the desktop with OpenCode's binary as Bun (no Node needed there).
 param([ValidateSet('fast', 'smoke', 'live')][string]$Layer = 'fast')
 $ErrorActionPreference = 'Continue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -18,7 +19,17 @@ function Step($name, [scriptblock]$run) {
 $pw = Join-Path $env:TEMP 'northstar-e2e\node_modules'
 if (-not $env:NODE_PATH -and (Test-Path "$pw\playwright-core")) { $env:NODE_PATH = $pw }
 $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core')))
-$hasNode = [bool](Get-Command node -ErrorAction SilentlyContinue)
+# The JavaScript runtime: Node if installed, else Bun, else (on the desktop) OpenCode's own binary, which is Bun when
+# BUN_BE_BUN=1 (mode.ps1 runs the Code gate the same way). So the desktop needs no Node for these tests.
+$node = (Get-Command node -ErrorAction SilentlyContinue).Source
+if (-not $node) { $node = (Get-Command bun -ErrorAction SilentlyContinue).Source }
+if (-not $node) {
+    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\AI' }
+    $gateExe = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
+    if (Test-Path -LiteralPath $gateExe) { $node = $gateExe; $env:BUN_BE_BUN = '1' }
+}
+$hasNode = [bool]$node
+if ($node) { Set-Alias node $node -Scope Script }
 $ps = { param($f, [string[]]$a) & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $f) @a }
 
 if ($Layer -eq 'fast') {
@@ -49,16 +60,17 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Code start page shows its welcome, desktop + phones (code_welcome_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_welcome_e2e.js') } }
         if ($hasPw) { Step 'Chat typing stays fast in long chats, message box + Latest on phones (chat_typing_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_typing_e2e.js') } }
         else { Write-Host '== skipped page_mock_e2e.js: playwright-core not found (see the top of this file)' }
-    } else { Write-Host '== skipped the Node tests: Node not found' }
+    } else { Write-Host '== skipped the Node tests: no Node, Bun or OpenCode binary found' }
 }
 if ($Layer -eq 'smoke') {
     Step 'smoke (read-only endpoints)' { & $ps 'smoke.ps1' }
     $cfg = . (Join-Path $Repo 'scripts\northstar-config.ps1')
-    Step 'gateway freeze test (on the host, over ssh)' {
+    if ($cfg.desktopLocal) { Step 'gateway freeze test (on this PC, the host)' { & $ps 'gateway_freeze_test.ps1' } }
+    else { Step 'gateway freeze test (on the host, over ssh)' {
         $h = $cfg.desktopSsh
         & C:\Windows\System32\OpenSSH\scp.exe -q -o BatchMode=yes (Join-Path $PSScriptRoot 'gateway_freeze_test.ps1') "${h}:$($cfg.desktopRoot -replace '\\', '/')/archive/gateway_freeze_test.ps1"
         & C:\Windows\System32\OpenSSH\ssh.exe -o BatchMode=yes $h "powershell -NoProfile -ExecutionPolicy Bypass -File $($cfg.desktopRoot)\archive\gateway_freeze_test.ps1"
-    }
+    } }
 }
 if ($Layer -eq 'live') {
     Step 'image job through the proxy (image_job_api_test.ps1)' { & $ps 'image_job_api_test.ps1' }

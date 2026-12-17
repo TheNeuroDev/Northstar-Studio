@@ -1,4 +1,4 @@
-# Put a deploy backup back on the desktop and restart the gateway.
+# Put a deploy backup back on the desktop and restart the gateway (over SSH, or directly when run on the desktop itself).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\rollback.ps1              # list the backups
 #   powershell -ExecutionPolicy Bypass -File scripts\rollback.ps1 latest       # the newest backup
@@ -14,8 +14,10 @@ $Northstar = . (Join-Path $PSScriptRoot 'northstar-config.ps1')
 $DesktopHost = $Northstar.desktopSsh
 $DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (default C:\AI)
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
+$Local = [bool]$Northstar.desktopLocal   # running on the desktop itself: no SSH
 function Remote($script) {
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
+    if ($Local) { & powershell -NoProfile -EncodedCommand $enc 2>$null | Where-Object { $_ -notmatch '#< CLIXML|<Objs' }; return }
     & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |
         Where-Object { $_ -notmatch '#< CLIXML|<Objs' }
 }
