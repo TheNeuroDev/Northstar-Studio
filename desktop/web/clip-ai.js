@@ -5,7 +5,7 @@
  * Models can't count, so Northstar checks the result itself (length, first-person words when the instructions forbid
  * them, hashtag count; Instagram allows at most 5 hashtags), re-asks the model up to 3 times with the exact numbers,
  * and as a last resort trims whole sentences / hashtags / words so the text always fits.
- * Everything stays in this browser (localStorage). Loaded after app.js (window.NorthstarKit). */
+ * Everything stays in this browser (localStorage). Loaded after main.js (window.NorthstarKit). */
 (() => {
 'use strict';
 
@@ -240,7 +240,7 @@ async function runAll(list) {
   ensure(need, 'your Chat model', go);
 }
 
-/* ----- per clip: added under each clip by renderClips() in app.js ----- */
+/* ----- per clip: added under each clip by renderClips() in archive.js ----- */
 window.clipAi = clip => {
   const wrap = el('div', 'cai');
   const o = outs[key(clip)];

@@ -30,7 +30,7 @@ function gateway(G) {
   return async route => {
     const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
-    const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/fonts.css': 'fonts.css', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
+    const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(html|js|css|webmanifest)$/.test(p) ? p.slice(1) : null;   // any page file, like the gateway
     if (file) {
       const f = path.join(WEB, file);
       if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
@@ -99,7 +99,7 @@ const measure = () => {
     }
     if (kind === 'music') { G.line = LINES[1]; await page.waitForTimeout(2600);   // a picture on the canvas: the pill floats on its bottom edge, still inside
       runs++;
-      const ok2 = await page.evaluate(() => {   // what the page's frameOn() does (app.js keeps it private)
+      const ok2 = await page.evaluate(() => {   // what the page's frameOn() does (archive.js)
         const c = document.querySelector('#canvas'); c.classList.add('has-frame'); c.classList.remove('is-empty', 'audio-mode');
         document.querySelector('#audioStage').classList.remove('on'); dispatchEvent(new Event('resize')); return true; });
       await page.waitForTimeout(400);

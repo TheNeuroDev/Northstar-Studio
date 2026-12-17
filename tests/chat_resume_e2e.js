@@ -68,8 +68,8 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
   check(await page.getAttribute('#sendBtn', 'aria-label') === 'Stop', 'back in Chat, the answer is still running');
   await page.click('#sendBtn');
   check(await idle(3000), 'Stop ends the answer');
-  // md() is inside app.js's closure: pull it (and its helpers) out of the source.
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'desktop', 'web', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  // md() lives in chat.js: pull it (and its helpers) out of the source.
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'desktop', 'web', 'chat.js'), 'utf8').replace(/\r\n/g, '\n');
   const fn = n => { const a = src.indexOf('\nfunction ' + n + '('); return src.slice(a, src.indexOf('\n}\n', a) + 3); };
   const r = new Function('esc', 'IC', fn('mdInline') + fn('md') + 'return md;')(x => x, { copy: '' })('Here:\n\n- one\u2028still one\n- two');
   check(/<li>/.test(r), 'U+2028 in a list line renders: ' + r.slice(0, 120));

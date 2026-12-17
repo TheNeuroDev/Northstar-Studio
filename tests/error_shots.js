@@ -44,7 +44,7 @@ function gateway(sc) {
   return async route => {
     const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
-    const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/fonts.css': 'fonts.css', '/app.css': 'app.css', '/clip-ai.js': 'clip-ai.js', '/clip-ai.css': 'clip-ai.css', '/manifest.webmanifest': 'manifest.webmanifest' }[p];
+    const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(html|js|css|webmanifest)$/.test(p) ? p.slice(1) : null;   // any page file, like the gateway
     if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
     if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
     if (sc.offlineFor && Date.now() - T0 < sc.offlineFor && (p.startsWith('/gw/') || p.startsWith('/llm/'))) return route.abort('internetdisconnected');

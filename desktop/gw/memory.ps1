@@ -1,5 +1,5 @@
 # Memory shared by Chat and Code: notes to keep across chats. Stored on the host PC in <Chats>\memory.json.
-# Chat adds them to every answer's system prompt (memPrompt in app.js); Code gets them in its house rules
+# Chat adds them to every answer's system prompt (memPrompt in web/chat.js); Code gets them in its house rules
 # (mode.ps1 Sync-AgentRules, rewritten after every change here).
 #   GET  /gw/memory                       {enabled, auto, items: [{id, text, at, from}]}
 #   POST /gw/memory/add     {text}        -> {item, enabled, auto, items}   (an identical note is not added twice)
