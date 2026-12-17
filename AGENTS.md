@@ -72,7 +72,7 @@ A self-hosted, private AI studio that runs on the user's own PC, with whatever t
 
 Modes (left rail; bottom tab bar on phones):
 - **Studio**: Image, Edit, Video (experimental placeholder), Voice, Music, Clip (a YouTube link or an uploaded video in, captioned short clips out, with a downloads list), plus an archive.
-- **Chat**: private chat with the local LLM (history on the host PC, Think toggle, image attach, "To Studio", long-term memory: notes the user saves are given to the model in every chat).
+- **Chat**: private chat with the local LLM (history on the host PC, Think toggle, image attach, "To Studio", long-term memory shared with Code: notes the user saves, or the model saves by itself when "Save automatically" is on, are given to the model in every chat).
 - **Code**: OpenCode embedded in the page, one folder per project. **Limitation:** the page only embeds it over an HTTPS tailnet address (`https://<publicHost>:8443/`), not over plain `http://127.0.0.1`. A one-PC user who wants Code still needs Tailscale installed on that PC and opens the tailnet address in their own browser. Studio and Chat need no Tailscale.
 
 Page address: `http://127.0.0.1:1240/` on the host PC. With remote access set up: `https://<publicHost>/` (from `C:\AI\config\northstar.json`). **[UNKNOWN]** the user's actual tailnet name.
@@ -99,7 +99,7 @@ If the host PC is remote or unattended, breaking Tailscale or SSH can lock every
 | `C:\Northstar\Engine\` | Engine: gateway, scripts, models, venvs, config, logs, energy ledger, deploy backups. |
 | `C:\AI` | Junction to `C:\Northstar\Engine`. Scripts use `C:\AI\...` paths. **Never delete it** (a recursive delete of a junction can delete the real Engine). |
 | `C:\Northstar\Studio\` | Generated media: `<yyyy-MM>\`, `.thumbs\`, `gallery.jsonl`, deletes go to `.trash\` (emptied after 30 days). |
-| `C:\Northstar\Chats\` | Chat history (`c_*.json`), `.trash\`, and `memory.json` (Chat memory: the notes and the on/off switch). |
+| `C:\Northstar\Chats\` | Chat history (`c_*.json`), `.trash\`, and `memory.json` (memory shared by Chat and Code: the notes, `enabled` and `auto`). |
 | `C:\Northstar\Code\<project>\` | One folder per Northstar Code project. |
 | `C:\AI\config\` | `northstar.json`, `paths.json`, `chat-model.json`, `code-model.json`, `code-settings.json` (what the Code agent may do), `electricity.json`. |
 | `C:\AI\secrets\` | Logins. Off limits (section 1). |
@@ -157,7 +157,7 @@ Loopback only; the tailnet reaches it via `tailscale serve`. POSTs with a foreig
 - `POST /gw/use {engine, profile, force}`: switch the GPU. 409 `media-busy` if a job runs, unless `force`.
 - `POST /gw/unload {force}`: free the GPU (`mode.ps1 stop`), for example before gaming. 409 `in-use` while a job, chat answer or clip runs, unless `force`. Sets `parked` in `/gw/status` so pages don't auto-load a model until the next `/gw/use`. The page's power button on the GPU pill calls it.
 - Studio: `/gw/gallery`, `/gw/delete`, `/gw/upscale`, `/gw/voice/*`, `/gw/music`, `/gw/clip` (`{url}` or `{upload}`, optional `min`/`max` clip length in seconds) + `/gw/clip/cancel` (needs engine `llm`; one job at a time; `/gw/status` `clip` = the running job's task id), `/gw/clip/upload?name=` (raw video body, MP4/MOV/M4V/MKV/WebM/AVI, <= 4 GB, needs ~3x its size + 5 GB free; answers `{upload}`) + `/gw/clip/discard`, `/gw/task/<id>`; `/sdcpp/*`, `/v1/*` → sd-server.
-- Chat: `/gw/chats`, `/gw/chats/save`, `/gw/chats/delete`; memory `GET /gw/memory`, `POST /gw/memory/add {text}`, `/gw/memory/delete {ids}`, `/gw/memory/enabled {on}` (`gw\memory.ps1`; at most 200 notes of 1000 characters; the page adds them to the system prompt); `/llm/*` streams to llama-server (OpenAI- and Anthropic-style endpoints). The page's own answers use `/gw/llm/start?id=`, `/gw/llm/stream/<id>?from=N` and `/gw/llm/stop` (`gw\llmstream.ps1`): the answer is kept on the host PC for an hour, so a phone that sleeps or loses its network reconnects and carries on.
+- Chat: `/gw/chats`, `/gw/chats/save`, `/gw/chats/delete`; memory `GET /gw/memory`, `POST /gw/memory/add {text}`, `/gw/memory/delete {ids}`, `/gw/memory/enabled {on}`, `/gw/memory/auto {on}` (`gw\memory.ps1`; at most 200 notes of 1000 characters; the page adds them to Chat's system prompt and ends-of-reply `[remember: …]` tags become notes when `auto` is on; every change rewrites Code's house rules so the agent sees the same notes; the only gateway request Code's agent user may make is `POST /gw/memory/add`, and only while `enabled` and `auto` are on, through its `remember` tool, plugin `desktop\tools\northstar-memory.js`); `/llm/*` streams to llama-server (OpenAI- and Anthropic-style endpoints). The page's own answers use `/gw/llm/start?id=`, `/gw/llm/stream/<id>?from=N` and `/gw/llm/stop` (`gw\llmstream.ps1`): the answer is kept on the host PC for an hour, so a phone that sleeps or loses its network reconnects and carries on.
 - Code: `/gw/code/projects|new|rename|tree|raw|zip|all|delete|upload|import|model|models|chats|settings`. `GET/POST /gw/code/settings` reads or saves what the agent may do; `POST /gw/code/settings/apply` runs `mode.ps1 ocsync` off the main loop.
 - Cost: `/gw/energy`, `/gw/energy/details?range=`, `POST /gw/energy/rate`.
 

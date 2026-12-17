@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-17: One memory for Chat and Code. Both models can save notes by themselves ("Save automatically", on by default, a switch in Chat and in Code settings); Code's agent saves through a `remember` tool.
 - 2026-12-16: Code Settings > What the agent knows: work habits and "about this PC" switches, a Your profile box, and skills (a Northstar guide plus your own in config\skills).
 - 2026-12-16: Code on OpenCode 2: the chats list came back as one blank chat and deleting a project left its chats behind (a PowerShell array was wrapped twice). Fixed.
 - 2026-12-16: Code with the agent wall: OpenCode installed by `setup-code.ps1` and files from a GitHub import kept the rights of the folder they were unpacked in (your temp folder), so the agent user couldn't run or read them. They're now copied in, or unpacked next to the project.
