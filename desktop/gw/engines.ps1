@@ -1,0 +1,245 @@
+# Engines: which one runs, readiness checks, status, switching between Studio/Chat/Code engines.
+# Dot-sourced by gateway.ps1 at this point (shares its variables and functions). Map: AGENTS.md "Code map".
+
+# ---------------- engines ----------------
+$EngineCache = @{ at = [DateTime]::MinValue; value = $null }
+function Engine-Running {
+    if (((Get-Date) - $EngineCache.at).TotalSeconds -lt 1.5 -and $EngineCache.value) { return $EngineCache.value }
+    $py = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe'" -ErrorAction SilentlyContinue)
+    $v = [ordered]@{
+        llm   = [bool](Get-Process llama-server -ErrorAction SilentlyContinue)
+        image = [bool](Get-Process sd-server -ErrorAction SilentlyContinue)
+        voice = [bool]($py | Where-Object { $_.ExecutablePath -like "$Root\audio\voice\*" -or $_.CommandLine -like '*voice_server.py*' })
+        music = [bool]($py | Where-Object { $_.ExecutablePath -like "$Root\audio\ace-step\*" -or $_.CommandLine -like '*acestep-api*' })
+        code  = [bool](Get-Process opencode -ErrorAction SilentlyContinue)
+    }
+    $EngineCache.at = Get-Date; $EngineCache.value = $v
+    return $v
+}
+function Ping($url) {
+    try { $r = $Quick.GetAsync($url).Result; return [int]$r.StatusCode } catch { return 0 }
+}
+$ReadyCache = @{}   # engine -> @{ at; value; tasks }: many open tabs poll /gw/status, and each ping can take up to 2 s
+# The first check of an engine waits for its answer. After that a stale answer is refreshed in the background
+# (the last known answer is used meanwhile), so a busy or hung engine can't stall every request by 2 s.
+function Code-Of($task) { if ($task.Status -eq 'RanToCompletion' -and $task.Result) { return [int]$task.Result.StatusCode }; return 0 }
+function Ready-Urls($engine) {
+    switch ($engine) {
+        'image' { return @("$Sd/v1/models") }
+        'voice' { return @("$Voice/health") }
+        'music' { return @("$Music/health") }
+        'llm'   { return @("$Llm/health") }
+        'code'  { return @("$Llm/health", "$Code/") }
+        'ws'    { return @("$Code/") }   # OpenCode alone (the Code workspace), whatever runs on the GPU
+    }
+    return @()
+}
+function Ready-From($engine, $codes) {
+    switch ($engine) {
+        'music' { return ($codes[0] -ge 200 -and $codes[0] -lt 500) }
+        'code'  { return ($codes[0] -eq 200 -and $codes[1] -gt 0) }   # 401 = up, behind its password
+        'ws'    { return ($codes[0] -gt 0) }
+    }
+    return ($codes[0] -eq 200)
+}
+function Engine-Ready($engine) {
+    $c = $ReadyCache[$engine]
+    if (-not $c) {
+        $v = Engine-ReadyNow $engine
+        $ReadyCache[$engine] = @{ at = Get-Date; value = $v; tasks = $null }
+        return $v
+    }
+    if ($c.tasks) {
+        if (@($c.tasks | Where-Object { -not $_.IsCompleted }).Count -eq 0) {
+            $c.value = Ready-From $engine @($c.tasks | ForEach-Object { Code-Of $_ }); $c.at = Get-Date; $c.tasks = $null
+        }
+        return $c.value
+    }
+    if (((Get-Date) - $c.at).TotalSeconds -ge 2) {
+        try { $c.tasks = @(Ready-Urls $engine | ForEach-Object { $Quick.GetAsync($_) }) } catch { $c.tasks = $null; $c.value = $false; $c.at = Get-Date }
+    }
+    return $c.value
+}
+function Engine-ReadyNow($engine) {
+    switch ($engine) {
+        'image' { return (Ping "$Sd/v1/models") -eq 200 }
+        'voice' { return (Ping "$Voice/health") -eq 200 }
+        'music' { $c = Ping "$Music/health"; return ($c -ge 200 -and $c -lt 500) }
+        'llm'   { return (Ping "$Llm/health") -eq 200 }
+        'code'  { return ((Ping "$Llm/health") -eq 200) -and ((Ping "$Code/") -gt 0) }   # 401 = up, behind its password
+        'ws'    { return (Ping "$Code/") -gt 0 }
+    }
+    return $false
+}
+# Same idea as Engine-Ready: the first check waits; later ones refresh in the background every 2 s.
+$ProfileCache = @{ at = [DateTime]::MinValue; value = $null; task = $null; known = $false }
+function Image-Profile {
+    $c = $ProfileCache
+    if ($c.task) {
+        if (-not $c.task.IsCompleted) { return $c.value }
+        $c.value = Image-ProfileFrom $c.task; $c.task = $null; $c.at = Get-Date; $c.known = $true
+        return $c.value
+    }
+    if (-not $c.known) {
+        $t = $null; try { $t = $Quick.GetAsync("$Sd/sdcpp/v1/models/status"); [void]$t.Wait(2500) } catch {}
+        $c.value = Image-ProfileFrom $t; $c.at = Get-Date; $c.known = $true
+        return $c.value
+    }
+    if (((Get-Date) - $c.at).TotalSeconds -ge 2) { try { $c.task = $Quick.GetAsync("$Sd/sdcpp/v1/models/status") } catch {} }
+    return $c.value
+}
+function Image-ProfileFrom($task) {
+    try {
+        if (-not $task -or $task.Status -ne 'RanToCompletion' -or -not $task.Result) { return $null }
+        $r = $task.Result
+        $s = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
+        if ([string]$s['state'] -eq 'loading') { return 'loading' }
+        if ($s['origin'] -eq 'command_line') { return 'turbo' }
+        # Two profiles can share a recipe (2.1 Turbo and Lightning both use qwen-image-21-turbo), so match the loaded
+        # component files too; a recipe-only match is the fallback for a model loaded some other way.
+        $byRecipe = $null; $loaded = $s['models']
+        foreach ($k in $Profiles.Keys) {
+            $pr = $Profiles[$k]
+            if ($pr.recipe -ne [string]$s['recipe']) { continue }
+            if (-not $byRecipe) { $byRecipe = $k }
+            if (-not $loaded) { continue }
+            $same = $loaded.Count -eq $pr.models.Count
+            foreach ($slot in $pr.models.Keys) { if (-not $same) { break }; $same = [string]$loaded[$slot] -eq [string]$pr.models[$slot] }
+            if ($same) { return $k }
+        }
+        if ($byRecipe) { return $byRecipe }
+        if ([string]$s['state'] -eq 'empty') { return 'none' }
+        return [string]$s['recipe']
+    } catch { return $null }
+}
+
+# Chat / Code model names for the page (config files re-read at most every 5 s).
+$ModelCache = @{ at = [DateTime]::MinValue; value = $null }
+function Model-Names {
+    if (((Get-Date) - $ModelCache.at).TotalSeconds -lt 5 -and $ModelCache.value) { return $ModelCache.value }
+    $ch = Get-LlmCfg 'chat'; $co = Get-LlmCfg 'code'
+    $ModelCache.value = @{ chat = [string]$ch.name; code = [string]$co.name; same = [bool]((Get-LlmSig $ch) -eq (Get-LlmSig $co)) }
+    $ModelCache.at = Get-Date
+    return $ModelCache.value
+}
+
+# What's on disk (download .done markers). Only changes after a download, so re-checked at most every 30 s.
+$InstalledCache = @{ at = [DateTime]::MinValue; value = $null }
+function Installed {
+    if (((Get-Date) - $InstalledCache.at).TotalSeconds -lt 30 -and $InstalledCache.value) { return $InstalledCache.value }
+    $v = @{}
+    foreach ($k in $Profiles.Keys) {
+        $ok = $true
+        foreach ($f in $Profiles[$k].models.Values) { if (-not (Test-Path "$Root\image-models\$($f -replace '/', '\').done")) { $ok = $false; break } }
+        $v[$k] = [bool]$ok
+    }
+    $v['edit'] = [bool]$v[$EditProfile]
+    $v['upscale'] = [bool](Test-Path "$Root\image-models\upscale_models\RealESRGAN_x4plus.pth.done")
+    $v['voice'] = [bool](Test-Path "$Root\audio\voice\.venv\Scripts\python.exe")
+    $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
+    $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
+    $v['clip'] = [bool](Clip-Installed)
+    $InstalledCache.value = $v; $InstalledCache.at = Get-Date
+    return $v
+}
+
+$Switch = $null   # @{ engine; profile; stage; started; proc; task; outFile; error; retryAt }
+$Parked = $false  # set by /gw/unload, cleared by the next /gw/use
+function Status {
+    $run = Engine-Running
+    $engine = 'off'
+    foreach ($e in 'image', 'voice', 'music', 'llm') { if ($run[$e]) { $engine = $e; break } }
+    # llama-server serves Chat or Code: the role mode.ps1 (or an instant hand-off) last gave it.
+    $lst = if ($engine -eq 'llm') { Get-LlmState } else { $null }
+    if ($lst -and $lst['role'] -eq 'code') { $engine = 'code' }
+    $ready = if ($engine -ne 'off') { Engine-Ready $engine } else { $false }
+    $models = Model-Names
+    $profile = if ($engine -eq 'image' -and $ready) { Image-Profile } else { $null }
+    $sw = $null
+    if ($script:Switch) {
+        $sw = [ordered]@{ engine = $script:Switch.engine; profile = $script:Switch.profile; stage = $script:Switch.stage
+                          elapsed = [int](((Get-Date) - $script:Switch.started).TotalSeconds); error = $script:Switch.error }
+    }
+    return [ordered]@{
+        engine = $engine; ready = $ready; profile = $profile
+        profile_label = $(if ($profile -and $Profiles.Contains($profile)) { $Profiles[$profile].label } else { $null })
+        image = $(if ($engine -eq 'image') { if ($ready) { 'ready' } else { 'starting' } } else { 'off' })
+        llm = [bool]$run['llm']; code = [bool]($run['code'] -and $run['llm'] -and (Engine-Ready 'ws'))
+        chat_model = $models.chat; code_model = $models.code; same_model = $models.same
+        busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
+        switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)
+        answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
+        installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
+        running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
+        parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
+        agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
+    }
+}
+
+function Start-Switch($engine, $profile) {
+    $outFile = Join-Path $env:TEMP "northstar-mode-$engine.txt"
+    $proc = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $outFile `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", $engine)
+    $script:Switch = @{ engine = $engine; profile = $profile; stage = 'engine'; started = Get-Date; proc = $proc
+                        outFile = $outFile; task = $null; error = $null; retryAt = [DateTime]::MinValue }
+    $EngineCache.at = [DateTime]::MinValue; $ReadyCache.Clear(); $ProfileCache.known = $false; $ProfileCache.task = $null
+    Log "switch -> $engine $profile"
+}
+function Start-ProfileLoad {
+    $prof = $Profiles[$script:Switch.profile]
+    $models = [ordered]@{}
+    foreach ($k in $prof.models.Keys) { $models[$k] = $prof.models[$k] }
+    $script:Switch.task = $Http.PostAsync("$Sd/sdcpp/v1/models/load", (JsonBody @{ recipe = $prof.recipe; models = $models }))
+    $script:Switch.stage = 'load'; $script:Switch.loadAt = Get-Date
+}
+function Tick-Switch {
+    # Note: inside a switch statement $switch is PowerShell's automatic enumerator (names are
+    # case-insensitive), so the script's $Switch state must not be referenced by that name in here.
+    $cur = $script:Switch
+    if (-not $cur -or $cur.stage -in 'done', 'error') {
+        if ($cur -and ((Get-Date) - $cur.started).TotalSeconds -gt 600) { $script:Switch = $null }
+        return
+    }
+    $age = ((Get-Date) - $cur.started).TotalSeconds
+    switch ($cur.stage) {
+        'engine' {
+            if (-not $cur.proc.HasExited) { return }
+            $txt = (Get-Content $cur.outFile -ErrorAction SilentlyContinue | Out-String).Trim()
+            if ($txt -notmatch '(?m)^ok') { $cur.stage = 'error'; $cur.error = $(if ($txt) { $txt -replace '^error:\s*', '' } else { 'could not start the engine' }); Log "switch failed: $txt"; return }
+            $EngineCache.at = [DateTime]::MinValue
+            if ($cur.engine -eq 'stop') { $cur.stage = 'done'; Log "unload done in $([int]$age)s"; return }   # /gw/unload: nothing to wait for
+            $cur.stage = 'wait'
+        }
+        'wait' {
+            if (Engine-Ready $cur.engine) {
+                if ($cur.engine -eq 'image' -and $cur.profile -and (Image-Profile) -ne $cur.profile) { Start-ProfileLoad }
+                else { $cur.stage = 'done'; Log "switch done: $($cur.engine) $($cur.profile) in $([int]$age)s" }
+            } elseif ($age -gt $EngineTimeout[$cur.engine]) {
+                $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"
+            }
+        }
+        'load' {
+            if ($cur.task -and -not $cur.task.IsCompleted) {
+                # models/load answers in seconds (weights load lazily on the first job) but waits for a running
+                # job to finish. With nothing running, don't wait forever.
+                if ($Pending.Count -gt 0) { $cur.loadAt = Get-Date }
+                if ($cur.loadAt -and ((Get-Date) - $cur.loadAt).TotalSeconds -gt 120) {
+                    $cur.stage = 'error'; $cur.error = 'the image engine did not answer the model switch; try again'
+                    Log "profile load timed out: $($cur.profile)"
+                }
+                return
+            }
+            if ((Get-Date) -lt $cur.retryAt) { return }
+            if (-not $cur.task) { Start-ProfileLoad; return }
+            try {
+                $r = $cur.task.Result
+                $code = [int]$r.StatusCode
+                if ($code -eq 200) { $cur.stage = 'done'; Log "profile $($cur.profile) loaded in $([int]$age)s"; return }
+                $body = $r.Content.ReadAsStringAsync().Result
+                if ($code -eq 409 -and $age -lt 900) { $cur.task = $null; $cur.retryAt = (Get-Date).AddSeconds(3); return }  # jobs still running
+                $msg = try { ($Json.DeserializeObject($body))['error'] } catch { $body }
+                $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed ($code): $body"
+            } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)" }
+        }
+    }
+}

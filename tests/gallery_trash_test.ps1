@@ -1,17 +1,18 @@
 # Archive delete / Undo (POST /gw/delete, POST /gw/restore) and the 30-day trash prune, tested on a throwaway folder.
-# No desktop, no GPU: the route code is lifted out of desktop\gateway.ps1 and run against fake Studio files.
+# No desktop, no GPU: the route code is lifted out of desktop\gateway.ps1 + gw\*.ps1 and run against fake Studio files.
 #   powershell -ExecutionPolicy Bypass -File tests\gallery_trash_test.ps1      (tests\run.ps1 fast runs it)
 $ErrorActionPreference = 'Stop'
 $Repo = Split-Path -Parent $PSScriptRoot
-$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'desktop\gateway.ps1'), [ref]$null, [ref]$null)
+$asts = @(foreach ($p in @(Join-Path $Repo 'desktop\gateway.ps1') + @(Get-ChildItem (Join-Path $Repo 'desktop\gw') -Filter *.ps1 | ForEach-Object FullName)) { [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null) })
+function Find-Ast([scriptblock]$test) { foreach ($a in $asts) { $n = $a.Find($test, $true); if ($n) { return $n } } }
 foreach ($fn in 'NowMs', 'Inside', 'Rewrite-Index', 'Prune-Trash') {
-    $f = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true)
-    if (-not $f) { throw "gateway.ps1 has no function $fn" }
+    $f = Find-Ast { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }
+    if (-not $f) { throw "the gateway has no function $fn" }
     . ([scriptblock]::Create($f.Extent.Text))
 }
 function Route($p) {
-    $i = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -eq "`$m -eq 'POST' -and `$path -eq '$p'" }, $true)
-    if (-not $i) { throw "gateway.ps1 has no route $p" }
+    $i = Find-Ast { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -eq "`$m -eq 'POST' -and `$path -eq '$p'" }
+    if (-not $i) { throw "the gateway has no route $p" }
     $t = $i.Clauses[0].Item2.Extent.Text; return [scriptblock]::Create($t.Substring(1, $t.Length - 2))
 }
 $DeleteRoute = Route '/gw/delete'; $RestoreRoute = Route '/gw/restore'
