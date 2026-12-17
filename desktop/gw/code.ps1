@@ -12,8 +12,9 @@ function Start-Work($script, $argList) {
     [void]$LlmJobs.Add($job)
     return $job
 }
-# Deletes that could not finish (a file was still locked): the project was already moved out of the list.
-foreach ($x in @(Get-ChildItem -LiteralPath $CodeRoot -Directory -Filter '.deleting-*' -ErrorAction SilentlyContinue)) {
+# Deletes that could not finish (a file was still locked; the project was already moved out of the list), and
+# GitHub imports cut off by a gateway restart.
+foreach ($x in @(Get-ChildItem -LiteralPath $CodeRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.deleting-*' -or $_.Name -like '.importing-*' })) {
     try { Remove-Item -LiteralPath $x.FullName -Recurse -Force -ErrorAction Stop; Log "code: removed $($x.Name)" } catch {}
 }
 function Project-Dir($name) {
@@ -54,7 +55,9 @@ $UploadScript = {
 $ImportScript = {
     param($owner, $repo, $branch, $dir, $sync)
     $zip = Join-Path $env:TEMP "northstar-import-$([Guid]::NewGuid().ToString('N')).zip"
-    $tmp = "$zip.d"; $c = $null
+    # Unpack next to the project, not in %TEMP%: a moved file keeps the folder rights it was made with, and the agent
+    # user can't read files made in the gateway user's temp folder.
+    $tmp = Join-Path (Split-Path $dir) ".importing-$([Guid]::NewGuid().ToString('N'))"; $c = $null
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Add-Type -AssemblyName System.Net.Http
@@ -137,17 +140,20 @@ foreach ($kv in @{ '.md' = 'text/plain; charset=utf-8'; '.markdown' = 'text/plai
 }
 $CodeFileCap = 5000   # entries listed per folder
 function Code-Files($dir, $cap) {
-    # Files under $dir (skips .git); [ordered] rows the page turns into a tree.
+    # Files under $dir (skips .git, and .opencode: the add-ons Northstar puts in each project); [ordered] rows the page turns into a tree.
     $rows = New-Object System.Collections.ArrayList; $bytes = [long]0; $count = 0; $last = [long]0
     $stack = New-Object System.Collections.Stack; $stack.Push($dir)
+    # The agent wall's locked opencode.json(c) stand-ins (marker .opencode\.northstar) aren't the user's files either.
+    $wall = Test-Path -LiteralPath (Join-Path $dir '.opencode\.northstar')
     while ($stack.Count) {
         $d = $stack.Pop()
         try { $subs = [IO.Directory]::GetDirectories($d) } catch { $subs = @() }
-        foreach ($s in $subs) { if ([IO.Path]::GetFileName($s) -ne '.git') { $stack.Push($s) } }
+        foreach ($s in $subs) { if ([IO.Path]::GetFileName($s) -notin '.git', '.opencode') { $stack.Push($s) } }
         try { $files = [IO.Directory]::GetFiles($d) } catch { $files = @() }
         foreach ($f in $files) {
             try { $fi = New-Object IO.FileInfo($f) } catch { continue }
             if ($fi.Name -match $UploadPartial) { continue }
+            if ($wall -and $d -eq $dir -and $fi.Name -in 'opencode.json', 'opencode.jsonc') { continue }
             $count++; $bytes += $fi.Length
             $ms = [long]([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeMilliseconds(); if ($ms -gt $last) { $last = $ms }
             if ($cap -and $rows.Count -lt $cap) {
@@ -157,15 +163,15 @@ function Code-Files($dir, $cap) {
     }
     return @{ rows = $rows; bytes = $bytes; count = $count; last = $last }
 }
-# Project rename's two OpenCode calls (busy check, let go of the folder) still wait here: 2 s at most each, only on a rename.
+# Project rename's OpenCode calls (busy check, chat list, moving the chats) still wait here: 2 s at most each, only on a rename.
 $OcClient = New-Object System.Net.Http.HttpClient; $OcClient.Timeout = [TimeSpan]::FromSeconds(2)
-# One request to OpenCode with its login (secrets\opencode-*.txt). Returns the response, or $null.
+# One request to OpenCode's API with its server key (secrets\opencode-server-key.txt, a new random one at each start:
+# mode.ps1 Start-OpenCode). That key is not your Code sign-in. Returns the response, or $null.
 function Oc-Send($method, $pathAndQuery, $body = $null) {
     try {
-        $pw = ''; $pf = "$Root\secrets\opencode-password.txt"; if (Test-Path -LiteralPath $pf) { $pw = ([IO.File]::ReadAllText($pf)).Trim() }
-        $un = 'opencode'; $uf = "$Root\secrets\opencode-username.txt"; if (Test-Path -LiteralPath $uf) { $t = ([IO.File]::ReadAllText($uf)).Trim(); if ($t) { $un = $t } }
-        $msg = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($method)), "$Code$pathAndQuery")
-        if ($pw) { $msg.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Basic', [Convert]::ToBase64String($Utf8.GetBytes("${un}:$pw"))) }
+        $pw = ''; $pf = "$Root\secrets\opencode-server-key.txt"; if (Test-Path -LiteralPath $pf) { $pw = ([IO.File]::ReadAllText($pf)).Trim() }
+        $msg = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($method)), "$Code/api$pathAndQuery")
+        if ($pw) { $msg.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Basic', [Convert]::ToBase64String($Utf8.GetBytes("opencode:$pw"))) }
         if ($null -ne $body) { $msg.Content = New-Object System.Net.Http.StringContent($Json.Serialize($body), $Utf8, 'application/json') }
         return $OcClient.SendAsync($msg).Result
     } catch { return $null }
@@ -189,31 +195,48 @@ $OcWork = {
     }
     $log = { param($msg) try { [IO.File]::AppendAllText("$logDir\gateway.log", "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg`r`n", $utf8) } catch {} }
     $http = New-Object System.Net.Http.HttpClient; $http.Timeout = [TimeSpan]::FromSeconds(10)
-    $pw = ''; $pf = "$root\secrets\opencode-password.txt"; if (Test-Path -LiteralPath $pf) { $pw = ([IO.File]::ReadAllText($pf)).Trim() }
-    $un = 'opencode'; $uf = "$root\secrets\opencode-username.txt"; if (Test-Path -LiteralPath $uf) { $t = ([IO.File]::ReadAllText($uf)).Trim(); if ($t) { $un = $t } }
+    $pw = ''; $pf = "$root\secrets\opencode-server-key.txt"; if (Test-Path -LiteralPath $pf) { $pw = ([IO.File]::ReadAllText($pf)).Trim() }
     $oc = {
         param($method, $pathAndQuery, $body)
         try {
-            $msg = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($method)), "$codeUrl$pathAndQuery")
-            if ($pw) { $msg.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Basic', [Convert]::ToBase64String($utf8.GetBytes("${un}:$pw"))) }
+            $msg = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($method)), "$codeUrl/api$pathAndQuery")
+            if ($pw) { $msg.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Basic', [Convert]::ToBase64String($utf8.GetBytes("opencode:$pw"))) }
             if ($null -ne $body) { $msg.Content = New-Object System.Net.Http.StringContent($json.Serialize($body), $utf8, 'application/json') }
             $r = $http.SendAsync($msg).Result
             $txt = $r.Content.ReadAsStringAsync().Result
             return @{ ok = [bool]$r.IsSuccessStatusCode; data = $(if ($txt) { try { $json.DeserializeObject($txt) } catch { $null } }) }
         } catch { return @{ ok = $false; data = $null } }
     }
-    # Chats of one folder, newest first: not sub-agent runs (parentID), not archived.
+    # Every chat OpenCode keeps for one folder ($archived 'false' = not archived, '' = all), following its pages.
+    $list = {
+        param($d, $archived)
+        $all = New-Object System.Collections.ArrayList
+        $q = "?limit=200&directory=$([Uri]::EscapeDataString($d))$(if ($archived) { "&archived=$archived" })"
+        for ($i = 0; $i -lt 50; $i++) {
+            $r = & $oc 'GET' "/session$q" $null
+            if (-not $r.ok -or -not ($r.data -is [Collections.IDictionary])) { break }
+            foreach ($x in @($r.data['data'])) {
+                if (-not ($x -is [Collections.IDictionary]) -or -not $x.ContainsKey('id')) { continue }
+                $xd = ''; try { $xd = [string]$x['location']['directory'] } catch {}
+                if ($xd.TrimEnd('\') -ne ([string]$d).TrimEnd('\')) { continue }
+                [void]$all.Add($x)
+            }
+            $next = $null; try { $next = $r.data['cursor']['next'] } catch {}
+            if (-not $next) { break }
+            $q = "?limit=200&cursor=$([Uri]::EscapeDataString([string]$next))"
+        }
+        return , $all.ToArray()
+    }
+    # Chats of one folder, newest first: not sub-agent runs (parentID), not archived, and not from an earlier project
+    # of the same name (OpenCode files chats by folder: a chat older than the folder belonged to a deleted one).
     $sessions = {
         param($d)
         $out = New-Object System.Collections.ArrayList
-        $r = & $oc 'GET' "/session?directory=$([Uri]::EscapeDataString($d))" $null
-        if (-not $r.ok) { return , $out }
-        foreach ($x in @($r.data)) {
-            if (-not ($x -is [Collections.IDictionary]) -or -not $x.ContainsKey('id')) { continue }
-            if ($x['directory'] -and ([string]$x['directory']).TrimEnd('\') -ne $d.TrimEnd('\')) { continue }
+        $born = [long]0; try { $born = [long]([DateTimeOffset][IO.Directory]::GetCreationTimeUtc($d)).ToUnixTimeMilliseconds() - 5000 } catch {}
+        foreach ($x in (& $list $d 'false')) {
             if ($x['parentID']) { continue }
             $up = [long]0; $cr = [long]0; $ar = [long]0; try { $up = [long]$x['time']['updated']; $cr = [long]$x['time']['created']; $ar = [long]$x['time']['archived'] } catch {}
-            if ($ar) { continue }
+            if ($ar -or ($born -gt 0 -and $cr -gt 0 -and $cr -lt $born)) { continue }
             [void]$out.Add([ordered]@{ id = [string]$x['id']; title = [string]$x['title']; updated = $up; created = $cr })
         }
         $a = $out.ToArray(); $k = New-Object 'long[]' $a.Length
@@ -222,33 +245,39 @@ $OcWork = {
         return , $a
     }
     try {
-        $q = "?directory=$([Uri]::EscapeDataString([string]$dir))"
         switch ($op) {
             'all' {
                 foreach ($p in $extra['projects']) { $p['sessions'] = & $sessions ([string]$p['path']) }
                 & $send 200 $extra
             }
+            'purge' {
+                # A deleted project's chats, for good (sub-agent runs included), so a new project of that name starts empty.
+                $n = 0
+                foreach ($x in (& $list $dir '')) { if ((& $oc 'DELETE' "/session/$($x['id'])" $null).ok) { $n++ } }
+                & $log "code chats of deleted project removed: $dir ($n)"
+            }
             'list' { & $send 200 ([ordered]@{ project = [string](Split-Path -Leaf $dir); chats = (& $sessions $dir) }) }
             'new' {
-                $r = & $oc 'POST' "/session$q" @{}
-                if (-not $r.ok -or -not $r.data) { & $send 502 @{ error = "Couldn't start a chat." }; break }
-                & $log "code chat started: $dir $($r.data['id'])"
-                & $send 200 ([ordered]@{ id = [string]$r.data['id']; title = [string]$r.data['title'] })
+                $r = & $oc 'POST' '/session' @{ location = @{ directory = [string]$dir } }
+                $s = if ($r.ok -and $r.data -is [Collections.IDictionary]) { $r.data['data'] } else { $null }
+                if (-not $s) { & $send 502 @{ error = "Couldn't start a chat." }; break }
+                & $log "code chat started: $dir $($s['id'])"
+                & $send 200 ([ordered]@{ id = [string]$s['id']; title = [string]$s['title'] })
             }
             default {
                 # rename / delete: only a chat that belongs to this project's folder
                 if (-not @((& $sessions $dir) | Where-Object { $_['id'] -ceq $id }).Count) { & $send 404 @{ error = 'That chat is not in this project.' }; break }
                 if ($op -eq 'rename') {
-                    $r = & $oc 'PATCH' "/session/$id$q" @{ title = $title }
+                    $r = & $oc 'PATCH' "/session/$id" @{ title = $title }
                     if (-not $r.ok) { & $send 502 @{ error = "Couldn't rename the chat." }; break }
                     & $send 200 ([ordered]@{ ok = $true; id = $id; title = $title }); break
                 }
-                $st = & $oc 'GET' "/session/status$q" $null
-                if ($st.ok -and $st.data -is [Collections.IDictionary] -and $st.data.ContainsKey($id)) {
-                    $v = $st.data[$id]; $ty = if ($v -is [Collections.IDictionary]) { [string]$v['type'] } else { [string]$v }
-                    if ($ty -and $ty -ne 'idle') { & $send 409 @{ error = 'The agent is still working in this chat. Stop it first.' }; break }
+                # /session/active lists the chats whose agent is running; the rest are idle.
+                $st = & $oc 'GET' '/session/active' $null
+                if ($st.ok -and $st.data -is [Collections.IDictionary] -and $st.data['data'] -is [Collections.IDictionary] -and $st.data['data'].ContainsKey($id)) {
+                    & $send 409 @{ error = 'The agent is still working in this chat. Stop it first.' }; break
                 }
-                $r = & $oc 'DELETE' "/session/$id$q" $null
+                $r = & $oc 'DELETE' "/session/$id" $null
                 if (-not $r.ok) { & $send 502 @{ error = "Couldn't delete the chat." }; break }
                 & $log "code chat deleted: $dir $id"
                 & $send 200 ([ordered]@{ ok = $true; id = $id })
@@ -292,9 +321,12 @@ $ZipScript = {
         try {
             foreach ($d in $dirs) {
                 $base = [IO.Path]::GetDirectoryName($d)
+                $wall = Test-Path -LiteralPath (Join-Path $d '.opencode\.northstar')
+                $top = (Split-Path -Leaf $d) + '/'
                 foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', 'AllDirectories')) {
                     $rel = $f.Substring($base.Length + 1) -replace '\\', '/'
-                    if ($rel -match '(^|/)\.git/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
+                    if ($wall -and $rel -in "${top}opencode.json", "${top}opencode.jsonc") { continue }
+                    if ($rel -match '(^|/)\.(git|opencode)/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
                     try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f, $rel) } catch {}
                 }
             }
@@ -330,7 +362,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
         if ($i -lt 1) { Send-Json $ctx 404 @{ error = 'not found' }; return $true }
         $dir = Project-Dir ([Uri]::UnescapeDataString($rest.Substring(0, $i)))
         $rel = [Uri]::UnescapeDataString($rest.Substring($i + 1))
-        $full = if ($dir -and $rel -and $rel -notmatch '(^|/)\.git(/|$)') { Inside $dir $rel } else { $null }
+        $full = if ($dir -and $rel -and $rel -notmatch '(^|/)\.(git|opencode)(/|$)') { Inside $dir $rel } else { $null }
         if (-not $full) { Send-Json $ctx 404 @{ error = 'not found' }; return $true }
         if ((Test-Path -LiteralPath $full -PathType Container)) { $full = Join-Path $full 'index.html' }
         # Pages the model wrote run with an opaque origin: they can't read Northstar's data or call its API.
@@ -379,6 +411,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
     if ($m -eq 'POST' -and $path -eq '/gw/code/delete') {
         $data = Read-Json $ctx
         $gone = New-Object System.Collections.ArrayList; $failed = New-Object System.Collections.ArrayList
+        $ws = Engine-Ready 'ws'
         foreach ($n in @($data['names'])) {
             $d = Project-Dir ([string]$n)
             if (-not $d) { continue }
@@ -390,6 +423,8 @@ function Handle-CodeFiles($ctx, $m, $path) {
             try { [IO.Directory]::Move($d, $tmp) }
             catch { [void]$failed.Add([ordered]@{ name = [string]$n; error = 'A file in it is open (in Code, an editor or a terminal). Close it and try again.' }); Log "code project delete refused: $d ($($_.Exception.Message))"; continue }
             [void]$gone.Add([string]$n); Log "code project deleted: $d"
+            # Its chats go too (if the workspace is down they stay in OpenCode, hidden from a new project of that name).
+            if ($ws) { Start-Work $OcWork @($null, 'purge', $d, $null, $null, $Code, $Root, $LogDir, $null) | Out-Null }
             try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Log "code: $tmp left for the next start ($($_.Exception.Message))" }
         }
         Send-Json $ctx 200 ([ordered]@{ ok = ($failed.Count -eq 0); deleted = $gone.ToArray(); failed = $failed.ToArray() }); return $true
@@ -401,8 +436,9 @@ function Handle-CodeFiles($ctx, $m, $path) {
     }
     return $false
 }
-# Renames a project folder and re-points OpenCode's saved sessions at the new folder (tools\oc-rename.js),
-# so the project's chats stay with it. Refuses while the agent is working there or files are still arriving.
+# Renames a project folder and moves its OpenCode chats to the new folder (OpenCode's own /session/{id}/move),
+# so the project's chats stay with it. Refuses while the agent is working there or files are still arriving, and
+# while the workspace is off (the chats can only move while OpenCode runs).
 function Rename-CodeProject($from, $to) {
     $fail = { param($c, $e) @{ code = $c; body = @{ error = $e } } }
     $old = Project-Dir $from
@@ -424,21 +460,24 @@ function Rename-CodeProject($from, $to) {
     if (@(Get-ChildItem -LiteralPath $old -Recurse -Force -Filter '*-upload' -ErrorAction SilentlyContinue | Where-Object Name -match $UploadPartial | Select-Object -First 1).Count) {
         return & $fail 409 'Files are still uploading into this project. Rename it when they finish.'
     }
-    $ocUp = [bool](Engine-Ready 'ws')
-    $q = "?directory=$([Uri]::EscapeDataString($old))"
-    if ($ocUp) {
-        $st = Oc-Send 'GET' "/session/status$q"
-        if ($st -and $st.IsSuccessStatusCode) {
-            $map = $Json.DeserializeObject($st.Content.ReadAsStringAsync().Result)
-            if ($map -is [Collections.IDictionary]) {
-                foreach ($v in $map.Values) {
-                    $ty = if ($v -is [Collections.IDictionary]) { [string]$v['type'] } else { [string]$v }
-                    if ($ty -and $ty -ne 'idle') { return & $fail 409 'Northstar Code is working in this project right now. Let it finish (or stop it), then rename.' }
-                }
-            }
+    if (-not (Engine-Ready 'ws')) { return & $fail 409 'Open Code first (its workspace has to run), so the project''s chats can move with it.' }
+    $ids = New-Object System.Collections.ArrayList
+    $q = "?limit=200&directory=$([Uri]::EscapeDataString($old))"
+    for ($i = 0; $i -lt 50; $i++) {
+        $r = Oc-Send 'GET' "/session$q"
+        if (-not $r -or -not $r.IsSuccessStatusCode) { return & $fail 502 "Couldn't read the project's chats from the workspace, so nothing was renamed." }
+        $page = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
+        foreach ($x in @($page['data'])) { if ($x -is [Collections.IDictionary] -and [string]$x['location']['directory'] -eq $old) { [void]$ids.Add([string]$x['id']) } }
+        $next = $null; try { $next = $page['cursor']['next'] } catch {}
+        if (-not $next) { break }
+        $q = "?limit=200&cursor=$([Uri]::EscapeDataString([string]$next))"
+    }
+    $st = Oc-Send 'GET' '/session/active'
+    if ($st -and $st.IsSuccessStatusCode) {
+        $act = $Json.DeserializeObject($st.Content.ReadAsStringAsync().Result)['data']
+        if ($act -is [Collections.IDictionary] -and @($ids | Where-Object { $act.ContainsKey($_) }).Count) {
+            return & $fail 409 'Northstar Code is working in this project right now. Let it finish (or stop it), then rename.'
         }
-        # Let go of the folder: OpenCode watches the files of every project it has open.
-        [void](Oc-Send 'POST' "/instance/dispose$q")
     }
     # Rename the folder (a case-only change goes through a temporary name). Retries while file watchers let go.
     $moved = $false; $err = $null
@@ -454,41 +493,21 @@ function Rename-CodeProject($from, $to) {
         Log "code project rename failed: $old -> $new : $err"
         return & $fail 409 'A program on the desktop has a file in this project open, so it could not be renamed. Close it and try again.'
     }
-    # Re-point OpenCode's sessions (its database, backed up first). On failure, put the folder back.
-    $sessions = 0
-    $db = "$env:USERPROFILE\.local\share\opencode\opencode.db"
-    if ((-not $env:USERPROFILE -or -not (Test-Path -LiteralPath $db)) -and $NorthstarCfg['opencodeDb']) { $db = [string]$NorthstarCfg['opencodeDb'] }   # S4U task: USERPROFILE may be unset
-    if (Test-Path -LiteralPath $db) {
-        $exe = "$Root\tools\code-gate\northstar-gate.exe"; if (-not (Test-Path -LiteralPath $exe)) { $exe = "$Root\tools\opencode\opencode.exe" }
-        $out = ''; $ok = $false
-        try {
-            $psi = New-Object Diagnostics.ProcessStartInfo $exe
-            $psi.Arguments = '"{0}" "{1}" "{2}" "{3}" "{4}"' -f "$Root\tools\oc-rename.js", $db, $old, $new, "$Root\archive\opencode-db"
-            $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
-            $psi.EnvironmentVariables['BUN_BE_BUN'] = '1'
-            $p = [Diagnostics.Process]::Start($psi)
-            $out = $p.StandardOutput.ReadToEnd(); $errTxt = $p.StandardError.ReadToEnd()
-            if (-not $p.WaitForExit(30000)) { try { $p.Kill() } catch {} }
-            $res = $null; try { $res = $Json.DeserializeObject(($out.Trim() -split "`n")[-1]) } catch {}
-            if ($res -and $res['ok']) { $ok = $true; $sessions = [int]$res['sessions'] } else { $out = "$out $errTxt".Trim() }
-        } catch { $out = $_.Exception.Message }
-        if (-not $ok) {
-            try {
-                if ($caseOnly) { [IO.Directory]::Move($new, "$old.northstar-rename"); [IO.Directory]::Move("$old.northstar-rename", $old) }
-                else { [IO.Directory]::Move($new, $old) }
-            } catch { Log "code project rename: could not move $new back: $($_.Exception.Message)" }
-            Log "code project rename undone (OpenCode sessions not updated): $old -> $new : $out"
-            return & $fail 500 "Couldn't move the project's chats, so nothing was renamed. ($out)"
-        }
+    # Move the chats. One that won't move stays filed under the old folder name: say so rather than hide it.
+    $n = 0; $lost = 0
+    foreach ($id in $ids) {
+        $r = Oc-Send 'POST' "/session/$id/move" @{ directory = [string]$new }
+        if ($r -and $r.IsSuccessStatusCode) { $n++ } else { $lost++ }
     }
-    Log "code project renamed: $old -> $new ($sessions OpenCode sessions moved)"
-    return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $sessions } }
+    if ($lost) { Log "code project renamed: $old -> $new ($n chats moved, $lost could not be moved)"; return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $n; warning = "$lost chat(s) couldn't move to the new name." } } }
+    Log "code project renamed: $old -> $new ($n chats moved)"
+    return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $n } }
 }
 
 # ---------------- Code settings: what the agent may do (C:\AI\config\code-settings.json, llm-config.ps1) ----------------
-#   GET  /gw/code/settings   {websearch, webfetch, bash, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
+#   GET  /gw/code/settings   {websearch, webfetch, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
 #                             catalog:[{id, title, about, sends, who, added}], workspace}
-#   POST /gw/code/settings   {websearch?, webfetch?, bash?, github?, mcp?:{name: on}, mcp_add?:{catalog} | {name, url}, mcp_remove?:name}
+#   POST /gw/code/settings   {websearch?, webfetch?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_add?:{catalog} | {name, url}, mcp_remove?:name}
 #                            -> same as GET; saved for the next start
 #   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
 function Code-SettingsOut {
@@ -504,21 +523,67 @@ function Code-SettingsOut {
     }
     $cat = New-Object System.Collections.ArrayList
     foreach ($k in $CodeMcpCatalog.Keys) { $c = $CodeMcpCatalog[$k]; [void]$cat.Add([ordered]@{ id = $k; title = $c.title; about = $c.about; sends = $c.sends; who = $c.who; added = $cs.mcp.Contains($k) }) }
+    $fo = New-Object System.Collections.ArrayList   # a foreach statement: dictionaries from a pipeline come out PSObject-wrapped
+    foreach ($f in @($cs.folders)) { if ($f) { [void]$fo.Add([ordered]@{ path = [string]$f.path; write = [bool]$f.write; exists = [bool](Test-Path -LiteralPath $f.path -PathType Container) }) } }
     return [ordered]@{
-        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; github = [bool]$cs.github
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; aboutpc = [bool]$cs.aboutpc; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
+        sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray()
+        applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
     }
 }
-$CodeApply = $null   # @{ proc; outFile; started }: the running mode.ps1 ocsync
+$CodeApply = $null        # @{ proc; outFile; started }: the running mode.ps1 ocsync
+$CodeApplyAgain = $false  # an apply came in while one ran: its settings were saved after that run read them, so run again
+function Test-CodeApplying { return [bool]($script:CodeApply -and -not $script:CodeApply.proc.HasExited) }
+function Start-CodeApply {
+    $out = Join-Path $env:TEMP 'northstar-mode-ocsync.txt'
+    $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $out `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'ocsync')
+    $script:CodeApply = @{ proc = $p; outFile = $out; started = Get-Date }; $script:CodeApplyAgain = $false
+    Log 'code settings: applying (mode.ps1 ocsync)'
+}
+# Main loop: start the queued apply once the running one is done (and no model switch is under way).
+function Tick-CodeApply {
+    if (-not $script:CodeApplyAgain -or (Test-CodeApplying)) { return }
+    if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { return }
+    Start-CodeApply
+}
+# GET/POST /gw/code/profile {text}: your own words for the agent (agent-profile.md). Saving rewrites the agent's rules
+# (mode.ps1 rules, no restart): OpenCode picks them up on the next message, in open chats too.
+function Handle-CodeProfile($ctx, $m) {
+    if ($m -eq 'POST') {
+        $t = (([string](Read-Json $ctx)['text']) -replace "`r`n", "`n").Trim()
+        if ($t.Length -gt 20000) { Send-Json $ctx 400 @{ error = 'Keep your profile under 20,000 characters: it goes into every chat.' }; return }
+        try {
+            if ($t) { [IO.File]::WriteAllText($AgentProfileFile, $t + "`n", (New-Object Text.UTF8Encoding $false)) }
+            elseif (Test-Path -LiteralPath $AgentProfileFile) { Remove-Item -LiteralPath $AgentProfileFile -Force }
+        } catch { Send-Json $ctx 500 @{ error = "Couldn't save your profile: $($_.Exception.Message)" }; return }
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'rules') | Out-Null
+        Log "code profile: saved ($($t.Length) characters)"
+    } elseif ($m -ne 'GET') { Send-Json $ctx 405 @{ error = 'method' }; return }
+    $t = if (Test-Path -LiteralPath $AgentProfileFile) { [IO.File]::ReadAllText($AgentProfileFile).TrimEnd() } else { '' }
+    Send-Json $ctx 200 @{ text = $t }
+}
 function Handle-CodeSettings($ctx, $m, $path) {
+    if ($path -eq '/gw/code/profile') { Handle-CodeProfile $ctx $m; return $true }
     if ($path -ne '/gw/code/settings' -and $path -ne '/gw/code/settings/apply') { return $false }
     if ($m -eq 'GET' -and $path -eq '/gw/code/settings') { Send-Json $ctx 200 (Code-SettingsOut); return $true }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
     if ($path -eq '/gw/code/settings') {
         $data = Read-Json $ctx
         $cs = Get-CodeSettings
-        foreach ($k in 'websearch', 'webfetch', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'aboutpc', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        if ($data['folders'] -is [array]) {
+            $fl = New-Object System.Collections.ArrayList
+            foreach ($x in $data['folders']) {
+                $fp = ([string]$x['path']).Trim().TrimEnd('\')
+                if (-not $fp) { continue }
+                if (-not [IO.Path]::IsPathRooted($fp) -or -not (Test-Path -LiteralPath $fp -PathType Container)) { Send-Json $ctx 400 @{ error = "Not a folder on the desktop: $fp" }; return $true }
+                [void]$fl.Add([ordered]@{ path = [IO.Path]::GetFullPath($fp); write = [bool]$x['write'] })
+            }
+            $cs.folders = $fl.ToArray()
+        }
         if ($data.ContainsKey('bash')) {
             if ([string]$data['bash'] -notin 'ask', 'allow') { Send-Json $ctx 400 @{ error = "bash must be 'ask' or 'allow'." }; return $true }
             $cs.bash = [string]$data['bash']
@@ -544,16 +609,13 @@ function Handle-CodeSettings($ctx, $m, $path) {
             if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); Log "code settings: add-on removed: $name" }
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
-        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) github=$($cs.github)"
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) aboutpc=$($cs.aboutpc) folders=$(@($cs.folders).Count) github=$($cs.github)"
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)
-    if ($script:CodeApply -and -not $script:CodeApply.proc.HasExited) { Send-Json $ctx 202 @{ ok = $true; applying = $true }; return $true }
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'The desktop is switching models. Try again in a moment.' }; return $true }
-    $out = Join-Path $env:TEMP 'northstar-mode-ocsync.txt'
-    $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $out `
-        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'ocsync')
-    $script:CodeApply = @{ proc = $p; outFile = $out; started = Get-Date }
-    Log 'code settings: applying (mode.ps1 ocsync)'
+    # One already running read the settings before this request's changes: queue one more run (Tick-CodeApply).
+    if (Test-CodeApplying) { $script:CodeApplyAgain = $true; Log 'code settings: apply queued behind the running one' }
+    else { Start-CodeApply }
     Send-Json $ctx 202 @{ ok = $true; applying = $true }; return $true
 }

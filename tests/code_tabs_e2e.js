@@ -31,10 +31,9 @@ async function run(browser, name, opts) {
   const projects = await page.evaluate(() => fetch('/gw/code/projects').then(r => r.json()));
   const p = projects.projects.find(x => x.name === PROJECT);
   if (!p) throw new Error('no project ' + PROJECT);
-  const b64 = Buffer.from(p.path, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  await page.evaluate(([u]) => { localStorage.setItem('northstar.code.ws', JSON.stringify(u)); localStorage.setItem('northstar.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64 + '/session']);
   await page.click('#views button[data-view="code"]');
   await waitBoot(page, 'code');
+  await page.locator('#projGrid a.proj', { hasText: p.name }).first().click();   // OpenCode 2 chat addresses don't name the folder
   await page.waitForTimeout(2500); await shot('1-workspace');
   await page.click('#wsTabs [data-tab="art"]');
   await page.waitForSelector('#artList .art-row', { timeout: 15000 });

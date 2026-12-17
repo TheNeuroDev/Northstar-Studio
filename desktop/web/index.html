@@ -271,7 +271,7 @@
         <div class="field">
           <div class="label"><span>Voice</span><span id="voiceNote"></span></div>
           <div class="voices" id="voices"></div>
-          <p class="hint">Add your own voice from a clean 5–20 second recording. It's stored only on your desktop.</p>
+          <p class="hint">Add your own voice from a clean recording of about 15 seconds. It's stored only on your desktop.</p>
         </div>
         <details class="adv">
           <summary>Fine-tuning <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
@@ -569,12 +569,36 @@
             <div class="toggles">
               <label class="toggle"><span><b>Web search</b><small>Look things up online (OpenCode's built-in search, no key needed)</small></span><input type="checkbox" id="agWebsearch"><span class="switch"></span></label>
               <label class="toggle"><span><b>Read web pages</b><small>Open links and docs you paste, including GitHub files</small></span><input type="checkbox" id="agWebfetch"><span class="switch"></span></label>
-              <label class="toggle"><span><b>Run shell commands without asking</b><small>Off: every command waits for your OK. On: commands can reach outside the project folder.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
               <label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>What the agent knows</b><small>Added to every chat and stays on this PC. Longer text makes replies start a little slower.</small></span></div>
+              <div class="toggles">
+                <label class="toggle"><span><b>Work habits</b><small>Read before changing, check its work, say plainly what it didn't check.</small></span><input type="checkbox" id="agHabits"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Tell it about this PC</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
+              </div>
+              <div class="ag-addons-head"><span><b>Your profile</b><small>Your own words for the agent: who you are, how you like answers, rules to follow. Used from its next message.</small></span></div>
+              <textarea class="text-input ag-profile" id="agProfile" rows="6" maxlength="20000" aria-label="Your profile for the agent" placeholder="For example: I'm new to coding, so explain things simply. Keep answers short. Ask before deleting anything."></textarea>
+              <div class="ag-profile-row"><small id="agProfileNote"></small><button class="btn" id="agProfileSave" type="button" disabled>Save profile</button></div>
             </div>
             <div class="ag-addons">
               <div class="ag-addons-head"><span><b>Add-ons</b><small>Extra tools from outside services (MCP). Each one connects to the internet.</small></span><button class="btn" id="agAdd" type="button">Add</button></div>
               <div class="toggles" id="agMcp"></div>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>Advanced</b><small>Safety switches. The red ones are dangerous: read what they do first.</small></span></div>
+              <div class="toggles">
+                <label class="toggle"><span><b>Explain every shell command</b><small>The agent says in plain words what a command does before you approve it. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b id="agNoFenceTitle">Let file tools work outside the project</b><small id="agNoFenceNote">Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
+                <label class="toggle danger" id="agAdminRow" hidden><span><b>Give the agent administrator rights</b><small id="agAdminNote">Most dangerous. With the switch above on, the agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.</small></span><input type="checkbox" id="agAdmin"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b>Approve all shell commands automatically</b><small>Dangerous. Commands run without your OK and can read, change or delete files anywhere on this PC, not only in the project.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
+              </div>
+              <p class="ag-wall" id="agWall"></p>
+              <div class="ag-folders" id="agFoldersBox" hidden>
+                <div class="ag-addons-head"><span><b>Extra folders</b><small>Folders outside Code the agent may use. Windows enforces this list.</small></span></div>
+                <div class="toggles" id="agFolders"></div>
+                <div class="mem-add"><input class="text-input" id="agFolderNew" type="text" placeholder="Folder on the desktop, e.g. D:\Photos" autocomplete="off" spellcheck="false"><button class="btn inline" id="agFolderAdd" type="button">Add</button></div>
+              </div>
             </div>
             <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
           </details>
@@ -660,8 +684,20 @@
       <label class="label" for="vName"><span>Name</span></label>
       <input class="text-input" id="vName" maxlength="40" placeholder="e.g. Narrator, Me, Grandpa" autocomplete="off">
     </div>
+    <div class="field vscript">
+      <label class="toggle"><span><b>Read-aloud script</b><small>Read it while you record: it covers the sounds of English and of your accent</small></span><input type="checkbox" id="vScriptOn" checked><span class="switch"></span></label>
+      <div class="vscript-box" id="vScriptBox">
+        <div class="label"><label for="vScript">Read this aloud</label><span id="vScriptName"></span></div>
+        <textarea id="vScript" class="vscript-text" maxlength="2000" spellcheck="true" aria-label="Passage to read aloud"></textarea>
+        <div class="vscript-tools">
+          <button class="tool" id="vScriptNext" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0113.7-5.7L20 8.6M20 4v4.6h-4.6M20 12a8 8 0 01-13.7 5.7L4 15.4M4 20v-4.6h4.6"/></svg>Another passage</button>
+          <button class="tool right" id="vScriptReset" type="button" hidden>Undo my edits</button>
+        </div>
+        <p class="hint">Read at your normal pace in your normal voice, like talking to a friend (about 15 seconds). You can edit or replace the text.</p>
+      </div>
+    </div>
     <div class="field">
-      <div class="label"><span>Sample</span><span>5–20 seconds, one speaker, no music</span></div>
+      <div class="label"><span>Sample</span><span id="vSampleNote">over 5 s, one speaker, no music</span></div>
       <div class="rec" id="vRec"><span class="rec-dot"></span><span class="rec-time" id="vRecTime">No sample yet</span>
         <button class="tool" id="vRecBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><span>Record</span></button>
         <button class="tool" id="vUpBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/></svg>Upload</button>
@@ -731,6 +767,15 @@
       <li>You can turn it off again here at any time.</li>
     </ul>
     <div class="sheet-actions"><button class="btn" id="privNo" type="button">Keep it private</button><button class="btn primary inline" id="privYes" type="button">Turn it on</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="dangerSheet" aria-labelledby="dangerTitle">
+  <div class="sheet-head"><h3 id="dangerTitle"></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="priv-lead" id="dangerLead"></p>
+    <ul class="priv-list" id="dangerList"></ul>
+    <div class="sheet-actions"><button class="btn" id="dangerNo" type="button">Keep it safe</button><button class="btn danger solid" id="dangerYes" type="button">Turn it on</button></div>
   </div>
 </dialog>
 

@@ -10,7 +10,7 @@ Three modes in one dark, phone-friendly web page:
 
 - **Studio**: images, image edits, upscales, (experimental) video, voice cloning, music.
 - **Chat**: a private chat with your local LLM. History is saved on your desktop.
-- **Code**: an AI coding workspace (OpenCode) with one folder per project, fenced so the model can only touch that folder.
+- **Code**: an AI coding workspace (OpenCode) with one folder per project, with the model's file tools fenced to that folder. Run `tools\setup-agent-user.ps1` once (as administrator) to wall the agent in for real: it then runs as its own Windows user, and Windows blocks its file tools, shell commands and add-ons outside the Code folder and any extra folders you add. Every guard can be switched off in Code > Settings > Advanced.
 
 This repo is a **template**. It holds the code only. You bring your own models, secrets and (if you want remote access) network names. Northstar runs local models only; it does not use cloud AI services.
 
@@ -104,7 +104,7 @@ Nothing in that folder belongs in git. `.gitignore` already blocks the usual sus
 
 - The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
 - POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
-- Northstar Code's model can only touch its own project folder, and every shell command asks first.
+- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `tools\uninstall.ps1` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
 - Never commit `northstar.config.json`, `C:\AI\config\northstar.json`, anything in `secrets\`, or model files.
 
 ## Models and licenses

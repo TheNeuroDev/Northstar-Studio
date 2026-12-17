@@ -24,9 +24,9 @@ const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
-const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', github: false, github_token: false, workspace: true, mcp: [],
+const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, aboutpc: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
-let AGENT = mkAgent();
+let AGENT = mkAgent(), PROFILE = '';
 
 // A small, generic image setup (the real one comes from C:\AI\config\models.json).
 const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
@@ -73,12 +73,14 @@ async function fakeGateway(route, mode) {
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
   if (m === 'POST' && p === '/gw/code/settings') {
     const b = route.request().postDataJSON() || {};
-    for (const k of ['websearch', 'webfetch', 'github']) if (k in b) AGENT[k] = b[k];
+    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'aboutpc']) if (k in b) AGENT[k] = b[k];
+    if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
     if (b.mcp_add && b.mcp_add.name) { if (!/^https:/.test(b.mcp_add.url)) return json({ error: 'Address: paste the full server address, starting with https://' }, 400); AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'remote', host: new URL(b.mcp_add.url).host, builtin: false, asks: true, token: false }); }
     if (b.mcp_remove) AGENT.mcp = AGENT.mcp.filter(x => x.name !== b.mcp_remove);
     return json(AGENT);
   }
+  if (p === '/gw/code/profile') { if (m === 'POST') PROFILE = String((route.request().postDataJSON() || {}).text || '').trim(); return json({ text: PROFILE }); }
   if (p === '/gw/code/all') return json({ projects: [], bytes: 0, free: 1e11 });
   if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
   if (p === '/gw/code/models') return json({ models: [], current: null });
@@ -129,6 +131,66 @@ async function fakeGateway(route, mode) {
       // The dialog's close event (which unticks the box) fires on the next task, not inside the click: wait for it.
       await page.waitForFunction(() => !document.querySelector('#privSheet').open && !document.querySelector('#agWebsearch').checked, null, { timeout: 2000 }).catch(() => {});
       check(!AGENT.websearch && !(await page.isChecked('#agWebsearch')), `${name}: Keep it private leaves web search off`);
+      // What the agent knows: both switches on by default; the profile saves only when it changed.
+      check(await page.isChecked('#agHabits') && await page.isChecked('#agAboutPc'), `${name}: work habits and about-this-PC are on by default`);
+      check(await page.isDisabled('#agProfileSave'), `${name}: Save profile waits for a change`);
+      await page.fill('#agProfile', '  I like short answers.  ');
+      await page.click('#agProfileSave');
+      await page.waitForFunction(() => /Saved/.test(document.querySelector('#agProfileNote').textContent), null, { timeout: 3000 }).catch(() => {});
+      check(PROFILE === 'I like short answers.' && await page.isDisabled('#agProfileSave'), `${name}: Save profile saves the text and waits for the next change`);
+      PROFILE = '';
+      await page.evaluate(() => document.querySelector('#agHabits').click());
+      for (let i = 0; i < 30 && AGENT.habits !== false; i++) await page.waitForTimeout(100);
+      check(AGENT.habits === false, `${name}: work habits can be turned off`);
+      // Advanced: explanations on by default; auto-approving shell commands is a red switch that asks first.
+      check(await page.isChecked('#agExplain'), `${name}: Explain every shell command is on by default`);
+      check(await page.evaluate(() => getComputedStyle(document.querySelector('.toggle.danger b')).color === 'rgb(248, 113, 113)'), `${name}: auto-approve switch is red`);
+      await page.evaluate(() => document.querySelector('#agBash').click());
+      check(await page.isVisible('#dangerSheet'), `${name}: auto-approve asks first`);
+      await shot('danger-ask');
+      await page.click('#dangerNo');
+      await page.waitForFunction(() => !document.querySelector('#dangerSheet').open && !document.querySelector('#agBash').checked, null, { timeout: 2000 }).catch(() => {});
+      check(AGENT.bash === 'ask' && !(await page.isChecked('#agBash')), `${name}: Keep asking me leaves commands asking`);
+      // The save goes out after the dialog's close event: wait for the fake desktop to get it.
+      const until = async f => { for (let i = 0; i < 30 && !f(); i++) await page.waitForTimeout(100); };
+      await page.evaluate(() => document.querySelector('#agBash').click()); await page.click('#dangerYes');
+      await until(() => AGENT.bash === 'allow');
+      check(AGENT.bash === 'allow', `${name}: Turn it on saves auto-approve`);
+      await page.evaluate(() => document.querySelector('#agBash').click());
+      await until(() => AGENT.bash === 'ask');
+      check(AGENT.bash === 'ask' && !(await page.isVisible('#dangerSheet')), `${name}: turning it off never asks`);
+      await page.evaluate(() => document.querySelector('#agExplain').click());
+      await until(() => AGENT.explain === false);
+      check(AGENT.explain === false, `${name}: explanations can be turned off`);
+      await page.evaluate(() => document.querySelector('#agNoFence').click());
+      check(await page.isVisible('#dangerSheet') && /project/.test(await page.textContent('#dangerTitle')), `${name}: leaving the project folder asks first`);
+      await page.click('#dangerYes');
+      await until(() => AGENT.fence === false);
+      check(AGENT.fence === false, `${name}: the fence can be turned off`);
+      check(/Not walled off/.test(await page.textContent('#agWall')) && !(await page.isVisible('#agAdminRow')) && !(await page.isVisible('#agFoldersBox')), `${name}: without the agent user the page says it is not walled off`);
+      // With the agent user set up: wall on, admin switch, extra folders.
+      AGENT.sandbox = true; AGENT.fence = true;
+      await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === true);
+      await page.waitForFunction(() => /Walled off/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
+      check(/Walled off/.test(await page.textContent('#agWall')) && /Code folder/.test(await page.textContent('#agNoFenceTitle')), `${name}: with the agent user the wall shows on`);
+      check(await page.isVisible('#agAdminRow') && await page.isDisabled('#agAdmin'), `${name}: admin switch waits for the wall switch`);
+      await page.fill('#agFolderNew', 'D:\\Photos'); await page.click('#agFolderAdd');
+      await until(() => AGENT.folders.length === 1);
+      await page.waitForFunction(() => document.querySelectorAll('#agFolders .ag-row').length === 1, null, { timeout: 3000 }).catch(() => {});
+      check(AGENT.folders.length === 1 && !AGENT.folders[0].write && /Read only/.test(await page.textContent('#agFolders')), `${name}: an added folder starts read only`);
+      await page.evaluate(() => document.querySelector('#agFolders input').click()); await until(() => AGENT.folders[0].write);
+      check(AGENT.folders[0].write === true, `${name}: a folder can get full access`);
+      await shot('folders');
+      await page.click('#agFolders .ag-rm'); await page.click('#agFolders .ag-rm'); await until(() => !AGENT.folders.length);
+      check(AGENT.folders.length === 0, `${name}: two taps remove a folder`);
+      await page.evaluate(() => document.querySelector('#agNoFence').click());
+      check(/wall/i.test(await page.textContent('#dangerTitle')), `${name}: taking the wall down asks first`);
+      await page.click('#dangerYes'); await until(() => AGENT.fence === false);
+      await page.waitForFunction(() => !document.querySelector('#agAdmin').disabled, null, { timeout: 3000 }).catch(() => {});
+      await page.evaluate(() => document.querySelector('#agAdmin').click());
+      check(await page.isVisible('#dangerSheet') && /administrator/.test(await page.textContent('#dangerTitle')), `${name}: admin asks first`);
+      await page.click('#dangerYes'); await until(() => AGENT.admin === true);
+      check(AGENT.admin === true && /administrator/.test(await page.textContent('#agWall')), `${name}: admin can be turned on`);
       await page.evaluate(() => document.querySelector('#agAdd').click());
       check(await page.isVisible('#mcpSheet') && /Context7/.test(await page.textContent('#mcpCat')), `${name}: Add lists the built-in add-ons`);
       await shot('addons');

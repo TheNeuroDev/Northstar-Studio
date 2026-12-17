@@ -206,7 +206,7 @@ const DEFAULTS = {
   image: { prompt: '', model: DEFAULT_MODEL, ratio: '1:1', size: 'standard', count: 1, steps: Object.fromEntries(Object.entries(STEP_RANGE).map(([k, v]) => [k, v[2]])), format: 'png', seed: '', seedLock: false },
   edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true },
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
-  voice: { text: '', voice: '', temp: 0.8 },
+  voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
   clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 }
 };
@@ -950,7 +950,8 @@ for (const d of $$('dialog.sheet')) {
 
 /* ---------------- voices ---------------- */
 async function loadVoices() {
-  try { const d = await api.voices(); S.voices = (d.voices || []).map(v => v.name); S.voicesLoaded = true; store.set('voices', S.voices); }
+  try { const d = await api.voices(); S.voices = (d.voices || []).map(v => v.name); S.voicesLoaded = true; store.set('voices', S.voices);
+    if (d.ref && d.ref.max) { store.set('voiceRef', d.ref); if ($('#voiceSheet').open) showVoiceRef(); } }
   catch {}
   if (cfg.voice.voice && !S.voices.includes(cfg.voice.voice) && S.voicesLoaded) { cfg.voice.voice = ''; save(); }
   renderVoices();
@@ -986,9 +987,52 @@ function deleteVoice(name) {
 
 /* ----- add-voice sheet: record or upload, convert to WAV in the browser ----- */
 const VS = { blob: null, rec: null, stream: null, t0: 0, timer: null, url: null };
+/* Read-aloud passages for a voice sample. Each takes about 15 s at a normal pace and covers most English
+   consonants and vowels, a question and an exclamation (pitch), and words that show an accent: aunt/laughed
+   (bath vowel), Mary/ferry (merger), car/harbor/north (r after a vowel), caught/coffee (cot-caught), water/buttered
+   (t sound), about/house (ou vowel), orange, route, usual/measure (zh). The user can edit, replace or hide it. */
+const VOICE_SCRIPTS = [
+  ['Accent check', 'Can you guess where I\u2019m from? My aunt Mary parked the car by the harbor and caught the early ferry. She brought a jug of water, buttered toast and her usual coffee. Is this the right route? Yes, thanks! Just keep going north and follow the noisy birds.'],
+  ['A short story', 'Wait, did you hear that? Something tapped on the window last night. I grabbed a flashlight, my heart pounding, and tiptoed down the stairs. It was only the neighbor\u2019s orange cat, purring loudly and wanting dinner. Honestly, I laughed so hard I nearly woke the whole house.'],
+  ['Calm and clear', 'Good morning. Today will be cool and cloudy, about sixty degrees, with light rain after four. Measure twice, cut once, and remember why you began. The quick brown fox jumps over the lazy dog. Thank you, and have a pleasant evening.']
+];
+function showVoiceScript() {
+  const v = cfg.voice, n = VOICE_SCRIPTS.length, i = ((+v.scriptIdx || 0) % n + n) % n;
+  $('#vScriptOn').checked = v.scriptOn !== false;
+  $('#vScriptBox').hidden = v.scriptOn === false;
+  $('#vScript').value = v.scriptText || VOICE_SCRIPTS[i][1];
+  $('#vScriptName').textContent = v.scriptText ? 'Your text' : `${VOICE_SCRIPTS[i][0]} \u00b7 ${i + 1} of ${n}`;
+  $('#vScriptReset').hidden = !v.scriptText;
+  fitVoiceScript();
+}
+function fitVoiceScript() {   // grow to the whole passage so nothing scrolls inside the box while reading
+  const t = $('#vScript'); t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px';
+}
+$('#vScriptOn').addEventListener('change', e => { cfg.voice.scriptOn = e.target.checked; save(); showVoiceScript(); });
+$('#vScript').addEventListener('input', e => {
+  const t = e.target.value, i = (+cfg.voice.scriptIdx || 0) % VOICE_SCRIPTS.length;
+  cfg.voice.scriptText = t.trim() && t !== VOICE_SCRIPTS[i][1] ? t : ''; save();
+  $('#vScriptName').textContent = cfg.voice.scriptText ? 'Your text' : `${VOICE_SCRIPTS[i][0]} \u00b7 ${i + 1} of ${VOICE_SCRIPTS.length}`;
+  $('#vScriptReset').hidden = !cfg.voice.scriptText;
+  fitVoiceScript();
+});
+$('#vScriptNext').onclick = () => {
+  if (cfg.voice.scriptText && !confirm('Replace your text with another passage?')) return;
+  cfg.voice.scriptText = ''; cfg.voice.scriptIdx = ((+cfg.voice.scriptIdx || 0) + 1) % VOICE_SCRIPTS.length; save(); showVoiceScript();
+};
+$('#vScriptReset').onclick = () => { cfg.voice.scriptText = ''; save(); showVoiceScript(); };
+/* What the voice engine needs and uses of a sample: GET /gw/voice/voices reports ref {min, max} seconds (remembered for
+   when the engine is off). Recording never stops by itself: only the user's Stop ends it. */
+function voiceRef() { const r = store.get('voiceRef', null) || {}; return { min: +r.min || 5, max: +r.max || 0 }; }
+function showVoiceRef() {
+  const r = voiceRef();
+  $('#vSampleNote').textContent = r.max ? `${r.min + 1}\u2013${Math.round(r.max)} s is plenty, one speaker, no music` : `over ${r.min} s, one speaker, no music`;
+}
 function openVoiceSheet() {
   resetVoiceSheet();
   $('#voiceSheet').showModal();
+  showVoiceRef();
+  showVoiceScript();   // after showModal: the box can only measure its text once the sheet is shown
   setTimeout(() => $('#vName').focus(), 50);
 }
 function resetVoiceSheet() {
@@ -1023,9 +1067,10 @@ $('#vRecBtn').onclick = async () => {
     };
     VS.discard = false; VS.t0 = Date.now(); VS.rec.start();
     $('#vRec').classList.add('live'); $('#vRecBtn span').textContent = 'Stop';
+    if (!$('#vScriptBox').hidden) $('#vScriptBox').scrollIntoView({ block: 'start', behavior: 'smooth' });   // passage and Stop on screen together (phones)
     VS.timer = setInterval(() => {
-      const s = (Date.now() - VS.t0) / 1000; $('#vRecTime').textContent = `Recording… ${s.toFixed(1)}s`;
-      if (s >= 20) stopRecording(false);
+      const s = (Date.now() - VS.t0) / 1000, max = voiceRef().max;   // no time limit: only Stop ends it
+      $('#vRecTime').textContent = `Recording… ${s.toFixed(1)}s` + (max && s >= max ? ` \u00b7 enough, tap Stop` : '');
     }, 100);
   } catch (e) { toast('Microphone unavailable: ' + (e.message || e.name), 'error'); stopRecording(true); }
 };
@@ -1038,7 +1083,7 @@ function stopRecording(discard) {
 let AC = null;
 const audioCtx = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
 function decode(buf) { const c = audioCtx(); return new Promise((res, rej) => { const p = c.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); }); }
-function wavBase64(abuf, maxSecs = 20) {
+function wavBase64(abuf, maxSecs = Infinity) {
   const sr = abuf.sampleRate, n = Math.min(abuf.length, Math.floor(sr * maxSecs)), chs = abuf.numberOfChannels;
   const mono = new Float32Array(n);
   for (let c = 0; c < chs; c++) { const d = abuf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / chs; }
@@ -1058,7 +1103,7 @@ $('#vSave').onclick = async () => {
   try {
     const abuf = await decode(await VS.blob.arrayBuffer());
     const { b64, secs } = wavBase64(abuf);
-    if (secs < 3) throw new Error('The sample is too short. Use 5 to 20 seconds of clear speech.');
+    if (secs <= voiceRef().min) throw new Error(`The sample is too short. The voice engine needs more than ${voiceRef().min} seconds of clear speech.`);
     $('#voiceSheet').close();
     ensure({ engine: 'voice', profile: null }, 'the voice engine', async () => {
       try { const r = await api.addVoice(name, b64); cfg.voice.voice = r.name || name; save(); toast(`Saved “${r.name || name}”.`, 'ok', 2200); await loadVoices(); }
@@ -2917,20 +2962,19 @@ const Code = (() => {
   let data = null;
   const wsUrl = () => location.protocol === 'https:' && !/^(localhost|127\.)/.test(location.hostname) ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
   function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-  // OpenCode's web app keys a project by its folder: /<base64url(path)>/session
-  const projUrl = p => { const u = wsUrl(); return u ? u + b64url(p.path) + '/session' : null; };
+  // OpenCode 2's web app opens a chat at /server/<base64url(server address)>/session/<id>; the chat carries its folder.
+  // A project has no address of its own, so its link is the chat Northstar last opened in it.
+  const projUrl = p => chatUrl(store.get('code.chat.' + b64url(p.path), null));
   // Two states: 'workspace' = OpenCode in an iframe under the Northstar header; 'launcher' = hero + projects.
   // The iframe is made the first time it's needed and then only hidden, so a session survives view switches.
   let state = null, frame = null, frameUrl = null, probeN = 0, authed = false;
   const isInstalled = () => !(S.st && S.st.installed && S.st.installed.code === false);
   const canEmbed = () => !!wsUrl() && isInstalled();
-  const current = () => { const base = wsUrl(), u = store.get('code.ws', null); return base && typeof u === 'string' && u.startsWith(base) ? u : base; };
-  function nameOf(u) {
-    const base = wsUrl(), seg = u && base && u.startsWith(base) ? u.slice(base.length).split('/')[0] : '';
-    if (!seg) return 'Workspace';
-    try { const p = decodeURIComponent(escape(atob(seg.replace(/-/g, '+').replace(/_/g, '/')))); return p.split(/[\\/]/).filter(Boolean).pop() || p; }
-    catch { return 'Workspace'; }
-  }
+  // code.ws = the open chat's address, code.ws.dir = its project folder (the address no longer names the folder).
+  // A v1 address (/<folder>/session) left in storage fails the test and counts as no project open.
+  const wsDir = () => { const d = store.get('code.ws.dir', null); return typeof d === 'string' && d ? d : null; };
+  const current = () => { const base = wsUrl(), u = store.get('code.ws', null); return base && wsDir() && typeof u === 'string' && u.startsWith(base + 'server/') && chatOf(u) ? u : base; };
+  const nameOf = () => { const p = wsDir() || ''; return p.split(/[\\/]/).filter(Boolean).pop() || 'Workspace'; };
   function setState(s) {
     if (s === 'workspace' && !canEmbed()) s = 'launcher';
     state = s; store.set('code.state', s); $('#codeView').dataset.state = s;
@@ -2947,22 +2991,22 @@ const Code = (() => {
       frame.addEventListener('load', frameLoaded);
       $('#wsStage').prepend(frame);
     }
-    $('#wsName').textContent = nameOf(u); $('#wsNewTab').href = u; $('#wsRename').hidden = !wsProject(); renderChats();
+    $('#wsName').textContent = nameOf(); $('#wsNewTab').href = u; $('#wsRename').hidden = !wsProject(); renderChats();
     if (frameUrl === u) return;
     // The workspace sits behind Northstar's sign-in gate: load it only once signed in.
     if (!authed) return checkAuth();
     frameUrl = u; frame.src = u;
   }
-  function openWs(u) {
+  function openWs(u, dir) {
     if (!u || !canEmbed()) return;
+    if (dir) store.set('code.ws.dir', dir);
     store.set('code.ws', u); setState('workspace');
   }
   // ---- chats: a project can hold many OpenCode chats; they all share the project's folder ----
-  // /<dir>/session with no id makes OpenCode start a blank chat, which is why re-entering a project used to look
-  // like the chat was gone. Northstar now remembers the open chat per project (code.chat.<dir>) and reopens it.
-  const segOf = u => { const base = wsUrl(); return u && base && u.startsWith(base) ? u.slice(base.length).split('/')[0] : ''; };
+  // Northstar remembers the open chat per project (code.chat.<base64url(folder)>) and reopens it.
+  const segOf = () => { const d = wsDir(); return d ? b64url(d) : ''; };
   const chatOf = u => { const m = /\/session\/(ses_?[A-Za-z0-9]+)/.exec(u || ''); return m ? m[1] : null; };
-  const chatUrl = (seg, id) => wsUrl() + seg + '/session' + (id ? '/' + id : '');
+  const chatUrl = id => { const base = wsUrl(); return base && id ? base + 'server/' + b64url(base.replace(/\/$/, '')) + '/session/' + id : null; };
   const chatTitle = c => c.title && !/^(New session|Child session) - \d{4}-/.test(c.title) ? c.title : 'New chat';
   let chats = null, chatEdit = null, chatDel = null, chatBusy = false;   // chats: the open project's, newest first
   const fetchChats = proj => req('/gw/code/chats?project=' + encodeURIComponent(proj)).then(d => d.chats || []);
@@ -2972,9 +3016,11 @@ const Code = (() => {
     try {
       const list = await fetchChats(p.name);
       if (!list.some(c => c.id === id)) id = list.length ? list[0].id : (await post('/gw/code/chats/new', { project: p.name })).id;
-    } catch { /* workspace not up yet: the remembered chat, or OpenCode's own new one */ }
-    if (id) store.set('code.chat.' + seg, id);
-    chats = null; openWs(chatUrl(seg, id)); refreshChats();
+    } catch { /* workspace not up yet: the remembered chat, if any */ }
+    // Never open OpenCode without a chat in this folder: its own new-chat page isn't tied to a project.
+    if (!id) return toast('Code is still starting. Try again in a moment.', 'error');
+    store.set('code.chat.' + seg, id);
+    chats = null; openWs(chatUrl(id), p.path); refreshChats();
   }
   async function refreshChats() {
     const proj = wsProject();
@@ -2982,19 +3028,19 @@ const Code = (() => {
     renderChats();
   }
   function switchChat(id) {
-    const seg = segOf(current()); if (!seg || !id) return;
+    const seg = segOf(); if (!seg || !id) return;
     store.set('code.chat.' + seg, id); chatEdit = chatDel = null; closeChats();
     if (tab !== 'ws') setTab('ws');
-    openWs(chatUrl(seg, id)); renderChats();
+    openWs(chatUrl(id)); renderChats();
   }
   // OpenCode (through the gate's frame.js) says where it is; a chat opened or made inside it becomes the remembered one.
   addEventListener('message', e => {
     const d = e.data;
     if (!frame || e.source !== frame.contentWindow || e.origin + '/' !== wsUrl() || !d || d.northstar !== 'oc-loc' || typeof d.path !== 'string') return;
-    const id = chatOf(d.path), seg = segOf(current());
-    if (!id || !seg || chatOf(current()) === id) return;
+    const id = chatOf(d.path), seg = segOf();
+    if (!id || !seg || current() === wsUrl() || chatOf(current()) === id) return;
     store.set('code.chat.' + seg, id);
-    const u = chatUrl(seg, id); store.set('code.ws', u); frameUrl = u; $('#wsNewTab').href = u;   // frameUrl too, so it isn't reloaded
+    const u = chatUrl(id); store.set('code.ws', u); frameUrl = u; $('#wsNewTab').href = u;   // frameUrl too, so it isn't reloaded
     refreshChats();
   });
   const chatMenu = $('#wsChatMenu'), chatBtn = $('#wsChats');
@@ -3140,9 +3186,9 @@ const Code = (() => {
     const nb = el('button', 'proj new'); nb.type = 'button'; nb.innerHTML = `<span class="ic">${IC.plus}</span><div><b>New project</b><small>empty, from files, or GitHub</small></div>`;
     nb.onclick = newProject; grid.append(nb);
     for (const p of (data && data.projects) || []) {
-      const a = el('a', 'proj'); const pu = projUrl(p); if (pu) { a.href = pu; a.target = '_blank'; a.rel = 'noopener';
-        // A plain click opens it in the embedded workspace; Ctrl/middle-click still gets a new tab.
-        a.onclick = e => { if (!canEmbed() || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); openProject(p); }; }
+      const a = el('a', 'proj'); const pu = projUrl(p); if (pu) { a.href = pu; a.target = '_blank'; a.rel = 'noopener'; }
+      // A plain click opens it in the embedded workspace; Ctrl/middle-click still gets a new tab.
+      if (canEmbed()) a.onclick = e => { if (pu && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return; e.preventDefault(); openProject(p); };
       else a.onclick = e => { e.preventDefault(); copyText(p.path); };
       a.innerHTML = `<span class="ic">${IC.folder}</span><div><b>${esc(p.name)}</b><small>${p.git ? '<span>git</span>·' : ''}<span>${esc(fmtDate(p.modified))}</span></small></div>`;
       a.title = p.path;
@@ -3276,9 +3322,7 @@ const Code = (() => {
   }
   // The project open in the workspace, when it's one of the folders in AI Projects.
   function wsProject() {
-    const base = wsUrl(), u = current(), seg = u && base && u.startsWith(base) ? u.slice(base.length).split('/')[0] : '';
-    if (!seg) return null;
-    let p; try { p = decodeURIComponent(escape(atob(seg.replace(/-/g, '+').replace(/_/g, '/')))); } catch { return null; }
+    const p = current() !== wsUrl() && wsDir(); if (!p) return null;
     const root = ((data && data.root) || ROOT0).toLowerCase() + '\\';
     if (!p.toLowerCase().startsWith(root)) return null;
     const rest = p.slice(root.length).replace(/[\\/]+$/, '');
@@ -3510,7 +3554,33 @@ const Code = (() => {
   let ag = null, agDirty = false;
   function renderAgent() {
     if (!ag) return;
-    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow';
+    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
+    $('#agHabits').checked = ag.habits !== false; $('#agAboutPc').checked = ag.aboutpc !== false;
+    // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
+    const wall = !!ag.sandbox, open = ag.fence === false;
+    $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
+    $('#agNoFenceNote').textContent = wall
+      ? 'Dangerous. The agent runs as you instead of its own walled-off Windows user, so it can read, change or delete anything you can.'
+      : "Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.";
+    $('#agAdminRow').hidden = !wall; $('#agAdmin').checked = !!ag.admin; $('#agAdmin').disabled = !open;
+    $('#agAdminNote').textContent = open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
+      : 'Turn on the switch above first. Then this gives the agent your administrator rights too.';
+    $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on the desktop as administrator.'
+      : open ? (ag.admin ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
+      : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
+    $('#agFoldersBox').hidden = !wall;
+    const fl = $('#agFolders'); fl.innerHTML = '';
+    const folders = ag.folders || [];
+    if (!folders.length) fl.append(el('div', 'ag-empty', 'None. The agent can only use the Code folder.'));
+    folders.forEach((f, i) => {
+      const row = el('div', 'ag-row'), l = el('label', 'toggle'), sp = el('span');
+      sp.append(el('b', null, f.path), el('small', null, (f.exists ? '' : 'Not found on the desktop · ') + (f.write ? 'Can change files here' : 'Read only (switch on to let it change files)')));
+      const w = el('input'); w.type = 'checkbox'; w.checked = !!f.write;
+      w.onchange = () => agSave({ folders: folders.map((x, j) => ({ path: x.path, write: j === i ? w.checked : x.write })) });
+      const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + f.path); rm.innerHTML = IC.x;
+      rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ folders: folders.filter((_, j) => j !== i) }); else { rm.classList.add('armed'); rm.title = 'Tap again to remove'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
+      l.append(sp, w, el('span', 'switch')); row.append(l, rm); fl.append(row);
+    });
     const gh = $('#agGithub'); gh.checked = ag.github && ag.github_token; gh.disabled = !ag.github_token;
     $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only.'
       : 'Needs a GitHub token on the desktop first (see docs/SECRETS.md). Without it, public files still open with Read web pages.';
@@ -3564,7 +3634,23 @@ const Code = (() => {
     catch (e) { err.hidden = false; err.innerHTML = IC.info + `<span>${esc(e.message)}</span>`; d.showModal(); }
   }
   $('#agAdd').onclick = () => { if (ag) openAddons(); };
-  async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } }   // older gateway
+  async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } loadProfile(); }   // older gateway
+  // Your profile (/gw/code/profile): the user's own words, added to the agent's rules; OpenCode reads them on its next message.
+  let profSaved = null;
+  const profBox = $('#agProfile'), profBtn = $('#agProfileSave');
+  const profState = () => { profBtn.disabled = profSaved === null || profBox.value.trim() === profSaved; };
+  async function loadProfile() {
+    if (profSaved !== null && profBox.value.trim() !== profSaved) return;   // don't wipe unsaved typing
+    try { profSaved = (await req('/gw/code/profile')).text || ''; profBox.value = profSaved; $('#agProfileNote').textContent = ''; } catch { profSaved = null; }
+    profState();
+  }
+  profBox.oninput = profState;
+  profBtn.onclick = async () => {
+    profBtn.disabled = true;
+    try { profSaved = (await post('/gw/code/profile', { text: profBox.value })).text || ''; profBox.value = profSaved; $('#agProfileNote').textContent = 'Saved. The agent uses it from its next message.'; }
+    catch (e) { toast(e.message, 'error'); }
+    profState();
+  };
   async function agSave(patch) {
     try { ag = await post('/gw/code/settings', patch); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; }
     catch (e) { toast(e.message, 'error'); }
@@ -3578,13 +3664,48 @@ const Code = (() => {
   };
   $('#agWebsearch').onchange = outside('websearch', 'Web search', "OpenCode's search service (Exa)");
   $('#agWebfetch').onchange = outside('webfetch', 'Read web pages', 'the websites the agent opens');
-  $('#agBash').onchange = e => agSave({ bash: e.target.checked ? 'allow' : 'ask' });
+  $('#agExplain').onchange = e => agSave({ explain: e.target.checked });
+  $('#agHabits').onchange = e => agSave({ habits: e.target.checked });
+  $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
+  // The red switches ask first, in plain words; turning one off never asks. Every safety guard is the user's choice.
+  function askDanger(title, lead, items) {
+    const d = $('#dangerSheet');
+    $('#dangerTitle').textContent = title; $('#dangerLead').textContent = lead;
+    $('#dangerList').replaceChildren(...[...items, 'You can turn this off again here at any time.'].map(t => el('li', null, t)));
+    return new Promise(res => {
+      let ok = false;
+      $('#dangerYes').onclick = () => { ok = true; d.close(); }; $('#dangerNo').onclick = () => d.close();
+      d.addEventListener('close', () => res(ok), { once: true }); d.showModal(); $('#dangerNo').focus();
+    });
+  }
+  // Read the switch before asking: a settings refresh while the sheet is open redraws it from the saved value.
+  const danger = (save, title, lead, items) => async e => {
+    const on = e.target.checked;
+    if (on && !await askDanger(title, lead, items)) { e.target.checked = false; return; }
+    agSave(save(on));
+  };
+  $('#agBash').onchange = danger(on => ({ bash: on ? 'allow' : 'ask' }), 'Approve every shell command?', 'The agent will run shell commands without waiting for you.',
+    ["The project-folder fence only covers the agent's file tools. A shell command can read, change or delete files anywhere on this PC, including your settings and keys.",
+     'A web page, file or add-on can try to trick the agent into running a harmful command, and nobody will stop it.']);
+  $('#agNoFence').onchange = async e => {
+    const wall = ag && ag.sandbox, on = e.target.checked;
+    if (on && !await askDanger(wall ? 'Take down the wall?' : 'Let file tools leave the project?',
+      wall ? 'The agent will run as you instead of its own walled-off Windows user.' : 'The agent will be able to read and edit files anywhere on this PC.',
+      ['It can then read, change or delete anything you can: other projects, your documents, your Northstar settings and your keys.', 'A web page, file or add-on can try to trick the agent into reading or changing them.'])) { e.target.checked = false; return; }
+    agSave({ fence: !on });
+  };
   $('#agGithub').onchange = outside('github', 'The GitHub add-on', 'GitHub');
+  $('#agAdmin').onchange = danger(on => ({ admin: on }), 'Give the agent administrator rights?', 'The agent will run with your administrator rights.',
+    ['It can change Windows settings, install or remove programs, and edit system folders.', 'One harmful command, from a mistake or a trick hidden in a web page or file, can damage Windows itself.']);
+  $('#agFolderAdd').onclick = () => {
+    const v = $('#agFolderNew').value.trim(); if (!v || !ag) return;
+    agSave({ folders: [...(ag.folders || []).map(x => ({ path: x.path, write: x.write })), { path: v, write: false }] }).then(() => { $('#agFolderNew').value = ''; });
+  };
   $('#agApply').onclick = async () => {
     const b = $('#agApply'); b.disabled = true; $('#agApplyText').textContent = 'Restarting the workspace…';
     try {
       await post('/gw/code/settings/apply', {});
-      for (let k = 0; k < 40; k++) { await sleep(1500); try { const s = await req('/gw/code/settings'); if (k > 1 && s.workspace) { ag = s; break; } } catch { } }
+      for (let k = 0; k < 40; k++) { await sleep(1500); try { const s = await req('/gw/code/settings'); if (!s.applying && s.workspace) { ag = s; break; } } catch { } }
       agDirty = false; renderAgent(); toast('Workspace restarted with the new settings.', 'info', 2400); reload();
     } catch (e) { $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; toast(e.message, 'error'); }
     b.disabled = false;
@@ -3657,12 +3778,15 @@ const Code = (() => {
         const res = await post('/gw/code/rename', { from: p.name, to });
         renaming = null;
         if (picked2.delete(p.name)) picked2.add(res.name);
-        if (wasOpen) {   // keep the workspace on this project (same session) under its new folder
-          const base = wsUrl(), u = store.get('code.ws', '') || '', rest = u.startsWith(base) ? u.slice(base.length).replace(/^[^/]*/, '') : '/session';
-          store.set('code.ws', base + b64url(res.path) + (rest || '/session'));
+        // Chats keep their ids when they move, so only the remembered folder changes.
+        const oldKey = 'code.chat.' + b64url(p.path), keep = store.get(oldKey, null);
+        if (keep) store.set('code.chat.' + b64url(res.path), keep);
+        if (wasOpen) {   // keep the workspace on this project (same chat) under its new folder
+          store.set('code.ws.dir', res.path);
           lastProj = res.name; art = null; ensureFrame();
         }
         toast(`Renamed to ${res.name}${res.sessions ? ` · ${res.sessions} chat${res.sessions === 1 ? '' : 's'} moved with it` : ''}`, 'ok', 3200);
+        if (res.warning) toast(res.warning, 'error', 8000);
         await loadSet(); load();
         if (wasOpen) { renderArt(); loadArt(true); }
       } catch (er) {

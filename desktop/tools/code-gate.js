@@ -1,6 +1,8 @@
 // Northstar Code gate: sits between tailscale serve (:8443) and OpenCode (127.0.0.1:4096).
-// The Northstar page signs in with its own form (POST /__northstar/signin); the gate checks the login
-// against the secrets files, sets an HttpOnly cookie, and adds OpenCode's Basic auth itself.
+// The Northstar page signs in with its own form (POST /__northstar/signin); the gate checks your login
+// (secrets\opencode-username.txt, opencode-password.txt), sets an HttpOnly cookie, and adds OpenCode's Basic auth
+// itself with OpenCode's server key (secrets\opencode-server-key.txt, new at each start). The two are kept apart:
+// the agent's own process holds the server key, so it must never be your password.
 // It never sends WWW-Authenticate, so the browser never shows its own password prompt.
 // Runs on Bun (Northstar starts it with OpenCode's own binary and BUN_BE_BUN=1). Never logs passwords.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -11,7 +13,7 @@ const UP = process.env.NORTHSTAR_GATE_UPSTREAM || 'http://127.0.0.1:4096';
 const SECURE = process.env.NORTHSTAR_GATE_INSECURE ? '' : '; Secure';
 const COOKIE = 'northstar_code', MAX_AGE = 30 * 24 * 3600;
 const STORE = path.join(SECRETS, 'code-gate-sessions.txt');   // sha256 of each token + expiry, never the token itself
-// Hide OpenCode's session tab strip (it lists sessions from every project); Northstar's own Projects page replaces it.
+// Hide OpenCode's tab strip (it lists chats from every project); Northstar's own Projects page replaces it.
 // frame.js tells the Northstar page (same host, port 443) which chat is open, so re-entering a project reopens it.
 // Safe areas: OpenCode pads its layout with env(safe-area-inset-top/bottom) (an inline style, viewport-fit=cover).
 // iOS Safari gives an iframe the whole screen's insets even though Northstar's frame sits between its own top bar and
@@ -26,7 +28,7 @@ addEventListener('popstate',tell);setInterval(tell,1000);tell()})();`;
 
 const read = f => { try { return fs.readFileSync(path.join(SECRETS, f), 'utf8').trim(); } catch { return ''; } };
 const login = () => ({ user: read('opencode-username.txt') || 'opencode', pass: read('opencode-password.txt') });
-const basic = () => { const l = login(); return 'Basic ' + Buffer.from(`${l.user}:${l.pass}`).toString('base64'); };
+const basic = () => 'Basic ' + Buffer.from(`opencode:${read('opencode-server-key.txt')}`).toString('base64');
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const same = (a, b) => { const x = Buffer.from(sha(a)), y = Buffer.from(sha(b)); return crypto.timingSafeEqual(x, y); };
 

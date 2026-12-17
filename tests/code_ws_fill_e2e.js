@@ -19,7 +19,6 @@ async function run(browser, name, opts, insets) {
   const { projects } = await page.evaluate(() => fetch('/gw/code/projects').then(r => r.json()));
   const p = projects.find(x => x.name === PROJECT) || projects[0];
   if (!p) throw new Error('no Code project to open');
-  await page.evaluate(([u]) => { localStorage.setItem('northstar.code.ws', JSON.stringify(u)); localStorage.setItem('northstar.code.state', JSON.stringify('workspace')); }, [WS + '/' + b64(p.path) + '/session']);
   await page.click('#views button[data-view="code"]'); await page.waitForTimeout(2500);
   if (await page.isVisible('#projGrid')) { await page.locator('#projGrid a.proj', { hasText: p.name }).first().click(); await page.waitForTimeout(2000); }
   if (await page.isVisible('#wsAuth')) {

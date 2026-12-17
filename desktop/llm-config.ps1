@@ -86,7 +86,6 @@ function Get-NorthstarPaths {
 
 # Your own settings: C:\AI\config\northstar.json (copy config\northstar.example.json). Not in git.
 #   publicHost  the desktop's tailnet name (https://<publicHost>/ is the page)
-#   opencodeDb  OpenCode's database, only needed when the gateway runs without a user profile
 function Get-NorthstarCfg {
     $f = "$LlmCfgDir\northstar.json"
     if (Test-Path -LiteralPath $f) { try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($f)); if ($d) { return $d } } catch {} }
@@ -119,25 +118,40 @@ function Get-ModelsCfg {
 
 # C:\AI\config\code-settings.json: what the Code agent (OpenCode) may do. The page's Code > Settings tab writes it;
 # mode.ps1 (Sync-OpenCodeConfig) turns it into OpenCode's permissions and MCP add-ons. Not in git.
-#   websearch  true|false      web search tool (OpenCode's built-in, Exa's hosted search, no key)   default true
+#   websearch  true|false      web search tool (OpenCode's built-in web search)                      default true
 #   webfetch   true|false      read web pages and links the user pastes                             default true
 #   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
+#                              ('allow' also lets commands reach files outside the project: the fence only covers file tools)
+#   explain    true|false      the agent must explain each shell command in plain words first     default true
+#   fence      true|false      the agent stays in the Code folder. With the agent user set up (tools\setup-agent-user.ps1)
+#                              Windows enforces it for everything the agent runs, shell included; without it only the
+#                              file tools are fenced (external_directory). Off = the agent runs as you        default true
+#   admin      true|false      with the fence off: the agent runs with your administrator rights              default false
+#   folders    [{path, write}] with the fence on: more folders the agent user may read (write: also change)  default []
+#   habits     true|false      Northstar's work habits in the agent's rules (read first, verify, say what's unchecked) default true
+#   aboutpc    true|false      tell the agent about this PC and itself (model, context, GPU, RAM, OS)          default true
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
 #                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
 #   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
 #                              type 'remote' + url (the page adds these), or 'local' + command (only by
-#                              editing this file: a local add-on runs as you, outside the project fence).
+#                              editing this file: a local add-on runs with the agent's rights).
 #                              "enabled" is the page's toggle. Every add-on reaches outside this PC.
-# The fence (file tools stay in the project folder: external_directory deny) is not a setting.
 $CodeSettingsFile = "$LlmCfgDir\code-settings.json"
 $CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
+# Your own words for the agent (Code > Settings > Your profile), added to its rules as written. Never in git.
+$AgentProfileFile = "$LlmCfgDir\agent-profile.md"
+# Your own skills for the agent: <name>\SKILL.md each (instructions it loads only when a task needs them). Never in git.
+$AgentSkillsDir = "$LlmCfgDir\skills"
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; github = $false; mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; aboutpc = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'aboutpc', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
+            if ($d -and $d['folders'] -is [array]) {
+                $c.folders = @(foreach ($x in $d['folders']) { if ($x -is [System.Collections.IDictionary] -and [string]$x['path']) { [ordered]@{ path = [string]$x['path']; write = [bool]$x['write'] } } })
+            }
             if ($d -and $d['mcp'] -is [System.Collections.IDictionary]) {
                 foreach ($k in $d['mcp'].Keys) { if ($k -ne 'github' -and $k -match '^[A-Za-z0-9_-]{1,40}$' -and $d['mcp'][$k] -is [System.Collections.IDictionary]) { $c.mcp[$k] = $d['mcp'][$k] } }
             }
@@ -171,17 +185,19 @@ function Test-McpAddon($name, $url, $cs) {
     if ($u.Scheme -notin 'https', 'http') { return 'Address: paste the full server address, starting with https://' }
     return ''
 }
-# OpenCode's "mcp" block, the add-on permission rules and the key variables, from code-settings.json.
+# OpenCode's MCP servers ("mcp": {"servers": ...}), the add-on permission rules and the key variables, from
+# code-settings.json. code-settings.json keeps the page's "enabled"; OpenCode 2 wants its inverse, "disabled".
 #   returns @{ mcp = {name: entry}; perm = {"name_*": 'allow'|'ask'}; env = {VAR: token file} }
 function Build-OcMcp($cs) {
     $mcp = [ordered]@{}; $perm = [ordered]@{}; $vars = [ordered]@{}
     # GitHub add-on: GitHub's own MCP server, read-only, token from the environment. Off without a token.
     $mcp['github'] = [ordered]@{
-        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; enabled = [bool]($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
+        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; disabled = -not ($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
         oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:NORTHSTAR_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
     }
     foreach ($k in $cs.mcp.Keys) {
-        $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { $e[$f] = $cs.mcp[$k][$f] }
+        $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { if ($f -ne 'enabled') { $e[$f] = $cs.mcp[$k][$f] } }
+        $e['disabled'] = ($cs.mcp[$k].Contains('enabled') -and -not $cs.mcp[$k]['enabled'])
         if ($e['type'] -eq 'remote' -and (Test-Path -LiteralPath (Get-McpTokenFile $k))) {
             $h = [ordered]@{}; if ($e['headers'] -is [System.Collections.IDictionary]) { foreach ($f in $e['headers'].Keys) { $h[$f] = $e['headers'][$f] } }
             if (-not $h.Contains('Authorization')) { $h['Authorization'] = 'Bearer {env:' + (Get-McpTokenEnv $k) + '}'; $vars[(Get-McpTokenEnv $k)] = Get-McpTokenFile $k }
@@ -196,4 +212,47 @@ function Save-CodeSettings($c) {
     $tmp = "$CodeSettingsFile.tmp"
     [IO.File]::WriteAllText($tmp, ($c | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
     Move-Item -LiteralPath $tmp -Destination $CodeSettingsFile -Force
+}
+
+# ---- The agent's own Windows user (tools\setup-agent-user.ps1) --------------------------------------------------
+# Northstar Code's agent (OpenCode, its shell commands and its add-ons) runs as a standard Windows user, NorthstarAgent,
+# so Windows itself keeps it inside the Code folder. config\agent-sandbox.json says it is set up: { user, sid, owner,
+# denied: [folders where setup added a deny for it], granted: [extra folders from the 'folders' setting] }.
+$AgentUser = 'NorthstarAgent'
+$AgentDir = "$NorthstarRoot\agent"                 # owner-only; the agent may read it
+$AgentConfigDir = "$AgentDir\config"               # OpenCode's config (XDG_CONFIG_HOME): read-only for the agent
+$AgentHome = "$AgentDir\home"                      # OpenCode's data, state, cache and log: the agent may change it
+$AgentTask = 'Northstar Code Agent'                # scheduled task that starts OpenCode as the agent user
+$AgentTaskOwner = 'Northstar Code (you)'          # the same, as the owner without admin rights (fence off)
+$AgentSandboxFile = "$LlmCfgDir\agent-sandbox.json"
+function Get-AgentSandbox {
+    if (-not (Test-Path -LiteralPath $AgentSandboxFile)) { return $null }
+    try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($AgentSandboxFile)); if ($d -and $d['sid']) { return $d } } catch {}
+    return $null
+}
+function Save-AgentSandbox($d) { [IO.File]::WriteAllText($AgentSandboxFile, ($d | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false)) }
+# OpenCode's folders. Both the agent user and "the agent runs as you" use them, so chats survive switching.
+function Get-OcDirs {
+    $sb = Get-AgentSandbox
+    if (-not $sb) { return @{ config = "$env:USERPROFILE\.config"; data = $null } }   # not set up: OpenCode's own defaults
+    return @{ config = $AgentConfigDir; data = "$AgentHome\data"; state = "$AgentHome\state"; cache = "$AgentHome\cache" }
+}
+# OpenCode's system config folder (%ProgramData%\opencode), where mode.ps1 writes Northstar's OpenCode settings:
+# every user may read it (OpenCode may run as the agent user), only SYSTEM and administrators may change it. Any user
+# may make folders in ProgramData, so this is done at setup, before OpenCode or the agent can create it. Needs admin.
+function Lock-OcSystemDir {
+    $d = "$env:ProgramData\opencode"
+    New-Item -ItemType Directory -Force -Path "$d\plugins" | Out-Null
+    icacls $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /Q | Out-Null
+    if ($LASTEXITCODE) { throw "could not lock $d (run this from an administrator PowerShell)" }
+    icacls $d /setowner '*S-1-5-32-544' /T /C /Q | Out-Null   # someone else who made it first would still own it
+    icacls "$d\*" /reset /T /C /Q | Out-Null                    # anything made before the lock takes the folder's rules
+    return $d
+}
+# Owner-only access (SYSTEM, Administrators, the owner) plus the agent: icacls grant strings.
+function Get-AclOwnerOnly($sb, $inherit, $agentRights) {
+    $i = if ($inherit) { '(OI)(CI)' } else { '' }
+    $g = @("*S-1-5-18:$($i)F", "*S-1-5-32-544:$($i)F", "*$($sb['ownerSid']):$($i)F")
+    if ($agentRights) { $g += "*$($sb['sid']):$i$agentRights" }
+    return $g
 }

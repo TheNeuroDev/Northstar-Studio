@@ -400,6 +400,7 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr) 380px; an
 /* toggles */
 .toggles { display: flex; flex-direction: column; gap: 8px; }
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; color: var(--muted); }
+.toggle[hidden] { display: none; }
 .toggle b { display: block; color: var(--text); font-weight: 550; font-size: 13.5px; }
 .toggle small { display: block; font-size: 12px; color: var(--faint); margin-top: 1px; }
 .toggle input { position: absolute; opacity: 0; pointer-events: none; }
@@ -408,6 +409,9 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr) 380px; an
 .toggle input:checked + .switch { background: var(--rose); }
 .toggle input:checked + .switch::after { transform: translateX(16px); }
 .toggle input:focus-visible + .switch { outline: 2px solid rgba(255,93,143,.7); outline-offset: 2px; }
+.toggle.danger { border-color: rgba(248,113,113,.4); }
+.toggle.danger b { color: #f87171; }
+.toggle.danger input:checked + .switch { background: #ef4444; }
 
 /* voices */
 .voices { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -507,6 +511,15 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
 .pick-empty { padding: 40px 10px; text-align: center; color: var(--faint); }
 .text-input { height: 44px; width: 100%; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); outline: 0; font-size: 14.5px; }
 .text-input:focus { border-color: rgba(255,93,143,.45); }
+.vscript { gap: 10px; }
+.vscript-box { display: flex; flex-direction: column; gap: 8px; }
+.vscript-box[hidden] { display: none; }
+.vscript-text { width: 100%; min-height: 132px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); outline: 0; resize: vertical;
+  font-size: 16px; line-height: 1.6; color: var(--text); font-family: inherit; overflow: hidden; }
+.vscript-box { scroll-margin-top: 8px; }
+.vscript-text:focus { border-color: rgba(255,93,143,.45); }
+.vscript-tools { display: flex; align-items: center; gap: 6px; }
+.vscript-tools [hidden] { display: none; }
 .rec { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--faint); flex: none; }
 .rec.live .rec-dot { background: var(--bad); box-shadow: 0 0 14px rgba(248,113,113,.9); animation: blink 1s infinite; }
@@ -1346,6 +1359,10 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .ag-addons-head b { display: block; font-size: 13.5px; font-weight: 550; }
 .ag-addons-head small { display: block; font-size: 12px; color: var(--faint); margin-top: 1px; }
 .ag-addons-head .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+.ag-profile { height: auto; min-height: 128px; padding: 10px 14px; line-height: 1.45; resize: vertical; font: inherit; font-size: 14px; }
+.ag-profile-row { display: flex; align-items: center; gap: 12px; }
+.ag-profile-row small { flex: 1; font-size: 12px; color: var(--faint); }
+.ag-profile-row .btn { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
 .ag-row { display: flex; align-items: center; gap: 8px; }
 .ag-row .toggle { flex: 1; min-width: 0; }
 .ag-row .toggle small { overflow-wrap: anywhere; }
@@ -1353,6 +1370,9 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .ag-rm svg { width: 16px; height: 16px; }
 .ag-rm.armed { color: #fff; background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.55); }
 .ag-empty { font-size: 12.5px; color: var(--faint); padding: 4px 2px; }
+.ag-wall { font-size: 12.5px; color: var(--muted); margin: 10px 2px 0; line-height: 1.5; }
+.ag-folders { margin-top: 12px; }
+.ag-folders .mem-add { margin-top: 8px; }
 .mcp-cat { display: flex; flex-direction: column; gap: 10px; }
 .mcp-card { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .mcp-card > div { flex: 1; min-width: 0; }

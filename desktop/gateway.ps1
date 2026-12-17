@@ -30,7 +30,8 @@
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on}   Chat memory (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
-#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, mcp, mcp_add, mcp_remove}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
+#   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
+#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, aboutpc, mcp, mcp_add, mcp_remove}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -982,6 +983,9 @@ function Relay-Done($ctx, $task, $st, $late) {
 function Handle($ctx) {
     $req = $ctx.Request
     if (-not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { Send-Json $ctx 403 @{ error = 'local only' }; return }
+    # The Code agent's own Windows user may not use the gateway at all (gw\agentguard.ps1).
+    $why = Test-AgentCaller $req
+    if ($why) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $why"; Send-Json $ctx 403 @{ error = 'Not allowed from the Code agent.' }; return }
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
     $m = $req.HttpMethod
@@ -1455,6 +1459,7 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\health.ps1"
 # Code: uploads and GitHub imports (background runspaces).
 . "$Root\gw\code.ps1"
+. "$Root\gw\agentguard.ps1"
 
 function Reap-LlmJobs {
     for ($i = $LlmJobs.Count - 1; $i -ge 0; $i--) {
@@ -1509,6 +1514,7 @@ while ($listener.IsListening) {
     try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }
     try { Tick-Tasks } catch { Log "task error: $_" }
     try { Tick-Energy } catch { Log "energy error: $_" }
+    if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
     if ($Waits.Count) { try { Reap-Waits } catch { Log "wait error: $_" } }
