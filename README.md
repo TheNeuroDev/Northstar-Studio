@@ -91,7 +91,7 @@ Nothing in that folder belongs in git. `.gitignore` already blocks the usual sus
 | `desktop/` | Everything that runs on the desktop. Mirrors `C:\AI`. |
 | `desktop/gateway.ps1`, `desktop/gw/*.ps1` | The web server + API (PowerShell 5.1). |
 | `desktop/mode.ps1`, `desktop/llm-config.ps1` | Engine switching and LLM settings. |
-| `desktop/web/` | The page: `index.html`, `app.css`, `app.js`. |
+| `desktop/web/` | The page: `index.html` plus small scripts and styles split by area (map in `AGENTS.md` section 9). |
 | `desktop/tools/` | Setup and download scripts, Code sign-in gate. |
 | `desktop/config/` | Model settings + `*.example.json` templates. |
 | `scripts/` | Laptop-side: deploy, login change, mirror, backup, and `check-before-push.ps1` (run before every push). |
