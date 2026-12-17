@@ -2956,6 +2956,48 @@ const Chat = (() => {
 })();
 
 /* ---------------- code ---------------- */
+// Starfield behind the workspace loading screen: stars stream out from the centre, faster the further loading gets.
+// Code > Settings > Look > Loading animation turns it off on this device (default: on, unless the system asks for less motion).
+const Sky = (() => {
+  const cv = $('#wsLoadSky'), cx = cv.getContext('2d');
+  const TINTS = ['255,180,107', '255,93,143', '141,107,255', '244,241,236', '244,241,236', '244,241,236'];
+  let stars = [], raf = 0, w = 0, h = 0, v = .3, want = .3, last = 0;
+  const on = () => store.get('code.loadAnim', !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const seed = (s, far) => Object.assign(s, { x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: far ? 1 : .08 + Math.random() * .92, c: TINTS[Math.random() * TINTS.length | 0] });
+  function fit() {
+    const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+    w = r.width; h = r.height; cv.width = Math.round(w * d); cv.height = Math.round(h * d); cx.setTransform(d, 0, 0, d, 0, 0);
+    const n = Math.round(Math.min(240, Math.max(90, w * h / 2600)));
+    while (stars.length < n) stars.push(seed({}, false)); stars.length = n;
+  }
+  function draw(t) {
+    raf = requestAnimationFrame(draw);
+    const dt = Math.min(.05, (t - (last || t)) / 1000); last = t;
+    v += (want - v) * Math.min(1, dt * 1.5);
+    cx.clearRect(0, 0, w, h);
+    const ox = w / 2, oy = h / 2, f = Math.max(w, h) * .42;
+    for (const s of stars) {
+      const pz = s.z; s.z -= dt * v;
+      if (s.z <= .02) { seed(s, true); continue; }
+      const x = ox + s.x / s.z * f, y = oy + s.y / s.z * f;
+      if (x < -20 || x > w + 20 || y < -20 || y > h + 20) { seed(s, true); continue; }
+      const a = Math.min(1, (1 - s.z) * 1.3);
+      cx.strokeStyle = `rgba(${s.c},${a.toFixed(2)})`; cx.lineWidth = .4 + (1 - s.z) * 1.9;
+      cx.beginPath(); cx.moveTo(ox + s.x / pz * f, oy + s.y / pz * f); cx.lineTo(x, y); cx.stroke();
+    }
+  }
+  function start() {
+    cv.hidden = !on(); $('#wsLoad').classList.toggle('still', cv.hidden);
+    if (cv.hidden || raf) return;
+    fit(); last = 0; v = want = .3; raf = requestAnimationFrame(draw);
+  }
+  function stop() { cancelAnimationFrame(raf); raf = 0; }
+  addEventListener('resize', () => { if (raf) fit(); });
+  $('#setLoadAnim').checked = on();
+  $('#setLoadAnim').onchange = e => store.set('code.loadAnim', e.target.checked);
+  return { start, stop, speed: pct => { want = .3 + pct / 100 * 1.5; } };
+})();
+
 const Code = (() => {
   // The address every device opens (the launcher too): https://<publicHost>/ from C:\AI\config\northstar.json.
   const tailnet = () => (data && data.publicHost) ? `https://${data.publicHost}/` : '';
@@ -2984,7 +3026,7 @@ const Code = (() => {
     if (state !== 'workspace' || V.view !== 'code' || !viewReady('code')) return;
     const u = current();
     // Never open OpenCode without a project: a session at the top would not be fenced to one folder.
-    if (u === wsUrl()) { if (frame) { frame.src = 'about:blank'; frameUrl = u; } $('#wsName').textContent = 'No project open'; $('#wsRename').hidden = true; if (tab === 'ws') setTab('art'); return; }
+    if (u === wsUrl()) { if (frame) { frame.src = 'about:blank'; frameUrl = u; } wsLoadHide(); $('#wsName').textContent = 'No project open'; $('#wsRename').hidden = true; if (tab === 'ws') setTab('art'); return; }
     if (!frame) {
       frame = document.createElement('iframe');
       frame.title = 'OpenCode workspace'; frame.allow = 'clipboard-read; clipboard-write';
@@ -2995,7 +3037,7 @@ const Code = (() => {
     if (frameUrl === u) return;
     // The workspace sits behind Northstar's sign-in gate: load it only once signed in.
     if (!authed) return checkAuth();
-    frameUrl = u; frame.src = u;
+    frameUrl = u; frame.src = u; wsLoadShow();
   }
   function openWs(u, dir) {
     if (!u || !canEmbed()) return;
@@ -3033,9 +3075,43 @@ const Code = (() => {
     if (tab !== 'ws') setTab('ws');
     openWs(chatUrl(id)); renderChats();
   }
+  // ---- loading screen over the workspace while OpenCode's page loads ----
+  // Real progress only, from frame.js: connecting 0-6 %, OpenCode's files 6-88 % by bytes (sizes from the gate),
+  // its start 88-96 % (each file the chat view fetches moves it a little), and 100 % once the message box is on screen.
+  const LD = { on: false, pct: 0, heard: false, hideT: 0, slowT: 0, stuckT: 0 };
+  const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0);
+  function wsLoadSet(pct, text) {
+    LD.pct = Math.max(LD.pct, Math.min(100, pct));
+    $('#wsLoadBar i').style.width = LD.pct.toFixed(1) + '%'; $('#wsLoadBar').setAttribute('aria-valuenow', Math.round(LD.pct));
+    if (text) $('#wsLoadText').textContent = text;
+    Sky.speed(LD.pct);
+  }
+  function wsLoadShow() {
+    for (const t of ['hideT', 'slowT', 'stuckT']) clearTimeout(LD[t]);
+    Object.assign(LD, { on: true, pct: 0, heard: false });
+    const box = $('#wsLoad'); box.hidden = false; box.classList.remove('out');
+    $('#wsLoadTitle').textContent = 'Opening ' + nameOf();
+    wsLoadSet(2, 'Connecting to your desktop'); Sky.start();
+    LD.slowT = setTimeout(() => { if (LD.on && !LD.heard) $('#wsLoadText').textContent = 'Still connecting. Your desktop is slow to answer.'; }, 20000);
+  }
+  function wsLoadHide() {
+    if (!LD.on) return;
+    LD.on = false; for (const t of ['slowT', 'stuckT']) clearTimeout(LD[t]);
+    $('#wsLoad').classList.add('out');
+    LD.hideT = setTimeout(() => { $('#wsLoad').hidden = true; $('#wsLoad').classList.remove('out'); Sky.stop(); }, 400);
+  }
+  function wsLoadMsg(d) {
+    if (!LD.on) return;
+    LD.heard = true;
+    if (d.phase === 'ready') { wsLoadSet(100, 'Ready'); setTimeout(wsLoadHide, 250); return; }
+    if (d.phase === 'start') return wsLoadSet(88 + 8 * (1 - Math.pow(.75, +d.more || 0)), 'Starting OpenCode');
+    const t = +d.total || 0, g = Math.min(+d.got || 0, t);
+    wsLoadSet(6 + (t ? 82 * g / t : 0), t ? `Downloading the workspace · ${mb(g)} of ${mb(t)} MB` : 'Downloading the workspace');
+  }
   // OpenCode (through the gate's frame.js) says where it is; a chat opened or made inside it becomes the remembered one.
   addEventListener('message', e => {
     const d = e.data;
+    if (frame && e.source === frame.contentWindow && e.origin + '/' === wsUrl() && d && d.northstar === 'oc-load') return wsLoadMsg(d);
     if (!frame || e.source !== frame.contentWindow || e.origin + '/' !== wsUrl() || !d || d.northstar !== 'oc-loc' || typeof d.path !== 'string') return;
     const id = chatOf(d.path), seg = segOf();
     if (!id || !seg || current() === wsUrl() || chatOf(current()) === id) return;
@@ -3149,9 +3225,12 @@ const Code = (() => {
   }
   function checkAuth() { probe(ok => { if (ok) { showAuth(false); ensureFrame(); } else showAuth(true); }); }
   // A load that ends on the gate's locked page (sign-in ran out) brings the card back.
+  // The loading screen leaves when frame.js says ready; a page without it (the locked page, an error) ends it here,
+  // and so does a page that never says ready.
   function frameLoaded() {
     if (!frameUrl || frameUrl === wsUrl()) return;
-    probe(ok => { if (!ok) { frameUrl = null; frame.src = 'about:blank'; showAuth(true); } });
+    if (!LD.heard) wsLoadHide(); else LD.stuckT = setTimeout(wsLoadHide, 12000);
+    probe(ok => { if (!ok) { frameUrl = null; frame.src = 'about:blank'; wsLoadHide(); showAuth(true); } });
   }
   async function signIn(e) {
     e.preventDefault();
@@ -3167,7 +3246,7 @@ const Code = (() => {
     probeN++;   // a sign-in check sent before this sign-in must not answer "signed out" after it
     authed = true; $('#wsPass').value = ''; showAuth(false); ensureFrame();
   }
-  function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; }
+  function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; wsLoadShow(); }
   function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } }
   async function load() {
     if (!state) setState('launcher');   // Code always opens on the Projects page

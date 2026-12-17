@@ -5,7 +5,7 @@
 // the agent's own process holds the server key, so it must never be your password.
 // It never sends WWW-Authenticate, so the browser never shows its own password prompt.
 // Runs on Bun (Northstar starts it with OpenCode's own binary and BUN_BE_BUN=1). Never logs passwords.
-const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const ROOT = process.env.NORTHSTAR_ROOT || path.join(__dirname, '..');   // the Northstar folder (mode.ps1 sets it)
 const SECRETS = path.join(ROOT, 'secrets');
 const PORT = +(process.env.NORTHSTAR_GATE_PORT || 4097);
@@ -20,11 +20,25 @@ const STORE = path.join(SECRETS, 'code-gate-sessions.txt');   // sha256 of each 
 // tab bar, so on an iPhone the workspace showed empty bands above and below OpenCode. frame.js marks the page
 // html.northstar-framed only when it is inside Northstar's frame, and only then is that padding removed (Northstar's own page
 // already handles the safe areas). If OpenCode stops using that inline style, the rule matches nothing.
-const INJECT = '<style id="northstar-gate">header[data-slot="titlebar-v2"]{display:none!important}html.northstar-framed [style*="safe-area-inset"]{padding-top:0!important;padding-bottom:0!important}</style><script src="/__northstar/frame.js"></script>';
+const INJECT = sizes => '<style id="northstar-gate">header[data-slot="titlebar-v2"]{display:none!important}html.northstar-framed [style*="safe-area-inset"]{padding-top:0!important;padding-bottom:0!important}</style>' +
+  `<script src="/__northstar/frame.js" data-sizes='${JSON.stringify(sizes).replace(/&/g, '&amp;').replace(/'/g, '&#39;')}'></script>`;
+// Loading progress for Northstar's loading screen (oc-load messages): the gate puts the byte size of each file the page
+// preloads on the script tag (data-sizes), and frame.js counts the ones the browser has finished (cached ones count too).
+// Then 'start' when the page has loaded, files fetched after that (the chat view's own) as 'more', and 'ready' once the
+// message box is on screen (or 8 s after load, so the screen never sticks).
 const FRAME_JS = `(function(){if(parent===window)return;document.documentElement.classList.add('northstar-framed');var o=location.protocol+'//'+location.hostname,last='';
 function tell(){var p=location.pathname;if(p===last)return;last=p;try{parent.postMessage({northstar:'oc-loc',path:p},o)}catch(e){}}
 ['pushState','replaceState'].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);tell();return r}});
-addEventListener('popstate',tell);setInterval(tell,1000);tell()})();`;
+addEventListener('popstate',tell);setInterval(tell,1000);tell();
+var sz={},tot=0,got=0,more=0,seen={},ph='files',done=0,t0=0;try{sz=JSON.parse(document.currentScript.getAttribute('data-sizes')||'{}')}catch(e){}
+for(var k in sz)tot+=sz[k];
+function say(){try{parent.postMessage({northstar:'oc-load',phase:ph,got:got,total:tot,more:more},o)}catch(e){}}
+function add(en){var p;try{p=new URL(en.name).pathname}catch(e){return}if(seen[p])return;seen[p]=1;if(p in sz)got+=sz[p];else if(ph!=='files')more++}
+try{new PerformanceObserver(function(l){l.getEntries().forEach(add);if(!done)say()}).observe({type:'resource',buffered:true})}catch(e){}
+function ready(){return document.querySelector('[contenteditable="true"],textarea')}
+function end(){if(done)return;done=1;ph='ready';say()}
+addEventListener('load',function(){ph='start';t0=Date.now();say();(function chk(){if(done)return;if(ready()||Date.now()-t0>8000)return end();setTimeout(chk,150)})()});
+say()})();`;
 
 const read = f => { try { return fs.readFileSync(path.join(SECRETS, f), 'utf8').trim(); } catch { return ''; } };
 const login = () => ({ user: read('opencode-username.txt') || 'opencode', pass: read('opencode-password.txt') });
@@ -76,9 +90,32 @@ async function api(req, url) {
 
 const LOCKED = '<!doctype html><meta charset="utf-8"><title>Sign in</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#07070a;color:#9a97a3;font:14px system-ui">Sign in from Northstar to open the workspace.</body>';
 
+// Compression: OpenCode's page is about 4 MB of files, 1 MB compressed. The gate used to ask OpenCode for uncompressed
+// files (so it could edit the page), which made the workspace's first load 4x slower over a slow link (a phone on the
+// Tailscale relay). Now the browser's own encodings go through (only ones the gate can unpack again for the page itself),
+// files stream back compressed as they are, and only the small HTML page is unpacked to add the gate's lines.
+const UNPACK = { br: b => zlib.brotliDecompressSync(b), gzip: b => zlib.gunzipSync(b), deflate: b => zlib.inflateSync(b) };
+const encodings = req => (req.headers.get('accept-encoding') || '').split(',').map(s => s.trim().split(';')[0].toLowerCase()).filter(e => e in UNPACK).join(', ') || 'identity';
+function unpack(buf, enc) { enc = (enc || '').toLowerCase(); return enc && enc !== 'identity' ? UNPACK[enc](buf) : buf; }
+// Byte size of each file the page preloads, as the browser will receive it (OpenCode's file names carry a hash of their
+// content, so a size never changes): measured on the first page load after a start or an OpenCode update, then kept.
+const sizeCache = new Map();
+async function preloadSizes(html, enc) {
+  const files = [...new Set([...html.matchAll(/(?:src|href)="(\/[^"?#]+\.(?:js|css))"/g)].map(m => m[1]))];
+  const out = {};
+  await Promise.all(files.map(async f => {
+    const k = enc + ' ' + f;
+    if (!sizeCache.has(k)) {
+      try { const r = await fetch(UP + f, { headers: { authorization: basic(), 'accept-encoding': enc }, decompress: false }); if (r.ok) sizeCache.set(k, (await r.arrayBuffer()).byteLength); } catch {}
+    }
+    if (sizeCache.has(k)) out[f] = sizeCache.get(k);
+  }));
+  return out;
+}
+
 function upstreamHeaders(req) {
   const h = new Headers(req.headers);
-  h.set('authorization', basic()); h.set('accept-encoding', 'identity');
+  h.set('authorization', basic()); h.set('accept-encoding', encodings(req));
   // Keep Northstar's cookie away from OpenCode.
   const c = (h.get('cookie') || '').split(/;\s*/).filter(x => x && !x.startsWith(COOKIE + '=')).join('; ');
   c ? h.set('cookie', c) : h.delete('cookie');
@@ -100,12 +137,15 @@ Bun.serve({
     }
     let res;
     try {
-      res = await fetch(target, { method: req.method, headers: upstreamHeaders(req), body: ['GET', 'HEAD'].includes(req.method) ? undefined : req.body, redirect: 'manual', duplex: 'half' });
+      res = await fetch(target, { method: req.method, headers: upstreamHeaders(req), body: ['GET', 'HEAD'].includes(req.method) ? undefined : req.body, redirect: 'manual', duplex: 'half', decompress: false });
     } catch { return new Response('The workspace is not running.', { status: 502 }); }
-    const h = new Headers(res.headers); h.delete('www-authenticate'); h.delete('content-encoding');
-    if ((h.get('content-type') || '').startsWith('text/html')) {
-      const html = (await res.text()).replace('</head>', INJECT + '</head>');
-      h.delete('content-length');
+    const h = new Headers(res.headers); h.delete('www-authenticate');
+    if ((h.get('content-type') || '').startsWith('text/html') && req.method === 'GET') {
+      let html;
+      try { html = new TextDecoder().decode(unpack(Buffer.from(await res.arrayBuffer()), h.get('content-encoding'))); }
+      catch { return new Response('The workspace sent a page the gate could not read.', { status: 502 }); }
+      html = html.replace('</head>', INJECT(await preloadSizes(html, encodings(req))) + '</head>');
+      h.delete('content-encoding'); h.delete('content-length');
       return new Response(html, { status: res.status, headers: h });
     }
     return new Response(res.body, { status: res.status, headers: h });
