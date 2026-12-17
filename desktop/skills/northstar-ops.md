@@ -43,7 +43,7 @@ nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv   #
 
 Common cases: Code workspace blank = the GPU is on another mode (open Code again) or OpenCode is restarting
 (wait a minute). "Media busy" = a Studio job is running. A page that broke right after an update = ask the user to
-roll back the last deploy (Northstar's guide, section 12).
+roll back the last deploy (Northstar's `docs/TROUBLESHOOTING.md`).
 
 ## The full guide
 Northstar's complete guide for assistants is `AGENTS.md` in its public repository:

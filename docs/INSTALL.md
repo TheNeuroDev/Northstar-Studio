@@ -1,0 +1,104 @@
+# Fresh install runbook (Windows)
+
+Moved out of `AGENTS.md` (16. Fresh install runbook (Windows)) so assistants only read it when the task needs it. Start with `AGENTS.md`.
+
+**A single Windows PC with an NVIDIA GPU, running everything locally, is all this runbook needs.** Steps marked *(bonus)* are optional extras for remote access or a second machine: skip them unless the user wants them.
+Status: written from a real working setup and checked against its file layout, but **not yet run on a clean machine**. If a step fails, trust the machine, say what you saw, and fix this section afterwards (section 17).
+Do the steps in order. Each ends with a **Check**: don't move on until it passes. Anything needing admin rights or network changes is **[STOP]** until the user says go.
+
+### Step 0. Ask the user first
+1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)
+2. NVIDIA GPU model and VRAM (`nvidia-smi`), RAM, free disk (need ~150 GB: models alone ~90 GB). Northstar runs whatever this machine can: weaker hardware means smaller models and slower results.
+3. Do they want only this PC, or also remote access from a laptop/phone *(bonus)*, or a second machine to deploy from *(bonus)*? If remote access: do they use Tailscale, and are MagicDNS and HTTPS certificates enabled in its admin console?
+4. Which Windows user will run Northstar? (It owns `C:\AI\secrets`.)
+5. Do they want voice, music and the Code workspace? (All optional. Code needs Tailscale, see section 3.)
+6. Do they keep personal notes in a local `Northstar` folder? Read it for anything already decided (section 0).
+
+### Step 1. Prerequisites
+- **NVIDIA driver** with CUDA 12 support. Check: `nvidia-smi` prints the GPU.
+- `curl.exe` is built into Windows 10+. Nothing else is needed (no Python, Node or git): Northstar's scripts download what they need.
+- *(bonus, remote access)* **Tailscale**: install, sign in, turn on **MagicDNS** and **HTTPS Certificates** in the admin console. Check: `tailscale status` lists this PC.
+- *(bonus, second machine)* **OpenSSH Server**. Admin PowerShell: `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd`. Put the other machine's public key in `C:\Users\<user>\.ssh\authorized_keys` (admin accounts: `C:\ProgramData\ssh\administrators_authorized_keys`). Check: from that machine, `ssh -o BatchMode=yes <user>@<host-pc> hostname` works.
+- *(bonus, unattended PC)* **Power**: Balanced plan with sleep and hibernate off.
+
+### Step 2. Folders and files
+```powershell
+New-Item -ItemType Directory -Force C:\Northstar\Engine, C:\Northstar\Studio, C:\Northstar\Chats, C:\Northstar\Code | Out-Null
+cmd /c mklink /J C:\AI C:\Northstar\Engine
+```
+Copy this repo's `desktop\*` into `C:\AI` (so `C:\AI\gateway.ps1`, `C:\AI\mode.ps1`, `C:\AI\llm-config.ps1`, `C:\AI\gw\`, `C:\AI\web\`, `C:\AI\tools\`, `C:\AI\audio\`, `C:\AI\config\` exist), then `New-Item -ItemType Directory -Force C:\AI\logs, C:\AI\secrets, C:\AI\models, C:\AI\image-models`.
+Check: `Test-Path C:\AI\gateway.ps1` is True and `(Get-Item C:\AI).LinkType` is `Junction`.
+
+### Step 3. Your settings (only for remote access)
+On a single PC, skip this: the gateway works without `northstar.json`. For remote access, copy `C:\AI\config\northstar.example.json` to `C:\AI\config\northstar.json` and set `publicHost` to the PC's full tailnet name (no `https://`). Optional anywhere: `paths.example.json` to `paths.json` to move Studio/Chats/Code. Check: the files parse (`Get-Content ... | ConvertFrom-Json`).
+
+### Step 4. Engines (not in this repo)
+Download release builds, unzip, and copy **all** files from the zip into the folder (the exe needs its DLLs next to it):
+| Engine | From | Into | Must exist |
+|---|---|---|---|
+| llama.cpp, Windows x64 **CUDA 12** build (plus the matching `cudart` zip if the build asks for it) | github.com/ggml-org/llama.cpp/releases | `C:\AI\llama.cpp\` | `llama-server.exe` |
+| stable-diffusion.cpp, Windows x64 **CUDA 12** build | github.com/leejet/stable-diffusion.cpp/releases | `C:\AI\sd\` | `sd-server.exe` |
+Pick the newest release whose asset names say `win`, `x64` and `cuda12`/`cu12`. If the sd.cpp release has no `sd-server.exe`, say so and ask the user (it may need a newer release or a build). Check: `& C:\AI\llama.cpp\llama-server.exe --version` and `& C:\AI\sd\sd-server.exe --help` both print without a missing-DLL error.
+
+### Step 5. Choose and install models
+**Research first, don't copy.** Follow `docs/INSTALL-MODELS.md` section 2: ask the user about hardware and priorities, search the web for the current best options per slot, filter by runtime support / VRAM fit / license, present 2-3 candidates with trade-offs, let the user choose. Then download from the model's official or trusted repository (check sizes), write `C:\AI\config\chat-model.json` and `code-model.json` from the `*.example.json` files, and write `C:\AI\config\models.json` from `models.example.json` for any image models (INSTALL-MODELS section 3). The `download-*.ps1` scripts are examples of how to script a resumable download; copy and edit them, don't run them blindly.
+**Fit the model to the machine.** Rough guide by VRAM (tune `ctx`, `cpu_moe`, `kv_type` in the config; these are starting points to adjust, not tested recommendations):
+| VRAM | Starting points |
+|---|---|
+| 24 GB+ | `cpu_moe` 0, larger `ctx` |
+| about 12 GB | a larger MoE model with some experts on the CPU (`cpu_moe`), moderate `ctx`, q8_0 KV cache |
+| about 8 GB | lower `ctx`, higher `cpu_moe`, or a smaller quantization; large image models will be slow. **[UNKNOWN]** not tested |
+| under 8 GB | a small dense GGUF for chat; skip the large image models. **[UNKNOWN]** not tested |
+Only add `extra_args` your chosen model's card recommends. **Check:** every file you downloaded exists with the expected size, and `mode.ps1 llm` prints `ok` (it stops with a clear message if no model is configured).
+
+### Step 6. Voice and music (optional)
+`C:\AI\tools\setup-audio.ps1`, then `install-ffmpeg.ps1`, then `prefetch-music-models.ps1`. Check: `C:\AI\audio\voice\.venv\Scripts\python.exe` and `C:\AI\audio\ace-step\.venv` exist. Skip this and the page's Voice/Music tabs will report "not installed".
+
+### Step 6b. Clip (optional)
+`C:\AI\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\AI\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys). Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\AI\clip\home\config.json`.
+
+### Step 7. Start the gateway
+Quick test first (works anywhere, stops when the window closes): `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\gateway.ps1`.
+To start it automatically at boot (admin PowerShell, **[STOP]** until the user agrees):
+```powershell
+$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\AI\gateway.ps1'
+$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask 'Northstar Gateway' -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $p -Settings $s
+Start-ScheduledTask 'Northstar Gateway'
+```
+(Action, user mode and run level match the original setup; the restart/battery settings are the same ones this repo's other tasks use.)
+Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Northstar in a browser on this PC**. If not, read `C:\AI\logs\gateway.log`. For a single-PC user, the core install is now done.
+
+### Step 8. Remote access *(bonus)*
+```powershell
+& 'C:\Program Files\Tailscale\tailscale.exe' serve --bg --https=443 http://127.0.0.1:1240
+```
+Check: `tailscale serve status` lists `https://<publicHost>` proxying `127.0.0.1:1240`, and `https://<publicHost>/` opens the page from **another** device on the tailnet. Never use `tailscale funnel`.
+
+### Step 9. Code workspace (optional; needs Tailscale, see section 3)
+As the gateway's Windows user: `powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1`. It installs OpenCode 2 (pinned version, hash-checked), locks `%ProgramData%\opencode` to administrators, writes `C:\AI\secrets\opencode-password.txt`, and publishes port 8443 (so Tailscale must be installed first). Do **not** read the password for the user: tell them to open that file themselves, or set their own with `scripts\set-opencode-login.ps1` (docs/SECRETS.md; that script needs the second-machine SSH setup, or run its steps by hand on the PC).
+Check: open the tailnet address, choose Code; `mode.ps1 code` prints `ok`; `Get-NetTCPConnection -LocalPort 4096,4097 -State Listen` shows both; signing in works.
+
+### Step 10. A second machine *(bonus)*
+Only for users who deploy or back up from another Windows PC.
+1. Copy `northstar.config.example.json` to `northstar.config.json` and fill in `publicUrl`, `desktopSsh` (`user@host-pc-ip-or-name`), `laptopRoot`, and `desktopRoot` if Northstar is not in `C:\AI` on the desktop.
+2. `scripts\deploy.ps1` pushes later changes (SSH from step 1).
+3. `tests\smoke.ps1` is the post-deploy check. Playwright tests need `NORTHSTAR_URL`.
+4. `NorthstarLauncher.pyw` (run with pythonw) opens the page as an app window; put a portable ungoogled-chromium in `app\engine\` for a private window, else it uses Firefox.
+
+### Step 11. Final verification
+| Test | Expected |
+|---|---|
+| `tests\smoke.ps1 -Base http://127.0.0.1:1240` | 7 lines starting `ok` |
+| Chat: send "hello" | Reply streams (first load ~1 min) |
+| Studio > Image fast > a short prompt | Image appears, saved under `C:\Northstar\Studio\<yyyy-MM>\` |
+| Reboot (if the boot task was created) and don't sign in | `http://127.0.0.1:1240/` still loads |
+| *(bonus)* page opens from a phone on the tailnet | Northstar loads, dark theme, no Google requests |
+| *(optional)* Code | Sign in, create a project, the model answers |
+
+### Known sharp edges for installers
+- Hard-coded `C:\AI` paths: keep the junction, don't relocate Engine.
+- The first image or music load is slow (model load); the loading screen is normal.
+- Image mode starts the model named under `preload` in `C:\AI\config\models.json`, and the gateway's profiles come from the same file. Without it, image mode fails with a message saying so.
+- Port 8080 is avoided on purpose; Northstar uses 1240, 1234, 8099, 4096, 4097, 8001, 8002, 8443.

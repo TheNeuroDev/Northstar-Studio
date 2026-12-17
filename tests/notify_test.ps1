@@ -8,7 +8,7 @@ $tmp = Join-Path $env:TEMP "ns-notify-$([guid]::NewGuid().ToString('N').Substrin
 # What gateway.ps1 gives the module.
 $LlmCfgDir = $tmp; $Root = $tmp; $Code = 'http://127.0.0.1:9'; $PublicHost = 'desk.example.ts.net'
 $Json = New-Object Web.Script.Serialization.JavaScriptSerializer; $Utf8 = New-Object Text.UTF8Encoding($false)
-$Pending = @{}; $Tasks = @{}
+$Pending = @{}; $Tasks = @{}; $AgentJobs = New-Object System.Collections.ArrayList   # as gw\agentjob.ps1 sets it
 function Log($m) {}
 function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 . (Join-Path $PSScriptRoot '..\desktop\gw\notify.ps1')

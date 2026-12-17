@@ -1,0 +1,48 @@
+# Troubleshooting Northstar
+
+Moved out of `AGENTS.md` (12. Troubleshooting) so assistants only read it when the task needs it. Start with `AGENTS.md`.
+
+Read-only checks to give the user (PowerShell on the host PC):
+
+```powershell
+Get-ScheduledTask 'Northstar Gateway' | Select-Object TaskName, State
+Get-NetTCPConnection -State Listen -LocalPort 1240,1234,8099,4096,4097,8001,8002 -ErrorAction SilentlyContinue |
+  Select-Object LocalPort, @{n='Process';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}}
+Invoke-RestMethod http://127.0.0.1:1240/gw/status | ConvertTo-Json -Depth 4
+& 'C:\Program Files\Tailscale\tailscale.exe' status
+& 'C:\Program Files\Tailscale\tailscale.exe' serve status
+nvidia-smi --query-gpu=memory.used,memory.total,power.draw,utilization.gpu --format=csv
+Get-ChildItem C:\AI\logs -File | Sort-Object LastWriteTime -Descending | Select-Object -First 8 Name, LastWriteTime, Length
+Get-Content C:\AI\logs\gateway.log -Tail 40
+```
+
+| Symptom | Likely cause | Check / do |
+|---|---|---|
+| Page won't load | Gateway down; or (remote access) the client's Tailscale is off, a VPN is in the way, or the host PC is offline | Single PC: the checks above, then `http://127.0.0.1:1240/`. Remote: Tailscale on, VPN split tunnel, `tailscale status`. Restart the gateway (below) only with OK. |
+| Broke right after a deploy | Bad deploy | Roll back from the newest `C:\AI\archive\deploy-*` (below). |
+| Page unstyled | Extension rewriting CSS, stale cache | Clean app window, hard refresh. |
+| Stuck loading a mode | Engine slow/failed, VRAM held | `/gw/status` → `switching`; tail the engine log; `nvidia-smi`. `mode.ps1 stop`, then pick the mode again. |
+| 409 `media-busy` | A Studio job is running | Wait, or force (the job is lost). |
+| Task result missing after a restart | Gateway restart forgets running tasks | Re-run. |
+| Code sign-in fails | Wrong login, gate down | Reset with `set-opencode-login.ps1`; `mode.ps1 gate`; `code-gate.log`. |
+| Code workspace blank | GPU not in Code mode, OpenCode down | `/gw/status` engine = `code`; click Code again; `opencode.log`. |
+| "Open from the tailnet address" | Opened via localhost | Use `https://<publicHost>/`; check `northstar.json`. |
+
+Reversible fixes (still ask first):
+
+```powershell
+# Restart the gateway
+Stop-ScheduledTask -TaskName 'Northstar Gateway'
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Start-Sleep 2; Start-ScheduledTask -TaskName 'Northstar Gateway'; Start-Sleep 4
+[bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
+
+# Stop all GPU engines
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 stop
+
+# Roll back the last deploy (from a second machine: scripts\rollback.ps1 latest). On the PC itself: confirm the folder first, copy, then restart the gateway
+$b = Get-ChildItem C:\AI\archive -Directory -Filter 'deploy-*' | Sort-Object Name -Descending | Select-Object -First 1
+$b.FullName
+Copy-Item "$($b.FullName)\*.ps1" C:\AI\ -Force; Copy-Item "$($b.FullName)\web\*" C:\AI\web\ -Force; Copy-Item "$($b.FullName)\gw\*" C:\AI\gw\ -Force
+foreach ($d in 'tools', 'audio') { if (Test-Path "$($b.FullName)\$d") { Copy-Item "$($b.FullName)\$d\*" "C:\AI\$d\" -Force } }
+```
