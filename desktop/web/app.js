@@ -3904,7 +3904,7 @@ const Notify = (() => {
   $('#ntCopy').onclick = async () => { try { await navigator.clipboard.writeText(N.topic); toast('Topic copied.'); } catch { toast('Copy failed: select the topic and copy it.', 'error'); } };
   $('#ntNew').onclick = async () => {
     const b = $('#ntNew');
-    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Tap again: your phone stops getting pings until you subscribe again'; setTimeout(() => { b.classList.remove('armed'); b.textContent = 'New topic'; }, 4000); return; }
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Tap again'; toast('A new topic means your phone stops getting pings until you subscribe to the new one.'); setTimeout(() => { b.classList.remove('armed'); b.textContent = 'New topic'; }, 4000); return; }
     b.classList.remove('armed'); b.textContent = 'New topic';
     try { N = await post('/gw/notify/newtopic', {}); render(); } catch (e) { toast(e.message, 'error'); }
   };
