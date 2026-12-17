@@ -28,7 +28,7 @@
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
-#   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on}   Chat memory (gw\memory.ps1)
+#   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, aboutpc, mcp, mcp_add, mcp_remove}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
@@ -985,6 +985,9 @@ function Handle($ctx) {
     if (-not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { Send-Json $ctx 403 @{ error = 'local only' }; return }
     # The Code agent's own Windows user may not use the gateway at all (gw\agentguard.ps1).
     $why = Test-AgentCaller $req
+    $fromAgent = $false
+    # One exception: saving a memory note, while the user has "save automatically" on (gw\memory.ps1).
+    if ($why -eq 'Northstar Code agent' -and (Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath)) { $why = ''; $fromAgent = $true }
     if ($why) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $why"; Send-Json $ctx 403 @{ error = 'Not allowed from the Code agent.' }; return }
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
@@ -996,7 +999,7 @@ function Handle($ctx) {
         if ($o -and $o -notmatch $OriginOk) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
-    if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path)) { return }
+    if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
