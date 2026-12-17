@@ -29,6 +29,7 @@
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/notify, POST /gw/notify {on, server, topic, details, quiet, types} | newtopic | test | send {text}   phone pings via ntfy (gw\notify.ps1)
+#   POST /gw/agent/job {session, mode, prompt, note, options} | /gw/agent/job/cancel   the Code agent's Studio jobs (gw\agentjob.ps1)
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
@@ -495,6 +496,7 @@ function Status {
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
+        agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
     }
 }
 
@@ -734,6 +736,45 @@ function Tick-Music($t) {
     }
 }
 
+# Start a voice or music task (the page's /gw/voice/tts and /gw/music, and the Code agent's Studio jobs, gw\agentjob.ps1).
+# The caller checks that the engine is ready.
+function Start-Voice($data) {
+    $t = New-Task 'voice' @{ text = [string]$data['text']; voice = [string]$data['voice'] }
+    $t.stage = 'speaking'
+    $t.http = $Http.PostAsync("$Voice/tts", (JsonBody @{ text = $t.text; voice = $t.voice; temperature = $data['temperature'] }), $t.cts.Token)
+    return $t
+}
+function Start-Music($data) {
+    $duration = [Math]::Max(10, [Math]::Min(300, [double]$(if ($data['duration']) { $data['duration'] } else { 60 })))
+    $lyrics = [string]$data['lyrics']
+    if ($data['instrumental']) { $lyrics = '[Instrumental]' }
+    # MP3 needs ffmpeg on ACE-Step's PATH (tools\install-ffmpeg.ps1; mode.ps1 adds C:\AI\tools\ffmpeg\bin).
+    $body = [ordered]@{
+        prompt = [string]$data['prompt']; lyrics = $lyrics; audio_duration = $duration; batch_size = 1
+        audio_format = 'mp3'; inference_steps = 8; thinking = $true; vocal_language = 'en'
+        use_random_seed = -not $data['seed']; seed = $(if ($data['seed']) { [int]$data['seed'] } else { -1 })
+    }
+    $t = New-Task 'music' @{ prompt = $body.prompt; lyrics = $lyrics; duration = $duration; body = $body }
+    if ($data['auto_lyrics'] -and -not $data['instrumental']) {
+        # "Write the lyrics for me": first have ACE-Step's LM turn the style into a caption, lyrics, BPM
+        # and key (/v1/create_sample), then generate with those and the user's length. (use_format
+        # only polishes given text: with empty lyrics the small LM drifted genre and wrote none.
+        # release_task's own sample mode would also replace the user's length with the LM's.)
+        $t.stage = 'writing'
+        $t.http = $Http.PostAsync("$Music/v1/create_sample", (JsonBody @{ query = "$($body.prompt) (a $([int]$duration)-second song)"; instrumental = $false; vocal_language = 'en' }), $t.cts.Token)
+    } else {
+        $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body), $t.cts.Token)
+    }
+    return $t
+}
+# Remember an sd-server job so its result is saved to the archive (the page's jobs pass through Proxy-Done).
+function Add-Pending($gen, $jobId, $request, $meta) {
+    $sp = $request['sample_params']
+    $slim = @{ prompt = $request['prompt']; width = $request['width']; height = $request['height']; seed = $request['seed']
+               sample_params = @{ sample_steps = $(if ($sp) { $sp['sample_steps'] } else { $null }) } }
+    $Pending[[string]$jobId] = @{ submitted = NowMs; request = $slim; meta = $meta; preview = $null; gen = $gen; status = 'queued' }
+}
+
 # ---------------- icons (drawn once) ----------------
 function Make-Icon($size, $path) {
     $bmp = New-Object Drawing.Bitmap($size, $size)
@@ -958,12 +999,9 @@ function Proxy-Done($ctx, $task, $st, $late) {
         try {
             $job = $Json.DeserializeObject($Utf8.GetString($bytes))
             $request = @{}; try { $request = $Json.DeserializeObject($Utf8.GetString($body)) } catch {}
-            $sp = $request['sample_params']
-            $slim = @{ prompt = $request['prompt']; width = $request['width']; height = $request['height']; seed = $request['seed']
-                       sample_params = @{ sample_steps = $(if ($sp) { $sp['sample_steps'] } else { $null }) } }
             $hm = [string]$req.Headers['X-Northstar-Meta']; if (-not $hm) { $hm = [string]$req.Headers['X-Lumen-Meta'] }   # X-Lumen-*: pre-rename page still open; remove on or after 2026-12-24
             $meta = @{}; try { if ($hm) { $meta = $Json.DeserializeObject($hm) } } catch {}
-            $Pending[[string]$job['id']] = @{ submitted = NowMs; request = $slim; meta = $meta; preview = $null; gen = $gen; status = 'queued' }
+            Add-Pending $gen $job['id'] $request $meta
         } catch { Log "could not track job: $_" }
     }
     # A job passing by: keep its preview; save it when finished, before the page asks for the gallery.
@@ -996,9 +1034,9 @@ function Handle($ctx) {
     # The Code agent's own Windows user may not use the gateway at all (gw\agentguard.ps1).
     $why = Test-AgentCaller $req
     $fromAgent = $false
-    # Two exceptions, each only while the user's switch allows it: saving a memory note (gw\memory.ps1) and the
-    # agent's notify tool (gw\notify.ps1).
-    if ($why -eq 'Northstar Code agent' -and ((Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentNotify $req.HttpMethod $req.Url.AbsolutePath))) { $why = ''; $fromAgent = $true }
+    # Three exceptions, each only while the user's switch allows it: saving a memory note (gw\memory.ps1), the
+    # agent's notify tool (gw\notify.ps1) and its studio_job tool (gw\agentjob.ps1).
+    if ($why -eq 'Northstar Code agent' -and ((Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentNotify $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentJobCall $req.HttpMethod $req.Url.AbsolutePath))) { $why = ''; $fromAgent = $true }
     if ($why) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $why"; Send-Json $ctx 403 @{ error = 'Not allowed from the Code agent.' }; return }
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
@@ -1012,6 +1050,7 @@ function Handle($ctx) {
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
+    if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
@@ -1117,6 +1156,11 @@ function Handle($ctx) {
         $engine = [string]$data['engine']; $profile = [string]$data['profile']
         Chat-Log (Caller $ctx) "gpu request: $engine $profile force=$([bool]$data['force'])"
         if ($engine -notin 'image', 'voice', 'music', 'llm', 'code') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        # The Code agent's Studio job holds the GPU (gw\agentjob.ps1): wait, or force = stop that job.
+        if (AgentJob-HoldsGpu) {
+            if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
+            Stop-AgentJob 'the user needed the GPU for something else'
+        }
         $script:Parked = $false
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
         if ($profile -eq 'edit') { $profile = $EditProfile }   # older pages ask for 'edit'
@@ -1152,6 +1196,10 @@ function Handle($ctx) {
         # Free the GPU (mode.ps1 stop), e.g. before gaming. 409 'in-use' while a job, chat answer or clip runs, unless force.
         $data = Read-Json $ctx
         Chat-Log (Caller $ctx) "gpu unload force=$([bool]$data['force'])"
+        if (AgentJob-HoldsGpu) {
+            if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'in-use'; status = (Status) }; return }
+            Stop-AgentJob 'the user freed the GPU'
+        }
         if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return }
         $st = Status
         $script:Parked = $true
@@ -1181,37 +1229,12 @@ function Handle($ctx) {
     }
     if ($m -eq 'POST' -and $path -eq '/gw/voice/delete') { Relay $ctx "$Voice/voices/delete" 'POST' (Read-Json $ctx); return }
     if ($m -eq 'POST' -and $path -eq '/gw/voice/tts') {
-        $data = Read-Json $ctx
         if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
-        $t = New-Task 'voice' @{ text = [string]$data['text']; voice = [string]$data['voice'] }
-        $t.stage = 'speaking'
-        $t.http = $Http.PostAsync("$Voice/tts", (JsonBody @{ text = $t.text; voice = $t.voice; temperature = $data['temperature'] }), $t.cts.Token)
-        Send-Json $ctx 202 @{ task = $t.id }; return
+        Send-Json $ctx 202 @{ task = (Start-Voice (Read-Json $ctx)).id }; return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/music') {
-        $data = Read-Json $ctx
         if (-not (Engine-Ready 'music')) { Send-Json $ctx 409 @{ error = 'needs-music-engine' }; return }
-        $duration = [Math]::Max(10, [Math]::Min(300, [double]$(if ($data['duration']) { $data['duration'] } else { 60 })))
-        $lyrics = [string]$data['lyrics']
-        if ($data['instrumental']) { $lyrics = '[Instrumental]' }
-        # MP3 needs ffmpeg on ACE-Step's PATH (tools\install-ffmpeg.ps1; mode.ps1 adds C:\AI\tools\ffmpeg\bin).
-        $body = [ordered]@{
-            prompt = [string]$data['prompt']; lyrics = $lyrics; audio_duration = $duration; batch_size = 1
-            audio_format = 'mp3'; inference_steps = 8; thinking = $true; vocal_language = 'en'
-            use_random_seed = -not $data['seed']; seed = $(if ($data['seed']) { [int]$data['seed'] } else { -1 })
-        }
-        $t = New-Task 'music' @{ prompt = $body.prompt; lyrics = $lyrics; duration = $duration; body = $body }
-        if ($data['auto_lyrics'] -and -not $data['instrumental']) {
-            # "Write the lyrics for me": first have ACE-Step's LM turn the style into a caption, lyrics, BPM
-            # and key (/v1/create_sample), then generate with those and the user's length. (use_format
-            # only polishes given text: with empty lyrics the small LM drifted genre and wrote none.
-            # release_task's own sample mode would also replace the user's length with the LM's.)
-            $t.stage = 'writing'
-            $t.http = $Http.PostAsync("$Music/v1/create_sample", (JsonBody @{ query = "$($body.prompt) (a $([int]$duration)-second song)"; instrumental = $false; vocal_language = 'en' }), $t.cts.Token)
-        } else {
-            $t.http = $Http.PostAsync("$Music/release_task", (JsonBody $body), $t.cts.Token)
-        }
-        Send-Json $ctx 202 @{ task = $t.id }; return
+        Send-Json $ctx 202 @{ task = (Start-Music (Read-Json $ctx)).id }; return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/debug') { Handle-Debug $ctx; return }
     if ($path -like '/gw/llm/*' -and (Handle-LlmStream $ctx $m $path)) { return }
@@ -1477,6 +1500,8 @@ function Start-LlmProxy($ctx, $target, $chat) {
 # Code: uploads and GitHub imports (background runspaces).
 . "$Root\gw\code.ps1"
 . "$Root\gw\agentguard.ps1"
+# The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
+. "$Root\gw\agentjob.ps1"
 
 function Reap-LlmJobs {
     for ($i = $LlmJobs.Count - 1; $i -ge 0; $i--) {
@@ -1532,6 +1557,7 @@ while ($listener.IsListening) {
     try { Tick-Tasks } catch { Log "task error: $_" }
     try { Tick-Energy } catch { Log "energy error: $_" }
     try { Tick-Notify } catch { Log "notify error: $_" }
+    if ($AgentJobs.Count) { try { Tick-AgentJob } catch { AgentJob-Error "$_" } }
     if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
