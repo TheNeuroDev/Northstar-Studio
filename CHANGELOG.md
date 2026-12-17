@@ -5,6 +5,7 @@ One line per push, newest first. AI assistants: read this to see what changed si
 - 2026-12-17: Phone pings: New topic button moved next to Copy; Android-only "open in ntfy" link removed.
 - 2026-12-17: Phone pings sheet shows just the topic name (ntfy refuses the full link when subscribing).
 - 2026-12-17: Phone pings through ntfy (bell in the top bar, off by default): Studio jobs, Code done or waiting for an OK, and the Code agent's own `notify` tool. Every ping type is a switch, plus details on/off, quiet hours and a Coming up list.
+- 2026-12-16: Code workspace opens up to 4x faster on slow links: the sign-in gate asked OpenCode for uncompressed files (4.2 MB), now they arrive compressed (about 1 MB). While it opens, a loading screen shows a real progress bar (megabytes downloaded, then OpenCode starting) over a starfield; Code > Settings > Look > Loading animation turns the animation off on that device.
 - 2026-12-17: One memory for Chat and Code. Both models can save notes by themselves ("Save automatically", on by default, a switch in Chat and in Code settings); Code's agent saves through a `remember` tool.
 - 2026-12-16: Code Settings > What the agent knows: work habits and "about this PC" switches, a Your profile box, and skills (a Northstar guide plus your own in config\skills).
 - 2026-12-16: Code on OpenCode 2: the chats list came back as one blank chat and deleting a project left its chats behind (a PowerShell array was wrapped twice). Fixed.

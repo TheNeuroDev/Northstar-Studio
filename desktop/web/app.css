@@ -857,6 +857,25 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 .ws-name span { overflow: hidden; text-overflow: ellipsis; }
 .ws-stage { position: relative; flex: 1; min-height: 0; background: #0b0b0f; }
 .ws-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #0b0b0f; }
+/* Loading screen over OpenCode while its page loads: starfield (canvas), the mark, a real progress bar. .still = animation off. */
+.ws-load { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse 70% 60% at 50% 46%, #17121f 0%, #0b0b0f 70%); transition: opacity .4s var(--ease); }
+.ws-load[hidden] { display: none; }
+.ws-load.out { opacity: 0; pointer-events: none; }
+.ws-load-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ws-load-sky[hidden] { display: none; }
+.ws-load-card { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(340px, 82%); text-align: center; }
+.ws-load-card::before { content: ""; position: absolute; inset: -44px -56px; z-index: -1; background: radial-gradient(closest-side, rgba(11,11,15,.9), rgba(11,11,15,.6) 60%, transparent); }
+.ws-load-glow { position: absolute; top: -40px; left: 50%; width: 150px; height: 150px; margin-left: -75px; z-index: -1; border-radius: 50%; background: var(--grad); filter: blur(40px); opacity: .45; animation: breathe 2.6s ease-in-out infinite; pointer-events: none; }
+.ws-load-mark { width: 56px; height: 56px; border-radius: 17px; box-shadow: 0 10px 40px rgba(255,93,143,.35); }
+.ws-load-mark svg { width: 28px; height: 28px; animation: twinkle 3.2s ease-in-out infinite; }
+@keyframes twinkle { 50% { transform: rotate(45deg) scale(.84); } }
+.ws-load-title { max-width: 100%; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 600; letter-spacing: -.01em; color: var(--text); }
+.ws-load-bar { position: relative; width: 100%; height: 6px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; }
+.ws-load-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 6px; background: var(--grad); transition: width .35s var(--ease); box-shadow: 0 0 14px rgba(255,93,143,.55); overflow: hidden; }
+.ws-load-bar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.5), transparent) no-repeat; background-size: 40% 100%; animation: sweep 1.6s linear infinite; }
+.ws-load-text { min-height: 16px; font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ws-load.still .ws-load-glow, .ws-load.still .ws-load-mark svg, .ws-load.still .ws-load-bar i::after { animation: none; }
+.code-ws[data-tab]:not([data-tab="ws"]) .ws-stage > .ws-load { visibility: hidden; }
 .ws-auth { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px; background: rgba(7,7,10,.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .ws-auth[hidden] { display: none; }
 .ws-auth .card { width: min(420px, 100%); padding: 26px 24px 22px; border-radius: 20px; border: 1px solid var(--line-2); background: rgba(16,16,22,.96); box-shadow: 0 40px 100px -30px rgba(0,0,0,.9); }
