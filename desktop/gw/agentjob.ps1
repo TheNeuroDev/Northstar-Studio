@@ -53,7 +53,7 @@ function AgentJob-Image($prompt, $o) {
     $n = [Math]::Max(1, [Math]::Min(4, [int]$(if ($o['count']) { $o['count'] } else { 1 })))
     $body = [ordered]@{ prompt = $prompt; negative_prompt = ''; width = [int]$w; height = [int]$h; seed = [int](Get-Random -Maximum 2147483647)
                         batch_count = $n; output_format = 'png'; output_compression = 100; sample_params = $sp }
-    return @{ profile = $prof; body = $body; meta = @{ model = [string]$ui.labels[$key]; mode = 'create' } }
+    return @{ profile = $prof; body = $body; meta = @{ model = [string]$ui.labels[$key]; mode = 'create'; agent = $true } }
 }
 
 function New-AgentJob($data) {
@@ -176,7 +176,7 @@ function Tick-AgentJob {
             if (((Get-Date) - $j.at).TotalMinutes -gt $AgentJobMax) { Stop-AgentJob "it ran longer than $AgentJobMax minutes"; return }
             switch ($j.mode) {
                 'voice' {
-                    if (-not $j.task) { $j.task = (Start-Voice @{ text = $j.prompt; voice = [string]$j.opts['voice'] }).id; return }
+                    if (-not $j.task) { $t = Start-Voice @{ text = $j.prompt; voice = [string]$j.opts['voice'] }; $t.agent = $true; $j.task = $t.id; return }
                     $t = $Tasks[$j.task]
                     if (-not $t -or $t.status -eq 'running') { return }
                     if ($t.status -ne 'done') { AgentJob-Fail $j "Studio said: $($t.error)"; return }
@@ -186,6 +186,7 @@ function Tick-AgentJob {
                     if (-not $j.task) {
                         $j.task = (Start-Music @{ prompt = $j.prompt; lyrics = [string]$j.opts['lyrics']; duration = $j.opts['duration']
                                                   instrumental = [bool]$j.opts['instrumental']; auto_lyrics = (-not $j.opts['lyrics'] -and -not $j.opts['instrumental']) }).id
+                        $Tasks[$j.task].agent = $true   # no Studio ping: Code pings once the agent has carried on
                         return
                     }
                     $t = $Tasks[$j.task]

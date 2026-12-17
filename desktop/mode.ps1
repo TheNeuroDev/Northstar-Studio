@@ -79,13 +79,15 @@ function Get-Engine($name) {
 }
 
 function Stop-Others($keep) {
-    $any = $false
+    $gone = @()
     foreach ($e in 'llm', 'image', 'voice', 'music') {
         if ($e -eq $keep) { continue }
         $p = Get-Engine $e
-        if ($p) { $p | Stop-Process -Force -ErrorAction SilentlyContinue; $any = $true }
+        if ($p) { $p | Stop-Process -Force -ErrorAction SilentlyContinue; $gone += $p }
     }
-    if ($any) { Start-Sleep -Seconds 3 }
+    # Wait until they have really exited: a big model takes a while to hand its RAM back, and loading the next one
+    # meanwhile fills RAM, so Windows pages everything out (the gateway stalled for a minute at a time).
+    if ($gone) { $gone | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
 }
 
 # Start detached from this SSH session (Windows kills ordinary children when the session closes).

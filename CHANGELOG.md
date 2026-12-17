@@ -2,7 +2,8 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
-- 2026-12-17: Code agent hands work to Studio: a `studio_job` tool makes an image, speech or music. Northstar waits for the agent's turn to end, unloads the code model, runs the job, puts the file in the project's studio/ folder, loads the code model and wakes the agent with its note. A banner shows while the agent holds the GPU (Stop button); Code > Settings > Studio jobs turns it off.
+- 2026-12-17: Code agent hands work to Studio: a `studio_job` tool makes an image, speech or music. Northstar waits for the agent's turn to end, unloads the code model, runs the job, puts the file in the project's studio/ folder, loads the code model and wakes the agent with its note. Studio shows the render live; a banner shows while the engines switch (Stop button); one ping when the agent is done; Code > Settings > Studio jobs turns it off.
+- 2026-12-17: Engine switches wait for the old engine to exit before loading the next (two models in RAM at once made Windows page the gateway out, so pages hung for up to a minute). The gateway logs `slow:` when anything holds its loop.
 - 2026-12-17: Phone pings: New topic button moved next to Copy; Android-only "open in ntfy" link removed.
 - 2026-12-17: Phone pings sheet shows just the topic name (ntfy refuses the full link when subscribing).
 - 2026-12-17: Phone pings through ntfy (bell in the top bar, off by default): Studio jobs, Code done or waiting for an OK, and the Code agent's own `notify` tool. Every ping type is a switch, plus details on/off, quiet hours and a Coming up list.

@@ -600,13 +600,16 @@ function renderOverlay() {
     title.innerHTML = "Can't reach <em>your desktop.</em>";
     text.textContent = 'Check that the desktop is on and that Tailscale is connected on this device.';
     row.style.display = 'none';
-  } else if (st && st.agent_job && st.agent_job.stage !== 'waiting' && st.agent_job.stage !== 'waking' && (p || S.dismissed !== 'agent')) {
+  } else if (st && st.agent_job && ['switching', 'returning'].concat(p ? ['running'] : []).includes(st.agent_job.stage) && (p || S.dismissed !== 'agent')) {
     // The Code agent's Studio job holds the GPU (gw\agentjob.ps1). Anything asked for here waits for it, unless stopped.
+    // While it renders, this stays out of the way so Studio shows the job's progress like any other (unless the user
+    // asked for something that has to wait).
     show = true;
-    const what = { image: 'an image', voice: 'speech', music: 'music' }[st.agent_job.mode] || 'a Studio job';
+    const aj = st.agent_job, what = { image: 'an image', voice: 'speech', music: 'music' }[aj.mode] || 'a Studio job';
     title.innerHTML = 'Northstar Code is using <em>the GPU right now.</em>';
-    text.textContent = `It's making ${what} for the agent, then the agent carries on. You'll get a ping when it's done` +
-      (p ? `. ${p.label} starts after that.` : '.');
+    text.textContent = (aj.stage === 'returning' ? `The ${aj.mode === 'image' ? 'image' : aj.mode === 'voice' ? 'speech' : 'song'} is done. Loading Code again so the agent can carry on (about 2 minutes).`
+                       : aj.stage === 'switching' ? `Loading Studio to make ${what} for the agent.` : `It's making ${what} for the agent.`) +
+      ` You'll get a ping when the agent has finished.` + (p ? ` ${p.label} starts after that.` : '');
     $('#wakeLabel').textContent = 'Stop it and use the GPU'; go.disabled = false;
     go.onclick = () => post('/gw/agent/job/cancel', {}).then(() => toast('Stopped. The agent hears about it next time it runs.', 'info', 3200)).catch(x => toast(x.message, 'error')).finally(pollStatusSoon);
     cancel.textContent = p ? 'Cancel' : 'Hide';

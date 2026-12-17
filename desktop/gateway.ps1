@@ -285,7 +285,8 @@ function Save-Job($job) {
     $made = New-Object System.Collections.Generic.List[string]
     foreach ($im in $result['images']) { $eid = "$id-$([int]$im['index'])"; if (Find-Entry $eid) { $made.Add($eid) } }
     Energy-Close "job:$id" 'done' $made.ToArray()
-    [void](Notify 'studio' $(if ($made.Count -gt 1) { "$($made.Count) images finished" } else { 'Image finished' }) ([string]$req['prompt']) 'archive')
+    # The Code agent's own job (gw\agentjob.ps1): no ping here, Code pings once the agent has carried on.
+    if (-not ($meta -and $meta['agent'])) { [void](Notify 'studio' $(if ($made.Count -gt 1) { "$($made.Count) images finished" } else { 'Image finished' }) ([string]$req['prompt']) 'archive') }
     Log "saved $id ($($result['images'].Count) image(s))"
 }
 
@@ -309,8 +310,8 @@ function Poll-Pending {
             switch ([string]$job['status']) {
                 'completed' { Save-Job $job }
                 { $_ -in 'failed', 'cancelled' } {
-                    $Pending.Remove($id); Energy-Close "job:$id" ([string]$job['status']) $null
-                    if ([string]$job['status'] -eq 'failed') { [void](Notify 'studio' 'A Studio job failed' ([string]$job['error']) 'studio') }
+                    $pm = $Pending[$id]['meta']; $Pending.Remove($id); Energy-Close "job:$id" ([string]$job['status']) $null
+                    if ([string]$job['status'] -eq 'failed' -and -not ($pm -and $pm['agent'])) { [void](Notify 'studio' 'A Studio job failed' ([string]$job['error']) 'studio') }
                 }
             }
         } catch {
@@ -604,12 +605,12 @@ function Cancel-Task($t) {
 }
 function Fail-Task($t, $msg) {
     $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null
-    if ($t.kind -ne 'import') { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
+    if ($t.kind -ne 'import' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
 }
 function Done-Task($t, $entry) {
     $t.status = 'done'; $t.entry = $entry; $t.finished = Get-Date; Log "task $($t.id) done"
     if ($t.kind -ne 'import' -and $entry -and $entry['id']) { Energy-Close "task:$($t.id)" 'done' @([string]$entry['id']) }
-    if ($t.kind -ne 'import') { [void](Notify 'studio' "Studio $($t.kind) finished" $(if ($entry) { [string]$entry['prompt'] }) 'archive') }
+    if ($t.kind -ne 'import' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) finished" $(if ($entry) { [string]$entry['prompt'] }) 'archive') }
 }
 function Http-Error($r) {
     $body = $r.Content.ReadAsStringAsync().Result
@@ -1544,26 +1545,31 @@ $listener.Start()
 Log "gateway listening on $Port ($($Gallery.Count) saved items)"
 $task = $listener.GetContextAsync()
 $nextPoll = Get-Date
+# Every device shares this one loop, so anything that holds it up stalls every page. Log what did, to find it.
+$Lap = [Diagnostics.Stopwatch]::StartNew()
+function Lap-Check($what) { if ($Lap.ElapsedMilliseconds -ge 1500) { Log "slow: $what took $($Lap.ElapsedMilliseconds) ms (every page waited)" }; $Lap.Restart() }
 while ($listener.IsListening) {
     if ($task.Wait($(if ($Waits.Count) { 25 } else { 250 }))) {
         $ctx = $task.Result
         $task = $listener.GetContextAsync()
+        $Lap.Restart()
         try { Begin-Request $ctx } catch {
             Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.PathAndQuery): $_"
             try { Send-Json $ctx 500 @{ error = "$_" } } catch {}
         }
+        Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
     }
-    try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }
-    try { Tick-Tasks } catch { Log "task error: $_" }
-    try { Tick-Energy } catch { Log "energy error: $_" }
-    try { Tick-Notify } catch { Log "notify error: $_" }
-    if ($AgentJobs.Count) { try { Tick-AgentJob } catch { AgentJob-Error "$_" } }
+    $Lap.Restart(); try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }; Lap-Check 'Tick-Switch'
+    try { Tick-Tasks } catch { Log "task error: $_" }; Lap-Check 'Tick-Tasks'
+    try { Tick-Energy } catch { Log "energy error: $_" }; Lap-Check 'Tick-Energy'
+    try { Tick-Notify } catch { Log "notify error: $_" }; Lap-Check 'Tick-Notify'
+    if ($AgentJobs.Count) { try { Tick-AgentJob } catch { AgentJob-Error "$_" }; Lap-Check 'Tick-AgentJob' }
     if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
     if ($Waits.Count) { try { Reap-Waits } catch { Log "wait error: $_" } }
     if ((Get-Date) -ge $nextPoll) {
-        if ($Pending.Count) { try { Poll-Pending } catch { Log "poll error: $_" } }
+        if ($Pending.Count) { $Lap.Restart(); try { Poll-Pending } catch { Log "poll error: $_" }; Lap-Check 'Poll-Pending' }
         $nextPoll = (Get-Date).AddSeconds(1)
         if ((Get-Date) -ge $nextPrune) { $nextPrune = (Get-Date).AddDays(1); try { Prune-Trash } catch { Log "trash prune error: $_" }; Rotate-Log "$LogDir\gateway.log" }
     }
