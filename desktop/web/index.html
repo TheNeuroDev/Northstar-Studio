@@ -41,6 +41,9 @@
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.2 2 4.5 13.4h6.1L9.8 22l8.7-11.4h-6.1z"/></svg>
         <b id="costPillVal">–</b><span class="long">today</span>
       </button>
+      <button class="gpu-btn notify-btn" id="notifyBtn" type="button" aria-haspopup="dialog" aria-controls="notifySheet" aria-label="Phone pings" title="Phone pings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/></svg>
+      </button>
       <div class="engine" id="engine" data-state="unknown" role="status" aria-live="polite">
         <span class="dot"></span><span id="engineText">Connecting<span class="long"> to desktop</span>…</span>
       </div>
@@ -782,6 +785,37 @@
     <p class="priv-lead" id="dangerLead"></p>
     <ul class="priv-list" id="dangerList"></ul>
     <div class="sheet-actions"><button class="btn" id="dangerNo" type="button">Keep it safe</button><button class="btn danger solid" id="dangerYes" type="button">Turn it on</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="notifySheet" aria-label="Phone pings">
+  <div class="sheet-head"><h3>Phone <em>pings</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body nt" id="ntBody">
+    <label class="toggle"><span><b>Phone pings</b><small>A ping when something finishes or Code needs you, through the free ntfy app. Approvals still happen here, in the page.</small></span><input type="checkbox" id="ntOn"><span class="switch"></span></label>
+    <div id="ntSetup" hidden>
+      <div class="field"><div class="label"><span>Set up your phone</span></div>
+        <ol class="nt-steps">
+          <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">iPhone</a> or <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Android</a>.</li>
+          <li>In ntfy, tap <b>+</b> and subscribe to this topic (on Android, <a id="ntOpen" href="#">open it in ntfy</a>):<div class="nt-topic"><code id="ntTopic"></code><button class="btn inline" id="ntCopy" type="button">Copy</button></div></li>
+          <li><button class="btn inline" id="ntTest" type="button">Send a test ping</button> <small id="ntTestNote"></small></li>
+        </ol>
+        <small class="nt-note">Anyone who knows the topic can read your pings, so it's long and random. Keep it to yourself.</small>
+        <small class="nt-err" id="ntErr"></small>
+      </div>
+      <div class="field"><div class="label"><span>Ping me when</span></div><div class="toggles" id="ntTypes"></div></div>
+      <div class="field"><div class="label"><span>Privacy and quiet</span></div>
+        <div class="toggles">
+          <label class="toggle"><span><b>Include details</b><small>Prompts, project names and the agent's words. ntfy's server sees what's sent; off sends only what happened.</small></span><input type="checkbox" id="ntDetails"><span class="switch"></span></label>
+          <label class="toggle"><span><b>Quiet hours</b><small>Pings still arrive, without sound.</small></span><input type="checkbox" id="ntQuiet"><span class="switch"></span></label>
+        </div>
+        <div class="nt-times" id="ntQuietTimes" hidden><label>From <input class="text-input" type="time" id="ntFrom"></label><label>to <input class="text-input" type="time" id="ntTo"></label></div>
+      </div>
+      <div class="field"><div class="label"><span>Coming up</span><span>running now</span></div><div class="mem-list" id="ntComing"></div></div>
+      <div class="field"><div class="label"><span>Advanced</span></div>
+        <label class="nt-server">ntfy server <input class="text-input" id="ntServer" type="url" placeholder="https://ntfy.sh" autocomplete="off"></label>
+        <button class="btn inline" id="ntNew" type="button">New topic</button>
+      </div>
+    </div>
   </div>
 </dialog>
 

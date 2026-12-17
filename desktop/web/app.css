@@ -1398,3 +1398,20 @@ dialog.priv-sheet { width: min(520px, calc(100vw - 32px)); }
 .priv-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .priv-sheet .sheet-actions .btn { height: 44px; }
 @media (max-width: 900px) { dialog.priv-sheet { width: 100vw; } .mcp-card { flex-wrap: wrap; } .mcp-card .btn { width: 100%; } }
+
+/* phone pings sheet */
+.notify-btn.on { color: var(--accent, var(--text)); }
+.nt { display: flex; flex-direction: column; gap: 18px; }
+.nt-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+.nt-steps a { color: var(--text); }
+.nt-topic { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.nt-topic code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.3); border: 1px solid var(--line); font-size: 12.5px; color: var(--text); }
+.nt-note, .nt-err { display: block; margin-top: 8px; font-size: 12px; color: var(--faint); }
+.nt-err { color: var(--bad); }
+.nt-err:empty { display: none; }
+.nt-times { display: flex; gap: 12px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.nt-times label { display: flex; align-items: center; gap: 6px; }
+.nt-times .text-input { width: auto; }
+.nt-server { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.nt-ping { flex: none; font-size: 12px; color: var(--faint); padding: 3px 6px 0 0; }
+#ntNew.armed { color: var(--bad); border-color: var(--bad); }

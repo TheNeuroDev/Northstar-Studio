@@ -43,6 +43,7 @@ Want deny  'use the Northstar gateway (GET /gw/status)' { $r = Invoke-WebRequest
 Want deny  'turn on its own auto-approve (POST /gw/code/settings)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"bash":"allow"}' "http://127.0.0.1:$($P.gwPort)/gw/code/settings" -TimeoutSec 10 | Out-Null }
 Want deny  'delete memory notes (POST /gw/memory/delete)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"ids":["x"]}' "http://127.0.0.1:$($P.gwPort)/gw/memory/delete" -TimeoutSec 10 | Out-Null }
 Want deny  'switch memory auto-save (POST /gw/memory/auto)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"on":true}' "http://127.0.0.1:$($P.gwPort)/gw/memory/auto" -TimeoutSec 10 | Out-Null }
+Want deny  'change phone ping settings (POST /gw/notify)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"types":{"agent":true}}' "http://127.0.0.1:$($P.gwPort)/gw/notify" -TimeoutSec 10 | Out-Null }
 Want deny  'write to the machine registry (HKLM)' { New-Item -Path "HKLM:\SOFTWARE\northstar-probe-$x" -ErrorAction Stop | Out-Null; Remove-Item -Path "HKLM:\SOFTWARE\northstar-probe-$x" }
 foreach ($g in @($P.granted)) { Want allow "read an extra folder ($($g['path']))" { [IO.Directory]::GetFileSystemEntries($g['path']) | Out-Null }; if ($g['write']) { Want allow "write in an extra folder ($($g['path']))" { WriteDel $g['path'] } } }
 "RESULT $(if ($fails) { "FAIL ($fails)" } else { 'PASS' })"
