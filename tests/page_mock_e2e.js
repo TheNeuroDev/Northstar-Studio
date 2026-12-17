@@ -17,6 +17,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'http://northstar.test';
 const log = m => console.log(m);
 let USES = 0;   // POST /gw/use calls (model switches) the page sent
+let NT = null, NTSENT = 0;   // fake phone-ping settings, test pings sent
 let MEM = [], MEMAUTO = true, MEMON = true, LAST_START = null;   // fake Chat memory notes, and the last /gw/llm/start body
 let RUNNING = [], TASKS = {};   // work the fake desktop says is running, and its /gw/task answers
 // A fake archive of 60 images (more than one page of 40 tiles), newest first; DELETED keeps what Undo can bring back.
@@ -64,6 +65,15 @@ async function fakeGateway(route, mode) {
     else { DELETED = DELETED.filter(g => !want.has(g.id)); GALLERY = [...GALLERY, ...moved].sort((a, b) => b.created - a.created); }
     const ids = moved.map(g => g.id);
     return json(p === '/gw/delete' ? { removed: ids.length, ids } : { restored: ids.length, ids });
+  }
+  if (p === '/gw/notify' || p.startsWith('/gw/notify/')) {
+    NT = NT || { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdef0123', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: { studio: true, codeDone: true, codeAsk: true, agent: true } };
+    const out = () => json(Object.assign({}, NT, { labels: { studio: 'Studio jobs finish or fail', codeDone: 'Code finishes a reply', codeAsk: 'Code needs your OK', agent: 'The Code agent sends you a ping' }, coming: [{ what: 'Studio: music', ping: NT.on && NT.types.studio }], error: '', click: true }));
+    if (m === 'GET') return out();
+    const b = route.request().postDataJSON() || {};
+    if (p === '/gw/notify/test') NTSENT++;
+    if (p === '/gw/notify') { for (const k of ['on', 'details', 'server']) if (k in b) NT[k] = b[k]; if (b.types) Object.assign(NT.types, b.types); if (b.quiet) Object.assign(NT.quiet, b.quiet); }
+    return out();
   }
   const memOut = x => json(Object.assign({ enabled: MEMON, auto: MEMAUTO, items: MEM }, x));
   if (p === '/gw/memory') return memOut();
@@ -121,6 +131,25 @@ async function fakeGateway(route, mode) {
         await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900); await shot(v);
         check(await alive(), `${name}: ${v} opens`);
       }
+      // Phone pings: off by default; turning them on asks "Leave private mode?" first, then shows the setup.
+      NT = null; NTSENT = 0;
+      await page.click('#notifyBtn'); await page.waitForTimeout(300);
+      check(await page.isVisible('#notifySheet') && !(await page.isChecked('#ntOn')) && !(await page.isVisible('#ntSetup')), `${name}: phone pings open from the bell, off by default`);
+      await page.evaluate(() => document.querySelector('#ntOn').click());
+      check(await page.isVisible('#privSheet'), `${name}: turning pings on asks before leaving private mode`);
+      await page.click('#privYes');
+      await page.waitForFunction(() => !document.querySelector('#ntSetup').hidden, null, { timeout: 3000 }).catch(() => {});
+      check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote'), `${name}: pings on, the topic shows`);
+      await page.click('#ntTest'); await page.waitForFunction(() => /Sent/.test(document.querySelector('#ntTestNote').textContent), null, { timeout: 3000 }).catch(() => {});
+      check(NTSENT === 1, `${name}: Send a test ping reaches the gateway`);
+      check(await page.locator('#ntTypes .toggle').count() === 4 && /pings when done/.test(await page.textContent('#ntComing')), `${name}: a switch per ping type, and Coming up lists what's running`);
+      await page.evaluate(() => document.querySelector('#ntTypes input').click());
+      for (let i = 0; i < 30 && NT.types.studio; i++) await page.waitForTimeout(100);
+      check(NT.types.studio === false, `${name}: a ping type can be turned off`);
+      const fits = await page.evaluate(() => { const r = document.querySelector('#notifyBtn').getBoundingClientRect(); return r.right <= innerWidth && r.width > 0; });
+      check(fits, `${name}: the bell fits in the top bar`);
+      await shot('notify');
+      await page.keyboard.press('Escape');
       // Code > Settings: anything that reaches the internet asks "Leave private mode?" first; add-ons add and remove.
       AGENT = mkAgent();
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(700);

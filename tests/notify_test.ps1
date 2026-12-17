@@ -1,0 +1,48 @@
+# Phone pings (desktop\gw\notify.ps1): settings, quiet hours, what a ping sends, the agent's one allowed request.
+# No desktop, no ntfy account: pings go to a tiny local server.   powershell -File tests\notify_test.ps1
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Web.Extensions, System.Net.Http
+$fails = 0
+function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
+$tmp = Join-Path $env:TEMP "ns-notify-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $tmp | Out-Null
+# What gateway.ps1 gives the module.
+$LlmCfgDir = $tmp; $Root = $tmp; $Code = 'http://127.0.0.1:9'; $PublicHost = 'desk.example.ts.net'
+$Json = New-Object Web.Script.Serialization.JavaScriptSerializer; $Utf8 = New-Object Text.UTF8Encoding($false)
+$Pending = @{}; $Tasks = @{}
+function Log($m) {}
+function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+. (Join-Path $PSScriptRoot '..\desktop\gw\notify.ps1')
+try {
+    $n = Get-Notify
+    Check 'off by default, every ping type on, details on' (-not $n.on -and $n.details -and @($n.types.Values | Where-Object { -not $_ }).Count -eq 0)
+    Check 'a long random topic is made and kept' ($n.topic -match '^northstar-[0-9a-f]{20}$' -and (Get-Notify).topic -eq $n.topic)
+    Check 'off: no ping is sent' ($null -eq (Notify 'studio' 'Image finished' 'a cat' 'archive'))
+    $q = @{ on = $true; from = '22:00'; to = '07:00' }
+    Check 'quiet hours across midnight' ((Test-QuietNow $q ([datetime]'2026-01-01 23:30')) -and (Test-QuietNow $q ([datetime]'2026-01-01 06:59')) -and -not (Test-QuietNow $q ([datetime]'2026-01-01 12:00')))
+    Check 'quiet hours in one day' ((Test-QuietNow @{ on = $true; from = '13:00'; to = '14:00' } ([datetime]'2026-01-01 13:30')) -and -not (Test-QuietNow @{ on = $false; from = '13:00'; to = '14:00' } ([datetime]'2026-01-01 13:30')))
+    # A local stand-in for ntfy that records what arrives.
+    $port = Get-Random -Minimum 20000 -Maximum 40000
+    $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    $n.on = $true; $n.server = "http://127.0.0.1:$port"; Save-Notify $n
+    $recv = { $c = $l.GetContextAsync(); if (-not $c.Wait(5000)) { return $null }; $x = $c.Result
+        $body = (New-Object IO.StreamReader($x.Request.InputStream, $Utf8)).ReadToEnd()
+        $r = @{ path = $x.Request.Url.AbsolutePath; body = $body; title = $x.Request.Headers['Title']; click = $x.Request.Headers['Click']; prio = $x.Request.Headers['Priority'] }
+        $x.Response.StatusCode = 200; $x.Response.Close(); return $r }
+    $t = Notify 'studio' 'Image finished' 'a cat   on a hat' 'archive'; $r = & $recv; [void]$t.Wait(5000)
+    Check 'a ping goes to the topic, titled Northstar, with details' ($r.path -eq "/$($n.topic)" -and $r.title -eq 'Northstar' -and $r.body -eq 'Image finished: a cat on a hat' -and -not $r.prio)
+    Check 'tapping it opens the page' ($r.click -eq 'https://desk.example.ts.net/#archive')
+    $n.details = $false; $n.quiet = [ordered]@{ on = $true; from = '00:00'; to = '23:59' }; Save-Notify $n
+    $t = Notify 'studio' 'Image finished' 'a secret prompt' 'archive'; $r = & $recv; [void]$t.Wait(5000)
+    Check 'details off: only what happened is sent' ($r.body -eq 'Image finished')
+    Check 'quiet hours: sent silently' ($r.prio -eq '1')
+    $n.types.studio = $false; Save-Notify $n
+    Check 'a ping type switched off sends nothing' ($null -eq (Notify 'studio' 'Image finished' 'x' 'archive'))
+    Check 'the agent may ping only while its switch is on' ((Test-AgentNotify 'POST' '/gw/notify/send') -and -not (Test-AgentNotify 'POST' '/gw/notify') -and -not (Test-AgentNotify 'POST' '/gw/notify/newtopic'))
+    $n.types.agent = $false; Save-Notify $n
+    Check 'agent switch off: refused' (-not (Test-AgentNotify 'POST' '/gw/notify/send'))
+    $Tasks['t1'] = @{ status = 'running'; kind = 'music' }; $Pending['job_1'] = @{ meta = @{ mode = 'video' } }
+    $n.types.studio = $true; $c = Notify-ComingUp $n   # returns its array whole (no @(): that would wrap it twice)
+    Check 'Coming up lists running jobs and whether they ping' ($c.Count -eq 2 -and ($c | Where-Object { $_.what -eq 'Studio: music' -and $_.ping }) -and ($c | Where-Object { $_.what -eq 'Studio: video' }))
+    $l.Stop()
+} finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+if ($fails) { "notify_test: $fails FAILED"; exit 1 } else { 'notify_test: all passed' }
