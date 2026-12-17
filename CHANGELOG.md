@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-16: Code workspace opens up to 4x faster on slow links: the sign-in gate asked OpenCode for uncompressed files (4.2 MB), now they arrive compressed (about 1 MB). While it opens, a loading screen shows a real progress bar (megabytes downloaded, then OpenCode starting) over a starfield; Code > Settings > Look > Loading animation turns the animation off on that device.
 - 2026-12-16: Code Settings > What the agent knows: work habits and "about this PC" switches, a Your profile box, and skills (a Northstar guide plus your own in config\skills).
 - 2026-12-16: Code on OpenCode 2: the chats list came back as one blank chat and deleting a project left its chats behind (a PowerShell array was wrapped twice). Fixed.
 - 2026-12-16: Code with the agent wall: OpenCode installed by `setup-code.ps1` and files from a GitHub import kept the rights of the folder they were unpacked in (your temp folder), so the agent user couldn't run or read them. They're now copied in, or unpacked next to the project.
