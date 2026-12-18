@@ -23,6 +23,8 @@
 .md-ren { height: 34px; }
 @media (max-width: 900px) {
   .rail-manage { margin-top: 0; }
+  /* The name takes the whole first line; the buttons wrap under it (a shrinking name went one letter per line). */
   .md-row:not(.md-dl) { flex-wrap: wrap; }
+  .md-row:not(.md-dl) > .md-t { flex-basis: 100%; }
   .md-acts { margin-left: auto; }
 }
