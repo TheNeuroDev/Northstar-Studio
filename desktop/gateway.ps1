@@ -36,6 +36,7 @@
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, aboutpc, mcp, mcp_add, mcp_remove}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|use   models + storage, the Manage sheet (gw\models.ps1)
+#   GET  /gw/models/fit?use=, POST /gw/models/fit/install, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
 #   GET  /gw/code/tree|raw|zip|all, POST /gw/code/delete   Artifacts / Preview / Settings (gw\code.ps1)
@@ -242,6 +243,7 @@ function Start-LlmProxy($ctx, $target, $chat) {
 # Code: uploads and GitHub imports (background runspaces).
 . "$Root\gw\code.ps1"
 . "$Root\gw\models.ps1"   # models + storage: list, download, upload, rename, delete, use (the Manage sheet)
+. "$Root\gw\fit.ps1"      # model picks for this PC's hardware (llmfit) + a Hugging Face repo's GGUF files
 . "$Root\gw\agentguard.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
 . "$Root\gw\agentjob.ps1"

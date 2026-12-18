@@ -28,6 +28,8 @@ Only one engine holds the GPU at a time, so each slot only has to fit in VRAM on
 6. **Wire it in** (section 3), **test** it (Northstar's page, then `tests\smoke.ps1`), and record the choice in the user's *local* notes, not in this repo.
 7. Re-check periodically: the field moves fast.
 
+**A shortcut for the Chat / Code slot:** the page's Manage sheet > Add a model > *Suggested for this PC* runs [llmfit](https://github.com/AlexsJones/llmfit) (MIT) on the host PC: it reads the GPU, VRAM and RAM and rates the llama.cpp models in its catalogue for fit and speed, with their GGUF downloads. It is a starting point, not research: its catalogue can miss the newest or fine-tuned models, and speeds are estimates. "Get llmfit" puts its Windows build in `C:\AI\tools\llmfit\`; a copy you installed yourself (`winget install AlexsJones.llmfit`) works too.
+
 ## 3. Wiring a model in
 
 ### Chat / Code LLM

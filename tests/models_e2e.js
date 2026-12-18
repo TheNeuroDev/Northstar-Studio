@@ -13,12 +13,15 @@ const STATUS = { engine: 'llm', ready: true, image: 'off', llm: true, code: true
 const GB = 1073741824;
 
 function state() {
-  return { sent: [], downloads: [],
-    llm: [{ path: 'chat-model.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
+  return { sent: [], downloads: [], fit: false,
+    llm: [{ path: 'chat-model-Q4_K_M.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
           { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
-          { path: 'mmproj-chat.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
+          { path: 'chat-model-mmproj-F16.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
     image: [{ path: 'diffusion_models/fast.safetensors', bytes: 12 * GB, parts: 1, vision: false, complete: true, used: ['Image: Test Fast'] },
-            { path: 'vae/old-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: false, used: [] }] };
+            { path: 'vae/fast-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: true, used: ['Image: Test Fast'] },
+            { path: 'vae/old-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: false, used: [] },
+            { path: 'diffusion_models/vid-high-Q4_K_M.gguf', bytes: 9 * GB, parts: 1, vision: false, complete: true, used: [] },
+            { path: 'diffusion_models/vid-low-Q4_K_M.gguf', bytes: 9 * GB, parts: 1, vision: false, complete: true, used: [] }] };
 }
 function gateway(S) {
   return async route => {
@@ -33,6 +36,14 @@ function gateway(S) {
     if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
     if (p === '/gw/status') return json(STATUS);
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
+    // llmfit picks (gw\fit.ps1): not installed until "Get llmfit" is pressed.
+    if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
+      models: [{ name: 'org/Small-4B', params: '4B', params_b: 4, moe: false, category: 'Chat', fit: 'perfect', run: 'gpu', score: 90, tps: 50, mem: 5, quant: 'Q8_0', ctx: 32768, date: '2026-01-01', license: 'mit', caps: [], repos: ['a/Small-4B-GGUF'] },
+               { name: 'org/Big-35B-A3B', params: '35B', params_b: 35, moe: true, category: 'Multimodal', fit: 'good', run: 'moe_offload', score: 80, tps: 38, mem: 9, quant: 'Q6_K', ctx: 262144, date: '2026-06-01', license: 'apache-2.0', caps: ['vision', 'tool_use'], repos: ['b/Big-35B-A3B-GGUF', 'c/Big-35B-A3B-GGUF'] }] });
+    if (p === '/gw/models/fit/install') { S.sent.push({ p }); S.fit = true; return json({ ok: true, version: 'v1.1.26' }); }
+    if (p === '/gw/models/hf') { S.sent.push({ p, q: Object.fromEntries(u.searchParams) }); return json({ repo: u.searchParams.get('repo'), files: [
+      { path: 'Big-35B-A3B-Q4_K_M.gguf', bytes: 20 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf', bytes: 15 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00002-of-00002.gguf', bytes: 13 * GB },
+      { path: 'Big-35B-A3B-Q6_K_L.gguf', bytes: 29 * GB }, { path: 'mmproj-BF16.gguf', bytes: GB }, { path: 'mmproj-F16.gguf', bytes: GB }] }); }
     if (p.startsWith('/gw/models')) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
       if (m === 'POST') S.sent.push({ p, body, q: Object.fromEntries(u.searchParams) });
@@ -74,14 +85,24 @@ function gateway(S) {
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
     const last = () => S.sent[S.sent.length - 1] || {};
     const row = t => page.locator('#mdLlm .md-row, #mdImage .md-row').filter({ hasText: t });
+    const grp = t => page.locator('#modelsSheet details.md-group').filter({ has: page.locator('summary b', { hasText: t }) });
+    const openAll = async () => { await page.$$eval('#modelsSheet details.md-group', ds => ds.forEach(d => { d.open = true; })); await page.waitForTimeout(100); };
     ok(await page.locator('#railManage').isVisible(), `${sz}: Manage is in the rail`);
-    await page.click('#railManage'); await page.waitForSelector('#mdLlm .md-row');
+    await page.click('#railManage'); await page.waitForSelector('#mdLlm .md-group');
     ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Manage opens Models & files`);
     ok((await page.locator('#mdStorage .md-row').count()) === 4 && /300 GB free/.test(await page.textContent('#mdStorage')), `${sz}: your files and free space are listed`);
     ok(/Open Archive/.test(await page.textContent('#mdStorage')), `${sz}: Studio creations link to the Archive`);
-    ok((await row('chat-model.gguf').locator('.md-used span').allTextContents()).join() === 'Chat,Code', `${sz}: in-use badges show`);
+    // Files sit under the model they belong to, models in use first with a green tag, the rest under "Not currently used".
+    ok(!(await page.$$eval('#modelsSheet details.md-group', ds => ds.some(d => d.open))), `${sz}: models start folded`);
+    ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file are one model, tagged In use`);
+    const llmOrder = await page.$$eval('#mdLlm > *', ns => ns.map(n => n.classList.contains('md-sub') ? 'SUB' : n.dataset.name));
+    ok(llmOrder.join('|') === 'chat-model|SUB|example-35B-A3B-instruct-quantized-spare-model', `${sz}: unused models come under Not currently used (${llmOrder.join('|')})`);
+    ok(await grp('Test Fast').locator('summary .md-inuse').textContent() === 'In use · Image' && (await grp('Test Fast').locator('.md-row').count()) === 2, `${sz}: an image model's files sit under the image setting that uses them`);
+    ok(/Not currently used · 2 models · 18 GB/.test(await page.textContent('#mdImage .md-sub')) && (await grp('vid').locator('.md-row').count()) === 2, `${sz}: high/low parts of an unused model are grouped (${await page.textContent('#mdImage .md-sub')})`);
+    await openAll();
+    ok((await row('chat-model-Q4_K_M').locator('.md-used span').allTextContents()).join() === 'Chat,Code', `${sz}: in-use badges show`);
     ok(/not marked complete/.test(await row('old-vae').textContent()), `${sz}: an unfinished file says so`);
-    ok((await row('mmproj-chat').locator('button', { hasText: 'Use for' }).count()) === 0, `${sz}: a vision projector has no Use buttons`);
+    ok((await row('chat-model-mmproj').locator('button', { hasText: 'Use for' }).count()) === 0, `${sz}: a vision projector has no Use buttons`);
     const over = await page.evaluate(() => { const s = document.querySelector('#modelsSheet'); return s.scrollWidth - s.clientWidth; });
     ok(over <= 1, `${sz}: nothing sticks out sideways (${over}px)`);
     const squeezed = await page.$$eval('#modelsSheet .md-t', ts => ts.filter(t => t.offsetParent && t.getBoundingClientRect().width < 180).length);
@@ -90,11 +111,12 @@ function gateway(S) {
     await row('spare-model').locator('button', { hasText: 'Use for Code' }).click(); await page.waitForTimeout(400);
     ok(last().p === '/gw/models/use' && last().body.role === 'code' && last().body.path.endsWith('spare-model.gguf'), `${sz}: Use for Code sends role and file`);
     ok((await row('spare-model').locator('.md-used span').allTextContents()).join() === 'Code', `${sz}: the list shows the new Code model`);
+    ok(await row('spare-model').isVisible(), `${sz}: an open model stays open when the list redraws`);
 
     await row('spare-model').locator('.icon-btn[title="Rename"]').click();
     await page.fill('.md-ren', 'renamed.gguf'); await page.press('.md-ren', 'Enter'); await page.waitForTimeout(400);
     ok(last().p === '/gw/models/rename' && last().body.to === 'renamed.gguf', `${sz}: Rename sends the new name`);
-    ok((await row('renamed.gguf').count()) === 1, `${sz}: the renamed file is listed`);
+    await openAll(); ok((await row('renamed.gguf').count()) === 1, `${sz}: the renamed file is listed`);
 
     const del = row('renamed.gguf').locator('.ag-rm');
     await del.click(); ok(S.sent.length && last().p !== '/gw/models/delete', `${sz}: one tap on delete sends nothing`);
@@ -105,10 +127,13 @@ function gateway(S) {
     ok(last().body.force === true && (await row('renamed.gguf').count()) === 0, `${sz}: a 3rd tap deletes it anyway`);
     const vae = row('old-vae').locator('.ag-rm'); await vae.click(); await vae.click(); await page.waitForTimeout(400);
     ok((await row('old-vae').count()) === 0 && last().body.kind === 'image', `${sz}: an unused image file goes on the 2nd tap`);
+    const gdel = grp('vid').locator('summary .ag-rm'); await gdel.click(); await gdel.click(); await page.waitForTimeout(400);
+    ok(last().p === '/gw/models/delete' && last().body.paths.join() === 'diffusion_models/vid-high-Q4_K_M.gguf,diffusion_models/vid-low-Q4_K_M.gguf' && (await grp('vid').count()) === 0, `${sz}: deleting a model deletes all its files`);
+    ok(!(await page.locator('#mdImage .md-sub').count()), `${sz}: Not currently used goes away when nothing is unused`);
 
     ok(await page.locator('#mdGo').isDisabled(), `${sz}: Download waits for a link`);
     await page.click('#mdKind button[data-kind="image"]');
-    ok(await page.locator('#mdFolder').isVisible(), `${sz}: Image shows the folder picker`);
+    ok(await page.locator('#mdFolder').isVisible() && await page.locator('#mdFitBox').isHidden(), `${sz}: Image shows the folder picker, no llmfit picks`);
     await page.selectOption('#mdFolder', 'vae');
     await page.fill('#mdUrl', 'https://huggingface.co/x/y/resolve/main/new.safetensors'); await page.click('#mdGo'); await page.waitForTimeout(500);
     ok(last().p === '/gw/models/download' && last().body.kind === 'image' && last().body.folder === 'vae', `${sz}: Download sends link, kind and folder`);
@@ -120,7 +145,34 @@ function gateway(S) {
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#mdUpload')]);
     await fc.setFiles({ name: 'tiny.gguf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(4096, 1) }); await page.waitForTimeout(800);
     ok(last().p === '/gw/models/upload' && last().q.kind === 'llm' && last().q.name === 'tiny.gguf', `${sz}: Upload sends the file with its kind and name`);
-    ok((await row('tiny.gguf').count()) === 1 && await page.locator('#mdUpRow').isHidden(), `${sz}: the uploaded file is listed`);
+    await openAll(); ok((await row('tiny.gguf').count()) === 1 && await page.locator('#mdUpRow').isHidden(), `${sz}: the uploaded file is listed`);
+
+    // Suggested for this PC (llmfit, web/fit.js).
+    await page.click('#mdFitBox summary'); await page.waitForSelector('#mdFit button:has-text("Get llmfit")');
+    ok(!S.sent.some(x => x.p === '/gw/models/fit/install'), `${sz}: llmfit is only installed when asked`);
+    await page.click('#mdFit button:has-text("Get llmfit")'); await page.waitForSelector('#mdFit .fit-row');
+    ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
+    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · ~38 tok\/s · good fit · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed and fit`);
+    await page.selectOption('#mdFit .fit-sort', 'params');
+    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: Biggest sorts the picks`);
+    await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).locator('button', { hasText: 'Get' }).click();
+    await page.waitForSelector('#mdFit .fit-pick option[value*="Q6_K"]', { state: 'attached' });
+    ok(last().p === '/gw/models/hf' && last().q.repo === 'b/Big-35B-A3B-GGUF', `${sz}: Get lists the files of the first source`);
+    const pickSel = page.locator('#mdFit .fit-pick select').nth(1);
+    ok(await pickSel.inputValue() === 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf' && (await pickSel.locator('option').count()) === 3, `${sz}: llmfit's quality is picked, split parts are one choice (${await pickSel.inputValue()})`);
+    ok(/Big-35B-A3B-Q6_K\.gguf · 28\.0 GB/.test(await pickSel.locator('option:checked').textContent()), `${sz}: a split file shows its full size`);
+    ok(await page.locator('#mdFit .fit-vis input').isChecked(), `${sz}: a model that sees images gets its vision file`);
+    const before = S.sent.length;
+    await page.click('#mdFit .fit-pick button:has-text("Download")'); await page.waitForTimeout(600);
+    const dls = S.sent.slice(before).filter(x => x.p === '/gw/models/download').map(x => x.body);
+    ok(dls.length === 3 && dls.every(b => b.kind === 'llm') && dls[0].url === 'https://huggingface.co/b/Big-35B-A3B-GGUF/resolve/main/Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf'
+      && dls[1].url.endsWith('-00002-of-00002.gguf') && dls[2].url.endsWith('/mmproj-F16.gguf') && dls[2].name === 'Big-35B-A3B-Q6_K-mmproj-F16.gguf', `${sz}: Download fetches every part and a named vision file`);
+    ok(!(await page.locator('#mdFit .fit-pick').count()), `${sz}: the picker closes once it starts`);
+    const small = page.locator('#mdFit .fit-row').filter({ hasText: 'Small-4B' });
+    await small.locator('button', { hasText: 'Get' }).click(); await page.waitForTimeout(300);
+    ok(await small.locator('> .btn').isHidden() && !(await small.locator('.fit-vis input').isChecked()), `${sz}: while picking, Get hides; a text-only model doesn't tick the vision file`);
+    await small.locator('button', { hasText: 'Cancel' }).click();
+    ok(!(await small.locator('.fit-pick').count()) && await small.locator('> .btn').isVisible(), `${sz}: Cancel closes the picker`);
 
     await page.click('#mdStorage button:has-text("Open Archive")'); await page.waitForTimeout(500);
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)), `${sz}: Open Archive closes the sheet`);

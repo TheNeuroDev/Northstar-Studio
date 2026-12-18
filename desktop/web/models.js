@@ -4,6 +4,7 @@
 'use strict';
 const Models = (() => {
   let data = null, poll = null, kind = 'llm';
+  const opened = new Set();   // groups left open stay open when the list redraws
   const sheet = $('#modelsSheet');
   const GB = b => (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
   const size = b => (b >= 1073741824 ? GB(b) : fmtBytes(b));
@@ -46,10 +47,46 @@ const Models = (() => {
     if (cur) fs.value = cur;
     $('#mdHfNote').hidden = !!data.hf_token;
   }
+  // A model is often several files (split parts, a vision file, an image model's text encoder and VAE), so files are
+  // shown under the model they belong to: an image model = the image setting that uses them; anything else = the
+  // file name without its size/precision/part tags. Models in use first, each with a green "In use" tag.
+  const family = p => p.split('/').pop().replace(/\.(gguf|safetensors|ckpt|pt|pth|bin|onnx)$/i, '').replace(/-\d{5}-of-\d{5}$/, '')
+    .replace(/[-_.](UD[-_])?I?Q\d(_[A-Z0-9]+)*(?=$|[-_.])/gi, '').replace(/[-_.](bf16|fp16|f16|f32|fp32|fp8)(?=$|[-_.])/gi, '')
+    .replace(/(^|[-_.])mmproj(?=$|[-_.])/gi, '').replace(/[-_.](high|low)(noise)?(?=$|[-_.])/gi, '').replace(/^[-_.]+|[-_.]+$/g, '') || p;
+  const role = u => u.replace(/ \(vision\)$/, '');
+  function groups(files, k) {
+    const map = new Map(), add = (key, name, f, use) => {
+      if (!map.has(key)) map.set(key, { name, files: [], used: new Set() });
+      const g = map.get(key); g.files.push(f); if (use) g.used.add(use);
+    };
+    for (const f of files) {
+      const img = k === 'image' && f.used.filter(u => u.startsWith('Image: '));
+      if (img && img.length) for (const u of img) add(u, u.slice(7), f, 'Image');
+      else { const n = family(f.path); add('f:' + n.toLowerCase(), n, f, null); for (const u of f.used) map.get('f:' + n.toLowerCase()).used.add(role(u)); }
+    }
+    return [...map.values()];
+  }
   function list(box, files, k) {
     box.innerHTML = '';
     if (!files.length) { box.append(el('div', 'ag-empty', 'None yet. Add one below.')); return; }
-    for (const f of files) box.append(fileRow(f, k));
+    const all = groups(files, k), used = all.filter(g => g.used.size), idle = all.filter(g => !g.used.size);
+    for (const g of used) box.append(group(g, k));
+    if (idle.length) {
+      box.append(el('div', 'md-sub', `Not currently used · ${idle.length} model${idle.length === 1 ? '' : 's'} · ${size(idle.reduce((a, g) => a + g.files.reduce((b, f) => b + f.bytes, 0), 0))}`));
+      for (const g of idle) box.append(group(g, k));
+    }
+  }
+  function group(g, k) {
+    const d = el('details', 'md-group'), s = el('summary'), t = el('div', 'md-t'), bytes = g.files.reduce((a, f) => a + f.bytes, 0);
+    const key = k + ':' + g.name; d.dataset.name = g.name; d.open = opened.has(key);
+    d.ontoggle = () => { if (d.open) opened.add(key); else opened.delete(key); };
+    t.append(el('b', null, g.name), el('small', null, `${g.files.length} file${g.files.length === 1 ? '' : 's'} · ${size(bytes)}`));
+    if (g.used.size) t.append(el('span', 'md-inuse', 'In use · ' + [...g.used].join(', ')));
+    const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete all its files'; del.setAttribute('aria-label', 'Delete ' + g.name);
+    del.onclick = e => { e.preventDefault(); remove(del, g.files.map(f => f.path), k, g.name); };
+    s.append(t, del); d.append(s);
+    const box = el('div', 'md-list'); for (const f of g.files) box.append(fileRow(f, k)); d.append(box);
+    return d;
   }
   function fileRow(f, k) {
     const row = el('div', 'md-row'), t = el('div', 'md-t');
@@ -68,7 +105,7 @@ const Models = (() => {
     const ren = el('button', 'icon-btn', null); ren.type = 'button'; ren.innerHTML = IC.edit; ren.title = 'Rename'; ren.setAttribute('aria-label', 'Rename ' + f.path);
     ren.onclick = () => rename(row, t, f, k);
     const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete'; del.setAttribute('aria-label', 'Delete ' + f.path);
-    del.onclick = () => remove(del, f, k);
+    del.onclick = () => remove(del, [f.path], k, f.path);
     acts.append(ren, del); row.append(acts);
     return row;
   }
@@ -88,14 +125,14 @@ const Models = (() => {
     inp.onblur = () => finish(true);
   }
   // Delete: two taps. If a setting uses the file, the second tap says which, and a third deletes it anyway.
-  async function remove(btn, f, k) {
+  async function remove(btn, paths, k, what) {
     if (!btn.classList.contains('armed')) { btn.classList.add('armed'); btn.title = 'Tap again to delete'; setTimeout(() => { btn.classList.remove('armed'); delete btn.dataset.force; }, 4000); return; }
     try {
-      const r = await post('/gw/models/delete', { kind: k, paths: [f.path], force: btn.dataset.force === '1' });
-      if (r.failed && r.failed.length) toast(r.failed[0].error, 'error', 5200); else toast('Deleted ' + f.path, 'ok', 2400);
+      const r = await post('/gw/models/delete', { kind: k, paths, force: btn.dataset.force === '1' });
+      if (r.failed && r.failed.length) toast(r.failed[0].error, 'error', 5200); else toast('Deleted ' + what, 'ok', 2400);
       load();
     } catch (e) {
-      if (e.status === 409 && e.data && e.data.used) { btn.dataset.force = '1'; toast(`${e.data.used[0].used.join(', ')} uses this. Tap delete once more to delete it anyway.`, 'warn', 5200); return; }
+      if (e.status === 409 && e.data && e.data.used) { btn.dataset.force = '1'; toast(`${[...new Set(e.data.used.flatMap(u => u.used))].join(', ')} use${e.data.used.length > 1 || e.data.used[0].used.length > 1 ? '' : 's'} this. Tap delete once more to delete it anyway.`, 'warn', 5200); return; }
       toast(e.message, 'error');
     }
   }
@@ -103,9 +140,13 @@ const Models = (() => {
   function syncAdd() {
     for (const b of $$('#mdKind button')) b.setAttribute('aria-pressed', b.dataset.kind === kind);
     $('#mdFolderRow').hidden = kind !== 'image';
+    $('#mdFitBox').hidden = kind !== 'llm';   // llmfit rates Chat/Code (LLM) models only
     $('#mdGo').disabled = !$('#mdUrl').value.trim();
   }
   for (const b of $$('#mdKind button')) b.onclick = () => { kind = b.dataset.kind; syncAdd(); };
+  // Suggestions run llmfit on the desktop, so only when opened (first time per page load).
+  let fit = null;
+  $('#mdFitBox').ontoggle = () => { if ($('#mdFitBox').open && !fit) fit = Fit.mount($('#mdFit'), { onStarted: load }); };
   $('#mdUrl').oninput = syncAdd;
   $('#mdGo').onclick = async () => {
     const b = $('#mdGo'); b.disabled = true;
