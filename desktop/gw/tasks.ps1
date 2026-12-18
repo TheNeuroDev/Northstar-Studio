@@ -12,7 +12,7 @@ function Running-Work {
         [void]$out.Add(@{ id = [string]$id; kind = [string]$p.gen; mode = [string]$(if ($p.meta) { $p.meta['mode'] }); title = [string]$rq['prompt']; body = $body })
     }
     foreach ($t in @($Tasks.Values)) {
-        if ($t.status -ne 'running' -or $t.kind -eq 'import') { continue }
+        if ($t.status -ne 'running' -or $t.kind -in 'import', 'model') { continue }
         $title = switch ($t.kind) { 'voice' { $t.text } 'music' { $t.prompt } 'clip' { $t.prompt } 'upscale' { if ($t.source) { $t.source['prompt'] } } }
         $title = [string]$title; if ($title.Length -gt 140) { $title = $title.Substring(0, 140) }
         [void]$out.Add(@{ id = [string]$t.id; kind = [string]$t.kind; mode = ''; title = $title })
@@ -37,7 +37,7 @@ function Cancel-Task($t) {
 }
 function Fail-Task($t, $msg) {
     $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null
-    if ($t.kind -ne 'import' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
+    if ($t.kind -notin 'import', 'model' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
 }
 function Done-Task($t, $entry) {
     $t.status = 'done'; $t.entry = $entry; $t.finished = Get-Date; Log "task $($t.id) done"
@@ -64,6 +64,7 @@ function Tick-Tasks {
                 'music'   { Tick-Music $t }
                 'import'  { Tick-Import $t }
                 'clip'    { Tick-Clip $t }
+                'model'   { Tick-ModelDownload $t }
             }
         } catch { Fail-Task $t "$($_.Exception.Message)" }
     }

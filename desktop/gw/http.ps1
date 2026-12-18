@@ -155,7 +155,7 @@ function Reap-Waits {
     }
 }
 # These read their own body as a stream (big uploads, chat answers): no read-ahead.
-$NoReadAhead = '^/gw/(clip/upload|code/upload|llm/start)$|^/llm/'
+$NoReadAhead = '^/gw/(clip/upload|code/upload|models/upload|llm/start)$|^/llm/'
 function Begin-Request($ctx) {
     $req = $ctx.Request
     if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {

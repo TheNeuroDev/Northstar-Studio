@@ -24,6 +24,7 @@ function Handle($ctx) {
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
+    if ($path -like '/gw/models*' -and (Handle-Models $ctx $m $path)) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-File $ctx "$Web\index.html" 'no-cache'; return }
@@ -312,37 +313,10 @@ function Handle($ctx) {
                                         chat = [string](Split-Path -Leaf $chat.gguf); chat_name = [string]$chat.name }); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/model') {
-        $data = Read-Json $ctx
-        $file = Split-Path -Leaf ([string]$data['gguf'])
+        $file = Split-Path -Leaf ([string](Read-Json $ctx)['gguf'])
         $full = Join-Path $LlmModels $file
         if (-not $file -or $file -notlike '*.gguf' -or $file -like '*mmproj*' -or -not (Test-Path -LiteralPath $full -PathType Leaf)) { Send-Json $ctx 404 @{ error = "No such model in $LlmModels." }; return }
-        $d = Read-LlmFile 'code'
-        $cfg = [ordered]@{}
-        if ($d) { foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] } }
-        $def = Get-LlmDefault
-        if ($full -eq $def.gguf) {
-            # Back to the default model: its own name and vision projector.
-            $cfg.Remove('gguf'); $cfg.Remove('name'); $cfg.Remove('mmproj')
-        } else {
-            $cfg['gguf'] = $full; $cfg['name'] = [IO.Path]::GetFileNameWithoutExtension($file)
-            # A vision projector that belongs to this model: the mmproj file sharing the longest name prefix (>= 16 chars).
-            $best = ''; $bestLen = 15
-            foreach ($mp in @(Get-ChildItem -LiteralPath $LlmModels -Filter '*mmproj*.gguf' -File -ErrorAction SilentlyContinue)) {
-                $n = 0; while ($n -lt [Math]::Min($mp.Name.Length, $file.Length) -and $mp.Name[$n] -eq $file[$n]) { $n++ }
-                if ($n -gt $bestLen) { $bestLen = $n; $best = $mp.FullName }
-            }
-            $cfg['mmproj'] = $best
-        }
-        $prev = (Get-LlmCfg 'code').gguf
-        if ($prev -ne $full -and $cfg.Contains('extra_args')) { $cfg.Remove('extra_args') }   # flags tuned for the old model
-        # Picking Chat's own model: copy Chat's server settings too, so Chat and Code share one server (no reload on switch).
-        $chat = Get-LlmCfg 'chat'
-        if ($full -eq $chat.gguf) { foreach ($k in 'ctx', 'cpu_moe', 'kv_type', 'extra_args') { $cfg[$k] = $chat[$k] } }
-        New-Item -ItemType Directory -Force -Path $LlmCfgDir | Out-Null
-        [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", ($cfg | ConvertTo-Json -Depth 5), $Utf8)
-        $ModelCache.at = [DateTime]::MinValue
-        Log "code model -> $file"
-        $now = Get-LlmCfg 'code'
+        $now = Set-LlmModel 'code' $full
         Send-Json $ctx 200 ([ordered]@{ ok = $true; current = [string](Split-Path -Leaf $now.gguf); current_name = [string]$now.name }); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/upload') {

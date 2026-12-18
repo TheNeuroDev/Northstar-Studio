@@ -1,0 +1,28 @@
+/* Northstar page: Manage sheet (Models & files, models.js). Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
+.rail-manage { margin-top: auto; border-top: 0; border-radius: 14px; }
+@media (min-width: 901px) { .rail-manage { padding-top: 9px; } }
+.md-body section { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
+.md-body h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.md-list { display: flex; flex-direction: column; gap: 6px; }
+.md-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.md-row[hidden], .md-field[hidden], .md-note[hidden] { display: none; }
+.md-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.md-t b { font-weight: 550; font-size: 13.5px; overflow-wrap: anywhere; }
+.md-t small { color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+.md-used { display: flex; flex-wrap: wrap; gap: 4px; }
+.md-used span { padding: 2px 8px; border-radius: 999px; background: rgba(74,222,128,.12); color: var(--ok); font-size: 11.5px; font-weight: 550; }
+.md-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.md-acts .btn { height: 34px; padding: 0 10px; font-size: 12.5px; }
+.md-acts .icon-btn.armed { color: var(--bad); border-color: rgba(248,113,113,.5); }
+.md-free { font-size: 12.5px; color: var(--muted); }
+.md-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.md-url .btn.primary { grid-column: auto; flex-shrink: 0; }
+.md-note { color: var(--faint); font-size: 12px; }
+.md-bar { height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.md-bar i { display: block; height: 100%; width: 0; background: var(--grad); transition: width .3s; }
+.md-ren { height: 34px; }
+@media (max-width: 900px) {
+  .rail-manage { margin-top: 0; }
+  .md-row:not(.md-dl) { flex-wrap: wrap; }
+  .md-acts { margin-left: auto; }
+}
