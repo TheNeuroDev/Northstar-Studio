@@ -43,7 +43,7 @@ $FitScript = {
                 [void]$list.Add([ordered]@{ name = [string]$m['name']; params = [string]$m['parameter_count']; params_b = $m['params_b']; moe = [bool]$m['is_moe']
                     category = [string]$m['category']; fit = [string]$m['fit_level']; run = [string]$m['run_mode']; score = $m['score']; tps = $m['estimated_tps']
                     mem = $m['memory_required_gb']; quant = [string]$m['best_quant']; ctx = $m['context_length']; date = [string]$m['release_date']
-                    license = [string]$m['license']; caps = @($m['capability_ids']); repos = $src })
+                    license = [string]$m['license']; caps = [string[]]@($m['capability_ids']); repos = [string[]]$src })
             }
             $out = [ordered]@{ installed = $true; system = [ordered]@{ gpu = [string]$s['gpu_name']; vram_gb = $s['gpu_vram_gb']; ram_gb = $s['total_ram_gb']; backend = [string]$s['backend'] }
                                models = $list.ToArray() }
@@ -90,8 +90,11 @@ $FitScript = {
         if ($code -eq 200) { $code = 500 }; $out = @{ error = [string]$e.Message }
     }
     $res = $ctx.Response
+    # Plain types only above: JavaScriptSerializer stops on PowerShell's wrapped pipeline arrays ("circular reference").
+    # If it fails anyway, say so instead of sending an empty answer.
+    try { $txt = $ser.Serialize($out) } catch { $code = 500; $txt = $ser.Serialize(@{ error = "Could not send llmfit's answer: $($_.Exception.Message)" }) }
     try {
-        $buf = [Text.Encoding]::UTF8.GetBytes($ser.Serialize($out))
+        $buf = [Text.Encoding]::UTF8.GetBytes($txt)
         $res.StatusCode = $code; $res.ContentType = 'application/json; charset=utf-8'; $res.ContentLength64 = $buf.Length
         $res.OutputStream.Write($buf, 0, $buf.Length)
     } catch {} finally { try { $res.Close() } catch {} }
