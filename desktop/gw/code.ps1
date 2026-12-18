@@ -85,6 +85,11 @@ $ImportScript = {
         try { $buf = New-Object byte[] 1048576; while (($n = $src.Read($buf, 0, $buf.Length)) -gt 0) { $fs.Write($buf, 0, $n); $sync.bytes += $n } }
         finally { $fs.Dispose(); $src.Dispose() }
         $sync.stage = 'unpacking'
+        # Its unpacked size must fit on the disk with room to spare (a huge or packed-tight archive would fill it).
+        $z = [IO.Compression.ZipFile]::OpenRead($zip)
+        try { $need = [long](($z.Entries | Measure-Object Length -Sum).Sum) } finally { $z.Dispose() }
+        $free = $null; try { $free = [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($dir))).AvailableFreeSpace } catch {}
+        if ($free -ne $null -and $free -lt $need + 5GB) { throw "Not enough free space: the repository unpacks to $([Math]::Round($need / 1GB, 1)) GB." }
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
         $top = @(Get-ChildItem -LiteralPath $tmp -Force)
         $from = if ($top.Count -eq 1 -and $top[0].PSIsContainer) { $top[0].FullName } else { $tmp }

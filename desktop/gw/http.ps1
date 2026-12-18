@@ -187,6 +187,11 @@ function Read-Json($ctx) {
     if ($b.Length -eq 0) { return @{} }
     return $Json.DeserializeObject($Utf8.GetString($b))
 }
+# Free bytes on the drive that holds $path ($null if unknown). Writes that could fill the disk check it first.
+function Get-FreeBytes($path) {
+    try { return [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($path)))).AvailableFreeSpace } catch { return $null }
+}
+$DiskReserve = 5GB   # left free after any upload or import, so Windows and the models keep working
 function Inside($base, $rel) {
     $full = [IO.Path]::GetFullPath((Join-Path $base ($rel -replace '/', '\')))
     if ($full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full }
