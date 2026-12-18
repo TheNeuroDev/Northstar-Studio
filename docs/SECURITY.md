@@ -1,0 +1,20 @@
+# Security checklist
+
+How Northstar is protected, and how to check it on your own PC. Run these after installing, after changing Tailscale or
+Windows settings, and before trusting a new device on your tailnet. Every command is read-only.
+
+| Layer | What protects it | Check (PowerShell on the host PC) | Expected |
+|---|---|---|---|
+| Who can reach the page | The gateway answers only its own PC (`gw\routes.ps1`, loopback check). It listens on `http://+:1240/` so any Host header works through `tailscale serve`; the loopback check is what keeps others out. | From another PC on your LAN: `curl http://<host-pc-lan-ip>:1240/gw/status` | `403` |
+| Remote access | `tailscale serve` (tailnet only). Never `funnel`. | `tailscale serve status`; `tailscale funnel status` | both entries say "(tailnet only)" |
+| Who on the tailnet | Your tailnet's access rules (admin console). Anyone you let reach this PC has full control of Northstar. | Admin console > Access controls | only your own devices reach the host PC on 443 / 8443. Optional: remove the `funnel` node attribute so it can't be turned on by mistake. |
+| Cross-site requests | POSTs need Northstar's own page as Origin. | `Invoke-WebRequest -Method POST http://127.0.0.1:1240/gw/memory/add -Headers @{Origin='https://evil.example'}` | `403`, nothing saved |
+| Code workspace | Sign-in gate on 8443 (30-day cookie), OpenCode only on 127.0.0.1:4096. | `curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:4097/` | `401` |
+| Engines | Every engine binds 127.0.0.1. | `Get-NetTCPConnection -State Listen \| ? LocalPort -in 1234,4096,4097,8001,8002,8099` | `LocalAddress` 127.0.0.1 |
+| Secrets | `C:\AI\secrets` readable by you, Administrators and SYSTEM only (docs/SECRETS.md). | `icacls C:\AI\secrets` | no Users / Everyone / NorthstarAgent entries |
+| The Code agent | Optional agent user + wall (docs/CODE.md); the gateway refuses every request from it except the switches you turned on. | `powershell -File C:\AI\tools\agent-sandbox-test.ps1` | every probe PASS |
+| Uploads and imports | Paths stay inside their folder; size caps; a write that would leave less than 5 GB free is refused (Code uploads, GitHub imports, Clip uploads). | | |
+| The repo | No secrets or personal values committed. | `scripts\check-before-push.ps1` (runs gitleaks when installed: `winget install gitleaks.gitleaks`) | OK |
+
+Not covered, by design: the agent's shell commands can use the internet, and anything you run on your own Windows user
+can read what you can. Those are your switches (Code > Settings), not limits Northstar sets for you.
