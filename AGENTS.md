@@ -149,7 +149,7 @@ If the host PC is remote or unattended, breaking Tailscale or SSH can lock every
 | `C:\AI\archive\deploy-<stamp>\` | Live files saved before each deploy (rollback source). |
 | `C:\AI\clip\` | Clip engine (optional, `tools\setup-clip.ps1`): autoclip source, its venv, Whisper model (`hf\`), `uploads\` (videos uploaded from the page, deleted when their job ends, after 6 hours unused, or on gateway start) and `home\` (config.json, downloaded videos, work files, exports; every job's copies there are deleted when it ends, and leftovers when the gateway starts). Keep it out of any synced folder. Finished clips are copied to the Studio folder. |
 | `C:\AI\code-home\` | Empty on purpose: OpenCode starts here so a session without a project sees nothing. |
-| `%ProgramData%\opencode\` | OpenCode 2's system config: `opencode.json`, `northstar-rules.md` (house rules), `plugins\`. Locked to administrators, and it outranks every user and project config. **Rewritten by `mode.ps1 code` / `ocsync`** from `code-settings.json`: change that, not these files. |
+| `%ProgramData%\opencode\` | OpenCode 2's system config: `opencode.json`, `northstar-rules.md` (house rules), `plugins\`. Locked to administrators (and the Northstar user after `tools\setup-no-admin.ps1`; the agent user only reads it), and it outranks every user and project config. **Rewritten by `mode.ps1 code` / `ocsync`** from `code-settings.json`: change that, not these files. |
 
 Data folders can be moved with `C:\AI\config\paths.json` (see `desktop\config\paths.example.json`).
 
@@ -157,7 +157,7 @@ Data folders can be moved with `C:\AI\config\paths.json` (see `desktop\config\pa
 
 | Thing | How it runs | Port |
 |---|---|---|
-| Gateway (`C:\AI\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Northstar Gateway", at boot | 1240 |
+| Gateway (`C:\AI\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Northstar Gateway", at boot (as admin, or without admin after `tools\setup-no-admin.ps1`) | 1240 |
 | sd-server (stable-diffusion.cpp) | `mode.ps1 image` | 1234 |
 | llama-server (llama.cpp) | `mode.ps1 llm` / `code` | 8099 |
 | OpenCode 2 (`opencode serve`: web app at `/`, API at `/api/*`, Basic auth with a random key made at each start) | `mode.ps1 code` | 4096 |

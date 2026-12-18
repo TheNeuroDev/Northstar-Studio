@@ -68,6 +68,7 @@ Register-ScheduledTask 'Northstar Gateway' -Action $a -Trigger (New-ScheduledTas
 Start-ScheduledTask 'Northstar Gateway'
 ```
 (Action, user mode and run level match the original setup; the restart/battery settings are the same ones this repo's other tasks use.)
+Optional: `C:\AI\tools\setup-no-admin.ps1` (admin PowerShell, once) lets the gateway run without admin rights, so restarts and deploys need no admin prompt (`-Undo` goes back). Run `tools\setup-agent-user.ps1` too (or add `-WithAgent`): without the agent user, Code's agent runs as you and can change Northstar's own files.
 Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Northstar in a browser on this PC**. If not, read `C:\AI\logs\gateway.log`. For a single-PC user, the core install is now done.
 
 ### Step 8. Remote access *(bonus)*
