@@ -872,6 +872,7 @@
     <section><h4>Image models</h4><div id="mdImage" class="md-list"></div></section>
     <section class="md-add"><h4>Add a model</h4>
       <div class="seg" id="mdKind" role="group" aria-label="Model type"><button type="button" data-kind="llm" aria-pressed="true">Chat / Code</button><button type="button" data-kind="image" aria-pressed="false">Image</button></div>
+      <details class="md-fitbox" id="mdFitBox"><summary>Suggested for this PC</summary><div id="mdFit"></div></details>
       <label class="md-field" id="mdFolderRow" hidden>Folder <select id="mdFolder" class="text-input"></select></label>
       <div class="md-field md-url"><input id="mdUrl" class="text-input" type="url" placeholder="https://huggingface.co/…/resolve/main/model.gguf" aria-label="Download link"><button class="btn primary" id="mdGo" type="button" disabled>Download</button></div>
       <small class="md-note" id="mdHfNote" hidden>Gated Hugging Face models need a token in secrets\huggingface-token.txt on the desktop.</small>
@@ -935,6 +936,7 @@
 <script src="/code.js"></script>
 <script src="/notify.js"></script>
 <script src="/cost.js"></script>
+<script src="/fit.js"></script>
 <script src="/models.js"></script>
 <script src="/main.js"></script>
 <script src="/clip-ai.js"></script>

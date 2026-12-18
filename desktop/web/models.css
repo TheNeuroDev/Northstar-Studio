@@ -28,3 +28,26 @@
   .md-row:not(.md-dl) > .md-t { flex-basis: 100%; }
   .md-acts { margin-left: auto; }
 }
+/* Files grouped under their model (a <details> per model); "In use" tag; the "Not currently used" divider. */
+.md-group { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.md-group > summary { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; list-style: none; }
+.md-group > summary::-webkit-details-marker { display: none; }
+.md-group > summary::before { content: ''; flex-shrink: 0; width: 7px; height: 7px; border: solid var(--faint); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; }
+.md-group[open] > summary::before { transform: rotate(45deg); }
+.md-group > .md-list { padding: 0 10px 10px; }
+.md-group .md-row { background: var(--surface-2); }
+.md-inuse { align-self: flex-start; margin-top: 2px; padding: 3px 9px; border-radius: 6px; background: rgba(74,222,128,.14); border: 1px solid rgba(74,222,128,.35); color: var(--ok); font-size: 12px; font-weight: 600; }
+.md-sub { margin-top: 6px; font-size: 12.5px; font-weight: 550; color: var(--muted); }
+/* "Suggested for this PC" (llmfit, fit.js). */
+.md-fitbox[hidden] { display: none; }
+.md-fitbox > summary { cursor: pointer; font-size: 13.5px; font-weight: 550; padding: 4px 0; }
+.llmfit { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.fit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fit-sort { width: auto; height: 34px; }
+.fit-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.fit-pick select { width: auto; max-width: 100%; height: 34px; }
+.fit-vis { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.fit-vis[hidden] { display: none; }
+.fit-more { align-self: flex-start; }
+@media (max-width: 900px) { .fit-pick select { flex: 1 1 100%; } }
+.fit-row > .btn[hidden] { display: none; }
