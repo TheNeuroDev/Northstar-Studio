@@ -718,20 +718,24 @@ const Code = (() => {
       rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ folders: folders.filter((_, j) => j !== i) }); else { rm.classList.add('armed'); rm.title = 'Tap again to remove'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
       l.append(sp, w, el('span', 'switch')); row.append(l, rm); fl.append(row);
     });
-    const gh = $('#agGithub'); gh.checked = ag.github && ag.github_token; gh.disabled = !ag.github_token;
-    $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only.'
-      : 'Needs a GitHub token on the desktop first (see docs/SECRETS.md). Without it, public files still open with Read web pages.';
+    const gh = $('#agGithub'); gh.checked = ag.github && ag.github_token;
+    $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only. · token set'
+      : 'Read repos, files, issues and PRs without cloning. Read-only. Needs a GitHub token: switching it on asks for one.';
+    $('#agGithubKey').hidden = !ag.github_token;
     const box = $('#agMcp'); box.innerHTML = '';
     if (!(ag.mcp || []).length) box.append(el('div', 'ag-empty', 'None yet. Add one to give the agent library docs, code search and more.'));
     for (const x of ag.mcp || []) {
       const row = el('div', 'ag-row'), l = el('label', 'toggle'), s = el('span');
-      const where = x.kind === 'local' ? 'Runs on this PC, outside the project folder' : (x.host || 'remote');
+      const where = x.kind === 'local' ? 'Program on this PC: ' + (x.command || '') : (x.host || 'remote');
       s.append(el('b', null, x.title || x.name), el('small', null, [where, x.asks ? 'asks before each use' : '', x.token ? 'key set' : ''].filter(Boolean).join(' · ')));
       const i = el('input'); i.type = 'checkbox'; i.checked = x.enabled;
       i.onchange = async () => { if (i.checked && !await askOutside(x.title || x.name, x.host || 'a program on this PC')) { i.checked = false; return; } agSave({ mcp: { [x.name]: i.checked } }); };
       const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + (x.title || x.name)); rm.innerHTML = IC.x;
       rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ mcp_remove: x.name }); else { rm.classList.add('armed'); rm.title = 'Tap again to remove'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
-      l.append(s, i, el('span', 'switch')); row.append(l, rm); box.append(row);
+      const kb = el('button', 'icon-btn ag-rm ag-key'); kb.type = 'button'; kb.innerHTML = IC.key; kb.title = x.token ? 'Change or remove its key' : 'Add a key';
+      kb.setAttribute('aria-label', (x.token ? 'Change the key for ' : 'Add a key for ') + (x.title || x.name)); kb.hidden = x.builtin;
+      kb.onclick = () => askKey(x.name, x.title || x.name, x.token, x.kind === 'local' && !x.key_env ? 'This program has no key variable set, so a key would not reach it. Remove the add-on and add it again with its key variable.' : '');
+      l.append(s, i, el('span', 'switch')); row.append(l, kb, rm); box.append(row);
     }
     $('#agApplyRow').hidden = !agDirty;
   }
@@ -744,21 +748,58 @@ const Code = (() => {
       b.onclick = () => addAddon({ catalog: c.id }, c.title, c.who);
       card.append(t, b); cat.append(card);
     }
-    const n = $('#mcpName'), u = $('#mcpUrl'), go = $('#mcpAddOwn');
-    n.value = ''; u.value = ''; $('#mcpErr').hidden = true;
-    n.oninput = u.oninput = () => { go.disabled = !n.value.trim() || !u.value.trim(); };
-    go.disabled = true;
-    go.onclick = () => { let h = u.value.trim(); try { h = new URL(h).host; } catch { } addAddon({ name: n.value.trim(), url: u.value.trim() }, n.value.trim(), h); };
+    // Your own add-on: a server address, or a program on this PC (it runs with the agent's rights, so it asks in red).
+    const n = $('#mcpName'), u = $('#mcpUrl'), c = $('#mcpCmd'), ke = $('#mcpKeyEnv'), k = $('#mcpKey'), go = $('#mcpAddOwn');
+    let kind = 'remote';
+    const sync = () => {
+      for (const b of $$('#mcpKind button')) b.setAttribute('aria-pressed', b.dataset.kind === kind);
+      u.hidden = kind !== 'remote'; c.hidden = ke.hidden = kind !== 'local';
+      go.disabled = !n.value.trim() || !(kind === 'remote' ? u.value : c.value).trim();
+    };
+    for (const b of $$('#mcpKind button')) b.onclick = () => { kind = b.dataset.kind; $('#mcpErr').hidden = true; sync(); };
+    n.value = u.value = c.value = ke.value = k.value = ''; $('#mcpErr').hidden = true;
+    n.oninput = u.oninput = c.oninput = sync; sync();
+    go.onclick = () => {
+      const name = n.value.trim(), key = k.value.trim();
+      if (kind === 'local') return addAddon({ name, command: c.value.trim(), key_env: ke.value.trim(), key }, name, null);
+      let h = u.value.trim(); try { h = new URL(h).host; } catch { }
+      addAddon({ name, url: u.value.trim(), key }, name, h);
+    };
     $('#mcpSheet').showModal();
   }
   async function addAddon(add, what, who) {
     const d = $('#mcpSheet'), err = $('#mcpErr'); err.hidden = true;
     d.close();   // one dialog at a time (the privacy question)
-    if (!await askOutside(what, who)) { d.showModal(); return; }
+    const ok = add.command
+      ? await askDanger('Run a program for the agent?', `"${what}" will run on this PC as: ${add.command}`,
+        ["It runs with the agent's rights: outside the project folder, and with internet access if the program uses it.", 'Only add programs you trust. Its tools still ask you before each use.'])
+      : await askOutside(what, who);
+    if (!ok) { d.showModal(); return; }
     try { ag = await post('/gw/code/settings', { mcp_add: add }); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; renderAgent(); toast(what + ' added.', 'ok', 2400); }
     catch (e) { err.hidden = false; err.innerHTML = IC.info + `<span>${esc(e.message)}</span>`; d.showModal(); }
   }
   $('#agAdd').onclick = () => { if (ag) openAddons(); };
+  // An add-on's key, or the GitHub token: sent once to the desktop (secrets folder), never read back.
+  const GH_HOW = 'On github.com: Settings > Developer settings > Fine-grained tokens > Generate new token. For public repos choose "Public repositories (read-only)"; for your own, pick them and give Contents, Issues and Pull requests read-only access.';
+  function askKey(name, title, has, warn) {
+    const d = $('#keySheet'), v = $('#keyVal'), save = $('#keySave'), rmv = $('#keyRemove'), err = $('#keyErr');
+    $('#keyTitle').innerHTML = (has ? 'Change <em>' : 'Add <em>') + esc(name === 'github' ? 'GitHub token' : title + ' key') + '</em>';
+    $('#keyHow').textContent = warn || (name === 'github' ? GH_HOW : `The key or token ${title}'s server gave you. It is sent as "Authorization: Bearer <key>" (or in the program's key variable).`);
+    v.value = ''; err.hidden = true; rmv.hidden = !has; save.disabled = true;
+    v.oninput = () => { save.disabled = !v.value.trim(); };
+    return new Promise(res => {
+      let done = false;
+      const send = async value => {
+        try { ag = await post('/gw/code/settings', { key: { name, value } }); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; done = true; d.close(); renderAgent(); toast(value ? 'Key saved.' : 'Key removed.', 'ok', 2400); }
+        catch (e) { err.hidden = false; err.innerHTML = IC.info + `<span>${esc(e.message)}</span>`; }
+      };
+      save.onclick = () => send(v.value.trim());
+      rmv.onclick = () => send('');
+      d.addEventListener('close', () => { v.value = ''; res(done); }, { once: true });
+      d.showModal(); v.focus();
+    });
+  }
+  $('#agGithubKey').onclick = () => ag && askKey('github', 'GitHub', ag.github_token);
   async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } loadProfile(); loadMem(); }   // older gateway
   // Memory shared with Chat (/gw/memory): the two switches here; the notes are listed in Chat's settings.
   const renderMem = r => { $('#agMem').checked = r.enabled !== false; $('#agMemAuto').checked = r.auto !== false; $('#agMemAuto').disabled = r.enabled === false;
@@ -828,7 +869,12 @@ const Code = (() => {
       ['It can then read, change or delete anything you can: other projects, your documents, your Northstar settings and your keys.', 'A web page, file or add-on can try to trick the agent into reading or changing them.'])) { e.target.checked = false; return; }
     agSave({ fence: !on });
   };
-  $('#agGithub').onchange = outside('github', 'The GitHub add-on', 'GitHub');
+  // GitHub: asks for the token first when there is none (saving it turns the add-on on).
+  $('#agGithub').onchange = async e => {
+    if (!e.target.checked || (ag && ag.github_token)) return outside('github', 'The GitHub add-on', 'GitHub')(e);
+    e.target.checked = false;
+    if (await askOutside('The GitHub add-on', 'GitHub')) await askKey('github', 'GitHub', false);
+  };
   $('#agAdmin').onchange = danger(on => ({ admin: on }), 'Give the agent administrator rights?', 'The agent will run with your administrator rights.',
     ['It can change Windows settings, install or remove programs, and edit system folders.', 'One harmful command, from a mistake or a trick hidden in a web page or file, can damage Windows itself.']);
   $('#agFolderAdd').onclick = () => {

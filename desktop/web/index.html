@@ -592,7 +592,7 @@
             <div class="toggles">
               <label class="toggle"><span><b>Web search</b><small>Look things up online (OpenCode's built-in search, no key needed)</small></span><input type="checkbox" id="agWebsearch"><span class="switch"></span></label>
               <label class="toggle"><span><b>Read web pages</b><small>Open links and docs you paste, including GitHub files</small></span><input type="checkbox" id="agWebfetch"><span class="switch"></span></label>
-              <label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label>
+              <div class="ag-row"><label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label><button class="icon-btn ag-rm ag-key" id="agGithubKey" type="button" title="Change or remove the token" aria-label="Change or remove the GitHub token" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M14 9l2 2"/></svg></button></div>
               <label class="toggle"><span><b>Studio jobs</b><small>Make images, speech and music. The GPU switches to Studio while a job runs, then the agent carries on. Applies at once.</small></span><input type="checkbox" id="agStudio"><span class="switch"></span></label>
             </div>
             <div class="ag-addons">
@@ -784,12 +784,30 @@
   <div class="sheet-head"><h3>Add <em>an add-on</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body">
     <div class="mcp-cat" id="mcpCat"></div>
-    <div class="field"><div class="label"><span>Your own add-on</span><span>remote MCP server</span></div>
+    <div class="field mcp-own"><div class="label"><span>Your own add-on</span><span>any MCP server</span></div>
+      <div class="seg" id="mcpKind" role="group" aria-label="Where it runs">
+        <button type="button" data-kind="remote" aria-pressed="true">Server address</button>
+        <button type="button" data-kind="local" aria-pressed="false">Program on this PC</button>
+      </div>
       <input class="text-input" id="mcpName" type="text" maxlength="40" placeholder="Name, e.g. my-docs" autocomplete="off" spellcheck="false" autocapitalize="none">
       <input class="text-input" id="mcpUrl" type="url" placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="url">
-      <p class="preset-note">Its tools ask you before each use. Needs a key? Put it on the desktop in secrets\mcp-NAME-token.txt (docs/SECRETS.md). Servers that need a browser sign-in aren't supported yet.</p></div>
+      <input class="text-input" id="mcpCmd" type="text" placeholder="Command, e.g. npx -y some-mcp-server" autocomplete="off" spellcheck="false" autocapitalize="none" hidden>
+      <input class="text-input" id="mcpKeyEnv" type="text" maxlength="64" placeholder="Key variable it reads (optional), e.g. MY_API_KEY" autocomplete="off" spellcheck="false" autocapitalize="characters" hidden>
+      <input class="text-input" id="mcpKey" type="password" placeholder="Key or token (optional)" autocomplete="off" spellcheck="false">
+      <p class="preset-note" id="mcpNote">Its tools ask you before each use. A key is saved on the desktop (secrets folder) and never shown again. Servers that need a browser sign-in aren't supported yet.</p></div>
     <div class="note" id="mcpErr" hidden></div>
     <button class="btn primary inline" id="mcpAddOwn" type="button" disabled>Add this add-on</button>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="keySheet" aria-labelledby="keyTitle">
+  <div class="sheet-head"><h3 id="keyTitle">Key</h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px">
+    <p class="preset-note" id="keyHow"></p>
+    <input class="text-input" id="keyVal" type="password" placeholder="Paste the key or token" autocomplete="off" spellcheck="false" autocapitalize="none">
+    <p class="preset-note">Saved on the desktop in the secrets folder, readable only by you. Northstar never shows it again or puts it in a settings file.</p>
+    <div class="note" id="keyErr" hidden></div>
+    <div class="sheet-actions"><button class="btn" id="keyRemove" type="button" hidden>Remove key</button><button class="btn primary inline" id="keySave" type="button" disabled>Save key</button></div>
   </div>
 </dialog>
 
