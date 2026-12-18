@@ -42,6 +42,7 @@ const Models = (() => {
     }
     list($('#mdLlm'), data.llm.files, 'llm');
     list($('#mdImage'), data.image.files, 'image');
+    engines(data.engines || []);
     const fs = $('#mdFolder'), cur = fs.value; fs.innerHTML = '';
     for (const f of data.image.folders || []) { const o = el('option', null, f); o.value = f; fs.append(o); }
     if (cur) fs.value = cur;
@@ -79,6 +80,21 @@ const Models = (() => {
     if (idle.length) {
       box.append(el('div', 'md-sub', `Not currently used · ${idle.length} model${idle.length === 1 ? '' : 's'} · ${size(idle.reduce((a, g) => a + g.files.reduce((b, f) => b + f.bytes, 0), 0))}`));
       for (const g of idle) box.append(group(g, k));
+    }
+  }
+  // Voice, music and Clip engines keep their own model folders (gw\models.ps1 $engines): shown with sizes, not edited
+  // here, since each engine downloads again whatever it finds missing.
+  function engines(list) {
+    const box = $('#mdEngines'); box.innerHTML = ''; $('#mdEngSec').hidden = !list.length;
+    for (const e of list) {
+      const d = el('details', 'md-group'), s = el('summary'), t = el('div', 'md-t'), key = 'eng:' + e.key;
+      d.dataset.name = e.label; d.open = opened.has(key); d.ontoggle = () => { if (d.open) opened.add(key); else opened.delete(key); };
+      t.append(el('b', null, e.label), el('small', null, `${size(e.bytes)} · ${e.path}`), el('span', 'md-inuse', 'In use · ' + e.used));
+      s.append(t); d.append(s);
+      const inner = el('div', 'md-list');
+      for (const p of e.parts) { const r = el('div', 'md-row'), pt = el('div', 'md-t'); pt.append(el('b', null, p.name), el('small', null, size(p.bytes))); r.append(pt); inner.append(r); }
+      inner.append(el('small', 'md-note', 'Its engine manages these files and downloads any it finds missing.'));
+      d.append(inner); box.append(d);
     }
   }
   function group(g, k) {

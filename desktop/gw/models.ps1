@@ -101,8 +101,24 @@ function Model-List($kind) {
     return ,$out.ToArray()
 }
 # Size and file count of each place the app keeps your work. Walks the folders, so it runs off the main loop.
+# Files only (links are skipped: a Hugging Face cache links snapshots to its blobs, which are counted once).
 $StorageScript = {
-    param($ctx, $out, $places)
+    param($ctx, $out, $places, $engines)
+    $size = { param($d) $b = [long]0; $n = 0
+        if ($d -and [IO.Directory]::Exists($d)) {
+            try { foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', [IO.SearchOption]::AllDirectories)) {
+                try { $fi = New-Object IO.FileInfo $f; if (-not ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $n++; $b += $fi.Length } } catch {} } } catch {}
+        }
+        , @($b, $n) }
+    # Voice / music / Clip engines keep their own model files: each folder and its top-level parts, read-only here.
+    $eng = New-Object System.Collections.ArrayList
+    foreach ($e in $engines) {
+        if (-not [IO.Directory]::Exists($e.path)) { continue }
+        $parts = @(foreach ($d in [IO.Directory]::GetDirectories($e.path)) { $z = & $size $d; if ($z[0] -gt 0) { [ordered]@{ name = [IO.Path]::GetFileName($d) -replace '^models--', '' -replace '--', '/'; bytes = $z[0] } } })
+        $z = & $size $e.path
+        if ($z[0] -gt 0) { [void]$eng.Add([ordered]@{ key = $e.key; label = $e.label; path = $e.path; bytes = $z[0]; used = $e.used; parts = $parts }) }
+    }
+    $out['engines'] = $eng.ToArray()
     $list = New-Object System.Collections.ArrayList
     foreach ($p in $places) {
         $b = [long]0; $n = 0
@@ -233,7 +249,12 @@ function Handle-Models($ctx, $m, $path) {
             @{ key = 'code'; label = 'Code projects'; path = [string]$NorthstarPaths.code },
             @{ key = 'models'; label = 'Chat and Code models'; path = [string]$ModelDirs.llm },
             @{ key = 'image-models'; label = 'Image models'; path = [string]$ModelDirs.image })
-        Start-Work $StorageScript @($ctx, $out, $places) | Out-Null; return $true
+        $hub = if ($env:HF_HOME) { "$env:HF_HOME\hub" } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
+        $engines = @(
+            @{ key = 'music'; label = 'Music engine models'; path = "$Root\audio\ace-step\checkpoints"; used = 'Music' },
+            @{ key = 'voice'; label = 'Voice engine models (Hugging Face download cache)'; path = $hub; used = 'Voice' },
+            @{ key = 'clip'; label = 'Clip speech-to-text models'; path = "$Root\clip\hf\hub"; used = 'Clip' })
+        Start-Work $StorageScript @($ctx, $out, $places, $engines) | Out-Null; return $true
     }
     if ($m -ne 'POST') { return $false }
     if ($path -eq '/gw/models/download') {
