@@ -356,6 +356,8 @@ function Handle($ctx) {
         $full = Inside $dir $rel
         if (-not $full) { Send-Json $ctx 400 @{ error = "Bad file path: $rel" }; return }
         if ($req.ContentLength64 -gt $UploadMax) { Send-Json $ctx 413 @{ error = 'Files up to 2 GB.' }; return }
+        $free = Get-FreeBytes $dir
+        if ($free -ne $null -and $free -lt ([Math]::Max($req.ContentLength64, 0) + $DiskReserve)) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file.' }; return }
         Start-Work $UploadScript @($ctx, $full, [long]$UploadMax); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/import') {
