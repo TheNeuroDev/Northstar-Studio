@@ -16,7 +16,15 @@ function Engine-Running {
     $EngineCache.at = Get-Date; $EngineCache.value = $v
     return $v
 }
+# On Windows a connection to a closed local port is refused only after about 2 s of retries, and the first readiness
+# check of an engine (Engine-Ready right after a switch clears its cache) waits for it on the main loop: so a port
+# nobody listens on yet answers 0 at once. The listener list is the kernel's own table, read in about a millisecond.
+function Port-Listening($url) {
+    $p = ([Uri]$url).Port
+    return [bool](@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) | Where-Object { $_.Port -eq $p })
+}
 function Ping($url) {
+    if (-not (Port-Listening $url)) { return 0 }
     try { $r = $Quick.GetAsync($url).Result; return [int]$r.StatusCode } catch { return 0 }
 }
 $ReadyCache = @{}   # engine -> @{ at; value; tasks }: many open tabs poll /gw/status, and each ping can take up to 2 s
