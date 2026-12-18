@@ -25,7 +25,7 @@ function Project-Dir($name) {
 }
 # Streams the request body to <file>.northstar-upload, then renames it over <file>. Never holds the file in memory.
 $UploadScript = {
-    param($ctx, $full, $limit)
+    param($ctx, $full, $limit, $marker)   # marker: an empty file written once the upload is complete (model .done)
     $res = $ctx.Response; $tmp = "$full.northstar-upload"; $code = 200; $msg = $null; $total = 0
     try {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($full))
@@ -34,12 +34,13 @@ $UploadScript = {
             $in = $ctx.Request.InputStream; $buf = New-Object byte[] 1048576
             while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
                 $total += $n
-                if ($total -gt $limit) { $code = 413; throw 'Files up to 2 GB.' }
+                if ($total -gt $limit) { $code = 413; throw "Too big: files up to $([Math]::Round($limit / 1GB, 1)) GB here." }
                 $fs.Write($buf, 0, $n)
             }
         } finally { $fs.Dispose() }
         if ([IO.File]::Exists($full)) { [IO.File]::Delete($full) }
         [IO.File]::Move($tmp, $full)
+        if ($marker) { [IO.File]::WriteAllText($marker, '') }
     } catch {
         if ($code -eq 200) { $code = 500 }
         $msg = "$($_.Exception.Message)"; try { [IO.File]::Delete($tmp) } catch {}
