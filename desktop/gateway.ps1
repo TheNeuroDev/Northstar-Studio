@@ -40,6 +40,7 @@
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
 #   GET  /gw/code/tree|raw|zip|all, POST /gw/code/delete   Artifacts / Preview / Settings (gw\code.ps1)
+#   POST /gw/code/save {project, path, text, m}   Preview > Edit: change an existing text file (409 if it changed since m)
 #   GET  /gw/energy                     electricity: power now, rate, cost today/week/month/all time
 #   GET  /gw/energy/details?range=today|week|month|all   cost per Studio item, per Chat thread, other
 #   POST /gw/energy/rate {supply_c, delivery_c}           cents per kWh (C:\AI\config\electricity.json)

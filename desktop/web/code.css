@@ -197,6 +197,14 @@
 .prev-md { flex: 1; max-width: 820px; margin: 0 auto; padding: 18px 22px 40px; font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .prev-md h1, .prev-md h2, .prev-md h3 { letter-spacing: -.02em; line-height: 1.25; }
 .prev-md pre { overflow: auto; }
+/* Preview > Edit: a text file changed in place (POST /gw/code/save) */
+#prevEdit[hidden] { display: none; }
+.prev-editor { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.prev-edit { flex: 1; min-height: 240px; width: 100%; margin: 0; padding: 14px 16px; border: 0; resize: none; background: transparent; color: var(--text); font-family: var(--mono); font-size: 13px; line-height: 1.6; tab-size: 4; white-space: pre; overflow: auto; outline: none; }
+.prev-edit-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line-2); }
+.prev-edit-bar small { flex: 1; min-width: 0; color: var(--faint); }
+.prev-edit-bar .btn { height: 38px; }
+.prev-edit-bar .btn.primary { grid-column: auto; }
 /* Settings: every project folder */
 .set-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .set-bar .btn { height: 34px; padding: 0 12px 0 10px; border-radius: 10px; font-size: 13px; }
