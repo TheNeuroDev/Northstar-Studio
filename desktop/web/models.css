@@ -5,7 +5,7 @@
 .md-body h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .md-list { display: flex; flex-direction: column; gap: 6px; }
 .md-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
-.md-row[hidden], .md-field[hidden], .md-note[hidden] { display: none; }
+.md-row[hidden], .md-field[hidden], .md-note[hidden], .md-body section[hidden] { display: none; }
 .md-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .md-t b { font-weight: 550; font-size: 13.5px; overflow-wrap: anywhere; }
 .md-t small { color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
