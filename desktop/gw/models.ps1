@@ -40,7 +40,17 @@ function Same-Path($a, $b) {
     if ((Split-Path -Leaf $a) -ne (Split-Path -Leaf $b)) { return $false }
     try { return [IO.Path]::GetFullPath($a) -eq [IO.Path]::GetFullPath($b) -or ((Get-Item -LiteralPath $a).LastWriteTimeUtc -eq (Get-Item -LiteralPath $b).LastWriteTimeUtc) } catch { return $false }
 }
-# Which settings use a model file: Chat / Code (model or vision projector), image profiles, the preloaded image model, Upscale.
+# What the app uses each image profile for: its quality buttons (models.json ui.picker, through ui.alias), Edit, Video,
+# the backup and the preloaded model. A profile nothing points at is listed but not in use.
+function Image-Roles {
+    $ui = Get-UiConfig; $roles = @{}
+    $add = { param($p, $r) if ($p -and $Profiles.Contains($p)) { if (-not $roles[$p]) { $roles[$p] = New-Object System.Collections.ArrayList }; if ($roles[$p] -notcontains $r) { [void]$roles[$p].Add($r) } } }
+    foreach ($row in $ui.picker) { $k = [string]$row[0]; & $add $(if ($ui.alias.Contains($k)) { [string]$ui.alias[$k] } else { $k }) ([string]$row[1]) }
+    & $add $ui.editProfile 'Edit'; & $add 'video' 'Video'; & $add $ui.fallbackProfile 'Backup'; & $add $ui.preloadProfile 'Preloaded'
+    return $roles
+}
+# Which settings use a model file: Chat / Code (model or vision projector), image profiles the app uses ("Image: <label>
+# (<what for>)"), the preloaded image model, Upscale.
 function Model-UsedBy($kind, $full, $rel) {
     $used = New-Object System.Collections.ArrayList
     if ($kind -eq 'llm') {
@@ -50,11 +60,29 @@ function Model-UsedBy($kind, $full, $rel) {
         }
     } else {
         $r = ([string]$rel) -replace '\\', '/'
-        foreach ($k in $Profiles.Keys) { if (@($Profiles[$k].models.Values) -contains $r) { [void]$used.Add("Image: $([string]$Profiles[$k].label)$(if (-not $Profiles[$k].label) { $k })") } }
+        $roles = Image-Roles
+        foreach ($k in $Profiles.Keys) { if ($roles[$k] -and @($Profiles[$k].models.Values) -contains $r) { [void]$used.Add("Image: $([string]$Profiles[$k].label)$(if (-not $Profiles[$k].label) { $k }) ($($roles[$k] -join ', '))") } }
         if (@($ModelsCfg.preload.Values) -contains $r -and -not $used.Count) { [void]$used.Add('Image (preloaded)') }
         if ($r -eq 'upscale_models/RealESRGAN_x4plus.pth') { [void]$used.Add('Upscale') }
     }
     return ,$used.ToArray()
+}
+# A GGUF file's architecture (its first header entries), e.g. 'clip' for a vision projector. $null if unreadable.
+function Gguf-Arch($full) {
+    $fs = $null
+    try {
+        $fs = [IO.File]::Open($full, 'Open', 'Read', 'ReadWrite'); $r = New-Object IO.BinaryReader $fs
+        if ([Text.Encoding]::ASCII.GetString($r.ReadBytes(4)) -ne 'GGUF') { return $null }
+        [void]$r.ReadUInt32(); [void]$r.ReadUInt64(); $n = $r.ReadUInt64()
+        $size = @{ 0 = 1; 1 = 1; 2 = 2; 3 = 2; 4 = 4; 5 = 4; 6 = 4; 7 = 1; 10 = 8; 11 = 8; 12 = 8 }
+        for ($i = 0; $i -lt [Math]::Min($n, 16); $i++) {
+            $key = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); $t = $r.ReadUInt32()
+            if ($t -eq 8) { $v = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); if ($key -eq 'general.architecture') { return $v } }
+            elseif ($size.ContainsKey([int]$t)) { [void]$r.ReadBytes($size[[int]$t]) }
+            else { return $null }   # an array before the architecture: give up
+        }
+    } catch {} finally { if ($fs) { $fs.Dispose() } }
+    return $null
 }
 function Model-List($kind) {
     $base = $ModelDirs[$kind]; $out = New-Object System.Collections.ArrayList
@@ -67,14 +95,30 @@ function Model-List($kind) {
         }
         $rel = $f.FullName.Substring($base.Length + 1) -replace '\\', '/'
         [void]$out.Add([ordered]@{ kind = $kind; path = $rel; name = [string]$f.Name; bytes = $bytes; parts = $parts
-            vision = [bool]($kind -eq 'llm' -and $f.Name -like '*mmproj*'); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
+            vision = [bool]($kind -eq 'llm' -and ($f.Name -like '*mmproj*' -or ($f.Extension -eq '.gguf' -and (Gguf-Arch $f.FullName) -eq 'clip'))); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
             modified = [long]([DateTimeOffset]$f.LastWriteTimeUtc).ToUnixTimeMilliseconds(); used = (Model-UsedBy $kind $f.FullName $rel) })
     }
     return ,$out.ToArray()
 }
 # Size and file count of each place the app keeps your work. Walks the folders, so it runs off the main loop.
+# Files only (links are skipped: a Hugging Face cache links snapshots to its blobs, which are counted once).
 $StorageScript = {
-    param($ctx, $out, $places)
+    param($ctx, $out, $places, $engines)
+    $size = { param($d) $b = [long]0; $n = 0
+        if ($d -and [IO.Directory]::Exists($d)) {
+            try { foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', [IO.SearchOption]::AllDirectories)) {
+                try { $fi = New-Object IO.FileInfo $f; if (-not ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $n++; $b += $fi.Length } } catch {} } } catch {}
+        }
+        , @($b, $n) }
+    # Voice / music / Clip engines keep their own model files: each folder and its top-level parts, read-only here.
+    $eng = New-Object System.Collections.ArrayList
+    foreach ($e in $engines) {
+        if (-not [IO.Directory]::Exists($e.path)) { continue }
+        $parts = @(foreach ($d in [IO.Directory]::GetDirectories($e.path)) { $z = & $size $d; if ($z[0] -gt 0) { [ordered]@{ name = [IO.Path]::GetFileName($d) -replace '^models--', '' -replace '--', '/'; bytes = $z[0] } } })
+        $z = & $size $e.path
+        if ($z[0] -gt 0) { [void]$eng.Add([ordered]@{ key = $e.key; label = $e.label; path = $e.path; bytes = $z[0]; used = $e.used; parts = $parts }) }
+    }
+    $out['engines'] = $eng.ToArray()
     $list = New-Object System.Collections.ArrayList
     foreach ($p in $places) {
         $b = [long]0; $n = 0
@@ -205,7 +249,12 @@ function Handle-Models($ctx, $m, $path) {
             @{ key = 'code'; label = 'Code projects'; path = [string]$NorthstarPaths.code },
             @{ key = 'models'; label = 'Chat and Code models'; path = [string]$ModelDirs.llm },
             @{ key = 'image-models'; label = 'Image models'; path = [string]$ModelDirs.image })
-        Start-Work $StorageScript @($ctx, $out, $places) | Out-Null; return $true
+        $hub = if ($env:HF_HOME) { "$env:HF_HOME\hub" } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
+        $engines = @(
+            @{ key = 'music'; label = 'Music engine models'; path = "$Root\audio\ace-step\checkpoints"; used = 'Music' },
+            @{ key = 'voice'; label = 'Voice engine models (Hugging Face download cache)'; path = $hub; used = 'Voice' },
+            @{ key = 'clip'; label = 'Clip speech-to-text models'; path = "$Root\clip\hf\hub"; used = 'Clip' })
+        Start-Work $StorageScript @($ctx, $out, $places, $engines) | Out-Null; return $true
     }
     if ($m -ne 'POST') { return $false }
     if ($path -eq '/gw/models/download') {
@@ -254,7 +303,7 @@ function Handle-Models($ctx, $m, $path) {
         $data = Read-Json $ctx; $role = [string]$data['role']
         if ($role -notin 'chat', 'code') { Send-Json $ctx 400 @{ error = 'role must be chat or code.' }; return $true }
         $full = Model-Full 'llm' $data['path']
-        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or $full -like '*mmproj*') { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or $full -like '*mmproj*' -or (Gguf-Arch $full) -eq 'clip') { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
         $r = Set-LlmModel $role $full
         Send-Json $ctx 200 ([ordered]@{ ok = $true; role = $role; name = [string]$r.name }); return $true
     }
