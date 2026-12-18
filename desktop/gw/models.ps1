@@ -56,6 +56,23 @@ function Model-UsedBy($kind, $full, $rel) {
     }
     return ,$used.ToArray()
 }
+# A GGUF file's architecture (its first header entries), e.g. 'clip' for a vision projector. $null if unreadable.
+function Gguf-Arch($full) {
+    $fs = $null
+    try {
+        $fs = [IO.File]::Open($full, 'Open', 'Read', 'ReadWrite'); $r = New-Object IO.BinaryReader $fs
+        if ([Text.Encoding]::ASCII.GetString($r.ReadBytes(4)) -ne 'GGUF') { return $null }
+        [void]$r.ReadUInt32(); [void]$r.ReadUInt64(); $n = $r.ReadUInt64()
+        $size = @{ 0 = 1; 1 = 1; 2 = 2; 3 = 2; 4 = 4; 5 = 4; 6 = 4; 7 = 1; 10 = 8; 11 = 8; 12 = 8 }
+        for ($i = 0; $i -lt [Math]::Min($n, 16); $i++) {
+            $key = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); $t = $r.ReadUInt32()
+            if ($t -eq 8) { $v = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); if ($key -eq 'general.architecture') { return $v } }
+            elseif ($size.ContainsKey([int]$t)) { [void]$r.ReadBytes($size[[int]$t]) }
+            else { return $null }   # an array before the architecture: give up
+        }
+    } catch {} finally { if ($fs) { $fs.Dispose() } }
+    return $null
+}
 function Model-List($kind) {
     $base = $ModelDirs[$kind]; $out = New-Object System.Collections.ArrayList
     if (-not (Test-Path -LiteralPath $base)) { return ,$out.ToArray() }
@@ -67,7 +84,7 @@ function Model-List($kind) {
         }
         $rel = $f.FullName.Substring($base.Length + 1) -replace '\\', '/'
         [void]$out.Add([ordered]@{ kind = $kind; path = $rel; name = [string]$f.Name; bytes = $bytes; parts = $parts
-            vision = [bool]($kind -eq 'llm' -and $f.Name -like '*mmproj*'); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
+            vision = [bool]($kind -eq 'llm' -and ($f.Name -like '*mmproj*' -or ($f.Extension -eq '.gguf' -and (Gguf-Arch $f.FullName) -eq 'clip'))); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
             modified = [long]([DateTimeOffset]$f.LastWriteTimeUtc).ToUnixTimeMilliseconds(); used = (Model-UsedBy $kind $f.FullName $rel) })
     }
     return ,$out.ToArray()
@@ -254,7 +271,7 @@ function Handle-Models($ctx, $m, $path) {
         $data = Read-Json $ctx; $role = [string]$data['role']
         if ($role -notin 'chat', 'code') { Send-Json $ctx 400 @{ error = 'role must be chat or code.' }; return $true }
         $full = Model-Full 'llm' $data['path']
-        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or $full -like '*mmproj*') { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or $full -like '*mmproj*' -or (Gguf-Arch $full) -eq 'clip') { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
         $r = Set-LlmModel $role $full
         Send-Json $ctx 200 ([ordered]@{ ok = $true; role = $role; name = [string]$r.name }); return $true
     }
