@@ -13,7 +13,7 @@ const STATUS = { engine: 'llm', ready: true, image: 'off', llm: true, code: true
 const GB = 1073741824;
 
 function state() {
-  return { sent: [], downloads: [], fit: false,
+  return { sent: [], downloads: [], fit: false, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
     llm: [{ path: 'chat-model-Q4_K_M.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
           { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
           { path: 'Renamed Vision.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
@@ -50,12 +50,13 @@ function gateway(S) {
       const list = k => (k === 'image' ? S.image : S.llm);
       if (p === '/gw/models') return json({ llm: { dir: 'C:\\E\\models', files: S.llm }, image: { dir: 'C:\\E\\image-models', folders: ['diffusion_models', 'vae'], files: S.image },
         free: 300 * GB, hf_token: false, downloads: S.downloads,
-        engines: [{ key: 'music', label: 'Music engine models', path: 'C:\\E\\audio\\ace-step\\checkpoints', bytes: 10 * GB, used: 'Music', parts: [{ name: 'music-turbo', bytes: 4 * GB }, { name: 'lm-small', bytes: GB }] },
-                  { key: 'voice', label: 'Voice engine models (Hugging Face download cache)', path: 'C:\\U\\.cache\\huggingface\\hub', bytes: 4 * GB, used: 'Voice', parts: [{ name: 'Org/voice-model', bytes: 4 * GB }] }],
+        engines: [{ key: 'music', label: 'Music engine models', path: 'C:\\E\\audio\\ace-step\\checkpoints', bytes: 10 * GB, used: 'Music', parts: S.musicParts },
+                  { key: 'voice', label: 'Voice engine models (Hugging Face download cache)', path: 'C:\\U\\.cache\\huggingface\\hub', bytes: 4 * GB, used: 'Voice', parts: [{ dir: 'models--Org--voice-model', name: 'Org/voice-model', bytes: 4 * GB }] }],
         storage: [{ key: 'studio', label: 'Studio creations', path: 'C:\\N\\Studio', bytes: 5 * GB, files: 120 }, { key: 'chats', label: 'Chats', path: 'C:\\N\\Chats', bytes: 2e6, files: 9 },
                   { key: 'code', label: 'Code projects', path: 'C:\\N\\Code', bytes: 4e8, files: 300 }, { key: 'models', label: 'Chat and Code models', path: 'C:\\E\\models', bytes: 30 * GB, files: 4 }] });
       if (p === '/gw/models/use') { for (const f of S.llm) { f.used = f.used.filter(x => x !== (body.role === 'chat' ? 'Chat' : 'Code')); if (f.path === body.path) f.used.push(body.role === 'chat' ? 'Chat' : 'Code'); } return json({ ok: true, name: body.path }); }
       if (p === '/gw/models/rename') { const f = list(body.kind).find(x => x.path === body.path); f.path = f.path.replace(/[^/]+$/, body.to); return json({ ok: true, path: f.path }); }
+      if (p === '/gw/models/engine-delete') { if (body.key === 'music' && !body.force && body.dir === 'turbo') return json({ error: 'in-use', used: [{ path: body.dir, used: ['Music'] }] }, 409); S.musicParts = S.musicParts.filter(x => x.dir !== body.dir); return json({ ok: true, deleted: [body.dir], failed: [] }); }
       if (p === '/gw/models/delete') {
         const L = list(body.kind), used = body.paths.map(x => L.find(f => f.path === x)).filter(f => f && f.used.length);
         if (used.length && !body.force) return json({ error: 'in-use', used: used.map(f => ({ path: f.path, used: f.used })) }, 409);
@@ -102,7 +103,13 @@ function gateway(S) {
     ok(await grp('Test Fast').locator('summary .md-inuse').textContent() === 'In use · Fast, Edit' && (await grp('Test Fast').locator('.md-row').count()) === 2, `${sz}: an image model's files sit under the image setting that uses them`);
     ok(/Not currently used · 2 models · 18 GB/.test(await page.textContent('#mdImage .md-sub')) && (await grp('vid').locator('.md-row').count()) === 2, `${sz}: high/low parts of an unused model are grouped (${await page.textContent('#mdImage .md-sub')})`);
     ok(/Music engine models/.test(await page.textContent('#mdEngines')) && await page.locator('#mdEngines details').count() === 2 && (await grp('Voice engine').locator('summary .md-inuse').textContent()) === 'In use · Voice', `${sz}: voice and music engine models are listed with their tag`);
-    ok(!(await page.locator('#mdEngines .ag-rm').count()), `${sz}: engine-managed models have no delete button`);
+    await page.locator('#mdEngines details').first().evaluate(d => { d.open = true; });
+    const edel = page.locator('#mdEngines .md-row', { hasText: 'lm-small' }).locator('.ag-rm'); await edel.click(); await edel.click(); await page.waitForTimeout(400);
+    ok(last().p === '/gw/models/engine-delete' && last().body.key === 'music' && last().body.dir === 'lm-small' && !(await page.locator('#mdEngines .md-row', { hasText: 'lm-small' }).count()), `${sz}: an engine model part can be deleted (2 taps)`);
+    const tdel = page.locator('#mdEngines .md-row', { hasText: 'music-turbo' }).locator('.ag-rm'); await tdel.click(); await tdel.click(); await page.waitForTimeout(400);
+    ok(!last().body.force && (await page.locator('#mdEngines .md-row', { hasText: 'music-turbo' }).count()) === 1 && /Music uses this/.test(await page.textContent('.toasts')), `${sz}: a running engine's part is kept and says why`);
+    await tdel.click(); await page.waitForTimeout(400);
+    ok(last().body.force === true && !(await page.locator('#mdEngines .md-row', { hasText: 'music-turbo' }).count()), `${sz}: a 3rd tap deletes it anyway`);
     await openAll();
     ok((await row('chat-model-Q4_K_M').locator('.md-used span').allTextContents()).join() === 'Chat,Code', `${sz}: in-use badges show`);
     ok(/not marked complete/.test(await row('old-vae').textContent()), `${sz}: an unfinished file says so`);

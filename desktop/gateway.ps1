@@ -35,7 +35,7 @@
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, aboutpc, mcp, mcp_add, mcp_remove}, POST /gw/code/settings/apply   agent permissions + MCP add-ons (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
-#   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|use   models + storage, the Manage sheet (gw\models.ps1)
+#   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project

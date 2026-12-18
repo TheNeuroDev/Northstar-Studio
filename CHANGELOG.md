@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-18: Models & files: voice, music and Clip engine models can be deleted one part at a time (two taps; a third tap while that engine runs). The engine downloads a part it needs again on its next start, and the list says so.
 - 2026-12-18: Fix: Manage showed "Could not reach the desktop" on Windows (the new voice/music list held PowerShell-wrapped items the JSON writer refused, and the error was swallowed). Plain lists now; a folder that can't be listed is skipped; a failed answer is a 500 with the reason.
 - 2026-12-18: Fix: pages froze for 2-4 s during every engine switch (`slow: GET /gw/status` in gateway.log). Right after a switch the first readiness check pinged the new engine's port before it was up, and Windows takes about 2 s to refuse a connection to a closed local port, on the gateway's one loop. A port nobody listens on now answers "not ready" at once (`Port-Listening` in `gw\engines.ps1`); `tests\engine_ready_test.ps1` checks it.
 - 2026-12-18: New `tools\setup-no-admin.ps1` (run once as admin; `-Undo` goes back, `-WithAgent` also sets up the agent user): the gateway runs without admin rights, so restarts and deploys need no admin prompt. It gives your account only the two things the gateway used admin for: listening on its port (a Windows URL reservation) and writing Code's house rules folder.
