@@ -614,7 +614,7 @@ const Code = (() => {
         r.innerHTML = `<span class="ic">${ic}</span><span class="nm"></span>${f.m > fresh ? '<span class="new">new</span>' : ''}<span class="mt">${esc(fmtBytes(f.s))} · ${esc(ago(f.m))}</span><a class="dl" title="Download" aria-label="Download ${esc(f.p)}">${IC.download}</a>`;
         r.querySelector('.nm').textContent = f.p.split('/').pop(); r.title = f.p;
         const a = r.querySelector('.dl'); a.href = rawUrl(proj, f.p, true); a.onclick = e => e.stopPropagation();
-        r.onclick = () => { prevPath = f.p; setTab('prev'); showPrev(); };
+        r.onclick = () => { if (!leaveEdit()) return setTab('prev'); prevPath = f.p; setTab('prev'); showPrev(); };
         frag.append(r);
       }
     };
@@ -643,13 +643,52 @@ const Code = (() => {
     }
     if (tab === 'prev' && !$('#prevBody').firstChild) showPrev();
   }
-  $('#prevFile').onchange = e => { prevPath = e.target.value; showPrev(); };
-  $('#prevReload').onclick = () => { if (tab === 'prev') { loadArt(true); showPrev(true); } };
+  $('#prevFile').onchange = e => { if (!leaveEdit()) { e.target.value = prevPath; return; } prevPath = e.target.value; showPrev(); };
+  $('#prevReload').onclick = () => { if (tab === 'prev' && leaveEdit()) { loadArt(true); showPrev(true); } };
+  // Edit: any Markdown or text file, in place (POST /gw/code/save). The save is refused if the file changed since it
+  // was opened here (the agent may be writing it), so neither side silently loses work.
+  let editing = null;   // { key, box, saved }
+  const editDirty = () => !!editing && editing.box.value !== editing.saved;
+  function leaveEdit() {
+    if (editDirty()) { toast('Save or cancel your edit first.', 'error'); return false; }
+    if (editing) { editing = null; prevShown = null; }   // shows the file again on the next showPrev
+    return true;
+  }
+  $('#prevEdit').onclick = async () => {
+    const proj = wsProject(), p = prevPath, key = proj + '/' + p;
+    if (!proj || !p || editing) return;
+    await loadArt(true);
+    const f = art && art.files.find(x => x.p === p);
+    if (!f) { toast('That file is gone. Refresh Artifacts.', 'error'); return; }
+    let t; try { const r = await fetch(rawUrl(proj, p) + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); t = await r.text(); }
+    catch (e) { toast("Couldn't open it: " + e.message, 'error'); return; }
+    if (wsProject() !== proj || prevPath !== p) return;
+    const wrap = el('div', 'prev-editor'), box = el('textarea', 'prev-edit'), bar = el('div', 'prev-edit-bar');
+    box.value = t; box.spellcheck = false; box.setAttribute('aria-label', 'Edit ' + p);
+    const note = el('small', null, 'Editing ' + p), cancel = el('button', 'btn', 'Cancel'), save = el('button', 'btn primary', 'Save');
+    cancel.type = save.type = 'button'; save.disabled = true;
+    bar.append(note, cancel, save); wrap.append(box, bar);
+    editing = { key, box, saved: t, m: f.m };
+    box.oninput = () => { save.disabled = !editDirty(); };
+    cancel.onclick = () => { editing = null; showPrev(true); };
+    save.onclick = async () => {
+      save.disabled = true;
+      try {
+        const r = await post('/gw/code/save', { project: proj, path: p, text: box.value, m: editing.m });
+        editing.saved = box.value; editing.m = r.m; note.textContent = 'Saved.';
+        loadArt(true);
+      } catch (e) { toast(e.message, 'error'); save.disabled = !editDirty(); }
+    };
+    $('#prevBody').replaceChildren(wrap); box.focus();
+  };
   let prevShown = null;
   async function showPrev(force) {
     const body = $('#prevBody'), proj = wsProject(), p = prevPath;
     const open = $('#prevOpen'), dl = $('#prevDl');
     const off = !proj || !p;
+    if (editing && editing.key === proj + '/' + p && !force) return;   // keep the editor open while Artifacts refreshes
+    editing = null;
+    $('#prevEdit').hidden = off || !['md', 'text'].includes(kindOf(p));
     for (const a of [open, dl]) a.toggleAttribute('aria-disabled', off);
     if (off) { prevShown = null; body.innerHTML = `<div class="pane-empty"><b>Nothing to preview</b>${proj ? 'When the agent makes an HTML page, an image, a PDF or a text file, pick it here or click it in Artifacts.' : 'Open a project first.'}</div>`; return; }
     const url = rawUrl(proj, p), key = proj + '/' + p;
@@ -1012,7 +1051,9 @@ const Code = (() => {
   $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast(`Open ${BRAND.appName} from its tailnet address to manage projects.`, 'info'); };
   // A different project opened in the workspace: start its tabs fresh.
   let lastProj = null;
-  function projChanged() { const p = wsProject(); if (p === lastProj) return; lastProj = p; chats = null; refreshChats(); art = null; prevPath = null; prevShown = null; $('#prevBody').replaceChildren(); if (tab === 'art' || tab === 'prev') loadArt(); else { renderArt(); loadArt(true); } }
+  function projChanged() { const p = wsProject(); if (p === lastProj || editDirty()) return;   // unsaved typing in Preview > Edit waits for Save or Cancel
+    if (editing && editing.key.startsWith(p + '/')) { lastProj = p; return; }   // the open editor is this project's
+    lastProj = p; chats = null; refreshChats(); art = null; prevPath = null; prevShown = null; editing = null; $('#prevBody').replaceChildren(); if (tab === 'art' || tab === 'prev') loadArt(); else { renderArt(); loadArt(true); } }
   setInterval(() => { if (state === 'workspace') projChanged(); }, 1500);
   setTab('ws');
 

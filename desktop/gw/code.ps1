@@ -388,6 +388,32 @@ function Handle-CodeFiles($ctx, $m, $path) {
         }
         Send-File $ctx $full 'no-cache'; return $true
     }
+    # Edit a text file in place from Preview: {project, path, text, m}. Only files that exist (no new files), only
+    # through real folders (a link the agent made could point anywhere: the gateway writes with more rights than it),
+    # and only if nothing changed the file since the page loaded it (m = its time then, from /gw/code/tree).
+    if ($m -eq 'POST' -and $path -eq '/gw/code/save') {
+        $data = Read-Json $ctx
+        $dir = Project-Dir ([string]$data['project']); $rel = [string]$data['path']; $text = [string]$data['text']
+        $full = if ($dir -and $rel -and $rel -notmatch '(^|/)\.(git|opencode)(/|$)') { Inside $dir $rel } else { $null }
+        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf)) { Send-Json $ctx 404 @{ error = 'That file is gone. Refresh Artifacts.' }; return $true }
+        for ($p = $full; $p.Length -gt $dir.Length; $p = [IO.Path]::GetDirectoryName($p)) {
+            if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { Send-Json $ctx 403 @{ error = 'This file is reached through a link, so it can only be changed outside Northstar.' }; return $true }
+        }
+        $fi = New-Object IO.FileInfo($full)
+        if ($fi.Length -gt 2MB -or $text.Length -gt 2MB) { Send-Json $ctx 413 @{ error = 'Too big to edit here (2 MB at most). Download it instead.' }; return $true }
+        $now = [long]([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+        if ($data['m'] -and [long]$data['m'] -ne $now) { Send-Json $ctx 409 @{ error = 'The file changed since you opened it (the agent may be working on it). Reload it, then edit again.'; m = $now }; return $true }
+        try {
+            # Keep the file's line endings and byte-order mark, so Windows PowerShell 5.1 still reads it the same way.
+            $old = [IO.File]::ReadAllBytes($full)
+            $bom = $old.Length -ge 3 -and $old[0] -eq 0xEF -and $old[1] -eq 0xBB -and $old[2] -eq 0xBF
+            $text = $text -replace "`r`n", "`n"
+            if ($Utf8.GetString($old).Contains("`r`n")) { $text = $text -replace "`n", "`r`n" }
+            [IO.File]::WriteAllText($full, $text, (New-Object Text.UTF8Encoding $bom))
+        } catch { Send-Json $ctx 500 @{ error = "Couldn't save it: $($_.Exception.Message)" }; return $true }
+        Log "code file edited: $(Split-Path -Leaf $dir)/$rel ($($text.Length) characters)"
+        Send-Json $ctx 200 @{ ok = $true; m = [long]([DateTimeOffset](New-Object IO.FileInfo($full)).LastWriteTimeUtc).ToUnixTimeMilliseconds() }; return $true
+    }
     if ($m -eq 'GET' -and $path -eq '/gw/code/zip') {
         $q = [Web.HttpUtility]::ParseQueryString($req.Url.Query)
         $dirs = @(); foreach ($n in ([string]$q['projects']).Split('|')) { $d = Project-Dir $n; if ($d) { $dirs += $d } }
