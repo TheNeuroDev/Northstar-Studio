@@ -1,0 +1,313 @@
+# Models and files, managed from the page (the Manage sheet, web\models.js). Dot-sourced by gateway.ps1 at this point.
+# Two model folders: <engine>\models (Chat/Code: llama.cpp GGUF files and vision projectors) and <engine>\image-models
+# (image engine: its sub-folders diffusion_models, text_encoders, vae, upscale_models...). A finished file has a
+# "<file>.done" marker next to it (downloads write it; the image engine only counts files that have one).
+#   GET  /gw/models                    {llm:{dir, files}, image:{dir, folders, files}, free, storage:[{key, label, path, bytes, files}],
+#                                       downloads:[task]}   file: {kind, path, name, bytes, parts, complete, used:[...]}
+#   POST /gw/models/download {kind, url, folder?, name?}    -> {task}   any https link; resumable; a Hugging Face
+#                                       token in secrets\huggingface-token.txt is sent to huggingface.co only (gated models)
+#   POST /gw/models/cancel   {task}    stops a download and deletes its partial file
+#   POST /gw/models/upload?kind=&folder=&name=   raw body (a model file) -> {ok, bytes}
+#   POST /gw/models/rename   {kind, path, to}   renames the file (all parts of a split GGUF, and its .done) and every
+#                                       setting that names it (chat-model.json, code-model.json, models.json)
+#   POST /gw/models/delete   {kind, paths, force}   409 {error, used} when a setting uses one, unless force
+#   POST /gw/models/use      {role: chat|code, path}   makes it Chat's or Code's model (takes effect on the next load)
+# A file a running engine holds open can't be renamed or deleted: the answer says to free the GPU first.
+
+$ModelDirs = @{ llm = $LlmModels; image = "$Root\image-models" }
+$ModelExt = '.gguf', '.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.onnx'
+$HfTokenFile = "$Root\secrets\huggingface-token.txt"
+
+# A relative path inside a model folder, or $null if it isn't a plain one (no .., no drive, no odd characters).
+function Model-Full($kind, $rel) {
+    $base = $ModelDirs[[string]$kind]; if (-not $base) { return $null }
+    $r = ([string]$rel) -replace '\\', '/'
+    if (-not $r -or $r.StartsWith('/') -or $r -match '^[A-Za-z]:' -or $r -match '(^|/)\.\.?(/|$)' -or $r -match '[<>:"|?*\x00-\x1f]') { return $null }
+    return Inside $base $r
+}
+function Model-SafeName($n) { return ((([string]$n) -replace '^.*[\\/]', '') -replace '[<>:"|?*\x00-\x1f]', '' -replace '\s+', ' ').Trim(' ', '.') }
+# The files of one model: a split GGUF (name-00001-of-00003.gguf) is all its parts.
+function Model-Parts($full) {
+    $leaf = Split-Path -Leaf $full
+    if ($leaf -match '^(.*)-00001-of-(\d{5})\.gguf$') {
+        $stem = $Matches[1]; $n = $Matches[2]; $dir = Split-Path $full
+        return @(1..([int]$n) | ForEach-Object { Join-Path $dir ('{0}-{1:D5}-of-{2}.gguf' -f $stem, $_, $n) } | Where-Object { Test-Path -LiteralPath $_ })
+    }
+    return @($full)
+}
+function Same-Path($a, $b) {
+    if (-not $a -or -not $b) { return $false }
+    if ((Split-Path -Leaf $a) -ne (Split-Path -Leaf $b)) { return $false }
+    try { return [IO.Path]::GetFullPath($a) -eq [IO.Path]::GetFullPath($b) -or ((Get-Item -LiteralPath $a).LastWriteTimeUtc -eq (Get-Item -LiteralPath $b).LastWriteTimeUtc) } catch { return $false }
+}
+# Which settings use a model file: Chat / Code (model or vision projector), image profiles, the preloaded image model, Upscale.
+function Model-UsedBy($kind, $full, $rel) {
+    $used = New-Object System.Collections.ArrayList
+    if ($kind -eq 'llm') {
+        foreach ($role in 'chat', 'code') {
+            $c = Get-LlmCfg $role; $label = if ($role -eq 'chat') { 'Chat' } else { 'Code' }
+            if (Same-Path $c.gguf $full) { [void]$used.Add($label) } elseif (Same-Path $c.mmproj $full) { [void]$used.Add("$label (vision)") }
+        }
+    } else {
+        $r = ([string]$rel) -replace '\\', '/'
+        foreach ($k in $Profiles.Keys) { if (@($Profiles[$k].models.Values) -contains $r) { [void]$used.Add("Image: $([string]$Profiles[$k].label)$(if (-not $Profiles[$k].label) { $k })") } }
+        if (@($ModelsCfg.preload.Values) -contains $r -and -not $used.Count) { [void]$used.Add('Image (preloaded)') }
+        if ($r -eq 'upscale_models/RealESRGAN_x4plus.pth') { [void]$used.Add('Upscale') }
+    }
+    return ,$used.ToArray()
+}
+function Model-List($kind) {
+    $base = $ModelDirs[$kind]; $out = New-Object System.Collections.ArrayList
+    if (-not (Test-Path -LiteralPath $base)) { return ,$out.ToArray() }
+    foreach ($f in @(Get-ChildItem -LiteralPath $base -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in $ModelExt } | Sort-Object FullName)) {
+        $bytes = [long]$f.Length; $parts = 1
+        if ($f.Name -match '-(\d{5})-of-(\d{5})\.gguf$') {
+            if ([int]$Matches[1] -ne 1) { continue }
+            $p = Model-Parts $f.FullName; $parts = $p.Count; $bytes = [long](($p | ForEach-Object { (Get-Item -LiteralPath $_).Length }) | Measure-Object -Sum).Sum
+        }
+        $rel = $f.FullName.Substring($base.Length + 1) -replace '\\', '/'
+        [void]$out.Add([ordered]@{ kind = $kind; path = $rel; name = [string]$f.Name; bytes = $bytes; parts = $parts
+            vision = [bool]($kind -eq 'llm' -and $f.Name -like '*mmproj*'); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
+            modified = [long]([DateTimeOffset]$f.LastWriteTimeUtc).ToUnixTimeMilliseconds(); used = (Model-UsedBy $kind $f.FullName $rel) })
+    }
+    return ,$out.ToArray()
+}
+# Size and file count of each place the app keeps your work. Walks the folders, so it runs off the main loop.
+$StorageScript = {
+    param($ctx, $out, $places)
+    $list = New-Object System.Collections.ArrayList
+    foreach ($p in $places) {
+        $b = [long]0; $n = 0
+        if ($p.path -and [IO.Directory]::Exists($p.path)) {
+            try { foreach ($f in [IO.Directory]::EnumerateFiles($p.path, '*', [IO.SearchOption]::AllDirectories)) { $n++; try { $b += (New-Object IO.FileInfo $f).Length } catch {} } } catch {}
+        }
+        [void]$list.Add([ordered]@{ key = $p.key; label = $p.label; path = $p.path; bytes = $b; files = $n })
+    }
+    $out['storage'] = $list.ToArray()
+    Add-Type -AssemblyName System.Web.Extensions
+    $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $ser.MaxJsonLength = [int]::MaxValue
+    $res = $ctx.Response
+    try {
+        $buf = [Text.Encoding]::UTF8.GetBytes($ser.Serialize($out))
+        $res.StatusCode = 200; $res.ContentType = 'application/json; charset=utf-8'; $res.ContentLength64 = $buf.Length
+        $res.OutputStream.Write($buf, 0, $buf.Length)
+    } catch {} finally { try { $res.Close() } catch {} }
+}
+# A download: streamed to <file>.part (resumes one left by a cancelled run? no: Cancel deletes it), then renamed and
+# marked .done. Runs in the work pool; $s is shared with the main loop for progress and Cancel.
+$ModelDownloadScript = {
+    param($url, $dest, $token, $reserve, $s)
+    $part = "$dest.part"; $c = $null
+    try {
+        Add-Type -AssemblyName System.Net.Http
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $h = New-Object System.Net.Http.HttpClientHandler; $h.AllowAutoRedirect = $true
+        $c = New-Object System.Net.Http.HttpClient $h; $c.Timeout = [Threading.Timeout]::InfiniteTimeSpan
+        $c.DefaultRequestHeaders.UserAgent.ParseAdd('Northstar-Studio/1.0')
+        $m = New-Object System.Net.Http.HttpRequestMessage 'GET', $url
+        if ($token) { $m.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $token }
+        $r = $c.SendAsync($m, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).Result
+        $code = [int]$r.StatusCode
+        if ($code -eq 401 -or $code -eq 403) { throw "The site said no (HTTP $code). A gated Hugging Face model needs you to accept its terms on the site and a token in secrets\huggingface-token.txt." }
+        if (-not $r.IsSuccessStatusCode) { throw "The download failed: HTTP $code." }
+        $total = $r.Content.Headers.ContentLength; if ($total) { $s.total = [long]$total }
+        $free = $null; try { $free = [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($dest))).AvailableFreeSpace } catch {}
+        if ($total -and $free -ne $null -and $free -lt [long]$total + $reserve) { throw "Not enough free space: this file is $([Math]::Round($total / 1GB, 1)) GB." }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+        $src = $r.Content.ReadAsStreamAsync().Result; $fs = [IO.File]::Create($part)
+        try {
+            $buf = New-Object byte[] 4194304
+            while (($n = $src.Read($buf, 0, $buf.Length)) -gt 0) {
+                if ($s.cancel) { throw 'Cancelled.' }
+                $fs.Write($buf, 0, $n); $s.bytes += $n
+            }
+        } finally { $fs.Dispose(); $src.Dispose() }
+        if ($total -and $s.bytes -ne $total) { throw "The download stopped early ($([Math]::Round($s.bytes / 1MB)) of $([Math]::Round($total / 1MB)) MB)." }
+        if ([IO.File]::Exists($dest)) { [IO.File]::Delete($dest) }
+        [IO.File]::Move($part, $dest)
+        [IO.File]::WriteAllText("$dest.done", '')
+        $s.stage = 'done'
+    } catch {
+        $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+        $s.error = "$($e.Message)"; try { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } } catch {}
+    } finally { if ($c) { $c.Dispose() }; $s.finished = $true }
+}
+function Tick-ModelDownload($t) {
+    $s = $t.sync
+    $t.progress = if ($s.total) { [Math]::Round(100.0 * $s.bytes / $s.total) } else { $null }
+    $t.stage = "downloading $([Math]::Round($s.bytes / 1GB, 2)) GB$(if ($s.total) { " of $([Math]::Round($s.total / 1GB, 2)) GB" })"
+    if (-not $s.finished) { return }
+    if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error }; return }
+    $t.status = 'done'; $t.finished = Get-Date; $t.stage = 'done'; Log "model downloaded: $($t.kind2) $($t.path)"
+    [void](Notify 'studio' 'Model downloaded' $t.name 'studio')
+}
+# Rewrites a setting's value everywhere a file name appears in models.json, keeping the file as you wrote it.
+function Rename-InModelsJson($old, $new) {
+    $f = "$LlmCfgDir\models.json"
+    if (-not (Test-Path -LiteralPath $f)) { return }
+    $txt = [IO.File]::ReadAllText($f)
+    $q = { param($v) '"' + ($v -replace '\\', '\\' -replace '"', '\"') + '"' }
+    $t2 = $txt.Replace((& $q $old), (& $q $new))
+    if ($t2 -ne $txt) { [IO.File]::WriteAllText($f, $t2, (New-Object Text.UTF8Encoding $false)); $script:ModelsCfg = Get-ModelsCfg; $script:Profiles = $ModelsCfg.profiles }
+}
+function Set-LlmFileSetting($role, $key, $value) {
+    $d = Read-LlmFile $role; $cfg = [ordered]@{}
+    if ($d) { foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] } }
+    $cfg[$key] = $value
+    New-Item -ItemType Directory -Force -Path $LlmCfgDir | Out-Null
+    [IO.File]::WriteAllText("$LlmCfgDir\$role-model.json", ($cfg | ConvertTo-Json -Depth 5), $Utf8)
+    $ModelCache.at = [DateTime]::MinValue
+}
+# Makes a model file Chat's or Code's (chat-model.json / code-model.json). Its own name and the vision projector that
+# belongs to it (the mmproj file sharing the longest name prefix, >= 16 characters) come along; flags tuned for the
+# old model are dropped. Picking the other role's model copies its server settings too, so Chat and Code share one
+# llama-server (no reload on switch). Back to the default model clears the overrides.
+function Set-LlmModel($role, $full) {
+    $other = if ($role -eq 'chat') { 'code' } else { 'chat' }
+    $file = Split-Path -Leaf $full
+    $d = Read-LlmFile $role; $cfg = [ordered]@{}
+    if ($d) { foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] } }
+    $def = Get-LlmDefault
+    if ($full -eq $def.gguf) { $cfg.Remove('gguf'); $cfg.Remove('name'); $cfg.Remove('mmproj') }
+    else {
+        $cfg['gguf'] = $full; $cfg['name'] = [IO.Path]::GetFileNameWithoutExtension(($file -replace '-00001-of-\d{5}\.gguf$', '.gguf'))
+        $best = ''; $bestLen = 15
+        foreach ($mp in @(Get-ChildItem -LiteralPath (Split-Path $full) -Filter '*mmproj*.gguf' -File -ErrorAction SilentlyContinue)) {
+            $n = 0; while ($n -lt [Math]::Min($mp.Name.Length, $file.Length) -and $mp.Name[$n] -eq $file[$n]) { $n++ }
+            if ($n -gt $bestLen) { $bestLen = $n; $best = $mp.FullName }
+        }
+        $cfg['mmproj'] = $best
+    }
+    if ((Get-LlmCfg $role).gguf -ne $full -and $cfg.Contains('extra_args')) { $cfg.Remove('extra_args') }
+    $o = Get-LlmCfg $other
+    if ($full -eq $o.gguf) { foreach ($k in 'ctx', 'cpu_moe', 'kv_type', 'extra_args') { $cfg[$k] = $o[$k] } }
+    New-Item -ItemType Directory -Force -Path $LlmCfgDir | Out-Null
+    [IO.File]::WriteAllText("$LlmCfgDir\$role-model.json", ($cfg | ConvertTo-Json -Depth 5), $Utf8)
+    $ModelCache.at = [DateTime]::MinValue
+    Log "$role model -> $file"
+    return (Get-LlmCfg $role)
+}
+$InUseMsg = 'An engine is using this file right now. Free the GPU (the power button at the top) and try again.'
+
+function Handle-Models($ctx, $m, $path) {
+    $req = $ctx.Request
+    if ($m -eq 'GET' -and $path -eq '/gw/models') {
+        $free = Get-FreeBytes $ModelDirs.llm
+        $folders = @(if (Test-Path -LiteralPath $ModelDirs.image) { Get-ChildItem -LiteralPath $ModelDirs.image -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name } })
+        $dl = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and ($_.status -eq 'running' -or ((Get-Date) - $_.finished).TotalMinutes -lt 5) } | ForEach-Object {
+            [ordered]@{ id = $_.id; kind = $_.kind2; name = $_.name; status = $_.status; stage = $_.stage; progress = $_.progress; error = $_.error } })
+        $out = [ordered]@{ llm = [ordered]@{ dir = [string]$ModelDirs.llm; files = (Model-List 'llm') }
+                           image = [ordered]@{ dir = [string]$ModelDirs.image; folders = $folders; files = (Model-List 'image') }
+                           free = $free; downloads = $dl; hf_token = [bool](Test-Path -LiteralPath $HfTokenFile) }
+        $places = @(
+            @{ key = 'studio'; label = 'Studio creations'; path = [string]$NorthstarPaths.studio },
+            @{ key = 'chats'; label = 'Chats'; path = [string]$NorthstarPaths.chats },
+            @{ key = 'code'; label = 'Code projects'; path = [string]$NorthstarPaths.code },
+            @{ key = 'models'; label = 'Chat and Code models'; path = [string]$ModelDirs.llm },
+            @{ key = 'image-models'; label = 'Image models'; path = [string]$ModelDirs.image })
+        Start-Work $StorageScript @($ctx, $out, $places) | Out-Null; return $true
+    }
+    if ($m -ne 'POST') { return $false }
+    if ($path -eq '/gw/models/download') {
+        $data = Read-Json $ctx; $kind = [string]$data['kind']
+        if ($kind -notin 'llm', 'image') { Send-Json $ctx 400 @{ error = 'kind must be llm or image.' }; return $true }
+        $u = $null
+        if (-not [Uri]::TryCreate(([string]$data['url']).Trim(), [UriKind]::Absolute, [ref]$u) -or $u.Scheme -ne 'https') { Send-Json $ctx 400 @{ error = 'Paste the full https:// link to the file.' }; return $true }
+        # A Hugging Face page link (/blob/) becomes its download link (/resolve/).
+        if ($u.Host -eq 'huggingface.co' -and $u.AbsolutePath -match '/blob/') { $u = [Uri]($u.AbsoluteUri -replace '/blob/', '/resolve/') }
+        $name = Model-SafeName $(if ([string]$data['name']) { $data['name'] } else { [Uri]::UnescapeDataString($u.Segments[-1]) })
+        if (-not $name -or [IO.Path]::GetExtension($name).ToLowerInvariant() -notin $ModelExt) { Send-Json $ctx 400 @{ error = "Give it a model file name ending in $($ModelExt -join ', ')." }; return $true }
+        $rel = if ($kind -eq 'image' -and [string]$data['folder']) { (Model-SafeName $data['folder']) + '/' + $name } else { $name }
+        $full = Model-Full $kind $rel
+        if (-not $full) { Send-Json $ctx 400 @{ error = 'Bad file name.' }; return $true }
+        if (Test-Path -LiteralPath $full) { Send-Json $ctx 409 @{ error = "There is already a model called $rel. Rename or delete it first." }; return $true }
+        if (@($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.status -eq 'running' -and $_.full -eq $full }).Count) { Send-Json $ctx 409 @{ error = 'That file is already downloading.' }; return $true }
+        $token = $null; if ($u.Host -eq 'huggingface.co' -and (Test-Path -LiteralPath $HfTokenFile)) { $token = ([IO.File]::ReadAllText($HfTokenFile)).Trim() }
+        $sync = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; finished = $false; cancel = $false; stage = 'starting' })
+        $t = New-Task 'model' @{ sync = $sync; kind2 = $kind; path = $rel; full = $full; name = $name }
+        $t.stage = 'starting'
+        $t.job = Start-Work $ModelDownloadScript @($u.AbsoluteUri, $full, $token, [long]$DiskReserve, $sync)
+        Log "model download: $($u.Host) -> $kind $rel"
+        Send-Json $ctx 202 ([ordered]@{ task = $t.id; path = $rel }); return $true
+    }
+    if ($path -eq '/gw/models/cancel') {
+        $t = $Tasks[[string](Read-Json $ctx)['task']]
+        if (-not $t -or $t.kind -ne 'model') { Send-Json $ctx 404 @{ error = 'unknown download' }; return $true }
+        $t.sync.cancel = $true
+        Send-Json $ctx 200 @{ ok = $true }; return $true
+    }
+    if ($path -eq '/gw/models/upload') {
+        $q = [Web.HttpUtility]::ParseQueryString($req.Url.Query); $kind = [string]$q['kind']
+        $name = Model-SafeName $q['name']
+        if ($kind -notin 'llm', 'image' -or -not $name -or [IO.Path]::GetExtension($name).ToLowerInvariant() -notin $ModelExt) { Send-Json $ctx 400 @{ error = "Choose a model file ($($ModelExt -join ', '))." }; return $true }
+        $rel = if ($kind -eq 'image' -and [string]$q['folder']) { (Model-SafeName $q['folder']) + '/' + $name } else { $name }
+        $full = Model-Full $kind $rel
+        if (-not $full) { Send-Json $ctx 400 @{ error = 'Bad file name.' }; return $true }
+        if (Test-Path -LiteralPath $full) { Send-Json $ctx 409 @{ error = "There is already a model called $rel. Rename or delete it first." }; return $true }
+        $free = Get-FreeBytes $ModelDirs[$kind]
+        $limit = if ($free -ne $null) { $free - $DiskReserve } else { [long]::MaxValue }
+        if ($req.ContentLength64 -gt $limit) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file.' }; return $true }
+        Log "model upload: $kind $rel ($([Math]::Round([Math]::Max($req.ContentLength64, 0) / 1MB)) MB)"
+        Start-Work $UploadScript @($ctx, $full, [long]$limit, "$full.done") | Out-Null; return $true
+    }
+    if ($path -eq '/gw/models/use') {
+        $data = Read-Json $ctx; $role = [string]$data['role']
+        if ($role -notin 'chat', 'code') { Send-Json $ctx 400 @{ error = 'role must be chat or code.' }; return $true }
+        $full = Model-Full 'llm' $data['path']
+        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or $full -like '*mmproj*') { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        $r = Set-LlmModel $role $full
+        Send-Json $ctx 200 ([ordered]@{ ok = $true; role = $role; name = [string]$r.name }); return $true
+    }
+    if ($path -eq '/gw/models/rename') {
+        $data = Read-Json $ctx; $kind = [string]$data['kind']
+        $full = Model-Full $kind $data['path']
+        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf)) { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        $to = Model-SafeName $data['to']; $oldLeaf = Split-Path -Leaf $full
+        $split = $oldLeaf -match '^(.*)-00001-of-(\d{5})\.gguf$'; $n = if ($split) { $Matches[2] } else { $null }
+        if ($split) { $to = $to -replace '(-\d{5}-of-\d{5})?\.gguf$', '' } elseif ([IO.Path]::GetExtension($to) -ne [IO.Path]::GetExtension($oldLeaf)) { $to = $to + [IO.Path]::GetExtension($oldLeaf) }
+        if (-not ($to -replace '\.[^.]+$', '')) { Send-Json $ctx 400 @{ error = 'Type a new name.' }; return $true }
+        $dir = Split-Path $full
+        $moves = @(foreach ($p in (Model-Parts $full)) {
+            $nl = if ($split) { (Split-Path -Leaf $p) -replace '^.*(-\d{5}-of-\d{5}\.gguf)$', "$to`$1" } else { $to }
+            ,@($p, (Join-Path $dir $nl)) })
+        foreach ($mv in $moves) { if ((Test-Path -LiteralPath $mv[1]) -and $mv[1] -ne $mv[0]) { Send-Json $ctx 409 @{ error = "There is already a model called $(Split-Path -Leaf $mv[1])." }; return $true } }
+        $done = @()
+        try {
+            foreach ($mv in $moves) {
+                [IO.File]::Move($mv[0], $mv[1]); $done += ,$mv
+                if (Test-Path -LiteralPath "$($mv[0]).done") { [IO.File]::Move("$($mv[0]).done", "$($mv[1]).done") }
+            }
+        } catch {
+            foreach ($mv in $done) { try { [IO.File]::Move($mv[1], $mv[0]); if (Test-Path -LiteralPath "$($mv[1]).done") { [IO.File]::Move("$($mv[1]).done", "$($mv[0]).done") } } catch {} }   # all or nothing
+            Send-Json $ctx 409 @{ error = $InUseMsg }; return $true
+        }
+        $newFull = $moves[0][1]
+        if ($kind -eq 'llm') {
+            foreach ($role in 'chat', 'code') {
+                $c = Get-LlmCfg $role
+                if ((Split-Path -Leaf $c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
+                if ((Split-Path -Leaf $c.mmproj) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.mmproj)) { Set-LlmFileSetting $role 'mmproj' $newFull }
+            }
+        } else {
+            $base = $ModelDirs.image
+            Rename-InModelsJson ($full.Substring($base.Length + 1) -replace '\\', '/') ($newFull.Substring($base.Length + 1) -replace '\\', '/')
+        }
+        Log "model renamed: $kind $oldLeaf -> $(Split-Path -Leaf $newFull)"
+        Send-Json $ctx 200 ([ordered]@{ ok = $true; path = ($newFull.Substring($ModelDirs[$kind].Length + 1) -replace '\\', '/') }); return $true
+    }
+    if ($path -eq '/gw/models/delete') {
+        $data = Read-Json $ctx; $kind = [string]$data['kind']; $gone = New-Object System.Collections.ArrayList; $failed = New-Object System.Collections.ArrayList
+        $items = @(foreach ($p in @($data['paths'])) { $f = Model-Full $kind $p; if ($f -and (Test-Path -LiteralPath $f -PathType Leaf)) { @{ rel = [string]$p; full = $f } } })
+        if (-not $items.Count) { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        if (-not $data['force']) {
+            $used = @(foreach ($it in $items) { $u = Model-UsedBy $kind $it.full $it.rel; if ($u.Count) { [ordered]@{ path = $it.rel; used = $u } } })
+            if ($used.Count) { Send-Json $ctx 409 ([ordered]@{ error = 'in-use'; used = $used }); return $true }
+        }
+        foreach ($it in $items) {
+            try { foreach ($p in (Model-Parts $it.full)) { [IO.File]::Delete($p); if (Test-Path -LiteralPath "$p.done") { [IO.File]::Delete("$p.done") } }; [void]$gone.Add($it.rel); Log "model deleted: $kind $($it.rel)" }
+            catch { [void]$failed.Add([ordered]@{ path = $it.rel; error = $InUseMsg }) }
+        }
+        Send-Json $ctx 200 ([ordered]@{ ok = $true; deleted = $gone.ToArray(); failed = $failed.ToArray() }); return $true
+    }
+    return $false
+}
