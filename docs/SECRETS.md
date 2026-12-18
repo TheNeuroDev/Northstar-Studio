@@ -29,19 +29,15 @@
 The Code page's GitHub add-on lets the agent read repositories, files, issues and pull requests without cloning them. It uses GitHub's own MCP server, read-only.
 
 1. On github.com: Settings > Developer settings > Fine-grained tokens > Generate new token. For public repos only, choose "Public repositories (read-only)"; for your private ones, pick them and give Contents, Issues and Pull requests read-only access.
-2. On the desktop, save it as the only line of `C:\AI\secrets\github-token.txt` (Notepad is fine). Don't paste it into a chat or the page.
-3. In Northstar: Code > Settings > GitHub add-on, then Restart workspace.
+2. In Northstar: Code > Settings > switch on GitHub add-on. It asks for the token: paste it and Save key, then Restart workspace. The key button next to the switch changes or removes it later. (By hand instead: save it as the only line of `C:\AI\secrets\github-token.txt`.) Don't paste it into a chat.
 
 `mode.ps1` reads the file into an environment variable when it starts OpenCode, so the token never sits in `opencode.json`. Delete the file to turn the add-on off for good.
 
 ## Add-on keys (optional)
 
-Most add-ons in Code > Settings > Add need no key. If your own add-on's server wants one (an API key or token sent as `Authorization: Bearer ...`):
+Most add-ons in Code > Settings > Add need no key. If yours does, type it in the Add form's "Key or token" box, or later with the key button on the add-on's row, then Restart workspace. The row then says "key set". A server address gets it as `Authorization: Bearer <key>`; a program on this PC gets it in the environment variable you name in "Key variable it reads" (for example `MY_API_KEY`).
 
-1. On the desktop, save the key as the only line of `C:\AI\secrets\mcp-<name>-token.txt`, where `<name>` is the add-on's name in Northstar (for example `mcp-my-docs-token.txt`).
-2. In Northstar: Code > Settings > Restart workspace. The add-on's row then says "key set".
-
-Like the GitHub token, `mode.ps1` hands it to OpenCode through an environment variable, so it never sits in `opencode.json` or on the page. Servers that need a browser sign-in (OAuth) aren't supported from the page yet.
+The page sends the key once; the gateway saves it as the only line of `C:\AI\secrets\mcp-<name>-token.txt` (you can also write that file by hand) and never sends it back. Like the GitHub token, `mode.ps1` hands it to OpenCode through an environment variable, so it never sits in `opencode.json`. Removing an add-on deletes its key. Servers that need a browser sign-in (OAuth) aren't supported from the page yet.
 
 ## Lock down the secrets folder (recommended)
 

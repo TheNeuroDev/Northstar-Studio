@@ -507,7 +507,9 @@ function Rename-CodeProject($from, $to) {
 # ---------------- Code settings: what the agent may do (C:\AI\config\code-settings.json, llm-config.ps1) ----------------
 #   GET  /gw/code/settings   {websearch, webfetch, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
 #                             catalog:[{id, title, about, sends, who, added}], workspace}
-#   POST /gw/code/settings   {websearch?, webfetch?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_add?:{catalog} | {name, url}, mcp_remove?:name}
+#   POST /gw/code/settings   {websearch?, webfetch?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_remove?:name,
+#                             mcp_add?:{catalog} | {name, url, key?} | {name, command, key_env?, key?},
+#                             key?:{name: 'github' | add-on name, value: the key, '' removes it}}   keys are write-only
 #                            -> same as GET; saved for the next start
 #   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
 function Code-SettingsOut {
@@ -519,7 +521,9 @@ function Code-SettingsOut {
         $builtin = Test-McpBuiltin $k $e
         [void]$list.Add([ordered]@{ name = [string]$k; enabled = -not ($e['enabled'] -eq $false); kind = [string]$e['type']
             host = $host_; builtin = $builtin; asks = -not $builtin; token = [bool](Test-Path -LiteralPath (Get-McpTokenFile $k))
-            title = $(if ($builtin) { $CodeMcpCatalog[$k].title } else { [string]$k }) })
+            title = $(if ($builtin) { $CodeMcpCatalog[$k].title } else { [string]$k })
+            command = $(if ($e['type'] -eq 'local') { (@($e['command']) | ForEach-Object { if ("$_" -match '\s') { "`"$_`"" } else { "$_" } }) -join ' ' } else { '' })
+            key_env = [string]$e['key_env'] })
     }
     $cat = New-Object System.Collections.ArrayList
     foreach ($k in $CodeMcpCatalog.Keys) { $c = $CodeMcpCatalog[$k]; [void]$cat.Add([ordered]@{ id = $k; title = $c.title; about = $c.about; sends = $c.sends; who = $c.who; added = $cs.mcp.Contains($k) }) }
@@ -591,22 +595,41 @@ function Handle-CodeSettings($ctx, $m, $path) {
         if ($data['mcp'] -is [System.Collections.IDictionary]) {
             foreach ($k in $data['mcp'].Keys) { if ($cs.mcp.Contains($k)) { $cs.mcp[$k]['enabled'] = [bool]$data['mcp'][$k] } }
         }
-        # Add a remote add-on: a built-in one by id, or the user's own by name + address. Local add-ons (commands that
-        # run on this PC, outside the project fence) can't be added from the page on purpose.
+        # Add an add-on: a built-in one by id, the user's own remote server (name + address), or a program on this PC
+        # (name + command; it runs with the agent's rights, and the page asks first). An optional key goes to secrets\.
+        $keyFor = $null
         if ($data['mcp_add'] -is [System.Collections.IDictionary]) {
-            $a = $data['mcp_add']; $id = [string]$a['catalog']
+            $a = $data['mcp_add']; $id = [string]$a['catalog']; $name = ([string]$a['name']).Trim()
             if ($id) {
                 if (-not $CodeMcpCatalog.Contains($id)) { Send-Json $ctx 400 @{ error = 'Unknown add-on.' }; return $true }
-                $name = $id; $url = $CodeMcpCatalog[$id].url
-            } else { $name = ([string]$a['name']).Trim(); $url = ([string]$a['url']).Trim() }
-            $bad = Test-McpAddon $name $url $cs
-            if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true }
-            $cs.mcp[$name] = [ordered]@{ type = 'remote'; url = $url; oauth = $false; enabled = $true }
-            Log "code settings: add-on added: $name ($(([Uri]$url).Host))"
+                $name = $id; $entry = [ordered]@{ type = 'remote'; url = $CodeMcpCatalog[$id].url; oauth = $false; enabled = $true }
+            } elseif ($a['command']) {
+                $bad = Test-McpName $name $cs; $sp = Split-McpCommand ([string]$a['command']); if (-not $bad) { $bad = $sp.error }
+                $ke = ([string]$a['key_env']).Trim()
+                if (-not $bad -and $ke -and $ke -notmatch '^[A-Za-z_][A-Za-z0-9_]{0,63}$') { $bad = 'Key variable: letters, numbers and _ only, e.g. MY_API_KEY.' }
+                if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true }
+                $entry = [ordered]@{ type = 'local'; command = $sp.argv; enabled = $true }
+                if ($ke) { $entry['key_env'] = $ke }
+            } else {
+                $url = ([string]$a['url']).Trim(); $bad = Test-McpAddon $name $url $cs
+                if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true }
+                $entry = [ordered]@{ type = 'remote'; url = $url; oauth = $false; enabled = $true }
+            }
+            if ([string]$a['key']) { $bad = Set-McpKey $name ([string]$a['key']); if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true } }
+            $cs.mcp[$name] = $entry
+            Log "code settings: add-on added: $name ($(if ($entry.type -eq 'local') { 'program on this PC: ' + @($entry.command)[0] } else { ([Uri]$entry.url).Host }))$(if ([string]$a['key']) { ', key saved' })"
+        }
+        # An add-on's key (or the GitHub token): saved to secrets\, never sent back; '' removes it.
+        if ($data['key'] -is [System.Collections.IDictionary]) {
+            $kn = [string]$data['key']['name']
+            if ($kn -ne 'github' -and -not $cs.mcp.Contains($kn)) { Send-Json $ctx 404 @{ error = 'No such add-on.' }; return $true }
+            $bad = Set-McpKey $kn ([string]$data['key']['value']); if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true }
+            if ($kn -eq 'github' -and [string]$data['key']['value']) { $cs.github = $true }   # adding the token turns the add-on on
+            Log "code settings: key for $kn $(if ([string]$data['key']['value']) { 'saved' } else { 'removed' })"
         }
         if ($data['mcp_remove']) {
             $name = [string]$data['mcp_remove']
-            if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); Log "code settings: add-on removed: $name" }
+            if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); [void](Set-McpKey $name ''); Log "code settings: add-on removed: $name (and its key)" }
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
         Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) aboutpc=$($cs.aboutpc) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"

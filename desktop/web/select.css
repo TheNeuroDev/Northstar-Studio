@@ -38,6 +38,8 @@
 .ag-row .toggle small { overflow-wrap: anywhere; }
 .ag-rm { flex: none; width: 44px; height: 44px; }
 .ag-rm svg { width: 16px; height: 16px; }
+.ag-key[hidden], #keySheet [hidden] { display: none; }
+.mcp-own { display: flex; flex-direction: column; gap: 8px; }
 .ag-rm.armed { color: #fff; background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.55); }
 .ag-empty { font-size: 12.5px; color: var(--faint); padding: 4px 2px; }
 .ag-wall { font-size: 12.5px; color: var(--muted); margin: 10px 2px 0; line-height: 1.5; }

@@ -27,7 +27,7 @@ let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
 const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, aboutpc: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
-let AGENT = mkAgent(), PROFILE = '';
+let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
 // A small, generic image setup (the real one comes from C:\AI\config\models.json).
 const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
@@ -89,7 +89,10 @@ async function fakeGateway(route, mode) {
     for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'aboutpc']) if (k in b) AGENT[k] = b[k];
     if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
-    if (b.mcp_add && b.mcp_add.name) { if (!/^https:/.test(b.mcp_add.url)) return json({ error: 'Address: paste the full server address, starting with https://' }, 400); AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'remote', host: new URL(b.mcp_add.url).host, builtin: false, asks: true, token: false }); }
+    if (b.mcp_add && b.mcp_add.name && b.mcp_add.command) { if (b.mcp_add.key) KEYS[b.mcp_add.name] = b.mcp_add.key; AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'local', host: '', builtin: false, asks: true, token: !!b.mcp_add.key, command: b.mcp_add.command, key_env: b.mcp_add.key_env || '' }); }
+    else if (b.mcp_add && b.mcp_add.name) { if (!/^https:/.test(b.mcp_add.url)) return json({ error: 'Address: paste the full server address, starting with https://' }, 400); if (b.mcp_add.key) KEYS[b.mcp_add.name] = b.mcp_add.key; AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'remote', host: new URL(b.mcp_add.url).host, builtin: false, asks: true, token: !!b.mcp_add.key }); }
+    if (b.key) { const k = b.key; if (k.value) KEYS[k.name] = k.value; else delete KEYS[k.name];
+      if (k.name === 'github') { AGENT.github_token = !!k.value; if (k.value) AGENT.github = true; } else AGENT.mcp.forEach(x => { if (x.name === k.name) x.token = !!k.value; }); }
     if (b.mcp_remove) AGENT.mcp = AGENT.mcp.filter(x => x.name !== b.mcp_remove);
     return json(AGENT);
   }
@@ -239,9 +242,37 @@ async function fakeGateway(route, mode) {
       await page.waitForFunction(() => document.querySelectorAll('#agMcp .ag-row').length === 1, null, { timeout: 4000 }).catch(() => {});
       check(AGENT.mcp.length === 1 && await page.isVisible('#agApplyRow'), `${name}: Turn it on adds it and offers Restart workspace`);
       await shot('addon-added');
-      await page.click('#agMcp .ag-rm'); await page.click('#agMcp .ag-rm');
+      await page.click('#agMcp .ag-rm:not(.ag-key)'); await page.click('#agMcp .ag-rm:not(.ag-key)');
       await page.waitForFunction(() => !document.querySelector('#agMcp .ag-row'), null, { timeout: 4000 }).catch(() => {});
       check(AGENT.mcp.length === 0, `${name}: two taps on the remove button remove it`);
+      // Your own add-on, a program on this PC, with its key: asks in red first; the key goes to the desktop, not back.
+      await page.evaluate(() => document.querySelector('#agAdd').click());
+      await page.click('#mcpKind button[data-kind="local"]');
+      check(await page.isVisible('#mcpCmd') && !await page.isVisible('#mcpUrl'), `${name}: Program on this PC shows the command field`);
+      await page.fill('#mcpName', 'my-tool'); await page.fill('#mcpCmd', 'npx -y my-mcp-server'); await page.fill('#mcpKeyEnv', 'MY_API_KEY'); await page.fill('#mcpKey', 'secret-1'); await shot('addon-local');
+      await page.click('#mcpAddOwn');
+      check(await page.isVisible('#dangerSheet') && /program/i.test(await page.textContent('#dangerTitle')), `${name}: a program on this PC asks first, in red`);
+      await page.click('#dangerYes');
+      await page.waitForFunction(() => document.querySelectorAll('#agMcp .ag-row').length === 1, null, { timeout: 4000 }).catch(() => {});
+      check(AGENT.mcp[0] && AGENT.mcp[0].kind === 'local' && KEYS['my-tool'] === 'secret-1' && /key set/.test(await page.textContent('#agMcp')), `${name}: the program add-on is added with its key`);
+      await page.click('#agMcp .ag-key');
+      check(await page.isVisible('#keySheet') && await page.isVisible('#keyRemove'), `${name}: the key button opens the key form, with Remove`);
+      await page.fill('#keyVal', 'secret-2'); await page.click('#keySave');
+      await page.waitForSelector('#keySheet', { state: 'hidden', timeout: 4000 }).catch(() => {});
+      await until(() => KEYS['my-tool'] === 'secret-2');
+      check(KEYS['my-tool'] === 'secret-2' && !await page.isVisible('#keySheet'), `${name}: a new key replaces the old one`);
+      await page.click('#agMcp .ag-rm:not(.ag-key)'); await page.click('#agMcp .ag-rm:not(.ag-key)');
+      await until(() => AGENT.mcp.length === 0);
+      // GitHub without a token: switching it on asks where data goes, then for the token; saving turns it on.
+      await page.waitForFunction(() => !document.querySelector('#agMcp .ag-row'), null, { timeout: 4000 }).catch(() => {});
+      await page.evaluate(() => document.querySelector('#agGithub').click());
+      await page.click('#privYes');
+      await page.waitForSelector('#keySheet', { state: 'visible', timeout: 4000 }).catch(() => {});
+      check(await page.isVisible('#keySheet') && /GitHub token/.test(await page.textContent('#keyTitle')), `${name}: GitHub asks for its token in the page`);
+      await shot('github-token'); await page.fill('#keyVal', 'ghtoken'); await page.click('#keySave');
+      await page.waitForSelector('#keySheet', { state: 'hidden', timeout: 4000 }).catch(() => {});
+      check(AGENT.github && AGENT.github_token && KEYS.github === 'ghtoken' && await page.isChecked('#agGithub'), `${name}: saving the token turns GitHub on`);
+      AGENT.github = false; AGENT.github_token = false; KEYS = {};
       // Undo the forced workspace view: start the next checks from a fresh Studio page, as before.
       await page.goto(ORIGIN + '/#studio', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900);
       // Archive select mode: tick three, delete with two taps, Undo puts them back.

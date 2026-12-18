@@ -135,9 +135,10 @@ function Get-ModelsCfg {
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
 #                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
 #   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
-#                              type 'remote' + url (the page adds these), or 'local' + command (only by
-#                              editing this file: a local add-on runs with the agent's rights).
-#                              "enabled" is the page's toggle. Every add-on reaches outside this PC.
+#                              type 'remote' + url, or 'local' + command (a program on this PC, run with the
+#                              agent's rights); both can be added from the page (Code > Settings > Add).
+#                              "enabled" is the page's toggle; "key_env" (local only) = the environment variable the
+#                              program reads its key from. Keys live in secrets\, never here.
 $CodeSettingsFile = "$LlmCfgDir\code-settings.json"
 $CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
 # Your own words for the agent (Code > Settings > Your profile), added to its rules as written. Never in git.
@@ -178,13 +179,34 @@ function Get-McpTokenEnv($name) { return 'NORTHSTAR_MCP_TOKEN_' + ($name.ToUpper
 function Test-McpBuiltin($name, $entry) { return [bool]($CodeMcpCatalog.Contains($name) -and $entry['url'] -eq $CodeMcpCatalog[$name].url) }
 # A new remote add-on from the page: returns '' when it is fine, else what is wrong (plain words).
 function Test-McpAddon($name, $url, $cs) {
-    if ($name -notmatch '^[A-Za-z][A-Za-z0-9_-]{0,39}$') { return 'Name: letters, numbers, - and _ only, starting with a letter (40 at most).' }
-    if ($name -eq 'github' -or $cs.mcp.Contains($name)) { return "There is already an add-on called $name." }
+    $bad = Test-McpName $name $cs; if ($bad) { return $bad }
     $u = $null
     if (-not [Uri]::TryCreate([string]$url, [UriKind]::Absolute, [ref]$u)) { return 'Address: paste the full server address, starting with https://' }
     if ($u.UserInfo) { return 'Address: leave the user name and password out. Put a key in secrets instead (docs/SECRETS.md).' }
     if ($u.Scheme -eq 'http' -and -not $u.IsLoopback) { return 'Address: use https:// (plain http is only allowed for a server on this PC).' }
     if ($u.Scheme -notin 'https', 'http') { return 'Address: paste the full server address, starting with https://' }
+    return ''
+}
+# A new local add-on from the page: a command line split into program + arguments ("double quotes" group words).
+#   returns @{ argv = [string[]]; error = '' | what is wrong }
+function Split-McpCommand([string]$line) {
+    $argv = @([regex]::Matches($line.Trim(), '"([^"]*)"|(\S+)') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
+    if (-not $argv.Count -or -not $argv[0]) { return @{ argv = @(); error = 'Command: type the program and its arguments, e.g. npx -y some-mcp-server' } }
+    return @{ argv = $argv; error = '' }
+}
+function Test-McpName($name, $cs) {
+    if ($name -notmatch '^[A-Za-z][A-Za-z0-9_-]{0,39}$') { return 'Name: letters, numbers, - and _ only, starting with a letter (40 at most).' }
+    if ($name -eq 'github' -or $cs.mcp.Contains($name)) { return "There is already an add-on called $name." }
+    return ''
+}
+# Saves (or with '' removes) an add-on's key: one line in secrets\. 'github' is the GitHub add-on's token.
+function Set-McpKey($name, [string]$value) {
+    $f = if ($name -eq 'github') { $CodeGithubToken } else { Get-McpTokenFile $name }
+    $v = $value.Trim()
+    if ($v -match '[\x00-\x1f]' -or $v.Length -gt 8192) { return 'Paste the key on its own: one line, no spaces around it.' }
+    if (-not $v) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }; return '' }
+    New-Item -ItemType Directory -Force -Path (Split-Path $f) | Out-Null
+    [IO.File]::WriteAllText($f, $v, (New-Object Text.UTF8Encoding $false))
     return ''
 }
 # OpenCode's MCP servers ("mcp": {"servers": ...}), the add-on permission rules and the key variables, from
@@ -198,12 +220,19 @@ function Build-OcMcp($cs) {
         oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:NORTHSTAR_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
     }
     foreach ($k in $cs.mcp.Keys) {
-        $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { if ($f -ne 'enabled') { $e[$f] = $cs.mcp[$k][$f] } }
+        $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { if ($f -notin 'enabled', 'key_env') { $e[$f] = $cs.mcp[$k][$f] } }
         $e['disabled'] = ($cs.mcp[$k].Contains('enabled') -and -not $cs.mcp[$k]['enabled'])
         if ($e['type'] -eq 'remote' -and (Test-Path -LiteralPath (Get-McpTokenFile $k))) {
             $h = [ordered]@{}; if ($e['headers'] -is [System.Collections.IDictionary]) { foreach ($f in $e['headers'].Keys) { $h[$f] = $e['headers'][$f] } }
             if (-not $h.Contains('Authorization')) { $h['Authorization'] = 'Bearer {env:' + (Get-McpTokenEnv $k) + '}'; $vars[(Get-McpTokenEnv $k)] = Get-McpTokenFile $k }
             $e['headers'] = $h
+        }
+        # A local add-on's key goes into the variable its program reads (key_env), from Northstar's own variable.
+        $ke = [string]$cs.mcp[$k]['key_env']
+        if ($e['type'] -eq 'local' -and $ke -and (Test-Path -LiteralPath (Get-McpTokenFile $k))) {
+            $en = [ordered]@{}; if ($e['environment'] -is [System.Collections.IDictionary]) { foreach ($f in $e['environment'].Keys) { $en[$f] = $e['environment'][$f] } }
+            $en[$ke] = '{env:' + (Get-McpTokenEnv $k) + '}'; $vars[(Get-McpTokenEnv $k)] = Get-McpTokenFile $k
+            $e['environment'] = $en
         }
         $mcp[$k] = $e
         $perm["${k}_*"] = $(if (Test-McpBuiltin $k $e) { 'allow' } else { 'ask' })

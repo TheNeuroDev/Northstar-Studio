@@ -26,6 +26,7 @@ const IC = {
   pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>',
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   x: svg('<path d="M6 6l12 12M18 6L6 18"/>', 'stroke-width="2.2"'),
+  key: svg('<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M14 9l2 2"/>'),
   archive: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17"/>'),
   upload: svg('<path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v.5M12 11v5"/>'),
