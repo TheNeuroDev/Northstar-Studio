@@ -17,8 +17,8 @@ function state() {
     llm: [{ path: 'chat-model-Q4_K_M.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
           { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
           { path: 'Renamed Vision.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
-    image: [{ path: 'diffusion_models/fast.safetensors', bytes: 12 * GB, parts: 1, vision: false, complete: true, used: ['Image: Test Fast'] },
-            { path: 'vae/fast-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: true, used: ['Image: Test Fast'] },
+    image: [{ path: 'diffusion_models/fast.safetensors', bytes: 12 * GB, parts: 1, vision: false, complete: true, used: ['Image: Test Fast (Fast, Edit)'] },
+            { path: 'vae/fast-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: true, used: ['Image: Test Fast (Fast, Edit)'] },
             { path: 'vae/old-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: false, used: [] },
             { path: 'diffusion_models/vid-high-Q4_K_M.gguf', bytes: 9 * GB, parts: 1, vision: false, complete: true, used: [] },
             { path: 'diffusion_models/vid-low-Q4_K_M.gguf', bytes: 9 * GB, parts: 1, vision: false, complete: true, used: [] }] };
@@ -97,7 +97,7 @@ function gateway(S) {
     ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model, tagged In use`);
     const llmOrder = await page.$$eval('#mdLlm > *', ns => ns.map(n => n.classList.contains('md-sub') ? 'SUB' : n.dataset.name));
     ok(llmOrder.join('|') === 'chat-model|SUB|example-35B-A3B-instruct-quantized-spare-model', `${sz}: unused models come under Not currently used (${llmOrder.join('|')})`);
-    ok(await grp('Test Fast').locator('summary .md-inuse').textContent() === 'In use · Image' && (await grp('Test Fast').locator('.md-row').count()) === 2, `${sz}: an image model's files sit under the image setting that uses them`);
+    ok(await grp('Test Fast').locator('summary .md-inuse').textContent() === 'In use · Fast, Edit' && (await grp('Test Fast').locator('.md-row').count()) === 2, `${sz}: an image model's files sit under the image setting that uses them`);
     ok(/Not currently used · 2 models · 18 GB/.test(await page.textContent('#mdImage .md-sub')) && (await grp('vid').locator('.md-row').count()) === 2, `${sz}: high/low parts of an unused model are grouped (${await page.textContent('#mdImage .md-sub')})`);
     await openAll();
     ok((await row('chat-model-Q4_K_M').locator('.md-used span').allTextContents()).join() === 'Chat,Code', `${sz}: in-use badges show`);

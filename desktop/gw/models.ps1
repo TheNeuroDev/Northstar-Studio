@@ -40,7 +40,17 @@ function Same-Path($a, $b) {
     if ((Split-Path -Leaf $a) -ne (Split-Path -Leaf $b)) { return $false }
     try { return [IO.Path]::GetFullPath($a) -eq [IO.Path]::GetFullPath($b) -or ((Get-Item -LiteralPath $a).LastWriteTimeUtc -eq (Get-Item -LiteralPath $b).LastWriteTimeUtc) } catch { return $false }
 }
-# Which settings use a model file: Chat / Code (model or vision projector), image profiles, the preloaded image model, Upscale.
+# What the app uses each image profile for: its quality buttons (models.json ui.picker, through ui.alias), Edit, Video,
+# the backup and the preloaded model. A profile nothing points at is listed but not in use.
+function Image-Roles {
+    $ui = Get-UiConfig; $roles = @{}
+    $add = { param($p, $r) if ($p -and $Profiles.Contains($p)) { if (-not $roles[$p]) { $roles[$p] = New-Object System.Collections.ArrayList }; if ($roles[$p] -notcontains $r) { [void]$roles[$p].Add($r) } } }
+    foreach ($row in $ui.picker) { $k = [string]$row[0]; & $add $(if ($ui.alias.Contains($k)) { [string]$ui.alias[$k] } else { $k }) ([string]$row[1]) }
+    & $add $ui.editProfile 'Edit'; & $add 'video' 'Video'; & $add $ui.fallbackProfile 'Backup'; & $add $ui.preloadProfile 'Preloaded'
+    return $roles
+}
+# Which settings use a model file: Chat / Code (model or vision projector), image profiles the app uses ("Image: <label>
+# (<what for>)"), the preloaded image model, Upscale.
 function Model-UsedBy($kind, $full, $rel) {
     $used = New-Object System.Collections.ArrayList
     if ($kind -eq 'llm') {
@@ -50,7 +60,8 @@ function Model-UsedBy($kind, $full, $rel) {
         }
     } else {
         $r = ([string]$rel) -replace '\\', '/'
-        foreach ($k in $Profiles.Keys) { if (@($Profiles[$k].models.Values) -contains $r) { [void]$used.Add("Image: $([string]$Profiles[$k].label)$(if (-not $Profiles[$k].label) { $k })") } }
+        $roles = Image-Roles
+        foreach ($k in $Profiles.Keys) { if ($roles[$k] -and @($Profiles[$k].models.Values) -contains $r) { [void]$used.Add("Image: $([string]$Profiles[$k].label)$(if (-not $Profiles[$k].label) { $k }) ($($roles[$k] -join ', '))") } }
         if (@($ModelsCfg.preload.Values) -contains $r -and -not $used.Count) { [void]$used.Add('Image (preloaded)') }
         if ($r -eq 'upscale_models/RealESRGAN_x4plus.pth') { [void]$used.Add('Upscale') }
     }

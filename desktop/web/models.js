@@ -64,7 +64,8 @@ const Models = (() => {
     for (const f of files) if (!f.vision) for (const u of f.used) owner[u] = owner[u] || family(f.path);
     for (const f of files) {
       const img = k === 'image' && f.used.filter(u => u.startsWith('Image: '));
-      if (img && img.length) { for (const u of img) add(u, u.slice(7), f, 'Image'); continue; }
+      // "Image: <label> (<what for>)": grouped by label, tagged with what the app uses it for.
+      if (img && img.length) { for (const u of img) { const m = u.slice(7).match(/^(.*?)(?: \((.*)\))?$/); add('i:' + m[1], m[1], f, m[2] || 'Image'); } continue; }
       const n = (f.vision && f.used.map(u => owner[role(u)]).find(Boolean)) || family(f.path);
       add('f:' + n.toLowerCase(), n, f, null); for (const u of f.used) map.get('f:' + n.toLowerCase()).used.add(role(u));
     }
