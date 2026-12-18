@@ -15,7 +15,7 @@ const GB = 1073741824;
 function state() {
   return { sent: [], downloads: [],
     llm: [{ path: 'chat-model.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
-          { path: 'spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
+          { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
           { path: 'mmproj-chat.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
     image: [{ path: 'diffusion_models/fast.safetensors', bytes: 12 * GB, parts: 1, vision: false, complete: true, used: ['Image: Test Fast'] },
             { path: 'vae/old-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: false, used: [] }] };
@@ -84,9 +84,11 @@ function gateway(S) {
     ok((await row('mmproj-chat').locator('button', { hasText: 'Use for' }).count()) === 0, `${sz}: a vision projector has no Use buttons`);
     const over = await page.evaluate(() => { const s = document.querySelector('#modelsSheet'); return s.scrollWidth - s.clientWidth; });
     ok(over <= 1, `${sz}: nothing sticks out sideways (${over}px)`);
+    const squeezed = await page.$$eval('#modelsSheet .md-t', ts => ts.filter(t => t.offsetParent && t.getBoundingClientRect().width < 180).length);
+    ok(!squeezed, `${sz}: every file name gets room to read (${squeezed} squeezed)`);
 
     await row('spare-model').locator('button', { hasText: 'Use for Code' }).click(); await page.waitForTimeout(400);
-    ok(last().p === '/gw/models/use' && last().body.role === 'code' && last().body.path === 'spare-model.gguf', `${sz}: Use for Code sends role and file`);
+    ok(last().p === '/gw/models/use' && last().body.role === 'code' && last().body.path.endsWith('spare-model.gguf'), `${sz}: Use for Code sends role and file`);
     ok((await row('spare-model').locator('.md-used span').allTextContents()).join() === 'Code', `${sz}: the list shows the new Code model`);
 
     await row('spare-model').locator('.icon-btn[title="Rename"]').click();
