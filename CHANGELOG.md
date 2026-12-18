@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-18: New `tools\setup-no-admin.ps1` (run once as admin; `-Undo` goes back, `-WithAgent` also sets up the agent user): the gateway runs without admin rights, so restarts and deploys need no admin prompt. It gives your account only the two things the gateway used admin for: listening on its port (a Windows URL reservation) and writing Code's house rules folder.
 - 2026-12-18: Models & files: an image model is "In use" only when the app uses it (a quality button, Edit, Video, the backup or the preloaded model; a profile nothing points at is listed under Not currently used), and its tag says what for. New "Voice, music & Clip models" list: each engine's model folder with its size and parts (read-only: the engine re-downloads what it misses). Image section is now "Image & video models".
 - 2026-12-18: Vision files are recognised by their GGUF header (architecture `clip`), not only by "mmproj" in the name, so a renamed one still sits under its model, has no Use for Chat/Code buttons, and can't be picked as a Chat/Code model.
 - 2026-12-18: Fix: Suggested for this PC showed nothing on Windows (llmfit's list held PowerShell-wrapped arrays, the JSON writer refused them and the error was swallowed, so the page got an empty answer). Arrays are plain now, and a failed answer is a 500 with the reason. A vision file Chat or Code uses now sits under its model even after a rename.

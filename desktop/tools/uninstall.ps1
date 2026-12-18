@@ -95,6 +95,7 @@ Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' O
     Where-Object { $p = $_; $p.ProcessId -ne $PID -and @($under | Where-Object { $p.ExecutablePath -like "$_\*" -or $p.CommandLine -like "*$_\*" }).Count } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output "stopped $($_.Name) $($_.ProcessId)" }
 foreach ($x in $tasks) { Unregister-ScheduledTask -TaskName $x.TaskName -Confirm:$false; Write-Output "removed task $($x.TaskName)" }
+& netsh http delete urlacl url=http://+:1240/ 2>$null | Out-Null   # tools\setup-no-admin.ps1's reservation, if any
 
 foreach ($port in $serve) { & $ts serve "--https=$port" off 2>$null | Out-Null; Write-Output "removed tailscale serve :$port" }
 foreach ($r in $fw) { Remove-NetFirewallRule -Name $r.Name; Write-Output "removed firewall rule $($r.DisplayName)" }
