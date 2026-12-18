@@ -114,9 +114,15 @@ $StorageScript = {
     $eng = New-Object System.Collections.ArrayList
     foreach ($e in $engines) {
         if (-not [IO.Directory]::Exists($e.path)) { continue }
-        $parts = @(foreach ($d in [IO.Directory]::GetDirectories($e.path)) { $z = & $size $d; if ($z[0] -gt 0) { [ordered]@{ name = [IO.Path]::GetFileName($d) -replace '^models--', '' -replace '--', '/'; bytes = $z[0] } } })
+        # ArrayList, not @(foreach ...): Windows PowerShell's JSON writer refuses pipeline-wrapped items (circular reference).
+        $parts = New-Object System.Collections.ArrayList
+        $dirs = try { [IO.Directory]::GetDirectories($e.path) } catch { @() }   # a folder this account may not list
+        foreach ($d in $dirs) {
+            $z = & $size $d
+            if ($z[0] -gt 0) { [void]$parts.Add([ordered]@{ name = [string]([IO.Path]::GetFileName($d) -replace '^models--', '' -replace '--', '/'); bytes = [long]$z[0] }) }
+        }
         $z = & $size $e.path
-        if ($z[0] -gt 0) { [void]$eng.Add([ordered]@{ key = $e.key; label = $e.label; path = $e.path; bytes = $z[0]; used = $e.used; parts = $parts }) }
+        if ($z[0] -gt 0) { [void]$eng.Add([ordered]@{ key = [string]$e.key; label = [string]$e.label; path = [string]$e.path; bytes = [long]$z[0]; used = [string]$e.used; parts = $parts.ToArray() }) }
     }
     $out['engines'] = $eng.ToArray()
     $list = New-Object System.Collections.ArrayList
@@ -132,8 +138,10 @@ $StorageScript = {
     $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $ser.MaxJsonLength = [int]::MaxValue
     $res = $ctx.Response
     try {
-        $buf = [Text.Encoding]::UTF8.GetBytes($ser.Serialize($out))
-        $res.StatusCode = 200; $res.ContentType = 'application/json; charset=utf-8'; $res.ContentLength64 = $buf.Length
+        $code = 200
+        try { $txt = $ser.Serialize($out) } catch { $code = 500; $txt = $ser.Serialize(@{ error = "Could not send the model list: $($_.Exception.Message)" }) }
+        $buf = [Text.Encoding]::UTF8.GetBytes($txt)
+        $res.StatusCode = $code; $res.ContentType = 'application/json; charset=utf-8'; $res.ContentLength64 = $buf.Length
         $res.OutputStream.Write($buf, 0, $buf.Length)
     } catch {} finally { try { $res.Close() } catch {} }
 }
