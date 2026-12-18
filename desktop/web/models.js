@@ -59,10 +59,14 @@ const Models = (() => {
       if (!map.has(key)) map.set(key, { name, files: [], used: new Set() });
       const g = map.get(key); g.files.push(f); if (use) g.used.add(use);
     };
+    // A vision file Chat or Code uses joins the model that role uses, whatever it's called (it may have been renamed).
+    const owner = {};
+    for (const f of files) if (!f.vision) for (const u of f.used) owner[u] = owner[u] || family(f.path);
     for (const f of files) {
       const img = k === 'image' && f.used.filter(u => u.startsWith('Image: '));
-      if (img && img.length) for (const u of img) add(u, u.slice(7), f, 'Image');
-      else { const n = family(f.path); add('f:' + n.toLowerCase(), n, f, null); for (const u of f.used) map.get('f:' + n.toLowerCase()).used.add(role(u)); }
+      if (img && img.length) { for (const u of img) add(u, u.slice(7), f, 'Image'); continue; }
+      const n = (f.vision && f.used.map(u => owner[role(u)]).find(Boolean)) || family(f.path);
+      add('f:' + n.toLowerCase(), n, f, null); for (const u of f.used) map.get('f:' + n.toLowerCase()).used.add(role(u));
     }
     return [...map.values()];
   }
