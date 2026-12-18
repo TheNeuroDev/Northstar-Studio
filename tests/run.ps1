@@ -55,6 +55,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
         if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }
         if ($hasPw) { Step 'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone (voice_script_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_script_e2e.js') } }
+        if ($hasPw) { Step 'Studio top bar: mode tabs never run into the pills, phone to wide desktop (topbar_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'topbar_fit_e2e.js') } }
         if ($hasPw) { Step 'Models & files sheet: use, rename, delete, download, upload, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
         if ($hasPw) { Step 'Studio progress pill stays on screen, desktop + phones (hud_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'hud_fit_e2e.js') } }
         if ($hasPw) { Step 'Code loading screen + gate compression, desktop + phone (code_loading_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_loading_e2e.js') } }

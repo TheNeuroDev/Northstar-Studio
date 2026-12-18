@@ -6,7 +6,13 @@
 .arch-link:hover { color: var(--text); background: var(--surface-2); }
 .arch-link .count { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 
-.modes { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.modes { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); min-width: 0; overflow-x: auto; scrollbar-width: none; }   /* scrolls rather than drawing over the pills */
+.modes::-webkit-scrollbar { display: none; }
+/* The tabs get a row of their own once they don't fit beside the brand and the pills (fitTop in views.js measures it:
+   what sits in the bar changes with the engine name, the cost pill and the display scale, so no fixed width works). */
+.top.stacked { flex-wrap: wrap; row-gap: 10px; padding-bottom: 10px; }
+.top.stacked .modes { order: 3; width: 100%; justify-content: space-between; }
+.top.stacked .modes button { flex: 1; justify-content: center; }
 .modes button { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 500; white-space: nowrap; transition: color .2s, background .2s; }
 .modes button svg { width: 15px; height: 15px; flex: none; }
 .modes button:hover { color: var(--text); }
@@ -185,8 +191,7 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
 }
 @media (max-width: 900px) {
   .top { flex-wrap: wrap; row-gap: 10px; padding-bottom: 10px; }
-  .modes { order: 3; width: 100%; justify-content: space-between; overflow-x: auto; scrollbar-width: none; }
-  .modes::-webkit-scrollbar { display: none; }
+  .modes { order: 3; width: 100%; justify-content: space-between; }
   .modes button { flex: 1; justify-content: center; padding: 0 8px; font-size: 13px; gap: 6px; }
   .arch-link { display: none; }
   .composer { gap: 18px; }
