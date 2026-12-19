@@ -92,8 +92,13 @@ const Models = (() => {
       t.append(el('b', null, e.label), el('small', null, `${size(e.bytes)} · ${e.path}`), el('span', 'md-inuse', 'In use · ' + e.used));
       s.append(t); d.append(s);
       const inner = el('div', 'md-list');
-      for (const p of e.parts) { const r = el('div', 'md-row'), pt = el('div', 'md-t'); pt.append(el('b', null, p.name), el('small', null, size(p.bytes))); r.append(pt); inner.append(r); }
-      inner.append(el('small', 'md-note', 'Its engine manages these files and downloads any it finds missing.'));
+      for (const p of e.parts) {
+        const r = el('div', 'md-row'), pt = el('div', 'md-t'); pt.append(el('b', null, p.name), el('small', null, size(p.bytes)));
+        const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete (the engine downloads it again if it needs it)'; del.setAttribute('aria-label', 'Delete ' + p.name);
+        del.onclick = () => remove(del, null, null, p.name, { url: '/gw/models/engine-delete', body: { key: e.key, dir: p.dir } });
+        r.append(pt, del); inner.append(r);
+      }
+      inner.append(el('small', 'md-note', 'Its engine manages these files: one it needs and finds missing is downloaded again on its next start.'));
       d.append(inner); box.append(d);
     }
   }
@@ -146,10 +151,11 @@ const Models = (() => {
     inp.onblur = () => finish(true);
   }
   // Delete: two taps. If a setting uses the file, the second tap says which, and a third deletes it anyway.
-  async function remove(btn, paths, k, what) {
+  async function remove(btn, paths, k, what, eng) {
     if (!btn.classList.contains('armed')) { btn.classList.add('armed'); btn.title = 'Tap again to delete'; setTimeout(() => { btn.classList.remove('armed'); delete btn.dataset.force; }, 4000); return; }
     try {
-      const r = await post('/gw/models/delete', { kind: k, paths, force: btn.dataset.force === '1' });
+      const force = btn.dataset.force === '1';
+      const r = eng ? await post(eng.url, { ...eng.body, force }) : await post('/gw/models/delete', { kind: k, paths, force });
       if (r.failed && r.failed.length) toast(r.failed[0].error, 'error', 5200); else toast('Deleted ' + what, 'ok', 2400);
       load();
     } catch (e) {
