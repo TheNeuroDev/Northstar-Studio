@@ -11,6 +11,7 @@
 #   POST /gw/models/rename   {kind, path, to}   renames the file (all parts of a split GGUF, and its .done) and every
 #                                       setting that names it (chat-model.json, code-model.json, models.json)
 #   POST /gw/models/delete   {kind, paths, force}   409 {error, used} when a setting uses one, unless force
+#   POST /gw/models/engine-delete {key: music|voice|clip, dir, force}   deletes one part of an engine's model folder
 #   POST /gw/models/use      {role: chat|code, path}   makes it Chat's or Code's model (takes effect on the next load)
 # A file a running engine holds open can't be renamed or deleted: the answer says to free the GPU first.
 
@@ -119,7 +120,7 @@ $StorageScript = {
         $dirs = try { [IO.Directory]::GetDirectories($e.path) } catch { @() }   # a folder this account may not list
         foreach ($d in $dirs) {
             $z = & $size $d
-            if ($z[0] -gt 0) { [void]$parts.Add([ordered]@{ name = [string]([IO.Path]::GetFileName($d) -replace '^models--', '' -replace '--', '/'); bytes = [long]$z[0] }) }
+            if ($z[0] -gt 0) { [void]$parts.Add([ordered]@{ dir = [string][IO.Path]::GetFileName($d); name = [string]([IO.Path]::GetFileName($d) -replace '^models--', '' -replace '--', '/'); bytes = [long]$z[0] }) }
         }
         $z = & $size $e.path
         if ($z[0] -gt 0) { [void]$eng.Add([ordered]@{ key = [string]$e.key; label = [string]$e.label; path = [string]$e.path; bytes = [long]$z[0]; used = [string]$e.used; parts = $parts.ToArray() }) }
@@ -239,6 +240,14 @@ function Set-LlmModel($role, $full) {
     Log "$role model -> $file"
     return (Get-LlmCfg $role)
 }
+# Voice / music / Clip engines keep their own model files (listed read-only in /gw/models, deletable one part at a time).
+function Engine-ModelDirs {
+    $hub = if ($env:HF_HOME) { "$env:HF_HOME\hub" } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
+    return @(
+        @{ key = 'music'; label = 'Music engine models'; path = "$Root\audio\ace-step\checkpoints"; used = 'Music' },
+        @{ key = 'voice'; label = 'Voice engine models (Hugging Face download cache)'; path = $hub; used = 'Voice' },
+        @{ key = 'clip'; label = 'Clip speech-to-text models'; path = "$Root\clip\hf\hub"; used = 'Clip' })
+}
 $InUseMsg = 'An engine is using this file right now. Free the GPU (the power button at the top) and try again.'
 
 function Handle-Models($ctx, $m, $path) {
@@ -257,12 +266,7 @@ function Handle-Models($ctx, $m, $path) {
             @{ key = 'code'; label = 'Code projects'; path = [string]$NorthstarPaths.code },
             @{ key = 'models'; label = 'Chat and Code models'; path = [string]$ModelDirs.llm },
             @{ key = 'image-models'; label = 'Image models'; path = [string]$ModelDirs.image })
-        $hub = if ($env:HF_HOME) { "$env:HF_HOME\hub" } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
-        $engines = @(
-            @{ key = 'music'; label = 'Music engine models'; path = "$Root\audio\ace-step\checkpoints"; used = 'Music' },
-            @{ key = 'voice'; label = 'Voice engine models (Hugging Face download cache)'; path = $hub; used = 'Voice' },
-            @{ key = 'clip'; label = 'Clip speech-to-text models'; path = "$Root\clip\hf\hub"; used = 'Clip' })
-        Start-Work $StorageScript @($ctx, $out, $places, $engines) | Out-Null; return $true
+        Start-Work $StorageScript @($ctx, $out, $places, (Engine-ModelDirs)) | Out-Null; return $true
     }
     if ($m -ne 'POST') { return $false }
     if ($path -eq '/gw/models/download') {
@@ -352,6 +356,19 @@ function Handle-Models($ctx, $m, $path) {
         Log "model renamed: $kind $oldLeaf -> $(Split-Path -Leaf $newFull)"
         # code: OpenCode shows Code's model by the name in its own config, which is rewritten when its workspace restarts.
         Send-Json $ctx 200 ([ordered]@{ ok = $true; path = ($newFull.Substring($ModelDirs[$kind].Length + 1) -replace '\\', '/'); code = $codeName }); return $true
+    }
+    if ($path -eq '/gw/models/engine-delete') {
+        $data = Read-Json $ctx; $key = [string]$data['key']; $dir = [string]$data['dir']
+        $e = Engine-ModelDirs | Where-Object { $_.key -eq $key } | Select-Object -First 1
+        if (-not $e -or -not $dir -or $dir -match '[\\/:*?"<>|]' -or $dir -in '.', '..') { Send-Json $ctx 400 @{ error = 'Bad request.' }; return $true }
+        $full = Join-Path $e.path $dir
+        $di = New-Object IO.DirectoryInfo $full
+        if (-not $di.Exists -or ($di.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        $run = Engine-Running
+        if (-not $data['force'] -and $key -in 'voice', 'music' -and $run[$key]) { Send-Json $ctx 409 ([ordered]@{ error = 'in-use'; used = @([ordered]@{ path = $dir; used = @([string]$e.used) }) }); return $true }
+        try { $di.Delete($true); Log "engine model deleted: $key $dir"; Send-Json $ctx 200 ([ordered]@{ ok = $true; deleted = @($dir); failed = @() }) }
+        catch { Send-Json $ctx 200 ([ordered]@{ ok = $true; deleted = @(); failed = @([ordered]@{ path = $dir; error = $InUseMsg }) }) }
+        return $true
     }
     if ($path -eq '/gw/models/delete') {
         $data = Read-Json $ctx; $kind = [string]$data['kind']; $gone = New-Object System.Collections.ArrayList; $failed = New-Object System.Collections.ArrayList
