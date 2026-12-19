@@ -44,6 +44,7 @@ function gateway(S) {
     if (p === '/gw/models/hf') { S.sent.push({ p, q: Object.fromEntries(u.searchParams) }); return json({ repo: u.searchParams.get('repo'), files: [
       { path: 'Big-35B-A3B-Q4_K_M.gguf', bytes: 20 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf', bytes: 15 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00002-of-00002.gguf', bytes: 13 * GB },
       { path: 'Big-35B-A3B-Q6_K_L.gguf', bytes: 29 * GB }, { path: 'mmproj-BF16.gguf', bytes: GB }, { path: 'mmproj-F16.gguf', bytes: GB }] }); }
+    if (p === '/gw/code/settings/apply') { S.applied = (S.applied || 0) + 1; return json({ ok: true, applying: true }, 202); }
     if (p.startsWith('/gw/models')) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
       if (m === 'POST') S.sent.push({ p, body, q: Object.fromEntries(u.searchParams) });
@@ -55,7 +56,7 @@ function gateway(S) {
         storage: [{ key: 'studio', label: 'Studio creations', path: 'C:\\N\\Studio', bytes: 5 * GB, files: 120 }, { key: 'chats', label: 'Chats', path: 'C:\\N\\Chats', bytes: 2e6, files: 9 },
                   { key: 'code', label: 'Code projects', path: 'C:\\N\\Code', bytes: 4e8, files: 300 }, { key: 'models', label: 'Chat and Code models', path: 'C:\\E\\models', bytes: 30 * GB, files: 4 }] });
       if (p === '/gw/models/use') { for (const f of S.llm) { f.used = f.used.filter(x => x !== (body.role === 'chat' ? 'Chat' : 'Code')); if (f.path === body.path) f.used.push(body.role === 'chat' ? 'Chat' : 'Code'); } return json({ ok: true, name: body.path }); }
-      if (p === '/gw/models/rename') { const f = list(body.kind).find(x => x.path === body.path); f.path = f.path.replace(/[^/]+$/, body.to); return json({ ok: true, path: f.path }); }
+      if (p === '/gw/models/rename') { const f = list(body.kind).find(x => x.path === body.path); f.path = f.path.replace(/[^/]+$/, body.to); return json({ ok: true, path: f.path, code: f.used.includes('Code') }); }
       if (p === '/gw/models/engine-delete') { if (body.key === 'music' && !body.force && body.dir === 'turbo') return json({ error: 'in-use', used: [{ path: body.dir, used: ['Music'] }] }, 409); S.musicParts = S.musicParts.filter(x => x.dir !== body.dir); return json({ ok: true, deleted: [body.dir], failed: [] }); }
       if (p === '/gw/models/delete') {
         const L = list(body.kind), used = body.paths.map(x => L.find(f => f.path === x)).filter(f => f && f.used.length);
@@ -128,6 +129,11 @@ function gateway(S) {
     await page.fill('.md-ren', 'renamed.gguf'); await page.press('.md-ren', 'Enter'); await page.waitForTimeout(400);
     ok(last().p === '/gw/models/rename' && last().body.to === 'renamed.gguf', `${sz}: Rename sends the new name`);
     await openAll(); ok((await row('renamed.gguf').count()) === 1, `${sz}: the renamed file is listed`);
+    await openAll(); await row('chat-model-Q4_K_M').locator('.icon-btn[title="Rename"]').click();
+    await page.fill('.md-ren', 'code-model-new.gguf'); await page.press('.md-ren', 'Enter'); await page.waitForTimeout(400);
+    ok(/Code shows the new name/.test(await page.textContent('.toasts')), `${sz}: renaming Code's model says when Code shows the new name`);
+    await page.click('.toasts .t-act'); await page.waitForTimeout(300);
+    ok(S.applied === 1, `${sz}: Restart now restarts the Code workspace`);
 
     const del = row('renamed.gguf').locator('.ag-rm');
     await del.click(); ok(S.sent.length && last().p !== '/gw/models/delete', `${sz}: one tap on delete sends nothing`);

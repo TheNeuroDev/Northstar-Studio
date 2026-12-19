@@ -342,11 +342,11 @@ function Handle-Models($ctx, $m, $path) {
             foreach ($mv in $done) { try { [IO.File]::Move($mv[1], $mv[0]); if (Test-Path -LiteralPath "$($mv[1]).done") { [IO.File]::Move("$($mv[1]).done", "$($mv[0]).done") } } catch {} }   # all or nothing
             Send-Json $ctx 409 @{ error = $InUseMsg }; return $true
         }
-        $newFull = $moves[0][1]
+        $newFull = $moves[0][1]; $codeName = $false
         if ($kind -eq 'llm') {
             foreach ($role in 'chat', 'code') {
                 $c = Get-LlmCfg $role
-                if ((Split-Path -Leaf $c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
+                if ((Split-Path -Leaf $c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ($role -eq 'code') { $codeName = $true }; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
                 if ((Split-Path -Leaf $c.mmproj) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.mmproj)) { Set-LlmFileSetting $role 'mmproj' $newFull }
             }
         } else {
@@ -354,7 +354,8 @@ function Handle-Models($ctx, $m, $path) {
             Rename-InModelsJson ($full.Substring($base.Length + 1) -replace '\\', '/') ($newFull.Substring($base.Length + 1) -replace '\\', '/')
         }
         Log "model renamed: $kind $oldLeaf -> $(Split-Path -Leaf $newFull)"
-        Send-Json $ctx 200 ([ordered]@{ ok = $true; path = ($newFull.Substring($ModelDirs[$kind].Length + 1) -replace '\\', '/') }); return $true
+        # code: OpenCode shows Code's model by the name in its own config, which is rewritten when its workspace restarts.
+        Send-Json $ctx 200 ([ordered]@{ ok = $true; path = ($newFull.Substring($ModelDirs[$kind].Length + 1) -replace '\\', '/'); code = $codeName }); return $true
     }
     if ($path -eq '/gw/models/engine-delete') {
         $data = Read-Json $ctx; $key = [string]$data['key']; $dir = [string]$data['dir']
