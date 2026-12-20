@@ -5,7 +5,7 @@
 # load, or nothing ("idle": the PC is on and Northstar is waiting). Cost = energy x the rate in
 # C:\AI\config\electricity.json (editable from the page), so changing the rate re-prices all history.
 # Power: GPU = nvidia-smi power.draw (measured by the card itself). CPU = estimated from CPU load between the
-# 3700X's idle and full-load package power. Rest of the PC (board, RAM, drives, fans) = a fixed estimate.
+# the CPU's idle and full-load package power (defaults in the rate file below). Rest of the PC (board, RAM, drives, fans) = a fixed estimate.
 # The sum is divided by the power supply's efficiency to get watts at the wall. The monitor is not counted.
 # Ledger: C:\AI\energy\ledger.json (only watt-hours are stored; written every minute).
 $EnergyDir  = "$Root\energy"
