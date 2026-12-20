@@ -9,7 +9,7 @@ $Dir = "$Root\audio\ace-step\checkpoints"
 $Log = "$Root\logs\model-download.log"
 $Hf = 'https://huggingface.co'
 # local path under checkpoints -> source URL. The 0.6B LM lives in its own repo; it is the one ACE-Step
-# actually uses here, because its GPU tiers put 12 GB cards (3080 Ti) in "tier4", which allows only 0.6B.
+# actually uses here, because its GPU tiers put 12 GB cards in "tier4", which allows only 0.6B.
 $Files = [ordered]@{
     'acestep-v15-turbo/model.safetensors'       = "$Hf/ACE-Step/Ace-Step1.5/resolve/main/acestep-v15-turbo/model.safetensors"
     'acestep-5Hz-lm-0.6B/model.safetensors'     = "$Hf/ACE-Step/acestep-5Hz-lm-0.6B/resolve/main/model.safetensors"
