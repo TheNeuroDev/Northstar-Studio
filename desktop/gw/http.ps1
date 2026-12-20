@@ -165,7 +165,7 @@ function Begin-Request($ctx) {
         if ($req.ContentLength64 -gt $BodyMax) { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." }; return }
         $ms = New-Object IO.MemoryStream
         $cts = New-Object System.Threading.CancellationTokenSource
-        $task = $req.InputStream.CopyToAsync($ms, $cts.Token)
+        $task = $req.InputStream.CopyToAsync($ms, 81920, $cts.Token)
         [void]$BodyWatches.Add(@{ ms = $ms; cts = $cts; task = $task })
         Park $ctx $task ${function:Body-Arrived} $ms 600
         return
