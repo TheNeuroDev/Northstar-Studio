@@ -13,7 +13,7 @@ function Check($ok, $what) { Write-Host ("{0} {1}" -f $(if ($ok) { 'ok  ' } else
 function Timed($url, $method = 'GET', $body = $null) {
     $sw = [Diagnostics.Stopwatch]::StartNew(); $code = 0
     try {
-        $p = @{ Uri = $url; Method = $method; UseBasicParsing = $true; TimeoutSec = 20 }
+        $p = @{ Uri = $url; Method = $method; UseBasicParsing = $true; TimeoutSec = 20; Headers = @{ Origin = $Base } }
         if ($body) { $p.Body = $body; $p.ContentType = 'application/json' }
         $code = (Invoke-WebRequest @p).StatusCode
     } catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
@@ -25,7 +25,7 @@ $u = [Uri]$Base
 $tcp = New-Object Net.Sockets.TcpClient($u.Host, $u.Port)
 $net = $tcp.GetStream()
 $len = 4000
-$head = "POST /gw/voice/voices HTTP/1.1`r`nHost: $($u.Host)`r`nContent-Type: application/json`r`nContent-Length: $len`r`nConnection: close`r`n`r`n"
+$head = "POST /gw/voice/voices HTTP/1.1`r`nHost: $($u.Host)`r`nOrigin: $Base`r`nContent-Type: application/json`r`nContent-Length: $len`r`nConnection: close`r`n`r`n"
 $hb = [Text.Encoding]::ASCII.GetBytes($head); $net.Write($hb, 0, $hb.Length); $net.Flush()
 $sent = 0; $worst = 0; $n = 0; $end = (Get-Date).AddSeconds($Seconds)
 while ((Get-Date) -lt $end) {

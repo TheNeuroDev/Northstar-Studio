@@ -62,6 +62,8 @@ $UploadPartial = '\.(northstar|lumen)-upload$'
 . "$Root\llm-config.ps1"   # Chat / Code models (C:\AI\config\chat-model.json, code-model.json) + Get-NorthstarPaths
 $NorthstarPaths = Get-NorthstarPaths   # C:\AI\config\paths.json: where Code, Studio and Chats live
 $NorthstarCfg = Get-NorthstarCfg       # C:\AI\config\northstar.json: your public tailnet name etc. (see config\northstar.example.json)
+$Limits = Get-NorthstarLimits $NorthstarCfg   # the size/stall limits below, all changeable in northstar.json
+$BodyMax = [long]($Limits.bodyMaxMb * 1MB)    # biggest request body the gateway buffers for a JSON route (gw\http.ps1 Begin-Request)
 # The app's name (brand block in C:\AI\config\northstar.json): page title, install name, toasts, download file names.
 $Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar' }
 if ($NorthstarCfg.ContainsKey('brand') -and $NorthstarCfg['brand']) { $b = $NorthstarCfg['brand']; foreach ($k in @($Brand.Keys)) { if ($b.ContainsKey($k) -and $b[$k]) { $Brand[$k] = [string]$b[$k] } } }
@@ -191,7 +193,7 @@ $LlmPool = [RunspaceFactory]::CreateRunspacePool(1, 6)
 $LlmPool.Open()
 $LlmJobs = New-Object System.Collections.ArrayList
 $LlmScript = {
-    param($ctx, $target)
+    param($ctx, $target, $max)   # $max: biggest request body (northstar.json bodyMaxMb); a runspace sees only its arguments
     $res = $ctx.Response; $client = $null; $up = $null
     try {
         $req = $ctx.Request
@@ -199,7 +201,18 @@ $LlmScript = {
         $client.Timeout = [TimeSpan]::FromHours(3)
         $msg = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($req.HttpMethod)), $target)
         if ($req.HasEntityBody) {
-            $ms = New-Object IO.MemoryStream; $req.InputStream.CopyTo($ms)
+            # Capped so one huge request can't exhaust the gateway's memory (limit: northstar.json bodyMaxMb).
+            if ($req.ContentLength64 -gt $max) {
+                $res.StatusCode = 413; $res.ContentType = 'application/json; charset=utf-8'
+                $eb = [Text.Encoding]::UTF8.GetBytes('{"error":"That request is too big."}')
+                $res.ContentLength64 = $eb.Length; $res.OutputStream.Write($eb, 0, $eb.Length); return
+            }
+            $ms = New-Object IO.MemoryStream; $cbuf = New-Object byte[] 262144; $total = [long]0
+            while (($n = $req.InputStream.Read($cbuf, 0, $cbuf.Length)) -gt 0) {
+                $total += $n
+                if ($total -gt $max) { throw 'That request is too big.' }   # a lying Content-Length is cut off here
+                $ms.Write($cbuf, 0, $n)
+            }
             $msg.Content = New-Object System.Net.Http.ByteArrayContent(, $ms.ToArray())
             $ct = if ($req.ContentType) { $req.ContentType } else { 'application/json' }
             $msg.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse($ct)
@@ -212,7 +225,12 @@ $LlmScript = {
         $res.SendChunked = $true
         $up = $r.Content.ReadAsStreamAsync().Result
         $buf = New-Object byte[] 8192
-        while (($n = $up.Read($buf, 0, $buf.Length)) -gt 0) { $res.OutputStream.Write($buf, 0, $n); $res.OutputStream.Flush() }
+        while (($n = $up.Read($buf, 0, $buf.Length)) -gt 0) {
+            # A client that stops reading (phone slept, tab closed mid-answer) is cut off after 2 minutes, so it
+            # cannot hold one of the pool's slots for good (same pattern as $FileScript in gw\http.ps1).
+            if (-not $res.OutputStream.WriteAsync($buf, 0, $n).Wait(120000)) { $res.Abort(); $res = $null; break }
+            $res.OutputStream.Flush()
+        }
     } catch {
         try {
             $b = [Text.Encoding]::UTF8.GetBytes('{"error":"The chat model is not running."}')
@@ -227,7 +245,7 @@ $LlmScript = {
 function Start-LlmProxy($ctx, $target, $chat) {
     $ps = [PowerShell]::Create()
     $ps.RunspacePool = $LlmPool
-    [void]$ps.AddScript($LlmScript).AddArgument($ctx).AddArgument($target)
+    [void]$ps.AddScript($LlmScript).AddArgument($ctx).AddArgument($target).AddArgument($BodyMax)
     [void]$LlmJobs.Add(@{ ps = $ps; handle = $ps.BeginInvoke(); chat = $chat })
 }
 # Chat: answers that survive a dropped connection.
@@ -311,6 +329,7 @@ while ($listener.IsListening) {
     if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }
+    if ($BodyWatches.Count) { try { Tick-BodyWatches } catch { Log "body watch error: $_" } }
     if ($Waits.Count) { try { Reap-Waits } catch { Log "wait error: $_" } }
     if ((Get-Date) -ge $nextPoll) {
         if ($Pending.Count) { $Lap.Restart(); try { Poll-Pending } catch { Log "poll error: $_" }; Lap-Check 'Poll-Pending' }

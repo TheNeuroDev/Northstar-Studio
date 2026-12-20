@@ -24,21 +24,35 @@ $Streams = @{}
 $StreamPool = [RunspaceFactory]::CreateRunspacePool(1, 24)
 $StreamPool.Open()
 $PumpScript = {
-    param($ctx, $target, $st)
+    param($ctx, $target, $st, $max)
     $end = 'data: [DONE]'
     $fail = { param($msg) 'data: ' + (ConvertTo-Json -Compress @{ error = @{ message = [string]$msg } }) }
     $cut = 'The model stopped before finishing. Press Regenerate to try again.'
     $rd = $null; $r = $null
     try {
         $ms = New-Object IO.MemoryStream
-        $bodyOk = $false
-        try { $ctx.Request.InputStream.CopyTo($ms); $bodyOk = $ms.Length -gt 0 } catch {}
-        $b = [Text.Encoding]::UTF8.GetBytes($(if ($bodyOk) { '{"ok":true}' } else { '{"error":"empty request"}' }))
+        $bodyOk = $false; $tooBig = $false
+        # Capped while copying (limit: northstar.json bodyMaxMb), so a lying Content-Length or a chunked stream
+        # cannot fill the gateway's memory.
         try {
-            $ctx.Response.StatusCode = $(if ($bodyOk) { 202 } else { 400 }); $ctx.Response.ContentType = 'application/json'
+            if ($ctx.Request.ContentLength64 -gt $max) { $tooBig = $true }
+            else {
+                $in = $ctx.Request.InputStream; $cbuf = New-Object byte[] 262144; $total = [long]0
+                while (($n = $in.Read($cbuf, 0, $cbuf.Length)) -gt 0) {
+                    $total += $n
+                    if ($total -gt $max) { $tooBig = $true; break }
+                    $ms.Write($cbuf, 0, $n)
+                }
+                $bodyOk = $ms.Length -gt 0
+            }
+        } catch {}
+        $b = [Text.Encoding]::UTF8.GetBytes($(if ($tooBig) { '{"error":"That request is too big."}' } elseif ($bodyOk) { '{"ok":true}' } else { '{"error":"empty request"}' }))
+        try {
+            $ctx.Response.StatusCode = $(if ($tooBig) { 413 } elseif ($bodyOk) { 202 } else { 400 }); $ctx.Response.ContentType = 'application/json'
             $ctx.Response.OutputStream.Write($b, 0, $b.Length)
         } catch {}
         try { $ctx.Response.Close() } catch {}
+        if ($tooBig) { throw 'The request was too big.' }
         if (-not $bodyOk) { throw 'The request did not arrive.' }
         $w = [Net.HttpWebRequest]::Create([string]$target)
         $w.Method = 'POST'; $w.ContentType = 'application/json'; $w.KeepAlive = $false; $w.Proxy = $null
@@ -129,7 +143,7 @@ function Handle-LlmStream($ctx, $m, $path) {
                 done = $false; ended = $null; cancel = $false; req = $null; readers = [hashtable]::Synchronized(@{}) })
         $Streams[$id] = $st
         Chat-Log (Caller $ctx) "start $id"
-        Start-LlmJob $PumpScript @($ctx, "$Llm/v1/chat/completions", $st) $chat
+        Start-LlmJob $PumpScript @($ctx, "$Llm/v1/chat/completions", $st, $BodyMax) $chat
         return $true
     }
     if ($m -eq 'GET' -and $path -match '^/gw/llm/stream/(s_[A-Za-z0-9]{8,40})$') {

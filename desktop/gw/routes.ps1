@@ -14,11 +14,13 @@ function Handle($ctx) {
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
     $m = $req.HttpMethod
-    # Changes only from Northstar's own page: a page from elsewhere (or one the model wrote, previewed with an opaque
-    # "null" origin) can't post to the gateway. Requests without an Origin (scripts, curl) are unaffected.
-    if ($m -notin 'GET', 'HEAD', 'OPTIONS') {
+    # Changes only from Northstar's own page: every state-changing request must carry the page's Origin, and it must
+    # be one we serve. A request with no Origin (a script, another app's page) is refused too. The page's own fetch
+    # POSTs always send Origin, so it keeps working. The three agent-only routes are walled to the agent's Windows
+    # user above and its plugins send no Origin, so they are exempt.
+    if ($m -notin 'GET', 'HEAD', 'OPTIONS' -and -not $fromAgent) {
         $o = $req.Headers['Origin']
-        if ($o -and $o -notmatch $OriginOk) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
+        if (-not $o -or $o -notmatch $OriginOk) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
@@ -352,7 +354,7 @@ function Handle($ctx) {
         $sync = [hashtable]::Synchronized(@{ stage = 'starting'; error = $null; bytes = 0 })
         $t = New-Task 'import' @{ sync = $sync; dir = $dir; name = $name; repo = "$owner/$repo" }
         $t.stage = 'starting'
-        $t.job = Start-Work $ImportScript @($owner, $repo, $branch, $dir, $sync)
+        $t.job = Start-Work $ImportScript @($owner, $repo, $branch, $dir, $sync, $Limits.importMaxMb)
         Log "import github.com/$owner/$repo$(if ($branch) { " ($branch)" }) -> $dir"
         Send-Json $ctx 202 ([ordered]@{ task = $t.id; name = $name; path = [string]$dir }); return
     }

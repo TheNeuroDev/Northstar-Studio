@@ -156,19 +156,35 @@ function Reap-Waits {
 }
 # These read their own body as a stream (big uploads, chat answers): no read-ahead.
 $NoReadAhead = '^/gw/(clip/upload|code/upload|models/upload|llm/start)$|^/llm/'
+# Bodies being read ahead, watched so one that grows past $BodyMax (a lying Content-Length, or a chunked stream)
+# is cancelled instead of filling memory. The main loop calls Tick-BodyWatches (gateway.ps1).
+$BodyWatches = New-Object System.Collections.ArrayList
 function Begin-Request($ctx) {
     $req = $ctx.Request
     if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
+        if ($req.ContentLength64 -gt $BodyMax) { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." }; return }
         $ms = New-Object IO.MemoryStream
-        Park $ctx ($req.InputStream.CopyToAsync($ms)) ${function:Body-Arrived} $ms 600
+        $cts = New-Object System.Threading.CancellationTokenSource
+        $task = $req.InputStream.CopyToAsync($ms, $cts.Token)
+        [void]$BodyWatches.Add(@{ ms = $ms; cts = $cts; task = $task })
+        Park $ctx $task ${function:Body-Arrived} $ms 600
         return
     }
     Handle $ctx
 }
+function Tick-BodyWatches {
+    for ($i = $BodyWatches.Count - 1; $i -ge 0; $i--) {
+        $w = $BodyWatches[$i]
+        if ($w.task.IsCompleted) { $BodyWatches.RemoveAt($i); continue }
+        if ($w.ms.Length -gt $BodyMax) { try { $w.cts.Cancel() } catch {} }
+    }
+}
 function Body-Arrived($ctx, $task, $ms, $late) {
     if ($late -or $task.Status -ne 'RanToCompletion') {
-        Log "request body never arrived: $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
-        try { $ctx.Response.Abort() } catch {}
+        $over = $ms.Length -gt $BodyMax   # the watchdog cancelled it for being too big
+        Log "request body $(if ($over) { 'over the limit' } else { 'never arrived' }): $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
+        if ($over) { try { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." } } catch {} }
+        else { try { $ctx.Response.Abort() } catch {} }
         return
     }
     $BodyCache[$ctx] = $ms.ToArray()
@@ -193,9 +209,20 @@ function Get-FreeBytes($path) {
 }
 $DiskReserve = 5GB   # left free after any upload or import, so Windows and the models keep working
 function Inside($base, $rel) {
-    $full = [IO.Path]::GetFullPath((Join-Path $base ($rel -replace '/', '\')))
-    if ($full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full }
-    return $null
+    # Resolve $base first: a short (8.3) name (what Windows makes of a long folder or user name) would otherwise
+    # never match the long name GetFullPath returns below, and every path would be refused.
+    $root = [IO.Path]::GetFullPath($base).TrimEnd('\')
+    $full = [IO.Path]::GetFullPath((Join-Path $root ($rel -replace '/', '\')))
+    if (-not $full.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    # A junction or symlink inside $base could point anywhere on the PC: walk every component below $root and
+    # refuse the path if any existing one is a reparse point.
+    $cur = $root
+    foreach ($part in $full.Substring($root.Length + 1) -split '\\') {
+        $cur = $cur + '\' + $part
+        $fi = Get-Item -LiteralPath $cur -Force -ErrorAction SilentlyContinue
+        if ($fi -and ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
+    }
+    return $full
 }
 
 # Pass a request through to sd-server and return the response. The answer is waited for off the main loop

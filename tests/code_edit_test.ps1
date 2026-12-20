@@ -9,10 +9,10 @@ $ErrorActionPreference = 'Stop'
 $fail = 0
 function Check($ok, $what) { Write-Host ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what); if (-not $ok) { $script:fail++ } }
 function Get($p) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "$Base$p" }
-function Post($p, $o) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Depth 6 -Compress))) "$Base$p" }
+function Post($p, $o) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType 'application/json; charset=utf-8' -Headers @{ Origin = $Base } -Body ([Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Depth 6 -Compress))) "$Base$p" }
 # Status code of a POST that may fail (Windows PowerShell 5.1 throws on 4xx).
 function Code($p, $o) { try { [void](Post $p $o); 200 } catch { [int]$_.Exception.Response.StatusCode } }
-function Upload($proj, $rel, [byte[]]$bytes) { [void](Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType 'application/octet-stream' -Body $bytes "$Base/gw/code/upload?project=$([Uri]::EscapeDataString($proj))&path=$([Uri]::EscapeDataString($rel))") }
+function Upload($proj, $rel, [byte[]]$bytes) { [void](Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType 'application/octet-stream' -Headers @{ Origin = $Base } -Body $bytes "$Base/gw/code/upload?project=$([Uri]::EscapeDataString($proj))&path=$([Uri]::EscapeDataString($rel))") }
 function Mtime($proj, $rel) { @((Get "/gw/code/tree?project=$([Uri]::EscapeDataString($proj))").files | Where-Object { $_.p -eq $rel })[0].m }
 
 $proj = "northstar-test-edit-$([DateTime]::Now.Ticks % 100000)"

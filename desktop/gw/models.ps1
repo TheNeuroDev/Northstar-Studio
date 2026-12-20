@@ -149,18 +149,58 @@ $StorageScript = {
 # A download: streamed to <file>.part (resumes one left by a cancelled run? no: Cancel deletes it), then renamed and
 # marked .done. Runs in the work pool; $s is shared with the main loop for progress and Cancel.
 $ModelDownloadScript = {
-    param($url, $dest, $token, $reserve, $s)
+    param($url, $dest, $token, $reserve, $s, $allowLan, $stallSec)
     $part = "$dest.part"; $c = $null
+    # A target is allowed when it is a public http/https address: loopback and link-local never are (they reach
+    # this PC's own services), and private LAN ranges only with downloadAllowLan in northstar.json.
+    $checkTarget = {
+        param($u)
+        if ($u.Scheme -notin 'http', 'https') { throw 'Only http and https downloads are allowed.' }
+        $ips = @()
+        try { $ips = @([Net.DNS]::GetHostAddresses($u.Host)) } catch { throw "The address '$($u.Host)' could not be looked up." }
+        foreach ($ip in $ips) {
+            if ([Net.IPAddress]::IsLoopback($ip)) { throw 'Downloads to this PC itself are not allowed.' }
+            $b = $ip.GetAddressBytes()
+            if ($b.Length -eq 4) {
+                if ($b[0] -eq 169 -and $b[1] -eq 254) { throw 'Downloads to link-local addresses are not allowed.' }
+                if (($b[0] -eq 10) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or ($b[0] -eq 192 -and $b[1] -eq 168)) {
+                    if (-not $allowLan) { throw 'Downloads to private (LAN) addresses are off. Turn on downloadAllowLan in northstar.json to allow them.' }
+                }
+            }
+            elseif ($b[0] -eq 0xFE -and (($b[1] -band 0xC0) -eq 0x80)) { throw 'Downloads to link-local addresses are not allowed.' }
+            elseif (($b[0] -band 0xFE) -eq 0xFC) {
+                if (-not $allowLan) { throw 'Downloads to private (LAN) addresses are off. Turn on downloadAllowLan in northstar.json to allow them.' }
+            }
+        }
+    }
     try {
         Add-Type -AssemblyName System.Net.Http
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $h = New-Object System.Net.Http.HttpClientHandler; $h.AllowAutoRedirect = $true
+        # Redirects are followed by hand (at most four), every target checked: a pasted link can't 302 the gateway
+        # into its own internal services. The client's own timeout stays infinite so a long body read is never cut;
+        # the waits below cap the start (10 minutes) and any stall (downloadStallSec in northstar.json).
+        $h = New-Object System.Net.Http.HttpClientHandler; $h.AllowAutoRedirect = $false
         $c = New-Object System.Net.Http.HttpClient $h; $c.Timeout = [Threading.Timeout]::InfiniteTimeSpan
         $c.DefaultRequestHeaders.UserAgent.ParseAdd('Northstar-Studio/1.0')
-        $m = New-Object System.Net.Http.HttpRequestMessage 'GET', $url
-        if ($token) { $m.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $token }
-        $r = $c.SendAsync($m, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).Result
-        $code = [int]$r.StatusCode
+        $u = $url; $r = $null; $code = 0
+        for ($hop = 0; ; $hop++) {
+            & $checkTarget ([Uri]$u)
+            $m = New-Object System.Net.Http.HttpRequestMessage 'GET', $u
+            if ($token) { $m.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $token }
+            $t = $c.SendAsync($m, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+            if (-not $t.Wait(600000)) { throw 'The site took more than 10 minutes to answer; the download was stopped.' }
+            $r = $t.Result
+            $code = [int]$r.StatusCode
+            if ($code -in 301, 302, 303, 307, 308) {
+                $loc = $r.Headers.Location
+                if (-not $loc) { throw "The download failed: HTTP $code with no new address." }
+                $u = $(if ($loc.IsAbsoluteUri) { $loc.AbsoluteUri } else { (New-Object Uri ($r.RequestMessage.RequestUri, $loc)).AbsoluteUri })
+                $r.Dispose(); $r = $null
+                if ($hop -ge 4) { throw 'The download was redirected too many times; it was stopped.' }
+                continue
+            }
+            break
+        }
         if ($code -eq 401 -or $code -eq 403) { throw "The site said no (HTTP $code). A gated Hugging Face model needs you to accept its terms on the site and a token in secrets\huggingface-token.txt." }
         if (-not $r.IsSuccessStatusCode) { throw "The download failed: HTTP $code." }
         $total = $r.Content.Headers.ContentLength; if ($total) { $s.total = [long]$total }
@@ -168,13 +208,21 @@ $ModelDownloadScript = {
         if ($total -and $free -ne $null -and $free -lt [long]$total + $reserve) { throw "Not enough free space: this file is $([Math]::Round($total / 1GB, 1)) GB." }
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
         $src = $r.Content.ReadAsStreamAsync().Result; $fs = [IO.File]::Create($part)
+        $cts = New-Object System.Threading.CancellationTokenSource
         try {
             $buf = New-Object byte[] 4194304
-            while (($n = $src.Read($buf, 0, $buf.Length)) -gt 0) {
+            $stallMs = [int]$stallSec * 1000
+            while ($true) {
                 if ($s.cancel) { throw 'Cancelled.' }
+                # A server that accepts the connection and then sends nothing is cut off after downloadStallSec,
+                # so it cannot hold a work-pool slot for good.
+                $rt = $src.ReadAsync($buf, 0, $buf.Length, $cts.Token)
+                if (-not $rt.Wait($stallMs)) { try { $cts.Cancel() } catch {}; throw "The download sent no bytes for $([int]$stallSec) seconds; it was stopped." }
+                $n = $rt.Result
+                if ($n -le 0) { break }
                 $fs.Write($buf, 0, $n); $s.bytes += $n
             }
-        } finally { $fs.Dispose(); $src.Dispose() }
+        } finally { $cts.Dispose(); $fs.Dispose(); $src.Dispose() }
         if ($total -and $s.bytes -ne $total) { throw "The download stopped early ($([Math]::Round($s.bytes / 1MB)) of $([Math]::Round($total / 1MB)) MB)." }
         if ([IO.File]::Exists($dest)) { [IO.File]::Delete($dest) }
         [IO.File]::Move($part, $dest)
@@ -287,7 +335,7 @@ function Handle-Models($ctx, $m, $path) {
         $sync = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; finished = $false; cancel = $false; stage = 'starting' })
         $t = New-Task 'model' @{ sync = $sync; kind2 = $kind; path = $rel; full = $full; name = $name }
         $t.stage = 'starting'
-        $t.job = Start-Work $ModelDownloadScript @($u.AbsoluteUri, $full, $token, [long]$DiskReserve, $sync)
+        $t.job = Start-Work $ModelDownloadScript @($u.AbsoluteUri, $full, $token, [long]$DiskReserve, $sync, $Limits.downloadAllowLan, $Limits.downloadStallSec)
         Log "model download: $($u.Host) -> $kind $rel"
         Send-Json $ctx 202 ([ordered]@{ task = $t.id; path = $rel }); return $true
     }
@@ -306,7 +354,9 @@ function Handle-Models($ctx, $m, $path) {
         if (-not $full) { Send-Json $ctx 400 @{ error = 'Bad file name.' }; return $true }
         if (Test-Path -LiteralPath $full) { Send-Json $ctx 409 @{ error = "There is already a model called $rel. Rename or delete it first." }; return $true }
         $free = Get-FreeBytes $ModelDirs[$kind]
-        $limit = if ($free -ne $null) { $free - $DiskReserve } else { [long]::MaxValue }
+        # Free space unknown (the drive check failed): refuse, never fall back to "unlimited".
+        if ($free -eq $null -or $free -le $DiskReserve) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file (or the free space could not be checked).' }; return $true }
+        $limit = $free - $DiskReserve
         if ($req.ContentLength64 -gt $limit) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file.' }; return $true }
         Log "model upload: $kind $rel ($([Math]::Round([Math]::Max($req.ContentLength64, 0) / 1MB)) MB)"
         Start-Work $UploadScript @($ctx, $full, [long]$limit, "$full.done") | Out-Null; return $true
@@ -364,6 +414,17 @@ function Handle-Models($ctx, $m, $path) {
         $full = Join-Path $e.path $dir
         $di = New-Object IO.DirectoryInfo $full
         if (-not $di.Exists -or ($di.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        # A junction nested inside the folder would make the delete walk reach outside it: refuse, delete nothing.
+        $stack = New-Object System.Collections.Stack; $stack.Push($full)
+        while ($stack.Count) {
+            $cur = $stack.Pop()
+            try { $subs = [IO.Directory]::EnumerateDirectories($cur) } catch { $subs = @() }
+            foreach ($sd in @($subs)) {
+                $sdi = New-Object IO.DirectoryInfo $sd
+                if ($sdi.Attributes -band [IO.FileAttributes]::ReparsePoint) { Send-Json $ctx 409 @{ error = "This folder contains a link ('$sd'), so it can only be deleted outside Northstar." }; return $true }
+                $stack.Push($sd)
+            }
+        }
         $run = Engine-Running
         if (-not $data['force'] -and $key -in 'voice', 'music' -and $run[$key]) { Send-Json $ctx 409 ([ordered]@{ error = 'in-use'; used = @([ordered]@{ path = $dir; used = @([string]$e.used) }) }); return $true }
         try { $di.Delete($true); Log "engine model deleted: $key $dir"; Send-Json $ctx 200 ([ordered]@{ ok = $true; deleted = @($dir); failed = @() }) }

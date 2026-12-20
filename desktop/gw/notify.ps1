@@ -3,7 +3,7 @@
 #   GET  /gw/notify                 settings + what's running that will ping ("Coming up") + the last send error
 #   POST /gw/notify {on, server, topic, details, quiet: {on, from, to}, types: {studio, codeDone, codeAsk, agent}}
 #   POST /gw/notify/newtopic        a new random topic (the old one stops getting pings)
-#   POST /gw/notify/test            sends a test ping now and says whether ntfy took it
+#   POST /gw/notify/test            sends a test ping now; the answer (sent when the ping ends) says whether ntfy took it
 #   POST /gw/notify/send {text}     a ping from the Code agent's `notify` tool (type 'agent'); the agent's Windows user
 #                                   may make this one request while pings and 'agent' are on (gateway.ps1)
 # Dot-sourced by gateway.ps1; uses its $LlmCfgDir, $Json, $Utf8, $PublicHost, $Code, $Root, $Pending, $Tasks, Send-Json,
@@ -144,6 +144,18 @@ function Test-AgentNotify($m, $path) {
     $n = Get-Notify; return ($n.on -and $n.types.agent)
 }
 
+# The test ping's answer, sent when its task ends (or 30 s in, whichever first): the route itself never waits.
+function Notify-Test-Done($ctx, $task, $st, $late) {
+    $err = "couldn't reach the ntfy server"
+    if (-not $late -and $task.Status -eq 'RanToCompletion') {
+        $r = $task.Result
+        $err = if ($r.IsSuccessStatusCode) { '' } else { "the ntfy server answered HTTP $([int]$r.StatusCode)" }
+    }
+    $NotifyLast.task = $null; $NotifyLast.error = $err
+    if ($err) { Send-Json $ctx 502 @{ error = "Not sent: $err." }; return }
+    Send-Json $ctx 200 (Notify-Out (Get-Notify))
+}
+
 function Handle-Notify($ctx, $m, $path) {
     if ($path -ne '/gw/notify' -and $path -notlike '/gw/notify/*') { return $false }
     if ($m -eq 'GET' -and $path -eq '/gw/notify') { Send-Json $ctx 200 (Notify-Out (Get-Notify)); return $true }
@@ -173,10 +185,10 @@ function Handle-Notify($ctx, $m, $path) {
         '/gw/notify/newtopic' { $n.topic = New-NotifyTopic; Save-Notify $n; Log 'notify: new topic' }
         '/gw/notify/test' {
             $t = Notify 'test' 'Test ping. Pings from Northstar will look like this.' $null $null -Force
-            $err = "couldn't reach the ntfy server"
-            try { if ($t.Wait(10000) -and $t.Status -eq 'RanToCompletion') { $err = if ($t.Result.IsSuccessStatusCode) { '' } else { "the ntfy server answered HTTP $([int]$t.Result.StatusCode)" } } } catch {}
-            $NotifyLast.task = $null; $NotifyLast.error = $err
-            if ($err) { Send-Json $ctx 502 @{ error = "Not sent: $err." }; return $true }
+            if (-not $t) { Send-Json $ctx 502 @{ error = 'Not sent: the ping could not be started.' }; return $true }
+            # The answer comes when the ping task ends (Park): the main loop never waits on ntfy.
+            Park $ctx $t ${function:Notify-Test-Done} $null 30
+            return $true
         }
         '/gw/notify/send' {
             $text = ([string]$data['text']).Trim()

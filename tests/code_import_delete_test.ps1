@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $fail = 0
 function Check($ok, $what) { Write-Host ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what); if (-not $ok) { $script:fail++ } }
 function Get($p) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "$Base$p" }
-function Post($p, $o) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType 'application/json' -Body ($o | ConvertTo-Json -Depth 6 -Compress) "$Base$p" }
+function Post($p, $o) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Method Post -ContentType 'application/json' -Headers @{ Origin = $Base } -Body ($o | ConvertTo-Json -Depth 6 -Compress) "$Base$p" }
 function Names { @((Get '/gw/code/all').projects | ForEach-Object { $_.name }) }
 
 $stem = 'northstar-test-import'
