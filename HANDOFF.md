@@ -8,7 +8,7 @@ Reviewer: the work is on the branches below, starting at the `baseline` tag. `gi
 - Date: 2026-12-20
 - Model: Qwen4 35B (northstar-code), Northstar Code agent user
 - Started from (newest CHANGELOG line at the start): "Fix: renaming Code's model in Manage left the old name in the Code window"
-- Branches: `audit-fixes-1-12` (merged, PR #44), `pii-hardware-comments` (merged, PR #45), `fix-body-read-copytoasync` (PR #46, the fix below). Deployed to `C:\AI` and the gateway restarted 2026-12-20 (backup: `C:\AI\archive\deploy-20261220-070852`).
+- Branches: `audit-fixes-1-12` (merged, PR #44), `pii-hardware-comments` (merged, PR #45), `fix-body-read-copytoasync` (merged, PR #46), `audit-fixes-13-16` (PR #47, the fixes below). Deployed to `C:\AI` and the gateway restarted 2026-12-20 (backup: `C:\AI\archive\deploy-20261220-070852`); PR #46's fix was deployed the same day. PR #47 is NOT deployed yet (the gate must not restart while a session runs through it).
 
 ## Done and tested
 Fixed audit bugs 1-12 (plan and recommended choices in `AUDIT-PLAN.md`):
@@ -28,10 +28,16 @@ Fixed audit bugs 1-12 (plan and recommended choices in `AUDIT-PLAN.md`):
 - Test helpers that POST now send an `Origin` header (`tests\task_cancel_test.ps1`, `image_job_api_test.ps1`, `code_edit_test.ps1`, `code_import_delete_test.ps1`, `switch_test.ps1`, `gateway_freeze_test.ps1`).
 - Found by a live test after the deploy (not in the original audit): the body read-ahead called `CopyToAsync($ms, $cts.Token)` — an overload that does not exist in .NET Framework (the 2-argument form takes a buffer size; the cancellation-token form takes 3 arguments), so every POST with a body failed with 500. Fixed to the 3-argument form with an 80 KB buffer (`desktop\gw\http.ps1` `Begin-Request`). Verified live: POST with Origin 200, without Origin 403, page and `/gw/status` fine.
 
-Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests are skipped — see below). Every touched `.ps1` parse-checks clean.
+Audit fixes 13-15 (second batch, same plan and recommended choices):
+- 13 XFF log spoofing: `Caller` (`desktop\gw\llmstream.ps1`) now labels the `X-Forwarded-For` value `(unverified)` in chat-log lines — it is client-set, so it stays a hint, never an identity. Log text only, no behavior change.
+- 14 HF token on redirects: the download script (`desktop\gw\models.ps1` `$ModelDownloadScript`) attached the `Bearer` token to **every** redirect hop; it now attaches it only when the current hop's host is `huggingface.co` (the same condition that decides whether to send it at all). A CDN hop gets no token. The audit called this "unverified", but the manual redirect loop re-attaches the token explicitly, so the leak was certain by code reading — no live test needed to justify the fix.
+- 15 gate Origin check: `allowedOrigin` (`desktop\tools\code-gate.js`) compared `Origin` against the request's own `Host` header (client-set: a local process or DNS-rebinding page can match them). It now compares against `publicHost` from `config\northstar.json` (read per request; scheme/port stripped, lowercased). Without `publicHost` in the config the old same-host check applies, so nothing breaks for a not-yet-configured install. Verified with a throwaway gate instance on a test port and a fake config: configured host accepted (401 = reached the credential check), spoofed `Origin`+`Host` refused (403), localhost+localhost refused (403), `GET /__northstar/check` unchanged (401), no-`publicHost` fallback keeps the old behavior (401).
+- 16 clip `output_format`: **does not exist** in the current code. The `/gw/clip` route reads only `url|upload`, `count`, `style`, `ratio`, `min`, `max` — all whitelisted or clamped — and the engine always exports MP4 (`Clip-Save` hardcodes `.mp4`). `git log -S output_format` over `clip.ps1`/`clip_run.py` finds no commit that ever had it. No change made; the audit item is stale.
+
+Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests are skipped — see below). Every touched `.ps1` parse-checks clean. The gate change was verified live with a throwaway instance (above), which also proves the JS parses (Bun ran it).
 
 ## Half-done
-- Nothing half-done. Bugs 13-16 are deferred by decision (14 needs a live verification test first).
+- Nothing half-done. All 16 audit items are now resolved (13-15 fixed, 16 confirmed stale).
 
 ## Changed but NOT tested
 - The Node e2e tests (`page_mock_e2e.js`, `code_edit_e2e.js`, etc.) were skipped: the agent user can't reach a Node/Bun binary here. My changes are all gateway-side `.ps1` (no page JS), so risk is low, but the page-against-fake-gateway checks did not run.
@@ -40,7 +46,7 @@ Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests 
 - The gateway now runs the new code (deployed 2026-12-20, restarted): page, `/gw/status`, a POST with Origin (200) and without (403) verified live. The CopyToAsync bug above was found by exactly this live test — the remaining fixes are still only parse + unit tested.
 
 ## Next steps
-1. Merge PR #46 (the CopyToAsync fix); the live gateway already runs it, so nothing else needs deploying.
+1. Merge PR #47, then deploy it: copy `desktop\gw\llmstream.ps1`, `desktop\gw\models.ps1`, `desktop\tools\code-gate.js` over `C:\AI`, restart the gateway, and restart the gate (`mode.ps1 gate` or `ocsync`) — the gate restart briefly drops the Code window, so do it when no session is running through it.
 2. Run `tests\run.ps1 fast` on a machine with Node (runs the skipped e2e tests) and `tests\smoke.ps1` against a running gateway.
 3. Spot-check live: a `/llm/*` chat POST still works (the `$LlmScript` limit is now passed as an argument), a model download to a public URL succeeds, and `/gw/notify/test` answers without freezing the page.
 
@@ -49,3 +55,5 @@ Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests 
 - The `Inside` fix returns the long (non-8.3) form of a path. Callers use it for `Test-Path`/`Move-Item`/file IO, all of which accept long paths, but flag it if anything compares the returned path as text.
 - The four new limits are read once at gateway start (`Get-NorthstarLimits`); changing `northstar.json` needs a gateway restart to take effect (same as the other `northstar.json` settings).
 - `downloadAllowLan` defaults to false (private/LAN download targets refused). If a user downloads models from a LAN server they must turn it on — the error message says so.
+- Gate fix (15): if a user opens the page on a tailnet address **different** from `publicHost` in `northstar.json`, sign-in is now refused (403) — they must set `publicHost` to the address they use. That is the intended trade of comparing against the configured host.
+- Gate fix (15) reads `config\northstar.json` per sign-in/check request, so config changes apply without a gate restart; the gateway files (13, 14) still need a gateway restart after deploy.

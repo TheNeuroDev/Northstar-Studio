@@ -15,9 +15,10 @@ function Chat-Log($who, $msg) {
         [IO.File]::AppendAllText($ChatLogFile, "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') [$who] $msg`r`n", $Utf8)
     } catch {}
 }
-function Caller($ctx) {   # the device's tailnet address (tailscale serve adds it), else 'local'
+function Caller($ctx) {   # the device's tailnet address (tailscale serve adds it), else 'local'.
+    # X-Forwarded-For is set by the client and can be forged: a hint for the log, never an identity.
     $f = [string]$ctx.Request.Headers['X-Forwarded-For']
-    if ($f -match '^[0-9a-fA-F.:]{3,45}$') { return $f }
+    if ($f -match '^[0-9a-fA-F.:]{3,45}$') { return "$f (unverified)" }
     return 'local'
 }
 $Streams = @{}
