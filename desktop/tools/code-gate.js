@@ -63,7 +63,9 @@ function signedIn(req) { const t = tokenOf(req); if (!t) return false; const e =
 // config there is no configured host to compare against, so the old same-host check applies.
 function expectedHost() {
   try {
-    const v = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'northstar.json'), 'utf8')).publicHost;
+    // Strip a UTF-8 BOM if present: PowerShell's ReadAllText (how the gateway reads this file) drops it silently,
+    // but JSON.parse does not, and a config saved with a BOM must still work.
+    const v = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'northstar.json'), 'utf8').replace(/^\uFEFF/, '')).publicHost;
     return String(v || '').trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
   } catch { return ''; }
 }
