@@ -9,7 +9,7 @@ foreach ($step in @($Steps) + @($(if ($was -and $was -ne 'off') { $was }))) {
     $engine, $profile = $step -split ':'
     $body = @{ engine = $engine; profile = $profile; force = $true } | ConvertTo-Json -Compress
     $t0 = Get-Date
-    try { [void](Invoke-RestMethod -UseBasicParsing "$Base/gw/use" -Method Post -ContentType 'application/json' -Body $body) } catch { Write-Host "FAIL $step use: $_"; $fail++; continue }
+    try { [void](Invoke-RestMethod -UseBasicParsing "$Base/gw/use" -Method Post -ContentType 'application/json' -Headers @{ Origin = $Base } -Body $body) } catch { Write-Host "FAIL $step use: $_"; $fail++; continue }
     do {
         Start-Sleep -Milliseconds 1500
         $st = Invoke-RestMethod -UseBasicParsing "$Base/gw/status"

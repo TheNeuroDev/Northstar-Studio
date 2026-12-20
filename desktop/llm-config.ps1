@@ -92,6 +92,24 @@ function Get-NorthstarCfg {
     return @{}
 }
 
+# Limits that keep one big request or download from taking the whole site down. Every one is a setting you can
+# change in northstar.json (the value shown is the default used when the key is missing). Returns the values as
+# set (MB, seconds, on/off); callers convert to bytes/milliseconds.
+#   bodyMaxMb        biggest request body the gateway buffers for a JSON route (read-ahead routes): default 64
+#   importMaxMb       biggest GitHub zip an import may download: default 2048 (2 GB)
+#   downloadStallSec  a model download that sends no bytes for this long is cut off: default 120
+#   downloadAllowLan  let model downloads reach private/LAN addresses (a NAS on your network): default false
+function Get-NorthstarLimits($cfg) {
+    $l = [ordered]@{ bodyMaxMb = 64; importMaxMb = 2048; downloadStallSec = 120; downloadAllowLan = $false }
+    if ($cfg) {
+        foreach ($k in 'bodyMaxMb', 'importMaxMb', 'downloadStallSec') {
+            $v = 0.0; if ($cfg.ContainsKey($k) -and [double]::TryParse([string]$cfg[$k], [ref]$v) -and $v -gt 0) { $l[$k] = $v }
+        }
+        if ($cfg.ContainsKey('downloadAllowLan')) { $l.downloadAllowLan = [bool]$cfg['downloadAllowLan'] }
+    }
+    return $l
+}
+
 # C:\AI\config\models.json: your image/video model profiles and the model sd-server preloads
 # (see config\models.example.json and docs/INSTALL-MODELS.md). Returns @{ profiles; preload; ui; error }.
 # Missing file or bad JSON gives empty profiles/preload and a warning in 'error'; callers decide what that means.

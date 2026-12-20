@@ -54,7 +54,7 @@ $UploadScript = {
 }
 # Public GitHub repo -> zip from codeload.github.com -> unpacked into $dir (the zip's top folder stripped).
 $ImportScript = {
-    param($owner, $repo, $branch, $dir, $sync)
+    param($owner, $repo, $branch, $dir, $sync, $maxMb)
     $zip = Join-Path $env:TEMP "northstar-import-$([Guid]::NewGuid().ToString('N')).zip"
     # Unpack next to the project, not in %TEMP%: a moved file keeps the folder rights it was made with, and the agent
     # user can't read files made in the gateway user's temp folder.
@@ -80,14 +80,40 @@ $ImportScript = {
         $r = $c.GetAsync("https://codeload.github.com/$owner/$repo/zip/refs/heads/$([Uri]::EscapeUriString($branch))", [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).Result
         if ([int]$r.StatusCode -eq 404) { throw "Branch '$branch' of github.com/$owner/$repo was not found (or the repository is private)." }
         if (-not $r.IsSuccessStatusCode) { throw "The download failed: HTTP $([int]$r.StatusCode)." }
+        # Cap and free space checked before a byte is written: the declared size (when there is one) must sit under
+        # the import limit (northstar.json importMaxMb) and leave 5 GB to spare on the drive the zip lands on
+        # (%TEMP%) and the project's drive. The stream is capped too, for a server that lies or keeps streaming.
+        $maxB = [long]$maxMb * 1GB
+        $decl = $r.Content.Headers.ContentLength
+        if ($decl -and $decl -gt $maxB) { throw "This repository's zip is $([Math]::Round([long]$decl / 1MB)) MB, over the $([Math]::Round($maxB / 1MB)) MB import limit." }
+        if ($decl) {
+            foreach ($p in @($env:TEMP, $dir)) {
+                $fr = $null; try { $fr = [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($p))).AvailableFreeSpace } catch {}
+                if ($fr -ne $null -and $fr -lt [long]$decl + 5GB) { throw "Not enough free space to download and unpack this repository (about $([Math]::Round([long]$decl / 1MB)) MB needed)." }
+            }
+        }
         $src = $r.Content.ReadAsStreamAsync().Result
         $fs = [IO.File]::Create($zip)
-        try { $buf = New-Object byte[] 1048576; while (($n = $src.Read($buf, 0, $buf.Length)) -gt 0) { $fs.Write($buf, 0, $n); $sync.bytes += $n } }
+        try {
+            $buf = New-Object byte[] 1048576
+            while (($n = $src.Read($buf, 0, $buf.Length)) -gt 0) {
+                $fs.Write($buf, 0, $n); $sync.bytes += $n
+                if ([long]$sync.bytes -gt $maxB) { throw "This repository's zip is over the $([Math]::Round($maxB / 1MB)) MB import limit; the download was stopped." }
+            }
+        }
         finally { $fs.Dispose(); $src.Dispose() }
         $sync.stage = 'unpacking'
         # Its unpacked size must fit on the disk with room to spare (a huge or packed-tight archive would fill it).
+        # And no entry may write outside $tmp (zip-slip): one bad entry refuses the whole import, nothing is unpacked.
+        $tmpFull = [IO.Path]::GetFullPath($tmp)
         $z = [IO.Compression.ZipFile]::OpenRead($zip)
-        try { $need = [long](($z.Entries | Measure-Object Length -Sum).Sum) } finally { $z.Dispose() }
+        try {
+            $need = [long](($z.Entries | Measure-Object Length -Sum).Sum)
+            foreach ($e in $z.Entries) {
+                $dest = [IO.Path]::GetFullPath([IO.Path]::Combine($tmpFull, ($e.FullName -replace '/', '\')))
+                if (-not $dest.StartsWith($tmpFull + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "The archive contains an entry ('$($e.FullName)') that points outside its own folder; the import was refused." }
+            }
+        } finally { $z.Dispose() }
         $free = $null; try { $free = [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($dir))).AvailableFreeSpace } catch {}
         if ($free -ne $null -and $free -lt $need + 5GB) { throw "Not enough free space: the repository unpacks to $([Math]::Round($need / 1GB, 1)) GB." }
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
@@ -329,11 +355,23 @@ $ZipScript = {
                 $base = [IO.Path]::GetDirectoryName($d)
                 $wall = Test-Path -LiteralPath (Join-Path $d '.opencode\.northstar')
                 $top = (Split-Path -Leaf $d) + '/'
-                foreach ($f in [IO.Directory]::EnumerateFiles($d, '*', 'AllDirectories')) {
-                    $rel = $f.Substring($base.Length + 1) -replace '\\', '/'
-                    if ($wall -and $rel -in "${top}opencode.json", "${top}opencode.jsonc") { continue }
-                    if ($rel -match '(^|/)\.(git|opencode)/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
-                    try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f, $rel) } catch {}
+                # Manual walk: EnumerateFiles 'AllDirectories' follows junctions, which would zip files from
+                # outside the project. A directory that is a reparse point is skipped, not descended into.
+                $stack = New-Object System.Collections.Stack; $stack.Push($d)
+                while ($stack.Count) {
+                    $cur = $stack.Pop()
+                    try { $subs = [IO.Directory]::EnumerateDirectories($cur) } catch { $subs = @() }
+                    foreach ($s in @($subs)) {
+                        $di = New-Object IO.DirectoryInfo($s)
+                        if (-not ($di.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $stack.Push($s) }
+                    }
+                    try { $files = [IO.Directory]::EnumerateFiles($cur) } catch { $files = @() }
+                    foreach ($f in @($files)) {
+                        $rel = $f.Substring($base.Length + 1) -replace '\\', '/'
+                        if ($wall -and $rel -in "${top}opencode.json", "${top}opencode.jsonc") { continue }
+                        if ($rel -match '(^|/)\.(git|opencode)/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
+                        try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f, $rel) } catch {}
+                    }
                 }
             }
         } finally { $za.Dispose(); $fs.Dispose() }
@@ -402,7 +440,10 @@ function Handle-CodeFiles($ctx, $m, $path) {
         $fi = New-Object IO.FileInfo($full)
         if ($fi.Length -gt 2MB -or $text.Length -gt 2MB) { Send-Json $ctx 413 @{ error = 'Too big to edit here (2 MB at most). Download it instead.' }; return $true }
         $now = [long]([DateTimeOffset]$fi.LastWriteTimeUtc).ToUnixTimeMilliseconds()
-        if ($data['m'] -and [long]$data['m'] -ne $now) { Send-Json $ctx 409 @{ error = 'The file changed since you opened it (the agent may be working on it). Reload it, then edit again.'; m = $now }; return $true }
+        # m is required: without it a save can't be checked for staleness, so it is refused (the page always sends it).
+        $mv = [long]0
+        if (-not [long]::TryParse([string]$data['m'], [ref]$mv)) { Send-Json $ctx 400 @{ error = 'This save has no version (m) to check against. Reload the file, then edit again.' }; return $true }
+        if ($mv -ne $now) { Send-Json $ctx 409 @{ error = 'The file changed since you opened it (the agent may be working on it). Reload it, then edit again.'; m = $now }; return $true }
         try {
             # Keep the file's line endings and byte-order mark, so Windows PowerShell 5.1 still reads it the same way.
             $old = [IO.File]::ReadAllBytes($full)
