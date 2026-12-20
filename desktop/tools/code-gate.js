@@ -57,10 +57,24 @@ function tokenOf(req) {
 }
 function signedIn(req) { const t = tokenOf(req); if (!t) return false; const e = sessions.get(sha(t)); return !!e && e > Date.now(); }
 
-// Only Northstar's own page (same host, any port) may call the sign-in endpoints.
+// Only Northstar's own page may call the sign-in endpoints. The expected host is the configured one
+// (publicHost in config\northstar.json), not the request's own Host header: a local process or a DNS-rebinding
+// page can set Host to match its own Origin and would pass a Host comparison. Without publicHost in the
+// config there is no configured host to compare against, so the old same-host check applies.
+function expectedHost() {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'northstar.json'), 'utf8')).publicHost;
+    return String(v || '').trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
+  } catch { return ''; }
+}
 function allowedOrigin(req) {
   const o = req.headers.get('origin'); if (!o) return null;
-  try { const host = (req.headers.get('host') || '').replace(/:\d+$/, ''); return new URL(o).hostname === host ? o : null; } catch { return null; }
+  try {
+    const want = expectedHost();
+    if (want) return new URL(o).hostname === want ? o : null;
+    const host = (req.headers.get('host') || '').replace(/:\d+$/, '');
+    return new URL(o).hostname === host ? o : null;
+  } catch { return null; }
 }
 const cors = o => o ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' } : {};
 

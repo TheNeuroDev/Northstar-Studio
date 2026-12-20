@@ -184,9 +184,11 @@ $ModelDownloadScript = {
         $c.DefaultRequestHeaders.UserAgent.ParseAdd('Northstar-Studio/1.0')
         $u = $url; $r = $null; $code = 0
         for ($hop = 0; ; $hop++) {
-            & $checkTarget ([Uri]$u)
+            $cu = [Uri]$u
+            & $checkTarget $cu
             $m = New-Object System.Net.Http.HttpRequestMessage 'GET', $u
-            if ($token) { $m.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $token }
+            # The token goes to huggingface.co only, never to a redirect target: a CDN fetches with a signed URL, no token.
+            if ($token -and $cu.Host -eq 'huggingface.co') { $m.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $token }
             $t = $c.SendAsync($m, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
             if (-not $t.Wait(600000)) { throw 'The site took more than 10 minutes to answer; the download was stopped.' }
             $r = $t.Result
