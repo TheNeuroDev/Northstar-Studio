@@ -8,7 +8,7 @@ Reviewer: the work is on the branches below, starting at the `baseline` tag. `gi
 - Date: 2026-12-20
 - Model: Qwen4 35B (northstar-code), Northstar Code agent user
 - Started from (newest CHANGELOG line at the start): "Fix: renaming Code's model in Manage left the old name in the Code window"
-- Branches: `audit-fixes-1-12` (merged, PR #44), `pii-hardware-comments` (merged, PR #45), `fix-body-read-copytoasync` (merged, PR #46), `audit-fixes-13-16` (PR #47, the fixes below). Deployed to `C:\AI` and the gateway restarted 2026-12-20 (backup: `C:\AI\archive\deploy-20261220-070852`); PR #46's fix was deployed the same day. PR #47 is NOT deployed yet (the gate must not restart while a session runs through it).
+- Branches: `audit-fixes-1-12` (merged, PR #44), `pii-hardware-comments` (merged, PR #45), `fix-body-read-copytoasync` (merged, PR #46), `audit-fixes-13-16` (merged, PR #47), `gate-bom-fix` (PR #48, the BOM fix below). PR #47 deployed 2026-12-20: gateway restarted, gate restarted (backup: `C:\AI\archive\deploy-20261220-070852`). The first deploy exposed the BOM problem below; the fix is deployed and verified live, PR #48 pending merge.
 
 ## Done and tested
 Fixed audit bugs 1-12 (plan and recommended choices in `AUDIT-PLAN.md`):
@@ -34,6 +34,8 @@ Audit fixes 13-15 (second batch, same plan and recommended choices):
 - 15 gate Origin check: `allowedOrigin` (`desktop\tools\code-gate.js`) compared `Origin` against the request's own `Host` header (client-set: a local process or DNS-rebinding page can match them). It now compares against `publicHost` from `config\northstar.json` (read per request; scheme/port stripped, lowercased). Without `publicHost` in the config the old same-host check applies, so nothing breaks for a not-yet-configured install. Verified with a throwaway gate instance on a test port and a fake config: configured host accepted (401 = reached the credential check), spoofed `Origin`+`Host` refused (403), localhost+localhost refused (403), `GET /__northstar/check` unchanged (401), no-`publicHost` fallback keeps the old behavior (401).
 - 16 clip `output_format`: **does not exist** in the current code. The `/gw/clip` route reads only `url|upload`, `count`, `style`, `ratio`, `min`, `max` — all whitelisted or clamped — and the engine always exports MP4 (`Clip-Save` hardcodes `.mp4`). `git log -S output_format` over `clip.ps1`/`clip_run.py` finds no commit that ever had it. No change made; the audit item is stale.
 
+Deploy follow-up (found while deploying PR #47, fixed the same day): the live `config\northstar.json` starts with a UTF-8 BOM (PowerShell's default when saving). PowerShell's `ReadAllText` strips it silently, but the gate's `JSON.parse` does not, so `expectedHost()` threw and the gate silently fell back to the old check — the live spoofed-sign-in test returned 401 instead of 403. `expectedHost()` (`desktop\tools\code-gate.js`) now strips the BOM before parsing. Re-verified live after the fix: spoofed `Origin`+`Host` refused (403), configured host accepted (401 = reached the credential check), `GET /__northstar/check` unchanged (401).
+
 Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests are skipped — see below). Every touched `.ps1` parse-checks clean. The gate change was verified live with a throwaway instance (above), which also proves the JS parses (Bun ran it).
 
 ## Half-done
@@ -46,7 +48,7 @@ Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests 
 - The gateway now runs the new code (deployed 2026-12-20, restarted): page, `/gw/status`, a POST with Origin (200) and without (403) verified live. The CopyToAsync bug above was found by exactly this live test — the remaining fixes are still only parse + unit tested.
 
 ## Next steps
-1. Merge PR #47, then deploy it: copy `desktop\gw\llmstream.ps1`, `desktop\gw\models.ps1`, `desktop\tools\code-gate.js` over `C:\AI`, restart the gateway, and restart the gate (`mode.ps1 gate` or `ocsync`) — the gate restart briefly drops the Code window, so do it when no session is running through it.
+1. Merge PR #48 (the BOM fix); the live gate already runs it, so nothing else needs deploying.
 2. Run `tests\run.ps1 fast` on a machine with Node (runs the skipped e2e tests) and `tests\smoke.ps1` against a running gateway.
 3. Spot-check live: a `/llm/*` chat POST still works (the `$LlmScript` limit is now passed as an argument), a model download to a public URL succeeds, and `/gw/notify/test` answers without freezing the page.
 
@@ -57,3 +59,4 @@ Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests 
 - `downloadAllowLan` defaults to false (private/LAN download targets refused). If a user downloads models from a LAN server they must turn it on — the error message says so.
 - Gate fix (15): if a user opens the page on a tailnet address **different** from `publicHost` in `northstar.json`, sign-in is now refused (403) — they must set `publicHost` to the address they use. That is the intended trade of comparing against the configured host.
 - Gate fix (15) reads `config\northstar.json` per sign-in/check request, so config changes apply without a gate restart; the gateway files (13, 14) still need a gateway restart after deploy.
+- Config files can carry a UTF-8 BOM (PowerShell 5.1 writes it by default): anything parsing them with `JSON.parse` must strip it first. `code-gate.js` does; the gateway's `ReadAllText` does it silently.
