@@ -8,7 +8,7 @@ Reviewer: the work is on the branches below, starting at the `baseline` tag. `gi
 - Date: 2026-12-20
 - Model: Qwen4 35B (northstar-code), Northstar Code agent user
 - Started from (newest CHANGELOG line at the start): "Fix: renaming Code's model in Manage left the old name in the Code window"
-- Branches: `audit-fixes-1-12` (merged, PR #44), `pii-hardware-comments` (merged, PR #45), `fix-body-read-copytoasync` (merged, PR #46), `audit-fixes-13-16` (merged, PR #47), `gate-bom-fix` (PR #48, the BOM fix below). PR #47 deployed 2026-12-20: gateway restarted, gate restarted (backup: `C:\AI\archive\deploy-20261220-070852`). The first deploy exposed the BOM problem below; the fix is deployed and verified live, PR #48 pending merge.
+- Branches: `audit-fixes-1-12` (merged, PR #44), `pii-hardware-comments` (merged, PR #45), `fix-body-read-copytoasync` (merged, PR #46), `audit-fixes-13-16` (merged, PR #47), `gate-bom-fix` (merged, PR #48), `mobile-testing-doc` (PR #49, the checklist doc below). PR #47 and #48 are deployed and verified live 2026-12-20 (gateway + gate restarted; backup: `C:\AI\archive\deploy-20261220-070852`).
 
 ## Done and tested
 Fixed audit bugs 1-12 (plan and recommended choices in `AUDIT-PLAN.md`):
@@ -36,21 +36,20 @@ Audit fixes 13-15 (second batch, same plan and recommended choices):
 
 Deploy follow-up (found while deploying PR #47, fixed the same day): the live `config\northstar.json` starts with a UTF-8 BOM (PowerShell's default when saving). PowerShell's `ReadAllText` strips it silently, but the gate's `JSON.parse` does not, so `expectedHost()` threw and the gate silently fell back to the old check — the live spoofed-sign-in test returned 401 instead of 403. `expectedHost()` (`desktop\tools\code-gate.js`) now strips the BOM before parsing. Re-verified live after the fix: spoofed `Origin`+`Host` refused (403), configured host accepted (401 = reached the credential check), `GET /__northstar/check` unchanged (401).
 
-Verified: `tests\run.ps1 fast` passes (all PowerShell tests; the Node e2e tests are skipped — see below). Every touched `.ps1` parse-checks clean. The gate change was verified live with a throwaway instance (above), which also proves the JS parses (Bun ran it).
+Verified: `tests\run.ps1 fast` passes — all PowerShell tests plus the JavaScript tests (page-JS check, the three plugin tests, markdown fuzz), which ran on this PC via OpenCode's own binary (no Node needed). `tests\smoke.ps1` (8 read-only endpoints) and `tests\gateway_freeze_test.ps1` (slow-upload, ordinary-POST, proxy checks) pass against the live gateway. The browser e2e tests still skip (no `playwright-core`); `docs\MOBILE-TESTING.md` is the real-phone alternative. Every touched `.ps1` parse-checks clean. The gate change was verified live with a throwaway instance (above), which also proves the JS parses (Bun ran it).
 
 ## Half-done
 - Nothing half-done. All 16 audit items are now resolved (13-15 fixed, 16 confirmed stale).
 
 ## Changed but NOT tested
-- The Node e2e tests (`page_mock_e2e.js`, `code_edit_e2e.js`, etc.) were skipped: the agent user can't reach a Node/Bun binary here. My changes are all gateway-side `.ps1` (no page JS), so risk is low, but the page-against-fake-gateway checks did not run.
-- `tests\smoke.ps1` and the live tests were not run (they need a running gateway and, for some, the GPU).
-- `scripts\check-before-push.ps1` now runs (git is installed) and passes on the fix branch.
-- The gateway now runs the new code (deployed 2026-12-20, restarted): page, `/gw/status`, a POST with Origin (200) and without (403) verified live. The CopyToAsync bug above was found by exactly this live test — the remaining fixes are still only parse + unit tested.
+- The browser e2e tests (`page_mock_e2e.js`, `code_edit_e2e.js`, etc.) were not run: they need `playwright-core` and launch a browser. The changes here are gateway-side `.ps1` plus one gate JS file (no page JS), so risk is low; mobile layout is covered by the real-phone checklist in `docs\MOBILE-TESTING.md` instead.
+- The `live` test layer (image job, cancel, code import/delete, chat resume) was not run: it uses the GPU and should only run when nobody is using Northstar.
+- The gated-model download (bug 14) was not tested against a real gated Hugging Face model (needs the user's token); the fix is certain by code reading.
 
 ## Next steps
-1. Merge PR #48 (the BOM fix); the live gate already runs it, so nothing else needs deploying.
-2. Run `tests\run.ps1 fast` on a machine with Node (runs the skipped e2e tests) and `tests\smoke.ps1` against a running gateway.
-3. Spot-check live: a `/llm/*` chat POST still works (the `$LlmScript` limit is now passed as an argument), a model download to a public URL succeeds, and `/gw/notify/test` answers without freezing the page.
+1. Merge PR #49 (the mobile-testing doc); it's docs-only, nothing to deploy.
+2. Run the `live` test layer when nobody is using Northstar (image job, cancel, code import/delete, chat resume).
+3. Spot-check live when convenient: a `/llm/*` chat POST still works, a model download to a public URL succeeds, and `/gw/notify/test` answers without freezing the page. The gated-model token test (bug 14) needs the user's Hugging Face token.
 
 ## Questions and risks for the reviewer
 - Bug 4 side effect: non-browser POST clients of `/llm/*` (OpenAI/Anthropic-style endpoints) must now send an `Origin` header; only the three agent routes are exempt. If any script or tool POSTs to the gateway without Origin, it will get 403.
