@@ -776,6 +776,23 @@ const Code = (() => {
       kb.onclick = () => askKey(x.name, x.title || x.name, x.token, x.kind === 'local' && !x.key_env ? 'This program has no key variable set, so a key would not reach it. Remove the add-on and add it again with its key variable.' : '');
       l.append(s, i, el('span', 'switch')); row.append(l, kb, rm); box.append(row);
     }
+    const skBox = $('#agSkills'); skBox.innerHTML = '';
+    const skills = ag.skills || [];
+    if (!skills.length) skBox.append(el('div', 'ag-empty', 'None yet. Make one to give the agent standing instructions for a kind of task.'));
+    for (const s of skills) {
+      const row = el('div', 'ag-row'), info = el('div', 'skill-info');
+      info.append(el('b', null, s.name), el('small', null, s.description || (s.source === 'northstar' ? 'Built-in skill.' : 'No description.')));
+      const src = el('span', 'skill-src', s.source === 'northstar' ? 'built-in' : (s.overrides ? 'yours · overrides built-in' : 'yours'));
+      row.append(info, src);
+      if (s.editable) {
+        const ed = el('button', 'icon-btn ag-rm'); ed.type = 'button'; ed.innerHTML = IC.edit; ed.title = 'Edit'; ed.setAttribute('aria-label', 'Edit skill ' + s.name);
+        ed.onclick = () => openSkillEdit(s.name);
+        const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.innerHTML = IC.x; rm.title = 'Delete'; rm.setAttribute('aria-label', 'Delete skill ' + s.name);
+        rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ skill_delete: s.name }); else { rm.classList.add('armed'); rm.title = 'Tap again to delete'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
+        row.append(ed, rm);
+      }
+      skBox.append(row);
+    }
     $('#agApplyRow').hidden = !agDirty;
   }
   function openAddons() {
@@ -868,6 +885,28 @@ const Code = (() => {
     catch (e) { toast(e.message, 'error'); }
     renderAgent();
   }
+  // Skills (config\skills\<name>\SKILL.md): your own instructions for the agent. Built-ins come with Northstar and are
+  // read-only here; a skill with a built-in's name overrides it. Saved to disk, so the workspace restart applies them.
+  function openSkillEdit(name) {
+    const ed = $('#agSkillEdit'), nm = $('#agSkillName'), tx = $('#agSkillText'), note = $('#agSkillNote'), save = $('#agSkillSave');
+    ed.hidden = false; note.textContent = '';
+    const sync = () => { save.disabled = !(nm.value.trim() && tx.value.trim()); };
+    nm.oninput = tx.oninput = sync;
+    if (name) {
+      nm.value = name; nm.disabled = true; tx.value = '';
+      req('/gw/code/skill?name=' + encodeURIComponent(name)).then(r => { tx.value = r.text; sync(); }).catch(e => { note.textContent = e.message; });
+    } else { nm.value = ''; nm.disabled = false; tx.value = ''; }
+    sync(); tx.focus();
+  }
+  const closeSkillEdit = () => { $('#agSkillEdit').hidden = true; };
+  $('#agSkillNew').onclick = () => openSkillEdit('');
+  $('#agSkillCancel').onclick = closeSkillEdit;
+  $('#agSkillSave').onclick = async () => {
+    const nm = $('#agSkillName').value.trim(), tx = $('#agSkillText').value, save = $('#agSkillSave');
+    save.disabled = true;
+    try { ag = await post('/gw/code/settings', { skill_save: { name: nm, text: tx } }); agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; closeSkillEdit(); renderAgent(); toast('Skill saved.', 'ok', 2400); }
+    catch (e) { $('#agSkillNote').textContent = e.message; save.disabled = false; }
+  };
   // Turning on a feature that reaches the internet asks first; turning it off never does.
   const outside = (key, what, who) => async e => {
     const on = e.target.checked;

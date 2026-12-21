@@ -69,12 +69,12 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
     await page.locator('#clipLib').scrollIntoViewIfNeeded();
     await shot('3-your-clips');
     // Save: progress on the button, then Saved, and the browser gets the whole file.
-    const btn = page.locator('.clip-group[open] .clip-dl:not(.clip-share)').first();
+    const btn = page.locator('.clip-group[open] .clip-dl').first();
     const seen = new Set();
     const watch = setInterval(() => btn.evaluate(b => b.dataset.state + ' ' + b.innerText.trim()).then(s => seen.add(s)).catch(() => {}), 60);
     const [dlEv] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), btn.click()]);
     const saved = path.join(OUT, 'cliplink-saved.mp4'); await dlEv.saveAs(saved);
-    await page.waitForFunction(() => document.querySelector('.clip-group[open] .clip-dl:not(.clip-share)').dataset.state === 'done', null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelector('.clip-group[open] .clip-dl').dataset.state === 'done', null, { timeout: 30000 });
     clearInterval(watch);
     log(`  save states: ${[...seen].join(' | ')}`);
     log(`  saved file: ${(fs.statSync(saved).size / 1048576).toFixed(1)} MB, button "${await btn.innerText()}", toast "${await page.locator('#toasts .toast').last().innerText().catch(() => '')}"`);

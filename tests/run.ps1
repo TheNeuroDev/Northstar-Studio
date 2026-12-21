@@ -43,6 +43,7 @@ if ($Layer -eq 'fast') {
     }
     Step 'archive delete + Undo + trash prune (gallery_trash_test.ps1)' { & $ps 'gallery_trash_test.ps1' }
     Step 'Code add-ons: address checks + OpenCode config (code_mcp_test.ps1)' { & $ps 'code_mcp_test.ps1' }
+    Step 'Code skills: name checks, save/read/delete, built-in listing (code_skills_test.ps1)' { & $ps 'code_skills_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     if ($hasNode) {

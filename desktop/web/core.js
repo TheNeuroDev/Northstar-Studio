@@ -39,8 +39,7 @@ const IC = {
   folder: svg('<path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>'),
   chat: svg('<path d="M5 18.5V7a2.5 2.5 0 012.5-2.5h9A2.5 2.5 0 0119 7v6.5a2.5 2.5 0 01-2.5 2.5H9z"/>'),
   clip: svg('<circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.6 8.1L20 18M8.6 15.9L20 6"/>'),
-  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-  share: svg('<path d="M12 15V4m0 0L8 8m4-4l4 4"/><path d="M7 11H6a2 2 0 00-2 2v6a2 2 0 002 2h12a2 2 0 002-2v-6a2 2 0 00-2-2h-1"/>')
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 };
 
 /* ---------------- models & modes ---------------- */
@@ -67,7 +66,7 @@ const MODES = [
   { key: 'clip', label: 'Clip', icon: IC.clip, go: 'Make clips', verb: 'clip job' }
 ];
 const HERO = {
-  image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in the archive.'],
+  image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.'],
   edit: ['Change anything,<br><em>keep the rest.</em>', 'Pick an image, say what should change, and the model repaints just that part.'],
   video: ['Set it<br><em>in motion.</em>', 'Experimental. Describe a shot, or start from one of your images, and the model turns it into a short, often wonderfully wrong clip.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],

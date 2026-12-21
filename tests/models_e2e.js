@@ -95,7 +95,7 @@ function gateway(S) {
     await page.click('#railManage'); await page.waitForSelector('#mdLlm .md-group');
     ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Manage opens Models & files`);
     ok((await page.locator('#mdStorage .md-row').count()) === 4 && /300 GB free/.test(await page.textContent('#mdStorage')), `${sz}: your files and free space are listed`);
-    ok(/Open Archive/.test(await page.textContent('#mdStorage')), `${sz}: Studio creations link to the Archive`);
+    ok(/Open Gallery/.test(await page.textContent('#mdStorage')), `${sz}: Studio creations link to the Gallery`);
     // Files sit under the model they belong to, models in use first with a green tag, the rest under "Not currently used".
     ok(!(await page.$$eval('#modelsSheet details.md-group', ds => ds.some(d => d.open))), `${sz}: models start folded`);
     ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model, tagged In use`);
@@ -191,8 +191,8 @@ function gateway(S) {
     await small.locator('button', { hasText: 'Cancel' }).click();
     ok(!(await small.locator('.fit-pick').count()) && await small.locator('> .btn').isVisible(), `${sz}: Cancel closes the picker`);
 
-    await page.click('#mdStorage button:has-text("Open Archive")'); await page.waitForTimeout(500);
-    ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)), `${sz}: Open Archive closes the sheet`);
+    await page.click('#mdStorage button:has-text("Open Gallery")'); await page.waitForTimeout(500);
+    ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)), `${sz}: Open Gallery closes the sheet`);
     ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }
