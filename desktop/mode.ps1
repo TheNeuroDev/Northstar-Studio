@@ -340,6 +340,10 @@ function Sync-OpenCodeConfig {
     foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
     if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask
+    # Whether the Code model can see images: only with a vision projector loaded (llama-server --mmproj). Without one,
+    # OpenCode is told it takes text only, so it answers "this model does not support image input" instead of sending the
+    # image to llama-server, which would fail with a cryptic error. With one, images pass through and vision works.
+    $ocInput = @('text'); if ($cfg.mmproj) { $ocInput = @('text', 'image') }
     $oc = [ordered]@{
         '$schema' = 'https://opencode.ai/config.json'
         update = 'disable'; share = 'disabled'
@@ -347,7 +351,7 @@ function Sync-OpenCodeConfig {
         model = 'northstar/northstar-code'
         providers = [ordered]@{ northstar = [ordered]@{
             name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
-            models = [ordered]@{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 } } }
+            models = [ordered]@{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 }; capabilities = [ordered]@{ input = $ocInput } } }
         } }
         instructions = @((Join-Path $dir 'northstar-rules.md'))
         skills = $skills.paths

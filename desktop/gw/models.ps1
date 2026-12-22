@@ -85,6 +85,13 @@ function Gguf-Arch($full) {
     } catch {} finally { if ($fs) { $fs.Dispose() } }
     return $null
 }
+# A vision projector: the file llama.cpp loads with --mmproj so a model can see images. Either named *mmproj*, or a
+# GGUF whose header architecture is 'clip'. Shared by the model list, model picking and the Code model list, so a file
+# is recognised the same everywhere (a "(Vision)"-named file counts, not just "*mmproj*").
+function Test-VisionFile($full) {
+    if ([IO.Path]::GetFileName($full) -like '*mmproj*') { return $true }
+    return ([IO.Path]::GetExtension($full) -eq '.gguf' -and (Gguf-Arch $full) -eq 'clip')
+}
 function Model-List($kind) {
     $base = $ModelDirs[$kind]; $out = New-Object System.Collections.ArrayList
     if (-not (Test-Path -LiteralPath $base)) { return ,$out.ToArray() }
@@ -96,7 +103,7 @@ function Model-List($kind) {
         }
         $rel = $f.FullName.Substring($base.Length + 1) -replace '\\', '/'
         [void]$out.Add([ordered]@{ kind = $kind; path = $rel; name = [string]$f.Name; bytes = $bytes; parts = $parts
-            vision = [bool]($kind -eq 'llm' -and ($f.Name -like '*mmproj*' -or ($f.Extension -eq '.gguf' -and (Gguf-Arch $f.FullName) -eq 'clip'))); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
+            vision = [bool]($kind -eq 'llm' -and (Test-VisionFile $f.FullName)); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
             modified = [long]([DateTimeOffset]$f.LastWriteTimeUtc).ToUnixTimeMilliseconds(); used = (Model-UsedBy $kind $f.FullName $rel) })
     }
     return ,$out.ToArray()
@@ -262,7 +269,7 @@ function Set-LlmFileSetting($role, $key, $value) {
     $ModelCache.at = [DateTime]::MinValue
 }
 # Makes a model file Chat's or Code's (chat-model.json / code-model.json). Its own name and the vision projector that
-# belongs to it (the mmproj file sharing the longest name prefix, >= 16 characters) come along; flags tuned for the
+# belongs to it (the vision file sharing the longest name prefix, >= 16 characters) come along; flags tuned for the
 # old model are dropped. Picking the other role's model copies its server settings too, so Chat and Code share one
 # llama-server (no reload on switch). Back to the default model clears the overrides.
 function Set-LlmModel($role, $full) {
@@ -275,7 +282,8 @@ function Set-LlmModel($role, $full) {
     else {
         $cfg['gguf'] = $full; $cfg['name'] = [IO.Path]::GetFileNameWithoutExtension(($file -replace '-00001-of-\d{5}\.gguf$', '.gguf'))
         $best = ''; $bestLen = 15
-        foreach ($mp in @(Get-ChildItem -LiteralPath (Split-Path $full) -Filter '*mmproj*.gguf' -File -ErrorAction SilentlyContinue)) {
+        foreach ($mp in @(Get-ChildItem -LiteralPath (Split-Path $full) -Filter '*.gguf' -File -ErrorAction SilentlyContinue)) {
+            if ((Same-Path $mp.FullName $full) -or -not (Test-VisionFile $mp.FullName)) { continue }
             $n = 0; while ($n -lt [Math]::Min($mp.Name.Length, $file.Length) -and $mp.Name[$n] -eq $file[$n]) { $n++ }
             if ($n -gt $bestLen) { $bestLen = $n; $best = $mp.FullName }
         }
@@ -367,7 +375,7 @@ function Handle-Models($ctx, $m, $path) {
         $data = Read-Json $ctx; $role = [string]$data['role']
         if ($role -notin 'chat', 'code') { Send-Json $ctx 400 @{ error = 'role must be chat or code.' }; return $true }
         $full = Model-Full 'llm' $data['path']
-        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or $full -like '*mmproj*' -or (Gguf-Arch $full) -eq 'clip') { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
+        if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or (Test-VisionFile $full)) { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
         $r = Set-LlmModel $role $full
         Send-Json $ctx 200 ([ordered]@{ ok = $true; role = $role; name = [string]$r.name }); return $true
     }
