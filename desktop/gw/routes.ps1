@@ -299,7 +299,7 @@ function Handle($ctx) {
         $cur = Get-LlmCfg 'code'; $chat = Get-LlmCfg 'chat'
         $list = New-Object System.Collections.ArrayList
         foreach ($f in @(Get-ChildItem -LiteralPath $LlmModels -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-            if ($f.Name -like '*mmproj*') { continue }
+            if (Test-VisionFile $f.FullName) { continue }
             # A model split in parts (name-00001-of-00003.gguf): llama.cpp is given part 1 and loads the rest, so list only part 1, with the total size.
             $bytes = [long]$f.Length
             if ($f.Name -match '-(\d{5})-of-(\d{5})\.gguf$') {
@@ -317,7 +317,7 @@ function Handle($ctx) {
     if ($m -eq 'POST' -and $path -eq '/gw/code/model') {
         $file = Split-Path -Leaf ([string](Read-Json $ctx)['gguf'])
         $full = Join-Path $LlmModels $file
-        if (-not $file -or $file -notlike '*.gguf' -or $file -like '*mmproj*' -or -not (Test-Path -LiteralPath $full -PathType Leaf)) { Send-Json $ctx 404 @{ error = "No such model in $LlmModels." }; return }
+        if (-not $file -or $file -notlike '*.gguf' -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or (Test-VisionFile $full)) { Send-Json $ctx 404 @{ error = "No such model in $LlmModels." }; return }
         $now = Set-LlmModel 'code' $full
         Send-Json $ctx 200 ([ordered]@{ ok = $true; current = [string](Split-Path -Leaf $now.gguf); current_name = [string]$now.name }); return
     }
