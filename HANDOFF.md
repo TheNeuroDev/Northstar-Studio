@@ -2,60 +2,47 @@
 
 The last AI session that changed this repo rewrites this file before it stops, finished or not (rules: `AGENTS.md`, "Rules for changing this repo"). The next session, AI or person, reads it first. Keep it short: plain sentences, file names, no personal values.
 
-Reviewer: the work is on the branches below, starting at the `baseline` tag. `git log --oneline baseline..BRANCH` lists it and `git format-patch baseline..BRANCH` exports it for the real repo.
+Reviewer: the work is on the branch below, starting at `origin/main`. `git log --oneline main..BRANCH` lists it.
 
 ## Last session
-- Date: 2026-12-20
+- Date: 2026-12-21
 - Model: Qwen4 35B (northstar-code), Northstar Code agent user
-- Started from (newest CHANGELOG line at the start): "Fix: renaming Code's model in Manage left the old name in the Code window"
-- Branches: `audit-fixes-1-12` (merged, PR #44), `pii-hardware-comments` (merged, PR #45), `fix-body-read-copytoasync` (merged, PR #46), `audit-fixes-13-16` (merged, PR #47), `gate-bom-fix` (merged, PR #48), `mobile-testing-doc` (PR #49, the checklist doc below). PR #47 and #48 are deployed and verified live 2026-12-20 (gateway + gate restarted; backup: `C:\AI\archive\deploy-20261220-070852`).
+- Started from (newest CHANGELOG line at the start): "Docs: added `docs/MOBILE-TESTING.md`"
+- Branch: `ui-batch-dec21` (this batch). Not pushed yet — waiting on the user's OK.
 
 ## Done and tested
-Fixed audit bugs 1-12 (plan and recommended choices in `AUDIT-PLAN.md`):
-- 1 zip-slip on import: every zip entry validated against the temp folder, whole import refused on a bad entry (`desktop\gw\code.ps1` `$ImportScript`).
-- 2 unbounded request body: one global limit, enforced in all four spots — `Content-Length` pre-check (413) plus a cap during the copy (`desktop\gateway.ps1` `$LlmScript`, `desktop\gw\http.ps1` `Begin-Request`, `desktop\gw\llmstream.ps1` `$PumpScript`).
-- 3 download SSRF: redirects followed by hand (max 4), every target checked — loopback/link-local refused, private LAN only with `downloadAllowLan`; real 10-min start timeout + `downloadStallSec` stall watchdog (`desktop\gw\models.ps1` `$ModelDownloadScript`).
-- 4 CSRF: state-changing routes require a matching `Origin` (missing also refused); `/gw/memory/add`, `/gw/notify/send`, `/gw/agent/job` exempt (`desktop\gw\routes.ps1`).
-- 5 blocking test ping: `/gw/notify/test` now starts the ping and answers via `Park` when it ends (`desktop\gw\notify.ps1`).
-- 6 import zip limit: `importMaxMb` setting, declared-size check before download, cap during copy, free-space check before download (`desktop\gw\code.ps1`).
-- 7 zip junctions: manual recursive walk skipping reparse-point directories (`desktop\gw\code.ps1` `$ZipScript`).
-- 8 `Inside` junctions: full component walk refusing reparse points (`desktop\gw\http.ps1`). Also fixed a short/long-name mismatch found while testing: `$base` is now resolved with `GetFullPath` so an 8.3 name (e.g. `C:\Users\YOU~1`) still matches.
-- 9 unknown free space: upload refused (507) when free space can't be checked (`desktop\gw\models.ps1`).
-- 10 engine-delete: reparse-point walk before deleting, refuses nested junctions (`desktop\gw\models.ps1`).
-- 11 `/gw/code/save`: `m` now required (400 if missing/invalid) (`desktop\gw\code.ps1`).
-- 12 `$LlmPool` write timeout: 2-minute write timeout mirroring `$FilePool` (`desktop\gateway.ps1` `$LlmScript`).
-- New limits (`bodyMaxMb`=64, `importMaxMb`=2048, `downloadStallSec`=120, `downloadAllowLan`=false) via `Get-NorthstarLimits` in `desktop\llm-config.ps1`, defaults when keys are missing; shapes shown in `desktop\config\northstar.example.json`.
-- Test helpers that POST now send an `Origin` header (`tests\task_cancel_test.ps1`, `image_job_api_test.ps1`, `code_edit_test.ps1`, `code_import_delete_test.ps1`, `switch_test.ps1`, `gateway_freeze_test.ps1`).
-- Found by a live test after the deploy (not in the original audit): the body read-ahead called `CopyToAsync($ms, $cts.Token)` — an overload that does not exist in .NET Framework (the 2-argument form takes a buffer size; the cancellation-token form takes 3 arguments), so every POST with a body failed with 500. Fixed to the 3-argument form with an 80 KB buffer (`desktop\gw\http.ps1` `Begin-Request`). Verified live: POST with Origin 200, without Origin 403, page and `/gw/status` fine.
+A batch of user-reported UI/UX items. All page + gateway changes; `tests\run.ps1 fast` passes (incl. the new `code_skills_test.ps1`); every touched `.ps1` parse-checks clean; page-JS check ok (18 files).
+- **Skills in Code > Settings** (the one new feature): a Skills block lists every skill (built-ins read-only, the user's own editable) with an inline editor. Backend helpers `Test-SkillName`/`Get-SkillDesc`/`Get-Skills`/`Set-Skill`/`Remove-Skill`/`Get-SkillText` in `desktop\llm-config.ps1` (next to `$AgentSkillsDir`); `skills` added to `Code-SettingsOut`, `skill_save`/`skill_delete` POST fields and `GET /gw/code/skill?name=` in `desktop\gw\code.ps1`; page in `desktop\web\code.js` (`renderAgent` skills loop + `openSkillEdit`) and `index.html`/`select.css`. `tests\code_skills_test.ps1` covers name checks, save/read/delete, built-in listing and overrides (25 checks). `docs\CODE.md` line on skills updated; `gateway.ps1` + `code.ps1` header comments updated.
+- **One smart Download button** (viewer, Gallery, clip list): `dlSmart`/`deviceSharesFiles` in `desktop\web\archive.js` — phones fetch with progress then open the share sheet ("tap again" fallback on `NotAllowedError`); desktop keeps the plain `<a download>` so large files never load into memory. Share buttons removed from viewer + clip list; `shareItem`/`IC.share` deleted; dead `.clip-share` CSS removed. `tests\clip_link_e2e.js` updated.
+- **Gallery grid order**: row-major (left-to-right per row) instead of column-major — `desktop\web\base.css`.
+- **Creativity slider**: fill up to the handle (`--p`) + a note of the default — `desktop\web\chat.js`, `index.html`.
+- **"Archive" → "Gallery"** in every user-visible label (rail, tabs, buttons); internal ids (`#archive`, `.archive`, `IC.archive`, `railArch`) unchanged — page + `tests\models_e2e.js`.
+- **Model-rename prefill**: the rename box prefills the clean base name; a split GGUF's `-00001-of-00002` suffix is kept and explained (llama.cpp needs it) — `desktop\web\models.js`.
 
-Audit fixes 13-15 (second batch, same plan and recommended choices):
-- 13 XFF log spoofing: `Caller` (`desktop\gw\llmstream.ps1`) now labels the `X-Forwarded-For` value `(unverified)` in chat-log lines — it is client-set, so it stays a hint, never an identity. Log text only, no behavior change.
-- 14 HF token on redirects: the download script (`desktop\gw\models.ps1` `$ModelDownloadScript`) attached the `Bearer` token to **every** redirect hop; it now attaches it only when the current hop's host is `huggingface.co` (the same condition that decides whether to send it at all). A CDN hop gets no token. The audit called this "unverified", but the manual redirect loop re-attaches the token explicitly, so the leak was certain by code reading — no live test needed to justify the fix.
-- 15 gate Origin check: `allowedOrigin` (`desktop\tools\code-gate.js`) compared `Origin` against the request's own `Host` header (client-set: a local process or DNS-rebinding page can match them). It now compares against `publicHost` from `config\northstar.json` (read per request; scheme/port stripped, lowercased). Without `publicHost` in the config the old same-host check applies, so nothing breaks for a not-yet-configured install. Verified with a throwaway gate instance on a test port and a fake config: configured host accepted (401 = reached the credential check), spoofed `Origin`+`Host` refused (403), localhost+localhost refused (403), `GET /__northstar/check` unchanged (401), no-`publicHost` fallback keeps the old behavior (401).
-- 16 clip `output_format`: **does not exist** in the current code. The `/gw/clip` route reads only `url|upload`, `count`, `style`, `ratio`, `min`, `max` — all whitelisted or clamped — and the engine always exports MP4 (`Clip-Save` hardcodes `.mp4`). `git log -S output_format` over `clip.ps1`/`clip_run.py` finds no commit that ever had it. No change made; the audit item is stale.
-
-Deploy follow-up (found while deploying PR #47, fixed the same day): the live `config\northstar.json` starts with a UTF-8 BOM (PowerShell's default when saving). PowerShell's `ReadAllText` strips it silently, but the gate's `JSON.parse` does not, so `expectedHost()` threw and the gate silently fell back to the old check — the live spoofed-sign-in test returned 401 instead of 403. `expectedHost()` (`desktop\tools\code-gate.js`) now strips the BOM before parsing. Re-verified live after the fix: spoofed `Origin`+`Host` refused (403), configured host accepted (401 = reached the credential check), `GET /__northstar/check` unchanged (401).
-
-Verified: `tests\run.ps1 fast` passes — all PowerShell tests plus the JavaScript tests (page-JS check, the three plugin tests, markdown fuzz), which ran on this PC via OpenCode's own binary (no Node needed). `tests\smoke.ps1` (8 read-only endpoints) and `tests\gateway_freeze_test.ps1` (slow-upload, ordinary-POST, proxy checks) pass against the live gateway. The browser e2e tests still skip (no `playwright-core`); `docs\MOBILE-TESTING.md` is the real-phone alternative. Every touched `.ps1` parse-checks clean. The gate change was verified live with a throwaway instance (above), which also proves the JS parses (Bun ran it).
+## Reported, no code change (with reasons)
+- **Studio hero descriptions** (item 6): already exist for all six modes (`HERO` in `desktop\web\core.js`). Nothing to do.
+- **Plugins editable in Code settings** (item 8, second half): all four Northstar plugins are already switched by existing user settings (explain/studio in Code settings, memory in Chat > Memory, notify elsewhere), and the policy denies non-Northstar plugins, so there is nothing new to expose. Told the user this instead of building redundant UI.
+- **Chat/composer dead space** (item 1) and **oversized text box blocking chat+send** (item 11): the UI described ("What can I help with?" composer with "128k ctx / Think / Voice mode / Memory / New chat / Settings" buttons) is in neither the repo nor `origin/main`; the current composer is capped (`#chatInput` `max-height: 260px` desktop / `140px` phone, scrolls inside). Likely a stale cached page — suggested a hard refresh; if it persists, need a description of what is actually seen (the user cannot attach screenshots here).
+- **OpenCode "open in new tab" cuts off the message box** (item 7): the new tab is OpenCode's own web app; Northstar's only interference there is the gate hiding OpenCode's titlebar (`header[data-slot="titlebar-v2"]` in `desktop\tools\code-gate.js`), which gives more room, not less. No Northstar-side cause found; needs reproduction details (device/browser) or an upstream OpenCode report.
+- **OpenCode must accept all image types** (side note): Northstar's own chat already accepts every browser-decodable image (`accept="image/*"` + a `type.startsWith('image/')` filter, converted to JPEG client-side). OpenCode's own attachment UI is OpenCode-internal. Nothing for Northstar to change.
 
 ## Half-done
-- Nothing half-done. All 16 audit items are now resolved (13-15 fixed, 16 confirmed stale).
+- Nothing half-done in code. The batch is complete except the reported items above, which need the user's input (reproduction details) before any fix.
 
 ## Changed but NOT tested
-- The browser e2e tests (`page_mock_e2e.js`, `code_edit_e2e.js`, etc.) were not run: they need `playwright-core` and launch a browser. The changes here are gateway-side `.ps1` plus one gate JS file (no page JS), so risk is low; mobile layout is covered by the real-phone checklist in `docs\MOBILE-TESTING.md` instead.
+- The browser e2e tests (`page_mock_e2e.js`, `code_edit_e2e.js`, etc.) were not run: they need `playwright-core` and launch a browser (the user's standing choice: no headless-browser e2e on this PC). The page changes here are covered by the fast JS name-check and the deterministic PowerShell tests; mobile layout is the real-phone checklist in `docs\MOBILE-TESTING.md`.
 - The `live` test layer (image job, cancel, code import/delete, chat resume) was not run: it uses the GPU and should only run when nobody is using Northstar.
-- The gated-model download (bug 14) was not tested against a real gated Hugging Face model (needs the user's token); the fix is certain by code reading.
+- The Skills block was verified by its unit test and the page-JS check, but not clicked through in a real browser (no browser e2e here). Quick manual test: Code > Settings > Skills > New, type a name + text, Save, then Restart workspace and ask the agent to use it.
 
 ## Next steps
-1. Merge PR #49 (the mobile-testing doc); it's docs-only, nothing to deploy.
-2. Run the `live` test layer when nobody is using Northstar (image job, cancel, code import/delete, chat resume).
-3. Spot-check live when convenient: a `/llm/*` chat POST still works, a model download to a public URL succeeds, and `/gw/notify/test` answers without freezing the page. The gated-model token test (bug 14) needs the user's Hugging Face token.
+1. Push the branch and open the PR (waiting on the user's OK; show `git status` + changed files first — the repo is public).
+2. After merge + deploy: restart the gateway (the `code.ps1`/`llm-config.ps1` changes need it; page-only files do not).
+3. Run the `live` test layer when nobody is using Northstar.
+4. If the user can describe the dead-space / oversized-box / new-tab-cutoff symptoms (device + browser), revisit items 1, 7, 11.
 
 ## Questions and risks for the reviewer
-- Bug 4 side effect: non-browser POST clients of `/llm/*` (OpenAI/Anthropic-style endpoints) must now send an `Origin` header; only the three agent routes are exempt. If any script or tool POSTs to the gateway without Origin, it will get 403.
-- The `Inside` fix returns the long (non-8.3) form of a path. Callers use it for `Test-Path`/`Move-Item`/file IO, all of which accept long paths, but flag it if anything compares the returned path as text.
-- The four new limits are read once at gateway start (`Get-NorthstarLimits`); changing `northstar.json` needs a gateway restart to take effect (same as the other `northstar.json` settings).
-- `downloadAllowLan` defaults to false (private/LAN download targets refused). If a user downloads models from a LAN server they must turn it on — the error message says so.
-- Gate fix (15): if a user opens the page on a tailnet address **different** from `publicHost` in `northstar.json`, sign-in is now refused (403) — they must set `publicHost` to the address they use. That is the intended trade of comparing against the configured host.
-- Gate fix (15) reads `config\northstar.json` per sign-in/check request, so config changes apply without a gate restart; the gateway files (13, 14) still need a gateway restart after deploy.
-- Config files can carry a UTF-8 BOM (PowerShell 5.1 writes it by default): anything parsing them with `JSON.parse` must strip it first. `code-gate.js` does; the gateway's `ReadAllText` does it silently.
+- The Skills block writes `config\skills\<name>\SKILL.md` directly (like the MCP key files). Name is validated as a safe folder name (`^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$`), never a path, so no traversal. A skill with a built-in's name overrides the built-in (intended).
+- `skill_save` writes the file before `Save-CodeSettings`; if the settings save fails the skill file stays on disk (same pattern as the MCP key). Harmless: the skill is independent of the settings JSON.
+- The smart Download uses `navigator.share`/`fetch`; on desktop it is the plain anchor (no memory change). Browsers only allow `navigator.share` right after a user tap, hence the "tap again" second step on phones.
+- Bug-4 side effect still stands: non-browser POST clients of state-changing routes must send an `Origin` header (exempt: `/gw/memory/add`, `/gw/notify/send`, `/gw/agent/job`). The new `skill_save`/`skill_delete` go through `POST /gw/code/settings`, so they inherit that check.
+- Config files can carry a UTF-8 BOM: anything parsing them with `JSON.parse` must strip it first.

@@ -579,12 +579,14 @@ function Rename-CodeProject($from, $to) {
 
 # ---------------- Code settings: what the agent may do (C:\AI\config\code-settings.json, llm-config.ps1) ----------------
 #   GET  /gw/code/settings   {websearch, webfetch, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
-#                             catalog:[{id, title, about, sends, who, added}], workspace}
+#                             catalog:[{id, title, about, sends, who, added}], skills:[{name, source, editable, overrides, description}], workspace}
 #   POST /gw/code/settings   {websearch?, webfetch?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_remove?:name,
 #                             mcp_add?:{catalog} | {name, url, key?} | {name, command, key_env?, key?},
-#                             key?:{name: 'github' | add-on name, value: the key, '' removes it}}   keys are write-only
+#                             key?:{name: 'github' | add-on name, value: the key, '' removes it},
+#                             skill_save?:{name, text}, skill_delete?:name}   keys are write-only; skills are your own
 #                            -> same as GET; saved for the next start
 #   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
+#   GET  /gw/code/skill?name=   one of your own skills' text (for editing); 404 if it isn't yours
 function Code-SettingsOut {
     $cs = Get-CodeSettings
     $list = New-Object System.Collections.ArrayList
@@ -606,7 +608,7 @@ function Code-SettingsOut {
         websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; aboutpc = [bool]$cs.aboutpc; studio = [bool]$cs.studio; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
-        sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray()
+        sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray(); skills = @(Get-Skills)
         applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
     }
 }
@@ -644,6 +646,13 @@ function Handle-CodeProfile($ctx, $m) {
 }
 function Handle-CodeSettings($ctx, $m, $path) {
     if ($path -eq '/gw/code/profile') { Handle-CodeProfile $ctx $m; return $true }
+    if ($path -eq '/gw/code/skill') {   # read one of your own skills to edit it (GET ?name=)
+        if ($m -ne 'GET') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+        $q = [Web.HttpUtility]::ParseQueryString($ctx.Request.Url.Query)
+        $r = Get-SkillText ([string]$q['name'])
+        if ($r.error) { Send-Json $ctx 404 @{ error = $r.error }; return $true }
+        Send-Json $ctx 200 ([ordered]@{ name = ([string]$q['name']).Trim(); text = $r.text }); return $true
+    }
     if ($path -ne '/gw/code/settings' -and $path -ne '/gw/code/settings/apply') { return $false }
     if ($m -eq 'GET' -and $path -eq '/gw/code/settings') { Send-Json $ctx 200 (Code-SettingsOut); return $true }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
@@ -703,6 +712,20 @@ function Handle-CodeSettings($ctx, $m, $path) {
         if ($data['mcp_remove']) {
             $name = [string]$data['mcp_remove']
             if ($cs.mcp.Contains($name)) { $cs.mcp.Remove($name); [void](Set-McpKey $name ''); Log "code settings: add-on removed: $name (and its key)" }
+        }
+        # Your own skills (config\skills\<name>\SKILL.md). Built-ins come from the repo and are not edited here; a user
+        # skill with a built-in's name overrides it. Saved to disk, so the page applies (ocsync) to reach OpenCode.
+        if ($data['skill_save'] -is [System.Collections.IDictionary]) {
+            $s = $data['skill_save']; $sn = ([string]$s['name']).Trim()
+            $bad = Set-Skill $sn ([string]$s['text'])
+            if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true }
+            Log "code settings: skill saved: $sn"
+        }
+        if ($data['skill_delete']) {
+            $sn = ([string]$data['skill_delete']).Trim()
+            $bad = Remove-Skill $sn
+            if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true }
+            Log "code settings: skill deleted: $sn"
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
         Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) aboutpc=$($cs.aboutpc) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"

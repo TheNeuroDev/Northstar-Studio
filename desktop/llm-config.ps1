@@ -163,6 +163,67 @@ $CodeGithubToken  = "$NorthstarRoot\secrets\github-token.txt"
 $AgentProfileFile = "$LlmCfgDir\agent-profile.md"
 # Your own skills for the agent: <name>\SKILL.md each (instructions it loads only when a task needs them). Never in git.
 $AgentSkillsDir = "$LlmCfgDir\skills"
+# Skills (Code > Settings): the agent's instructions, loaded only when a task needs them. Built-in: skills\<name>.md in
+# this folder (the repo). Yours: config\skills\<name>\SKILL.md (never in git; yours win on the same name). Sync-OcSkills
+# in mode.ps1 copies both to OpenCode's config folder. Names are safe folder names, never paths (no .. or /).
+function Test-SkillName($name) {
+    if ([string]$name -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$') { return 'Skill name: letters, numbers, - and _ only, starting with a letter or number (up to 60 characters).' }
+    return ''
+}
+# A skill's description: its frontmatter "description:" line (what OpenCode shows), else its first plain line.
+function Get-SkillDesc($path) {
+    try {
+        $lines = [IO.File]::ReadAllLines($path); $inFm = $false; $desc = ''
+        foreach ($ln in $lines) {
+            if ($ln.Trim() -eq '---') { if ($inFm) { break }; $inFm = $true; continue }
+            if ($inFm -and $ln -match '^\s*description:\s*(.+)$') { $desc = $Matches[1].Trim(); break }
+        }
+        if (-not $desc) { foreach ($ln in $lines) { $t = $ln.Trim(); if ($t -and $t -notmatch '^---' -and $t -notmatch '^#') { $desc = $t; break } } }
+        if ($desc.Length -gt 300) { $desc = $desc.Substring(0, 297) + '...' }
+        return $desc
+    } catch { return '' }
+}
+# Every skill the agent has, built-ins first; a user skill with the same name replaces the built-in (yours win).
+function Get-Skills {
+    $map = [ordered]@{}
+    foreach ($f in @(Get-ChildItem -LiteralPath "$NorthstarRoot\skills" -Filter '*.md' -File -ErrorAction SilentlyContinue)) {
+        $map[[string]$f.BaseName] = [ordered]@{ name = [string]$f.BaseName; source = 'northstar'; editable = $false; overrides = $false; description = (Get-SkillDesc $f.FullName) }
+    }
+    foreach ($d in @(Get-ChildItem -LiteralPath $AgentSkillsDir -Directory -ErrorAction SilentlyContinue)) {
+        $m = Join-Path $d.FullName 'SKILL.md'; if (-not (Test-Path -LiteralPath $m)) { continue }
+        $map[[string]$d.Name] = [ordered]@{ name = [string]$d.Name; source = 'yours'; editable = $true; overrides = $map.Contains([string]$d.Name); description = (Get-SkillDesc $m) }
+    }
+    $out = New-Object System.Collections.ArrayList
+    foreach ($k in $map.Keys) { [void]$out.Add($map[$k]) }
+    return $out.ToArray()
+}
+# Save one of your own skills. Returns an error string, or '' when saved.
+function Set-Skill($name, $text) {
+    $bad = Test-SkillName $name; if ($bad) { return $bad }
+    $text = [string]$text
+    if (-not $text.Trim()) { return 'The skill is empty.' }
+    if ($text.Length -gt 100000) { return 'That skill is too big (up to 100,000 characters).' }
+    try {
+        $dir = Join-Path $AgentSkillsDir $name
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dir 'SKILL.md'), $text, (New-Object Text.UTF8Encoding $false))
+        return ''
+    } catch { return "Couldn't save the skill: $($_.Exception.Message)" }
+}
+# Delete one of your own skills (built-ins come from the repo and stay). Returns an error string, or ''.
+function Remove-Skill($name) {
+    $bad = Test-SkillName $name; if ($bad) { return $bad }
+    $dir = Join-Path $AgentSkillsDir $name
+    if (-not (Test-Path -LiteralPath $dir)) { return 'No such skill.' }
+    try { Remove-Item -LiteralPath $dir -Recurse -Force; return '' } catch { return "Couldn't delete the skill: $($_.Exception.Message)" }
+}
+# Read one of your own skills for editing. Returns @{ text; error }.
+function Get-SkillText($name) {
+    $bad = Test-SkillName $name; if ($bad) { return @{ text = ''; error = $bad } }
+    $m = Join-Path (Join-Path $AgentSkillsDir $name) 'SKILL.md'
+    if (-not (Test-Path -LiteralPath $m)) { return @{ text = ''; error = 'No such skill.' } }
+    try { return @{ text = [IO.File]::ReadAllText($m); error = '' } } catch { return @{ text = ''; error = "Couldn't read the skill: $($_.Exception.Message)" } }
+}
 function Get-CodeSettings {
     $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; aboutpc = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {

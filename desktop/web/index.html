@@ -38,7 +38,7 @@
       <button type="button" role="tab" data-view="chat" aria-selected="false"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 01-11.6 7.1L4 20l1-4.1A8 8 0 1120 12z"/></svg><span class="vdot"></span></span><span class="vl">Chat</span></button>
       <button type="button" role="tab" data-view="code" aria-selected="false"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg><span class="vdot"></span></span><span class="vl">Code</span></button>
     </div>
-    <a class="rail-arch" id="railArch" href="#archive"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg></span><span class="vl">Archive</span><span class="count" id="navCount">0</span></a>
+    <a class="rail-arch" id="railArch" href="#archive"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg></span><span class="vl">Gallery</span><span class="count" id="navCount">0</span></a>
     <button class="rail-arch rail-manage" id="railManage" type="button" aria-haspopup="dialog" aria-controls="modelsSheet" title="Models and files"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V5.5"/><path d="M4.5 12v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V12"/></svg></span><span class="vl">Manage</span></button>
   </nav>
   <header class="top" id="top">
@@ -71,7 +71,7 @@
           <div class="hero-inner">
             <span class="eyebrow"><i></i><span id="heroEyebrow">Running on your desktop</span></span>
             <h1 id="heroTitle">Make light<br><em>out of words.</em></h1>
-            <p id="heroText">Describe a scene and press Generate. Every image is saved to your desktop and waits for you in the archive.</p>
+            <p id="heroText">Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.</p>
             <div class="ideas" id="ideas"></div>
           </div>
         </div>
@@ -404,10 +404,10 @@
     </aside>
   </main>
 
-  <section class="archive" id="archive" aria-label="Archive">
+  <section class="archive" id="archive" aria-label="Gallery">
     <div class="arch-head">
       <div>
-        <h2>The <em>archive</em></h2>
+        <h2>The <em>gallery</em></h2>
         <p id="archSub">Everything you make is kept on your desktop.</p>
       </div>
       <div class="arch-tools">
@@ -617,6 +617,15 @@
               <div class="toggles" id="agMcp"></div>
             </div>
             <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>Skills</b><small>Instructions the agent loads only when a task needs them. Built-ins come with Northstar; yours stay on this PC and are never in git.</small></span><button class="btn" id="agSkillNew" type="button">New</button></div>
+              <div class="toggles" id="agSkills"></div>
+              <div class="skill-edit" id="agSkillEdit" hidden>
+                <input class="text-input" id="agSkillName" type="text" placeholder="Skill name, e.g. my-deploy" autocomplete="off" spellcheck="false" maxlength="60" aria-label="Skill name">
+                <textarea class="text-input" id="agSkillText" rows="8" placeholder="What the skill is and when to use it, then the steps. The agent reads it only when a task matches." aria-label="Skill instructions"></textarea>
+                <div class="ag-profile-row"><small id="agSkillNote"></small><button class="btn" id="agSkillSave" type="button" disabled>Save skill</button><button class="btn" id="agSkillCancel" type="button">Cancel</button></div>
+              </div>
+            </div>
+            <div class="ag-addons">
               <div class="ag-addons-head"><span><b>Advanced</b><small>Safety switches. The red ones are dangerous: read what they do first.</small></span></div>
               <div class="toggles">
                 <label class="toggle"><span><b>Explain every shell command</b><small>The agent says in plain words what a command does before you approve it. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
@@ -752,7 +761,7 @@
   <div class="sheet-body" style="display:flex;flex-direction:column;gap:18px">
     <div class="field"><div class="label"><span>Persona</span></div><div class="seg" id="presetSeg"></div><p class="preset-note" id="presetNote"></p></div>
     <div class="field"><div class="label"><span>System prompt</span><span>this chat</span></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
-    <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"></div>
+    <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"><p class="hint">0.7 is the default. Lower stays close to your prompt; higher is more playful and unpredictable.</p></div>
     <div class="field mem"><div class="label"><span>Memory</span><span id="memCount">every chat</span></div>
       <label class="toggle"><span><b>Use memory</b><small>Notes below are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
       <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself. Delete any note here.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>

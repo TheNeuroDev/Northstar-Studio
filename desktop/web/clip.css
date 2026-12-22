@@ -62,9 +62,6 @@
 .clip-dl svg { width: 16px; height: 16px; }
 @media (max-width: 420px) { .clip-dl span { display: none; } .clip-dl { padding: 0; width: 44px; } }
 .clip-acts { display: flex; gap: 8px; align-items: center; }
-.clip-share.busy { cursor: progress; border-color: rgba(255,93,143,.45); font-variant-numeric: tabular-nums; }
-.clip-share.ready { color: var(--text); background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, var(--grad) border-box; border-color: transparent; }
-@media (max-width: 420px) { .clip-share.busy span, .clip-share.ready span { display: inline; font-size: 11px; } .clip-share.busy svg, .clip-share.ready svg { display: none; } .clip-share.busy, .clip-share.ready { width: auto; padding: 0 10px; } }
 #lbActions .btn.ready { background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, var(--grad) border-box; border-color: transparent; }
 /* Save in progress: the button fills left to right and shows the percent (also on phones, where the label is hidden) */
 .clip-dl[data-state="busy"] { position: relative; overflow: hidden; cursor: progress; background: linear-gradient(90deg, rgba(255,93,143,.32) var(--p, 0%), var(--surface-2) var(--p, 0%)); border-color: rgba(255,93,143,.45); font-variant-numeric: tabular-nums; }

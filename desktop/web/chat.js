@@ -573,7 +573,7 @@ const Chat = (() => {
       b.onclick = () => { c.preset = k; if (k !== 'custom') { c.system = sys; $('#sysPrompt').value = sys; } pref.preset = k; store.set('chatPrefs', pref); sync(); save(); };
       seg.append(b);
     }
-    $('#sysPrompt').value = c.system || ''; $('#tempRange').value = c.temp || 0.7; $('#tempVal').textContent = (+c.temp || 0.7).toFixed(2);
+    $('#sysPrompt').value = c.system || ''; const tv = +c.temp || 0.7; $('#tempRange').value = tv; $('#tempVal').textContent = tv.toFixed(2); $('#tempRange').style.setProperty('--p', (tv / 1.5 * 100) + '%');
     sync(); renderMem(); memLoad(); $('#chatSheet').showModal();
   };
   $('#sysPrompt').oninput = e => { const c = C.cur; c.system = e.target.value; const p = PRESETS.find(x => x[0] === c.preset); if (p && p[0] !== 'custom' && p[3] !== c.system) { c.preset = 'custom'; for (const b of $('#presetSeg').children) b.setAttribute('aria-pressed', b.dataset.k === 'custom'); } save(); };
@@ -588,7 +588,7 @@ const Chat = (() => {
   const memAddBox = async () => { const i = $('#memNew'); if (await memAdd(i.value)) i.value = ''; };
   $('#memAddBtn').onclick = memAddBox;
   $('#memNew').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); memAddBox(); } };
-  $('#tempRange').oninput = e => { C.cur.temp = +e.target.value; pref.temp = C.cur.temp; store.set('chatPrefs', pref); $('#tempVal').textContent = C.cur.temp.toFixed(2); save(); };
+  $('#tempRange').oninput = e => { C.cur.temp = +e.target.value; pref.temp = C.cur.temp; store.set('chatPrefs', pref); $('#tempVal').textContent = C.cur.temp.toFixed(2); e.target.style.setProperty('--p', (C.cur.temp / 1.5 * 100) + '%'); save(); };
 
   function ideas() {
     const box = $('#chatIdeas'); box.innerHTML = '';

@@ -9,7 +9,7 @@ const Models = (() => {
   const GB = b => (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
   const size = b => (b >= 1073741824 ? GB(b) : fmtBytes(b));
   // Where each place opens in the app.
-  const OPEN = { studio: ['Open Archive', () => { sheet.close(); $('#railArch').click(); }],
+  const OPEN = { studio: ['Open Gallery', () => { sheet.close(); $('#railArch').click(); }],
                  chats: ['Open Chat', () => { sheet.close(); goView('chat', { user: true }); }],
                  code: ['Open Code', () => { sheet.close(); goView('code', { user: true }); }] };
 
@@ -136,8 +136,13 @@ const Models = (() => {
     return row;
   }
   function rename(row, t, f, k) {
-    const leaf = f.path.split('/').pop(), inp = el('input', 'text-input md-ren'); inp.value = leaf; inp.setAttribute('aria-label', 'New name');
-    t.replaceChildren(inp); inp.focus(); inp.setSelectionRange(0, leaf.lastIndexOf('.') > 0 ? leaf.lastIndexOf('.') : leaf.length);
+    const leaf = f.path.split('/').pop(), inp = el('input', 'text-input md-ren');
+    // Split models live as name-00001-of-00002.gguf + name-00002-of-00002.gguf and the loader needs that numbering,
+    // so the box shows just the base name; the gateway puts the numbering back on every part.
+    const split = leaf.match(/^(.*)-00001-of-\d{5}\.gguf$/), base = split ? split[1] : leaf;
+    inp.value = base; inp.setAttribute('aria-label', 'New name');
+    t.replaceChildren(inp); inp.focus(); inp.setSelectionRange(0, split ? base.length : (base.lastIndexOf('.') > 0 ? base.lastIndexOf('.') : base.length));
+    if (split) t.append(el('small', 'md-note', 'Split files keep their -00001-of-00002 numbering: the loader needs it.'));
     let done = false;
     const finish = async ok => {
       if (done) return; done = true;

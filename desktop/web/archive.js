@@ -100,6 +100,9 @@ function showEntry(it, opts = {}) {
   S.shown = it;
   const k = kindOf(it);
   const dl = $('#dlBtn'); dl.href = fileUrl(it.file); dl.setAttribute('download', downloadName(it));
+  // Same smart Download as the viewer: on phones that can share files, images and videos open the share
+  // sheet (Save to Photos); everything else downloads. Desktop keeps the plain link.
+  dl.onclick = deviceSharesFiles ? (e => { e.preventDefault(); dlSmart(it, dl); }) : null;
   $('#rerollBtn').style.display = isAudio(it) ? 'none' : '';
   $('#expandBtn').style.display = '';
   $('#meta').classList.add('on');
@@ -489,10 +492,7 @@ function renderClips(openJob) {
       dl.setAttribute('aria-label', 'Download ' + itemTitle(c));
       dl.dataset.file = c.file; clipDlPaint(dl);   // keeps a save in progress visible when the list redraws
       dl.addEventListener('click', e => clipSave(e, dl, c));
-      const sh = el('button', 'clip-dl clip-share'); sh.type = 'button'; sh.innerHTML = IC.share + '<span>Share</span>';
-      sh.setAttribute('aria-label', 'Share ' + itemTitle(c)); sh.title = 'Send to Photos, YouTube, Messages or another app';
-      sh.onclick = () => shareItem(c, sh, clipFileName(c));
-      const acts = el('div', 'clip-acts'); acts.append(sh, dl);
+      const acts = el('div', 'clip-acts'); acts.append(dl);
       row.append(play, info, acts);
       if (window.clipAi) row.append(window.clipAi(c));   // clip-ai.js: the AI's text for this clip (Instructions box)
       ul.append(row);
@@ -547,7 +547,7 @@ async function clipSave(e, dl, c) {
     setTimeout(() => URL.revokeObjectURL(u), 60000);
     clipSaved.set(c.file, blob); clipSaving.delete(c.file); clipDlPaintAll(c.file);
     const share = navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: 'video/mp4' })] });
-    toast(share ? `Saved ${fmtBytes(blob.size)} to Downloads. Tap Share to send it to Photos, YouTube or another app.` : `Saved ${fmtBytes(blob.size)} to your Downloads as ${name}.`, 'ok', 5200);
+    toast(share ? `Saved ${fmtBytes(blob.size)} to Downloads. Tap it again to send it to Photos, YouTube or another app.` : `Saved ${fmtBytes(blob.size)} to your Downloads as ${name}.`, 'ok', 5200);
     Dbg.log(`clip save ok ${blob.size}`);
   } catch (err) {
     clipSaving.delete(c.file); clipDlPaintAll(c.file);
@@ -555,48 +555,60 @@ async function clipSave(e, dl, c) {
     Dbg.log('clip save failed ' + err.message);
   }
 }
-// Share a saved item (clip, image, song) through the device's share sheet: Photos, YouTube, Messages, AirDrop...
-// The file has to be on the device first. Browsers only open the sheet straight after a tap, so a file that still
-// has to come down is fetched with progress on the button, and the button then asks for one more tap.
-async function shareItem(it, b, name) {
-  const lbl = t => { const s = b.querySelector('span'); if (s) s.textContent = t; else b.lastChild.textContent = t; };
-  if (b.dataset.state === 'busy') return;
-  const type = it.mime || ({ mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac' })[String(it.file).split('.').pop().toLowerCase()] || 'application/octet-stream';
-  const blob = clipSaved.get(it.file);
-  if (blob) {
+// One smart Download button for an item. On devices that can share files (iPhone, Android) images and
+// videos open the share sheet so they can go to Photos, Files, YouTube or another app; everything else
+// (songs, desktop browsers) downloads to Files/Downloads. The file is fetched with progress on the button;
+// the share sheet only opens right after a tap, so a file that had to come down asks for one more tap.
+const MIME_BY_EXT = { mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac' };
+const mimeOf = it => it.mime || MIME_BY_EXT[String(it.file).split('.').pop().toLowerCase()] || 'application/octet-stream';
+// True where the browser can share files (phones). Desktop browsers get the plain download instead.
+const deviceSharesFiles = (() => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1024)], 'probe.png', { type: 'image/png' })] })); } catch { return false; } })();
+function dlAnchor(blob, name) {
+  const u = URL.createObjectURL(blob), a = el('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+async function fetchBlob(url, total0, onProg) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+  const total = +res.headers.get('Content-Length') || total0 || 0, rd = res.body.getReader(), parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    parts.push(value); got += value.length;
+    onProg(total ? Math.min(99, Math.floor(got / total * 100)) + '%' : fmtBytes(got));
+  }
+  return new Blob(parts);
+}
+async function dlSmart(it, b) {
+  const name = (kindOf(it) === 'clip' || it.mode === 'clip') ? clipFileName(it) : downloadName(it);
+  const type = mimeOf(it);
+  const lbl = t => { const s = b.querySelector('span'); if (s) s.textContent = t; else b.title = t; };
+  const plain = () => { const a = el('a'); a.href = fileUrl(it.file); a.download = name; document.body.append(a); a.click(); a.remove(); };
+  const shareIt = blob => {
     const f = new File([blob], name, { type });
-    if (!(navigator.canShare && navigator.canShare({ files: [f] }))) {
-      const u = URL.createObjectURL(blob), a = el('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 60000);
-      toast('This browser cannot share files, so it was saved to Downloads instead.', 'info', 5000); return;
-    }
-    try { await navigator.share({ files: [f], title: itemTitle(it) }); lbl('Share'); b.classList.remove('ready'); }
-    catch (e) {
-      if (e.name === 'AbortError') return;   // closed the sheet
-      if (e.name === 'NotAllowedError') { lbl('Tap to share'); b.classList.add('ready'); return; }   // the tap expired: one more
-      toast('Could not share: ' + e.message, 'error', 5000);
+    if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { dlAnchor(blob, name); lbl('Download'); b.classList.remove('ready'); return Promise.resolve(); }
+    return navigator.share({ files: [f], title: itemTitle(it) }).then(
+      () => { lbl('Download'); b.classList.remove('ready'); },
+      e => { if (e.name === 'NotAllowedError') { lbl('Tap to share'); b.classList.add('ready'); } else toast('Could not share: ' + e.message, 'error', 5000); });
+  };
+  if (/^image\/|^video\//.test(type) && deviceSharesFiles) {
+    const blob = clipSaved.get(it.file);
+    if (blob) return shareIt(blob);
+    if (b.dataset.state === 'busy') return;
+    b.dataset.state = 'busy'; b.classList.add('busy'); lbl('0%');
+    try {
+      const blob2 = await fetchBlob(fileUrl(it.file), it.bytes, lbl);
+      clipSaved.set(it.file, blob2);
+      b.dataset.state = ''; b.classList.remove('busy');
+      await shareIt(blob2);
+    } catch (e) {
+      b.dataset.state = ''; b.classList.remove('busy'); lbl('Download');
+      toast('Could not get the file (' + e.message + '). Try again.', 'error', 6000);
     }
     return;
   }
-  b.dataset.state = 'busy'; b.classList.add('busy'); lbl('0%');
-  try {
-    const res = await fetch(fileUrl(it.file), { cache: 'no-store' });
-    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-    const total = +res.headers.get('Content-Length') || it.bytes || 0, rd = res.body.getReader(), parts = [];
-    let got = 0;
-    for (;;) {
-      const { done, value } = await rd.read();
-      if (done) break;
-      parts.push(value); got += value.length;
-      lbl(total ? Math.min(99, Math.floor(got / total * 100)) + '%' : fmtBytes(got));
-    }
-    clipSaved.set(it.file, new Blob(parts, { type }));
-    b.dataset.state = ''; b.classList.remove('busy'); b.classList.add('ready'); lbl('Tap to share');
-    Dbg.log(`share ready ${got}`);
-  } catch (e) {
-    b.dataset.state = ''; b.classList.remove('busy'); lbl('Share');
-    toast('Could not get the file to share (' + e.message + '). Try again.', 'error', 6000);
-  }
+  plain();
 }
 function clipFileName(c) {
   const slug = String(itemTitle(c)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'clip';
@@ -681,8 +693,11 @@ function renderLb() {
 function renderLbActions(it) {
   const box = $('#lbActions'); box.innerHTML = '';
   const k = kindOf(it);
-  const dl = el('a', 'btn primary'); dl.href = fileUrl(it.file); dl.setAttribute('download', downloadName(it)); dl.innerHTML = IC.download + 'Download'; box.append(dl);
   const btn = (icon, label, fn, opts = {}) => { const b = el('button', 'btn' + (opts.cls ? ' ' + opts.cls : '')); b.type = 'button'; b.innerHTML = icon + `<span>${label}</span>`; if (opts.title) b.title = opts.title; if (opts.disabled) b.disabled = true; b.onclick = fn; box.append(b); return b; };
+  // One smart Download button: on phones that can share files, images and videos open the share sheet
+  // (Save to Photos); songs and desktop browsers download straight to Files/Downloads.
+  if (deviceSharesFiles) btn(IC.download, 'Download', function () { dlSmart(it, this); }, { cls: 'primary', title: 'Save to this device, or send to Photos and other apps' });
+  else { const a = el('a', 'btn primary'); a.href = fileUrl(it.file); a.setAttribute('download', downloadName(it)); a.innerHTML = IC.download + 'Download'; box.append(a); }
   if (k === 'image') {
     btn(IC.edit, 'Edit', () => { closeLb(); setMode('edit', true); setSourceItem('edit', it); T.edit.focus({ preventScroll: true }); });
     btn(IC.animate, 'Animate', () => { closeLb(); setMode('video', true); setSourceItem('video', it); T.video.focus({ preventScroll: true }); });
@@ -690,7 +705,6 @@ function renderLbActions(it) {
     btn(IC.upscale, 'Upscale 4×', () => runUpscale(it), { disabled: big, title: big ? 'Too large to upscale 4× (limit 8192 px)' : `To ${it.width * 4} × ${it.height * 4}` });
     btn(IC.chat, 'Ask in Chat', () => { closeLb(); Chat.askAboutUrl(fileUrl(it.file)); }, { title: 'Start a chat about this image' });
   }
-  const sh = btn(IC.share, 'Share', () => shareItem(it, sh, kindOf(it) === 'clip' || it.mode === 'clip' ? clipFileName(it) : downloadName(it)), { title: 'Send to Photos, YouTube, Messages or another app' });
   btn(IC.remix, 'Remix', () => remix(it));
   if (!isAudio(it) && it.mode !== 'upscale') btn(IC.reroll, 'Re-roll', () => reroll(it));
   btn(IC.copy, k === 'voice' ? 'Copy text' : 'Copy prompt', () => copyText(it.prompt || ''));
