@@ -99,6 +99,8 @@ function gateway(S) {
     // Files sit under the model they belong to, models in use first with a green tag, the rest under "Not currently used".
     ok(!(await page.$$eval('#modelsSheet details.md-group', ds => ds.some(d => d.open))), `${sz}: models start folded`);
     ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model, tagged In use`);
+    ok(await grp('chat-model').locator('summary .md-vision').textContent() === 'can see images', `${sz}: a model with a vision file is tagged "can see images"`);
+    ok(!(await grp('example-35B-A3B-instruct-quantized-spare-model').locator('summary .md-vision').count()), `${sz}: a model without a vision file has no such tag`);
     const llmOrder = await page.$$eval('#mdLlm > *', ns => ns.map(n => n.classList.contains('md-sub') ? 'SUB' : n.dataset.name));
     ok(llmOrder.join('|') === 'chat-model|SUB|example-35B-A3B-instruct-quantized-spare-model', `${sz}: unused models come under Not currently used (${llmOrder.join('|')})`);
     ok(await grp('Test Fast').locator('summary .md-inuse').textContent() === 'In use · Fast, Edit' && (await grp('Test Fast').locator('.md-row').count()) === 2, `${sz}: an image model's files sit under the image setting that uses them`);

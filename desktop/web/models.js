@@ -108,6 +108,8 @@ const Models = (() => {
     d.ontoggle = () => { if (d.open) opened.add(key); else opened.delete(key); };
     t.append(el('b', null, g.name), el('small', null, `${g.files.length} file${g.files.length === 1 ? '' : 's'} · ${size(bytes)}`));
     if (g.used.size) t.append(el('span', 'md-inuse', 'In use · ' + [...g.used].join(', ')));
+    // A vision file only joins a model's group once Chat or Code has it attached, so this tag means "this model can see images".
+    if (g.files.some(f => f.vision) && g.files.some(f => !f.vision)) t.append(el('span', 'md-vision', 'can see images'));
     const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete all its files'; del.setAttribute('aria-label', 'Delete ' + g.name);
     del.onclick = e => { e.preventDefault(); remove(del, g.files.map(f => f.path), k, g.name); };
     s.append(t, del); d.append(s);
