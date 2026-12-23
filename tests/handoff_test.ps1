@@ -10,7 +10,7 @@ function Put($f, $s) { [IO.File]::WriteAllText("$t/work/$f", $s) }
 function Commit($m) { git add -A; git commit --quiet -m $m }
 try {
     New-Item -ItemType Directory -Force "$t/work/scripts" | Out-Null
-    git init --quiet --bare "$t/origin"; git init --quiet "$t/work"
+    git init --quiet -b main --bare "$t/origin"; git init --quiet -b main "$t/work"   # -b: a PC whose default is master warns at the clone below, and deploy.ps1 stops on a warning
     Set-Location "$t/work"
     git config user.name test; git config user.email 'test@users.noreply.github.com'; git config core.autocrlf false
     foreach ($f in 'handoff.ps1', 'check-before-push.ps1') { Copy-Item "$repo/scripts/$f" "$t/work/scripts/$f" }
