@@ -308,7 +308,7 @@ function Handle($ctx) {
                 $bytes = [long](@(Get-ChildItem -LiteralPath $LlmModels -Filter "$stem-*-of-$($Matches[2]).gguf" -File -ErrorAction SilentlyContinue) | Measure-Object Length -Sum).Sum
             }
             # Our downloads leave a .done marker; a file without one may still be downloading.
-            [void]$list.Add([ordered]@{ file = [string]$f.Name; name = [string]$f.BaseName; bytes = $bytes
+            [void]$list.Add([ordered]@{ file = [string]$f.Name; name = [string]($f.BaseName -replace '-00001-of-\d{5}$', ''); bytes = $bytes
                                         complete = [bool](Test-Path -LiteralPath "$($f.FullName).done") })
         }
         Send-Json $ctx 200 ([ordered]@{ models = $list.ToArray(); current = [string](Split-Path -Leaf $cur.gguf); current_name = [string]$cur.name
