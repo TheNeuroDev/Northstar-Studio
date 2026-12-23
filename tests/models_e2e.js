@@ -40,6 +40,7 @@ function gateway(S) {
     if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
       models: [{ name: 'org/Small-4B', params: '4B', params_b: 4, moe: false, category: 'Chat', fit: 'perfect', run: 'gpu', score: 90, tps: 50, mem: 5, quant: 'Q8_0', ctx: 32768, date: '2026-01-01', license: 'mit', caps: [], repos: ['a/Small-4B-GGUF'] },
                { name: 'org/Big-35B-A3B', params: '35B', params_b: 35, moe: true, category: 'Multimodal', fit: 'good', run: 'moe_offload', score: 80, tps: 38, mem: 9, quant: 'Q6_K', ctx: 262144, date: '2026-06-01', license: 'apache-2.0', caps: ['vision', 'tool_use'], repos: ['b/Big-35B-A3B-GGUF', 'c/Big-35B-A3B-GGUF'] }] });
+    if (p === '/gw/models/fit/catalog') { S.sent.push({ p }); return json({ ok: true, models: 24702 }); }
     if (p === '/gw/models/fit/install') { S.sent.push({ p }); S.fit = true; return json({ ok: true, version: 'v1.1.26' }); }
     if (p === '/gw/models/hf') { S.sent.push({ p, q: Object.fromEntries(u.searchParams) }); return json({ repo: u.searchParams.get('repo'), files: [
       { path: 'Big-35B-A3B-Q4_K_M.gguf', bytes: 20 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf', bytes: 15 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00002-of-00002.gguf', bytes: 13 * GB },
@@ -171,7 +172,8 @@ function gateway(S) {
     ok(!S.sent.some(x => x.p === '/gw/models/fit/install'), `${sz}: llmfit is only installed when asked`);
     await page.click('#mdFit button:has-text("Get llmfit")'); await page.waitForSelector('#mdFit .fit-row');
     ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
-    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · ~38 tok\/s · good fit · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed and fit`);
+    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · ~38 tok\/s · good fit · Q6_K · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed and fit`);
+    await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: the newest model list can be fetched`);
     ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
     await page.fill('#mdFit .fit-find', 'small'); ok((await page.locator('#mdFit .fit-row').count()) === 1, `${sz}: search narrows the picks`); await page.fill('#mdFit .fit-find', '');
     await page.selectOption('#mdFit .fit-sort', 'params');

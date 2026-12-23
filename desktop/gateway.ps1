@@ -36,7 +36,7 @@
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
-#   GET  /gw/models/fit?use=, POST /gw/models/fit/install, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
+#   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}   the welcome screen (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project

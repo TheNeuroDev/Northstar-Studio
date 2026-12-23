@@ -49,7 +49,10 @@ const Fit = (() => {
         row.append(t, b); body.append(row); return;
       }
       const s = res.system || {};
-      body.append(el('small', 'md-note', `Rated by llmfit for ${s.gpu || 'this PC'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${s.ram_gb} GB RAM. Speeds are estimates.`));
+      body.append(el('small', 'md-note', `Rated by llmfit for ${s.gpu || 'this PC'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${Math.round(s.ram_gb)} GB RAM. Speeds are estimates. ${res.listed ? 'Model list from ' + res.listed + '.' : 'Model list built into llmfit, which can miss the newest models.'}`));
+      const up = el('button', 'btn fit-more', 'Get the newest model list'); up.type = 'button'; up.title = 'About 23 MB from llmfit\'s GitHub';
+      up.onclick = async () => { up.disabled = true; up.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Get the newest model list'; } };
+      body.append(up);
       const list = res.models.filter(m => !find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w))).sort(SORTS[sort][1]);
       if (!list.length) { body.append(el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));
@@ -57,7 +60,7 @@ const Fit = (() => {
     }
     function row(m) {
       const r = el('div', 'md-row fit-row'), t = el('div', 'md-t'), b = el('button', 'btn', 'Get');
-      const bits = [m.params + (m.moe ? ' MoE' : ''), RUN[m.run] || m.run, m.tps ? `~${Math.round(m.tps)} tok/s` : '', FIT[m.fit] || m.fit, m.caps.includes('vision') ? 'sees images' : '', m.license].filter(Boolean);
+      const bits = [m.params + (m.moe ? ' MoE' : ''), RUN[m.run] || m.run, m.tps ? `~${Math.round(m.tps)} tok/s` : '', FIT[m.fit] || m.fit, m.quant, m.caps.includes('vision') ? 'sees images' : '', m.license].filter(Boolean);
       t.append(el('b', null, m.name), el('small', null, bits.join(' · ')));
       b.type = 'button'; b.onclick = () => pick(r, t, b, m);
       r.append(t, b); return r;

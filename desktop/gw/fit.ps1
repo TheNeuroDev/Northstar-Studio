@@ -4,9 +4,12 @@
 #   GET  /gw/models/fit?use=coding|chat|reasoning|multimodal|general   {installed, system, models:[...]}  llama.cpp
 #                                       models that have a GGUF download, best first (llmfit's own order)
 #   POST /gw/models/fit/install         downloads llmfit's newest signed Windows build into <engine>\tools\llmfit
+#   POST /gw/models/fit/catalog         gets llmfit's newest model list (its releases lag behind it) from its GitHub
+#                                       repo into <engine>\tools\llmfit\catalog.json; install does it too
 #   GET  /gw/models/hf?repo=owner/name  {files:[{path, bytes}]} the GGUF files of a Hugging Face repo
 # llmfit is found at <engine>\tools\llmfit\llmfit.exe, else on PATH (any copy you installed yourself, e.g. winget).
-# It reads the hardware only and sends nothing anywhere. All three run off the main loop.
+# It reads the hardware only and sends nothing anywhere. The newer list is handed to it as its "custom models" file; if you
+# keep a custom_models.json of your own for llmfit, yours is used instead. All of it runs off the main loop.
 
 $LlmfitDir = "$Root\tools\llmfit"
 function Find-Llmfit {
@@ -27,6 +30,18 @@ $FitScript = {
         $c = New-Object System.Net.Http.HttpClient $h; $c.Timeout = [TimeSpan]::FromSeconds(120)
         $c.DefaultRequestHeaders.UserAgent.ParseAdd('Northstar-Studio/1.0'); $c
     }
+    $own = $env:LLMFIT_CUSTOM_MODELS -or (Test-Path -LiteralPath "$env:APPDATA\llmfit\custom_models.json")
+    $getList = {
+        param($c)
+        $txt = $c.GetStringAsync('https://raw.githubusercontent.com/AlexsJones/llmfit/main/llmfit-core/data/hf_models.json').Result
+        $n = @($ser.DeserializeObject($txt)).Count
+        if ($n -lt 1000) { throw "llmfit's model list looks wrong ($n models). The old one was kept." }
+        [void][IO.Directory]::CreateDirectory($dir)
+        [IO.File]::WriteAllText("$dir\catalog.json.part", $txt, (New-Object Text.UTF8Encoding $false))
+        if ([IO.File]::Exists("$dir\catalog.json")) { [IO.File]::Delete("$dir\catalog.json") }
+        [IO.File]::Move("$dir\catalog.json.part", "$dir\catalog.json")
+        return $n
+    }
     try {
         if ($op -eq 'recommend') {
             $p = New-Object Diagnostics.Process
@@ -35,6 +50,16 @@ $FitScript = {
             # -n = all of them: llmfit's catalogue has over 20,000 models and it cuts the list by its own score before we can
             # drop the ones with no GGUF download, so a small number hides new models.
             $p.StartInfo.Arguments = 'recommend --json --codes --runtime llamacpp -n 1000000' + $(if ($arg) { " --use-case $arg" })
+            # Rate against all of the PC's RAM: llmfit counts only what is free right now, so a loaded model would hide the
+            # bigger ones. (VRAM is already counted in full.)
+            Add-Type -AssemblyName Microsoft.VisualBasic
+            $ramMb = [long]((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).TotalPhysicalMemory / 1MB)
+            if ($ramMb -gt 0) { $p.StartInfo.Arguments += " --ram ${ramMb}M" }
+            $listed = ''
+            if (-not $own -and [IO.File]::Exists("$dir\catalog.json")) {
+                $p.StartInfo.EnvironmentVariables['LLMFIT_CUSTOM_MODELS'] = "$dir\catalog.json"
+                $listed = [IO.File]::GetLastWriteTime("$dir\catalog.json").ToString('yyyy-MM-dd')
+            }
             [void]$p.Start(); $errTask = $p.StandardError.ReadToEndAsync(); $txt = $p.StandardOutput.ReadToEnd()
             if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch {}; throw 'llmfit took over a minute.' }
             if ($p.ExitCode -ne 0) { throw "llmfit failed: $(([string]$errTask.Result).Trim())" }
@@ -47,8 +72,11 @@ $FitScript = {
                     mem = $m['memory_required_gb']; quant = [string]$m['best_quant']; ctx = $m['context_length']; date = [string]$m['release_date']
                     license = [string]$m['license']; caps = [string[]]@($m['capability_ids']); repos = [string[]]$src })
             }
-            $out = [ordered]@{ installed = $true; system = [ordered]@{ gpu = [string]$s['gpu_name']; vram_gb = $s['gpu_vram_gb']; ram_gb = $s['total_ram_gb']; backend = [string]$s['backend'] }
+            $out = [ordered]@{ installed = $true; listed = $listed; system = [ordered]@{ gpu = [string]$s['gpu_name']; vram_gb = $s['gpu_vram_gb']; ram_gb = $s['total_ram_gb']; backend = [string]$s['backend'] }
                                models = $list.ToArray() }
+        } elseif ($op -eq 'catalog') {
+            if ($own) { $code = 409; throw 'You keep a custom model list for llmfit, so that one is used.' }
+            $n = & $getList (& $web); $out = [ordered]@{ ok = $true; models = [int]$n }
         } elseif ($op -eq 'files') {
             $c = & $web
             $m = New-Object System.Net.Http.HttpRequestMessage 'GET', "https://huggingface.co/api/models/$arg/tree/main?recursive=true"
@@ -85,6 +113,7 @@ $FitScript = {
             $fs = [IO.File]::Create("$dir\llmfit.exe.part"); try { $e.Open().CopyTo($fs) } finally { $fs.Dispose() }
             if ([IO.File]::Exists("$dir\llmfit.exe")) { [IO.File]::Delete("$dir\llmfit.exe") }
             [IO.File]::Move("$dir\llmfit.exe.part", "$dir\llmfit.exe")
+            if (-not $own) { try { [void](& $getList $c) } catch {} }   # without it the list built into the release is used
             $out = [ordered]@{ ok = $true; version = $ver }
         }
     } catch {
@@ -116,6 +145,10 @@ function Handle-Fit($ctx, $m, $path) {
         if ($repo -notmatch '^[\w.-]+/[\w.-]+$' -or $repo -match '\.\.') { Send-Json $ctx 400 @{ error = 'repo must look like owner/name.' }; return $true }
         $token = if (Test-Path -LiteralPath $HfTokenFile) { ([IO.File]::ReadAllText($HfTokenFile)).Trim() } else { $null }
         Start-Work $FitScript @($ctx, 'files', $repo, $null, $null, $token) | Out-Null; return $true
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/models/fit/catalog') {
+        Log 'llmfit: newest model list'
+        Start-Work $FitScript @($ctx, 'catalog', $null, $null, $LlmfitDir, $null) | Out-Null; return $true
     }
     if ($m -eq 'POST' -and $path -eq '/gw/models/fit/install') {
         Log 'llmfit: install'
