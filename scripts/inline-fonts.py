@@ -1,6 +1,6 @@
 """Self-host the page's fonts: fetch the Google Fonts CSS once (here, on the laptop), keep only the
-latin / latin-ext faces, embed each woff2 as a data: URI, and write the @font-face block to
-desktop/web/fonts.css (its own file, so a style change doesn't re-download ~330 KB of fonts). After this the page makes no requests to Google.
+latin faces (accented letters outside Western European languages use the system font), embed each woff2 as a data: URI, and write the @font-face block to
+desktop/web/fonts.css (its own file, so a style change doesn't re-download ~160 KB of fonts). After this the page makes no requests to Google.
     python scripts/inline-fonts.py
 """
 import base64, os, re, urllib.request
@@ -10,7 +10,7 @@ FAMILIES = ("family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ita
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 CSS = os.path.join(os.path.dirname(__file__), "..", "desktop", "web", "fonts.css")
 START, END = "/* fonts:start (scripts/inline-fonts.py) */", "/* fonts:end */"
-KEEP = ("latin", "latin-ext")
+KEEP = ("latin",)   # add "latin-ext" for Central European letters (about 170 KB more)
 
 
 def get(url):

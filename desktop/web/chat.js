@@ -296,8 +296,12 @@ const Chat = (() => {
     if (od && nd && !m.thinking) nd.open = od.open;
     if (old && old.dataset.id === m.id) old.replaceWith(n); else msgs.append(n);
   }
-  let raf = 0;
-  function renderSoon() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const stick = nearBottom(); renderLast(); if (stick) thread.scrollTop = thread.scrollHeight; }); }
+  // While an answer streams, every redraw parses the whole message again: at most 5 a second keeps phones smooth.
+  let drawTimer = 0, drawnAt = 0;
+  function renderSoon() {
+    if (drawTimer) return;
+    drawTimer = setTimeout(() => { drawTimer = 0; drawnAt = performance.now(); const stick = nearBottom(); renderLast(); if (stick) thread.scrollTop = thread.scrollHeight; }, Math.max(0, drawnAt + 200 - performance.now()));
+  }
   const nearBottom = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
   // Scroll to the end of the chat. From far up, jump to one screen above the end first, then glide the rest. If the
   // end moves on the way (a message taking its real height), follow it for up to a second; stop if the user scrolls.
@@ -520,7 +524,7 @@ const Chat = (() => {
     dbg(`end ended=${ended} aborted=${ctrl.signal.aborted} lines=${n} text=${m.text.length} think=${m.reasoning.length} ${m.error ? 'err=' + m.error : 'ok'}`);
     if (C.streaming === ctrl) C.streaming = null;
     if (C.cur !== c) { syncSend(); return; }   // another chat is open now; the saved copy picks this up when reopened
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (drawTimer) { clearTimeout(drawTimer); drawTimer = 0; }
     { const q = () => { const l = msgs.lastElementChild; return l && l.querySelector('details.think'); }, a = q(), keepOpen = a && a.open, top = a ? a.querySelector('.tt').scrollTop : 0;
       render(nearBottom()); const b = q(); if (b && keepOpen) { b.open = true; b.querySelector('.tt').scrollTop = top; } }
     save();

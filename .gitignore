@@ -49,7 +49,6 @@ node_modules/
 __pycache__/
 .venv/
 *.northstar-upload
-*.lumen-upload   # partial uploads from before the 2026-12-10 rename; drop on or after 2026-12-24
 .pii-patterns.local
 
 # ---- Personal notes (see docs/MY-NORTHSTAR.example.md) ----

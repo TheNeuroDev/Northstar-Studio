@@ -1,0 +1,109 @@
+# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, body limit, path guard, model
+# download targets, junction-safe project listing and zip, import size limit, hashed script/style links.
+# No desktop, no engines.   powershell -File tests\audit_guards_test.ps1 [-Net]
+# -Net also imports a tiny public GitHub repository with a 100-byte limit (needs the internet).
+param([switch]$Net)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Web.Extensions, System.Net.Http, System.Web, System.IO.Compression, System.IO.Compression.FileSystem
+$fails = 0
+function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
+$gw = Join-Path $PSScriptRoot '..\desktop\gw'
+$tmp = Join-Path $env:TEMP "ns-guards-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$Web = "$tmp\web"; $CodeRoot = "$tmp\code"; $Root = $tmp; $LogDir = $tmp
+New-Item -ItemType Directory $Web, "$CodeRoot\demo\sub", "$tmp\outside" | Out-Null
+# What gateway.ps1 gives the modules.
+$Utf8 = New-Object Text.UTF8Encoding($false); $Json = New-Object Web.Script.Serialization.JavaScriptSerializer
+$OriginOk = '^https?://(desk\.example\.ts\.net|127\.0\.0\.1|localhost)(:\d+)?$'
+$BodyMax = 1000; $UploadPartial = '\.northstar-upload$'; $LlmJobs = New-Object System.Collections.ArrayList
+$Code = 'http://127.0.0.1:9'
+function Log($m) {}
+foreach ($s in 180, 192, 512) { [IO.File]::WriteAllText("$Web\$(if ($s -eq 180) { 'apple-touch-icon' } else { "icon-$s" }).png", '') }   # so http.ps1 draws none
+. "$gw\http.ps1"
+. "$gw\code.ps1"
+$ModelsSrc = [IO.File]::ReadAllText("$gw\models.ps1", $Utf8)
+$ast = [Management.Automation.Language.Parser]::ParseInput($ModelsSrc, [ref]$null, [ref]$null)
+$dl = $ast.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$ModelDownloadScript' }, $true)
+. ([scriptblock]::Create($dl.Extent.Text))
+try {
+    # ---- same origin ----
+    Check "the page's own origin passes (this PC and tailnet)" ((Same-Origin 'http://127.0.0.1:1240' '127.0.0.1:1240') -and (Same-Origin 'https://desk.example.ts.net' 'desk.example.ts.net'))
+    Check 'another port on this PC is refused' (-not (Same-Origin 'http://localhost:3000' '127.0.0.1:1240') -and -not (Same-Origin 'http://127.0.0.1:3000' '127.0.0.1:1240'))
+    Check 'the Code workspace (port 8443) is refused' (-not (Same-Origin 'https://desk.example.ts.net:8443' 'desk.example.ts.net'))
+    Check 'a rebound host name is refused' (-not (Same-Origin 'http://evil.example' 'evil.example'))
+    Check 'a sandboxed page (null origin) is refused' (-not (Same-Origin 'null' 'null'))
+
+    # ---- path guard ----
+    [IO.File]::WriteAllText("$tmp\outside\secret.txt", 'secret'); [IO.File]::WriteAllText("$CodeRoot\demo\sub\a.txt", 'a')
+    cmd /c mklink /J "$CodeRoot\demo\link" "$tmp\outside" | Out-Null
+    cmd /c mklink /J "$CodeRoot\demo\loop" "$CodeRoot\demo" | Out-Null
+    Check 'a normal path is allowed' ((Inside "$CodeRoot\demo" 'sub/a.txt') -like '*\demo\sub\a.txt')
+    Check '.. is refused' ($null -eq (Inside "$CodeRoot\demo" '../../outside/secret.txt'))
+    Check 'a path through a junction is refused' ($null -eq (Inside "$CodeRoot\demo" 'link/secret.txt'))
+    $r = Code-Files "$CodeRoot\demo" 100
+    Check 'the project list does not follow links' ($r.count -eq 1 -and $r.rows[0].p -eq 'sub/a.txt')
+
+    # ---- model download targets (no request leaves this PC: each is refused first) ----
+    $l = New-Object Net.HttpListener; $port = Get-Random -Minimum 20000 -Maximum 40000; $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    foreach ($h in '127.0.0.1', 'localhost', '[::1]', '[::ffff:127.0.0.1]', '0.0.0.0', '169.254.1.1', '10.0.0.1', '192.168.1.1', '100.100.0.0') {
+        $s = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; cancel = $false; stage = '' })
+        & $ModelDownloadScript "http://${h}:$port/x.gguf" "$tmp\x.gguf" '' ([long]0) $s $false 5
+        Check "download from $h is refused ($($s.error))" ($s.error -match 'not allowed|are off')
+    }
+    $l.Stop()
+
+    # ---- a local server that uses the real page, asset and body code ----
+    [IO.File]::WriteAllText("$Web\a.js", 'one'); [IO.File]::WriteAllText("$Web\a.css", 'x')
+    [IO.File]::WriteAllText("$Web\index.html", '<link rel="stylesheet" href="/a.css"><script src="/a.js"></script><script src="/gw/ui.js"></script>')
+    $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    function Handle($ctx) {
+        $p = $ctx.Request.Url.AbsolutePath
+        if ($p -eq '/') { Send-Page $ctx } elseif ($p -eq '/post') { Send-Json $ctx 200 @{ n = (Read-Body $ctx).Length } } else { Send-Asset $ctx "$Web$($p -replace '/', '\')" }
+    }
+    $http = New-Object Net.Http.HttpClient; $http.Timeout = [TimeSpan]::FromSeconds(15)
+    $ask = {
+        param($method, $path, $body, $etag, [bool]$chunked)
+        $m = New-Object Net.Http.HttpRequestMessage((New-Object Net.Http.HttpMethod $method), "http://127.0.0.1:$port$path")
+        if ($body) { $m.Content = New-Object Net.Http.ByteArrayContent(, $body); if ($chunked) { $m.Headers.TransferEncodingChunked = $true } }
+        if ($etag) { [void]$m.Headers.TryAddWithoutValidation('If-None-Match', $etag) }
+        $t = $http.SendAsync($m); $c = $l.GetContextAsync(); $end = (Get-Date).AddSeconds(10)
+        if ($c.Wait(5000)) { Begin-Request $c.Result }
+        while (-not $t.IsCompleted -and (Get-Date) -lt $end) { Tick-BodyWatches; Reap-Waits; Start-Sleep -Milliseconds 10 }
+        $t.Result
+    }
+    $r = & $ask 'GET' '/'; $html = $r.Content.ReadAsStringAsync().Result; $etag = "$($r.Headers.ETag)"
+    $js = [regex]::Match($html, '/a\.js\?v=[0-9a-f]{12}').Value
+    Check 'the page links its scripts and styles by content hash, and leaves /gw/ui.js alone' ($js -and $html -match '/a\.css\?v=' -and $html -match '"/gw/ui\.js"')
+    Check 'the page itself is checked on every visit' ("$($r.Headers.CacheControl)" -eq 'no-cache')
+    Check 'an unchanged page answers 304' ([int](& $ask 'GET' '/' $null $etag).StatusCode -eq 304)
+    Check 'a current file is cached for good' ("$((& $ask 'GET' $js).Headers.CacheControl)" -match 'immutable')
+    Check 'a file without its hash is checked each time' ("$((& $ask 'GET' '/a.js').Headers.CacheControl)" -eq 'no-cache')
+    [IO.File]::WriteAllText("$Web\a.js", 'two')
+    Check 'an old hash is not cached' ("$((& $ask 'GET' $js).Headers.CacheControl)" -eq 'no-cache')
+    $r = & $ask 'GET' '/' $null $etag
+    Check 'a changed file changes the page, so a deploy shows at once' ([int]$r.StatusCode -eq 200 -and $r.Content.ReadAsStringAsync().Result -notmatch [regex]::Escape($js))
+    Check 'a small body arrives' ((& $ask 'POST' '/post' (New-Object byte[] 900)).Content.ReadAsStringAsync().Result -match '900')
+    Check 'a declared big body gets 413' ([int](& $ask 'POST' '/post' (New-Object byte[] 2000)).StatusCode -eq 413)
+    Check 'a big body without a declared size gets 413' ([int](& $ask 'POST' '/post' (New-Object byte[] 2000) $null $true).StatusCode -eq 413)
+
+    # ---- project zip: neither folder nor file links (a file link needs admin or Developer Mode to make) ----
+    cmd /c "mklink `"$CodeRoot\demo\file-link.txt`" `"$tmp\outside\secret.txt`" 2>nul" | Out-Null
+    $made = Test-Path -LiteralPath "$CodeRoot\demo\file-link.txt"
+    $t = $http.GetAsync("http://127.0.0.1:$port/zip"); & $ZipScript $l.GetContextAsync().Result @("$CodeRoot\demo") 'demo.zip'
+    $z = New-Object IO.Compression.ZipArchive($t.Result.Content.ReadAsStreamAsync().Result)
+    $names = @($z.Entries | ForEach-Object { $_.FullName }); $z.Dispose()
+    Check "the project zip holds only the project's own files (file link tested: $made)" (($names -join '|') -eq 'demo/sub/a.txt')
+    $l.Stop()
+
+    if ($Net) {
+        $sync = [hashtable]::Synchronized(@{ stage = ''; error = $null; bytes = 0 }); New-Item -ItemType Directory "$CodeRoot\imp" | Out-Null
+        & $ImportScript 'octocat' 'Hello-World' 'master' "$CodeRoot\imp" $sync 100
+        Check "an import over the limit is stopped ($($sync.error))" ($sync.error -match 'import limit')
+        $sync = [hashtable]::Synchronized(@{ stage = ''; error = $null; bytes = 0 })
+        & $ImportScript 'octocat' 'Hello-World' 'master' "$CodeRoot\imp" $sync 10MB
+        Check "an import under the limit works ($($sync.error))" ($sync.stage -eq 'done' -and (Test-Path "$CodeRoot\imp\README"))
+    }
+} finally {
+    foreach ($j in "$CodeRoot\demo\link", "$CodeRoot\demo\loop") { if (Test-Path -LiteralPath $j) { [IO.Directory]::Delete($j) } }   # the links only
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($fails) { "audit_guards_test: $fails FAILED"; exit 1 } else { 'audit_guards_test: all passed' }

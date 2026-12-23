@@ -109,6 +109,31 @@ function Send-File($ctx, $path, $cache) {
         }
     } catch {} finally { if ($fs) { $fs.Dispose() }; if ($res) { try { $res.Close() } catch {} } }
 }
+# The page itself. Every script and style link gets ?v=<hash of that file>, and a request with the current hash is
+# cached for good (Send-Asset): a repeat visit asks only for this page, and a deploy changes the hashes, so it shows at once.
+function Asset-Hash($file) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($file)), 0, 6) -replace '-', '').ToLower() } finally { $sha.Dispose() }
+}
+function Send-Page($ctx) {
+    $html = [IO.File]::ReadAllText("$Web\index.html", $Utf8)
+    $html = [regex]::Replace($html, '(?<=(?:href|src)=")/([a-z0-9-]+\.(?:js|css))(?=")', [Text.RegularExpressions.MatchEvaluator] {
+        param($x) $f = Join-Path $Web $x.Groups[1].Value
+        if (Test-Path -LiteralPath $f -PathType Leaf) { "$($x.Value)?v=$(Asset-Hash $f)" } else { $x.Value }
+    })
+    $b = $Utf8.GetBytes($html)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $etag = '"' + ([BitConverter]::ToString($sha.ComputeHash($b), 0, 8) -replace '-', '').ToLower() + '"' } finally { $sha.Dispose() }
+    $ctx.Response.Headers['ETag'] = $etag
+    if (([string]$ctx.Request.Headers['If-None-Match'] -split ',' | ForEach-Object { $_.Trim() -replace '^W/', '' }) -contains $etag) {
+        $ctx.Response.StatusCode = 304; $ctx.Response.Headers['Cache-Control'] = 'no-cache'; $ctx.Response.Close(); return
+    }
+    Send $ctx 200 $b 'text/html; charset=utf-8' 'no-cache'
+}
+function Send-Asset($ctx, $file) {   # an old or missing ?v is revalidated each time, as before
+    $v = [string]$ctx.Request.QueryString['v']
+    Send-File $ctx $file $(if ($v -and $v -eq (Asset-Hash $file)) { 'public, max-age=31536000, immutable' } else { 'no-cache' })
+}
 $FilePool = [RunspaceFactory]::CreateRunspacePool(1, 8)
 $FilePool.Open()
 $FileJobs = New-Object System.Collections.ArrayList
@@ -180,8 +205,8 @@ function Tick-BodyWatches {
     }
 }
 function Body-Arrived($ctx, $task, $ms, $late) {
-    if ($late -or $task.Status -ne 'RanToCompletion') {
-        $over = $ms.Length -gt $BodyMax   # the watchdog cancelled it for being too big
+    $over = $ms.Length -gt $BodyMax   # cancelled by the watchdog, or it arrived whole between two of its checks
+    if ($late -or $over -or $task.Status -ne 'RanToCompletion') {
         Log "request body $(if ($over) { 'over the limit' } else { 'never arrived' }): $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
         if ($over) { try { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." } } catch {} }
         else { try { $ctx.Response.Abort() } catch {} }
@@ -206,6 +231,11 @@ function Read-Json($ctx) {
 # Free bytes on the drive that holds $path ($null if unknown). Writes that could fill the disk check it first.
 function Get-FreeBytes($path) {
     try { return [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($path)))).AvailableFreeSpace } catch { return $null }
+}
+# The page's own Origin: a host we serve, and the very address this request came in on. Another app's page on this PC
+# (localhost on some other port) or the Code workspace (same host, port 8443) is a different origin and is refused.
+function Same-Origin($origin, $hostHeader) {
+    return [bool]($origin -match $OriginOk -and ($origin -replace '^https?://', '') -eq $hostHeader)
 }
 $DiskReserve = 5GB   # left free after any upload or import, so Windows and the models keep working
 function Inside($base, $rel) {
@@ -257,7 +287,7 @@ function Proxy-Done($ctx, $task, $st, $late) {
         try {
             $job = $Json.DeserializeObject($Utf8.GetString($bytes))
             $request = @{}; try { $request = $Json.DeserializeObject($Utf8.GetString($body)) } catch {}
-            $hm = [string]$req.Headers['X-Northstar-Meta']; if (-not $hm) { $hm = [string]$req.Headers['X-Lumen-Meta'] }   # X-Lumen-*: pre-rename page still open; remove on or after 2026-12-24
+            $hm = [string]$req.Headers['X-Northstar-Meta']
             $meta = @{}; try { if ($hm) { $meta = $Json.DeserializeObject($hm) } } catch {}
             Add-Pending $gen $job['id'] $request $meta
         } catch { Log "could not track job: $_" }
