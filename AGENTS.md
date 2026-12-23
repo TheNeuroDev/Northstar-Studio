@@ -17,7 +17,7 @@ Markers:
 These rules are for this repo only. They apply to any AI that changes Northstar's code, and above all to a local model working in Northstar Code. Like every rule in Northstar they are the user's to change: edit this section (in Northstar: Code > open this project > Preview > `AGENTS.md` > Edit).
 
 **Start of a session**
-1. When the user says "Start Northstar" (or gives you a task here), run `powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 start -Task short-task-name`. It gets the newest version, makes one branch for the task and prints the open PRs: their descriptions are the notes from the last sessions (done, not tested, next). To carry on an open PR, give its branch name as the task. Then read the newest 10 lines of `CHANGELOG.md`.
+1. When the user gives you a task here, run this yourself, without being asked: `powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 start -Task short-task-name`. It gets the newest version, makes one branch for the task and prints the open PRs: their descriptions are the notes from the last sessions (done, not tested, next). To carry on an open PR, give its branch name as the task. Then read the newest 10 lines of `CHANGELOG.md`.
 2. GitHub is the only meeting point. Work in a real clone, never in an import or a copy, and never copy files between folders to hand them over: that loses files. Small commits with clear messages. Never merge, deploy, force-push or push to `main`: the user does that.
 3. Find code with the code map (section 9) and a search for the function name. Read only the files the task touches, but find every caller before you change shared code.
 
@@ -45,7 +45,7 @@ These rules are for this repo only. They apply to any AI that changes Northstar'
 
 **End of every session, finished or not**
 - One `CHANGELOG.md` line per change (newest first, date, plain words), committed with the change.
-- When the user says "Wrap up": fill in `.handoff.md` (done and tested, not tested, next steps and questions; plain sentences, no personal values: it becomes the public PR description), then run `powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 finish -Title "What changed"`. It stops on uncommitted files, a missing changelog line or a failed scan, then pushes the branch and opens or updates the draft PR. "Wrap up" is the user's OK for that push. Give them the PR link.
+- When the task is done, or you stop partway, hand it over yourself, without being asked: fill in `.handoff.md` (done and tested, not tested, next steps and questions; plain sentences, no personal values: it becomes the public PR description), then run `powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 finish -Title "What changed"`. It stops on uncommitted files, a missing changelog line or a failed scan, then pushes the branch and opens or updates the draft PR. The user has OKed that push for every task here; if they say not to push this one, stop after the commit. Give them the PR link.
 - Can't run the script (no Windows, no `gh`)? Do the same steps by hand: branch from the newest `main`, push the branch, and put the same three headings in a draft PR.
 
 ---
