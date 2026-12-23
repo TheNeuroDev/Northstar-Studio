@@ -57,8 +57,8 @@ $Root   = $PSScriptRoot
 if (-not $Root) { throw 'Start gateway.ps1 with -File so it knows its own folder.' }
 $env:NORTHSTAR_ROOT = $Root   # passed down to mode.ps1, the sign-in gate, the clip and voice engines
 $Web    = "$Root\web"
-# A file still streaming in. .lumen-upload: partial uploads from before the 2026-12-10 rename; drop it on or after 2026-12-24.
-$UploadPartial = '\.(northstar|lumen)-upload$'
+# A file still streaming in.
+$UploadPartial = '\.northstar-upload$'
 . "$Root\llm-config.ps1"   # Chat / Code models (C:\AI\config\chat-model.json, code-model.json) + Get-NorthstarPaths
 $NorthstarPaths = Get-NorthstarPaths   # C:\AI\config\paths.json: where Code, Studio and Chats live
 $NorthstarCfg = Get-NorthstarCfg       # C:\AI\config\northstar.json: your public tailnet name etc. (see config\northstar.example.json)

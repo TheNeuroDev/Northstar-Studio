@@ -19,6 +19,7 @@ img { display: block; max-width: 100%; }
 .blob.b1 { width: 52vmax; height: 52vmax; left: -18vmax; top: -22vmax; background: radial-gradient(circle at 50% 50%, rgba(255,140,80,.55), transparent 62%); animation: drift1 38s var(--ease) infinite alternate; }
 .blob.b2 { width: 46vmax; height: 46vmax; right: -16vmax; top: 8vmax; background: radial-gradient(circle at 50% 50%, rgba(141,107,255,.55), transparent 62%); animation: drift2 44s var(--ease) infinite alternate; }
 .blob.b3 { width: 40vmax; height: 40vmax; left: 30vmax; bottom: -26vmax; background: radial-gradient(circle at 50% 50%, rgba(255,93,143,.38), transparent 62%); animation: drift3 52s var(--ease) infinite alternate; }
+html.away *, html.away *::before, html.away *::after { animation-play-state: paused !important; }   /* page hidden (archive.js): no background drift */
 @keyframes drift1 { to { transform: translate(14vmax, 10vmax) scale(1.12); } }
 @keyframes drift2 { to { transform: translate(-12vmax, 14vmax) scale(.9); } }
 @keyframes drift3 { to { transform: translate(-16vmax, -10vmax) scale(1.15); } }
