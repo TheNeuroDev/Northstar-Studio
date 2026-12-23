@@ -731,7 +731,9 @@ const Code = (() => {
   function renderAgent() {
     if (!ag) return;
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
-    $('#agHabits').checked = ag.habits !== false; $('#agAboutPc').checked = ag.aboutpc !== false; $('#agStudio').checked = ag.studio !== false;
+    $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false;
+    $('#agLoopReads').value = ag.loop_reads || 3; $('#agLoopCompactions').value = ag.loop_compactions || 3; $('#agLoopLimits').hidden = ag.loopguard === false;
+    $('#agAboutPc').checked = ag.aboutpc !== false; $('#agStudio').checked = ag.studio !== false;
     // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
     const wall = !!ag.sandbox, open = ag.fence === false;
     $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
@@ -917,6 +919,11 @@ const Code = (() => {
   $('#agWebfetch').onchange = outside('webfetch', 'Read web pages', 'the websites the agent opens');
   $('#agExplain').onchange = e => agSave({ explain: e.target.checked });
   $('#agHabits').onchange = e => agSave({ habits: e.target.checked });
+  $('#agBigJobs').onchange = e => agSave({ bigjobs: e.target.checked });
+  $('#agLoop').onchange = e => agSave({ loopguard: e.target.checked });
+  for (const [id, key] of [['#agLoopReads', 'loop_reads'], ['#agLoopCompactions', 'loop_compactions']]) {
+    $(id).onchange = e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 99) agSave({ [key]: n }); else { toast('Use a whole number from 1 to 99.', 'error'); renderAgent(); } };
+  }
   $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
   // The gateway reads this switch on every job, so it needs no workspace restart.
   $('#agStudio').onchange = async e => { try { ag = await post('/gw/code/settings', { studio: e.target.checked }); } catch (x) { toast(x.message, 'error'); } renderAgent(); };

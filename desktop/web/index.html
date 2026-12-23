@@ -600,6 +600,12 @@
               <div class="ag-addons-head"><span><b>What the agent knows</b><small>Added to every chat and stays on this PC. Longer text makes replies start a little slower.</small></span></div>
               <div class="toggles">
                 <label class="toggle"><span><b>Work habits</b><small>Read before changing, check its work, say plainly what it didn't check.</small></span><input type="checkbox" id="agHabits"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Split big jobs</b><small>A job with several parts gets a plan file, and each part its own helper chat with a fresh memory. Slower to start, but long jobs don't lose their place.</small></span><input type="checkbox" id="agBigJobs"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Loop breaker</b><small>Steps in when the agent keeps reading the same code without changing anything, then stops it and tells you.</small></span><input type="checkbox" id="agLoop"><span class="switch"></span></label>
+                <div class="ag-loop" id="agLoopLimits">
+                  <label><span>Reads of the same code before it steps in</span><input class="text-input" type="number" id="agLoopReads" inputmode="numeric" min="1" max="99" step="1"></label>
+                  <label><span>Chat compactions without a change before it stops the run</span><input class="text-input" type="number" id="agLoopCompactions" inputmode="numeric" min="1" max="99" step="1"></label>
+                </div>
                 <label class="toggle"><span><b>Tell it about this PC</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
               </div>
               <div id="agMemBox">

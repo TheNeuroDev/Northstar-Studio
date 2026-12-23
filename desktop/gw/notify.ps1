@@ -86,6 +86,9 @@ function Tick-Notify {
         $d = Notify-OcRead $s.list; $s.list = $null
         if ($d) {
             $busy = @{}
+            # A chat that waits for its subagent is not finished, and a subagent's end is not news: the main chat goes on.
+            $waits = @{}
+            foreach ($x in @($d['data'])) { if ($x -and $x['parentID'] -and $x['time'] -and [long]$x['time']['busy'] -gt [long]$x['time']['idle']) { $waits[[string]$x['parentID']] = 1 } }
             foreach ($x in @($d['data'])) {
                 if (-not $x) { continue }
                 $id = [string]$x['id']; $tm = $x['time']; if (-not $tm) { continue }
@@ -94,6 +97,7 @@ function Tick-Notify {
                 if ($b -gt $idle) { $busy[$id] = $name; continue }
                 if ($idle -gt $s.since -and $s.idle[$id] -ne $idle) {
                     $s.idle[$id] = $idle
+                    if ($x['parentID'] -or $waits.ContainsKey($id)) { continue }
                     $what = if ([string]$x['outcome'] -in '', 'succeeded') { "Code finished in $name" } else { "Code stopped in $name ($($x['outcome']))" }
                     [void](Notify 'codeDone' $what ([string]$x['title']) 'code')
                 }
