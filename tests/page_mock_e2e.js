@@ -188,6 +188,8 @@ async function fakeGateway(route, mode) {
       check(AGENT.loop_reads === 5, `${name}: the loop breaker's limit can be changed`);
       await page.evaluate(() => document.querySelector('#agLoop').click());
       for (let i = 0; i < 30 && AGENT.loopguard !== false; i++) await page.waitForTimeout(100);
+      // The page hides them once the answer arrives, just after the fake gateway has the new value: wait for it.
+      await page.waitForFunction(() => document.querySelector('#agLoopLimits').hidden, null, { timeout: 2000 }).catch(() => {});
       check(AGENT.loopguard === false && await page.isHidden('#agLoopLimits'), `${name}: the loop breaker can be turned off, its limits hide`);
       // Issues from GitHub: off by default, asks before it talks to GitHub, a refused value goes back.
       ISSUES = mkIssues();
