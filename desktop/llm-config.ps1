@@ -147,6 +147,10 @@ function Get-ModelsCfg {
 #   admin      true|false      with the fence off: the agent runs with your administrator rights              default false
 #   folders    [{path, write}] with the fence on: more folders the agent user may read (write: also change)  default []
 #   habits     true|false      Northstar's work habits in the agent's rules (read first, verify, say what's unchecked) default true
+#   bigjobs    true|false      a job with several parts: plan in a file, one subagent with a fresh context per part  default true
+#   loopguard  true|false      loop breaker (tools\northstar-loop.js): refuses reading the same code again and again,
+#                              and stops a run that keeps compacting without changing a file              default true
+#   loop_reads, loop_compactions   1-99  its limits: reads of the same code, compactions without a change   default 3, 3
 #   aboutpc    true|false      tell the agent about this PC and itself (model, context, GPU, RAM, OS)          default true
 #   studio     true|false      the agent may run Studio jobs (image, voice, music; gw\agentjob.ps1): its code model
 #                              is unloaded while the job runs, then it gets the result and carries on    default true
@@ -225,11 +229,12 @@ function Get-SkillText($name) {
     try { return @{ text = [IO.File]::ReadAllText($m); error = '' } } catch { return @{ text = ''; error = "Couldn't read the skill: $($_.Exception.Message)" } }
 }
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; aboutpc = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; aboutpc = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'aboutpc', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'aboutpc', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'loop_reads', 'loop_compactions') { if ($d -and $d[$k] -is [int] -and $d[$k] -ge 1 -and $d[$k] -le 99) { $c[$k] = $d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
             if ($d -and $d['folders'] -is [array]) {
                 $c.folders = @(foreach ($x in $d['folders']) { if ($x -is [System.Collections.IDictionary] -and [string]$x['path']) { [ordered]@{ path = [string]$x['path']; write = [bool]$x['write'] } } })

@@ -183,7 +183,9 @@ function Sync-AgentRules($cs, $dir) {
     $habits = if (-not $cs.habits) { '' } else { @'
 
 ## How you work
-- Read before you change: open the files a change touches, and find every caller before you edit shared code.
+- Read before you change, but only what the next edit needs: search for the exact place, read that section (offset and
+  limit, not the whole file), edit it, then move on to the next place. Search for the callers before you edit shared code.
+- Never read everything first and edit later: your context fills up, the chat is compacted and the text is lost.
 - Follow the conventions of the code you are in. Finish every part a change needs: callers, tests, config.
 - Fix the root cause, not the symptom. If a fix would only hide a bigger problem, say so.
 - For work with several steps, keep a todo list and keep it current.
@@ -199,6 +201,21 @@ function Sync-AgentRules($cs, $dir) {
 - Ask before anything that deletes, can't be undone, reaches outside this PC, or costs money.
 - The user is often away from the page. When long work is done, or you are blocked and need them, send one short
   ping with the `notify` tool (if pings are off it tells you; then just say it in your reply). Not for every step.
+'@ }
+    # One context per part, the plan and the finished work on disk: a compaction can then cost one part, never the job.
+    $big = if (-not $cs.bigjobs) { '' } else { @'
+
+## Jobs with several parts
+- When a job has two or more separate parts, don't do them all in this chat. Write the plan to NORTHSTAR-PLAN.md in the
+  project folder: one checkbox line per part with the files it touches and how to check it. Never commit that file.
+- Then, one part at a time, start a subagent (the `subagent` tool, agent `general`). It starts with an empty context, so
+  give it everything: the goal of this one part, the file names, the decisions already made, how to check it, and
+  "do only this part, then answer in five lines: what changed, in which files, what you checked, what is open".
+- Only one subagent at a time: this PC runs one model. After starting it, end your turn; you are woken when it is done.
+- When it is done, look at the real change (`git diff --stat` or the changed section), not only at its answer. In a git
+  project commit that part on the task's branch (never push without the user's OK). Tick it off in the plan, start the next.
+- After a compaction, or when you are unsure where you are, read NORTHSTAR-PLAN.md first, not the code.
+- If the same part fails twice, stop and tell the user. When all parts are done, check them together and delete the plan.
 '@ }
     $about = if ($cs.aboutpc) { "`n## This PC and you (checked when Code started)`n$(Get-AboutPc)`n" } else { '' }
     $prof = if (Test-Path -LiteralPath $AgentProfileFile) { ([IO.File]::ReadAllText($AgentProfileFile)).Trim() } else { '' }
@@ -220,7 +237,7 @@ $fenceRule
 $shellRule
 $mcpRule
 $ghRule
-$habits$about$prof$mem
+$habits$big$about$prof$mem
 "@
     $f = Join-Path $dir 'northstar-rules.md'   # listed in "instructions" (Sync-OpenCodeConfig)
     $cur = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '' }
@@ -278,10 +295,13 @@ function Sync-OcSkills($dir) {
 # .js there; a policy lets only these run). OpenCode loads plugins when it starts, so returns $true when one changed.
 #   northstar-shell-explain.js: a shell command runs only after plain words the user can see (house rule above;
 #   removed when the user turns the 'explain' setting off).
+#   northstar-loop.js: the loop breaker (setting 'loopguard'); its limits go to northstar-loop.json in the config folder.
 function Sync-OcPlugins($cs, $dir) {
+    $lim = [ordered]@{ reads = $cs.loop_reads; compactions = $cs.loop_compactions } | ConvertTo-Json   # read at each check: no restart needed
+    [IO.File]::WriteAllText((Join-Path $dir 'northstar-loop.json'), $lim, (New-Object Text.UTF8Encoding $false))
     $dir = Join-Path $dir 'plugins'
     $changed = $false
-    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
+    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-loop.js' = [bool]$cs.loopguard; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.js' -File -ErrorAction SilentlyContinue)) {
         if (-not $want.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force; $changed = $true }   # only Northstar's own
     }
@@ -337,6 +357,7 @@ function Sync-OpenCodeConfig {
         [void]$pol.Add([ordered]@{ action = $p[0]; resource = $p[1]; effect = $p[2] })
     }
     if ($cs.explain) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-shell-explain.js'); effect = 'allow' }) }
+    if ($cs.loopguard) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-loop.js'); effect = 'allow' }) }
     foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
     if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask

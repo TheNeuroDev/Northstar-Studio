@@ -85,3 +85,7 @@ dialog.priv-sheet { width: min(520px, calc(100vw - 32px)); }
 .nt-server { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .nt-ping { flex: none; font-size: 12px; color: var(--faint); padding: 3px 6px 0 0; }
 #ntNew.armed { color: var(--bad); border-color: var(--bad); }
+.ag-loop { display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
+.ag-loop[hidden] { display: none; }
+.ag-loop label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--faint); }
+.ag-loop input { flex: none; width: 72px; }

@@ -43,6 +43,18 @@ try {
     $Tasks['t1'] = @{ status = 'running'; kind = 'music' }; $Pending['job_1'] = @{ meta = @{ mode = 'video' } }
     $n.types.studio = $true; $c = Notify-ComingUp $n   # returns its array whole (no @(): that would wrap it twice)
     Check 'Coming up lists running jobs and whether they ping' ($c.Count -eq 2 -and ($c | Where-Object { $_.what -eq 'Studio: music' -and $_.ping }) -and ($c | Where-Object { $_.what -eq 'Studio: video' }))
+    # Code chats: a chat waiting for its subagent is not finished, and the subagent's own end is not news.
+    function Notify-OcRead($t) { return $Json.DeserializeObject($t.json) }
+    function Notify-OcAsync($p) { return $null }
+    $sent = New-Object System.Collections.ArrayList
+    function Notify($type, $short) { [void]$sent.Add("$type $short") }
+    $tick = { param($rows) $NotifyOc.since = 0; $NotifyOc.list = @{ IsCompleted = $true; json = '{"data":[' + ($rows -join ',') + ']}' }; Tick-Notify }
+    $main = { param($busy, $idle) '{"id":"ses_main","outcome":"succeeded","time":{"busy":' + $busy + ',"idle":' + $idle + '},"location":{"directory":"C:\\\\Code\\\\demo"}}' }
+    $sub = { param($busy, $idle) '{"id":"ses_sub","parentID":"ses_main","outcome":"succeeded","time":{"busy":' + $busy + ',"idle":' + $idle + '},"location":{"directory":"C:\\\\Code\\\\demo"}}' }
+    & $tick @((& $main 10 20), (& $sub 19 0)); & $tick @((& $main 10 20), (& $sub 19 30))
+    Check 'no "finished" ping while a subagent works, nor when it ends' ($sent.Count -eq 0)
+    & $tick @((& $main 31 40), (& $sub 19 30))
+    Check 'one ping when the main chat really finishes' ($sent.Count -eq 1 -and $sent[0] -eq 'codeDone Code finished in demo')
     $l.Stop()
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 if ($fails) { "notify_test: $fails FAILED"; exit 1 } else { 'notify_test: all passed' }
