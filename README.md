@@ -41,15 +41,15 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
   <tr>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
-      <p><b>Studio.</b> Make an image, edit or upscale it, try an experimental short video, clone a voice, write a song, or turn a long video into captioned clips. Your GPU does the work, and the files never leave home.</p>
+      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips and experimental video. Your GPU does the work, and the files never leave home.</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">
-      <p><b>Chat.</b> A private chat with the model you picked. Switch models mid-conversation, let it think before it answers, and keep your history on your own desktop.</p>
+      <p><b>Chat.</b> A private chat with the model you picked. Switch models mid-conversation, and keep your history on your desktop.</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-code.svg" alt="Code" width="100%">
-      <p><b>Code.</b> An AI coding workspace that stays in its lane: one folder per project, and it explains every shell command in plain words and asks before running it. Every guard is yours to switch off.</p>
+      <p><b>Code.</b> An AI coding agent fenced to one folder per project. It explains each shell command and asks before running it.</p>
     </td>
   </tr>
 </table>
