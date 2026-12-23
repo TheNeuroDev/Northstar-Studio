@@ -50,6 +50,7 @@ if ($Layer -eq 'fast') {
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
+    Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
@@ -59,6 +60,7 @@ if ($Layer -eq 'fast') {
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
+        if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
         if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }
         if ($hasPw) { Step 'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone (voice_script_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_script_e2e.js') } }

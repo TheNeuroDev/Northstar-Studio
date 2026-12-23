@@ -120,6 +120,7 @@ function Tick-Notify {
     $s.next = (Get-Date).AddSeconds(5)
     $n = Get-Notify
     if (-not $n.on -or -not ($n.types.codeDone -or $n.types.codeAsk)) { return }
+    if (-not (Port-Listening $Code)) { return }   # Code is off: nothing to ask
     try { $s.list = Notify-OcAsync '/session?limit=30' } catch {}
     if ($n.types.codeAsk) { foreach ($id in @($s.busy.Keys)) { if (-not $s.perms.ContainsKey($id)) { try { $s.perms[$id] = Notify-OcAsync "/session/$id/permission" } catch {} } } }
     if ($s.asked.Count -gt 500) { $s.asked.Clear() }

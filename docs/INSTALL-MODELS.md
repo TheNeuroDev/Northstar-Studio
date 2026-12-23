@@ -49,6 +49,8 @@ Copy `desktop\config\chat-model.example.json` to `C:\AI\config\chat-model.json` 
 ```
 - `mmproj`: the vision projector, if the model has one and you want image input.
 - `ctx`, `cpu_moe`, `kv_type`: tune to your VRAM. Less VRAM: lower `ctx`, raise `cpu_moe` (MoE models), or pick a smaller quantization.
+- `kv_type`: `q8_0` takes about half the VRAM of `f16` for the same `ctx`. Spend what it frees on a longer `ctx` or a lower `cpu_moe` (more of the model on the GPU = faster answers); use `f16` if the model's card warns against quantized KV.
+- `--cache-reuse` (in `extra_args`) looks tempting for long chats, but llama.cpp switches it off when a vision projector (`mmproj`) is loaded and for models whose memory can't be shifted (hybrid / recurrent ones). `llama-server.log` then says `cache_reuse is not supported`. Reusing the unchanged start of a chat is on without it.
 - `extra_args`: any extra `llama-server` flags the model's card recommends.
 - If Chat and Code have identical settings they share one llama-server, so switching is instant.
 - **Without these files the code falls back to a placeholder path that won't exist on your machine, and the LLM will fail to start.** Create them before first use.
