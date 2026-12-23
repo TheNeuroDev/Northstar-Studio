@@ -27,6 +27,8 @@ let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
 const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, aboutpc: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
+const mkIssues = () => ({ on: false, repo: '', project: '', label: 'local', people: [], minutes: 10, last: 0, note: '', stage: 'idle' });
+let ISSUES = mkIssues();   // fake Issues from GitHub settings (gw\\issues.ps1)
 let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
 // A small, generic image setup (the real one comes from C:\AI\config\models.json).
@@ -95,6 +97,10 @@ async function fakeGateway(route, mode) {
       if (k.name === 'github') { AGENT.github_token = !!k.value; if (k.value) AGENT.github = true; } else AGENT.mcp.forEach(x => { if (x.name === k.name) x.token = !!k.value; }); }
     if (b.mcp_remove) AGENT.mcp = AGENT.mcp.filter(x => x.name !== b.mcp_remove);
     return json(AGENT);
+  }
+  if (p === '/gw/code/issues' || p === '/gw/code/issues/check') {
+    if (m === 'POST') { const b = route.request().postDataJSON() || {}; if (b.minutes < 5) return json({ error: 'Minutes between looks: a whole number from 5 to 1440.' }, 400); Object.assign(ISSUES, b); }
+    return json(ISSUES);
   }
   if (p === '/gw/code/profile') { if (m === 'POST') PROFILE = String((route.request().postDataJSON() || {}).text || '').trim(); return json({ text: PROFILE }); }
   if (p === '/gw/code/all') return json({ projects: [], bytes: 0, free: 1e11 });
@@ -183,6 +189,24 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agLoop').click());
       for (let i = 0; i < 30 && AGENT.loopguard !== false; i++) await page.waitForTimeout(100);
       check(AGENT.loopguard === false && await page.isHidden('#agLoopLimits'), `${name}: the loop breaker can be turned off, its limits hide`);
+      // Issues from GitHub: off by default, asks before it talks to GitHub, a refused value goes back.
+      ISSUES = mkIssues();
+      await page.evaluate(() => { document.querySelector('#setIssues').open = true; });
+      await page.waitForFunction(() => document.querySelector('#isLabel').value === 'local', null, { timeout: 3000 }).catch(() => {});
+      check(!(await page.isChecked('#isOn')) && await page.isHidden('#isCheck'), `${name}: picking up GitHub issues is off by default`);
+      await page.fill('#isRepo', 'owner/name'); await page.dispatchEvent('#isRepo', 'change');
+      for (let i = 0; i < 30 && ISSUES.repo !== 'owner/name'; i++) await page.waitForTimeout(100);
+      check(ISSUES.repo === 'owner/name', `${name}: the repo for issues is saved`);
+      await page.evaluate(() => document.querySelector('#isOn').click());
+      check(await page.isVisible('#privSheet') && !ISSUES.on, `${name}: picking up issues asks before leaving private mode`);
+      await page.click('#privYes');
+      for (let i = 0; i < 30 && !ISSUES.on; i++) await page.waitForTimeout(100);
+      await page.waitForFunction(() => !document.querySelector('#isCheck').hidden, null, { timeout: 3000 }).catch(() => {});
+      check(ISSUES.on && await page.isVisible('#isCheck'), `${name}: picking up issues turns on`);
+      await page.fill('#isMinutes', '1'); await page.dispatchEvent('#isMinutes', 'change');
+      await page.waitForFunction(() => document.querySelector('#isMinutes').value === '10', null, { timeout: 3000 }).catch(() => {});
+      check(await page.inputValue('#isMinutes') === '10', `${name}: a refused number of minutes goes back`);
+      await page.evaluate(() => document.querySelector('#setIssues').scrollIntoView()); await shot('issues');
       // Memory shared with Chat: both switches on by default; turning auto-save off reaches the gateway.
       MEMAUTO = true; MEMON = true;
       check(await page.isChecked('#agMem') && await page.isChecked('#agMemAuto') && /Shared with Chat/.test(await page.textContent('#agMemNote')), `${name}: Code shows the shared memory switches, on`);

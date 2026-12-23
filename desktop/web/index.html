@@ -648,6 +648,20 @@
             </div>
             <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
           </details>
+          <details class="set-agent" id="setIssues">
+            <summary><b>Issues from GitHub</b><small id="isState">off</small></summary>
+            <div class="toggles">
+              <label class="toggle"><span><b>Pick up issues by itself</b><small>Label an issue on GitHub and the agent starts on it here, one at a time, when the GPU is free. Commands still wait for your OK unless you approve them all above.</small></span><input type="checkbox" id="isOn"><span class="switch"></span></label>
+            </div>
+            <div class="ag-loop">
+              <label><span>Repo (public)</span><input class="text-input wide" type="text" id="isRepo" placeholder="owner/name" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+              <label><span>Project it works in</span><select class="text-input wide" id="isProject"></select></label>
+              <label><span>Label that means "start"</span><input class="text-input wide" type="text" id="isLabel" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="50"></label>
+              <label><span>Whose issues and labels count (empty: the repo's owner)</span><input class="text-input wide" type="text" id="isPeople" placeholder="name, name" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+              <label><span>Minutes between looks</span><input class="text-input" type="number" id="isMinutes" inputmode="numeric" min="5" max="1440" step="1"></label>
+            </div>
+            <div class="set-apply"><span id="isNote"></span><button class="btn" id="isCheck" type="button">Look now</button></div>
+          </details>
           <details class="set-agent" id="setLook">
             <summary><b>Look</b><small>this device only</small></summary>
             <div class="toggles">

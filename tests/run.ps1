@@ -46,6 +46,7 @@ if ($Layer -eq 'fast') {
     Step 'Code skills: name checks, save/read/delete, built-in listing (code_skills_test.ps1)' { & $ps 'code_skills_test.ps1' }
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
+    Step 'Issues from GitHub: who may start work, one at a time, waits for the GPU (issues_test.ps1)' { & $ps 'issues_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }

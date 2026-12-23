@@ -30,6 +30,7 @@
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/notify, POST /gw/notify {on, server, topic, details, quiet, types} | newtopic | test | send {text}   phone pings via ntfy (gw\notify.ps1)
 #   POST /gw/agent/job {session, mode, prompt, note, options} | /gw/agent/job/cancel   the Code agent's Studio jobs (gw\agentjob.ps1)
+#   GET  /gw/code/issues, POST /gw/code/issues {on, repo, project, label, people, minutes} | /gw/code/issues/check   issues the agent picks up (gw\issues.ps1)
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
@@ -265,6 +266,8 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\agentguard.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
 . "$Root\gw\agentjob.ps1"
+# Code picks up the GitHub issues you label (GET/POST /gw/code/issues).
+. "$Root\gw\issues.ps1"
 
 function Reap-LlmJobs {
     for ($i = $LlmJobs.Count - 1; $i -ge 0; $i--) {
@@ -326,6 +329,7 @@ while ($listener.IsListening) {
     try { Tick-Energy } catch { Log "energy error: $_" }; Lap-Check 'Tick-Energy'
     try { Tick-Notify } catch { Log "notify error: $_" }; Lap-Check 'Tick-Notify'
     if ($AgentJobs.Count) { try { Tick-AgentJob } catch { AgentJob-Error "$_" }; Lap-Check 'Tick-AgentJob' }
+    try { Tick-Issues } catch { Log "issues error: $_"; Issues-Rest "Something went wrong: $_" }; Lap-Check 'Tick-Issues'
     if ($CodeApplyAgain) { try { Tick-CodeApply } catch { Log "code apply error: $_"; $script:CodeApplyAgain = $false } }
     if ($LlmJobs.Count) { try { Reap-LlmJobs } catch { Log "llm proxy error: $_" } }
     if ($FileJobs.Count) { try { Reap-FileJobs } catch { Log "file send error: $_" } }

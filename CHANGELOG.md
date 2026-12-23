@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-23: Code can pick up GitHub issues by itself (Code > Settings > **Issues from GitHub**, off by default): label an issue and the agent starts on it in the project you chose, one at a time, when the GPU is free. Only issues written and labeled by people on your list count. `handoff.ps1 start -Issue 12` labels it `working` and puts `Closes #12` in the PR.
 - 2026-12-23: Simpler hand-off between AI sessions: every task here starts and ends with `scripts\handoff.ps1`, run by the AI itself. `start` gets the newest version, makes a branch and shows the open PRs with their notes; `finish` refuses to leave uncommitted files or a missing changelog line behind, scans, pushes and opens a draft PR whose description is the hand-off note. `HANDOFF.md` is gone (every session overwrote it, and it was out of date after each merge). Test: `tests\handoff_test.ps1`.
 - 2026-12-23: Fix: four places in Studio still said "Archive" after the rename to "Gallery" (the source picker's button and hint, and two "Lost track" messages).
 - 2026-12-23: Added `desktop\tools\download-gguf.ps1`: downloads GGUF files from a Hugging Face repo into the models folder, resumable.

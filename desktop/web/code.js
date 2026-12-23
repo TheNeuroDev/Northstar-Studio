@@ -927,6 +927,29 @@ const Code = (() => {
   $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
   // The gateway reads this switch on every job, so it needs no workspace restart.
   $('#agStudio').onchange = async e => { try { ag = await post('/gw/code/settings', { studio: e.target.checked }); } catch (x) { toast(x.message, 'error'); } renderAgent(); };
+  // Issues from GitHub (gw\issues.ps1): its own small settings, used at the next look, no restart.
+  async function loadIssues() {
+    try { const [i, p] = await Promise.all([req('/gw/code/issues'), req('/gw/code/projects')]); renderIssues(i, p.projects); }
+    catch (e) { $('#isNote').textContent = e.message; }
+  }
+  function renderIssues(i, projects) {
+    $('#isOn').checked = i.on; $('#isState').textContent = i.on ? 'on' : 'off'; $('#isRepo').value = i.repo; $('#isLabel').value = i.label;
+    $('#isPeople').value = i.people.join(', '); $('#isMinutes').value = i.minutes; $('#isCheck').hidden = !i.on;
+    const s = $('#isProject');
+    if (projects) s.replaceChildren(new Option('Pick one', ''), ...projects.map(p => new Option(p.name, p.name)));
+    s.value = i.project;
+    $('#isNote').textContent = i.on ? (i.note || 'Looking…') : 'Off. Nothing is sent to GitHub.';
+  }
+  const isSave = async (body, path = '/gw/code/issues') => {
+    try { renderIssues(await post(path, body)); if ($('#isOn').checked) setTimeout(loadIssues, 4000); }
+    catch (e) { toast(e.message, 'error'); loadIssues(); }
+  };
+  $('#setIssues').ontoggle = e => { if (e.target.open) loadIssues(); };
+  $('#isOn').onchange = async e => { const on = e.target.checked; if (on && !await askOutside('Picking up issues', 'GitHub (the repo and label names)')) { e.target.checked = false; return; } isSave({ on }); };
+  for (const [id, key] of [['#isRepo', 'repo'], ['#isProject', 'project'], ['#isLabel', 'label']]) $(id).onchange = e => isSave({ [key]: e.target.value });
+  $('#isPeople').onchange = e => isSave({ people: e.target.value.split(',') });
+  $('#isMinutes').onchange = e => isSave({ minutes: Number(e.target.value) });
+  $('#isCheck').onclick = () => isSave({}, '/gw/code/issues/check');
   // The red switches ask first, in plain words; turning one off never asks. Every safety guard is the user's choice.
   function askDanger(title, lead, items) {
     const d = $('#dangerSheet');

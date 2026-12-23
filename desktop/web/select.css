@@ -89,3 +89,5 @@ dialog.priv-sheet { width: min(520px, calc(100vw - 32px)); }
 .ag-loop[hidden] { display: none; }
 .ag-loop label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--faint); }
 .ag-loop input { flex: none; width: 72px; }
+.ag-loop .wide { flex: none; width: min(220px, 55%); }
+#isCheck[hidden] { display: none; }
