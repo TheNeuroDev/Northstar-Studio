@@ -2,11 +2,12 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 start                      # newest code + open PRs with their notes
 #   powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 start -Task short-name     # the same, then a new branch (or carry on that PR's branch)
 #   powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 finish -Title "What changed"  # checks, push, draft PR
+# start -Task short-name -Issue 12 does that for a GitHub issue: labels it `working` and puts "Closes #12" in the note.
 # finish reads the note from .handoff.md (gitignored; start writes the template). It never merges, deploys or force-pushes.
 # Each stop says why. Skip one on purpose: -Force (start with unsaved work), -NoChangelog, -NoCheck (the check-before-push scan).
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidateSet('start', 'finish')][string]$Step,
-    [string]$Task, [string]$Title, [switch]$Force, [switch]$NoChangelog, [switch]$NoCheck
+    [string]$Task, [int]$Issue, [string]$Title, [switch]$Force, [switch]$NoChangelog, [switch]$NoCheck
 )
 $ErrorActionPreference = 'Continue'   # git writes progress to stderr; exit codes are checked instead
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -29,6 +30,7 @@ $branch = git branch --show-current
 $dirty = @(git status --porcelain)
 
 if ($Step -eq 'start') {
+    if ($Issue -and -not $Task) { Stop-Here 'give the issue a branch name too: -Task short-name' }
     if (-not $Force) {
         if ($dirty) { $dirty | Out-Host; Stop-Here 'these files are not committed. Wrap up that work first.' }
         $unpushed = @(git log --branches --not --remotes=origin --format='%h %D %s')
@@ -49,7 +51,13 @@ if ($Step -eq 'start') {
         Git-Ok "Switching to $Task"
         if ($local -and $remote) { git merge --ff-only --quiet "origin/$Task"; Git-Ok "Updating $Task" }
         elseif ($local) { git merge --ff-only --quiet origin/main; if ($LASTEXITCODE) { Stop-Here "$Task was used before and has its own old commits. Pick another name." } }
-        [IO.File]::WriteAllText($Note, $(if ($old) { "$Todo Bring this note up to date, then delete this line.`n`n$old`n" } else { $Template }), $Utf8)
+        $text = if ($old) { "$Todo Bring this note up to date, then delete this line.`n`n$old`n" } else { $Template }
+        if ($Issue -and $text -notmatch "(?i)closes #$Issue\b") { $text = "Closes #$Issue`n`n$text" }
+        [IO.File]::WriteAllText($Note, $text, $Utf8)
+        if ($Issue -and $gh) {
+            gh api -X POST "repos/{owner}/{repo}/issues/$Issue/labels" -f 'labels[]=working' | Out-Null
+            if ($LASTEXITCODE) { Write-Host "Could not label issue #$Issue 'working' (see above): another AI may pick it up too." -ForegroundColor Yellow }
+        }
         Write-Host "On branch $Task." -ForegroundColor Green
     }
     Write-Host "`n== Newest changes on main"
