@@ -6,8 +6,10 @@
 const Fit = (() => {
   const USES = [['', 'All'], ['chat', 'Chat'], ['coding', 'Coding'], ['reasoning', 'Reasoning'], ['multimodal', 'Vision']];
   // "Strongest recent": the biggest models of the last year that this PC still runs at a comfortable speed come first.
-  // llmfit's own score favors small models, which hid what a PC can really run.
-  const recent = m => (m.date || '') > new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10) && m.tps >= 15 && m.fit !== 'marginal';
+  // llmfit's own score favors small models, which hid what a PC can really run. MoE models split between GPU and RAM get
+  // a lower bar: llmfit estimated 8 tok/s for a 35B one that a 12 GB card really ran at over 30. Q1/Q2 files are squeezed so
+  // hard that a bigger model is no longer a better one, so they don't count as strong. All of them stay in the list.
+  const recent = m => (m.date || '') > new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10) && m.tps >= (m.run === 'moe_offload' ? 5 : 15) && m.fit !== 'marginal' && !/^I?Q[12]/i.test(m.quant || '');
   const SORTS = { strong: ['Strongest recent', (a, b) => recent(b) - recent(a) || b.params_b - a.params_b || b.repos.length - a.repos.length],
                   score: ['llmfit score', (a, b) => b.score - a.score], tps: ['Fastest', (a, b) => b.tps - a.tps],
                   params: ['Biggest', (a, b) => b.params_b - a.params_b], date: ['Newest', (a, b) => (b.date || '').localeCompare(a.date || '')] };

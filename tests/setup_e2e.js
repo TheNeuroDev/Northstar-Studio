@@ -26,7 +26,8 @@ function gateway(S) {
     if (p === '/gw/models/use') { const l = body.role === 'chat' ? 'Chat' : 'Code'; for (const f of S.files) { f.used = f.used.filter(x => x !== l); if (f.path === body.path) f.used.push(l); } return json({ ok: true, name: body.path }); }
     if (p === '/gw/models/fit') return json({ installed: true, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 }, models: [
       { name: 'org/Old-70B', params: '70B', params_b: 70, fit: 'marginal', run: 'cpu_offload', score: 50, tps: 2, date: '2020-01-01', caps: [], repos: ['a/Old-70B-GGUF'], quant: 'Q2_K' },
-      { name: 'org/New-35B-A3B-Example', params: '35B', params_b: 35, moe: true, fit: 'good', run: 'moe_offload', score: 70, tps: 38, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/New-35B-GGUF'], quant: 'Q4_K_M' }] });
+      { name: 'org/New-35B-A3B-Example', params: '35B', params_b: 35, moe: true, fit: 'good', run: 'moe_offload', score: 70, tps: 8, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/New-35B-GGUF'], quant: 'Q4_K_M' },
+      { name: 'org/Squeezed-80B', params: '80B', params_b: 80, moe: true, fit: 'good', run: 'moe_offload', score: 60, tps: 24, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/Squeezed-80B-GGUF'], quant: 'Q2_K' }] });
     if (p === '/gw/models/hf') return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] });
     if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
     if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
@@ -67,7 +68,7 @@ function gateway(S) {
     await shot('1-welcome'); await next();
     ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-note')) && /Run the voice setup/.test(await page.textContent('.wc-body')), `${sz}: the PC check shows the hardware and how to add what is missing`);
     await shot('2-pc'); await next(); await page.waitForSelector('.fit-row');
-    ok(/New-35B/.test(await page.locator('.fit-row b').first().textContent()), `${sz}: a strong model that runs well comes before a bigger one that crawls`);
+    ok(/New-35B/.test(await page.locator('.fit-row b').first().textContent()), `${sz}: a strong model that runs well comes before bigger ones that crawl or are squeezed to Q2`);
     await page.click('.wc-more summary'); await page.fill('.wc-more input[type=number] >> nth=0', '65536'); await page.press('.wc-more input[type=number] >> nth=0', 'Tab');
     ok(!(await page.locator('.wc-more .wc-field').nth(1).isVisible()), `${sz}: the layer count hides while fitting is automatic`);
     await page.locator('.wc-more .toggle').click(); await page.waitForTimeout(200);
