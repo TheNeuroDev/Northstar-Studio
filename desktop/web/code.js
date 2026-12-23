@@ -731,7 +731,7 @@ const Code = (() => {
   function renderAgent() {
     if (!ag) return;
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
-    $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false;
+    $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false; $('#agFresh').checked = ag.freshsummary !== false;
     $('#agLoopReads').value = ag.loop_reads || 3; $('#agLoopCompactions').value = ag.loop_compactions || 3; $('#agLoopLimits').hidden = ag.loopguard === false;
     $('#agAboutPc').checked = ag.aboutpc !== false; $('#agStudio').checked = ag.studio !== false;
     // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
@@ -921,6 +921,7 @@ const Code = (() => {
   $('#agHabits').onchange = e => agSave({ habits: e.target.checked });
   $('#agBigJobs').onchange = e => agSave({ bigjobs: e.target.checked });
   $('#agLoop').onchange = e => agSave({ loopguard: e.target.checked });
+  $('#agFresh').onchange = e => agSave({ freshsummary: e.target.checked });
   for (const [id, key] of [['#agLoopReads', 'loop_reads'], ['#agLoopCompactions', 'loop_compactions']]) {
     $(id).onchange = e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 99) agSave({ [key]: n }); else { toast('Use a whole number from 1 to 99.', 'error'); renderAgent(); } };
   }

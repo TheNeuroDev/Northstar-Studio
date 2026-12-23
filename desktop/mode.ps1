@@ -375,6 +375,8 @@ function Sync-OpenCodeConfig {
             models = [ordered]@{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 }; capabilities = [ordered]@{ input = $ocInput } } }
         } }
         instructions = @((Join-Path $dir 'northstar-rules.md'))
+        # The chat's summary: written when the context is full, or ahead of time (then it misses the work done since).
+        compaction = [ordered]@{ background = (-not $cs.freshsummary) }
         skills = $skills.paths
         mcp = [ordered]@{ servers = $b.mcp }
         permissions = $perm.ToArray()

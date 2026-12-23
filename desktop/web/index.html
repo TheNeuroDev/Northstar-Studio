@@ -613,6 +613,7 @@
                   <label><span>Reads of the same code before it steps in</span><input class="text-input" type="number" id="agLoopReads" inputmode="numeric" min="1" max="99" step="1"></label>
                   <label><span>Chat compactions without a change before it stops the run</span><input class="text-input" type="number" id="agLoopCompactions" inputmode="numeric" min="1" max="99" step="1"></label>
                 </div>
+                <label class="toggle"><span><b>Up-to-date summaries</b><small>When a chat fills the model's memory, it is summarized right then, so it keeps up with the latest work. Pauses the chat for about a minute each time. Off: written early, with no pause, but it can miss recent work.</small></span><input type="checkbox" id="agFresh"><span class="switch"></span></label>
                 <label class="toggle"><span><b>Tell it about this PC</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
               </div>
               <div id="agMemBox">
