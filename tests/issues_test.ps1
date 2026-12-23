@@ -31,8 +31,9 @@ function Issues-Get($p) {
     return Reply @($Issues.ToArray()) $GhCode
 }
 $Issues = New-Object System.Collections.ArrayList; $Events = @{}; $Pulls = @()
+# foreach statements, not ForEach-Object: what a pipeline hands out is wrapped, and Windows PowerShell's serializer refuses it.
 function Add-Issue($n, $author, $by, $ev, [string[]]$labels = @('local')) {
-    [void]$Issues.Add(@{ number = $n; title = "title $n"; body = "body $n"; user = @{ login = $author }; labels = @($labels | ForEach-Object { @{ name = $_ } }) })
+    [void]$Issues.Add(@{ number = $n; title = "title $n"; body = "body $n"; user = @{ login = $author }; labels = @(foreach ($l in $labels) { @{ name = $l } }) })
     $Events["$n"] = @(@{ id = 1; event = 'closed'; actor = @{ login = 'owner' } }, @{ id = $ev; event = 'labeled'; actor = @{ login = $by }; label = @{ name = 'local' } })
 }
 function Look($ticks = 12) { $script:Posts = @(); $script:Asked = @(); $IssueRun.stage = 'idle'; $IssueRun.next = [datetime]::MinValue; for ($i = 0; $i -lt $ticks; $i++) { Tick-Issues; if ($IssueRun.stage -eq 'gpu') { $IssueRun.next = [datetime]::MinValue } } }
@@ -67,7 +68,7 @@ try {
     Look; Check 'labeled again: runs again in a new chat' ($Posts.Count -eq 2 -and $Posts[0][1].id -match '16$')
     $Issues.RemoveAt($Issues.Count - 1); Look; Check 'closed: no longer waited for' ((Get-Issues).last -eq 0)
 
-    $Issues.Clear(); Add-Issue 9 'owner' 'owner' 20; $Events['9'] = @(@(1..100 | ForEach-Object { @{ id = $_; event = 'renamed' } })); $IssueRun.queue = @()
+    $Issues.Clear(); Add-Issue 9 'owner' 'owner' 20; $Events['9'] = @(foreach ($k in 1..100) { @{ id = $k; event = 'renamed' } }); $IssueRun.queue = @()
     $script:pages = 0; Look 4; Check 'a long history is read to its end' (@($Asked | Where-Object { $_ -match 'page=2' }).Count -eq 1)
     $GhCode = 403; Look; Check "GitHub's limit: says so and waits" ($IssueRun.note -match 'hourly limit' -and $IssueRun.stage -eq 'idle')
     [IO.File]::WriteAllText($IssuesFile, '{"on":true,"repo"'); Look; Check 'unreadable settings: stays off' (-not (Get-Issues).on -and -not $Asked.Count)
