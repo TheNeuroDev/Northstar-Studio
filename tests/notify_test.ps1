@@ -10,6 +10,7 @@ $LlmCfgDir = $tmp; $Root = $tmp; $Code = 'http://127.0.0.1:9'; $PublicHost = 'de
 $Json = New-Object Web.Script.Serialization.JavaScriptSerializer; $Utf8 = New-Object Text.UTF8Encoding($false)
 $Pending = @{}; $Tasks = @{}; $AgentJobs = New-Object System.Collections.ArrayList   # as gw\agentjob.ps1 sets it
 function Log($m) {}
+function Port-Listening($url) { $true }   # gw\engines.ps1; here Code always counts as running
 function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 . (Join-Path $PSScriptRoot '..\desktop\gw\notify.ps1')
 try {
