@@ -1,0 +1,249 @@
+"""Run one Studio > Model job: the local Chat model writes a CadQuery script, cad_worker.py builds it.
+
+Started by the gateway (gw\\model.ps1) with the Model engine's own Python (<Northstar>\\cad\\.venv, made by
+tools\\setup-cad.ps1):
+
+    python -I -u cad_run.py --status <status.json> --job <job folder> [--tries 3] [--limit 60] [--no-check]
+
+Input travels in environment variables, never on the command line:
+    NORTHSTAR_CAD_PROMPT   what to make, or what to change (empty: rebuild NORTHSTAR_CAD_SCRIPT as it is)
+    NORTHSTAR_CAD_SCRIPT   path of an earlier model.py to change or rebuild (optional)
+    NORTHSTAR_CAD_PARAMS   path of a JSON file of params to set before building (optional)
+    NORTHSTAR_CAD_LLM      the Chat model's OpenAI-style address (default http://127.0.0.1:8099/v1)
+    NORTHSTAR_CAD_MODEL    the model alias to ask (default northstar-chat)
+
+Progress goes to the status file the gateway polls:
+    {"status": "running|done|failed|cancelled", "stage": "write|build|done", "message": "...", "progress": 0.4,
+     "try": 1, "tries": 3, "error": "...", "result": {...cad_worker result...}}
+Cancel: create <status file>.cancel; the job stops at its next check (a running build is ended).
+
+Each try is one cad_worker.py process in <job>\\try-N, ended after --limit seconds. When a try fails, its error goes
+back to the Chat model, which fixes the script (up to --tries tries in all). The finished files are in the last
+try's folder, named in result.files; the gateway copies them into Studio's archive.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+# The builder gets a short environment: what Windows and Python need to start, and no proxy or key variables.
+KEEP_ENV = {"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA",
+            "APPDATA", "PROGRAMDATA", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "LANG"}
+WORKER = HERE / "cad_worker.py"
+
+SYSTEM = """You write CadQuery (Python) scripts that build one mechanical part.
+
+Rules:
+- Start with: import cadquery as cq
+- Then one dict named params with every dimension in millimetres, with plain snake_case names, for example
+  params = {"length": 80, "width": 40, "thickness": 5, "hole_diameter": 6.5}
+  Use params["name"] everywhere below; never repeat a number that is in params.
+- Build the part with cq.Workplane (box, cylinder, rect, circle, polygon, extrude, revolve, cutBlind, hole,
+  cboreHole, cskHole, fillet, chamfer, shell, union, cut, intersect, mirror, pushPoints, rarray, polarArray).
+- Put the finished solid in a variable named result.
+- Only import cadquery and math. No files, printing, exporting, show_object or other libraries.
+- Z is up. Center the part on the origin unless asked otherwise. Keep fillets smaller than the edges they round.
+- Real-world sizes: metric screw clearance holes (M3 3.4 mm, M4 4.5 mm, M5 5.5 mm, M6 6.6 mm) unless told.
+
+Answer with the whole script in one ```python block and nothing else."""
+
+FIX = """That script failed:
+{error}
+
+Fix it. Keep the same params names where you can, and keep what already worked. Answer with the whole script
+in one ```python block and nothing else."""
+
+CHANGE = """Here is the current script for this part:
+```python
+{script}
+```
+Change it: {prompt}
+
+Keep the params names that still apply. Answer with the whole script in one ```python block and nothing else."""
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Job:
+    def __init__(self, status: Path, tries: int):
+        self.status_path, self.cancel_path = status, Path(str(status) + ".cancel")
+        self.s = {"status": "running", "stage": "write", "message": "Starting", "progress": 0.02,
+                  "try": 0, "tries": tries, "error": "", "result": None}
+
+    def write(self, **kv) -> None:
+        self.s.update(kv)
+        tmp = Path(str(self.status_path) + ".tmp")
+        tmp.write_text(json.dumps(self.s), encoding="utf-8")
+        os.replace(tmp, self.status_path)
+
+    def check_cancel(self) -> None:
+        if self.cancel_path.exists():
+            raise Cancelled()
+
+
+def extract_code(text: str) -> str:
+    """The script from a chat answer: the longest ```python (or bare ```) block, else the answer itself."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    blocks = re.findall(r"```(?:python|py)?[ \t]*\n(.*?)```", text, flags=re.S)
+    if blocks:
+        return max(blocks, key=len).strip() + "\n"
+    return text.strip() + "\n"
+
+
+def ask_llm(messages: list[dict], job: Job, timeout: float) -> str:
+    """One chat completion from the local llama-server (OpenAI-style, no key, nothing leaves the PC).
+    Streams, so a cancel is seen between tokens rather than after the whole answer."""
+    base = os.environ.get("NORTHSTAR_CAD_LLM", "http://127.0.0.1:8099/v1").rstrip("/")
+    if not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", base):
+        raise RuntimeError("the Chat model address must be on this PC (127.0.0.1)")
+    body = {"model": os.environ.get("NORTHSTAR_CAD_MODEL", "northstar-chat"), "messages": messages,
+            "temperature": 0.2, "max_tokens": 6000, "stream": True}
+    req = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    out, start, last = [], time.time(), 0.0
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 - local address checked above
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(data)["choices"][0].get("delta") or {}
+                except (ValueError, KeyError, IndexError):
+                    continue
+                out.append(delta.get("content") or "")
+                now = time.time()
+                if now - last > 1.0:
+                    last = now
+                    job.check_cancel()
+                    n = sum(len(x) for x in out)
+                    thinking = not n and delta.get("reasoning_content")
+                    job.write(message="Thinking it through" if thinking else f"Writing the script ({n} characters)")
+                if now - start > timeout:
+                    raise RuntimeError(f"the Chat model took longer than {int(timeout)} s")
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"could not reach the Chat model ({e.reason}). Is it loaded?") from None
+    text = "".join(out)
+    if not text.strip():
+        raise RuntimeError("the Chat model gave an empty answer")
+    return text
+
+
+def build(script: Path, out: Path, params: Path | None, limit: float, check: bool, job: Job) -> dict:
+    """One cad_worker.py process, ended after limit seconds or on cancel."""
+    args = [sys.executable, "-I", "-u", str(WORKER), str(script), str(out)]
+    if params:
+        args += ["--params", str(params)]
+    if not check:
+        args.append("--no-check")
+    env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
+    env["PYTHONIOENCODING"] = "utf-8"
+    p = subprocess.Popen(args, cwd=str(out), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    start = time.time()
+    try:
+        while p.poll() is None:
+            time.sleep(0.25)
+            if job.cancel_path.exists():
+                raise Cancelled()
+            if time.time() - start > limit:
+                p.kill()
+                p.wait(10)
+                return {"ok": False, "kind": "build", "error": f"building took longer than {int(limit)} s (a loop "
+                        "that never ends, or far too much detail); make it simpler"}
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait(10)
+    res = out / "result.json"
+    if res.exists():
+        return json.loads(res.read_text(encoding="utf-8"))
+    err = (p.stderr.read() if p.stderr else b"").decode("utf-8", "replace").strip().splitlines()[-3:]
+    return {"ok": False, "kind": "build", "error": "the builder stopped: " + " ".join(err)[:800]}
+
+
+def run(a: argparse.Namespace) -> int:
+    job = Job(Path(a.status), a.tries)
+    root = Path(a.job)
+    root.mkdir(parents=True, exist_ok=True)
+    prompt = os.environ.get("NORTHSTAR_CAD_PROMPT", "").strip()
+    base_script = os.environ.get("NORTHSTAR_CAD_SCRIPT", "")
+    params_file = os.environ.get("NORTHSTAR_CAD_PARAMS", "")
+    old = Path(base_script).read_text(encoding="utf-8") if base_script else ""
+    try:
+        job.write()
+        if not prompt:   # rebuild an earlier script, with new params: no Chat model needed
+            if not old:
+                raise RuntimeError("nothing to build: no prompt and no earlier script")
+            out = root / "try-1"
+            out.mkdir(exist_ok=True)
+            (out / "input.py").write_text(old, encoding="utf-8")
+            job.write(stage="build", message="Building", progress=0.5, **{"try": 1})
+            r = build(out / "input.py", out, Path(params_file) if params_file else None, a.limit, a.check, job)
+            if not r.get("ok"):
+                raise RuntimeError(r.get("error") or "the build failed")
+            job.write(status="done", stage="done", message="Model ready", progress=1.0, result=r | {"dir": str(out)})
+            return 0
+        msgs = [{"role": "system", "content": SYSTEM},
+                {"role": "user", "content": CHANGE.format(script=old.strip(), prompt=prompt) if old else prompt}]
+        last_err = ""
+        for n in range(1, a.tries + 1):
+            job.check_cancel()
+            frac = (n - 1) / a.tries
+            job.write(stage="write", message="Writing the script" if n == 1 else f"Fixing the script (try {n} of {a.tries})",
+                      progress=0.05 + 0.9 * frac, **{"try": n})
+            answer = ask_llm(msgs, job, a.llm_timeout)
+            code = extract_code(answer)
+            out = root / f"try-{n}"
+            out.mkdir(exist_ok=True)
+            (out / "input.py").write_text(code, encoding="utf-8")
+            job.write(stage="build", message="Building the part" if n == 1 else f"Building try {n}",
+                      progress=0.05 + 0.9 * (frac + 0.6 / a.tries))
+            r = build(out / "input.py", out, None, a.limit, a.check, job)
+            if r.get("ok"):
+                job.write(status="done", stage="done", message="Model ready", progress=1.0, result=r | {"dir": str(out)})
+                return 0
+            last_err = r.get("error") or "unknown error"
+            (out / "error.txt").write_text(last_err, encoding="utf-8")
+            msgs += [{"role": "assistant", "content": "```python\n" + code + "```"},
+                     {"role": "user", "content": FIX.format(error=last_err)}]
+        raise RuntimeError(f"no working script after {a.tries} {'try' if a.tries == 1 else 'tries'}. Last error: {last_err}")
+    except Cancelled:
+        job.write(status="cancelled", message="Cancelled", error="Cancelled.")
+        return 1
+    except Exception as e:  # noqa: BLE001 - every failure is reported in the status file
+        job.write(status="failed", message="Failed", error=str(e)[:1500])
+        return 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--status", required=True)
+    ap.add_argument("--job", required=True)
+    ap.add_argument("--tries", type=int, default=3)
+    ap.add_argument("--limit", type=float, default=60)
+    ap.add_argument("--llm-timeout", type=float, default=600)
+    ap.add_argument("--no-check", dest="check", action="store_false")
+    a = ap.parse_args()
+    a.tries = max(1, min(10, a.tries))
+    a.limit = max(5.0, min(1800.0, a.limit))
+    return run(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

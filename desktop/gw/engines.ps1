@@ -151,6 +151,7 @@ function Installed {
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
     $v['clip'] = [bool](Clip-Installed)
+    $v['cad'] = [bool](Cad-Installed)
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v
 }

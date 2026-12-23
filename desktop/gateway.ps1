@@ -24,6 +24,8 @@
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
 #   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
+#   POST /gw/cad      {prompt, from?, params?, tries?, limit?, check?} -> {task}   Studio > Model: 3D CAD part (gw\cad.ps1; a prompt needs engine llm)
+#   POST /gw/cad/cancel {task}
 #   GET  /gw/health                 is Northstar OK? errors, disk, leftovers (gw\health.ps1)
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
@@ -255,6 +257,8 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\llmstream.ps1"
 # Studio > Clip: YouTube link -> short clips with autoclip (C:\AI\clip, tools\setup-clip.ps1).
 . "$Root\gw\clip.ps1"
+# Studio > Model: 3D CAD parts (CadQuery in C:\AI\cad, tools\setup-cad.ps1; scripts written by the Chat model).
+. "$Root\gw\cad.ps1"
 # Chat memory: notes to remember across chats (GET/POST /gw/memory*).
 . "$Root\gw\memory.ps1"
 # Phone pings through ntfy (GET/POST /gw/notify*).

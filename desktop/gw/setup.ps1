@@ -35,6 +35,7 @@ function Setup-Checks {
     & $add 'voice' 'Voice' $i['voice'] 'Run tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'music' 'Music' $i['music'] 'Run tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'clip' 'Clip' $i['clip'] 'Run tools\setup-clip.ps1 in the Northstar folder.'
+    & $add 'cad' 'Model (3D CAD)' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
     & $add 'code' 'Code workspace' $i['code'] 'Run tools\setup-code.ps1 in the Northstar folder (needs Tailscale).'
     return , $list.ToArray()
 }

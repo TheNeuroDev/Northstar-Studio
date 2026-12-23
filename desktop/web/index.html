@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="/clip-ai.css">
 <link rel="stylesheet" href="/models.css">
 <link rel="stylesheet" href="/setup.css">
+<link rel="stylesheet" href="/cad.css">
 </head>
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="vignette"></div><div class="grain"></div></div>
@@ -83,6 +84,7 @@
           <video id="finalVid" playsinline muted loop controls preload="metadata"></video>
         </div>
         <div class="audio-stage" id="audioStage"></div>
+        <div class="audio-stage cad-stage" id="cadStage"></div>
         <div class="bar" id="bar"></div>
         <div class="hud" id="hud" aria-live="polite">
           <span class="spinner"></span>
@@ -393,6 +395,52 @@
           <div class="label"><span>Your clips</span><span id="clipLibCount"></span></div>
           <div class="clip-list" id="clipList"></div>
         </div>
+      </div>
+
+      <!-- MODEL (3D CAD, cad.js) -->
+      <div class="panel" data-panel="cad" role="tabpanel">
+        <div class="panel-head"><h2>Make <em>a part</em></h2><span class="model">CadQuery · your Chat model</span></div>
+        <div class="field cad-from" id="cadFromField" hidden>
+          <div class="label"><span>Starting from</span><span id="cadFromSize"></span></div>
+          <div class="cad-from-row">
+            <span class="cad-from-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span>
+            <span class="cad-from-name" id="cadFromName"></span>
+            <button class="tool right" id="cadFromClear" type="button">New part</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="cadPrompt"><span id="cadPromptLabel">Describe the part</span><span id="cadCount">0</span></label>
+          <div class="prompt-wrap">
+            <textarea id="cadPrompt" class="text" placeholder="An L-bracket, 3 mm thick, 50 × 40 mm legs, two M5 holes 30 mm apart in each leg" spellcheck="true"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" data-surprise="cad" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Surprise me</button>
+              <button class="tool right" data-clear="cadPrompt" type="button">Clear</button>
+            </div>
+          </div>
+          <p class="hint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model needs to be loaded.</p>
+        </div>
+        <div class="field" id="cadParamsField" hidden>
+          <div class="label"><span>Dimensions</span><span>mm · change one and press Rebuild</span></div>
+          <div class="cad-params" id="cadParams"></div>
+        </div>
+        <details class="adv">
+          <summary>Settings <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="adv-body">
+          <div class="field">
+            <div class="label"><span>Tries to fix a script that fails</span><span>its error goes back to the Chat model</span></div>
+            <div class="seg" id="cadTries" role="group" aria-label="Tries"></div>
+          </div>
+          <div class="field">
+            <div class="label"><span>Time limit for each build</span><span>stops a script that never ends</span></div>
+            <div class="seg" id="cadLimits" role="group" aria-label="Time limit"></div>
+          </div>
+          <div class="toggles">
+            <label class="toggle"><span><b>Check scripts before they run</b><small>Only CadQuery and math: no files, network or other programs</small></span><input type="checkbox" id="cadCheck"><span class="switch"></span></label>
+          </div>
+          </div>
+        </details>
+        <p class="hint">Building runs on your desktop's CPU, not the GPU. You get STEP for SolidWorks, Fusion or FreeCAD, STL and 3MF for printing, a GLB and the script itself.</p>
+        <div class="note" id="cadNote" hidden></div>
       </div>
 
       <div class="go-wrap">
@@ -719,6 +767,7 @@
     <img id="lbImg" alt="">
     <video id="lbVid" playsinline controls loop preload="metadata" hidden></video>
     <div id="lbAudio" hidden></div>
+    <div class="lb-cad" id="lbCad" hidden></div>
     <button class="lb-nav prev" id="lbPrev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
     <button class="lb-nav next" id="lbNext" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
   </div>
@@ -960,6 +1009,7 @@
 <script src="/status.js"></script>
 <script src="/studio.js"></script>
 <script src="/archive.js"></script>
+<script src="/cad.js"></script>
 <script src="/views.js"></script>
 <script src="/chat.js"></script>
 <script src="/code.js"></script>

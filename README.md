@@ -41,7 +41,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
   <tr>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
-      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips and experimental video. Your GPU does the work, and the files never leave home.</p>
+      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips, 3D CAD parts and experimental video. Your GPU does the work, and the files never leave home.</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">

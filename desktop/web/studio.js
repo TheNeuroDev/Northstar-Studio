@@ -2,9 +2,9 @@
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 /* ---------------- composer ---------------- */
-const T = { image: $('#imgPrompt'), edit: $('#editPrompt'), video: $('#vidPrompt'), voice: $('#voiceText'), music: $('#musicPrompt'), clip: $('#clipUrl') };
-const TKEY = { image: 'prompt', edit: 'prompt', video: 'prompt', voice: 'text', music: 'prompt', clip: 'prompt' };
-const COUNT = { image: '#imgCount', edit: '#editCount', video: '#vidCount', voice: '#voiceCount', music: '#musicCount', clip: '#clipUrlState' };
+const T = { image: $('#imgPrompt'), edit: $('#editPrompt'), video: $('#vidPrompt'), voice: $('#voiceText'), music: $('#musicPrompt'), clip: $('#clipUrl'), cad: $('#cadPrompt') };
+const TKEY = { image: 'prompt', edit: 'prompt', video: 'prompt', voice: 'text', music: 'prompt', clip: 'prompt', cad: 'prompt' };
+const COUNT = { image: '#imgCount', edit: '#editCount', video: '#vidCount', voice: '#voiceCount', music: '#musicCount', clip: '#clipUrlState', cad: '#cadCount' };
 
 function segButtons(container, items, get, set) {
   const box = $(container); box.innerHTML = '';
@@ -42,7 +42,7 @@ function buildComposer() {
   // text areas
   for (const [mode, ta] of Object.entries(T)) {
     ta.value = cfg[mode][TKEY[mode]] || '';
-    ta.addEventListener('input', () => { cfg[mode][TKEY[mode]] = ta.value; save(); autosize(ta); countFor(mode); if (mode === 'voice') syncGo(); });
+    ta.addEventListener('input', () => { cfg[mode][TKEY[mode]] = ta.value; save(); autosize(ta); countFor(mode); if (mode === 'voice' || mode === 'cad') syncGo(); });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
   }
   const lyr = $('#musicLyrics');
@@ -103,6 +103,7 @@ $('#clipLen').value = Math.max(0, CLIP_LENS.indexOf(cfg.clip.len || 0));
 $('#clipLen').addEventListener('input', e => { cfg.clip.len = CLIP_LENS[+e.target.value] || 0; save(); syncComposer(); });
   segButtons('#clipRatios', CLIP_RATIOS, () => cfg.clip.ratio, k => { cfg.clip.ratio = k; });
   segButtons('#clipStyles', CLIP_STYLES, () => cfg.clip.style, k => { cfg.clip.style = k; });
+  cadBuild();
   T.clip.addEventListener('input', () => { if (/\n/.test(T.clip.value)) { T.clip.value = T.clip.value.replace(/\s+/g, ''); cfg.clip.prompt = T.clip.value; save(); } syncGo(); });
   T.clip.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); go(); } });   // Ctrl+Enter: the shared handler
   $('#clipPaste').onclick = async () => {
@@ -194,6 +195,7 @@ function syncComposer() {
     $('#clipLenHint').textContent = r ? `Clips run ${r[0]}–${r[1]} seconds and end on a full sentence.` : 'Auto: 20–75 seconds, whatever fits each moment.';
     $('#clipLen').style.setProperty('--p', (i / (CLIP_LENS.length - 1) * 100) + '%'); }
   $('#clipStyleNote').textContent = CLIP_STYLE_NOTE[cfg.clip.style] || '';
+  cadSync();
   for (const box of $$('.seg, .seed')) if (box._sync) box._sync();
   // notes
   const i = (S.st && S.st.installed) || {};
@@ -217,6 +219,7 @@ function syncGo() {
   else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status === 'uploading') { label = `Uploading… ${clipUpPct()}%`; disabled = true; }
   else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status !== 'ready') { label = 'Choose the video again'; disabled = true; }
   else if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(T.clip.value.trim())) { label = 'Paste a video link'; disabled = true; }
+  else if (mode === 'cad' && cadGoLabel()) [label, sub, disabled] = cadGoLabel();   // a running job, or Change / Rebuild an earlier model (Rebuild needs no AI)
   else if (S.pending && sameNeed(S.pending.need, need)) { label = 'Loading model…'; disabled = true; }
   else if (isReady(need)) {
     if (need.engine === 'image' && S.jobs.size) label = 'Add to queue';
@@ -480,15 +483,17 @@ $('#vSave').onclick = async () => {
 function go(over) {
   const mode = cfg.mode;
   const ta = T[mode];
-  const needsText = (mode !== 'music' || !cfg.music.instrumental) && !(mode === 'clip' && cfg.clip.source === 'file');
+  const needsText = (mode !== 'music' || !cfg.music.instrumental) && !(mode === 'clip' && cfg.clip.source === 'file') && !(mode === 'cad' && cadFrom());
   if (needsText && !ta.value.trim() && !(over && over.prompt)) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'edit' && !S.src.edit) { shake($('.src[data-src="edit"]')); return; }
   if (mode === 'clip' && cfg.clip.source === 'file' && !(S.clipUp && S.clipUp.status === 'ready')) { shake($('#clipFile')); return; }
   if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(ta.value.trim())) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'clip' && clipTask()) { toast('A clip job is already running.', 'info'); return; }
+  if (mode === 'cad' && cadTask()) { toast('A model is already being made.', 'info'); return; }
+  if (mode === 'cad' && cadRebuild()) { runCad(snapshot(mode, over)); return; }   // new dimensions only: CadQuery rebuilds the script, no Chat model needed
   if (!installed(mode)) { toast('That model is still downloading on your desktop.', 'info'); return; }
   const m = MODES.find(x => x.key === mode), need = needFor(mode);
-  const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic, clip: runClip }[mode];
+  const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic, clip: runClip, cad: runCad }[mode];
   const snap = snapshot(mode, over);
   ensure(need, needLabel(need), () => run(snap));
   if (S.pending) S.pending.mode = mode;
@@ -658,8 +663,8 @@ function runUpscale(it) {
 }
 
 /* ---------------- background work: sd jobs + gateway tasks ---------------- */
-const TASK_LABEL = { clip: 'Clipping', voice: 'Speaking', music: 'Composing', upscale: 'Upscaling 4×' };
-const TASK_TITLE = { clip: 'Video link', voice: 'Voice', music: 'Instrumental', upscale: 'Image' };
+const TASK_LABEL = { clip: 'Clipping', voice: 'Speaking', music: 'Composing', upscale: 'Upscaling 4×', cad: 'Modeling' };
+const TASK_TITLE = { clip: 'Video link', voice: 'Voice', music: 'Instrumental', upscale: 'Image', cad: 'Model' };
 function addTask(id, kind, label, title, source) {
   S.seen.add(id);
   S.tasks.set(id, { id, kind, label, title, source, t0: Date.now(), status: 'running', stage: 'starting', progress: '', errors: 0 });
@@ -706,7 +711,7 @@ async function pump() {
           else if (d.status === 'cancelled') { S.tasks.delete(t.id); toast('Cancelled.', 'info', 2000); afterWork(); }
         } catch (e) {
           // 404: the gateway doesn't know this job, so it restarted (an update or a crash) and the job ended with it.
-          if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
+          if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale', cad: 'the model' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
           else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in your gallery.', 'error', 6000); afterWork(); }
         }
       }
@@ -749,6 +754,7 @@ async function onTaskDone(t, entry, d) {
   if (!S.jobs.size && !S.tasks.size) hideProgress();
   const it = (entry && S.gallery.find(g => g.id === entry.id)) || entry;
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
-  const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image' }[t.kind] || 'Result';
+  if (t.kind === 'cad') cadAfterDone(it);   // the next prompt changes this part
+  const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: 'Model' }[t.kind] || 'Result';
   toast(`${what} saved to your desktop · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
 }
