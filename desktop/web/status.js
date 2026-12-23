@@ -28,6 +28,7 @@ function installed(mode) {
 const switching = () => !!(S.st && S.st.switching && !['done', 'error'].includes(S.st.switching.stage));
 function isReady(n) {
   const st = S.st; if (!st || !S.reachable) return false;
+  if (n.engine === 'talk') return st.engine === 'llm' && !!st.ready && !!st.talk_ready && !switching();   // Chat model + voice (mode.ps1 talk)
   return st.engine === n.engine && !!st.ready && (!n.profile || st.profile === n.profile) && !switching();
 }
 const sameNeed = (a, b) => a && b && a.engine === b.engine && (a.profile || null) === (b.profile || null);
@@ -135,7 +136,7 @@ function renderEngine() {
     else if (switching()) { state = 'switching'; a = 'Loading'; b = ' ' + needLabel(sw) + '…'; }
     else if (st.engine === 'off') { state = st.llm ? 'llm' : 'idle'; a = st.llm ? 'GPU on Chat' : 'GPU idle'; b = ''; }
     else if ((st.engine === 'llm' || st.engine === 'code') && !st.ready) { state = 'starting'; a = 'Starting'; b = st.engine === 'code' ? ' Code…' : ' Chat…'; }
-    else if (st.engine === 'llm' || st.engine === 'code') { state = 'llm'; a = '<b>' + (st.engine === 'code' ? 'Code' : 'Chat') + '</b>'; b = ' · ready'; }
+    else if (st.engine === 'llm' || st.engine === 'code') { state = 'llm'; a = '<b>' + (st.engine === 'code' ? 'Code' : 'Chat') + '</b>'; b = st.engine === 'llm' && st.talk ? ' + voice · ready' : ' · ready'; }
     else if (!st.ready) { state = 'starting'; a = 'Starting'; b = ' ' + (st.engine === 'image' ? 'images' : ENGINE_LABEL[st.engine]) + '…'; }
     else {
       state = 'ready';

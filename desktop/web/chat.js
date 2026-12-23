@@ -91,7 +91,9 @@ const CHAT_IDEAS = [
   'Summarise the trade-offs between Rust and Go for a CLI tool'
 ];
 const Chat = (() => {
-  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, attach: [], editFrom: null, loaded: false, saveT: null, modelWait: null };
+  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, attach: [], editFrom: null, loaded: false, saveT: null, modelWait: null, tap: null };
+  // Talk mode (talk.js): the answer is read aloud, so ask for speech, not a document.
+  const TALK_PROMPT = 'The user is talking to you out loud and your reply is spoken by a voice. Answer in short, natural spoken sentences. No Markdown, lists, tables, emoji or code unless the user asks for them; say numbers and symbols the way a person would.';
   const newId = () => 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const mid = () => 'm' + Math.random().toString(36).slice(2, 10);
   const pref = store.get('chatPrefs', { think: false, preset: 'general', temp: 0.7 });
@@ -445,9 +447,9 @@ const Chat = (() => {
   }
 
   /* ----- talking to the model ----- */
-  function apiMessages(list) {
+  function apiMessages(list, talk) {
     const c = C.cur, out = [];
-    const sys = [memPrompt(), (c.system || '').trim()].filter(Boolean).join('\n\n');
+    const sys = [memPrompt(), (c.system || '').trim(), talk ? TALK_PROMPT : ''].filter(Boolean).join('\n\n');
     if (sys) out.push({ role: 'system', content: sys });
     for (const m of list) {
       if (m.error || (m.role === 'assistant' && !m.text)) continue;
@@ -476,14 +478,27 @@ const Chat = (() => {
   const pageId = Math.random().toString(36).slice(2, 12);
   // Waits ms, then until the page is on screen (a sleeping phone can't reconnect).
   const visibleSoon = async ms => { await sleep(ms); while (document.hidden) await sleep(300); };
-  async function reply() {
+  async function reply(talk) {
     const c = C.cur;
     const history = c.messages.slice();
     const m = { id: mid(), role: 'assistant', text: '', reasoning: '', pending: true, at: Date.now() };
     c.messages.push(m); render(true);
-    const body = JSON.stringify({ model: 'northstar-chat', messages: apiMessages(history), stream: true, stream_options: { include_usage: true },
-      temperature: +c.temp || 0.7, top_p: pref.think ? 0.95 : 0.8, top_k: 20, chat_template_kwargs: { enable_thinking: !!pref.think } });
+    const think = !!pref.think && !talk;   // Talk answers at once: reasoning first would leave a long silence
+    const body = JSON.stringify({ model: 'northstar-chat', messages: apiMessages(history, talk), stream: true, stream_options: { include_usage: true },
+      temperature: +c.temp || 0.7, top_p: think ? 0.95 : 0.8, top_k: 20, chat_template_kwargs: { enable_thinking: think } });
     await follow(c, m, false, body);
+    return m;
+  }
+  // Talk mode: one spoken turn in the open chat. tap(text) gets the answer so far while it is written; the turn is
+  // saved like any other. Returns the finished answer message, or null if Chat can't take a message now.
+  async function talk(text, tap) {
+    text = (text || '').trim(); if (!text || !llmUp() || C.streaming) return null;
+    const c = C.cur;
+    if (C.editFrom != null) { C.editFrom = null; $('#editChip').hidden = true; }
+    c.messages.push({ id: mid(), role: 'user', text, spoken: true, at: Date.now() });
+    render(true);
+    C.tap = tap;
+    try { return await reply(true); } finally { C.tap = null; }
   }
   // The answer is produced and kept on the desktop (gw/llmstream.ps1). This reads it, reconnecting from the last
   // line it has when the phone sleeps, switches apps or loses the network. resumed = replay it from the start.
@@ -499,7 +514,7 @@ const Chat = (() => {
       if (j.timings) timings = j.timings; if (j.usage) usage = j.usage;
       const d = j.choices && j.choices[0] && j.choices[0].delta; if (!d) return;
       if (d.reasoning_content) { m.reasoning += d.reasoning_content; m.thinking = true; }
-      if (d.content) { if (m.thinking) { m.thinking = false; if (!resumed) m.thinkMs = performance.now() - t0; } m.text += d.content; }
+      if (d.content) { if (m.thinking) { m.thinking = false; if (!resumed) m.thinkMs = performance.now() - t0; } m.text += d.content; if (C.tap) C.tap(m.text); }
     };
     const dbg = x => Dbg.log(`answer ${ctrl.sid || '-'} +${((performance.now() - t0) / 1000).toFixed(1)}s ${x} online=${navigator.onLine} hidden=${document.hidden}`);
     dbg(resumed ? 'resume' : `begin think=${!!pref.think}`);
@@ -662,5 +677,5 @@ const Chat = (() => {
   async function askAboutUrl(url) {
     try { const b = await (await fetch(url)).blob(); askAbout(await shrink(b)); } catch (e) { toast('Could not load that image: ' + e.message, 'error'); }
   }
-  return { show, syncSend, props, askAboutUrl, get streaming() { return !!C.streaming; } };
+  return { show, syncSend, props, askAboutUrl, talk, stop, get streaming() { return !!C.streaming; } };
 })();

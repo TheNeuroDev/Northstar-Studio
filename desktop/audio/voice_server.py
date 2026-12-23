@@ -1,15 +1,17 @@
-"""Northstar voice server: Chatterbox-Turbo text-to-speech with optional voice cloning.
+"""Northstar voice server: Chatterbox-Turbo text-to-speech with optional voice cloning, and speech-to-text for Talk mode.
 
 Runs on the desktop in C:\\AI\\audio\\voice\\.venv, listening on 127.0.0.1:8002 (the Northstar gateway
 proxies to it). Started and stopped by C:\\AI\\mode.ps1 voice|stop.
 
-  GET  /health                 {"ok": true, "sr": 24000, "device": "cuda"}
+  GET  /health                 {"ok": true, "sr": 24000, "device": "cuda", "stt": {"installed", "ready", "error"}}
   GET  /voices                 {"voices": [{"name": ..., "seconds": ...}], "ref": {"min": 5, "max": 15}}
                                ref = how much of a sample this engine uses (the page sizes its recording slider by it)
   POST /voices                 {"name": str, "wav": base64 WAV}       save a reference voice (longer than ref.min seconds)
   POST /voices/delete          {"name": str}
   POST /tts                    {"text": str, "voice": str|"", "temperature": float?}
                                -> {"wav": base64 WAV, "sr": int, "seconds": float, "ms": int}
+  POST /stt                    {"wav": base64 WAV, any rate}  -> {"text": str, "seconds": float, "ms": int}
+                               speech-to-text on the CPU (stt.py, Parakeet); 409 while it is missing or loading
 """
 import base64
 import io
@@ -20,6 +22,8 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from stt import SpeechToText  # stt.py sits beside this file
 
 import numpy as np
 import soundfile as sf
@@ -33,6 +37,10 @@ MAX_CHARS = 280            # Turbo is happiest with sentence-sized chunks
 GAP_S = 0.12               # silence between chunks
 
 os.makedirs(VOICES_DIR, exist_ok=True)
+# Speech-to-text runs on the CPU and loads in the background (beside the voice model below), so Talk mode can
+# hear while the Chat model and this voice share the GPU.
+STT = SpeechToText(os.path.join(NORTHSTAR_ROOT, "audio", "stt", "parakeet"))
+STT.start()
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 print(f"loading Chatterbox-Turbo on {DEVICE} ...", flush=True)
 from chatterbox.tts_turbo import ChatterboxTurboTTS  # noqa: E402
@@ -41,6 +49,7 @@ MODEL = ChatterboxTurboTTS.from_pretrained(device=DEVICE)
 SR = MODEL.sr
 DEFAULT_CONDS = getattr(MODEL, "conds", None)  # the built-in voice; cloning replaces model.conds
 LOCK = threading.Lock()
+LOADED = None  # (path, modified time) of the cloned voice in MODEL.conds; Talk speaks one sentence per request
 
 
 def ref_limits():
@@ -93,14 +102,19 @@ def chunks(text):
 
 
 def synthesize(text, voice, temperature):
+    global LOADED
     ref = voice_path(voice) if voice else None
     if ref and not os.path.exists(ref):
         raise ValueError(f"voice '{voice}' not found")
     kwargs = {}
     if ref:
-        MODEL.prepare_conditionals(ref)          # clone once per request; reused for every chunk
+        key = (ref, os.path.getmtime(ref))
+        if LOADED != key:                        # clone once, then reuse it for every chunk and every request
+            MODEL.prepare_conditionals(ref)
+            LOADED = key
     elif DEFAULT_CONDS is not None:
         MODEL.conds = DEFAULT_CONDS              # back to the built-in voice
+        LOADED = None
     if temperature is not None:
         kwargs["temperature"] = float(temperature)
     pieces = []
@@ -138,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self.send_json(200, {"ok": True, "sr": SR, "device": DEVICE})
+            return self.send_json(200, {"ok": True, "sr": SR, "device": DEVICE, "stt": STT.status()})
         if self.path == "/voices":
             out = []
             for f in sorted(os.listdir(VOICES_DIR)):
@@ -174,6 +188,19 @@ class Handler(BaseHTTPRequestHandler):
                 if path and os.path.exists(path):
                     os.remove(path)
                 return self.send_json(200, {"ok": True})
+            if self.path == "/stt":
+                raw = base64.b64decode(str(data.get("wav", "")).split(",")[-1])
+                if not raw:
+                    return self.send_json(400, {"error": "no audio"})
+                audio, sr = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
+                audio = audio.mean(axis=1)
+                t0 = time.time()
+                try:
+                    text = STT.transcribe(audio, sr)   # no LOCK: the CPU model runs while the voice speaks
+                except RuntimeError as e:
+                    return self.send_json(409, {"error": str(e), "stt": STT.status()})
+                return self.send_json(200, {"text": text, "seconds": round(len(audio) / sr, 2),
+                                            "ms": int((time.time() - t0) * 1000)})
             if self.path == "/tts":
                 text = str(data.get("text", "")).strip()
                 if not text:

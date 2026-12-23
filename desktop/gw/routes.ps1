@@ -133,7 +133,7 @@ function Handle($ctx) {
         $data = Read-Json $ctx
         $engine = [string]$data['engine']; $profile = [string]$data['profile']
         Chat-Log (Caller $ctx) "gpu request: $engine $profile force=$([bool]$data['force'])"
-        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code', 'talk') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
         # The Code agent's Studio job holds the GPU (gw\agentjob.ps1): wait, or force = stop that job.
         if (AgentJob-HoldsGpu) {
             if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
@@ -143,11 +143,13 @@ function Handle($ctx) {
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
         $st = Status
-        $toLlm = $engine -in 'llm', 'code'
+        $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
+        # Talk already runs (Chat model + voice): Talk and Chat need nothing more.
+        if (-not $busySwitch -and $engine -in 'talk', 'llm' -and $st.talk_ready -and $st.engine -eq 'llm') { Send-Json $ctx 200 @{ ok = $true; ready = $true }; return }
+        $toLlm = $engine -in 'llm', 'code', 'talk'   # Talk reloads the Chat model, so it needs no "switch away from Chat?" ask
         if ($st.llm -and -not $toLlm -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'llm-busy'; status = $st }; return }
         if ($toLlm -and $st.busy -gt 0 -and $st.engine -notin 'llm', 'code' -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
-        $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
-        if ($toLlm -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
+        if ($toLlm -and $engine -ne 'talk' -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
             # Chat <-> Code on the same llama-server settings: just hand it over (no reload).
             $role = if ($engine -eq 'code') { 'code' } else { 'chat' }
             $cfg = Get-LlmCfg $role; $sig = Get-LlmSig $cfg; $lst = Get-LlmState
@@ -208,6 +210,20 @@ function Handle($ctx) {
     if ($m -eq 'POST' -and $path -eq '/gw/voice/tts') {
         if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
         Send-Json $ctx 202 @{ task = (Start-Voice (Read-Json $ctx)).id }; return
+    }
+    # Talk mode (page: talk.js): the voice server hears (speech-to-text on the CPU) and speaks one sentence at a time.
+    if ($m -eq 'POST' -and $path -in '/gw/talk/stt', '/gw/talk/say') {
+        if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
+        $data = Read-Json $ctx
+        if ($path -eq '/gw/talk/stt') {
+            $wav = $data['wav']
+            if ($wav -isnot [string] -or -not $wav) { Send-Json $ctx 400 @{ error = 'no audio' }; return }
+            Relay $ctx "$Voice/stt" 'POST' @{ wav = $wav }; return
+        }
+        $text = $data['text']; $voice = $data['voice']
+        if ($text -isnot [string] -or -not $text.Trim() -or $text.Length -gt 600) { Send-Json $ctx 400 @{ error = 'say one sentence (up to 600 characters)' }; return }
+        if ($null -ne $voice -and $voice -isnot [string]) { Send-Json $ctx 400 @{ error = 'voice must be a name' }; return }
+        Relay $ctx "$Voice/tts" 'POST' @{ text = $text.Trim(); voice = [string]$voice }; return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/music') {
         if (-not (Engine-Ready 'music')) { Send-Json $ctx 409 @{ error = 'needs-music-engine' }; return }

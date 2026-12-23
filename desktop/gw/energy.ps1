@@ -111,6 +111,7 @@ function Energy-Engine {
     if (((Get-Date) - $Energy.stateAt).TotalSeconds -lt 10) { return $Energy.state }
     $run = Engine-Running; $e = 'off'
     foreach ($x in 'image', 'voice', 'music', 'llm') { if ($run[$x]) { $e = $x; break } }
+    if ($run['llm'] -and $run['voice']) { $e = 'llm' }   # Talk (mode.ps1 talk): a chat, with its voice beside it
     if ($e -eq 'llm') { try { $lst = Get-LlmState; if ($lst -and $lst['role'] -eq 'code') { $e = 'code' } } catch {} }
     $Energy.state = $e; $Energy.stateAt = Get-Date
     return $e

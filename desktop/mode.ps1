@@ -1,15 +1,17 @@
 # C:\AI\mode.ps1 - switch the desktop's GPU between its engines (one at a time).
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|talk|stop|gate|ocsync
 # Prints one line starting with "ok" or "error". Exit code 0 = ok.
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
 #   code   llm + OpenCode web workspace (thread folders: paths.json 'code')                        127.0.0.1:4096
 #   image  sd-server (preloads the model in $ImgArgs; Northstar loads other profiles on demand)       127.0.0.1:1234
 #   voice  voice server (desktop\audio\voice_server.py)  127.0.0.1:8002
 #   music  music engine REST API (setup-audio.ps1)      127.0.0.1:8001
+#   talk   Talk mode: the voice server first, then the Chat model beside it (llama.cpp fits it into the VRAM
+#          that is left). The one exception to one engine at a time.  127.0.0.1:8002 + 127.0.0.1:8099
 #   ocsync apply Code settings (code-settings.json) to OpenCode and restart the workspace if it runs (no GPU change)
 #   workspace  (re)start only the OpenCode workspace with the current settings (no GPU change)
 #   rules  rewrite only the agent's rules (after Code > Settings > Your profile; no restart)
-param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'stop', 'gate', 'ocsync', 'workspace', 'rules')][string]$Mode)
+param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'talk', 'stop', 'gate', 'ocsync', 'workspace', 'rules')][string]$Mode)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -137,15 +139,17 @@ function Ensure($name, $port, [scriptblock]$check, [scriptblock]$start) {
     if ($r -eq 'already-running') { exit 0 }
 }
 # llama-server for Chat ('chat') or Code ('code'). Keeps the running one when its settings already match
-# (then only the active role changes); otherwise stops every engine and starts it with this role's model.
-function Start-Llm($role) {
-    $cfg = Get-LlmCfg $role; $sig = Get-LlmSig $cfg
+# (then only the active role changes); otherwise stops every engine (but $keep) and starts it with this role's model.
+# $cfg: settings to use instead of the role's own (Talk mode passes the Chat model with llama.cpp's own placement).
+function Start-Llm($role, $keep = '', $cfg = $null) {
+    if (-not $cfg) { $cfg = Get-LlmCfg $role }
+    $sig = Get-LlmSig $cfg
     if (-not (Test-Path -LiteralPath $cfg.server)) { Fail "llama-server not found at $($cfg.server)" }
     if (-not $cfg.gguf) { Fail "no model configured: copy desktop\config\$role-model.example.json to $root\config\$role-model.json and set gguf (docs/INSTALL-MODELS.md)" }
     if (-not (Test-Path -LiteralPath $cfg.gguf)) { Fail "model file missing: $($cfg.gguf)" }
     $st = Get-LlmState
     if ($st -and $st['sig'] -eq $sig -and (Test-Listening $LlmPort)) { Set-LlmRole $role; return 'already-running' }
-    Stop-Others ''
+    Stop-Others $keep
     # Wait until the old llama-server is really gone: while it exits it still holds llama-server.log, the new
     # one's log redirect fails, and the dying process would be mistaken for the new one.
     for ($i = 0; $i -lt 30 -and (Get-Process llama-server -ErrorAction SilentlyContinue); $i++) {
@@ -505,6 +509,28 @@ switch ($Mode) {
         Write-Output 'ok stopped'
     }
     'llm' { Write-Output "ok llm $(Start-Llm 'chat')" }
+    'talk' {
+        # Chat with voice in and out (the page's Talk view): the voice server (speech-to-text on the CPU, speech on
+        # the GPU) and the Chat model on the GPU together. The voice loads first; then llama.cpp places the Chat model
+        # in the VRAM that is left (cpu_moe -1, its own --fit), whatever chat-model.json says for Chat alone. Going
+        # back to Chat alone reloads the Chat model with its own settings.
+        if (-not (Test-Path $VoicePy)) { Fail "the voice engine is not installed yet (run $root\tools\setup-audio.ps1)" }
+        $cfg = Get-LlmCfg 'chat'; $cfg.cpu_moe = -1
+        $st = Get-LlmState
+        $voiceUp = (Get-Engine 'voice') -and (Test-Listening $VoicePort)
+        if ($voiceUp -and $st -and $st['sig'] -eq (Get-LlmSig $cfg) -and (Test-Listening $LlmPort)) { Set-LlmRole 'chat'; Write-Output 'ok talk already-running'; exit 0 }
+        $v = 'already-running'
+        if (-not $voiceUp) {
+            Stop-Others ''   # the Chat model too: it has to load after the voice, into the VRAM the voice leaves
+            if (Get-Engine 'voice') { Get-Engine 'voice' | Stop-Process -Force; Start-Sleep -Seconds 2 }   # half-started
+            Start-Detached "`"$VoicePy`" -u `"$root\audio\voice_server.py`"" "$logs\voice-server.log" $VoiceDir
+            # The server listens only once its voice model is loaded.
+            for ($i = 0; $i -lt 240 -and -not (Test-Listening $VoicePort); $i++) { Start-Sleep -Seconds 1 }
+            if (-not (Test-Listening $VoicePort)) { Fail "the voice engine did not start (see $logs\voice-server.log)" }
+            $v = 'started'
+        }
+        Write-Output "ok talk voice-$v llm-$(Start-Llm 'chat' 'voice' $cfg)"
+    }
     'ocsync' {
         # Code settings changed on the page: rewrite opencode.json, and restart OpenCode if it runs so they apply now.
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }

@@ -2,6 +2,8 @@
 #   uv (Python manager)  -> C:\AI\tools\uv\uv.exe
 #   ACE-Step 1.5 (music) -> C:\AI\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001)
 #   Chatterbox-Turbo     -> C:\AI\audio\voice\.venv (served by C:\AI\audio\voice_server.py on 127.0.0.1:8002)
+#   Speech-to-text       -> C:\AI\audio\stt\parakeet (Parakeet TDT 0.6B v3 INT8 for Talk mode, on the CPU through
+#                           sherpa-onnx in the voice venv; served by the same voice server as POST /stt)
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -63,4 +65,29 @@ Run $Uv @('pip', 'install', '--python', $py, 'chatterbox-tts', 'soundfile', '"se
 
 # 4. Pre-fetch Chatterbox-Turbo weights so the first request is fast
 Run $py @('-c', '"from chatterbox.tts_turbo import ChatterboxTurboTTS; m = ChatterboxTurboTTS.from_pretrained(device=''cuda''); print(''chatterbox ok'', m.sr)"') "$Root\audio\voice" | Out-Null
+
+# 5. Speech-to-text for Talk mode: sherpa-onnx in the voice venv + NVIDIA Parakeet TDT 0.6B v3 (INT8, about 490 MB
+#    download, CC-BY-4.0: huggingface.co/nvidia/parakeet-tdt-0.6b-v3). Runs on the CPU, so it needs no VRAM.
+Run $Uv @('pip', 'install', '--python', $py, 'sherpa-onnx') "$Root\audio\voice" | Out-Null
+$Stt = "$Root\audio\stt\parakeet"
+if (-not (Test-Path "$Stt\encoder.int8.onnx")) {
+    Log 'downloading the Parakeet speech-to-text model'
+    $tmp = "$Root\audio\_stt_tmp"; $arc = "$env:TEMP\parakeet-v3-int8.tar.bz2"
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $tmp, (Split-Path $Stt) | Out-Null
+    & curl.exe -L --fail -s -S -C - --retry 5 -o $arc 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2'
+    if ($LASTEXITCODE) { Log "  download failed (exit $LASTEXITCODE): run this script again to resume" }
+    else {
+        & tar.exe -xjf $arc -C $tmp
+        $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
+        if ($LASTEXITCODE -or -not $src -or -not (Test-Path "$($src.FullName)\encoder.int8.onnx")) { Log '  could not unpack the model' }
+        else {
+            Remove-Item $Stt -Recurse -Force -ErrorAction SilentlyContinue
+            Move-Item $src.FullName $Stt
+            Remove-Item $arc -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+Log ("speech-to-text model: " + $(if (Test-Path "$Stt\encoder.int8.onnx") { 'ok' } else { 'MISSING' }))
 Log '=== audio setup finished ==='

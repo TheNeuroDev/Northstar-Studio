@@ -182,3 +182,25 @@ dialog.sheet .field.mem { display: flex; flex-direction: column; gap: 10px; }
 dialog.sheet textarea.sys { width: 100%; min-height: 130px; resize: vertical; border-radius: 14px; border: 1px solid var(--line); background: rgba(0,0,0,.25); padding: 12px 14px; font-size: 14px; line-height: 1.55; color: var(--text); outline: 0; }
 dialog.sheet textarea.sys:focus { border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
 dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
+
+/* ---------------- Talk (talk.js): push-to-talk voice chat over the open Chat ---------------- */
+.talk { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 18px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 20px calc(22px + var(--safe-b)); background: rgba(7,7,10,.96); backdrop-filter: blur(12px); }
+.talk[hidden] { display: none; }
+.talk-top { width: 100%; max-width: 640px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.talk-top select { max-width: 70%; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font: 500 14px var(--sans); }
+.talk-cap { width: 100%; max-width: 640px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; }
+.talk-cap p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.talk-cap .you { color: var(--muted); font-size: 15px; }
+.talk-cap .bot { color: var(--text); font-size: 18px; }
+.talk-orb { width: 132px; height: 132px; flex: none; border-radius: 50%; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--muted);
+  display: grid; place-items: center; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  transition: transform .18s var(--ease), background .25s, color .25s, box-shadow .25s; }
+.talk-orb svg { width: 44px; height: 44px; pointer-events: none; }
+.talk-orb[data-state="listening"] { background: var(--amber); color: #1a1208; transform: scale(1.08); box-shadow: 0 0 0 10px rgba(255,180,107,.18), 0 0 40px rgba(255,180,107,.45); }
+.talk-orb[data-state="hearing"], .talk-orb[data-state="thinking"] { background: var(--violet); color: #fff; animation: talkPulse 1.4s ease-in-out infinite; }
+.talk-orb[data-state="speaking"] { background: var(--rose); color: #fff; box-shadow: 0 0 36px rgba(255,93,143,.4); }
+@keyframes talkPulse { 50% { box-shadow: 0 0 0 14px rgba(141,107,255,.16); } }
+@media (prefers-reduced-motion: reduce) { .talk-orb { transition: none; animation: none !important; } }
+.talk-state { min-height: 1.4em; color: var(--text); font-size: 15px; text-align: center; }
+.talk-note { color: var(--faint); font-size: 12px; text-align: center; }

@@ -59,6 +59,7 @@ if ($Layer -eq 'fast') {
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
+        Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
@@ -89,6 +90,7 @@ if ($Layer -eq 'smoke') {
 if ($Layer -eq 'live') {
     Step 'image job through the proxy (image_job_api_test.ps1)' { & $ps 'image_job_api_test.ps1' }
     Step 'cancel voice + music (task_cancel_test.ps1)' { & $ps 'task_cancel_test.ps1' }
+    Step 'Talk fits and how fast it is: VRAM, speech, speech-to-text, Chat beside the voice (talk_measure.ps1)' { & $ps 'talk_measure.ps1' }
     Step 'Code import + delete for good (code_import_delete_test.ps1)' { & $ps 'code_import_delete_test.ps1' }
     if ($hasPw) {
         if (-not $env:NORTHSTAR_URL) { $env:NORTHSTAR_URL = (. (Join-Path $Repo 'scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') + '/' }

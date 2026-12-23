@@ -494,6 +494,7 @@
                   <p id="ctxNote">Counted after each reply.</p>
                 </div>
               </div>
+              <button class="icon-btn" id="talkBtn" type="button" title="Talk: speak and hear the answer (loads the voice beside the Chat model)" aria-label="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
               <button class="send" id="sendBtn" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg></button>
             </div>
           </div>
@@ -740,6 +741,17 @@
   <div class="sheet-body"><div class="pick-grid" id="pickGrid"></div></div>
 </dialog>
 
+<!-- Talk: push-to-talk voice chat in the open Chat (talk.js) -->
+<div class="talk" id="talkView" role="dialog" aria-modal="true" aria-label="Talk" hidden>
+  <div class="talk-top">
+    <select id="talkVoice" aria-label="Voice"><option value="">Built-in voice</option></select>
+    <button class="icon-btn" id="talkClose" type="button" title="Close Talk" aria-label="Close Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="talk-cap"><p class="you" id="talkYou"></p><p class="bot" id="talkBot"></p></div>
+  <button class="talk-orb" id="talkOrb" type="button" aria-label="Hold to talk" data-state="idle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
+  <div class="talk-state" id="talkState" aria-live="polite">Hold to talk</div>
+  <div class="talk-note">The turn is saved in this chat. Earbuds keep the answer out of the microphone.</div>
+</div>
 <dialog class="sheet" id="voiceSheet" aria-label="Add a voice">
   <div class="sheet-head"><h3>Add <em>a voice</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body">
@@ -962,6 +974,7 @@
 <script src="/archive.js"></script>
 <script src="/views.js"></script>
 <script src="/chat.js"></script>
+<script src="/talk.js"></script>
 <script src="/code.js"></script>
 <script src="/notify.js"></script>
 <script src="/cost.js"></script>
