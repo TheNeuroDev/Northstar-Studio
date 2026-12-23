@@ -5,6 +5,9 @@
 'use strict';
 const Fit = (() => {
   const USES = [['', 'All'], ['chat', 'Chat'], ['coding', 'Coding'], ['reasoning', 'Reasoning'], ['multimodal', 'Vision']];
+  // llmfit files each model under one category, so an all-rounder that also sees images is only "Multimodal". It chats,
+  // codes and reasons too, so it shows under those as well.
+  const fits = (m, use) => { const c = (m.category || '').toLowerCase(); return !use || c === use || (use === 'multimodal' ? m.caps.includes('vision') : c === 'multimodal' || c === 'general'); };
   // "Strongest recent": the biggest models of the last year that this PC still runs at a comfortable speed come first.
   // llmfit's own score favors small models, which hid what a PC can really run. MoE models split between GPU and RAM get
   // a lower bar: llmfit estimated 8 tok/s for a 35B one that a 12 GB card really ran at over 30. Q1/Q2 files are squeezed so
@@ -29,16 +32,17 @@ const Fit = (() => {
     box.classList.add('llmfit');
     const head = el('div', 'fit-head'), uses = el('div', 'seg fit-uses'), sel = el('select', 'text-input fit-sort'), body = el('div', 'md-list'), q = el('input', 'text-input fit-find');
     uses.setAttribute('role', 'group'); uses.setAttribute('aria-label', 'What for');
-    for (const [v, label] of USES) { const b = el('button', null, label); b.type = 'button'; b.dataset.use = v; b.onclick = () => { use = v; shown = 12; load(); }; uses.append(b); }
+    for (const [v, label] of USES) { const b = el('button', null, label); b.type = 'button'; b.dataset.use = v; b.onclick = () => { use = v; shown = 12; mark(); if (res && res.installed) draw(); }; uses.append(b); }
     for (const [v, [label]] of Object.entries(SORTS)) { const o = el('option', null, label); o.value = v; sel.append(o); }
     sel.setAttribute('aria-label', 'Sort'); sel.onchange = () => { sort = sel.value; draw(); };
     q.type = 'search'; q.placeholder = 'Search by name'; q.setAttribute('aria-label', 'Search models'); q.oninput = () => { find = q.value.trim().toLowerCase(); shown = 12; if (res && res.installed) draw(); };
     head.append(uses, sel, q); box.replaceChildren(head, body);
 
+    const mark = () => { for (const b of uses.children) b.setAttribute('aria-pressed', b.dataset.use === use); };
     async function load() {
-      for (const b of uses.children) b.setAttribute('aria-pressed', b.dataset.use === use);
+      mark();
       body.replaceChildren(el('div', 'ag-empty', 'Checking what fits this PC…'));
-      try { res = await req('/gw/models/fit' + (use ? '?use=' + use : '')); draw(); }
+      try { res = await req('/gw/models/fit'); draw(); }
       catch (e) { body.replaceChildren(el('div', 'ag-empty', 'llmfit could not run: ' + e.message)); }
     }
     function draw() {
@@ -55,7 +59,7 @@ const Fit = (() => {
       const up = el('button', 'btn fit-more', 'Get the newest model list'); up.type = 'button'; up.title = 'About 23 MB from llmfit\'s GitHub';
       up.onclick = async () => { up.disabled = true; up.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Get the newest model list'; } };
       body.append(up);
-      const list = res.models.filter(m => !find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w))).sort(SORTS[sort][1]);
+      const list = res.models.filter(m => fits(m, use) && (!find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w)))).sort(SORTS[sort][1]);
       if (!list.length) { body.append(el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));
       if (list.length > shown) { const more = el('button', 'btn fit-more', `Show more (${list.length - shown})`); more.type = 'button'; more.onclick = () => { shown += 12; draw(); }; body.append(more); }
