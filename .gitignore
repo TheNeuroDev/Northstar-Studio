@@ -55,5 +55,8 @@ __pycache__/
 # ---- Personal notes (see docs/MY-NORTHSTAR.example.md) ----
 MY-NORTHSTAR.md
 
+# the note for the next PR (scripts/handoff.ps1)
+.handoff.md
+
 # local test screenshots
 tests/out/
