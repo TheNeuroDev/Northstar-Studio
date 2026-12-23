@@ -2,7 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
-- 2026-12-23: Fix: a deploy from a PC whose Git default branch is `master` stopped at a harmless warning in `tests\handoff_test.ps1`. Model lists in Chat and Code show a split model's plain name, without `-00001-of-00002`.
+- 2026-12-23: Fix: a deploy from a PC whose Git default branch is `master` stopped at a harmless warning in `tests\handoff_test.ps1`. Model lists in Chat, Code and Manage show a split model's plain name, without `-00001-of-00002`.
 - 2026-12-23: Code summarizes a full chat when it is full, not ahead of time (`compaction.background: false` in the generated `opencode.json`). The early summary missed the work done after it was written, so the agent re-read code and could be told to redo finished edits. New switch **Up-to-date summaries** in Code > Settings (`freshsummary`, on by default; costs a pause of about a minute per compaction).
 - 2026-12-23: Chat has a **model switcher** next to Think: the pill shows the model Chat runs on, and opens a list of every downloaded model (the running one marked, size and "Code" tag shown). Picking another switches mid-chat — `POST /gw/models/use {role:'chat'}` then `/gw/use {engine:'llm'}` reloads llama-server while Send pauses — and the page says when it lands (or fails). It waits while an answer is being written, and a refused switch keeps the old model. New `tests\chat_model_pick_e2e.js`.
 - 2026-12-23: `scripts\handoff.ps1 start -Issue 12` starts work on a GitHub issue: labels it `working` and puts `Closes #12` in the PR. AIs only take an issue when the user asks for it (`AGENTS.md`).

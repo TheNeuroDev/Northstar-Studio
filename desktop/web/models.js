@@ -119,7 +119,7 @@ const Models = (() => {
   function fileRow(f, k) {
     const row = el('div', 'md-row'), t = el('div', 'md-t');
     const tags = [size(f.bytes), f.parts > 1 ? f.parts + ' parts' : '', f.vision ? 'vision projector' : '', f.complete ? '' : 'not marked complete'].filter(Boolean).join(' · ');
-    t.append(el('b', null, f.path), el('small', null, tags));
+    t.append(el('b', null, f.path.replace(/-00001-of-\d{5}(?=\.gguf$)/, '')), el('small', null, tags));   // a split model counts as one: the tags say how many parts
     if (f.used.length) { const u = el('div', 'md-used'); for (const x of f.used) u.append(el('span', null, x)); t.append(u); }
     row.append(t);
     const acts = el('div', 'md-acts');
