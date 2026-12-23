@@ -91,7 +91,7 @@ const CHAT_IDEAS = [
   'Summarise the trade-offs between Rust and Go for a CLI tool'
 ];
 const Chat = (() => {
-  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, attach: [], editFrom: null, loaded: false, saveT: null };
+  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, attach: [], editFrom: null, loaded: false, saveT: null, modelWait: null };
   const newId = () => 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const mid = () => 'm' + Math.random().toString(36).slice(2, 10);
   const pref = store.get('chatPrefs', { think: false, preset: 'general', temp: 0.7 });
@@ -341,6 +341,15 @@ const Chat = (() => {
     w.addEventListener('mouseleave', () => set(false)); }
   function syncSend() {
     const s = $('#sendBtn');
+    $('#modelBtnName').textContent = chatModelName();
+    // A model switch started from the picker: say when it lands (or fails). syncSend runs after every status refresh.
+    const w = C.modelWait;
+    if (w && switching()) w.seen = true;   // an older status still says "ready" for the model that is about to stop
+    else if (w && w.seen) {
+      const st = S.st;
+      if (st && st.switching && st.switching.stage === 'error') { toast('Model switch failed: ' + (st.switching.error || 'the model did not load'), 'error'); C.modelWait = null; }
+      else if (llmUp() && (st.chat_model || '') === w.name) { C.propsAt = 0; /* context size and vision can differ: read them again */ toast(`Now using ${w.name}.`, 'ok', 3200); C.modelWait = null; }
+    }
     if (C.streaming) { s.disabled = false; s.innerHTML = IC.stop; s.setAttribute('aria-label', 'Stop'); return; }
     s.innerHTML = IC.send; s.setAttribute('aria-label', 'Send');
     s.disabled = !llmUp() || !(input.value.trim() || C.attach.length);
@@ -365,6 +374,43 @@ const Chat = (() => {
   $('#chatView').addEventListener('drop', e => { const f = [...e.dataTransfer.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } });
   $('#sendBtn').onclick = () => C.streaming ? stop() : send();
   $('#thinkBtn').onclick = () => { pref.think = !pref.think; store.set('chatPrefs', pref); $('#thinkBtn').setAttribute('aria-pressed', pref.think); };
+  /* ----- model switcher: every downloaded model, switchable mid-chat (the model reloads while you wait) ----- */
+  const modelBtn = $('#modelBtn'), modelPop = $('#modelPop');
+  const modelOpen = on => { modelPop.hidden = !on; modelBtn.setAttribute('aria-expanded', on); };
+  modelBtn.onclick = async e => {
+    e.stopPropagation();
+    const open = modelPop.hidden; modelOpen(open);
+    if (!open) return;
+    const list = $('#modelList'); list.innerHTML = '';
+    let d; try { d = await req('/gw/code/models'); } catch (er) { list.append(el('div', 'model-empty', er.message)); return; }
+    const items = d.models || [];
+    if (!items.length) { list.append(el('div', 'model-empty', 'No models downloaded yet. Add one in Code > Manage > Models & files.')); return; }
+    for (const m of items) {
+      const cur = m.file === d.chat;
+      const b = el('button', 'model-item' + (cur ? ' cur' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', cur);
+      b.innerHTML = `<span class="m-name">${esc(m.name)}</span><span class="m-meta">${(m.bytes / 1073741824).toFixed(1)} GB${m.file === d.current && !cur ? ' · Code' : ''}${m.complete ? '' : ' · downloading'}</span>` + (cur ? IC.check : '');
+      b.disabled = !m.complete; b.onclick = () => pickModel(m, d);
+      list.append(b);
+    }
+  };
+  async function pickModel(m, d) {
+    modelOpen(false);
+    if (m.file === d.chat) return;   // already running
+    await refreshStatus();   // the reload would cut off an answer, also one being written for another device
+    if (C.streaming || (S.st && S.st.answering)) { toast('An answer is still being written. Stop it or let it finish, then switch models.', 'error'); return; }
+    let set = false;
+    try {
+      const r = await post('/gw/models/use', { role: 'chat', path: m.file }); set = true;
+      const u = await post('/gw/use', { engine: 'llm', profile: '', force: false });
+      if (u.ready) toast(`Now using ${r.name}.`, 'ok', 3200); else C.modelWait = { name: r.name, seen: false };
+    } catch (e) {
+      if (set) await post('/gw/models/use', { role: 'chat', path: d.chat }).catch(() => {});   // not switched: name the model that still runs
+      toast(e.message, 'error');
+    }
+    await refreshStatus(); pollStatusSoon();
+  }
+  document.addEventListener('pointerdown', e => { if (!modelPop.hidden && !e.target.closest('#modelPick')) modelOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modelPop.hidden) modelOpen(false); });
   $('#attachBtn').onclick = () => $('#chatFile').click();
   $('#chatFile').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
   $('#newChat').onclick = () => { startNew(); closeRail(); };
