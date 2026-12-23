@@ -340,10 +340,11 @@ const Chat = (() => {
     $('#modelBtnName').textContent = chatModelName();
     // A model switch started from the picker: say when it lands (or fails). syncSend runs after every status refresh.
     const w = C.modelWait;
-    if (w) {
+    if (w && switching()) w.seen = true;   // an older status still says "ready" for the model that is about to stop
+    else if (w && w.seen) {
       const st = S.st;
       if (st && st.switching && st.switching.stage === 'error') { toast('Model switch failed: ' + (st.switching.error || 'the model did not load'), 'error'); C.modelWait = null; }
-      else if (llmUp() && (st.chat_model || '') === w.name) { toast(`Now using ${w.name}.`, 'ok', 3200); C.modelWait = null; }
+      else if (llmUp() && (st.chat_model || '') === w.name) { C.propsAt = 0; /* context size and vision can differ: read them again */ toast(`Now using ${w.name}.`, 'ok', 3200); C.modelWait = null; }
     }
     if (C.streaming) { s.disabled = false; s.innerHTML = IC.stop; s.setAttribute('aria-label', 'Stop'); return; }
     s.innerHTML = IC.send; s.setAttribute('aria-label', 'Send');
@@ -384,20 +385,25 @@ const Chat = (() => {
       const cur = m.file === d.chat;
       const b = el('button', 'model-item' + (cur ? ' cur' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', cur);
       b.innerHTML = `<span class="m-name">${esc(m.name)}</span><span class="m-meta">${(m.bytes / 1073741824).toFixed(1)} GB${m.file === d.current && !cur ? ' · Code' : ''}${m.complete ? '' : ' · downloading'}</span>` + (cur ? IC.check : '');
-      b.onclick = () => pickModel(m, d);
+      b.disabled = !m.complete; b.onclick = () => pickModel(m, d);
       list.append(b);
     }
   };
   async function pickModel(m, d) {
     modelOpen(false);
     if (m.file === d.chat) return;   // already running
+    await refreshStatus();   // the reload would cut off an answer, also one being written for another device
+    if (C.streaming || (S.st && S.st.answering)) { toast('An answer is still being written. Stop it or let it finish, then switch models.', 'error'); return; }
+    let set = false;
     try {
-      const r = await post('/gw/models/use', { role: 'chat', path: m.file });
-      C.modelWait = { name: r.name || m.name };
-      C.propsAt = 0;   // context size and vision can differ per model: fetch props again once it's up
-      await post('/gw/use', { engine: 'llm', profile: '', force: false });
-      pollStatusSoon();
-    } catch (e) { C.modelWait = null; toast(e.message, 'error'); }
+      const r = await post('/gw/models/use', { role: 'chat', path: m.file }); set = true;
+      const u = await post('/gw/use', { engine: 'llm', profile: '', force: false });
+      if (u.ready) toast(`Now using ${r.name}.`, 'ok', 3200); else C.modelWait = { name: r.name, seen: false };
+    } catch (e) {
+      if (set) await post('/gw/models/use', { role: 'chat', path: d.chat }).catch(() => {});   // not switched: name the model that still runs
+      toast(e.message, 'error');
+    }
+    await refreshStatus(); pollStatusSoon();
   }
   document.addEventListener('pointerdown', e => { if (!modelPop.hidden && !e.target.closest('#modelPick')) modelOpen(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modelPop.hidden) modelOpen(false); });

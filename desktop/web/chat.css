@@ -147,7 +147,8 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .model-pop-note { color: var(--faint); font-weight: 400; font-size: 11.5px; white-space: nowrap; }
 .model-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .model-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 13px; text-align: left; cursor: pointer; }
-.model-item:hover { background: var(--surface-2); color: var(--text); }
+.model-item:disabled { opacity: .5; cursor: default; }
+.model-item:hover:enabled { background: var(--surface-2); color: var(--text); }
 .model-item.cur { color: var(--text); background: rgba(141,107,255,.14); }
 .model-item .m-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-item .m-meta { flex: none; font-family: var(--mono); font-size: 11px; color: var(--faint); }
