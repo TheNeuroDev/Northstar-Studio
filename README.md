@@ -1,27 +1,85 @@
-# Northstar Studio
+<p align="center">
+  <img src="docs/assets/readme/hero.svg" width="100%" alt="Northstar Studio: chat, code, images, video, voice and music on your own PC">
+</p>
 
-**Your Private, Self hosted AI Dashboard - Chat, Code, Image, Video, Music, and Voice**
+<h3 align="center">A whole AI studio that lives on your PC and answers only to you.</h3>
 
-One PC with a GPU is all you need: it runs the models and serves the page at `http://127.0.0.1:1240/`.
-Optionally, reach it from your phone or another computer over Tailscale.
-Everything stays on your own machines: models, outputs, chats, logins.
+<p align="center">
+  <img src="docs/assets/readme/badge-local.svg" alt="100% local AI">
+  <img src="docs/assets/readme/badge-no-cloud-ai.svg" alt="No cloud AI">
+  <img src="docs/assets/readme/badge-windows.svg" alt="Windows 10 and 11">
+  <img src="docs/assets/readme/badge-nvidia.svg" alt="NVIDIA GPU">
+  <img src="docs/assets/readme/badge-mit.svg" alt="MIT license">
+</p>
 
-Three modes in one dark, phone-friendly web page:
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="#how-it-works"><b>How it works</b></a> &nbsp;·&nbsp;
+  <a href="#privacy-honestly"><b>Privacy</b></a> &nbsp;·&nbsp;
+  <a href="docs/INSTALL.md"><b>Full install guide</b></a>
+</p>
 
-- **Studio**: images, image edits, upscales, (experimental) video, voice cloning, music.
-- **Chat**: a private chat with your local LLM. History is saved on your desktop.
-- **Code**: an AI coding workspace (OpenCode) with one folder per project, with the model's file tools fenced to that folder. Run `tools\setup-agent-user.ps1` once (as administrator) to wall the agent in for real: it then runs as its own Windows user, and Windows blocks its file tools, shell commands and add-ons outside the Code folder and any extra folders you add. Every guard can be switched off in Code > Settings > Advanced.
+<br>
 
-This repo is a **template**. It holds the code only. You bring your own models, secrets and (if you want remote access) network names. Northstar runs local models only; it does not use cloud AI services.
+Northstar Studio turns one PC with an NVIDIA GPU into your own private AI studio. Make images, clone a voice, score a song, chat with a local model and build software with an AI coding agent, all from one page that works just as well on your phone.
 
----
+Your prompts, chats, images, songs, code and logins live on your PC. Northstar runs the models **you** choose and calls no cloud AI. Away from home, you reach it over your own private network, never the open internet.
 
-## How it fits together
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/stays-home-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/stays-home-light.svg">
+    <img src="docs/assets/readme/stays-home-dark.svg" alt="Your PC sits at the center with your chats, images, songs, code, memory and logins. Your phone and laptop reach it over a private network. Only phone pings you turn on and model downloads you start ever reach the internet.">
+  </picture>
+</p>
 
-Optional remote access is shown on the left. With one PC you skip it and open the page on that PC.
+<p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
+
+## Meet the modes
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
+      <p><b>Studio.</b> Make an image, edit or upscale it, try an experimental short video, clone a voice, write a song, or turn a long video into captioned clips. Your GPU does the work, and the files never leave home.</p>
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">
+      <p><b>Chat.</b> A private chat with the model you picked. Switch models mid-conversation, let it think before it answers, and keep your history on your own desktop.</p>
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/assets/readme/mode-code.svg" alt="Code" width="100%">
+      <p><b>Code.</b> An AI coding workspace that stays in its lane: one folder per project, and it explains every shell command in plain words and asks before running it. Every guard is yours to switch off.</p>
+    </td>
+  </tr>
+</table>
+
+**Also inside**
+
+- **Gallery:** everything you've made, newest first, ready to download or share from your phone.
+- **Manage:** see what's using your disk, add models by link or upload, and get suggestions sized for your GPU and RAM.
+- **Welcome screen:** on the first start it checks your PC, suggests a model that fits, and lets you name the app and pick its color.
+- **Memory:** Chat and Code share notes they save for you, and you can read or forget any of them.
+- **Phone pings:** an optional nudge when a render finishes or Code needs your OK.
+- **Power and cost:** see what your GPU is costing you in electricity.
+
+<p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/how-it-works-light.svg">
+  <img src="docs/assets/readme/how-it-works-dark.svg" alt="Your phone and laptop reach the gateway on your PC over Tailscale. The gateway serves the page and runs one engine at a time: stable-diffusion.cpp for images and video, llama.cpp for chat and code, Chatterbox-Turbo for voice, ACE-Step 1.5 for music, and OpenCode for the Code workspace." width="100%">
+</picture>
+
+One small PowerShell gateway serves the page and switches the GPU between engines, so only one model is loaded at a time. It only answers on this PC. Tailscale carries the page to your other devices, privately and encrypted.
+
+<details>
+<summary><b>Ports and engines</b></summary>
 
 ```
- laptop / phone  ──(Tailscale, private)──►  desktop PC ("Data Center")
+ laptop / phone  ──(Tailscale, private)──►  desktop PC
    browser or                                 gateway.ps1  :1240  (serves the page, switches engines)
    NorthstarLauncher.pyw                           ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
                                                ├─ llama-server:8099  chat + code LLM (llama.cpp)
@@ -33,15 +91,31 @@ Optional remote access is shown on the left. With one PC you skip it and open th
 - One GPU engine runs at a time. The page switches them for you.
 - The gateway only answers `127.0.0.1`. `tailscale serve` publishes it to your tailnet over HTTPS. Nothing is open to the internet.
 
-## What you need
+</details>
+
+<p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
+
+## Quick start
+
+About an hour, mostly downloads. Grab a coffee while the models arrive.
+
+1. **Check your PC:** Windows 10 or 11, an NVIDIA GPU, and free disk space for the models you pick.
+2. **Make the folders:** create `C:\Northstar\Engine`, link it as `C:\AI`, and copy this repo's `desktop\` into it.
+3. **Add the engines:** the CUDA builds of llama.cpp and stable-diffusion.cpp.
+4. **Start the gateway** and open `http://127.0.0.1:1240`. The Welcome screen checks your PC and suggests a model that fits.
+5. **Take it with you (optional):** publish it to your tailnet with `tailscale serve` and open it from your phone.
+
+> [!TIP]
+> Prefer to let an AI assistant do it? Point it at [docs/INSTALL.md](docs/INSTALL.md), a step-by-step runbook with a check after each step.
+
+<details>
+<summary><b>Full setup, step by step</b></summary>
+
+**What you need**
 
 - **One PC**: Windows 10/11, NVIDIA GPU, free disk for models (size depends on the models you pick).
 - **Optional, for remote access and the Code workspace:** Tailscale (free personal plan is fine) with MagicDNS and HTTPS certificates turned on. The Code workspace needs the HTTPS address even on one PC.
 - **Optional, for a second machine:** OpenSSH Server on the host PC for deploying, and on the laptop Windows + Python 3.11 for the launcher app.
-
-## Setup (about an hour, mostly downloads)
-
-> An AI assistant can do this for you: point it at [docs/INSTALL.md](docs/INSTALL.md), a step-by-step runbook with a check after each step.
 
 Do these in order. Each step is one thing.
 
@@ -79,12 +153,52 @@ See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\AI\secrets\` on 
 
 Optional extras: `scripts\setup-syncthing.ps1` + `scripts\setup-mirror.ps1` (two-way mirror of `C:\Northstar` over Tailscale), `scripts\backup-datacenter.ps1` + `scripts\register-backup-task.ps1` (pull-only versioned backup to the laptop).
 
-## Your personal setup stays local
+</details>
 
-Keep a **`Northstar` folder on your own machine** (for example `C:\Northstar` on the desktop, or a mirror on your laptop) for everything that's yours: config, secrets, models, outputs, chats, notes about your hardware and network.
-Nothing in that folder belongs in git. `.gitignore` already blocks the usual suspects (`northstar.config.json`, `secrets/`, model files, media).
+<p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
 
-## Repo layout
+## Privacy, honestly
+
+A promise is only worth something if it's exact, so here is everything that can leave your PC, and when.
+
+| What | Where it goes |
+| --- | --- |
+| Prompts, chats, creations, uploads, memory, logins | Stay on your PC (and your own laptop, if you turn on the mirror) |
+| Model downloads | Only when you start one. A Hugging Face token, if you use one, goes only to huggingface.co |
+| Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and you can leave the details out |
+| Your phone and laptop | Reach the page over Tailscale, between your own devices |
+| The Code agent | Its file tools stay in its project folder. Shell commands ask first by default, and an approved command can use the internet |
+
+Keep your own setup in a **`Northstar` folder on your own machine** (for example `C:\Northstar`): config, secrets, models, outputs, chats and notes about your hardware. None of it belongs in git, and `.gitignore` already blocks the usual suspects.
+
+> [!IMPORTANT]
+> The tailnet is the lock. Never publish the gateway with `tailscale funnel` or port forwarding.
+
+<details>
+<summary><b>Security notes</b></summary>
+
+- The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
+- POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
+- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `tools\uninstall.ps1` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
+- Never commit `northstar.config.json`, `C:\AI\config\northstar.json`, anything in `secrets\`, or model files.
+
+Each protection layer, with a check you can run, is in [docs/SECURITY.md](docs/SECURITY.md).
+
+</details>
+
+## Your models, your call
+
+Northstar ships no models and recommends none. You pick the ones that suit your hardware: [docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md) shows how to research, filter and wire them in.
+
+> [!CAUTION]
+> Northstar runs models and model files that you choose and download yourself. Model files can contain code, so only use files from sources you trust. Northstar and its authors are not responsible for anything a model or model file you bring does, including malicious code. Each model also has its own license, and some are non-commercial or research-only: check it before you use a model's output commercially.
+
+## For tinkerers
+
+This repo is a **template**: it holds the code only. You bring your own models, secrets and network names.
+
+<details>
+<summary><b>Repo layout</b></summary>
 
 | Path | What |
 |---|---|
@@ -100,13 +214,14 @@ Nothing in that folder belongs in git. `.gitignore` already blocks the usual sus
 | `laptop/code/opencode.json` | Example OpenCode client config pointing at your desktop's model. |
 | `AGENTS.md` | Guide for AI assistants working on or supporting Northstar. |
 
-## Security notes
+</details>
 
-- The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
-- POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
-- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `tools\uninstall.ps1` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
-- Never commit `northstar.config.json`, `C:\AI\config\northstar.json`, anything in `secrets\`, or model files.
+- [`AGENTS.md`](AGENTS.md): the guide for AI assistants working on or supporting Northstar.
+- [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
+- [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
 
-## Models and licenses
+<br>
 
-You choose the models; this repo ships none. Each model has its own license (some are non-commercial or research-only). Check it before you use a model's output commercially.
+<p align="center">
+  <img src="docs/assets/readme/footer.svg" width="100%" alt="Built for people who'd rather own their tools. MIT license.">
+</p>
