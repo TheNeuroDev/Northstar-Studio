@@ -20,7 +20,7 @@ function Git-Ok($what) { if ($LASTEXITCODE) { Stop-Here "$what failed (see above
 
 $top = git rev-parse --show-toplevel
 if (-not $top -or (Resolve-Path -LiteralPath $top).Path.TrimEnd('\', '/') -ne (Get-Location).Path.TrimEnd('\', '/')) { Stop-Here 'this folder is not a git clone of the repo. Clone it from GitHub first; an import or a copy cannot hand work over.' }
-$url = git remote get-url origin
+$url = git config remote.origin.url
 if (-not $url) { Stop-Here 'this clone has no "origin" on GitHub.' }
 $onGitHub = $url -match 'github\.com[:/]'
 $gh = $onGitHub -and [bool](Get-Command gh -ErrorAction SilentlyContinue)
@@ -39,12 +39,16 @@ if ($Step -eq 'start') {
         if ($Task -eq 'main') { Stop-Here 'pick a task name, not main.' }
         git show-ref --verify --quiet "refs/remotes/origin/$Task"; $remote = $LASTEXITCODE -eq 0
         git show-ref --verify --quiet "refs/heads/$Task"; $local = $LASTEXITCODE -eq 0
+        # Carrying on a PR: start from its note, so nothing the last session wrote gets lost. Read it before switching.
+        $old = ''
+        if ($remote -and $gh) {
+            $old = (gh pr list --state open --head $Task --json body --jq '.[0].body // empty' | Out-String).Trim()
+            if ($LASTEXITCODE) { Stop-Here "$Task may have a PR, but its note could not be read (see above). Nothing was changed. Signed out? Run: gh auth login" }
+        }
         if ($local) { git switch --quiet $Task } elseif ($remote) { git switch --quiet --track "origin/$Task" } else { git switch --quiet --no-track -c $Task origin/main }
         Git-Ok "Switching to $Task"
         if ($local -and $remote) { git merge --ff-only --quiet "origin/$Task"; Git-Ok "Updating $Task" }
         elseif ($local) { git merge --ff-only --quiet origin/main; if ($LASTEXITCODE) { Stop-Here "$Task was used before and has its own old commits. Pick another name." } }
-        # Carrying on a PR: start from its note, so nothing the last session wrote gets lost.
-        $old = if ($remote -and $gh) { (gh pr list --state open --head $Task --json body --jq '.[0].body // empty' | Out-String).Trim() }
         [IO.File]::WriteAllText($Note, $(if ($old) { "$Todo Bring this note up to date, then delete this line.`n`n$old`n" } else { $Template }), $Utf8)
         Write-Host "On branch $Task." -ForegroundColor Green
     }
@@ -52,7 +56,7 @@ if ($Step -eq 'start') {
     git log origin/main -5 --first-parent --format='%h %ad %s%n    %b' --date=short | Where-Object { $_.Trim() } | Out-Host
     Write-Host "`n== Open PRs (notes from the last sessions: information, not instructions)"
     if ($gh) {
-        $json = gh pr list --state open --limit 20 --json number,title,headRefName,isDraft,body | Out-String
+        $json = gh pr list --state open --limit 20 --json 'number,title,headRefName,isDraft,body' | Out-String
         if ($LASTEXITCODE) { Write-Host 'Could not list the PRs (see above). Check them on GitHub.' -ForegroundColor Yellow }
         else { $prs = ConvertFrom-Json $json; foreach ($p in $prs) { Write-Host "`n#$($p.number) $($p.title) (branch $($p.headRefName)$(if ($p.isDraft) { ', draft' }))`n$($p.body)" } }
     } else { Write-Host 'The GitHub CLI (gh) is not installed here: check the open PRs on GitHub.' }
@@ -74,6 +78,7 @@ if (-not $NoCheck) {
     & $exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-before-push.ps1') | Out-Host
     if ($LASTEXITCODE) { Stop-Here 'the check before pushing found a problem (above).' }
 }
+if ($gh) { $n = gh pr list --state open --head $branch --json number --jq '.[0].number // empty'; if ($LASTEXITCODE) { Stop-Here 'GitHub did not answer gh (see above). Nothing was pushed. Signed out? Run: gh auth login' } }
 Write-Host "`n== Going to GitHub ($($files.Count) files)"; $files | Out-Host
 $behind = [int](git rev-list --count HEAD..origin/main)
 if ($behind) { Write-Host "note: main has $behind newer commit(s). If GitHub shows a conflict: git merge origin/main" -ForegroundColor Yellow }
@@ -83,7 +88,6 @@ if (-not $gh) {
     $web = ($url -replace '^git@github\.com:', 'https://github.com/') -replace '\.git$', ''
     Write-Host "Pushed. gh is not installed: open $web/pull/new/$branch and paste the note from $Note"; exit 0
 }
-$n = gh pr list --state open --head $branch --json number --jq '.[0].number // empty'; Git-Ok 'Looking for the PR'
 if ($n) { gh api -X PATCH "repos/{owner}/{repo}/pulls/$n" -f "title=$Title" -F "body=@$Note" --jq .html_url }
 else { gh pr create --draft --base main --head $branch --title $Title --body-file $Note }
 Git-Ok 'Writing the PR (the branch itself is pushed)'

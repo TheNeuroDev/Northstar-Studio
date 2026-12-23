@@ -54,6 +54,25 @@ try {
     Check "start brings in the other session's work on the branch" ($code -eq 0 -and (Test-Path "$t/work/b.txt"))
     Run start -Task next-task
     Check 'a new task starts from the newest main' ($code -eq 0 -and (Test-Path "$t/work/c.txt") -and -not (Test-Path "$t/work/a.txt"))
-} finally { Set-Location $repo; Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
+
+    # with a stand-in for GitHub's gh: the PR's note is carried over, and a signed-out gh stops everything early
+    New-Item -ItemType Directory -Force "$t/bin" | Out-Null
+    [IO.File]::WriteAllText("$t/bin/gh.ps1", 'if ($env:FAKE_GH -eq "out") { exit 4 }; if ("$args" -match "json body") { "## Done`nold note" } elseif ("$args" -match "json number --jq") { 7 } elseif ("$args" -match "json number,") { ''[{"number":7,"title":"T","headRefName":"my-task","isDraft":true,"body":"old note"}]'' } else { [IO.File]::AppendAllText("$PSScriptRoot/calls.txt", "$args`n") }; exit 0')
+    $env:PATH = "$t/bin" + [IO.Path]::PathSeparator + $env:PATH
+    git config "url.$t/origin.insteadOf" 'https://github.com/x/y'; git remote set-url origin 'https://github.com/x/y'
+    $env:FAKE_GH = 'out'
+    Run start -Task my-task
+    Check 'signed out: start stops before switching branch' ($code -eq 1 -and $out -match 'gh auth login' -and (git branch --show-current) -eq 'next-task')
+    $env:FAKE_GH = ''
+    Run start -Task my-task
+    Check "start carries over the PR's note and lists open PRs" ($code -eq 0 -and [IO.File]::ReadAllText("$t/work/.handoff.md") -match 'old note' -and $out -match '#7 T \(branch my-task, draft\)')
+    Put 'd.txt' 'four'; Commit 'more'; Put '.handoff.md' "## Done`nnew note"
+    $env:FAKE_GH = 'out'
+    Run finish -Title x
+    Check 'signed out: finish pushes nothing' ($code -eq 1 -and (git rev-parse HEAD) -ne (git rev-parse origin/my-task))
+    $env:FAKE_GH = ''
+    Run finish -Title x
+    Check 'finish updates the open PR' ($code -eq 0 -and (git rev-parse HEAD) -eq (git rev-parse origin/my-task) -and [IO.File]::ReadAllText("$t/bin/calls.txt") -match 'PATCH .*pulls/7')
+} finally { $env:FAKE_GH = $null; Set-Location $repo; Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
 if ($bad) { Write-Host "$bad failed"; exit 1 }
 Write-Host 'handoff: all ok'; exit 0
