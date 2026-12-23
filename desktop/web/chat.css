@@ -106,7 +106,7 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .att button svg { width: 10px; height: 10px; }
 #chatInput { display: block; width: 100%; min-height: 54px; max-height: 260px; resize: none; border: 0; outline: 0; background: transparent; padding: 15px 16px 6px; font-size: 15.5px; line-height: 1.5; color: var(--text); }
 #chatInput::placeholder { color: var(--faint); }
-.chat-tools { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; }
+.chat-tools { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; position: relative; }
 .chat-tools .icon-btn { width: 34px; height: 34px; border-radius: 10px; }
 .pill { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 12.5px; font-weight: 550; transition: color .2s, background .2s, border-color .2s; }
 .pill svg { width: 15px; height: 15px; }
@@ -135,6 +135,24 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .ctx-pop dl div { display: flex; justify-content: space-between; gap: 12px; }
 .ctx-pop dt { color: var(--muted); } .ctx-pop dd { margin: 0; font-family: var(--mono); font-size: 12px; color: var(--text); }
 .ctx-pop p { margin: 9px 0 0; font-size: 12px; color: var(--faint); line-height: 1.4; }
+/* Chat model switcher: the pill shows the running model (truncated on narrow screens), the popup lists every downloaded one. */
+.model-pick { display: flex; min-width: 0; flex: 0 1 auto; }
+.model-pick .pill { min-width: 0; max-width: 100%; }
+.model-pick .pill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-pick .chev { width: 13px; height: 13px; opacity: .6; flex: none; }
+.model-pop { position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 30; width: 290px; max-width: calc(100vw - 36px); padding: 8px; border-radius: 14px; border: 1px solid var(--line-2);
+  background: var(--panel-2); box-shadow: 0 18px 40px -12px rgba(0,0,0,.6); }
+.model-pop[hidden] { display: none; }
+.model-pop-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 8px 8px; color: var(--text); font-weight: 600; font-size: 13px; }
+.model-pop-note { color: var(--faint); font-weight: 400; font-size: 11.5px; white-space: nowrap; }
+.model-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.model-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 13px; text-align: left; cursor: pointer; }
+.model-item:hover { background: var(--surface-2); color: var(--text); }
+.model-item.cur { color: var(--text); background: rgba(141,107,255,.14); }
+.model-item .m-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-item .m-meta { flex: none; font-family: var(--mono); font-size: 11px; color: var(--faint); }
+.model-item svg { width: 14px; height: 14px; flex: none; color: #b9a6ff; }
+.model-empty { padding: 10px; font-size: 12.5px; color: var(--faint); line-height: 1.45; }
 .send { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--grad); background-size: 160% 100%; color: #fff;
   box-shadow: 0 1px 0 rgba(255,255,255,.35) inset, 0 10px 26px -10px rgba(255,93,143,.8); transition: transform .15s, filter .3s, background-position .5s var(--ease); }
 .send:hover { background-position: 100% 0; } .send:active { transform: scale(.94); }

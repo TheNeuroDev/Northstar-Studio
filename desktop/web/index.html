@@ -471,6 +471,13 @@
             <div class="chat-tools">
               <button class="icon-btn" id="attachBtn" type="button" title="Attach an image" aria-label="Attach an image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
               <button class="pill" id="thinkBtn" type="button" aria-pressed="false" title="Let the model reason before it answers (slower, better on hard questions)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>Think</button>
+              <div class="model-pick" id="modelPick">
+                <button class="pill" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelPop" title="Switch the model Chat runs on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg><span id="modelBtnName">Local model</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+                <div class="model-pop" id="modelPop" hidden>
+                  <div class="model-pop-head"><span>Chat model</span><span class="model-pop-note">Picking one reloads the model</span></div>
+                  <div class="model-list" id="modelList" role="listbox" aria-label="Chat models"></div>
+                </div>
+              </div>
               <div class="ctx" id="ctxWrap" hidden>
                 <button class="ctx-ring" id="ctxMeter" type="button" aria-label="Context usage" aria-expanded="false" aria-controls="ctxPop">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="trk" cx="12" cy="12" r="9"/><circle class="val" id="ctxArc" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="0 100"/></svg>
