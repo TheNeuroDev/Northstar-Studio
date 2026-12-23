@@ -78,7 +78,7 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .md a { color: #ffb0c8; text-underline-offset: 3px; }
 .md strong { color: var(--text); font-weight: 650; }
 .md hr { border: 0; height: 1px; background: var(--line-2); margin: 20px 0; }
-.md blockquote { padding: 2px 0 2px 14px; border-left: 2px solid rgba(255,93,143,.5); color: var(--muted); }
+.md blockquote { padding: 2px 0 2px 14px; border-left: 2px solid color-mix(in srgb, var(--rose) 50%, transparent); color: var(--muted); }
 .md code { font-family: var(--mono); font-size: .86em; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.07); border: 1px solid var(--line); }
 .md .code { border-radius: 14px; border: 1px solid var(--line-2); background: rgba(5,5,8,.7); overflow: hidden; }
 .md .code-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--faint); }
@@ -155,7 +155,7 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .model-item svg { width: 14px; height: 14px; flex: none; color: #b9a6ff; }
 .model-empty { padding: 10px; font-size: 12.5px; color: var(--faint); line-height: 1.45; }
 .send { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--grad); background-size: 160% 100%; color: #fff;
-  box-shadow: 0 1px 0 rgba(255,255,255,.35) inset, 0 10px 26px -10px rgba(255,93,143,.8); transition: transform .15s, filter .3s, background-position .5s var(--ease); }
+  box-shadow: 0 1px 0 rgba(255,255,255,.35) inset, 0 10px 26px -10px color-mix(in srgb, var(--rose) 80%, transparent); transition: transform .15s, filter .3s, background-position .5s var(--ease); }
 .send:hover { background-position: 100% 0; } .send:active { transform: scale(.94); }
 .send[disabled] { filter: grayscale(.9) brightness(.5); box-shadow: none; cursor: not-allowed; }
 .send svg { width: 18px; height: 18px; }
@@ -180,5 +180,5 @@ dialog.sheet .field.mem { display: flex; flex-direction: column; gap: 10px; }
 .mem-chip { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 11.5px; color: var(--faint); }
 .mem-chip svg { width: 12px; height: 12px; }
 dialog.sheet textarea.sys { width: 100%; min-height: 130px; resize: vertical; border-radius: 14px; border: 1px solid var(--line); background: rgba(0,0,0,.25); padding: 12px 14px; font-size: 14px; line-height: 1.55; color: var(--text); outline: 0; }
-dialog.sheet textarea.sys:focus { border-color: rgba(255,93,143,.45); }
+dialog.sheet textarea.sys:focus { border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
 dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }

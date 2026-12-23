@@ -1,0 +1,80 @@
+# Welcome screen, gateway side (desktop\gw\setup.ps1 + the download-and-use part of gw\models.ps1): when it opens by
+# itself, what each setting writes, what is refused, and that a finished download becomes Chat's / Code's model.
+# No desktop, no GPU, no network: fake files in a temp folder.   powershell -File tests\setup_test.ps1
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Web.Extensions
+$fails = 0
+function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
+$tmp = Join-Path $env:TEMP "ns-setup-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$models = Join-Path $tmp 'models'; $cfgDir = Join-Path $tmp 'config'
+New-Item -ItemType Directory $models | Out-Null
+$desk = Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop'
+. "$desk\llm-config.ps1"
+$LlmCfgDir = $cfgDir; $LlmModels = $models; $Root = $tmp; $NorthstarRoot = $tmp; $Smi = $null
+$Utf8 = New-Object Text.UTF8Encoding($false); $ModelCache = @{ at = [DateTime]::MinValue; value = $null }
+$Profiles = @{}; $NorthstarCfg = @{}; $Tasks = @{}
+$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = '' }
+function Log($m) {}
+. "$desk\gw\models.ps1"
+. "$desk\gw\setup.ps1"
+# What the gateway gives the route: the request body in, the answer out.
+$script:body = @{}; $script:code = 0; $script:answer = $null; $script:work = $null
+function Read-Json($ctx) { return $script:body }
+function Send-Json($ctx, [int]$code, $obj) { $script:code = $code; $script:answer = $obj }
+function Start-Work($script, $params) { $script:work = $params }
+function Get-FreeBytes($path) { return [long]5GB }
+function Installed { return @{ voice = $false; music = $false; clip = $false; code = $true } }
+function Post($o) { $script:body = $o; [void](Handle-Setup $null 'POST' '/gw/setup'); return $script:code }
+function Cfg { return $LlmSer.DeserializeObject([IO.File]::ReadAllText("$cfgDir\northstar.json")) }
+
+try {
+    Check 'nothing set up = first start' (Test-FirstStart)
+    $Profiles = @{ a = 1 }; Check 'an image model means it is set up' (-not (Test-FirstStart)); $Profiles = @{}
+
+    [void](Handle-Setup $null 'GET' '/gw/setup'); $o = $script:work[1]
+    Check 'the answer has the checks and the settings' ($o.first -and $o.checks.Count -eq 6 -and $o.cpu_moe -eq -1 -and $o.free -eq 5GB)
+    $json = ''; try { $json = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).Serialize($o) } catch { "  $_" }
+    Check 'and it can be sent as JSON' ($json -match '"key":"code"' -and $json -match '"ok":true')
+
+    # northstar.json keeps what it had.
+    New-Item -ItemType Directory -Force $cfgDir | Out-Null
+    [IO.File]::WriteAllText("$cfgDir\northstar.json", '{"publicHost":"pc.example.ts.net","brand":{"slug":"mine"}}'); $NorthstarCfg = Get-NorthstarCfg
+    Check 'name, color and start page are saved' ((Post @{ appName = ' My Studio '; accent = '#3b9dff'; startView = 'chat' }) -eq 200)
+    $c = Cfg; Check 'next to what was there' ($c['publicHost'] -eq 'pc.example.ts.net' -and $c['brand']['slug'] -eq 'mine' -and $c['brand']['appName'] -eq 'My Studio' -and $c['brand']['accent'] -eq '#3b9dff' -and $c['startView'] -eq 'chat')
+    Check 'and apply without a restart' ($Brand.appName -eq 'My Studio' -and $Brand.accent -eq '#3b9dff' -and $NorthstarCfg['startView'] -eq 'chat')
+    [void](Post @{ accent = '' }); Check 'the built-in colors come back' ((Cfg)['brand']['accent'] -eq '' -and $Brand.accent -eq '' -and $Brand.appName -eq 'My Studio')
+    foreach ($bad in @{ appName = '<b>' }, @{ appName = '' }, @{ accent = 'red;}' }, @{ startView = 'x' }, @{ ctx = 5 }, @{ ctx = 'lots' }, @{ cpu_moe = -2 }) {
+        Check "refused: $($bad.Keys) = $($bad.Values)" ((Post $bad) -eq 400)
+    }
+    [IO.File]::WriteAllText("$cfgDir\northstar.json", '{broken'); Check 'an unreadable northstar.json is not overwritten' ((Post @{ done = $true }) -eq 409 -and [IO.File]::ReadAllText("$cfgDir\northstar.json") -eq '{broken')
+    [IO.File]::WriteAllText("$cfgDir\northstar.json", '{}')
+
+    # Memory settings go to both roles, before there is a model too, and are shown again.
+    [void](Post @{ ctx = 65536 }); Check 'context is saved for Chat and Code' ((Get-LlmCfg 'chat').ctx -eq 65536 -and (Get-LlmCfg 'code').ctx -eq 65536)
+    [void](Handle-Setup $null 'GET' '/gw/setup'); Check 'fitting stays automatic until changed' ($script:work[1].cpu_moe -eq -1)
+    Check 'still a first start: no model yet' (Test-FirstStart)
+
+    # A model in two parts plus its vision file, downloaded for Chat and Code.
+    function Add-Dl($id, $leaf, $main) {
+        $f = Join-Path $models $leaf; $Tasks[$id] = @{ kind = 'model'; group = 'g1'; files = 3; main = $main; use = @('chat', 'code'); full = $f; name = $leaf; status = 'running' }
+    }
+    function End-Dl($id) { $f = $Tasks[$id].full; [IO.File]::WriteAllText($f, 'x'); [IO.File]::WriteAllText("$f.done", ''); $Tasks[$id].status = 'done'; Use-FinishedModel 'g1' }
+    $p1 = 'Big-00001-of-00002.gguf'
+    Add-Dl 'a' $p1 $true; End-Dl 'a'; Check 'one part is not enough' (-not (Get-LlmCfg 'chat').gguf)
+    Add-Dl 'b' 'Big-00002-of-00002.gguf' $false; Add-Dl 'c' 'Big-mmproj.gguf' $false
+    End-Dl 'b'; Check 'not while the vision file still downloads' (-not (Get-LlmCfg 'chat').gguf)
+    End-Dl 'c'; $chat = Get-LlmCfg 'chat'; $code = Get-LlmCfg 'code'
+    Check 'then Chat and Code both use it' ($chat.gguf -eq (Join-Path $models $p1) -and $code.gguf -eq $chat.gguf)
+    Check 'under its short name' ($chat.name -eq 'Big')
+    Check 'with its vision file, though the name is short' ($chat.mmproj -eq (Join-Path $models 'Big-mmproj.gguf'))
+    Check 'the chosen context is kept' ($chat.ctx -eq 65536)
+    Check 'both share one llama-server' ((Get-LlmSig $chat) -eq (Get-LlmSig $code))
+    $a = Get-LlmArgs $chat 'x' 1; Check 'llama.cpp places it: no -ngl, no --n-cpu-moe' ($chat.cpu_moe -eq -1 -and $a -notmatch '-ngl|--n-cpu-moe' -and $a -match ' -c 65536 ')
+    [void](Post @{ cpu_moe = 12 }); $a = Get-LlmArgs (Get-LlmCfg 'chat') 'x' 1; Check 'set by hand: both flags are back' ($a -match '-ngl 99 --n-cpu-moe 12 ')
+    Check 'a model means it is set up' (-not (Test-FirstStart))
+
+    # A failed part: no switch.
+    $Tasks.Clear(); Add-Dl 'd' 'Half-00001-of-00002.gguf' $true; Add-Dl 'e' 'Half-00002-of-00002.gguf' $false; $Tasks['d'].files = 2; $Tasks['e'].files = 2
+    $Tasks['e'].status = 'error'; End-Dl 'd'; Check 'an incomplete model is never switched to' ((Get-LlmCfg 'chat').name -eq 'Big')
+} finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+if ($fails) { Write-Host "setup_test: $fails failed"; exit 1 } else { Write-Host 'setup_test: all passed'; exit 0 }

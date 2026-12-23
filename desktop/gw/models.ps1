@@ -4,8 +4,10 @@
 # "<file>.done" marker next to it (downloads write it; the image engine only counts files that have one).
 #   GET  /gw/models                    {llm:{dir, files}, image:{dir, folders, files}, free, storage:[{key, label, path, bytes, files}],
 #                                       downloads:[task]}   file: {kind, path, name, bytes, parts, complete, used:[...]}
-#   POST /gw/models/download {kind, url, folder?, name?}    -> {task}   any https link; resumable; a Hugging Face
+#   POST /gw/models/download {kind, url, folder?, name?, use?:[chat|code], group?, count?, main?}    -> {task}   any https link; resumable; a Hugging Face
 #                                       token in secrets\huggingface-token.txt is sent to huggingface.co only (gated models)
+#                                       use: once all count downloads of a group have ended and the model (main) is
+#                                       whole, it becomes Chat's / Code's model, even if the page was closed
 #   POST /gw/models/cancel   {task}    stops a download and deletes its partial file
 #   POST /gw/models/upload?kind=&folder=&name=   raw body (a model file) -> {ok, bytes}
 #   POST /gw/models/rename   {kind, path, to}   renames the file (all parts of a split GGUF, and its .done) and every
@@ -248,9 +250,23 @@ function Tick-ModelDownload($t) {
     $t.progress = if ($s.total) { [Math]::Round(100.0 * $s.bytes / $s.total) } else { $null }
     $t.stage = "downloading $([Math]::Round($s.bytes / 1GB, 2)) GB$(if ($s.total) { " of $([Math]::Round($s.total / 1GB, 2)) GB" })"
     if (-not $s.finished) { return }
-    if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error }; return }
-    $t.status = 'done'; $t.finished = Get-Date; $t.stage = 'done'; Log "model downloaded: $($t.kind2) $($t.path)"
-    [void](Notify 'studio' 'Model downloaded' $t.name 'studio')
+    if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error } }
+    else {
+        $t.status = 'done'; $t.finished = Get-Date; $t.stage = 'done'; Log "model downloaded: $($t.kind2) $($t.path)"
+        [void](Notify 'studio' 'Model downloaded' $t.name 'studio')
+    }
+    if ($t.use) { Use-FinishedModel $t.group }
+}
+# A model downloaded "for Chat / Code" is several files (parts, a vision file). When the last one has ended, switch to
+# it if every part of the model arrived (a missing vision file only means it can't see images).
+function Use-FinishedModel($group) {
+    $g = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.group -eq $group })
+    $main = $g | Where-Object { $_.main } | Select-Object -First 1
+    if (-not $main -or $g.Count -lt $main.files -or @($g | Where-Object { $_.status -eq 'running' }).Count) { return }
+    $want = if ($main.full -match '-00001-of-(\d{5})\.gguf$') { [int]$Matches[1] } else { 1 }
+    $have = @(Model-Parts $main.full | Where-Object { (Test-Path -LiteralPath $_) -and (Test-Path -LiteralPath "$_.done") }).Count
+    if ($have -ne $want) { Log "model not switched: $($main.name) is incomplete ($have of $want parts)"; return }
+    foreach ($role in $main.use) { [void](Set-LlmModel $role $main.full) }
 }
 # Rewrites a setting's value everywhere a file name appears in models.json, keeping the file as you wrote it.
 function Rename-InModelsJson($old, $new) {
@@ -286,9 +302,13 @@ function Set-LlmModel($role, $full) {
         foreach ($mp in @(Get-ChildItem -LiteralPath (Split-Path $full) -Filter '*.gguf' -File -ErrorAction SilentlyContinue)) {
             if ((Same-Path $mp.FullName $full) -or -not (Test-VisionFile $mp.FullName)) { continue }
             $n = 0; while ($n -lt [Math]::Min($mp.Name.Length, $file.Length) -and $mp.Name[$n] -eq $file[$n]) { $n++ }
+            # Named after the model ("My model-mmproj-F16.gguf"): its own, however short the name is.
+            $stem = $cfg['name']; if ($mp.Name.StartsWith($stem, [StringComparison]::OrdinalIgnoreCase) -and $mp.Name.Substring($stem.Length) -match '^[-_. (]*(mmproj|vision)') { $n = 1000 }
             if ($n -gt $bestLen) { $bestLen = $n; $best = $mp.FullName }
         }
         $cfg['mmproj'] = $best
+        # The first model on this PC: nobody has tuned it for this card yet, so let llama.cpp place it.
+        if (-not ($d -and $d['gguf']) -and -not $cfg.Contains('cpu_moe')) { $cfg['cpu_moe'] = -1 }
     }
     if ((Get-LlmCfg $role).gguf -ne $full -and $cfg.Contains('extra_args')) { $cfg.Remove('extra_args') }
     $o = Get-LlmCfg $other
@@ -315,7 +335,7 @@ function Handle-Models($ctx, $m, $path) {
         $free = Get-FreeBytes $ModelDirs.llm
         $folders = @(if (Test-Path -LiteralPath $ModelDirs.image) { Get-ChildItem -LiteralPath $ModelDirs.image -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name } })
         $dl = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and ($_.status -eq 'running' -or ((Get-Date) - $_.finished).TotalMinutes -lt 5) } | ForEach-Object {
-            [ordered]@{ id = $_.id; kind = $_.kind2; name = $_.name; status = $_.status; stage = $_.stage; progress = $_.progress; error = $_.error } })
+            [ordered]@{ id = $_.id; kind = $_.kind2; name = $_.name; status = $_.status; stage = $_.stage; progress = $_.progress; error = $_.error; use = [string[]]@($_.use | Where-Object { $_ }) } })
         $out = [ordered]@{ llm = [ordered]@{ dir = [string]$ModelDirs.llm; files = (Model-List 'llm') }
                            image = [ordered]@{ dir = [string]$ModelDirs.image; folders = $folders; files = (Model-List 'image') }
                            free = $free; downloads = $dl; hf_token = [bool](Test-Path -LiteralPath $HfTokenFile) }
@@ -342,9 +362,11 @@ function Handle-Models($ctx, $m, $path) {
         if (-not $full) { Send-Json $ctx 400 @{ error = 'Bad file name.' }; return $true }
         if (Test-Path -LiteralPath $full) { Send-Json $ctx 409 @{ error = "There is already a model called $rel. Rename or delete it first." }; return $true }
         if (@($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.status -eq 'running' -and $_.full -eq $full }).Count) { Send-Json $ctx 409 @{ error = 'That file is already downloading.' }; return $true }
+        $use = @(@($data['use']) | Where-Object { $_ -in 'chat', 'code' }); $group = [string]$data['group']; $count = $data['count']
+        if ($use.Count -and ($kind -ne 'llm' -or $group -notmatch '^[\w-]{1,40}$' -or $count -isnot [int] -or $count -lt 1)) { Send-Json $ctx 400 @{ error = 'use needs kind llm, a group and a count.' }; return $true }
         $token = $null; if ($u.Host -eq 'huggingface.co' -and (Test-Path -LiteralPath $HfTokenFile)) { $token = ([IO.File]::ReadAllText($HfTokenFile)).Trim() }
         $sync = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; finished = $false; cancel = $false; stage = 'starting' })
-        $t = New-Task 'model' @{ sync = $sync; kind2 = $kind; path = $rel; full = $full; name = $name }
+        $t = New-Task 'model' @{ sync = $sync; kind2 = $kind; path = $rel; full = $full; name = $name; use = $use; group = $group; files = $count; main = [bool]$data['main'] }
         $t.stage = 'starting'
         $t.job = Start-Work $ModelDownloadScript @($u.AbsoluteUri, $full, $token, [long]$DiskReserve, $sync, $Limits.downloadAllowLan, $Limits.downloadStallSec)
         Log "model download: $($u.Host) -> $kind $rel"

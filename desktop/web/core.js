@@ -46,7 +46,10 @@ const IC = {
 // Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\AI\config\models.json).
 const UI = window.NORTHSTAR_UI || {};
 // The app's name, from the brand block in the desktop config (C:\AI\config\northstar.json).
+// Your accent color (welcome screen; brand.accent in northstar.json). '' = the built-in colors. Styles: setup.css.
+function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } }
 const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
+if (/^#[0-9a-f]{6}$/i.test(BRAND.accent || '')) setAccent(BRAND.accent);
 // The page's static text names the default; swap it when the config names another.
 if (BRAND.appName !== 'Northstar') {
   document.title = document.title.replace('Northstar', BRAND.appName);

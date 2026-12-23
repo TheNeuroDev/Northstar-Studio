@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="/select.css">
 <link rel="stylesheet" href="/clip-ai.css">
 <link rel="stylesheet" href="/models.css">
+<link rel="stylesheet" href="/setup.css">
 </head>
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="vignette"></div><div class="grain"></div></div>
@@ -711,6 +712,8 @@
   </footer>
 </div>
 
+<div class="welcome" id="welcome" role="dialog" aria-modal="true" aria-labelledby="wcTitle" hidden></div>
+
 <dialog class="lb" id="lb" aria-label="Viewer">
   <div class="lb-view" id="lbView">
     <img id="lbImg" alt="">
@@ -891,6 +894,7 @@
 <dialog class="sheet" id="modelsSheet" aria-label="Models and files">
   <div class="sheet-head"><h3>Models <em>&amp; files</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body md-body">
+    <section><button class="btn" id="mdSetup" type="button">Run setup again</button></section>
     <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
     <section><h4>Chat &amp; Code models</h4><div id="mdLlm" class="md-list"></div></section>
     <section><h4>Image &amp; video models</h4><div id="mdImage" class="md-list"></div></section>
@@ -963,6 +967,7 @@
 <script src="/cost.js"></script>
 <script src="/fit.js"></script>
 <script src="/models.js"></script>
+<script src="/setup.js"></script>
 <script src="/main.js"></script>
 <script src="/clip-ai.js"></script>
 </body>

@@ -4,7 +4,7 @@
 # 'gguf' is required: Northstar ships no model and prefers none. Missing fields fall back to neutral values below):
 #   name        label shown in Northstar and OpenCode
 #   gguf        model file;  mmproj  vision projector ("" = none; defaults to none when gguf is set)
-#   ctx         context tokens;  cpu_moe  MoE expert layers kept on the CPU;  kv_type  KV-cache type (q8_0, f16, ...)
+#   ctx         context tokens;  cpu_moe  MoE expert layers kept on the CPU (-1 = llama.cpp fits the model to the free VRAM itself);  kv_type  KV-cache type (q8_0, f16, ...)
 #   extra_args  appended to llama-server's command line (e.g. speculative-decoding flags)
 #   server      llama-server.exe to use (e.g. a newer llama.cpp build)
 # Chat and Code share one llama-server process (aliases northstar-chat,northstar-code) when all of these match, so switching
@@ -47,7 +47,9 @@ function Get-LlmCfg($role) {   # 'chat' | 'code'
 # Everything that needs a different llama-server process.
 function Get-LlmSig($c) { "$($c.server)|$($c.gguf)|$($c.mmproj)|$($c.ctx)|$($c.cpu_moe)|$($c.kv_type)|$($c.extra_args)" }
 function Get-LlmArgs($c, $aliases, $port) {
-    $a = "-m `"$($c.gguf)`" -a $aliases -ngl 99 --n-cpu-moe $($c.cpu_moe) -c $($c.ctx) -ctk $($c.kv_type) -ctv $($c.kv_type) --jinja -fa on " +
+    # -1: leave both placement flags out, so llama.cpp's own --fit (on by default) decides what goes on the GPU.
+    $place = if ($c.cpu_moe -lt 0) { '' } else { "-ngl 99 --n-cpu-moe $($c.cpu_moe) " }
+    $a = "-m `"$($c.gguf)`" -a $aliases $place-c $($c.ctx) -ctk $($c.kv_type) -ctv $($c.kv_type) --jinja -fa on " +
          "--parallel 1 --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0 --host 127.0.0.1 --port $port"
     if ($c.mmproj) { $a += " --mmproj `"$($c.mmproj)`"" }
     if ($c.extra_args) { $a += " $($c.extra_args)" }

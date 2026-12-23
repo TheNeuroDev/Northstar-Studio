@@ -211,5 +211,6 @@ const Models = (() => {
   function open() { syncAdd(); load(); sheet.showModal(); }
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;
+  $('#mdSetup').onclick = () => { sheet.close(); Setup.open(); };
   return { open, load };
 })();
