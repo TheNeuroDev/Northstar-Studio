@@ -131,7 +131,7 @@ function Tick-Issues {
         }
         'create' {
             if (-not (Notify-OcRead $t)) { Issues-Rest "Couldn't start a chat in Code. Trying again later."; return }
-            Issues-Stage 'prompt' (AgentJob-OcPost "/session/ses_northstarissue$($r.event)/prompt" ([ordered]@{ id = "msg_northstarissue$($r.event)"; text = (Issues-Prompt $c $r.issue); delivery = 'queue' }))
+            Issues-Stage 'prompt' (AgentJob-OcPost "/session/ses_northstarissue$($r.event)/prompt" ([ordered]@{ id = "msg_northstarissue$($r.event)"; text = [string](Issues-Prompt $c $r.issue); delivery = 'queue' }))
         }
         'prompt' {
             if (-not (Notify-OcRead $t)) { Issues-Rest "Couldn't hand the issue to Code. Trying again later."; return }

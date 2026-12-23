@@ -20,7 +20,7 @@ function Reply($obj, $code = 200) {
 }
 function Notify-OcAsync($p) { return Reply @{ data = $Active } }
 function Notify-OcRead($t) { if (-not $t.Result.IsSuccessStatusCode) { return $null }; return $Json.DeserializeObject($t.Result.Content.ReadAsStringAsync().Result) }
-function AgentJob-OcPost($p, $o) { $script:Posts += , @($p, $o); return Reply @{ data = @{ id = 'x' } } $OcCode }
+function AgentJob-OcPost($p, $o) { [void]$Json.Serialize($o); $script:Posts += , @($p, $o); return Reply @{ data = @{ id = 'x' } } $OcCode }
 . (Join-Path $PSScriptRoot '..\desktop\gw\issues.ps1')
 $IssuesFile = Join-Path $tmp 'issues.json'
 $GhCode = 200; $OcCode = 200
@@ -76,7 +76,7 @@ try {
     # The settings route
     $Sent = $null; $Body = @{}
     function Read-Json($ctx) { return $Body }
-    function Send-Json($ctx, $code, $o) { $script:Sent = @{ code = $code; o = $o } }
+    function Send-Json($ctx, $code, $o) { [void]$Json.Serialize($o); $script:Sent = @{ code = $code; o = $o } }
     Remove-Item -LiteralPath $IssuesFile
     $Body = @{ on = $true }; [void](Handle-Issues $null 'POST' '/gw/code/issues'); Check 'turning on needs a repo and a project' ($Sent.code -eq 400 -and -not (Get-Issues).on)
     $Body = @{ repo = 'https://github.com/Some-One/my.app.git'; project = 'app'; people = @(' @me ', ''); on = $true }; [void](Handle-Issues $null 'POST' '/gw/code/issues')
