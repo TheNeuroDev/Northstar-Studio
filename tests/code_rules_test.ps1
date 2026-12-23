@@ -1,5 +1,6 @@
 # The Code agent's house rules and plugins (Sync-AgentRules, Sync-OcPlugins in desktop\mode.ps1) follow the switches
-# "Split big jobs" and "Loop breaker", and the loop breaker's limits are saved and checked.
+# "Split big jobs" and "Loop breaker", and the loop breaker's limits are saved and checked. "Up-to-date summaries" sets
+# OpenCode's background compaction in opencode.json (Sync-OpenCodeConfig).
 # No desktop, no GPU:   powershell -File tests\code_rules_test.ps1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\desktop\llm-config.ps1')
@@ -8,8 +9,10 @@ function Check($name, $ok) { if ($ok) { Write-Host "  ok   $name" } else { Write
 $tmp = Join-Path $env:TEMP "ns-rules-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $tmp | Out-Null
 # mode.ps1 runs a mode when it is loaded, so take only the functions under test out of it.
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '..\desktop\mode.ps1')), [ref]$null, [ref]$null)
-foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins', 'Sync-OpenCodeConfig' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
 function Get-AboutPc { 'about' }
+function Get-OcConfigDir { $tmp }
+function Sync-OcSkills { @{ paths = @(); changed = $false } }
 function Get-AgentMemory { '' }
 function Get-AgentSandbox { $null }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\desktop')).Path; $AgentProfileFile = "$tmp\none.md"; $CodeSettingsFile = "$tmp\code-settings.json"
@@ -23,6 +26,15 @@ try {
     $lim = $LlmSer.DeserializeObject([IO.File]::ReadAllText("$tmp\northstar-loop.json"))
     Check 'loop breaker installed with its limits' ((Test-Path "$tmp\plugins\northstar-loop.js") -and $lim['reads'] -eq 3 -and $lim['compactions'] -eq 3)
     Check 'nothing changed: no restart asked for' (-not (Sync-OcPlugins $cs $tmp))
+
+    Check 'up-to-date summaries are on by default' ($cs.freshsummary -eq $true)
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'on: OpenCode writes no summary ahead of time' ($oc.compaction.background -is [bool] -and -not $oc.compaction.background)
+    $cs.freshsummary = $false; Save-CodeSettings $cs; $cs = Get-CodeSettings
+    Check 'turning it off is kept' ($cs.freshsummary -eq $false)
+    Check 'switching it asks for a restart' (Sync-OpenCodeConfig)
+    $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'off: OpenCode keeps its own way' ($oc.compaction.background -eq $true)
 
     $cs.bigjobs = $false; $cs.loopguard = $false; $cs.loop_reads = 7; Save-CodeSettings $cs; $cs = Get-CodeSettings
     Check 'switches and limits are kept' (-not $cs.bigjobs -and -not $cs.loopguard -and $cs.loop_reads -eq 7)

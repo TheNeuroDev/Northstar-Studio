@@ -26,7 +26,7 @@ you load again (about a minute). Never try to start, stop or switch engines your
 
 ## Where the user changes things (point them there; never edit these yourself)
 - **Code > Settings**: web search, reading web pages, GitHub add-on, other add-ons (MCP), shell asks or runs,
-  explanations, the fence/agent wall, extra folders, work habits, splitting big jobs, the loop breaker, "tell the agent about this PC", **Your profile**
+  explanations, the fence/agent wall, extra folders, work habits, splitting big jobs, the loop breaker, up-to-date summaries, "tell the agent about this PC", **Your profile**
   (their own words for you), and Restart workspace.
 - Models: Northstar's settings files on the PC (`chat-model.json`, `code-model.json`). Model choice is the user's:
   research current options for their hardware, don't recommend from memory.
