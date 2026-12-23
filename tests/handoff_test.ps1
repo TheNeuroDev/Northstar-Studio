@@ -66,6 +66,9 @@ try {
     $env:FAKE_GH = ''
     Run start -Task my-task
     Check "start carries over the PR's note and lists open PRs" ($code -eq 0 -and [IO.File]::ReadAllText("$t/work/.handoff.md") -match 'old note' -and $out -match '#7 T \(branch my-task, draft\)')
+    Run start -Task issue-task -Issue 12
+    Check 'start -Issue puts Closes #N in the note and labels the issue' ($code -eq 0 -and [IO.File]::ReadAllText("$t/work/.handoff.md") -match '^Closes #12' -and [IO.File]::ReadAllText("$t/bin/calls.txt") -match 'issues/12/labels.*working')
+    git switch --quiet my-task
     Put 'd.txt' 'four'; Commit 'more'; Put '.handoff.md' "## Done`nnew note"
     $env:FAKE_GH = 'out'
     Run finish -Title x
