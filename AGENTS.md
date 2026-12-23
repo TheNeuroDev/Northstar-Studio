@@ -206,6 +206,7 @@ Loopback only; the tailnet reaches it via `tailscale serve`. POSTs with a foreig
 - The Code agent's Studio jobs (`gw\agentjob.ps1`): `POST /gw/agent/job {session, mode: image|voice|music, prompt, note, options}` from the agent's `studio_job` tool (plugin `desktop\tools\northstar-studio.js`; the agent's Windows user may call it only while Code > Settings > Studio jobs is on), `POST /gw/agent/job/cancel` from the page. One job at a time: the gateway waits until the agent's turn has ended and the GPU is free (not parked), switches to the job's engine, runs it through the page's own code (archive, cost, live progress in Studio; no Studio ping, the Code ping comes once the agent has carried on), copies the result into `<project>\studio\`, loads the code model again and wakes the agent with OpenCode 2's `POST /api/session/<id>/synthetic` (a message the agent reads as input, with its note). While a job holds the GPU, `/gw/use` and `/gw/unload` answer 409 (`agent-job` / `in-use`) unless forced; forcing or the page's banner button stops the job and the agent is told the next time it runs. `/gw/status` `agent_job` = `{mode, stage, wait, queued}`.
 - Models & files (`gw\models.ps1`): `GET /gw/models` (model files with what uses them, free space, downloads, sizes of Studio/Chats/Code/models, `engines` = the voice/music/Clip engines' own model folders with sizes), `POST /gw/models/download {kind: llm|image, url, folder?}` + `/gw/models/cancel {task}`, `/gw/models/upload?kind=&folder=&name=` (raw body), `/gw/models/use {role: chat|code, path}`, `/gw/models/rename {kind, path, to}`, `/gw/models/delete {kind, paths, force}` (409 `in-use` with `used` unless `force`). `engines` lists the voice, music and Clip engines' own model folders; `POST /gw/models/engine-delete {key, dir, force}` deletes one part (409 `in-use` while that engine runs, unless `force`; the engine downloads a part it needs again). Finished files get a `<file>.done` marker. Suggestions (`gw\fit.ps1`, page `fit.js`): `GET /gw/models/fit?use=general|chat|coding|reasoning|multimodal` runs llmfit (`<engine>\tools\llmfit\llmfit.exe`, else `llmfit` on PATH; reads the hardware only) and returns llama.cpp models with a GGUF download, `POST /gw/models/fit/install` fetches llmfit's newest signed Windows build (checksum checked) and `POST /gw/models/fit/catalog` its newest model list (`<engine>\tools\llmfit\catalog.json`; releases lag behind it), `GET /gw/models/hf?repo=owner/name` lists a Hugging Face repo's GGUF files (token sent to huggingface.co only). Picks download through `/gw/models/download` like a pasted link, under the short name the user gave; with `use: [chat|code]`, `group`, `count` and `main` the gateway switches Chat/Code to the model once all its files are in.
 - Welcome screen (`gw\setup.ps1`, page `setup.js`): `GET /gw/setup` (hardware, which engines are installed, the settings below), `POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}`. It opens by itself only while `setupDone` is not set in `northstar.json` and no Chat, Code or image model is configured; every choice in it is an ordinary setting.
+- Uninstall (`gw\setup.ps1`, page `models.js`, Manage > Uninstall Northstar): `GET /gw/uninstall` (`tools\uninstall.ps1 -Plan`'s text, `here`, `admin`, the command), `POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}` starts a copy of `uninstall.ps1` from `%TEMP%` with `-Root` and `-Yes`. Only when the request comes from a process running as the gateway's own Windows user (traced like the agent guard), so never over the tailnet (tailscale serve runs as SYSTEM) or from the agent user, and only while the gateway has admin rights; otherwise the page shows the command. **[STOP]**: never call it for the user.
 - Cost: `/gw/energy`, `/gw/energy/details?range=`, `POST /gw/energy/rate`.
 
 The full list is in the header comment of `desktop\gateway.ps1`.
@@ -231,6 +232,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Phone pings | `notify.js` | `base.css` | `notify.ps1` |
 | Models & files sheet (rail > Manage), llmfit suggestions | `models.js`, `fit.js` | `models.css` | `models.ps1`, `fit.ps1` |
 | Welcome screen (first start, Manage > Run setup again), accent color | `setup.js` | `setup.css` | `setup.ps1` |
+| Manage > Uninstall Northstar | `models.js` | `models.css` | `setup.ps1` (`Handle-Uninstall`), `..\tools\uninstall.ps1` |
 | Power & cost tracker | `cost.js` | `cost.css` | `energy.ps1` |
 | Health | | | `health.ps1` |
 | Start-up (runs last) | `main.js` | | |
@@ -289,7 +291,7 @@ Moved to [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md). Symptoms, checks 
 
 ## 16. Fresh install runbook (Windows)
 
-Moved to [`docs/INSTALL.md`](docs/INSTALL.md). A step-by-step install with a check after each step; read it only when setting Northstar up.
+Moved to [`docs/INSTALL.md`](docs/INSTALL.md). A step-by-step install with a check after each step; read it only when setting Northstar up. The one-step way is `Install.cmd` in the repo (`scripts\install.ps1`, which runs the same steps and the repo's setup scripts); `Uninstall.cmd` and Manage > Uninstall Northstar remove it (`tools\uninstall.ps1`).
 
 ## 17. Keeping this repo current (read before changing it)
 
@@ -300,7 +302,8 @@ This repo is the public template; the owner's real Northstar is separate and may
 | a port, folder, or service | section 5/6 here, the README diagram, the troubleshooting checks in `docs/TROUBLESHOOTING.md` |
 | a model slot, profile or download script | `docs/INSTALL-MODELS.md`, the table in section 7, the example `desktop\tools\download-*.ps1` |
 | a setting or secret location | `docs/SECRETS.md`, the matching `*.example.json` |
-| install steps or prerequisites | `docs/INSTALL.md` and the README Setup section |
+| install steps or prerequisites | `docs/INSTALL.md`, `scripts\install.ps1` (the one-step installer) and the README Setup section |
+| anything Northstar puts on the PC (a folder, task, user, setting) | `tools\uninstall.ps1`, so it is removed again |
 | a gateway endpoint | the header comment of `desktop\gateway.ps1` and section 8 |
 
 Every time, before you commit and push:

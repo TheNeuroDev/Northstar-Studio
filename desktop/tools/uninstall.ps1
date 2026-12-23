@@ -14,12 +14,15 @@
 # the engine folder first (to <Northstar folder>\models-kept). Not touched: programs Northstar didn't install
 # (Tailscale, Syncthing, NVIDIA driver, Python, Bun), other experiments next to it, and the repo itself.
 # Safe to run again if it stopped half way (it works without the engine folder too). Log: %TEMP%\northstar-uninstall-*.log
-param([switch]$Yes, [switch]$DeleteMyFiles, [switch]$Plan)
+# -Root <engine folder>: where Northstar is, for a copy of this script run from outside it (the Manage sheet's
+# Uninstall button runs one from %TEMP%, so this script is not inside the folder it deletes). Default: this script's.
+# Double-click Uninstall.cmd in the repo to run it as administrator.
+param([switch]$Yes, [switch]$DeleteMyFiles, [switch]$Plan, [string]$Root)
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $env:TEMP   # a shell sitting inside the engine folder would stop it from being deleted
 
 # Where things are. From the engine's own settings when they are still there, otherwise the documented defaults.
-$Root = Split-Path -Parent $PSScriptRoot
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 if (Test-Path -LiteralPath "$Root\llm-config.ps1") { . "$Root\llm-config.ps1"; $paths = Get-NorthstarPaths; $sb = Get-AgentSandbox }
 else {
     $NorthstarRoot = 'C:\AI'; $AgentUser = 'NorthstarAgent'; $sb = $null
