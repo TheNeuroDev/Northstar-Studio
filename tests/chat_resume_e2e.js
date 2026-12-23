@@ -28,7 +28,7 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
   });
   const openChat = async reload => {
     if (reload) await page.reload({ waitUntil: 'domcontentloaded' }); else await page.goto(URL + '#chat', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500);
-    for (let k = 0; k < 10 && await page.isVisible('#bootGo').catch(() => false); k++) { await page.click('#bootGo'); await page.waitForTimeout(800); }
+    for (let k = 0; k < 10 && await page.isVisible('.loadbar:visible .lb-go').catch(() => false); k++) { await page.click('.loadbar:visible .lb-go'); await page.waitForTimeout(800); }
     if (!(await page.isVisible('#chatInput'))) { await page.click('[data-view="chat"]:visible').catch(() => {}); await page.waitForTimeout(1500); }
   };
   let ok = true; const check = (c, m) => { log((c ? 'PASS ' : 'FAIL ') + m); if (!c) ok = false; };

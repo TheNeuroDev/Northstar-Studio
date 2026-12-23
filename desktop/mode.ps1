@@ -19,7 +19,7 @@ $logs = "$root\logs"
 
 # Chat and Code models: C:\AI\config\chat-model.json / code-model.json (see llm-config.ps1 and docs/INSTALL-MODELS.md).
 # You choose the model (gguf), context size, KV-cache type and how many MoE expert layers stay on the CPU.
-# Model ids: Chat asks for "northstar-chat", OpenCode for "northstar-code".
+# Model ids: Chat asks for "northstar-chat", OpenCode for the id of the picked file (Get-LlmId).
 . "$root\llm-config.ps1"
 $LlmPort  = 8099   # not 8080: other vendors' services often take that one
 
@@ -110,8 +110,11 @@ function Start-Detached($cmdline, $log, $cwd) {
 $GateExe  = "$root\tools\code-gate\northstar-gate.exe"
 $GatePort = 4097
 function Ensure-CodeGate {
-    if (Test-Listening $GatePort) { return 'gate-running' }
+    # Started before the last change to its script (a deploy): start it again, or the old one keeps running until a reboot.
+    $gp = Get-Process northstar-gate -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ((Test-Listening $GatePort) -and -not ($gp -and $gp.StartTime -and $gp.StartTime -lt (Get-Item -LiteralPath "$root\tools\code-gate.js").LastWriteTime)) { return 'gate-running' }
     Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 20 -and (Test-Listening $GatePort); $i++) { Start-Sleep -Milliseconds 250 }
     $src = Get-Item -LiteralPath $CodeExe
     if (-not (Test-Path $GateExe) -or (Get-Item $GateExe).Length -ne $src.Length) {
         New-Item -ItemType Directory -Force -Path (Split-Path $GateExe) | Out-Null
@@ -333,6 +336,36 @@ function Get-OcConfigDir {
 }
 # OpenCode's settings from code-model.json and code-settings.json (the page's Code > Settings tab).
 # Returns $true when the settings, the house rules or a Northstar plugin changed.
+# The models OpenCode offers in its chooser: every downloaded one, each under its own id (Get-LlmId). llama-server runs one
+# at a time and answers whatever name it is asked for, so the page loads the picked one before a message goes out
+# (tools\code-gate.js, web\code.js). $cfg = Code's current model: the default for new chats.
+# input: a model can see images only with a vision projector (llama-server --mmproj). Without one, OpenCode is told it takes
+# text only and says so itself, instead of sending the image to llama-server, which fails with a cryptic error.
+function Get-OcModels($cfg) {
+    $chat = Get-LlmCfg 'chat'; $models = [ordered]@{}
+    $add = { param($id, $name, $ctx, $vision)
+        $in = @('text'); if ($vision) { $in = @('text', 'image') }
+        $models[$id] = [ordered]@{ name = $name; limit = [ordered]@{ context = $ctx; output = 16384 }; capabilities = [ordered]@{ input = $in } } }
+    $cur = if ($cfg.gguf) { Get-LlmId $cfg.gguf } else { 'northstar-code' }
+    & $add $cur $cfg.name $cfg.ctx $cfg.mmproj
+    foreach ($m in (Get-LlmModels)) {
+        if (-not $m.complete -or $models.Contains($m.id)) { continue }
+        $isChat = $m.full -eq $chat.gguf   # picking Chat's model copies Chat's settings (gw\models.ps1 Set-LlmModel)
+        & $add $m.id $(if ($isChat) { $chat.name } else { $m.name }) $(if ($isChat) { $chat.ctx } else { $cfg.ctx }) (Find-LlmVision $m.full)
+    }
+    return @{ model = "northstar/$cur"; providers = [ordered]@{ northstar = [ordered]@{
+        name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
+        models = $models } } }
+}
+# Only the models in OpenCode's settings file (one was downloaded, renamed, deleted or picked); everything else stays.
+function Sync-OcModels {
+    $file = Join-Path (Get-OcConfigDir) 'opencode.json'
+    if (-not (Test-Path -LiteralPath $file)) { return }   # written when Code first loads
+    $cur = [IO.File]::ReadAllText($file); $j = $cur | ConvertFrom-Json; $om = Get-OcModels (Get-LlmCfg 'code')
+    $j.model = $om.model; $j.providers = $om.providers
+    $text = $j | ConvertTo-Json -Depth 20
+    if ($text -ne $cur) { [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false)) }
+}
 function Sync-OpenCodeConfig {
     $dir = Get-OcConfigDir
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -361,19 +394,13 @@ function Sync-OpenCodeConfig {
     foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
     if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask
-    # Whether the Code model can see images: only with a vision projector loaded (llama-server --mmproj). Without one,
-    # OpenCode is told it takes text only, so it answers "this model does not support image input" instead of sending the
-    # image to llama-server, which would fail with a cryptic error. With one, images pass through and vision works.
-    $ocInput = @('text'); if ($cfg.mmproj) { $ocInput = @('text', 'image') }
+    $om = Get-OcModels $cfg
     $oc = [ordered]@{
         '$schema' = 'https://opencode.ai/config.json'
         update = 'disable'; share = 'disabled'
         automations = $false   # OpenCode's own timed jobs: off until Northstar's automations step builds them in
-        model = 'northstar/northstar-code'
-        providers = [ordered]@{ northstar = [ordered]@{
-            name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
-            models = [ordered]@{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 }; capabilities = [ordered]@{ input = $ocInput } } }
-        } }
+        model = $om.model
+        providers = $om.providers
         instructions = @((Join-Path $dir 'northstar-rules.md'))
         # The chat's summary: written when the context is full, or ahead of time (then it misses the work done since).
         compaction = [ordered]@{ background = (-not $cs.freshsummary) }
@@ -387,10 +414,13 @@ function Sync-OpenCodeConfig {
     $rules = Sync-AgentRules $cs $dir
     $plugin = Sync-OcPlugins $cs $dir
     $cur = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { '' }
-    if ($cur -eq $text) { return ($rules -or $plugin -or $skills.changed) }
+    $more = $rules -or $plugin -or $skills.changed
+    if ($cur -eq $text) { return $more }
     if ($cur) { Copy-Item -LiteralPath $file "$file.bak" -Force }
     [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false))
-    return $true
+    # Only the models differ: OpenCode reads the file again by itself, so no restart (it would close the open chats).
+    $rest = { param($t) try { $j = $t | ConvertFrom-Json; $j.model = ''; $j.providers = ''; $j | ConvertTo-Json -Depth 20 } catch { $t } }
+    return ($more -or (& $rest $cur) -ne (& $rest $text))
 }
 
 # How OpenCode starts: 'agent' = as the NorthstarAgent user (Windows keeps it in the Code folder), 'owner' = as you
@@ -514,12 +544,15 @@ switch ($Mode) {
     }
     'rules' {
         # Your profile changed (Code > Settings): rewrite the agent's rules only. OpenCode reads them again on the next message.
+        # The same for the models in its chooser.
         $null = Sync-AgentRules (Get-CodeSettings) (Get-OcConfigDir)
+        Sync-OcModels
         Write-Output 'ok rules'
     }
     'workspace' {
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }
         $null = Sync-OpenCodeConfig
+        $null = Ensure-CodeGate
         Start-OpenCode
         Write-Output 'ok workspace started'
     }

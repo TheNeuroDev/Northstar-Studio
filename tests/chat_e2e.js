@@ -16,15 +16,15 @@ async function waitBoot(page, label, timeout = 240000) {
   await page.waitForTimeout(400);
   while (Date.now() - start < timeout) {
     const st = await page.evaluate(() => {
-      const b = document.getElementById('boot'), go = document.getElementById('bootGo');
-      return { on: b.classList.contains('on'), err: b.classList.contains('error'), go: go && !go.hidden, text: b.innerText.replace(/\s+/g, ' ').slice(0, 200) };
+      const b = [...document.querySelectorAll('.loadbar')].find(e => e.offsetParent);
+      return b ? { on: true, err: b.dataset.state === 'error', go: ['idle', 'ask'].includes(b.dataset.state), text: b.innerText.replace(/\s+/g, ' ').slice(0, 200) } : { on: false };
     });
-    if (!st.on) { log(`  ${label}: loading screen cleared after ${((Date.now() - start) / 1000).toFixed(1)}s`); return true; }
-    if (st.err) throw new Error(`${label}: loading screen error: ${st.text}`);
-    if (st.go) { log(`  ${label}: boot asks to confirm (${st.text}) -> clicking`); await page.click('#bootGo'); }
+    if (!st.on) { log(`  ${label}: load bar cleared after ${((Date.now() - start) / 1000).toFixed(1)}s`); return true; }
+    if (st.err) throw new Error(`${label}: load bar error: ${st.text}`);
+    if (st.go) { log(`  ${label}: ${st.text} -> clicking`); await page.click('.loadbar:visible .lb-go'); }
     await page.waitForTimeout(1000);
   }
-  throw new Error(`${label}: loading screen still up after ${timeout / 1000}s`);
+  throw new Error(`${label}: load bar still up after ${timeout / 1000}s`);
 }
 
 async function run(browser, name, opts) {

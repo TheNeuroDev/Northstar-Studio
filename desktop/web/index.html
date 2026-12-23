@@ -465,6 +465,7 @@
       <div class="chat-compose">
         <button class="jump" id="jumpBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg>Latest</button>
         <div class="inner">
+          <div class="loadbar" data-view="chat" hidden><i class="lb-dot" aria-hidden="true"></i><span class="lb-text" role="status"></span><span class="lb-time" aria-hidden="true"></span><button class="btn sm lb-no" type="button"></button><button class="btn sm solid lb-go" type="button"></button></div>
           <div class="edit-chip" id="editChip" hidden><span>Editing an earlier message. Sending replaces everything after it.</span><button type="button" id="editCancel">Cancel</button></div>
           <div class="prompt-wrap chat-box">
             <div class="attach-row" id="attachRow"></div>
@@ -512,6 +513,7 @@
         <button class="go" id="codeNew" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New project</button>
         <div class="note info" id="codeNote" hidden></div>
       </div>
+      <div class="loadbar" data-view="code" hidden><i class="lb-dot" aria-hidden="true"></i><span class="lb-text" role="status"></span><span class="lb-time" aria-hidden="true"></span><button class="btn sm lb-no" type="button"></button><button class="btn sm solid lb-go" type="button"></button></div>
       <div class="code-model" id="codeModelRow" hidden>
         <label for="codeModel">Coding model</label>
         <span class="sel"><select id="codeModel"></select></span>
@@ -560,6 +562,7 @@
         <button type="button" role="tab" data-tab="prev" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
         <button type="button" role="tab" data-tab="set" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
       </div>
+      <div class="loadbar" data-view="code" hidden><i class="lb-dot" aria-hidden="true"></i><span class="lb-text" role="status"></span><span class="lb-time" aria-hidden="true"></span><button class="btn sm lb-no" type="button"></button><button class="btn sm solid lb-go" type="button"></button></div>
       <div class="ws-progress" id="wsProgress" hidden><i></i></div>
       <div class="ws-drop" id="wsDrop" hidden><span>Drop to upload into <b id="wsDropInto"></b></span></div>
       <div class="ws-stage" id="wsStage">
@@ -693,16 +696,10 @@
 <div class="boot" id="boot" role="dialog" aria-modal="true" aria-labelledby="bootTitle">
   <div class="boot-card">
     <div class="orb"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></div>
-    <span class="eyebrow"><i></i><span id="bootEyebrow">Switching your desktop's GPU</span></span>
-    <h2 id="bootTitle">Loading <em>Chat…</em></h2>
-    <p id="bootText"></p>
-    <ol class="boot-steps" id="bootSteps"></ol>
-    <div class="sw-bar"><i></i></div>
-    <div class="boot-time" id="bootTime"></div>
-    <div class="row">
-      <button class="btn" id="bootBack" type="button">Back</button>
-      <button class="go" id="bootGo" type="button" hidden><span id="bootGoLabel">Load</span></button>
-    </div>
+    <span class="eyebrow"><i></i><span>Offline</span></span>
+    <h2 id="bootTitle">Can't reach <em>your desktop.</em></h2>
+    <p>Check that the desktop is on and that Tailscale is connected on this device.</p>
+    <div class="row"><button class="btn" id="bootBack" type="button">Back to Studio</button></div>
   </div>
 </div>
 

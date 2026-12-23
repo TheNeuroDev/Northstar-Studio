@@ -309,6 +309,7 @@ $listener.Prefixes.Add("http://+:$Port/")   # any Host header; non-local callers
 $listener.IgnoreWriteExceptions = $true
 $listener.Start()
 Log "gateway listening on $Port ($($Gallery.Count) saved items)"
+try { if ((Installed)['code']) { Update-OcModels } } catch { Log "model list for Code: $_" }   # models copied in or removed while the gateway was off
 $task = $listener.GetContextAsync()
 $nextPoll = Get-Date
 # Every device shares this one loop, so anything that holds it up stalls every page. Log what did, to find it.

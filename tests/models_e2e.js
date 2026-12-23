@@ -134,9 +134,7 @@ function gateway(S) {
     await openAll(); ok((await row('renamed.gguf').count()) === 1, `${sz}: the renamed file is listed`);
     await openAll(); await row('chat-model-Q4_K_M').locator('.icon-btn[title="Rename"]').click();
     await page.fill('.md-ren', 'code-model-new.gguf'); await page.press('.md-ren', 'Enter'); await page.waitForTimeout(400);
-    ok(/Code shows the new name/.test(await page.textContent('.toasts')), `${sz}: renaming Code's model says when Code shows the new name`);
-    await page.click('.toasts .t-act'); await page.waitForTimeout(300);
-    ok(S.applied === 1, `${sz}: Restart now restarts the Code workspace`);
+    ok(last().body.to === 'code-model-new.gguf' && !S.applied, `${sz}: renaming Code's model needs no restart`);
 
     const del = row('renamed.gguf').locator('.ag-rm');
     await del.click(); ok(S.sent.length && last().p !== '/gw/models/delete', `${sz}: one tap on delete sends nothing`);

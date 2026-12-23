@@ -130,7 +130,8 @@ $ModelCache = @{ at = [DateTime]::MinValue; value = $null }
 function Model-Names {
     if (((Get-Date) - $ModelCache.at).TotalSeconds -lt 5 -and $ModelCache.value) { return $ModelCache.value }
     $ch = Get-LlmCfg 'chat'; $co = Get-LlmCfg 'code'
-    $ModelCache.value = @{ chat = [string]$ch.name; code = [string]$co.name; same = [bool]((Get-LlmSig $ch) -eq (Get-LlmSig $co)) }
+    $ModelCache.value = @{ chat = [string]$ch.name; code = [string]$co.name; same = [bool]((Get-LlmSig $ch) -eq (Get-LlmSig $co))
+                          code_id = [string]$(if ($co.gguf) { Get-LlmId $co.gguf }); code_sig = [string](Get-LlmSig $co) }
     $ModelCache.at = Get-Date
     return $ModelCache.value
 }
@@ -177,6 +178,9 @@ function Status {
         profile_label = $(if ($profile -and $Profiles.Contains($profile)) { $Profiles[$profile].label } else { $null })
         image = $(if ($engine -eq 'image') { if ($ready) { 'ready' } else { 'starting' } } else { 'off' })
         llm = [bool]$run['llm']; code = [bool]($run['code'] -and $run['llm'] -and (Engine-Ready 'ws'))
+        ws = [bool]($run['code'] -and (Engine-Ready 'ws'))   # OpenCode runs (it needs no GPU): Code can be looked around without its model
+        # Code's model by its OpenCode id, and whether the running llama-server really has it (a pick changes the setting first)
+        code_id = $models.code_id; code_loaded = [bool]($lst -and $lst['sig'] -eq $models.code_sig)
         chat_model = $models.chat; code_model = $models.code; same_model = $models.same
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)

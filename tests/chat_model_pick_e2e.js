@@ -1,5 +1,5 @@
 // Chat model switcher: the pill next to Think shows the model Chat runs on; opening it lists every downloaded model
-// with the running one marked; picking another switches mid-chat (the model reloads while you wait, Send pauses),
+// with the running one marked; picking another switches mid-chat (the model reloads while you wait),
 // then says "Now using …". Fake gateway, no desktop, no GPU. Desktop + iPhone 13.
 //   node tests\chat_model_pick_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\chat-model-*.png
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
@@ -85,7 +85,7 @@ function gateway() {
   await page.waitForSelector('#modelPop', { state: 'hidden' });
   check(true, 'desktop: picking a model closes the popup');
   await page.waitForTimeout(1200);   // first status poll lands while the model reloads
-  check(await page.isDisabled('#sendBtn'), 'desktop: Send pauses while the new model loads');
+  check(/Loading Model B/.test(await page.textContent('.chat-compose .lb-text')), 'desktop: the load bar shows the new model loading');
   await page.waitForFunction(() => document.getElementById('modelBtnName').textContent.trim() === 'Model B', { timeout: 10000 });
   check(true, 'desktop: the pill shows the new model once it is up');
   const toastTxt = await page.textContent('#toasts .toast').catch(() => '');
