@@ -37,6 +37,7 @@
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
+#   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}   the welcome screen (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
 #   GET  /gw/code/tree|raw|zip|all, POST /gw/code/delete   Artifacts / Preview / Settings (gw\code.ps1)
@@ -65,7 +66,7 @@ $NorthstarCfg = Get-NorthstarCfg       # C:\AI\config\northstar.json: your publi
 $Limits = Get-NorthstarLimits $NorthstarCfg   # the size/stall limits below, all changeable in northstar.json
 $BodyMax = [long]($Limits.bodyMaxMb * 1MB)    # biggest request body the gateway buffers for a JSON route (gw\http.ps1 Begin-Request)
 # The app's name (brand block in C:\AI\config\northstar.json): page title, install name, toasts, download file names.
-$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar' }
+$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = '' }   # accent: '#rrggbb', '' = the built-in colors
 if ($NorthstarCfg.ContainsKey('brand') -and $NorthstarCfg['brand']) { $b = $NorthstarCfg['brand']; foreach ($k in @($Brand.Keys)) { if ($b.ContainsKey($k) -and $b[$k]) { $Brand[$k] = [string]$b[$k] } } }
 $PublicHost = [string]$NorthstarCfg['publicHost']   # e.g. your-desktop.your-tailnet.ts.net
 $OriginOk = '^https?://(' + $(if ($PublicHost) { [regex]::Escape($PublicHost) + '|' } else { '' }) + '127\.0\.0\.1|localhost)(:\d+)?$'
@@ -120,6 +121,8 @@ function Get-UiConfig {
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand
+    $r.startView = [string]$NorthstarCfg['startView']   # '' = the view this device had open last
+    $r.setup = [bool](Test-FirstStart)                   # the welcome screen opens by itself (gw\setup.ps1)
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)
@@ -262,6 +265,7 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\code.ps1"
 . "$Root\gw\models.ps1"   # models + storage: list, download, upload, rename, delete, use (the Manage sheet)
 . "$Root\gw\fit.ps1"      # model picks for this PC's hardware (llmfit) + a Hugging Face repo's GGUF files
+. "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
 . "$Root\gw\agentguard.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
 . "$Root\gw\agentjob.ps1"

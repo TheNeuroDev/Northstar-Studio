@@ -172,6 +172,8 @@ function gateway(S) {
     await page.click('#mdFit button:has-text("Get llmfit")'); await page.waitForSelector('#mdFit .fit-row');
     ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
     ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · ~38 tok\/s · good fit · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed and fit`);
+    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
+    await page.fill('#mdFit .fit-find', 'small'); ok((await page.locator('#mdFit .fit-row').count()) === 1, `${sz}: search narrows the picks`); await page.fill('#mdFit .fit-find', '');
     await page.selectOption('#mdFit .fit-sort', 'params');
     ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: Biggest sorts the picks`);
     await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).locator('button', { hasText: 'Get' }).click();
@@ -181,11 +183,13 @@ function gateway(S) {
     ok(await pickSel.inputValue() === 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf' && (await pickSel.locator('option').count()) === 3, `${sz}: llmfit's quality is picked, split parts are one choice (${await pickSel.inputValue()})`);
     ok(/Big-35B-A3B-Q6_K\.gguf · 28\.0 GB/.test(await pickSel.locator('option:checked').textContent()), `${sz}: a split file shows its full size`);
     ok(await page.locator('#mdFit .fit-vis input').isChecked(), `${sz}: a model that sees images gets its vision file`);
+    ok(await page.inputValue('#mdFit .fit-pick input[aria-label="Name to show"]') === 'Big-35B', `${sz}: a short name is suggested`);
+    await page.fill('#mdFit .fit-pick input[aria-label="Name to show"]', 'Test Big');
     const before = S.sent.length;
     await page.click('#mdFit .fit-pick button:has-text("Download")'); await page.waitForTimeout(600);
     const dls = S.sent.slice(before).filter(x => x.p === '/gw/models/download').map(x => x.body);
     ok(dls.length === 3 && dls.every(b => b.kind === 'llm') && dls[0].url === 'https://huggingface.co/b/Big-35B-A3B-GGUF/resolve/main/Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf'
-      && dls[1].url.endsWith('-00002-of-00002.gguf') && dls[2].url.endsWith('/mmproj-F16.gguf') && dls[2].name === 'Big-35B-A3B-Q6_K-mmproj-F16.gguf', `${sz}: Download fetches every part and a named vision file`);
+      && dls[1].url.endsWith('-00002-of-00002.gguf') && dls[2].url.endsWith('/mmproj-F16.gguf') && dls[2].name === 'Test Big-mmproj.gguf' && dls[0].name === 'Test Big-00001-of-00002.gguf' && dls[1].name === 'Test Big-00002-of-00002.gguf' && !dls[0].use, `${sz}: Download fetches every part and the vision file under the chosen name; Manage only downloads unless told otherwise`);
     ok(!(await page.locator('#mdFit .fit-pick').count()), `${sz}: the picker closes once it starts`);
     const small = page.locator('#mdFit .fit-row').filter({ hasText: 'Small-4B' });
     await small.locator('button', { hasText: 'Get' }).click(); await page.waitForTimeout(300);

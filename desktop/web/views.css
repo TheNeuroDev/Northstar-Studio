@@ -9,7 +9,7 @@
 .views button:hover { color: var(--muted); }
 .views button[aria-selected="true"] { color: var(--text); }
 .views button::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 2px;
-  background: var(--grad); transform: scaleX(0); transform-origin: left; transition: transform .45s var(--ease); box-shadow: 0 0 12px rgba(255,93,143,.6); }
+  background: var(--grad); transform: scaleX(0); transform-origin: left; transition: transform .45s var(--ease); box-shadow: 0 0 12px color-mix(in srgb, var(--rose) 60%, transparent); }
 .views button[aria-selected="true"]::after { transform: scaleX(1); }
 .views button .vdot { position: absolute; top: 3px; right: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 8px rgba(141,107,255,.9); opacity: 0; transition: opacity .3s; }
 .views button.live .vdot { opacity: 1; }

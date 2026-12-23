@@ -1,0 +1,51 @@
+/* Northstar page: welcome screen (setup.js) and your accent color. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
+html[data-accent] { --rose: var(--accent); --amber: color-mix(in oklab, var(--accent), #ffd9a0 45%); --violet: color-mix(in oklab, var(--accent), #6a5cff 45%);
+  --grad: linear-gradient(115deg, var(--amber) 0%, var(--rose) 48%, var(--violet) 100%); }
+html[data-accent] .blob.b1 { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--amber) 55%, transparent), transparent 62%); }
+html[data-accent] .blob.b2 { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--violet) 55%, transparent), transparent 62%); }
+html[data-accent] .blob.b3 { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--rose) 38%, transparent), transparent 62%); }
+
+.welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; background: rgba(7,7,10,.9); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + var(--safe-b)); }
+.welcome[hidden] { display: none; }
+.welcome .btn.primary { grid-column: auto; }
+.wc-wait { margin: auto 0 0; color: var(--muted); }
+.wc-wait:last-child { margin-bottom: auto; }
+.wc-card { width: min(680px, 100%); margin: auto; display: flex; flex-direction: column; gap: 22px; padding: 22px; border-radius: var(--r-lg); border: 1px solid var(--line-2); background: var(--panel); }
+.wc-head { display: flex; align-items: center; gap: 12px; }
+.wc-steps { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.wc-steps button, .wc-skip { min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--faint); font-size: 13px; }
+.wc-steps button:hover, .wc-skip:hover { color: var(--text); }
+.wc-steps button[aria-current] { background: var(--surface-3); color: var(--text); }
+.wc-skip { flex-shrink: 0; }
+.wc-body { display: flex; flex-direction: column; gap: 12px; }
+.wc-body > .btn { align-self: flex-start; }
+.wc-body h2 { margin: 0; font-size: clamp(26px, 5vw, 36px); line-height: 1.1; letter-spacing: -.03em; font-weight: 600; outline: 0; }
+.wc-body h3 { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+.wc-note { margin: 0 0 6px; color: var(--muted); }
+.wc-field { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.25); }
+.wc-field[hidden] { display: none; }
+.wc-field > span { flex: 1; min-width: 0; }
+.wc-field b { display: block; font-size: 13.5px; font-weight: 550; }
+.wc-field small { display: block; margin-top: 1px; font-size: 12px; color: var(--faint); }
+.wc-field .text-input { width: 190px; flex-shrink: 0; }
+.wc-colors { display: flex; align-items: center; gap: 8px; }
+.wc-color { width: 32px; height: 32px; padding: 0; border: 2px solid transparent; border-radius: 50%; }
+.wc-color[aria-pressed="true"] { border-color: var(--text); }
+.wc-colors input { width: 36px; height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.wc-check::before { content: ''; width: 9px; height: 9px; flex-shrink: 0; border-radius: 50%; background: var(--faint); }
+.wc-check[data-ok="true"]::before { background: var(--ok); }
+.wc-more { display: flex; flex-direction: column; }
+.wc-more > summary { cursor: pointer; font-size: 13.5px; font-weight: 550; padding: 4px 0; }
+.wc-more > :not(summary) { margin-top: 8px; }
+.wc-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.wc-foot .btn { min-width: 110px; }
+.fit-find { flex: 1 1 140px; width: auto; height: 34px; }
+@media (max-width: 600px) {
+  .wc-card { padding: 18px 14px; }
+  .wc-field { flex-wrap: wrap; }
+  .wc-field > span { flex-basis: 100%; }
+  .wc-field .text-input { width: 100%; font-size: 16px; }
+  .wc-foot .btn { flex: 1; min-width: 0; }
+  .wc-check { flex-wrap: nowrap !important; }
+}

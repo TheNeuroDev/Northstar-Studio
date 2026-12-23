@@ -71,6 +71,8 @@ Start-ScheduledTask 'Northstar Gateway'
 Optional: `C:\AI\tools\setup-no-admin.ps1` (admin PowerShell, once) lets the gateway run without admin rights, so restarts and deploys need no admin prompt (`-Undo` goes back). Run `tools\setup-agent-user.ps1` too (or add `-WithAgent`): without the agent user, Code's agent runs as you and can change Northstar's own files.
 Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Northstar in a browser on this PC**. If not, read `C:\AI\logs\gateway.log`. For a single-PC user, the core install is now done.
 
+With no model configured yet, the page opens the **welcome screen**: name and color, what is installed, a model suggested for this PC (it downloads and is switched to by itself), everyday settings. So step 5's Chat/Code part can also be done there, by the user. It can be skipped, and opened again from Manage > Run setup again.
+
 ### Step 8. Remote access *(bonus)*
 ```powershell
 & 'C:\Program Files\Tailscale\tailscale.exe' serve --bg --https=443 http://127.0.0.1:1240

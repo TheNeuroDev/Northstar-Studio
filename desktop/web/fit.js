@@ -5,22 +5,33 @@
 'use strict';
 const Fit = (() => {
   const USES = [['', 'All'], ['chat', 'Chat'], ['coding', 'Coding'], ['reasoning', 'Reasoning'], ['multimodal', 'Vision']];
-  const SORTS = { score: ['Best match', (a, b) => b.score - a.score], tps: ['Fastest', (a, b) => b.tps - a.tps],
+  // "Strongest recent": the biggest models of the last year that this PC still runs at a comfortable speed come first.
+  // llmfit's own score favors small models, which hid what a PC can really run.
+  const recent = m => (m.date || '') > new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10) && m.tps >= 15 && m.fit !== 'marginal';
+  const SORTS = { strong: ['Strongest recent', (a, b) => recent(b) - recent(a) || b.params_b - a.params_b || b.repos.length - a.repos.length],
+                  score: ['llmfit score', (a, b) => b.score - a.score], tps: ['Fastest', (a, b) => b.tps - a.tps],
                   params: ['Biggest', (a, b) => b.params_b - a.params_b], date: ['Newest', (a, b) => (b.date || '').localeCompare(a.date || '')] };
   const RUN = { gpu: 'on the GPU', moe_offload: 'GPU + RAM (MoE)', cpu_offload: 'GPU + RAM (slower)', cpu_only: 'CPU only', tensor_parallel: 'several GPUs' };
   const FIT = { perfect: 'fits easily', good: 'good fit', marginal: 'tight fit' };
   const GB = b => (b / 1073741824).toFixed(1) + ' GB';
   const shard = /-(\d{5})-of-(\d{5})\.gguf$/i;
+  // A short name to start from: "org/Model-35B-A3B-it-GGUF" -> "Model-35B it". It becomes the file name, which is what
+  // Chat, Code and Manage show.
+  function friendly(name) {
+    const parts = name.split('/').pop().split(/[-_\s]+/).filter(p => p && !/^(A\d+(\.\d+)?B|GGUF|UD|I?Q\d\w*)$/i.test(p));
+    return parts.reduce((a, p) => a + (a ? (/^\d+(\.\d+)?B$/i.test(p) ? '-' : ' ') : '') + p, '') || 'My model';
+  }
 
   function mount(box, opts = {}) {
-    let use = '', sort = 'score', shown = 12, res = null;
+    let use = '', sort = 'strong', shown = 12, res = null, find = '';
     box.classList.add('llmfit');
-    const head = el('div', 'fit-head'), uses = el('div', 'seg fit-uses'), sel = el('select', 'text-input fit-sort'), body = el('div', 'md-list');
+    const head = el('div', 'fit-head'), uses = el('div', 'seg fit-uses'), sel = el('select', 'text-input fit-sort'), body = el('div', 'md-list'), q = el('input', 'text-input fit-find');
     uses.setAttribute('role', 'group'); uses.setAttribute('aria-label', 'What for');
     for (const [v, label] of USES) { const b = el('button', null, label); b.type = 'button'; b.dataset.use = v; b.onclick = () => { use = v; shown = 12; load(); }; uses.append(b); }
     for (const [v, [label]] of Object.entries(SORTS)) { const o = el('option', null, label); o.value = v; sel.append(o); }
     sel.setAttribute('aria-label', 'Sort'); sel.onchange = () => { sort = sel.value; draw(); };
-    head.append(uses, sel); box.replaceChildren(head, body);
+    q.type = 'search'; q.placeholder = 'Search by name'; q.setAttribute('aria-label', 'Search models'); q.oninput = () => { find = q.value.trim().toLowerCase(); shown = 12; if (res && res.installed) draw(); };
+    head.append(uses, sel, q); box.replaceChildren(head, body);
 
     async function load() {
       for (const b of uses.children) b.setAttribute('aria-pressed', b.dataset.use === use);
@@ -39,8 +50,8 @@ const Fit = (() => {
       }
       const s = res.system || {};
       body.append(el('small', 'md-note', `Rated by llmfit for ${s.gpu || 'this PC'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${s.ram_gb} GB RAM. Speeds are estimates.`));
-      const list = res.models.slice().sort(SORTS[sort][1]);
-      if (!list.length) { body.append(el('div', 'ag-empty', 'Nothing in llmfit\'s list fits this. Try All, or paste a link below.')); return; }
+      const list = res.models.filter(m => !find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w))).sort(SORTS[sort][1]);
+      if (!list.length) { body.append(el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));
       if (list.length > shown) { const more = el('button', 'btn fit-more', `Show more (${list.length - shown})`); more.type = 'button'; more.onclick = () => { shown += 12; draw(); }; body.append(more); }
     }
@@ -59,7 +70,12 @@ const Fit = (() => {
       for (const x of m.repos) { const o = el('option', null, x); o.value = x; src.append(o); }
       cb.type = 'checkbox'; vis.append(cb, ' Also get its vision file (lets Chat see images)'); go.type = 'button'; no.type = 'button';
       no.onclick = () => { form.remove(); b.hidden = false; };
-      form.append(src, q, vis, go, no); t.append(form);
+      const nm = el('input', 'text-input'), role = el('select', 'text-input');
+      nm.value = friendly(m.name); nm.maxLength = 80; nm.setAttribute('aria-label', 'Name to show'); nm.title = 'Name to show in Chat, Code and Manage';
+      role.setAttribute('aria-label', 'Use it for');
+      for (const [v, label] of [['chat,code', 'Use for Chat and Code'], ['chat', 'Use for Chat'], ['code', 'Use for Code'], ['', 'Only download']]) { const o = el('option', null, label); o.value = v; role.append(o); }
+      role.value = opts.use || '';
+      form.append(src, q, nm, role, vis, go, no); t.append(form);
       let mmproj = [];
       async function files() {
         q.innerHTML = ''; q.append(el('option', null, 'Loading…')); go.disabled = true; vis.hidden = true;
@@ -82,14 +98,18 @@ const Fit = (() => {
       src.onchange = files; await files();
       go.onclick = async () => {
         const o = q.selectedOptions[0], repo = src.value, url = p => `https://huggingface.co/${repo}/resolve/main/${p.split('/').map(encodeURIComponent).join('/')}`;
-        const jobs = o._parts.map(f => ({ kind: 'llm', url: url(f.path) }));
+        const name = nm.value.trim().replace(/\.gguf$/i, '').replace(/[<>:"\/\\|?*]/g, '');
+        if (!name) { toast('Give it a name first.', 'info'); nm.focus(); return; }
+        // Parts keep their -00001-of-00002 numbering: the loader needs it.
+        const jobs = o._parts.map(f => ({ kind: 'llm', url: url(f.path), name: name + ((f.path.match(shard) || [])[0] || '.gguf'), main: f.path === o.value }));
         if (cb.checked && !vis.hidden) {
-          // The vision file is matched to its model by a shared name start (gw\models.ps1 Set-LlmModel), so it gets one.
-          const mp = mmproj.find(f => /f16/i.test(f.path) && !/bf16/i.test(f.path)) || mmproj[0], stem = o.value.split('/').pop().replace(shard, '').replace(/\.gguf$/i, ''), leaf = mp.path.split('/').pop();
-          jobs.push({ kind: 'llm', url: url(mp.path), name: leaf.startsWith(stem.slice(0, 16)) ? leaf : `${stem}-${leaf}` });
+          // The vision file is matched to its model by the model's name (gw\models.ps1 Set-LlmModel).
+          const mp = mmproj.find(f => /f16/i.test(f.path) && !/bf16/i.test(f.path)) || mmproj[0];
+          jobs.push({ kind: 'llm', url: url(mp.path), name: `${name}-mmproj.gguf` });
         }
+        if (role.value) { const group = 'g' + Date.now().toString(36); for (const j of jobs) Object.assign(j, { use: role.value.split(','), group, count: jobs.length }); }
         go.disabled = true;
-        try { for (const j of jobs) await post('/gw/models/download', j); toast(`Downloading ${m.name}. It keeps going if you close this.`, 'ok', 3200); form.remove(); b.hidden = false; if (opts.onStarted) opts.onStarted(m); }
+        try { for (const j of jobs) await post('/gw/models/download', j); toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); form.remove(); b.hidden = false; if (opts.onStarted) opts.onStarted(name); }
         catch (e) { toast(e.message, 'error', 5200); go.disabled = false; }
       };
     }

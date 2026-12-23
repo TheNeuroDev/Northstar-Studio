@@ -32,7 +32,9 @@ $FitScript = {
             $p = New-Object Diagnostics.Process
             $p.StartInfo.FileName = $exe; $p.StartInfo.UseShellExecute = $false; $p.StartInfo.CreateNoWindow = $true
             $p.StartInfo.RedirectStandardOutput = $true; $p.StartInfo.RedirectStandardError = $true
-            $p.StartInfo.Arguments = 'recommend --json --codes --runtime llamacpp -n 2000' + $(if ($arg) { " --use-case $arg" })
+            # -n = all of them: llmfit's catalogue has over 20,000 models and it cuts the list by its own score before we can
+            # drop the ones with no GGUF download, so a small number hides new models.
+            $p.StartInfo.Arguments = 'recommend --json --codes --runtime llamacpp -n 1000000' + $(if ($arg) { " --use-case $arg" })
             [void]$p.Start(); $errTask = $p.StandardError.ReadToEndAsync(); $txt = $p.StandardOutput.ReadToEnd()
             if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch {}; throw 'llmfit took over a minute.' }
             if ($p.ExitCode -ne 0) { throw "llmfit failed: $(([string]$errTask.Result).Trim())" }

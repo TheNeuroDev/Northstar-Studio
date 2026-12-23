@@ -1,0 +1,141 @@
+// Northstar page: welcome screen, shown by itself on the first start (UI.setup) and from Manage > Run setup again.
+// Five steps, each can be skipped, and every choice is an ordinary setting that can be changed later.
+// Gateway: gw\setup.ps1 (/gw/setup); models go through /gw/models* and fit.js.
+// One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
+'use strict';
+const Setup = (() => {
+  const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
+  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your way', prefs], ['Ready', ready]];
+  let step = 0, info = null, models = null, name0 = '', poll = null;
+  const GB = b => Math.round(b / 1073741824) + ' GB';
+  const say = e => toast(e.message, 'error', 5200);
+
+  async function open() {
+    step = 0; name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+    box.replaceChildren(el('p', 'wc-wait', 'Checking this PC…'));
+    try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); }
+    catch (e) {
+      const again = btn('Try again', open), later = btn('Close', hide);
+      box.replaceChildren(el('p', 'wc-wait', 'Setup could not start: ' + e.message), again, later);
+    }
+  }
+  function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; }
+  // Finished or skipped: it won't open by itself again. A new app name is in the page's text, so that needs a reload.
+  async function close(view) {
+    try { await post('/gw/setup', { done: true }); } catch (e) { say(e); return; }
+    if (info.appName !== name0) { location.hash = view && view !== 'studio' ? view : ''; location.reload(); return; }
+    hide(); if (view) goView(view, { user: true });
+  }
+  const put = body => post('/gw/setup', body).then(() => { Object.assign(info, body); return true; }, e => { say(e); return false; });
+  function btn(text, fn, cls = 'btn') { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
+  function field(label, note, control) { const l = el('label', 'wc-field'), t = el('span'); t.append(el('b', null, label)); if (note) t.append(el('small', null, note)); l.append(t, control); return l; }
+  function toggle(label, note, on, fn) {
+    const l = el('label', 'toggle'), t = el('span'), i = el('input'); i.type = 'checkbox'; i.checked = on;
+    i.onchange = async () => { try { await fn(i.checked); } catch (e) { i.checked = !i.checked; say(e); } };
+    t.append(el('b', null, label), el('small', null, note)); l.append(t, i, el('span', 'switch')); return l;
+  }
+  function select(options, value, fn) { const s = el('select', 'text-input'); for (const [v, t] of options) { const o = el('option', null, t); o.value = v; s.append(o); } s.value = value; s.onchange = () => fn(s.value); return s; }
+  function number(value, min, fn) { const i = el('input', 'text-input'); i.type = 'number'; i.min = min; i.value = value; i.onchange = () => { if (i.value !== '' && +i.value >= +min) fn(+i.value); }; return i; }
+
+  function draw() {
+    clearTimeout(poll);
+    const card = el('div', 'wc-card'), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body'), foot = el('div', 'wc-foot');
+    STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => { step = i; draw(); }, ''); if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
+    head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
+    if (step) foot.append(btn('Back', () => { step--; draw(); }));
+    card.append(head, body, foot); box.replaceChildren(card);
+    STEPS[step][1](body, foot);
+    if (step < STEPS.length - 1) foot.append(btn(step ? 'Next' : 'Get started', () => { step++; draw(); }, 'btn primary'));
+    box.scrollTop = 0; const h = $('#wcTitle'); h.tabIndex = -1; h.focus();
+  }
+  function title(body, text, note) { const h = el('h2', null, text); h.id = 'wcTitle'; body.append(h, el('p', 'wc-note', note)); }
+
+  function hello(body) {
+    title(body, `Welcome to ${info.appName}`, 'Images, voice, music, chat and code, all on your own PC. This takes a few minutes. Skip anything: you can change it all later.');
+    const n = el('input', 'text-input'); n.value = info.appName; n.maxLength = 30;
+    n.onchange = async () => { if (await put({ appName: n.value.trim() })) $('#wcTitle').textContent = `Welcome to ${info.appName}`; else n.value = info.appName; };
+    body.append(field('App name', 'Call it whatever you like.', n));
+    const row = el('div', 'wc-colors'), own = el('input'); own.type = 'color';
+    const mark = () => { for (const b of $$('button', row)) b.setAttribute('aria-pressed', b.dataset.hex === info.accent); own.value = info.accent || '#ff5d8f'; };
+    const pick = async hex => { const old = info.accent; setAccent(hex); if (!await put({ accent: hex })) setAccent(old); mark(); };
+    for (const [hex, label] of COLORS) { const b = btn('', () => pick(hex), 'wc-color'); b.dataset.hex = hex; b.title = label; b.setAttribute('aria-label', label); b.style.background = hex || 'linear-gradient(115deg, #ffb46b, #ff5d8f 48%, #8d6bff)'; row.append(b); }
+    own.setAttribute('aria-label', 'Your own color'); own.title = 'Your own color'; own.onchange = () => pick(own.value); row.append(own); mark();
+    const f = el('div', 'wc-field'), t = el('span'); t.append(el('b', null, 'Color'), el('small', null, 'Or pick your own with the last one.')); f.append(t, row); body.append(f);
+  }
+
+  function pc(body) {
+    title(body, 'Your PC', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · '));
+    const list = el('div', 'md-list');
+    for (const c of info.checks) {
+      const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'); r.dataset.ok = c.ok;
+      t.append(el('b', null, c.label), el('small', null, c.ok ? 'Installed' : 'Not installed. ' + c.how)); r.append(t); list.append(r);
+    }
+    body.append(list, el('small', 'md-note', 'You only need the parts you want to use. Chat needs the first one.'),
+      btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); } catch (x) { say(x); } draw(); }));
+  }
+
+  function model(body) {
+    title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one that fits this PC, give it a short name, and it is used as soon as it has downloaded.');
+    const have = models.llm.files.filter(f => !f.vision), now = el('div', 'md-list');
+    if (have.length) {
+      body.append(el('h3', null, 'Already on this PC'), now);
+      for (const f of have) {
+        const r = el('div', 'md-row'), t = el('div', 'md-t'), acts = el('div', 'md-acts');
+        t.append(el('b', null, f.path.replace(/(-00001-of-\d{5})?\.gguf$/i, '')), el('small', null, [GB(f.bytes), f.used.length ? 'In use: ' + f.used.join(', ') : ''].filter(Boolean).join(' · ')));
+        for (const [role, label] of [['chat', 'Chat'], ['code', 'Code']]) if (!f.used.includes(label)) acts.append(btn('Use for ' + label, async () => {
+          try { const u = await post('/gw/models/use', { role, path: f.path }); toast(`${label} model: ${u.name}.`, 'ok', 2400); models = await req('/gw/models'); draw(); } catch (e) { say(e); }
+        }));
+        r.append(t, acts); now.append(r);
+      }
+    }
+    const fit = el('div');
+    body.append(el('h3', null, 'Suggested for this PC'), fit,
+      btn('Add by link or upload', () => { const s = $('#modelsSheet'); s.addEventListener('close', async () => { try { models = await req('/gw/models'); } catch {} if (!box.hidden && step === 2) draw(); }, { once: true }); Models.open(); }));
+    Fit.mount(fit, { use: 'chat,code', onStarted: () => { step = 3; draw(); } });
+    const more = el('details', 'wc-more'), auto = info.cpu_moe < 0;
+    more.append(el('summary', null, 'Memory settings'),
+      field('Context', 'Tokens the model can see at once. Bigger remembers more and needs more memory. 32768 is a good start.', number(info.ctx, 1024, v => put({ ctx: v }))),
+      toggle('Fit to my GPU automatically', 'llama.cpp decides what goes on the GPU and what stays in RAM. Off lets you set it.', auto, async on => { await post('/gw/setup', { cpu_moe: on ? -1 : 0 }); info.cpu_moe = on ? -1 : 0; layers.hidden = on; }));
+    const layers = field('Expert layers kept in RAM', 'For MoE models: raise it if the model does not fit on the GPU.', number(Math.max(0, info.cpu_moe), 0, v => put({ cpu_moe: v }))); layers.hidden = auto;
+    more.append(layers); body.append(more);
+  }
+
+  async function prefs(body) {
+    title(body, 'Make it yours', 'Sensible defaults are already on. Change what you like.');
+    body.append(field('Open on', 'The first thing you see.', select([['', 'Where I left off'], ['studio', 'Studio'], ['chat', 'Chat'], ['code', 'Code']], info.startView || '', v => put({ startView: v }))));
+    const [mem, code, cost] = await Promise.all(['/gw/memory', '/gw/code/settings', '/gw/energy'].map(u => req(u).catch(() => null)));
+    if (!body.isConnected) return;   // moved on while it loaded
+    if (mem) body.append(toggle('Use memory', 'Notes the model is given in every chat. Kept on your PC.', mem.enabled, on => post('/gw/memory/enabled', { on })),
+      toggle('Save memories automatically', 'The model saves things worth keeping by itself.', mem.auto, on => post('/gw/memory/auto', { on })));
+    if (code) body.append(toggle('Code may search the web', 'Search terms leave your PC.', code.websearch, on => post('/gw/code/settings', { websearch: on })),
+      toggle('Code may open web pages', 'It reads links you paste and pages it finds.', code.webfetch, on => post('/gw/code/settings', { webfetch: on })));
+    if (cost && cost.rate) {
+      const r = { supply_c: +cost.rate.supply_c || 0, delivery_c: +cost.rate.delivery_c || 0 };
+      const price = k => { const i = number(r[k], 0, v => { r[k] = v; post('/gw/energy/rate', r).catch(say); }); i.step = 'any'; return i; };
+      body.append(field('Electricity price', 'Cents per kWh, for the cost tracker. All of it, if your bill has one price.', price('supply_c')),
+        field('Electricity delivery', 'Cents per kWh. 0 if your bill has one price.', price('delivery_c')));
+    }
+    body.append(btn('Set up phone pings', () => $('#notifyBtn').click()), el('small', 'md-note', 'More for Code (shell commands, folders, add-ons, your profile): Code > Settings.'));
+  }
+
+  function ready(body, foot) {
+    title(body, 'You\'re ready', 'Open this again any time: Manage > Run setup again.');
+    const list = el('div', 'md-list'); body.append(list);
+    foot.append(btn('Open Studio', () => close('studio')), btn('Open Chat', () => close('chat'), 'btn primary'));
+    const line = (a, b) => { const r = el('div', 'md-row'), t = el('div', 'md-t'); t.append(el('b', null, a), el('small', null, b)); r.append(t); list.append(r); };
+    (async function show() {
+      try { models = await req('/gw/models'); } catch {}
+      if (!list.isConnected || box.hidden) return;
+      list.replaceChildren();
+      for (const label of ['Chat', 'Code']) {
+        const f = models.llm.files.find(x => x.used.includes(label)), dl = models.downloads.filter(d => (d.use || []).includes(label.toLowerCase()));
+        const run = dl.find(d => d.status === 'running'), bad = dl.find(d => d.status === 'failed');
+        line(label + ' model', run ? `${run.name}: ${run.stage}. You can close this; it switches by itself when it is done.` : bad && !f ? `The download failed: ${bad.error}` : f ? f.path.replace(/(-00001-of-\d{5})?\.gguf$/i, '') : 'None yet. Go back to Your model to pick one.');
+      }
+      const miss = info.checks.filter(c => !c.ok).map(c => c.label);
+      if (miss.length) line('Not installed', miss.join(', '));
+      if (models.downloads.some(d => d.status === 'running')) poll = setTimeout(show, 2000);
+    })();
+  }
+  return { open };
+})();

@@ -1,0 +1,111 @@
+// Welcome screen (web/setup.js): first start, each step, what every choice sends, skip, and Run setup again.
+// Fake gateway that keeps state, no desktop.   node tests\setup_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
+// Runs at desktop and phone size. SHOTS=<folder> saves a picture of every step.
+let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
+const { chromium, devices } = pw;
+const fs = require('fs'), path = require('path');
+const WEB = path.join(__dirname, '..', 'desktop', 'web'), ORIGIN = 'http://northstar.test', GB = 1073741824;
+
+function gateway(S) {
+  return async route => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname, m = r.method();
+    const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
+    const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(js|css|webmanifest)$/.test(p) ? p.slice(1) : null;
+    if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
+    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify({ brand: { appName: S.set.appName, accent: S.set.accent }, startView: S.set.startView, setup: S.first && !S.set.done }) + ';' });
+    const body = m === 'POST' ? JSON.parse(r.postData() || '{}') : null;
+    if (m === 'POST' && p !== '/gw/debug') S.sent.push({ p, body });
+    if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {} });
+    if (p === '/gw/setup') {
+      if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
+        checks: [{ key: 'llm', label: 'Chat and Code engine', ok: true, how: '' }, { key: 'voice', label: 'Voice', ok: false, how: 'Run the voice setup.' }] });
+      if (body.appName === 'bad<') return json({ error: 'Name: not that.' }, 400);
+      Object.assign(S.set, body); return json({ ok: true });
+    }
+    if (p === '/gw/models') return json({ llm: { dir: '', files: S.files }, image: { dir: '', folders: [], files: [] }, free: 300 * GB, storage: [], engines: [], downloads: S.downloads });
+    if (p === '/gw/models/use') { const l = body.role === 'chat' ? 'Chat' : 'Code'; for (const f of S.files) { f.used = f.used.filter(x => x !== l); if (f.path === body.path) f.used.push(l); } return json({ ok: true, name: body.path }); }
+    if (p === '/gw/models/fit') return json({ installed: true, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 }, models: [
+      { name: 'org/Old-70B', params: '70B', params_b: 70, fit: 'marginal', run: 'cpu_offload', score: 50, tps: 2, date: '2020-01-01', caps: [], repos: ['a/Old-70B-GGUF'], quant: 'Q2_K' },
+      { name: 'org/New-35B-A3B-Example', params: '35B', params_b: 35, moe: true, fit: 'good', run: 'moe_offload', score: 70, tps: 38, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/New-35B-GGUF'], quant: 'Q4_K_M' }] });
+    if (p === '/gw/models/hf') return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] });
+    if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
+    if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
+    if (p === '/gw/code/settings') return json({ websearch: true, webfetch: true, mcp: [], catalog: [], skills: [], folders: [] });
+    if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 5 } });
+    if (p === '/gw/gallery') return json({ items: [], count: 0 });
+    if (p === '/gw/chats') return json({ chats: [] });
+    if (p === '/gw/code/projects') return json({ projects: [] });
+    return p.startsWith('/gw/') ? json({}) : route.fulfill({ status: 404, body: '' });
+  };
+}
+
+(async () => {
+  let browser; try { browser = await chromium.launch({ channel: 'msedge' }); } catch { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); }
+  let fails = 0, runs = 0;
+  const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
+  for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
+    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', startView: '' } };
+    const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
+    const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
+    const load = async () => { await page.goto(ORIGIN + '/'); await page.waitForTimeout(900); };
+    const sent = (p, k) => S.sent.filter(x => x.p === p && (!k || k in x.body)).map(x => x.body);
+    const next = () => page.click('.wc-foot .btn.primary');
+    const shot = async n => {
+      const o = await page.evaluate(() => { const w = document.querySelector('#welcome'); return w.scrollWidth - w.clientWidth; });
+      ok(o <= 1, `${sz}: ${n}: nothing sticks out sideways (${o}px)`);
+      if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-${n}.png`) });
+    };
+    await load();
+    ok(await page.isVisible('#wcTitle') && /Welcome to Northstar/.test(await page.textContent('#wcTitle')), `${sz}: the first start opens the welcome screen`);
+    ok(await page.$eval('.shell', n => n.inert), `${sz}: the page behind it can't be tabbed into`);
+    await page.fill('.wc-body .text-input', 'bad<'); await page.press('.wc-body .text-input', 'Tab'); await page.waitForTimeout(200);
+    ok(await page.inputValue('.wc-body .text-input') === 'Northstar', `${sz}: a refused name goes back to the old one`);
+    await page.fill('.wc-body .text-input', 'My Studio'); await page.press('.wc-body .text-input', 'Tab'); await page.waitForTimeout(200);
+    ok(/Welcome to My Studio/.test(await page.textContent('#wcTitle')), `${sz}: the app can be renamed`);
+    await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
+    ok(S.set.accent === '#3b9dff' && await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--rose').includes('#3b9dff')), `${sz}: a color applies at once and is saved`);
+    await shot('1-welcome'); await next();
+    ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-note')) && /Run the voice setup/.test(await page.textContent('.wc-body')), `${sz}: the PC check shows the hardware and how to add what is missing`);
+    await shot('2-pc'); await next(); await page.waitForSelector('.fit-row');
+    ok(/New-35B/.test(await page.locator('.fit-row b').first().textContent()), `${sz}: a strong model that runs well comes before a bigger one that crawls`);
+    await page.click('.wc-more summary'); await page.fill('.wc-more input[type=number] >> nth=0', '65536'); await page.press('.wc-more input[type=number] >> nth=0', 'Tab');
+    ok(!(await page.locator('.wc-more .wc-field').nth(1).isVisible()), `${sz}: the layer count hides while fitting is automatic`);
+    await page.locator('.wc-more .toggle').click(); await page.waitForTimeout(200);
+    ok(sent('/gw/setup', 'ctx')[0].ctx === 65536 && sent('/gw/setup', 'cpu_moe')[0].cpu_moe === 0 && await page.locator('.wc-more .wc-field').nth(1).isVisible(), `${sz}: context and GPU fit can be set by hand`);
+    await page.locator('.fit-row').first().locator('button', { hasText: 'Get' }).click(); await page.waitForSelector('.fit-pick option[value*="Q4_K_M"]', { state: 'attached' });
+    ok(await page.inputValue('.fit-pick input[aria-label="Name to show"]') === 'New-35B Example', `${sz}: a short name is suggested`);
+    await shot('3-model');
+    await page.fill('.fit-pick input[aria-label="Name to show"]', 'Helper'); await page.click('.fit-pick .btn.primary'); await page.waitForTimeout(500);
+    const d = sent('/gw/models/download')[0];
+    ok(d.name === 'Helper.gguf' && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: the download carries the name and what to use it for`);
+    ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the model downloads`);
+    await page.selectOption('.wc-body select', 'chat'); await page.locator('.toggle', { hasText: 'search the web' }).click();
+    await page.locator('.wc-field', { hasText: 'Electricity price' }).locator('input').fill('20'); await page.keyboard.press('Tab'); await page.waitForTimeout(200);
+    ok(S.set.startView === 'chat' && sent('/gw/code/settings')[0].websearch === false && JSON.stringify(sent('/gw/energy/rate')[0]) === '{"supply_c":20,"delivery_c":5}', `${sz}: start page, web search and price are saved, delivery price is kept`);
+    await shot('4-prefs'); await next(); await page.waitForTimeout(300);
+    ok(/Helper\.gguf: downloading 1 GB of 20 GB/.test(await page.textContent('.wc-body')), `${sz}: the last step shows the download`);
+    S.downloads = []; S.files = [{ path: 'Helper.gguf', bytes: 20 * GB, vision: false, used: ['Chat', 'Code'] }]; await page.waitForTimeout(2400);
+    ok(/Chat modelHelper/.test(await page.textContent('.wc-body')), `${sz}: and the model once it is in`);
+    await shot('5-ready'); await page.click('text=Open Chat'); await page.waitForTimeout(1200);
+    ok(S.set.done === true && !(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'chat', `${sz}: Open Chat finishes setup and opens Chat`);
+    ok(/My Studio/.test(await page.textContent('[data-brand] >> nth=0')), `${sz}: the new name shows in the app`);
+    await page.evaluate(() => { history.replaceState(null, '', '/'); localStorage.setItem('northstar.view', '"studio"'); }); await load();
+    ok(!(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'chat', `${sz}: it does not come back, and the start page choice holds`);
+
+    // Again from Manage; skip at any step.
+    await page.click('#bootBack'); await page.waitForTimeout(600); // Chat's Load screen covers the page while no model runs
+    await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
+    ok(!(await page.$eval('#modelsSheet', x => x.open)), `${sz}: Run setup again opens it`);
+    await page.click('.wc-steps button:has-text("Your model")'); await page.waitForTimeout(300);
+    ok(/Helper/.test(await page.textContent('.wc-body')) && /In use: Chat, Code/.test(await page.textContent('.wc-body')), `${sz}: models already here are listed`);
+    await page.click('.wc-skip'); await page.waitForTimeout(300); ok(!(await page.isVisible('#welcome')) && !(await page.$eval('.shell', n => n.inert)), `${sz}: Skip setup closes it`);
+    S.broken = true; await page.evaluate(() => Setup.open()); await page.waitForTimeout(300);
+    ok(/could not start: test failure/.test(await page.textContent('#welcome')), `${sz}: a failed check says so`);
+    await page.click('#welcome button:has-text("Close")'); ok(!(await page.isVisible('#welcome')), `${sz}: and can be closed`);
+    // A PC that is already set up never sees it.
+    S.broken = false; S.first = false; S.set.done = false; await load(); ok(!(await page.isVisible('#welcome')), `${sz}: a configured install starts as before`);
+    ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  await browser.close(); console.log(fails ? `${fails} of ${runs} failed` : `all ${runs} ok`); process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

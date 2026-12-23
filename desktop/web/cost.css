@@ -63,7 +63,7 @@
 .cost-rate .grid { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
 .cost-rate label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .cost-rate input { height: 40px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(0,0,0,.25); padding: 0 10px; font-family: var(--mono); font-size: 14px; color: var(--text); outline: 0; width: 100%; }
-.cost-rate input:focus { border-color: rgba(255,93,143,.45); }
+.cost-rate input:focus { border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
 .cost-rate .btn { height: 40px; }
 .cost-back { align-self: flex-start; height: 34px; }
 @media (max-width: 600px) { .cost-hero .big { font-size: 44px; } .cost-stats b { font-size: 13.5px; } .cost-rate .grid { grid-template-columns: 1fr 1fr; } .cost-rate .grid .btn { grid-column: 1 / -1; } }
