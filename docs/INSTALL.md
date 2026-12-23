@@ -55,7 +55,7 @@ Only add `extra_args` your chosen model's card recommends. **Check:** every file
 `C:\AI\tools\setup-audio.ps1`, then `install-ffmpeg.ps1`, then `prefetch-music-models.ps1`. Check: `C:\AI\audio\voice\.venv\Scripts\python.exe` and `C:\AI\audio\ace-step\.venv` exist. Skip this and the page's Voice/Music tabs will report "not installed".
 
 ### Step 6b. Clip (optional)
-`C:\AI\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\AI\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys). Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\AI\clip\home\config.json`.
+`C:\AI\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\AI\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys); only if the Whisper model was deleted in Manage does the next Clip job download it again. Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\AI\clip\home\config.json`.
 
 ### Step 7. Start the gateway
 Quick test first (works anywhere, stops when the window closes): `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\gateway.ps1`.
