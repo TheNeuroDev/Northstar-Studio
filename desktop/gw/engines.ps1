@@ -5,12 +5,16 @@
 $EngineCache = @{ at = [DateTime]::MinValue; value = $null }
 function Engine-Running {
     if (((Get-Date) - $EngineCache.at).TotalSeconds -lt 1.5 -and $EngineCache.value) { return $EngineCache.value }
-    $py = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe'" -ErrorAction SilentlyContinue)
+    # Voice and music are both python.exe. A listening port answers in about a millisecond; the slow process query (WMI)
+    # is only for one still loading, so it runs only when neither listens and some Python runs at all.
+    $vo = Port-Listening $Voice; $mu = Port-Listening $Music
+    $py = @(if (-not $vo -and -not $mu -and (Get-Process python, uv -ErrorAction SilentlyContinue)) {
+        Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe'" -ErrorAction SilentlyContinue })
     $v = [ordered]@{
         llm   = [bool](Get-Process llama-server -ErrorAction SilentlyContinue)
         image = [bool](Get-Process sd-server -ErrorAction SilentlyContinue)
-        voice = [bool]($py | Where-Object { $_.ExecutablePath -like "$Root\audio\voice\*" -or $_.CommandLine -like '*voice_server.py*' })
-        music = [bool]($py | Where-Object { $_.ExecutablePath -like "$Root\audio\ace-step\*" -or $_.CommandLine -like '*acestep-api*' })
+        voice = [bool]($vo -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\voice\*" -or $_.CommandLine -like '*voice_server.py*' }))
+        music = [bool]($mu -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\ace-step\*" -or $_.CommandLine -like '*acestep-api*' }))
         code  = [bool](Get-Process opencode -ErrorAction SilentlyContinue)
     }
     $EngineCache.at = Get-Date; $EngineCache.value = $v

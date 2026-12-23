@@ -54,7 +54,7 @@ $UploadScript = {
 }
 # Public GitHub repo -> zip from codeload.github.com -> unpacked into $dir (the zip's top folder stripped).
 $ImportScript = {
-    param($owner, $repo, $branch, $dir, $sync, $maxMb)
+    param($owner, $repo, $branch, $dir, $sync, [long]$maxB)   # $maxB: import limit in bytes
     $zip = Join-Path $env:TEMP "northstar-import-$([Guid]::NewGuid().ToString('N')).zip"
     # Unpack next to the project, not in %TEMP%: a moved file keeps the folder rights it was made with, and the agent
     # user can't read files made in the gateway user's temp folder.
@@ -83,15 +83,14 @@ $ImportScript = {
         # Cap and free space checked before a byte is written: the declared size (when there is one) must sit under
         # the import limit (northstar.json importMaxMb) and leave 5 GB to spare on the drive the zip lands on
         # (%TEMP%) and the project's drive. The stream is capped too, for a server that lies or keeps streaming.
-        $maxB = [long]$maxMb * 1GB
+        # GitHub usually declares no size, so the free space is a second cap on the stream.
         $decl = $r.Content.Headers.ContentLength
-        if ($decl -and $decl -gt $maxB) { throw "This repository's zip is $([Math]::Round([long]$decl / 1MB)) MB, over the $([Math]::Round($maxB / 1MB)) MB import limit." }
-        if ($decl) {
-            foreach ($p in @($env:TEMP, $dir)) {
-                $fr = $null; try { $fr = [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($p))).AvailableFreeSpace } catch {}
-                if ($fr -ne $null -and $fr -lt [long]$decl + 5GB) { throw "Not enough free space to download and unpack this repository (about $([Math]::Round([long]$decl / 1MB)) MB needed)." }
-            }
+        $room = [long]::MaxValue
+        foreach ($p in @($env:TEMP, $dir)) {
+            try { $room = [Math]::Min($room, [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($p))).AvailableFreeSpace - 5GB) } catch {}
         }
+        if ($decl -and $decl -gt $maxB) { throw "This repository's zip is $([Math]::Round([long]$decl / 1MB)) MB, over the $([Math]::Round($maxB / 1MB)) MB import limit." }
+        if ($room -le 0 -or ($decl -and $decl -gt $room)) { throw 'Not enough free space to download and unpack this repository.' }
         $src = $r.Content.ReadAsStreamAsync().Result
         $fs = [IO.File]::Create($zip)
         try {
@@ -99,6 +98,7 @@ $ImportScript = {
             while (($n = $src.Read($buf, 0, $buf.Length)) -gt 0) {
                 $fs.Write($buf, 0, $n); $sync.bytes += $n
                 if ([long]$sync.bytes -gt $maxB) { throw "This repository's zip is over the $([Math]::Round($maxB / 1MB)) MB import limit; the download was stopped." }
+                if ([long]$sync.bytes -gt $room) { throw 'Not enough free space for this repository; the download was stopped.' }
             }
         }
         finally { $fs.Dispose(); $src.Dispose() }
@@ -180,7 +180,12 @@ function Code-Files($dir, $cap) {
     while ($stack.Count) {
         $d = $stack.Pop()
         try { $subs = [IO.Directory]::GetDirectories($d) } catch { $subs = @() }
-        foreach ($s in $subs) { if ([IO.Path]::GetFileName($s) -notin '.git', '.opencode') { $stack.Push($s) } }
+        foreach ($s in $subs) {
+            if ([IO.Path]::GetFileName($s) -in '.git', '.opencode') { continue }
+            # Links are not followed: Inside refuses their files anyway, and one pointing back up would never end.
+            try { if ([IO.File]::GetAttributes($s) -band [IO.FileAttributes]::ReparsePoint) { continue } } catch { continue }
+            $stack.Push($s)
+        }
         try { $files = [IO.Directory]::GetFiles($d) } catch { $files = @() }
         foreach ($f in $files) {
             try { $fi = New-Object IO.FileInfo($f) } catch { continue }
@@ -369,7 +374,8 @@ $ZipScript = {
                     foreach ($f in @($files)) {
                         $rel = $f.Substring($base.Length + 1) -replace '\\', '/'
                         if ($wall -and $rel -in "${top}opencode.json", "${top}opencode.jsonc") { continue }
-                        if ($rel -match '(^|/)\.(git|opencode)/' -or $rel -match '\.(northstar|lumen)-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
+                        if ($rel -match '(^|/)\.(git|opencode)/' -or $rel -match '\.northstar-upload$') { continue }   # runs on its own runspace: $UploadPartial isn't visible here
+                        try { if ([IO.File]::GetAttributes($f) -band [IO.FileAttributes]::ReparsePoint) { continue } } catch { continue }   # a file link points outside too
                         try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f, $rel) } catch {}
                     }
                 }
@@ -408,7 +414,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
         $rel = [Uri]::UnescapeDataString($rest.Substring($i + 1))
         $full = if ($dir -and $rel -and $rel -notmatch '(^|/)\.(git|opencode)(/|$)') { Inside $dir $rel } else { $null }
         if (-not $full) { Send-Json $ctx 404 @{ error = 'not found' }; return $true }
-        if ((Test-Path -LiteralPath $full -PathType Container)) { $full = Join-Path $full 'index.html' }
+        if ((Test-Path -LiteralPath $full -PathType Container)) { $full = Inside $dir "$rel/index.html"; if (-not $full) { Send-Json $ctx 404 @{ error = 'not found' }; return $true } }
         # Pages the model wrote run with an opaque origin: they can't read Northstar's data or call its API.
         $ctx.Response.Headers['Content-Security-Policy'] = 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads'
         $q = [Web.HttpUtility]::ParseQueryString($req.Url.Query)

@@ -166,11 +166,12 @@ $ModelDownloadScript = {
         $ips = @()
         try { $ips = @([Net.DNS]::GetHostAddresses($u.Host)) } catch { throw "The address '$($u.Host)' could not be looked up." }
         foreach ($ip in $ips) {
-            if ([Net.IPAddress]::IsLoopback($ip)) { throw 'Downloads to this PC itself are not allowed.' }
+            if ($ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }   # ::ffff:127.0.0.1 is 127.0.0.1
             $b = $ip.GetAddressBytes()
+            if ([Net.IPAddress]::IsLoopback($ip) -or $ip.Equals([Net.IPAddress]::IPv6Any) -or ($b.Length -eq 4 -and $b[0] -eq 0)) { throw 'Downloads to this PC itself are not allowed.' }
             if ($b.Length -eq 4) {
                 if ($b[0] -eq 169 -and $b[1] -eq 254) { throw 'Downloads to link-local addresses are not allowed.' }
-                if (($b[0] -eq 10) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or ($b[0] -eq 192 -and $b[1] -eq 168)) {
+                if (($b[0] -eq 10) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or ($b[0] -eq 192 -and $b[1] -eq 168) -or ($b[0] -eq 100 -and ($b[1] -band 0xC0) -eq 64)) {   # 100.64/10: Tailscale, this PC's own tailnet address too
                     if (-not $allowLan) { throw 'Downloads to private (LAN) addresses are off. Turn on downloadAllowLan in northstar.json to allow them.' }
                 }
             }
@@ -195,7 +196,7 @@ $ModelDownloadScript = {
             & $checkTarget $cu
             $m = New-Object System.Net.Http.HttpRequestMessage 'GET', $u
             # The token goes to huggingface.co only, never to a redirect target: a CDN fetches with a signed URL, no token.
-            if ($token -and $cu.Host -eq 'huggingface.co') { $m.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $token }
+            if ($token -and $cu.Scheme -eq 'https' -and $cu.Host -eq 'huggingface.co') { $m.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $token }
             $t = $c.SendAsync($m, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
             if (-not $t.Wait(600000)) { throw 'The site took more than 10 minutes to answer; the download was stopped.' }
             $r = $t.Result

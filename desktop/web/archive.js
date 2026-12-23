@@ -775,4 +775,7 @@ window.addEventListener('scroll', () => { $('#top').classList.toggle('scrolled',
 document.addEventListener('keydown', e => {
   if (e.key === '/' && !lb.open && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (V.view === 'chat') $('#chatInput').focus(); else if (V.view === 'studio') T[cfg.mode].focus(); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tickStatus(); });
+document.addEventListener('visibilitychange', () => {
+  document.documentElement.classList.toggle('away', document.hidden);   // pauses the background animations (base.css)
+  if (!document.hidden) tickStatus();
+});
