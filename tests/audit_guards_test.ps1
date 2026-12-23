@@ -47,7 +47,7 @@ try {
     foreach ($h in '127.0.0.1', 'localhost', '[::1]', '[::ffff:127.0.0.1]', '0.0.0.0', '169.254.1.1', '10.0.0.1', '192.168.1.1', '100.100.0.0') {
         $s = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; cancel = $false; stage = '' })
         & $ModelDownloadScript "http://${h}:$port/x.gguf" "$tmp\x.gguf" '' ([long]0) $s $false 5
-        Check "download from $h is refused ($($s.error))" ($s.error -match 'not allowed|are off')
+        Check "download from $h is refused ($($s.error))" ($s.error -match $(if ($h -eq '0.0.0.0') { 'not allowed|looked up' } else { 'not allowed|are off' }))   # Windows itself won't look up 0.0.0.0
     }
     $l.Stop()
 
