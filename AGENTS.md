@@ -45,7 +45,7 @@ These rules are for this repo only. They apply to any AI that changes Northstar'
 
 **End of every session, finished or not**
 - One `CHANGELOG.md` line per change (newest first, date, plain words), committed with the change.
-- When the task is done, or you stop partway, hand it over yourself, without being asked: fill in `.handoff.md` (done and tested, not tested, next steps and questions; plain sentences, no personal values: it becomes the public PR description), then run `powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 finish -Title "What changed"`. It stops on uncommitted files, a missing changelog line or a failed scan, then pushes the branch and opens or updates the draft PR. The user has OKed that push for every task here; if they say not to push this one, stop after the commit. Give them the PR link.
+- When the task is done, or you stop partway, hand it over yourself, without being asked: fill in `.handoff.md` (done and tested, not tested, next steps and questions; plain sentences, no personal values: it becomes the public PR description), then run `powershell -ExecutionPolicy Bypass -File scripts\handoff.ps1 finish -Title "What changed"`. It stops on uncommitted files, a missing changelog line or a failed scan, then pushes the branch and opens or updates the draft PR. Handing over by draft PR is this repo's default (the user can change it here); if they say not to push, stop after the commit. Give them the PR link.
 - Can't run the script (no Windows, no `gh`)? Do the same steps by hand: branch from the newest `main`, push the branch, and put the same three headings in a draft PR.
 
 ---
