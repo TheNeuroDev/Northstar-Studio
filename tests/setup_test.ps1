@@ -76,5 +76,29 @@ try {
     # A failed part: no switch.
     $Tasks.Clear(); Add-Dl 'd' 'Half-00001-of-00002.gguf' $true; Add-Dl 'e' 'Half-00002-of-00002.gguf' $false; $Tasks['d'].files = 2; $Tasks['e'].files = 2
     $Tasks['e'].status = 'error'; End-Dl 'd'; Check 'an incomplete model is never switched to' ((Get-LlmCfg 'chat').name -eq 'Big')
+
+    # Manage > Uninstall Northstar (/gw/uninstall): who may remove, what is refused, the command it starts.
+    function Test-OwnerHere($req) { return $script:here }
+    $script:cim = $null
+    function Invoke-CimMethod { param($ClassName, $MethodName, $Arguments) $script:cim = $Arguments; return [pscustomobject]@{ ReturnValue = 0; ProcessId = 1 } }
+    function UnPost($o) { $script:body = $o; [void](Handle-Uninstall @{ Request = $null } 'POST' '/gw/uninstall'); return $script:code }
+    New-Item -ItemType Directory -Force "$tmp\tools" | Out-Null
+    [IO.File]::WriteAllText("$tmp\tools\uninstall.ps1", '# fake'); [IO.File]::WriteAllText("$tmp\tools\agent-lsa.ps1", '# fake')
+    $script:here = $false; $IsAdmin = $true
+    [void](Handle-Uninstall @{ Request = $null } 'GET' '/gw/uninstall'); $o = $script:work[1]
+    Check 'uninstall: the plan comes from uninstall.ps1, with the command to run' ($script:work[2] -eq "$tmp\tools\uninstall.ps1" -and -not $o.here -and $o.command -match 'uninstall\.ps1')
+    Check 'uninstall: REMOVE must be typed exactly' ((UnPost @{ confirm = 'remove' }) -eq 400 -and (UnPost @{}) -eq 400 -and -not $script:cim)
+    Check 'uninstall: deleteMyFiles must be true or false' ((UnPost @{ confirm = 'REMOVE'; deleteMyFiles = 'yes' }) -eq 400)
+    Check 'uninstall: refused from anywhere but this PC, as its own user (phone, laptop, Code agent)' ((UnPost @{ confirm = 'REMOVE' }) -eq 403 -and $script:answer.command -and -not $script:cim)
+    $script:here = $true; $IsAdmin = $false
+    Check 'uninstall: without admin rights it gives the command instead' ((UnPost @{ confirm = 'REMOVE' }) -eq 409 -and $script:answer.command -and -not $script:cim)
+    $IsAdmin = $true
+    Check 'uninstall: on this PC, as admin, it starts' ((UnPost @{ confirm = 'REMOVE'; deleteMyFiles = $false }) -eq 202)
+    $c = [string]$script:cim.CommandLine; $copy = if ($c -match '-File "([^"]+)"') { $Matches[1] } else { '' }
+    Check 'from a copy outside the Northstar folder, pointed back at it, keeping your files' ($copy -and $copy -notlike "$tmp\*" -and (Test-Path -LiteralPath $copy) -and (Test-Path -LiteralPath (Join-Path (Split-Path $copy) 'agent-lsa.ps1')) -and $c -match "-Root `"$([regex]::Escape($tmp))`"" -and $c -match ' -Yes' -and $c -notmatch 'DeleteMyFiles')
+    if ($copy) { Remove-Item -LiteralPath (Split-Path $copy) -Recurse -Force -ErrorAction SilentlyContinue }
+    [void](UnPost @{ confirm = 'REMOVE'; deleteMyFiles = $true }); $c = [string]$script:cim.CommandLine
+    Check 'the switch adds -DeleteMyFiles' ($c -match ' -DeleteMyFiles$')
+    if ($c -match '-File "([^"]+)"') { Remove-Item -LiteralPath (Split-Path $Matches[1]) -Recurse -Force -ErrorAction SilentlyContinue }
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "setup_test: $fails failed"; exit 1 } else { Write-Host 'setup_test: all passed'; exit 0 }
