@@ -241,10 +241,10 @@ function renderSource(which) {
   if (s) { const im = el('img'); im.src = s.thumb || s.url; im.alt = ''; th.append(im); } else th.innerHTML = IC.image;
   const body = el('div', 'src-body');
   body.append(el('div', 'src-title', s ? (s.title || 'Image') : which === 'edit' ? 'No image chosen' : 'None, start from text'),
-              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from the archive or upload' : 'Optional: animate one of your images'));
+              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from your gallery or upload' : 'Optional: animate one of your images'));
   const btns = el('div', 'src-btns');
   const mk = (html, fn, title) => { const b = el('button', 'tool'); b.type = 'button'; b.innerHTML = html; if (title) b.title = title; b.onclick = fn; btns.append(b); };
-  mk(IC.archive + 'Archive', () => openPicker(which), 'Choose from the archive');
+  mk(IC.archive + 'Gallery', () => openPicker(which), 'Choose from your gallery');
   mk(IC.upload + 'Upload', () => { S.pickFor = which; $('#imgFile').value = ''; $('#imgFile').click(); }, 'Upload an image');
   if (S.shown && kindOf(S.shown) === 'image' && (!s || s.item !== S.shown)) mk(IC.current + 'Current', () => setSourceItem(which, S.shown), 'Use the image on the canvas');
   if (s) mk(IC.x + 'Remove', () => { setSource(which, null); }, 'Remove');
@@ -693,7 +693,7 @@ async function pump() {
             afterWork();
           }
         } catch (e) {
-          if (++j.errors > 25) { S.jobs.delete(j.id); toast('Lost track of a job. It may still appear in the archive.', 'error', 6000); afterWork(); }
+          if (++j.errors > 25) { S.jobs.delete(j.id); toast('Lost track of a job. It may still appear in your gallery.', 'error', 6000); afterWork(); }
         }
       }
       for (const t of [...S.tasks.values()]) {
@@ -707,7 +707,7 @@ async function pump() {
         } catch (e) {
           // 404: the gateway doesn't know this job, so it restarted (an update or a crash) and the job ended with it.
           if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
-          else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in the archive.', 'error', 6000); afterWork(); }
+          else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in your gallery.', 'error', 6000); afterWork(); }
         }
       }
       pickActive(); renderQueue(); syncGo();
