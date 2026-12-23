@@ -84,6 +84,7 @@ One small PowerShell gateway serves the page and switches the GPU between engine
    NorthstarLauncher.pyw                           ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
                                                ├─ llama-server:8099  chat + code LLM (llama.cpp)
                                                ├─ voice       :8002  Chatterbox-Turbo
+                                               ├─ speech      :8003  Talk: Parakeet + Kokoro (CPU)
                                                ├─ music       :8001  ACE-Step 1.5
                                                └─ OpenCode    :4096  behind the sign-in gate :4097
 ```
@@ -132,7 +133,7 @@ Download the release builds into these folders:
 
 ### 3. Models
 Northstar ships no models and recommends none. Pick the ones that suit your hardware: see **[docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md)** (how to research, filter and wire them in). Then point `C:\AI\config\chat-model.json` / `code-model.json` at your chosen GGUF (copy the `*.example.json` files).
-Optional: `C:\AI\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines. The `download-*.ps1` scripts are examples of how to script a download, not a model list to follow.
+Optional: `C:\AI\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines, and Talk's CPU speech server (hearing and the Kokoro voice). The `download-*.ps1` scripts are examples of how to script a download, not a model list to follow.
 
 ### 4. Secrets and logins
 See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\AI\secrets\` on the desktop. They are never in this repo.

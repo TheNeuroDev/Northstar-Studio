@@ -204,3 +204,5 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 @media (prefers-reduced-motion: reduce) { .talk-orb { transition: none; animation: none !important; } }
 .talk-state { min-height: 1.4em; color: var(--text); font-size: 15px; text-align: center; }
 .talk-note { color: var(--faint); font-size: 12px; text-align: center; }
+.talk-fb { max-width: 640px; color: var(--amber); font-size: 13px; text-align: center; }   /* Kokoro speaking for your voice */
+.talk-fb[hidden] { display: none; }

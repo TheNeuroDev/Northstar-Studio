@@ -43,6 +43,7 @@ function Ready-Urls($engine) {
         'llm'   { return @("$Llm/health") }
         'code'  { return @("$Llm/health", "$Code/") }
         'talk'  { return @("$Llm/health", "$Voice/health") }   # Talk mode: the Chat model and the voice together
+        'speech' { return @("$Speech/health") }   # Talk's CPU speech server (gw\talk.ps1): 503 while its models load
         'ws'    { return @("$Code/") }   # OpenCode alone (the Code workspace), whatever runs on the GPU
     }
     return @()
@@ -82,6 +83,7 @@ function Engine-ReadyNow($engine) {
         'llm'   { return (Ping "$Llm/health") -eq 200 }
         'code'  { return ((Ping "$Llm/health") -eq 200) -and ((Ping "$Code/") -gt 0) }   # 401 = up, behind its password
         'talk'  { return ((Ping "$Llm/health") -eq 200) -and ((Ping "$Voice/health") -eq 200) }
+        'speech' { return (Ping "$Speech/health") -eq 200 }
         'ws'    { return (Ping "$Code/") -gt 0 }
     }
     return $false
@@ -151,6 +153,7 @@ function Installed {
     $v['edit'] = [bool]$v[$EditProfile]
     $v['upscale'] = [bool](Test-Path "$Root\image-models\upscale_models\RealESRGAN_x4plus.pth.done")
     $v['voice'] = [bool](Test-Path "$Root\audio\voice\.venv\Scripts\python.exe")
+    $v['speech'] = [bool](Test-Path "$Root\audio\speech\.venv\Scripts\python.exe")   # Talk: hearing + the Kokoro voice (CPU)
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
     $v['clip'] = [bool](Clip-Installed)
@@ -185,6 +188,7 @@ function Status {
         image = $(if ($engine -eq 'image') { if ($ready) { 'ready' } else { 'starting' } } else { 'off' })
         llm = [bool]$run['llm']; code = [bool]($run['code'] -and $run['llm'] -and (Engine-Ready 'ws'))
         talk = $talk; talk_ready = [bool]($talk -and (Engine-Ready 'talk'))
+        speech = (Speech-State); speech_error = [string]$SpeechStart.error   # Talk's CPU speech server (gw\talk.ps1)
         chat_model = $models.chat; code_model = $models.code; same_model = $models.same
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)

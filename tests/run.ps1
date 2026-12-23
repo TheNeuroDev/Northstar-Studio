@@ -47,6 +47,7 @@ if ($Layer -eq 'fast') {
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
+    Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'welcome screen settings, first model, switch after download (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
@@ -81,6 +82,10 @@ if ($Layer -eq 'smoke') {
     Step 'smoke (read-only endpoints)' { & $ps 'smoke.ps1' }
     $cfg = . (Join-Path $Repo 'scripts\northstar-config.ps1')
     if ($cfg.desktopLocal) { Step 'gateway freeze test (on this PC, the host)' { & $ps 'gateway_freeze_test.ps1' } }
+    if ($cfg.desktopLocal) {
+        $spy = Join-Path $cfg.desktopRoot 'audio\speech\.venv\Scripts\python.exe'
+        if (Test-Path $spy) { Step "Talk's speech server with the real models: Kokoro speaks, Parakeet hears it, CPU only (speech_server_test.py)" { & $spy (Join-Path $PSScriptRoot 'speech_server_test.py') $cfg.desktopRoot } }
+    }
     else { Step 'gateway freeze test (on the host, over ssh)' {
         $h = $cfg.desktopSsh
         & C:\Windows\System32\OpenSSH\scp.exe -q -o BatchMode=yes (Join-Path $PSScriptRoot 'gateway_freeze_test.ps1') "${h}:$($cfg.desktopRoot -replace '\\', '/')/archive/gateway_freeze_test.ps1"

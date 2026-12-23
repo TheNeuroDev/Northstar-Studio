@@ -211,20 +211,22 @@ function Handle($ctx) {
         if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
         Send-Json $ctx 202 @{ task = (Start-Voice (Read-Json $ctx)).id }; return
     }
-    # Talk mode (page: talk.js): the voice server hears (speech-to-text on the CPU) and speaks one sentence at a time.
-    if ($m -eq 'POST' -and $path -in '/gw/talk/stt', '/gw/talk/say') {
-        if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
-        $data = Read-Json $ctx
-        if ($path -eq '/gw/talk/stt') {
-            $wav = $data['wav']
-            if ($wav -isnot [string] -or -not $wav) { Send-Json $ctx 400 @{ error = 'no audio' }; return }
-            Relay $ctx "$Voice/stt" 'POST' @{ wav = $wav }; return
-        }
-        $text = $data['text']; $voice = $data['voice']
-        if ($text -isnot [string] -or -not $text.Trim() -or $text.Length -gt 600) { Send-Json $ctx 400 @{ error = 'say one sentence (up to 600 characters)' }; return }
-        if ($null -ne $voice -and $voice -isnot [string]) { Send-Json $ctx 400 @{ error = 'voice must be a name' }; return }
-        Relay $ctx "$Voice/tts" 'POST' @{ text = $text.Trim(); voice = [string]$voice }; return
+    # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on the desktop.' }; return }
+        Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
     }
+    if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {
+        if (-not (Engine-Ready 'speech')) { Send-Json $ctx 409 @{ error = 'needs-speech' }; return }
+        Talk-Speech $ctx "$Speech/voices" $null; return
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/stt') {
+        if (-not (Engine-Ready 'speech')) { Send-Json $ctx 409 @{ error = 'needs-speech' }; return }
+        $wav = (Read-Json $ctx)['wav']
+        if ($wav -isnot [string] -or -not $wav) { Send-Json $ctx 400 @{ error = 'no audio' }; return }
+        Talk-Speech $ctx "$Speech/stt" @{ wav = $wav }; return
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/say') { Talk-Say $ctx (Read-Json $ctx); return }
     if ($m -eq 'POST' -and $path -eq '/gw/music') {
         if (-not (Engine-Ready 'music')) { Send-Json $ctx 409 @{ error = 'needs-music-engine' }; return }
         Send-Json $ctx 202 @{ task = (Start-Music (Read-Json $ctx)).id }; return

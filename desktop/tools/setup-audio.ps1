@@ -2,8 +2,11 @@
 #   uv (Python manager)  -> C:\AI\tools\uv\uv.exe
 #   ACE-Step 1.5 (music) -> C:\AI\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001)
 #   Chatterbox-Turbo     -> C:\AI\audio\voice\.venv (served by C:\AI\audio\voice_server.py on 127.0.0.1:8002)
-#   Speech-to-text       -> C:\AI\audio\stt\parakeet (Parakeet TDT 0.6B v3 INT8 for Talk mode, on the CPU through
-#                           sherpa-onnx in the voice venv; served by the same voice server as POST /stt)
+#   Talk's speech server -> C:\AI\audio\speech\.venv (CPU only: sherpa-onnx, no torch; served by
+#                           C:\AI\audio\speech_server.py on 127.0.0.1:8003) with its two models:
+#     speech-to-text       -> C:\AI\audio\stt\parakeet (Parakeet TDT 0.6B v3 INT8, about 490 MB download)
+#     Kokoro voice         -> C:\AI\audio\tts\kokoro   (Kokoro-82M v1.0, about 335 MB download; Talk's CPU voice and
+#                             its fallback when Chatterbox is not loaded or is busy)
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -66,28 +69,37 @@ Run $Uv @('pip', 'install', '--python', $py, 'chatterbox-tts', 'soundfile', '"se
 # 4. Pre-fetch Chatterbox-Turbo weights so the first request is fast
 Run $py @('-c', '"from chatterbox.tts_turbo import ChatterboxTurboTTS; m = ChatterboxTurboTTS.from_pretrained(device=''cuda''); print(''chatterbox ok'', m.sr)"') "$Root\audio\voice" | Out-Null
 
-# 5. Speech-to-text for Talk mode: sherpa-onnx in the voice venv + NVIDIA Parakeet TDT 0.6B v3 (INT8, about 490 MB
-#    download, CC-BY-4.0: huggingface.co/nvidia/parakeet-tdt-0.6b-v3). Runs on the CPU, so it needs no VRAM.
-Run $Uv @('pip', 'install', '--python', $py, 'sherpa-onnx') "$Root\audio\voice" | Out-Null
-$Stt = "$Root\audio\stt\parakeet"
-if (-not (Test-Path "$Stt\encoder.int8.onnx")) {
-    Log 'downloading the Parakeet speech-to-text model'
-    $tmp = "$Root\audio\_stt_tmp"; $arc = "$env:TEMP\parakeet-v3-int8.tar.bz2"
+# 5. Talk's speech server: its own small venv (no torch, nothing on the GPU), so it runs whatever the GPU is doing.
+$SpeechVenv = "$Root\audio\speech\.venv"
+New-Item -ItemType Directory -Force -Path "$Root\audio\speech" | Out-Null
+if (-not (Test-Path "$SpeechVenv\Scripts\python.exe")) { Run $Uv @('venv', $SpeechVenv, '--python', '3.11') "$Root\audio\speech" | Out-Null }
+Run $Uv @('pip', 'install', '--python', "$SpeechVenv\Scripts\python.exe", 'sherpa-onnx', 'numpy', 'soundfile') "$Root\audio\speech" | Out-Null
+
+# Download a sherpa-onnx model archive and unpack its one folder to $dest (resumes a broken download on a re-run).
+function Get-Model($what, $url, $dest, $check) {
+    if (Test-Path "$dest\$check") { Log "$what model: ok"; return }
+    Log "downloading the $what model"
+    $tmp = "$Root\audio\_model_tmp"; $arc = "$env:TEMP\$(Split-Path $url -Leaf)"
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force -Path $tmp, (Split-Path $Stt) | Out-Null
-    & curl.exe -L --fail -s -S -C - --retry 5 -o $arc 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2'
+    New-Item -ItemType Directory -Force -Path $tmp, (Split-Path $dest) | Out-Null
+    & curl.exe -L --fail -s -S -C - --retry 5 -o $arc $url
     if ($LASTEXITCODE) { Log "  download failed (exit $LASTEXITCODE): run this script again to resume" }
     else {
         & tar.exe -xjf $arc -C $tmp
         $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
-        if ($LASTEXITCODE -or -not $src -or -not (Test-Path "$($src.FullName)\encoder.int8.onnx")) { Log '  could not unpack the model' }
+        if ($LASTEXITCODE -or -not $src -or -not (Test-Path "$($src.FullName)\$check")) { Log '  could not unpack the model' }
         else {
-            Remove-Item $Stt -Recurse -Force -ErrorAction SilentlyContinue
-            Move-Item $src.FullName $Stt
+            Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
+            Move-Item $src.FullName $dest
             Remove-Item $arc -Force -ErrorAction SilentlyContinue
         }
     }
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Log ("$what model: " + $(if (Test-Path "$dest\$check") { 'ok' } else { 'MISSING' }))
 }
-Log ("speech-to-text model: " + $(if (Test-Path "$Stt\encoder.int8.onnx") { 'ok' } else { 'MISSING' }))
+# Speech-to-text: NVIDIA Parakeet TDT 0.6B v3, INT8 (CC-BY-4.0: huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
+Get-Model 'speech-to-text' 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2' "$Root\audio\stt\parakeet" 'encoder.int8.onnx'
+# Kokoro-82M v1.0 (Apache-2.0: huggingface.co/hexgrad/Kokoro-82M). The full-precision build on purpose: the int8 one
+# measured about 4 times slower on a CPU without fast int8 instructions.
+Get-Model 'Kokoro voice' 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2' "$Root\audio\tts\kokoro" 'model.onnx'
 Log '=== audio setup finished ==='

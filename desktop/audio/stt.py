@@ -1,9 +1,9 @@
 """Northstar speech-to-text for Talk mode: NVIDIA Parakeet TDT 0.6B v3 (INT8) through sherpa-onnx, on the CPU.
 
-Imported by voice_server.py, which serves it as POST /stt. It uses no GPU, so it runs beside the Chat model and the
-voice in Talk mode. The model folder is <Northstar folder>\\audio\\stt\\parakeet (tools\\setup-audio.ps1 downloads it;
-model card: huggingface.co/nvidia/parakeet-tdt-0.6b-v3, CC-BY-4.0). Without it the voice server still speaks;
-/stt then answers that speech-to-text is not installed.
+Imported by speech_server.py, which serves it as POST /stt. It uses no GPU, so Talk can hear whatever runs on the
+GPU. The model folder is <Northstar folder>\\audio\\stt\\parakeet (tools\\setup-audio.ps1 downloads it; model card:
+huggingface.co/nvidia/parakeet-tdt-0.6b-v3, CC-BY-4.0). Without it the speech server still speaks; /stt then
+answers that speech-to-text is not installed.
 """
 import os
 import threading

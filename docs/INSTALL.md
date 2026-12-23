@@ -52,7 +52,7 @@ Pick the newest release whose asset names say `win`, `x64` and `cuda12`/`cu12`. 
 Only add `extra_args` your chosen model's card recommends. **Check:** every file you downloaded exists with the expected size, and `mode.ps1 llm` prints `ok` (it stops with a clear message if no model is configured).
 
 ### Step 6. Voice and music (optional)
-`C:\AI\tools\setup-audio.ps1`, then `install-ffmpeg.ps1`, then `prefetch-music-models.ps1`. Check: `C:\AI\audio\voice\.venv\Scripts\python.exe` and `C:\AI\audio\ace-step\.venv` exist. Skip this and the page's Voice/Music tabs will report "not installed".
+`C:\AI\tools\setup-audio.ps1`, then `install-ffmpeg.ps1`, then `prefetch-music-models.ps1`. Check: `C:\AI\audio\voice\.venv\Scripts\python.exe`, `C:\AI\audio\speech\.venv\Scripts\python.exe` (Talk: hearing and the Kokoro voice, CPU only), `C:\AI\audio\tts\kokoro\model.onnx` and `C:\AI\audio\ace-step\.venv` exist. Skip this and the page's Voice/Music tabs will report "not installed".
 
 ### Step 6b. Clip (optional)
 `C:\AI\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\AI\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys). Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\AI\clip\home\config.json`.
@@ -104,7 +104,7 @@ Only for users who deploy or back up from another Windows PC.
 - Hard-coded `C:\AI` paths: keep the junction, don't relocate Engine.
 - The first image or music load is slow (model load); the loading screen is normal.
 - Image mode starts the model named under `preload` in `C:\AI\config\models.json`, and the gateway's profiles come from the same file. Without it, image mode fails with a message saying so.
-- Port 8080 is avoided on purpose; Northstar uses 1240, 1234, 8099, 4096, 4097, 8001, 8002, 8443.
+- Port 8080 is avoided on purpose; Northstar uses 1240, 1234, 8099, 4096, 4097, 8001, 8002, 8003, 8443.
 
 ## Uninstall
 Administrator PowerShell: `powershell -ExecutionPolicy Bypass -File C:\AI\tools\uninstall.ps1`. It shows everything it will remove (scheduled tasks, processes, the `NorthstarAgent` user and its folder permissions, tailscale serve entries pointing at Northstar, `Northstar*` firewall rules, OpenCode's Northstar settings in `%ProgramData%\opencode` and `%USERPROFILE%\.config\opencode`, the engine folder and the `C:\AI` link, the test kit `%TEMP%\northstar-e2e`, the voice model in the Hugging Face cache, the launcher's shortcuts), then asks you to type `REMOVE`, then asks whether to delete your files too (default: keep them; models move to `C:\Northstar\models-kept`, Code chats to `code-chats-kept`). `-Plan` only shows the plan (no admin needed), `-Yes` skips the questions and keeps your files, `-Yes -DeleteMyFiles` deletes them too. It ends by checking that nothing is left and lists anything that is (a file in use: restart and run it again; it works without the engine folder too, so run the repo's copy). Programs Northstar didn't install (Tailscale, Python, Bun, Syncthing, drivers) are left alone. Log: `%TEMP%\northstar-uninstall-<time>.log`.
