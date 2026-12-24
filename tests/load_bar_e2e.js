@@ -74,7 +74,7 @@ async function route(r) {
   return json({});
 }
 (async () => {
-  const browser = await chromium.launch(); let fails = 0;
+  let browser; try { browser = await chromium.launch({ channel: 'msedge' }); } catch { browser = await chromium.launch(); } let fails = 0;
   const ok = (c, t) => { console.log((c ? '  ok   ' : '  FAIL ') + t); if (!c) fails++; };
   async function run(sz, opts) {
     // Each part gets its own page: what one left on the GPU doesn't leak into the next.
