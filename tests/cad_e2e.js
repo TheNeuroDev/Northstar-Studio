@@ -198,7 +198,7 @@ function partPixels(png) {
     await page.evaluate(() => { cadUse(null); document.querySelector('.panel[data-panel="cad"] details.adv').open = true; });
     await page.waitForTimeout(600);
     s = await page.evaluate(() => [...document.querySelectorAll('#cadWriter option')].map(o => o.textContent));
-    check(s.join('|') === 'Your Chat model (now Test Chat)|Test Chat|CAD Coder', `${sz}: Settings lists your downloaded models to write the parts (${s.join(', ')})`);
+    check(s.join('|') === 'Your Chat model|Test Chat|CAD Coder' && /^Now Test Chat\. /.test(await page.textContent('#cadWriterNote')), `${sz}: Settings lists your downloaded models to write the parts, and the note under the box names the Chat model (${s.join(', ')})`);
     await page.selectOption('#cadWriter', 'cad-coder.gguf');
     if (SHOTS) { await page.evaluate(() => document.querySelector('#cadWriter').scrollIntoView({ block: 'center' })); await page.screenshot({ path: path.join(SHOTS, `cad-${sz}-writer.png`) }); }
     s = await page.evaluate(() => ({ note: document.querySelector('#cadWriterNote').textContent, saved: JSON.parse(localStorage.getItem('northstar.settings2')).cad.writer }));
