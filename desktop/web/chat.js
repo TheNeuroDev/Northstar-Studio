@@ -125,8 +125,10 @@ const Chat = (() => {
   }
   function renderMem() {
     const box = $('#memList'); if (!box) return;
-    $('#memOn').checked = Mem.enabled; $('#memAuto').checked = Mem.auto; $('#memAuto').disabled = !Mem.enabled;
-    $('#memCount').textContent = Mem.items.length ? Mem.items.length + (Mem.items.length === 1 ? ' note' : ' notes') : 'every chat';
+    $('#memOn').checked = Mem.enabled; $('#memAuto').checked = Mem.auto;
+    // Memory off: only the switch shows. Saving by itself, the notes and the add box mean nothing then, so they hide.
+    $('#memAuto').closest('.toggle').hidden = box.hidden = $('#memNew').closest('.mem-add').hidden = !Mem.enabled;
+    $('#memCount').textContent = !Mem.enabled ? 'off' : Mem.items.length ? Mem.items.length + (Mem.items.length === 1 ? ' note' : ' notes') : 'every chat';
     box.innerHTML = '';
     if (!Mem.items.length) { box.append(el('div', 'mem-empty', 'Nothing saved yet. Start a message with "Remember that…", tap Remember under a message, or let the model save things itself.')); return; }
     for (const it of Mem.items) {
