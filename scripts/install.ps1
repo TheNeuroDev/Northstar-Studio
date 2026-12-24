@@ -254,14 +254,15 @@ else {
     try {
         Copy-Item -LiteralPath "$Repo\northstar-icon.ico" -Destination "$NsDir\northstar.ico" -Force
         $sh = New-Object -ComObject WScript.Shell
+        $kept = ''
         foreach ($l in $Links) {
             $x = $sh.CreateShortcut($l)
-            # A launcher shortcut of the same name (NorthstarLauncher.pyw) already opens Northstar: keep it.
-            if ((Test-Path -LiteralPath $l) -and $x.Arguments -like '*NorthstarLauncher.pyw*') { continue }
+            # Another shortcut of the same name (the launcher's, or your own to a folder) is not ours: keep it.
+            if ((Test-Path -LiteralPath $l) -and $x.Arguments -notlike "*127.0.0.1:$Port*") { $kept += " (kept your own $l)"; continue }
             $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
             $x.IconLocation = "$NsDir\northstar.ico,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
         }
-        Result 'shortcuts' 'ok' 'Northstar on your Desktop and in the Start menu'
+        Result 'shortcuts' 'ok' "Northstar on your Desktop and in the Start menu$kept"
     } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
 }
 
