@@ -12,7 +12,7 @@
                 "files": "(?i)^[^/]+\\.gguf$" },
       "parts": [
         { "slot": "llm", "folder": "text_encoders", "repos": ["unsloth/Qwen3-4B-Instruct-2507-GGUF"], "files": "(?i)^Qwen3-4B-Instruct-2507-(Q8_0|Q6_K|Q4_K_M)\\.gguf$" },
-        { "slot": "vae", "folder": "vae", "repos": ["black-forest-labs/FLUX.1-schnell"], "files": "^ae\\.safetensors$" }
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/z_image_turbo", "black-forest-labs/FLUX.1-schnell"], "files": "(^|/)ae\\.safetensors$" }
       ]
     },
     {
@@ -25,7 +25,7 @@
                 "files": "(?i)^[^/]+\\.gguf$" },
       "parts": [
         { "slot": "llm", "folder": "text_encoders", "repos": ["unsloth/Qwen3-4B-Instruct-2507-GGUF"], "files": "(?i)^Qwen3-4B-Instruct-2507-(Q8_0|Q6_K|Q4_K_M)\\.gguf$" },
-        { "slot": "vae", "folder": "vae", "repos": ["black-forest-labs/FLUX.1-schnell"], "files": "^ae\\.safetensors$" }
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/z_image_turbo", "black-forest-labs/FLUX.1-schnell"], "files": "(^|/)ae\\.safetensors$" }
       ]
     },
     {
@@ -64,7 +64,7 @@
                 "files": "(?i)\\.gguf$" },
       "parts": [
         { "slot": "t5xxl", "folder": "text_encoders", "repos": ["comfyanonymous/flux_text_encoders"], "files": "^t5xxl_(fp16|fp8_e4m3fn)\\.safetensors$" },
-        { "slot": "vae", "folder": "vae", "repos": ["black-forest-labs/FLUX.1-schnell"], "files": "^ae\\.safetensors$" }
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/z_image_turbo", "black-forest-labs/FLUX.1-schnell"], "files": "(^|/)ae\\.safetensors$" }
       ]
     },
     {

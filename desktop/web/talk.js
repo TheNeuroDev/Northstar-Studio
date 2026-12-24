@@ -1,4 +1,5 @@
-// Northstar page: Talk: push-to-talk voice chat in the open Chat.
+// Northstar page: Voice chat (the button next to New chat): push-to-talk voice chat in the open Chat. The microphone in
+// the message box is dictation instead (dictate.js).
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 // Hold the orb and speak; let go and the speech server's speech-to-text (CPU) turns it into text, Chat answers as
 // usual, and each finished sentence is spoken while the rest is still being written. Holding the orb again stops
@@ -31,8 +32,9 @@ const Talk = (() => {
   }
   const needLabel = n => n === NEED_TALK ? ENGINE_LABEL.talk : ENGINE_LABEL.llm;
   async function open() {
-    if (!installed('speech')) { toast('Talk needs its speech server. Install it with tools\\setup-audio.ps1 on your desktop.', 'error', 6000); return; }
-    post('/gw/talk/start', {}).catch(e => toast('Talk could not start: ' + e.message, 'error', 6000));
+    if (typeof Dictate !== 'undefined') Dictate.stop();   // one microphone at a time: dictation stops (and types what it heard) first
+    if (!installed('speech')) { toast('Voice chat needs its speech server. Install it with tools\\setup-audio.ps1 on your desktop.', 'error', 6000); return; }
+    post('/gw/talk/start', {}).catch(e => toast('Voice chat could not start: ' + e.message, 'error', 6000));
     K.need = need();
     ensure(K.need, needLabel(K.need), show);
   }
@@ -51,7 +53,7 @@ const Talk = (() => {
     for (let i = 0; K.open; i++) {
       const st = S.st || {};
       if (st.speech === 'ready') return true;
-      if (st.speech === 'error' || i >= 240) { setState('idle', 'Talk could not start: ' + (st.speech_error || 'see logs\\speech-server.log on the desktop')); return false; }
+      if (st.speech === 'error' || i >= 240) { setState('idle', 'Voice chat could not start: ' + (st.speech_error || 'see logs\\speech-server.log on the desktop')); return false; }
       if (st.speech === 'off' && i % 10 === 9) post('/gw/talk/start', {}).catch(() => {});
       await sleep(500); await refreshStatus();
     }
@@ -114,7 +116,7 @@ const Talk = (() => {
     K.holding = true;
     try { audioCtx().resume(); } catch {}   // iOS plays audio only after a tap has started it
     interrupt();
-    if (!isReady(K.need || NEED_TALK) || (S.st || {}).speech !== 'ready') { setState('idle', 'Chat or its voice is not loaded right now. Close Talk and open it again.'); return; }
+    if (!isReady(K.need || NEED_TALK) || (S.st || {}).speech !== 'ready') { setState('idle', 'Chat or its voice is not loaded right now. Close Voice chat and open it again.'); return; }
     if (!await micOn()) return;
     if (!K.holding) { setState('idle', 'Hold the button while you talk.'); return; }   // let go before the mic was ready
     const chunks = [];
@@ -204,7 +206,7 @@ const Talk = (() => {
     });
   }
 
-  $('#talkBtn').onclick = open;
+  $('#voiceChatBtn').onclick = open;
   $('#talkClose').onclick = close;
   $('#talkVoice').onchange = e => {
     K.voice = e.target.value; store.set('talkVoice', K.voice); fallback(null);

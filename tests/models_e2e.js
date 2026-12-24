@@ -238,6 +238,12 @@ function gateway(S) {
     // Uninstall Northstar: last in the Manage sheet, shows the plan, needs REMOVE typed, keeps files unless switched.
     await page.click('#railManage'); await page.waitForSelector('#mdUninstall');
     ok(await page.$eval('#modelsSheet .md-body', b => b.lastElementChild.classList.contains('md-uninstall')), `${sz}: Uninstall Northstar is at the bottom of Manage`);
+    const order = await page.$$eval('#modelsSheet .md-body > section:not([hidden]) > h4', hs => hs.map(h => h.textContent).filter(t => !/^Voice/.test(t)));   // Voice, music & Clip shows only when those engines have models
+    ok(order.join('|') === 'Chat & Code|Image & video models|Add a model|Your files|Setup & uninstall', `${sz}: Manage reads models in use first, rare and risky things last (${order.join(', ')})`);
+    ok(await page.$eval('#mdSetup', b => b.getBoundingClientRect().width < b.closest('section').getBoundingClientRect().width * .6) && await page.$eval('#mdSetup', b => !!b.closest('.md-uninstall')),
+      `${sz}: Run setup again is a normal-size button beside Uninstall, not a bar across the sheet`);
+    ok(await page.$eval('#mdLlmEngine', e => !!e.querySelector('.md-eng-card .seg') && !!e.querySelector('.md-eng-card .md-eng-about') && !!e.querySelector('.md-eng-card #mdEngSave')),
+      `${sz}: the engine's description and Save sit inside the engine choice's card`);
     await page.click('#mdUninstall'); await page.waitForSelector('#unPlan:not([hidden])');
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)) && await page.locator('#uninstallSheet').evaluate(d => d.open), `${sz}: the button opens the uninstall sheet`);
     const over2 = await page.evaluate(() => { const s = document.querySelector('#uninstallSheet'); return s.scrollWidth - s.clientWidth; });
