@@ -1,4 +1,6 @@
-// Northstar Code gate: sits between tailscale serve (:8443) and OpenCode (127.0.0.1:4096).
+// Northstar Code gate: sits in front of OpenCode (127.0.0.1:4096). Two ways in:
+//   - at this PC: the page at http://127.0.0.1:1240 frames http://127.0.0.1:4097 directly (no Tailscale needed)
+//   - from your tailnet (optional): tailscale serve https://<publicHost>:8443 -> 127.0.0.1:4097
 // The Northstar page signs in with its own form (POST /__northstar/signin); the gate checks your login
 // (secrets\opencode-username.txt, opencode-password.txt), sets an HttpOnly cookie, and adds OpenCode's Basic auth
 // itself with OpenCode's server key (secrets\opencode-server-key.txt, new at each start). The two are kept apart:
@@ -11,6 +13,8 @@ const SECRETS = path.join(ROOT, 'secrets');
 const PORT = +(process.env.NORTHSTAR_GATE_PORT || 4097);
 const UP = process.env.NORTHSTAR_GATE_UPSTREAM || 'http://127.0.0.1:4096';
 const SECURE = process.env.NORTHSTAR_GATE_INSECURE ? '' : '; Secure';
+// The gateway's port (gateway.ps1 $Port): at this PC the page comes from http://127.0.0.1:<it>, and only that page may sign in.
+const GW_PORT = /^\d{1,5}$/.test(process.env.NORTHSTAR_GATEWAY_PORT || '') ? +process.env.NORTHSTAR_GATEWAY_PORT : 1240;
 const COOKIE = 'northstar_code', MAX_AGE = 30 * 24 * 3600;
 const STORE = path.join(SECRETS, 'code-gate-sessions.txt');   // sha256 of each token + expiry, never the token itself
 // Hide OpenCode's tab strip (it lists chats from every project); Northstar's own Projects page replaces it.
@@ -32,7 +36,7 @@ const INJECT = sizes => '<style id="northstar-gate">header[data-slot="titlebar-v
 // Then 'start' when the page has loaded, files fetched after that (the chat view's own) as 'more', and 'ready' once the
 // message box is on screen (or 8 s after load, so the screen never sticks). The message box is looked for from the start,
 // not only after load: on a slow link OpenCode shows it seconds before its last files (and so 'load') arrive.
-const FRAME_JS = `(function(){if(parent===window)return;document.documentElement.classList.add('northstar-framed');var o=location.protocol+'//'+location.hostname,last='';
+const FRAME_JS = `(function(){if(parent===window)return;document.documentElement.classList.add('northstar-framed');var o=home,last='';
 function tell(){var p=location.pathname;if(p===last)return;last=p;try{parent.postMessage({northstar:'oc-loc',path:p},o)}catch(e){}}
 ['pushState','replaceState'].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);tell();return r}});
 addEventListener('popstate',tell);setInterval(tell,1000);tell();
@@ -55,8 +59,9 @@ say()})();`;
 //   - a small grey circle beside the chooser while the shown model loads, then a grey check mark (CSS on <html data-ns-model>);
 //   - a chat whose model was renamed or deleted moves to Code's current one.
 // Opened in a tab of its own there is no Northstar page to load anything: a message for another model is refused.
-function frameModels() {
-  const framed = parent !== window, home = location.protocol + '//' + location.hostname, plain = window.fetch.bind(window);
+function frameModels(home) {
+  home = home || location.protocol + '//' + location.hostname;   // the Northstar page around this frame (frameJs below)
+  const framed = parent !== window, plain = window.fetch.bind(window);
   const picked = {};   // chat id -> the model its next message uses, as OpenCode last set it
   let st = null, waits = [], tapped = 0, fixed = '', refused = '';
   const tell = o => { try { parent.postMessage(Object.assign({ northstar: 'oc-model' }, o), home); } catch {} };
@@ -142,6 +147,24 @@ function tokenOf(req) {
 }
 function signedIn(req) { const t = tokenOf(req); if (!t) return false; const e = sessions.get(sha(t)); return !!e && e > Date.now(); }
 
+// At this PC: the browser came straight to 127.0.0.1:4097 over plain http (Host is this PC's own name). Through
+// tailscale serve the Host is the tailnet name and the request says it arrived over https. A browser can't set Host.
+const LOOPBACK = /^(127\.0\.0\.1|localhost)$/i;
+const hostOf = req => (req.headers.get('host') || '').trim().toLowerCase();
+const hostName = h => h.replace(/:\d+$/, '');
+function local(req) { return LOOPBACK.test(hostName(hostOf(req))) && (req.headers.get('x-forwarded-proto') || '').toLowerCase() !== 'https'; }
+// The only page that may sign in at this PC: Northstar's own, http://<same name>:<gateway port>. Another app on this
+// PC (localhost on some other port, like a dev server the agent started) is a different origin and is refused.
+const pageOrigin = req => `http://${hostName(hostOf(req))}:${GW_PORT}`;
+// The workspace's own origin at this PC. Every other page is same-site on 127.0.0.1 (cookies ignore ports), so its
+// requests would carry the sign-in cookie: anything with another Origin (fetch, form, WebSocket) is refused.
+const selfOrigin = req => `http://${hostOf(req)}`;
+function foreign(req) { const o = req.headers.get('origin'); return local(req) && o !== null && o !== selfOrigin(req); }
+// Only Northstar's page may show the workspace in a frame at this PC (no other local page can put it under a fake button).
+const FRAMING = req => `frame-ancestors 'self' ${pageOrigin(req)}`;
+// The cookie is Secure over https (the tailnet). At this PC the page is plain http, where a browser refuses a Secure cookie.
+const secureFor = req => local(req) ? '' : SECURE;
+
 // Only Northstar's own page may call the sign-in endpoints. The expected host is the configured one
 // (publicHost in config\northstar.json), not the request's own Host header: a local process or a DNS-rebinding
 // page can set Host to match its own Origin and would pass a Host comparison. Without publicHost in the
@@ -156,6 +179,7 @@ function expectedHost() {
 }
 function allowedOrigin(req) {
   const o = req.headers.get('origin'); if (!o) return null;
+  if (local(req)) return o === pageOrigin(req) ? o : null;
   try {
     const want = expectedHost();
     if (want) return new URL(o).hostname === want ? o : null;
@@ -173,7 +197,7 @@ async function api(req, url) {
   if (req.method !== 'POST' || !o) return new Response(null, { status: 403, headers: h });
   if (url.pathname === '/__northstar/signout') {
     const t = tokenOf(req); if (t) { sessions.delete(sha(t)); save(); }
-    return new Response(null, { status: 204, headers: { ...h, 'Set-Cookie': `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${SECURE}` } });
+    return new Response(null, { status: 204, headers: { ...h, 'Set-Cookie': `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secureFor(req)}` } });
   }
   if (url.pathname !== '/__northstar/signin') return new Response(null, { status: 404, headers: h });
   if (Date.now() < lockUntil) return Response.json({ error: 'Too many tries. Wait a minute.' }, { status: 429, headers: h });
@@ -188,7 +212,7 @@ async function api(req, url) {
   const t = crypto.randomBytes(32).toString('hex');
   for (const [k, e] of sessions) if (e < Date.now()) sessions.delete(k);
   sessions.set(sha(t), Date.now() + MAX_AGE * 1000); save();
-  return new Response(null, { status: 204, headers: { ...h, 'Set-Cookie': `${COOKIE}=${t}; Path=/; Max-Age=${MAX_AGE}; HttpOnly; SameSite=Lax${SECURE}` } });
+  return new Response(null, { status: 204, headers: { ...h, 'Set-Cookie': `${COOKIE}=${t}; Path=/; Max-Age=${MAX_AGE}; HttpOnly; SameSite=Lax${secureFor(req)}` } });
 }
 
 const LOCKED = '<!doctype html><meta charset="utf-8"><title>Sign in</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#07070a;color:#9a97a3;font:14px system-ui">Sign in from Northstar to open the workspace.</body>';
@@ -226,13 +250,20 @@ function upstreamHeaders(req) {
   return h;
 }
 
+// frame.js and the model chooser tell the Northstar page around them (home): over https (the tailnet) it is
+// https://<same name> on 443; at this PC it is http://<same name>:<gateway port>.
+const frameJs = () => `(function(){var home=location.protocol==='https:'?'https://'+location.hostname:'http://'+location.hostname+':${GW_PORT}';\n` +
+  FRAME_JS + '\n(' + frameModels + ')(home);})();';
+
 Bun.serve({
   hostname: '127.0.0.1', port: PORT, idleTimeout: 0,
   async fetch(req, server) {
     const url = new URL(req.url);
-    if (url.pathname === '/__northstar/frame.js') return new Response(FRAME_JS + '\n(' + frameModels + ')();', { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
+    if (url.pathname === '/__northstar/frame.js') return new Response(frameJs(), { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
     if (url.pathname.startsWith('/__northstar/')) return api(req, url);
-    if (!signedIn(req)) return new Response(LOCKED, { status: 401, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    if (foreign(req)) return new Response('Only the Northstar page can use the workspace.', { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    const frameH = local(req) ? { 'Content-Security-Policy': FRAMING(req) } : {};
+    if (!signedIn(req)) return new Response(LOCKED, { status: 401, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...frameH } });
     const target = UP + url.pathname + url.search;
     if ((req.headers.get('upgrade') || '').toLowerCase() === 'websocket') {
       const proto = req.headers.get('sec-websocket-protocol');
@@ -243,6 +274,7 @@ Bun.serve({
       res = await fetch(target, { method: req.method, headers: upstreamHeaders(req), body: ['GET', 'HEAD'].includes(req.method) ? undefined : req.body, redirect: 'manual', duplex: 'half', decompress: false });
     } catch { return new Response('The workspace is not running.', { status: 502 }); }
     const h = new Headers(res.headers); h.delete('www-authenticate');
+    if (frameH['Content-Security-Policy']) h.append('Content-Security-Policy', frameH['Content-Security-Policy']);
     if ((h.get('content-type') || '').startsWith('text/html') && req.method === 'GET') {
       let html;
       try { html = new TextDecoder().decode(unpack(Buffer.from(await res.arrayBuffer()), h.get('content-encoding'))); }
