@@ -14,6 +14,7 @@ const Models = (() => {
                  code: ['Open Code', () => { sheet.close(); goView('code', { user: true }); }] };
 
   async function load() {
+    Engine.load();
     try { data = await req('/gw/models'); render(); }
     catch (e) { $('#mdStorage').replaceChildren(el('div', 'ag-empty', 'Could not reach the desktop: ' + e.message)); }
     const busy = data && data.downloads.some(d => d.status === 'running');
@@ -206,6 +207,91 @@ const Models = (() => {
     $('#mdUpCancel').onclick = () => x.abort();
     x.open('POST', '/gw/models/upload?' + q); x.send(f);
   };
+  // Chat & Code engine: llama.cpp or Magnitude (gw\models.ps1 /gw/models/engine, northstar.json). The pros and cons
+  // are plain text below: edit them when new measurements come in. Numbers are from one test PC, so they say so.
+  const ENGINE_INFO = {
+    llama: { name: 'llama.cpp', about: 'Runs the model files in your list below. The engine Northstar is built and tested on.',
+      good: ['Loads fast: about 11 s to a first answer when the model loads again.',
+             'Runs any model file in your list, including vision files (images in Chat and Code).',
+             'Frees the GPU at once when Studio needs it.'],
+      watch: ['Slower answers: about 34 tokens (word pieces) a second on the test model.',
+              'Long prompts start slowly: about 57 s before the first word of an answer to a 24,000-token prompt.'] },
+    magnitude: { name: 'Magnitude', about: 'Runs models from its own list (magnitude.dev), streaming parts of big models from RAM and the SSD.',
+      good: ['About twice as fast to answer: 60 to 71 tokens a second on the same test model.',
+             'Long prompts start quickly: about 6 s before the first word at 24,000 tokens.',
+             'Runs models bigger than your GPU and RAM: a 74B model still gave 26 to 34 tokens a second.',
+             'Tool calls for Code were right 20 times out of 20 (llama.cpp: 19).'],
+      watch: ['Slow to load: about 42 s when the model loads again, longer the first time (it tunes the model for your GPU).',
+              'Tunes models on the GPU while it waits, so Northstar quits it before Studio runs, and Chat loads again afterwards.',
+              'Uses its own model list: you pick a Magnitude model ID here, not a file below. No vision files.',
+              'Unloads a model after an hour without use (a Magnitude setting), so the next message waits for a load.',
+              'Not yet tested in a long run: stability is unconfirmed.'] },
+    note: 'Measured Dec 23, 2026 on one PC with a 12 GB GPU and a 35B mixture-of-experts model, 3 runs each. Your PC will differ.'
+  };
+  const Engine = (() => {
+    const box = $('#mdLlmEngine'); let cur = null, pick = 'llama';
+    const f = (id, label, input) => { const l = el('label', 'md-ef'); l.append(el('span', null, label), input); input.id = id; return l; };
+    const inp = (ph, mode) => { const i = el('input', 'text-input'); i.type = 'text'; i.placeholder = ph; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocapitalize', 'none'); if (mode) i.inputMode = mode; return i; };
+    async function load() {
+      try { cur = await req('/gw/models/engine'); pick = cur.engine; draw(); }
+      catch (e) { box.replaceChildren(el('div', 'ag-empty', 'Could not read the engine setting: ' + e.message)); }
+    }
+    function list(title, items, cls) { const d = el('div', 'md-eng-l ' + cls); d.append(el('b', null, title)); const u = el('ul'); for (const t of items) u.append(el('li', null, t)); d.append(u); return d; }
+    function draw() {
+      const m = cur.magnitude, info = ENGINE_INFO[pick];
+      box.innerHTML = '';
+      const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Engine for Chat and Code');
+      for (const k of ['llama', 'magnitude']) {
+        const b = el('button', null, ENGINE_INFO[k].name + (cur.engine === k ? ' · in use' : '')); b.type = 'button'; b.dataset.eng = k; b.setAttribute('aria-pressed', pick === k);
+        b.onclick = () => { pick = k; draw(); }; seg.append(b);
+      }
+      const facts = el('div', 'md-eng-info');
+      facts.append(el('p', 'md-note', info.about), list('Good for', info.good, 'good'), list('Watch out', info.watch, 'watch'), el('small', 'md-note', ENGINE_INFO.note));
+      box.append(seg, facts);
+      if (pick === 'magnitude') {
+        const mag = el('div', 'md-eng-mag');
+        const chat = inp('hf:owner/repo/model-Q4_K_M.gguf'), code = inp('Same as Chat');
+        chat.value = m.chat; code.value = m.code;
+        mag.append(f('mdMagChat', 'Magnitude model ID for Chat', chat), f('mdMagCode', 'Model ID for Code', code),
+          el('small', 'md-note', "Copy an ID from Magnitude's Models page, or run magnitude models list on the desktop."),
+          el('small', 'md-note md-mag-found ' + (m.found ? 'ok' : 'bad'), m.found ? 'Magnitude found: ' + m.found : 'Magnitude is not installed on the desktop yet (magnitude.dev), or not where Northstar looks. Set its path under More.'));
+        const more = el('details', 'md-eng-more'), sum = el('summary', null, 'More');
+        const quit = el('label', 'toggle'), qs = el('span'), qi = el('input'), sw = el('span', 'switch');
+        qs.append(el('b', null, 'Quit Magnitude when Studio needs the GPU'), el('small', null, 'On: Studio gets the whole GPU, and Chat loads again afterwards. Off: only the model is unloaded, and Magnitude may keep tuning models on the GPU.'));
+        qi.type = 'checkbox'; qi.id = 'mdMagQuit'; qi.checked = m.quitForGpu; quit.append(qs, qi, sw);
+        const exe = inp('Found automatically'), port = inp('10100', 'numeric'), lim = inp('900', 'numeric');
+        exe.value = m.exe; port.value = m.port; lim.value = m.loadTimeoutSec;
+        more.append(sum, quit, f('mdMagExe', 'magnitude.exe', exe), f('mdMagPort', "Magnitude's port", port), f('mdMagLimit', 'Load time limit (seconds)', lim));
+        mag.append(more); box.append(mag);
+      }
+      const acts = el('div', 'md-eng-acts'), save = el('button', 'btn primary', 'Save'); save.type = 'button'; save.id = 'mdEngSave';
+      acts.append(save, el('small', 'md-note', 'Applies the next time Chat or Code loads its model.')); box.append(acts);
+      const changed = () => {
+        if (pick !== cur.engine) return true; if (pick !== 'magnitude') return false;
+        const v = id => $('#' + id).value.trim();
+        return v('mdMagChat') !== m.chat || v('mdMagCode') !== m.code || v('mdMagExe') !== m.exe || v('mdMagPort') !== String(m.port) || v('mdMagLimit') !== String(m.loadTimeoutSec) || $('#mdMagQuit').checked !== m.quitForGpu;
+      };
+      const sync = () => { save.disabled = !changed() || (pick === 'magnitude' && !$('#mdMagChat').value.trim()); };
+      box.oninput = sync; box.onchange = sync; sync();
+      save.onclick = async () => {
+        const body = { engine: pick };
+        if (pick === 'magnitude') {
+          const v = id => $('#' + id).value.trim();
+          body.magnitude = { chat: v('mdMagChat'), code: v('mdMagCode'), exe: v('mdMagExe'), port: parseInt(v('mdMagPort'), 10) || 0,
+            loadTimeoutSec: parseInt(v('mdMagLimit'), 10) || 0, quitForGpu: $('#mdMagQuit').checked };
+        }
+        save.disabled = true;
+        try {
+          const r = await post('/gw/models/engine', body), was = cur.engine; cur = r; pick = r.engine; draw();
+          const name = ENGINE_INFO[r.engine].name;
+          if (r.loaded) toast(`Saved. ${name} runs Chat and Code from the next model load.`, 'ok', 9000,
+            { label: 'Reload now', fn: () => { const e = S.st && S.st.engine === 'code' ? 'code' : 'llm'; post('/gw/use', { engine: e }).then(() => { toast(`Loading the model with ${name}…`, 'info', 3000); pollStatusSoon(); }, e2 => toast(e2.message, 'error')); } });
+          else toast(was === r.engine ? 'Saved.' : `Saved. ${name} runs Chat and Code from now on.`, 'ok', 3600);
+        } catch (e) { toast(e.message, 'error', 6000); sync(); }
+      };
+    }
+    return { load };
+  })();
   function open() { syncAdd(); load(); sheet.showModal(); }
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;

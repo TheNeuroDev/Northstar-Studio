@@ -11,7 +11,7 @@ function Engine-Running {
     $py = @(if (-not $vo -and -not $mu -and (Get-Process python, uv -ErrorAction SilentlyContinue)) {
         Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe'" -ErrorAction SilentlyContinue })
     $v = [ordered]@{
-        llm   = [bool](Get-Process llama-server -ErrorAction SilentlyContinue)
+        llm   = [bool]((Get-Process llama-server -ErrorAction SilentlyContinue) -or (Port-Listening $Llm))   # Magnitude: its bridge holds the port
         image = [bool](Get-Process sd-server -ErrorAction SilentlyContinue)
         voice = [bool]($vo -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\voice\*" -or $_.CommandLine -like '*voice_server.py*' }))
         music = [bool]($mu -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\ace-step\*" -or $_.CommandLine -like '*acestep-api*' }))
@@ -136,7 +136,7 @@ function Model-Names {
     if (((Get-Date) - $ModelCache.at).TotalSeconds -lt 5 -and $ModelCache.value) { return $ModelCache.value }
     $ch = Get-LlmCfg 'chat'; $co = Get-LlmCfg 'code'
     $ModelCache.value = @{ chat = [string]$ch.name; code = [string]$co.name; same = [bool]((Get-LlmSig $ch) -eq (Get-LlmSig $co))
-                          code_id = [string]$(if ($co.gguf) { Get-LlmId $co.gguf }); code_sig = [string](Get-LlmSig $co) }
+                          engine = [string]$ch.engine; code_id = [string](Get-OcModelId $co); code_sig = [string](Get-LlmSig $co) }
     $ModelCache.at = Get-Date
     return $ModelCache.value
 }
@@ -194,7 +194,7 @@ function Status {
         ws = [bool]($run['code'] -and (Engine-Ready 'ws'))   # OpenCode runs (it needs no GPU): Code can be looked around without its model
         # Code's model by its OpenCode id, and whether the running llama-server really has it (a pick changes the setting first)
         code_id = $models.code_id; code_loaded = [bool]($lst -and $lst['sig'] -eq $models.code_sig)
-        chat_model = $models.chat; code_model = $models.code; same_model = $models.same
+        chat_model = $models.chat; code_model = $models.code; same_model = $models.same; llm_engine = $models.engine   # llama | magnitude
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)
         answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
@@ -243,7 +243,7 @@ function Tick-Switch {
             if (Engine-Ready $cur.engine) {
                 if ($cur.engine -eq 'image' -and $cur.profile -and (Image-Profile) -ne $cur.profile) { Start-ProfileLoad }
                 else { $cur.stage = 'done'; Log "switch done: $($cur.engine) $($cur.profile) in $([int]$age)s" }
-            } elseif ($age -gt $EngineTimeout[$cur.engine]) {
+            } elseif ($age -gt $(if ($cur.engine -in 'llm', 'code' -and (Model-Names).engine -eq 'magnitude') { [Math]::Max($EngineTimeout[$cur.engine], (Get-LlmEngine).loadTimeoutSec) } else { $EngineTimeout[$cur.engine] })) {
                 $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"
             }
         }

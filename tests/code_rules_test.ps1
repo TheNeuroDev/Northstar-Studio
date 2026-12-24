@@ -72,5 +72,9 @@ try {
     Check 'and still no restart' (-not (Sync-OpenCodeConfig))
     $cs.webfetch = -not $cs.webfetch; Save-CodeSettings $cs
     Check 'a changed permission still asks for one' (Sync-OpenCodeConfig)
+    # Magnitude runs its own model: Code offers that one only, text only (Second-Model-With-Eyes has a vision file).
+    [IO.File]::WriteAllText("$LlmCfgDir\northstar.json", '{"llmEngine":"magnitude","magnitude":{"chat":"hf:a/b/Mag-Q4.gguf"}}')
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
+    Check 'Magnitude: its model is the only one in the chooser, text only' ($oc.model -eq 'northstar/northstar-code' -and (@($ms.PSObject.Properties.Name) -join '|') -eq 'northstar-code' -and $ms.'northstar-code'.name -eq 'Mag-Q4' -and ($ms.'northstar-code'.capabilities.input -join ',') -eq 'text')
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "code_rules_test: $fails failed"; exit 1 } else { Write-Host 'code_rules_test: all passed'; exit 0 }
