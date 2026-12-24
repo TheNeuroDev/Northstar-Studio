@@ -12,14 +12,14 @@ Invoke-RestMethod http://127.0.0.1:1240/gw/status | ConvertTo-Json -Depth 4
 & 'C:\Program Files\Tailscale\tailscale.exe' status
 & 'C:\Program Files\Tailscale\tailscale.exe' serve status
 nvidia-smi --query-gpu=memory.used,memory.total,power.draw,utilization.gpu --format=csv
-Get-ChildItem C:\AI\logs -File | Sort-Object LastWriteTime -Descending | Select-Object -First 8 Name, LastWriteTime, Length
-Get-Content C:\AI\logs\gateway.log -Tail 40
+Get-ChildItem C:\Northstar\Engine\logs -File | Sort-Object LastWriteTime -Descending | Select-Object -First 8 Name, LastWriteTime, Length
+Get-Content C:\Northstar\Engine\logs\gateway.log -Tail 40
 ```
 
 | Symptom | Likely cause | Check / do |
 |---|---|---|
 | Page won't load | Gateway down; or (remote access) the client's Tailscale is off, a VPN is in the way, or the host PC is offline | Single PC: the checks above, then `http://127.0.0.1:1240/`. Remote: Tailscale on, VPN split tunnel, `tailscale status`. Restart the gateway (below) only with OK. |
-| Broke right after a deploy | Bad deploy | Roll back from the newest `C:\AI\archive\deploy-*` (below). |
+| Broke right after a deploy | Bad deploy | Roll back from the newest `C:\Northstar\Engine\archive\deploy-*` (below). |
 | Page unstyled | Extension rewriting CSS, stale cache | Clean app window, hard refresh. |
 | Stuck loading a mode | Engine slow/failed, VRAM held | `/gw/status` → `switching`; tail the engine log; `nvidia-smi`. `mode.ps1 stop`, then pick the mode again. |
 | 409 `media-busy` | A Studio job is running | Wait, or force (the job is lost). |
@@ -38,11 +38,11 @@ Start-Sleep 2; Start-ScheduledTask -TaskName 'Northstar Gateway'; Start-Sleep 4
 [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
 
 # Stop all GPU engines
-powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 stop
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\mode.ps1 stop
 
 # Roll back the last deploy (from a second machine: scripts\rollback.ps1 latest). On the PC itself: confirm the folder first, copy, then restart the gateway
-$b = Get-ChildItem C:\AI\archive -Directory -Filter 'deploy-*' | Sort-Object Name -Descending | Select-Object -First 1
+$b = Get-ChildItem C:\Northstar\Engine\archive -Directory -Filter 'deploy-*' | Sort-Object Name -Descending | Select-Object -First 1
 $b.FullName
-Copy-Item "$($b.FullName)\*.ps1" C:\AI\ -Force; Copy-Item "$($b.FullName)\web\*" C:\AI\web\ -Force; Copy-Item "$($b.FullName)\gw\*" C:\AI\gw\ -Force
-foreach ($d in 'tools', 'audio') { if (Test-Path "$($b.FullName)\$d") { Copy-Item "$($b.FullName)\$d\*" "C:\AI\$d\" -Force } }
+Copy-Item "$($b.FullName)\*.ps1" C:\Northstar\Engine\ -Force; Copy-Item "$($b.FullName)\web\*" C:\Northstar\Engine\web\ -Force; Copy-Item "$($b.FullName)\gw\*" C:\Northstar\Engine\gw\ -Force
+foreach ($d in 'tools', 'audio') { if (Test-Path "$($b.FullName)\$d") { Copy-Item "$($b.FullName)\$d\*" "C:\Northstar\Engine\$d\" -Force } }
 ```

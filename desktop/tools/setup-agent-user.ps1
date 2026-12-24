@@ -1,6 +1,6 @@
 # Puts Northstar Code's agent in its own Windows user, so Windows keeps it inside the Code folder: its file tools,
 # its shell commands and its add-ons alike. Run once, in an administrator PowerShell (again any time: it repairs).
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-agent-user.ps1
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-agent-user.ps1
 # What it does (tools\uninstall.ps1 undoes all of it):
 #   1. a standard Windows user "NorthstarAgent" ("Northstar Agent"), hidden from the sign-in screen, random password
 #      nobody knows (the scheduled task keeps it), allowed to run scheduled tasks ("log on as a batch job")
@@ -58,7 +58,7 @@ Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorA
 # 2. Lock Northstar's folders.
 $paths = Get-NorthstarPaths
 $eng = (Get-Item -LiteralPath $NorthstarRoot).FullName
-$t = (Get-Item -LiteralPath $NorthstarRoot).Target; if ($t) { $eng = @($t)[0] }   # C:\AI is a junction to the real folder
+$t = (Get-Item -LiteralPath $NorthstarRoot).Target; if ($t) { $eng = @($t)[0] }   # an older setup's C:\AI may be a junction to the real folder
 $roots = @($eng, $paths.code, $paths.studio, $paths.chats) | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') } | Select-Object -Unique
 $parent = Split-Path $roots[0]
 if ($parent -and ($roots | Where-Object { (Split-Path $_) -ne $parent }).Count -eq 0 -and $parent.Length -gt 3 -and $parent -notlike "$env:SystemDrive\Users*") { $roots = @($parent) }
@@ -90,7 +90,7 @@ foreach ($dv in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
     $d = $dv.DeviceID + '\'
     if ($d -ne $sys) { [void]$deny.Add($d); continue }
     foreach ($x in Get-ChildItem -LiteralPath $d -Force -Directory -ErrorAction SilentlyContinue) {
-        if ($x.Name -in $skip -or $x.LinkType) { continue }   # Windows' own folders; links (C:\AI) point into locked folders
+        if ($x.Name -in $skip -or $x.LinkType) { continue }   # Windows' own folders; links (an older C:\AI) point into locked folders
         $full = $x.FullName.TrimEnd('\')
         if ($roots | Where-Object { $full -eq $_ -or $_.StartsWith("$full\") -or $full.StartsWith("$_\") }) { continue }
         [void]$deny.Add($full)
@@ -118,7 +118,7 @@ function Add-RootDeny($root, [switch]$Whole) {
 }
 Add-RootDeny $sys
 if ($sb.denied -notcontains $sys) { $sb.denied += $sys }
-# Links there that lead into Northstar (the engine's C:\AI link) inherit that deny on the link itself: let the agent through.
+# Links there that lead into Northstar (an older setup's C:\AI link) inherit that deny on the link itself: let the agent through.
 foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LinkType }) {
     $tg = [IO.Path]::GetFullPath(@($x.Target)[0]).TrimEnd('\')
     if ($roots | Where-Object { $tg -eq $_ -or $tg.StartsWith("$_\") }) {

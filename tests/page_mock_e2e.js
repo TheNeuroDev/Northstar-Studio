@@ -29,7 +29,7 @@ const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
 let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
-// A small, generic image setup (the real one comes from C:\AI\config\models.json).
+// A small, generic image setup (the real one comes from C:\Northstar\Engine\config\models.json).
 const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
   steps: { fast: [4, 12, 8, ''], slow: [10, 40, 20, ''] }, engines: { voice: 'Test Voice', music: 'Test Music' },
   defaultModel: 'fast', editProfile: 'slow', fallbackProfile: 'fast', preloadProfile: 'fast' };

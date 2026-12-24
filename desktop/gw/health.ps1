@@ -1,4 +1,4 @@
-# C:\AI\gw\health.ps1 - dot-sourced by C:\AI\gateway.ps1 (shares its variables and functions).
+# C:\Northstar\Engine\gw\health.ps1 - dot-sourced by C:\Northstar\Engine\gateway.ps1 (shares its variables and functions).
 # ---------------- Health: is Northstar OK? ----------------
 #   GET /gw/health   read-only, no GPU, cached for 60 s
 #   {status: ok|warn, problems: [plain-English lines], deployed, started, uptime_h, disk_free_gb, errors_24h,

@@ -182,7 +182,7 @@ function Start-Music($data) {
     $duration = [Math]::Max(10, [Math]::Min(300, [double]$(if ($data['duration']) { $data['duration'] } else { 60 })))
     $lyrics = [string]$data['lyrics']
     if ($data['instrumental']) { $lyrics = '[Instrumental]' }
-    # MP3 needs ffmpeg on ACE-Step's PATH (tools\install-ffmpeg.ps1; mode.ps1 adds C:\AI\tools\ffmpeg\bin).
+    # MP3 needs ffmpeg on ACE-Step's PATH (tools\install-ffmpeg.ps1; mode.ps1 adds C:\Northstar\Engine\tools\ffmpeg\bin).
     $body = [ordered]@{
         prompt = [string]$data['prompt']; lyrics = $lyrics; audio_duration = $duration; batch_size = 1
         audio_format = 'mp3'; inference_steps = 8; thinking = $true; vocal_language = 'en'

@@ -1,6 +1,6 @@
 // Live test of Code's Artifacts / Preview / Settings tabs on the real page, desktop + iPhone size.
 // Run like e2e.js (from %TEMP%\northstar-e2e with playwright-core and the installed Edge):
-//   set OCPW=<C:\AI\secrets\opencode-password.txt> & node code_tabs_e2e.js [project]
+//   set OCPW=<C:\Northstar\Engine\secrets\opencode-password.txt> & node code_tabs_e2e.js [project]
 const { chromium, devices } = require('playwright-core');
 const path = require('path');
 const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();

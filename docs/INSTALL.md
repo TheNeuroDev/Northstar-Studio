@@ -12,7 +12,7 @@ Do the steps in order. Each ends with a **Check**: don't move on until it passes
 1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)
 2. NVIDIA GPU model and VRAM (`nvidia-smi`), RAM, free disk (need ~150 GB: models alone ~90 GB). Northstar runs whatever this machine can: weaker hardware means smaller models and slower results.
 3. Do they want only this PC, or also remote access from a laptop/phone *(bonus)*, or a second machine to deploy from *(bonus)*? If remote access: do they use Tailscale, and are MagicDNS and HTTPS certificates enabled in its admin console?
-4. Which Windows user will run Northstar? (It owns `C:\AI\secrets`.)
+4. Which Windows user will run Northstar? (It owns `C:\Northstar\Engine\secrets`.)
 5. Do they want voice, music and the Code workspace? (All optional. Code needs Tailscale, see section 3.)
 6. Do they keep personal notes in a local `Northstar` folder? Read it for anything already decided (section 0).
 
@@ -26,24 +26,23 @@ Do the steps in order. Each ends with a **Check**: don't move on until it passes
 ### Step 2. Folders and files
 ```powershell
 New-Item -ItemType Directory -Force C:\Northstar\Engine, C:\Northstar\Studio, C:\Northstar\Chats, C:\Northstar\Code | Out-Null
-cmd /c mklink /J C:\AI C:\Northstar\Engine
 ```
-Copy this repo's `desktop\*` into `C:\AI` (so `C:\AI\gateway.ps1`, `C:\AI\mode.ps1`, `C:\AI\llm-config.ps1`, `C:\AI\gw\`, `C:\AI\web\`, `C:\AI\tools\`, `C:\AI\audio\`, `C:\AI\config\` exist), then `New-Item -ItemType Directory -Force C:\AI\logs, C:\AI\secrets, C:\AI\models, C:\AI\image-models`.
-Check: `Test-Path C:\AI\gateway.ps1` is True and `(Get-Item C:\AI).LinkType` is `Junction`.
+Copy this repo's `desktop\*` into `C:\Northstar\Engine` (so `C:\Northstar\Engine\gateway.ps1`, `C:\Northstar\Engine\mode.ps1`, `C:\Northstar\Engine\llm-config.ps1`, `C:\Northstar\Engine\gw\`, `C:\Northstar\Engine\web\`, `C:\Northstar\Engine\tools\`, `C:\Northstar\Engine\audio\`, `C:\Northstar\Engine\config\` exist), then `New-Item -ItemType Directory -Force C:\Northstar\Engine\logs, C:\Northstar\Engine\secrets, C:\Northstar\Engine\models, C:\Northstar\Engine\image-models`.
+Check: `Test-Path C:\Northstar\Engine\gateway.ps1` is True.
 
 ### Step 3. Your settings (only for remote access)
-On a single PC, skip this: the gateway works without `northstar.json`. For remote access, copy `C:\AI\config\northstar.example.json` to `C:\AI\config\northstar.json` and set `publicHost` to the PC's full tailnet name (no `https://`). Optional anywhere: `paths.example.json` to `paths.json` to move Studio/Chats/Code. Check: the files parse (`Get-Content ... | ConvertFrom-Json`).
+On a single PC, skip this: the gateway works without `northstar.json`. For remote access, copy `C:\Northstar\Engine\config\northstar.example.json` to `C:\Northstar\Engine\config\northstar.json` and set `publicHost` to the PC's full tailnet name (no `https://`). Optional anywhere: `paths.example.json` to `paths.json` to move Studio/Chats/Code. Check: the files parse (`Get-Content ... | ConvertFrom-Json`).
 
 ### Step 4. Engines (not in this repo)
 Download release builds, unzip, and copy **all** files from the zip into the folder (the exe needs its DLLs next to it):
 | Engine | From | Into | Must exist |
 |---|---|---|---|
-| llama.cpp, Windows x64 **CUDA 12** build (plus the matching `cudart` zip if the build asks for it) | github.com/ggml-org/llama.cpp/releases | `C:\AI\llama.cpp\` | `llama-server.exe` |
-| stable-diffusion.cpp, Windows x64 **CUDA 12** build | github.com/leejet/stable-diffusion.cpp/releases | `C:\AI\sd\` | `sd-server.exe` |
-Pick the newest release whose asset names say `win`, `x64` and `cuda12`/`cu12`. If the sd.cpp release has no `sd-server.exe`, say so and ask the user (it may need a newer release or a build). Check: `& C:\AI\llama.cpp\llama-server.exe --version` and `& C:\AI\sd\sd-server.exe --help` both print without a missing-DLL error.
+| llama.cpp, Windows x64 **CUDA 12** build (plus the matching `cudart` zip if the build asks for it) | github.com/ggml-org/llama.cpp/releases | `C:\Northstar\Engine\llama.cpp\` | `llama-server.exe` |
+| stable-diffusion.cpp, Windows x64 **CUDA 12** build | github.com/leejet/stable-diffusion.cpp/releases | `C:\Northstar\Engine\sd\` | `sd-server.exe` |
+Pick the newest release whose asset names say `win`, `x64` and `cuda12`/`cu12`. If the sd.cpp release has no `sd-server.exe`, say so and ask the user (it may need a newer release or a build). Check: `& C:\Northstar\Engine\llama.cpp\llama-server.exe --version` and `& C:\Northstar\Engine\sd\sd-server.exe --help` both print without a missing-DLL error.
 
 ### Step 5. Choose and install models
-**Research first, don't copy.** Follow `docs/INSTALL-MODELS.md` section 2: ask the user about hardware and priorities, search the web for the current best options per slot, filter by runtime support / VRAM fit / license, present 2-3 candidates with trade-offs, let the user choose. Then download from the model's official or trusted repository (check sizes), write `C:\AI\config\chat-model.json` and `code-model.json` from the `*.example.json` files, and write `C:\AI\config\models.json` from `models.example.json` for any image models (INSTALL-MODELS section 3). The `download-*.ps1` scripts are examples of how to script a resumable download; copy and edit them, don't run them blindly.
+**Research first, don't copy.** Follow `docs/INSTALL-MODELS.md` section 2: ask the user about hardware and priorities, search the web for the current best options per slot, filter by runtime support / VRAM fit / license, present 2-3 candidates with trade-offs, let the user choose. Then download from the model's official or trusted repository (check sizes), write `C:\Northstar\Engine\config\chat-model.json` and `code-model.json` from the `*.example.json` files, and write `C:\Northstar\Engine\config\models.json` from `models.example.json` for any image models (INSTALL-MODELS section 3). The `download-*.ps1` scripts are examples of how to script a resumable download; copy and edit them, don't run them blindly.
 **Fit the model to the machine.** Rough guide by VRAM (tune `ctx`, `cpu_moe`, `kv_type` in the config; these are starting points to adjust, not tested recommendations):
 | VRAM | Starting points |
 |---|---|
@@ -54,24 +53,24 @@ Pick the newest release whose asset names say `win`, `x64` and `cuda12`/`cu12`. 
 Only add `extra_args` your chosen model's card recommends. **Check:** every file you downloaded exists with the expected size, and `mode.ps1 llm` prints `ok` (it stops with a clear message if no model is configured).
 
 ### Step 6. Voice and music (optional)
-`C:\AI\tools\setup-audio.ps1`, then `install-ffmpeg.ps1`, then `prefetch-music-models.ps1`. Check: `C:\AI\audio\voice\.venv\Scripts\python.exe` and `C:\AI\audio\ace-step\.venv` exist. Skip this and the page's Voice/Music tabs will report "not installed".
+`C:\Northstar\Engine\tools\setup-audio.ps1`, then `install-ffmpeg.ps1`, then `prefetch-music-models.ps1`. Check: `C:\Northstar\Engine\audio\voice\.venv\Scripts\python.exe` and `C:\Northstar\Engine\audio\ace-step\.venv` exist. Skip this and the page's Voice/Music tabs will report "not installed".
 
 ### Step 6b. Clip (optional)
-`C:\AI\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\AI\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys); only if the Whisper model was deleted in Manage does the next Clip job download it again. Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\AI\clip\home\config.json`.
+`C:\Northstar\Engine\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\Northstar\Engine\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys); only if the Whisper model was deleted in Manage does the next Clip job download it again. Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\Northstar\Engine\clip\home\config.json`.
 
 ### Step 7. Start the gateway
-Quick test first (works anywhere, stops when the window closes): `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\gateway.ps1`.
+Quick test first (works anywhere, stops when the window closes): `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1`.
 To start it automatically at boot (admin PowerShell, **[STOP]** until the user agrees):
 ```powershell
-$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\AI\gateway.ps1'
+$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1'
 $p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
 $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 Register-ScheduledTask 'Northstar Gateway' -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $p -Settings $s
 Start-ScheduledTask 'Northstar Gateway'
 ```
 (Action, user mode and run level match the original setup; the restart/battery settings are the same ones this repo's other tasks use.)
-Optional: `C:\AI\tools\setup-no-admin.ps1` (admin PowerShell, once) lets the gateway run without admin rights, so restarts and deploys need no admin prompt (`-Undo` goes back). Run `tools\setup-agent-user.ps1` too (or add `-WithAgent`): without the agent user, Code's agent runs as you and can change Northstar's own files.
-Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Northstar in a browser on this PC**. If not, read `C:\AI\logs\gateway.log`. For a single-PC user, the core install is now done.
+Optional: `C:\Northstar\Engine\tools\setup-no-admin.ps1` (admin PowerShell, once) lets the gateway run without admin rights, so restarts and deploys need no admin prompt (`-Undo` goes back). Run `tools\setup-agent-user.ps1` too (or add `-WithAgent`): without the agent user, Code's agent runs as you and can change Northstar's own files.
+Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Northstar in a browser on this PC**. If not, read `C:\Northstar\Engine\logs\gateway.log`. For a single-PC user, the core install is now done.
 
 With no model configured yet, the page opens the **welcome screen**: name and color, what is installed, a model suggested for this PC (it downloads and is switched to by itself), everyday settings. So step 5's Chat/Code part can also be done there, by the user. It can be skipped, and opened again from Manage > Run setup again.
 
@@ -82,12 +81,12 @@ With no model configured yet, the page opens the **welcome screen**: name and co
 Check: `tailscale serve status` lists `https://<publicHost>` proxying `127.0.0.1:1240`, and `https://<publicHost>/` opens the page from **another** device on the tailnet. Never use `tailscale funnel`.
 
 ### Step 9. Code workspace (optional; needs Tailscale, see section 3)
-As the gateway's Windows user: `powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1`. It installs OpenCode 2 (pinned version, hash-checked), locks `%ProgramData%\opencode` to administrators, writes `C:\AI\secrets\opencode-password.txt`, and publishes port 8443 (so Tailscale must be installed first). Do **not** read the password for the user: tell them to open that file themselves, or set their own with `scripts\set-opencode-login.ps1` (docs/SECRETS.md; that script needs the second-machine SSH setup, or run its steps by hand on the PC).
+As the gateway's Windows user: `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1`. It installs OpenCode 2 (pinned version, hash-checked), locks `%ProgramData%\opencode` to administrators, writes `C:\Northstar\Engine\secrets\opencode-password.txt`, and publishes port 8443 (so Tailscale must be installed first). Do **not** read the password for the user: tell them to open that file themselves, or set their own with `scripts\set-opencode-login.ps1` (docs/SECRETS.md; that script needs the second-machine SSH setup, or run its steps by hand on the PC).
 Check: open the tailnet address, choose Code; `mode.ps1 code` prints `ok`; `Get-NetTCPConnection -LocalPort 4096,4097 -State Listen` shows both; signing in works.
 
 ### Step 10. A second machine *(bonus)*
 Only for users who deploy or back up from another Windows PC.
-1. Copy `northstar.config.example.json` to `northstar.config.json` and fill in `publicUrl`, `desktopSsh` (`user@host-pc-ip-or-name`), `laptopRoot`, and `desktopRoot` if Northstar is not in `C:\AI` on the desktop.
+1. Copy `northstar.config.example.json` to `northstar.config.json` and fill in `publicUrl`, `desktopSsh` (`user@host-pc-ip-or-name`), `laptopRoot`, and `desktopRoot` if Northstar is not in `C:\Northstar\Engine` on the desktop.
 2. `scripts\deploy.ps1` pushes later changes (SSH from step 1).
 3. `tests\smoke.ps1` is the post-deploy check. Playwright tests need `NORTHSTAR_URL`.
 4. `NorthstarLauncher.pyw` (run with pythonw) opens the page as an app window; put a portable ungoogled-chromium in `app\engine\` for a private window, else it uses Firefox.
@@ -103,10 +102,10 @@ Only for users who deploy or back up from another Windows PC.
 | *(optional)* Code | Sign in, create a project, the model answers |
 
 ### Known sharp edges for installers
-- Hard-coded `C:\AI` paths: keep the junction, don't relocate Engine.
+- Older setups keep the engine at `C:\AI` (a plain folder or a link to `C:\Northstar\Engine`). That still works: every script uses the folder it is in, and `Install.cmd` updates `C:\AI` in place when it holds Northstar. Never delete a link with a recursive delete (it can delete the real folder).
 - The first image or music load is slow (model load); the loading screen is normal.
-- Image mode starts the model named under `preload` in `C:\AI\config\models.json`, and the gateway's profiles come from the same file. Without it, image mode fails with a message saying so.
+- Image mode starts the model named under `preload` in `C:\Northstar\Engine\config\models.json`, and the gateway's profiles come from the same file. Without it, image mode fails with a message saying so.
 - Port 8080 is avoided on purpose; Northstar uses 1240, 1234, 8099, 4096, 4097, 8001, 8002, 8443.
 
 ## Uninstall
-Double-click `Uninstall.cmd` in the repo (it asks for admin), or Manage > **Uninstall Northstar** on the page (on the host PC only, as the Windows user Northstar runs as; from a phone or laptop it shows this command instead), or in an administrator PowerShell: `powershell -ExecutionPolicy Bypass -File C:\AI\tools\uninstall.ps1`. It shows everything it will remove (scheduled tasks, processes, the `NorthstarAgent` user and its folder permissions, tailscale serve entries pointing at Northstar, `Northstar*` firewall rules, OpenCode's Northstar settings in `%ProgramData%\opencode` and `%USERPROFILE%\.config\opencode`, the engine folder and the `C:\AI` link, the test kit `%TEMP%\northstar-e2e`, the voice model in the Hugging Face cache, the launcher's shortcuts), then asks you to type `REMOVE`, then asks whether to delete your files too (default: keep them; models move to `C:\Northstar\models-kept`, Code chats to `code-chats-kept`). `-Plan` only shows the plan (no admin needed), `-Yes` skips the questions and keeps your files, `-Yes -DeleteMyFiles` deletes them too. It ends by checking that nothing is left and lists anything that is (a file in use: restart and run it again; it works without the engine folder too, so run the repo's copy). Programs Northstar didn't install (Tailscale, Python, Bun, Syncthing, drivers) are left alone. Log: `%TEMP%\northstar-uninstall-<time>.log`.
+Double-click `Uninstall.cmd` in the repo (it asks for admin), or Manage > **Uninstall Northstar** on the page (on the host PC only, as the Windows user Northstar runs as; from a phone or laptop it shows this command instead), or in an administrator PowerShell: `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\uninstall.ps1`. It shows everything it will remove (scheduled tasks, processes, the `NorthstarAgent` user and its folder permissions, tailscale serve entries pointing at Northstar, `Northstar*` firewall rules, OpenCode's Northstar settings in `%ProgramData%\opencode` and `%USERPROFILE%\.config\opencode`, the engine folder (and an older setup's `C:\AI` link), the test kit `%TEMP%\northstar-e2e`, the voice model in the Hugging Face cache, the launcher's shortcuts), then asks you to type `REMOVE`, then asks whether to delete your files too (default: keep them; models move to `C:\Northstar\models-kept`, Code chats to `code-chats-kept`). `-Plan` only shows the plan (no admin needed), `-Yes` skips the questions and keeps your files, `-Yes -DeleteMyFiles` deletes them too. It ends by checking that nothing is left and lists anything that is (a file in use: restart and run it again; it works without the engine folder too, so run the repo's copy). Programs Northstar didn't install (Tailscale, Python, Bun, Syncthing, drivers) are left alone. Log: `%TEMP%\northstar-uninstall-<time>.log`.

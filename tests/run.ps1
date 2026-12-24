@@ -24,7 +24,7 @@ $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwr
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { $node = (Get-Command bun -ErrorAction SilentlyContinue).Source }
 if (-not $node) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\AI' }
+    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
     $gateExe = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
     if (Test-Path -LiteralPath $gateExe) { $node = $gateExe; $env:BUN_BE_BUN = '1' }
 }

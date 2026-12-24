@@ -1,19 +1,19 @@
-﻿# C:\AI\gw\energy.ps1 - dot-sourced by C:\AI\gateway.ps1 at this point (shares its variables and functions).
+﻿# C:\Northstar\Engine\gw\energy.ps1 - dot-sourced by C:\Northstar\Engine\gateway.ps1 at this point (shares its variables and functions).
 # ---------------- electricity cost tracker ----------------
 # Samples the desktop's power draw every 2 s, turns it into watt-hours, and charges each interval to whatever
 # Northstar was doing then: a Studio job (image/video/voice/song/upscale), a Chat thread, the Code workspace, a model
 # load, or nothing ("idle": the PC is on and Northstar is waiting). Cost = energy x the rate in
-# C:\AI\config\electricity.json (editable from the page), so changing the rate re-prices all history.
+# C:\Northstar\Engine\config\electricity.json (editable from the page), so changing the rate re-prices all history.
 # Power: GPU = nvidia-smi power.draw (measured by the card itself). CPU = estimated from CPU load between the
 # the CPU's idle and full-load package power (defaults in the rate file below). Rest of the PC (board, RAM, drives, fans) = a fixed estimate.
 # The sum is divided by the power supply's efficiency to get watts at the wall. The monitor is not counted.
-# Ledger: C:\AI\energy\ledger.json (only watt-hours are stored; written every minute).
+# Ledger: C:\Northstar\Engine\energy\ledger.json (only watt-hours are stored; written every minute).
 $EnergyDir  = "$Root\energy"
 $EnergyFile = "$EnergyDir\ledger.json"
 $RateFile   = "$Root\config\electricity.json"
 New-Item -ItemType Directory -Force -Path $EnergyDir, "$Root\config" | Out-Null
 $RateDefaults = [ordered]@{
-    # Placeholders: set your own rate from the page (Cost > rate) or in C:\AI\config\electricity.json.
+    # Placeholders: set your own rate from the page (Cost > rate) or in C:\Northstar\Engine\config\electricity.json.
     utility = 'Your electric utility'; town = ''
     supply_c = 15.0; supply_note = 'Supply / generation cents per kWh (from your bill)'
     delivery_c = 10.0; delivery_note = 'Delivery / distribution cents per kWh (from your bill)'

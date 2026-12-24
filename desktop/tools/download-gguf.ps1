@@ -1,7 +1,7 @@
 # Downloads GGUF model files from Hugging Face into <Northstar>\models, the same way the other download scripts do:
 # re-runnable (finished files are skipped, partial files resume), a .done marker beside each finished file (the page
 # lists a model without one as still downloading).
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\download-gguf.ps1 -Repo owner/Some-Model-GGUF -Files 'Q4/a-00001-of-00002.gguf','Q4/a-00002-of-00002.gguf'
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\download-gguf.ps1 -Repo owner/Some-Model-GGUF -Files 'Q4/a-00001-of-00002.gguf','Q4/a-00002-of-00002.gguf'
 # Files are saved under their own name (the repo's folder is dropped). Progress: <Northstar>\logs\model-download.log
 param([Parameter(Mandatory = $true)][string]$Repo, [Parameter(Mandatory = $true)][string[]]$Files)
 $Files = @($Files | ForEach-Object { $_ -split ',' } | Where-Object { $_ })   # -File passes a list as one comma-joined string

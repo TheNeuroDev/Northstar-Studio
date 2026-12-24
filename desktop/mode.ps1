@@ -1,5 +1,5 @@
-# C:\AI\mode.ps1 - switch the desktop's GPU between its engines (one at a time).
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync
+# C:\Northstar\Engine\mode.ps1 - switch the desktop's GPU between its engines (one at a time).
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync
 # Prints one line starting with "ok" or "error". Exit code 0 = ok.
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
 #   code   llm + OpenCode web workspace (thread folders: paths.json 'code')                        127.0.0.1:4096
@@ -17,7 +17,7 @@ $root = $PSScriptRoot   # the Northstar folder (where mode.ps1 lives)
 $env:NORTHSTAR_ROOT = $root   # the engines started below read it
 $logs = "$root\logs"
 
-# Chat and Code models: C:\AI\config\chat-model.json / code-model.json (see llm-config.ps1 and docs/INSTALL-MODELS.md).
+# Chat and Code models: C:\Northstar\Engine\config\chat-model.json / code-model.json (see llm-config.ps1 and docs/INSTALL-MODELS.md).
 # You choose the model (gguf), context size, KV-cache type and how many MoE expert layers stay on the CPU.
 # Model ids: Chat asks for "northstar-chat", OpenCode for "northstar-code".
 . "$root\llm-config.ps1"
@@ -27,7 +27,7 @@ $LlmPort  = 8099   # not 8080: other vendors' services often take that one
 # opencode-password.txt) is checked by the gate; OpenCode itself gets a new random key at each start (Start-OpenCode).
 $CodeExe  = "$root\tools\opencode\opencode.exe"
 $CodePort = 4096
-$CodeRoot = (Get-NorthstarPaths).code   # C:\AI\config\paths.json; one folder per Northstar Code thread
+$CodeRoot = (Get-NorthstarPaths).code   # C:\Northstar\Engine\config\paths.json; one folder per Northstar Code thread
 $CodeKey  = "$root\secrets\opencode-server-key.txt"
 $OcDirs = Get-OcDirs   # OpenCode's data folders: the agent's own (agent user set up) or OpenCode's defaults
 # Northstar's OpenCode settings go in OpenCode's system config folder (%ProgramData%\opencode): it outranks the
@@ -39,7 +39,7 @@ $OcSys = "$env:ProgramData\opencode"
 $ImgExe   = "$root\sd\sd-server.exe"
 $ImgPort  = 1234
 $ImgDir   = "$root\image-models"
-# The image model sd-server preloads comes from C:\AI\config\models.json ("preload": diffusion_model, vae, llm, paths
+# The image model sd-server preloads comes from C:\Northstar\Engine\config\models.json ("preload": diffusion_model, vae, llm, paths
 # relative to image-models; see config\models.example.json and docs/INSTALL-MODELS.md). --model-dir lets the Northstar
 # gateway load other profiles at runtime; --hires-upscalers-dir provides the ESRGAN upscaler for /sdcpp/v1/upscale.
 $ModelsCfg = Get-ModelsCfg

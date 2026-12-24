@@ -1,8 +1,8 @@
 # EXAMPLE SCRIPT: this downloads the models the original author chose for one 12 GB GPU. It is NOT a recommendation.
 # Research current models for your own hardware first (docs/INSTALL-MODELS.md), then copy this file and edit the list.
-# Downloads the Northstar Studio model files into C:\AI\image-models (sd-server's --model-dir layout).
-# Re-runnable: finished files are skipped, partial files resume. Progress: C:\AI\logs\model-download.log
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\download-models.ps1
+# Downloads the Northstar Studio model files into C:\Northstar\Engine\image-models (sd-server's --model-dir layout).
+# Re-runnable: finished files are skipped, partial files resume. Progress: C:\Northstar\Engine\logs\model-download.log
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\download-models.ps1
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Continue'
 $Dir = "$Root\image-models"

@@ -5,7 +5,7 @@
 const { chromium, devices } = require('playwright-core');
 const path = require('path');
 const URL = process.env.NORTHSTAR_URL || (() => { throw new Error('Set NORTHSTAR_URL to your Northstar address, e.g. https://your-desktop.your-tailnet.ts.net/'); })();
-// The Code workspace (OpenCode, behind basic auth). Set OCPW to its password (C:\AI\secrets\opencode-password.txt).
+// The Code workspace (OpenCode, behind basic auth). Set OCPW to its password (C:\Northstar\Engine\secrets\opencode-password.txt).
 const WS = new globalThis.URL(URL).origin + ':8443';
 const OUT = process.env.NORTHSTAR_SHOTS || path.join(__dirname, 'shots');
 const t0 = Date.now();

@@ -1,7 +1,7 @@
 """Northstar voice server: Chatterbox-Turbo text-to-speech with optional voice cloning.
 
-Runs on the desktop in C:\\AI\\audio\\voice\\.venv, listening on 127.0.0.1:8002 (the Northstar gateway
-proxies to it). Started and stopped by C:\\AI\\mode.ps1 voice|stop.
+Runs on the desktop in C:\\\\Northstar\\\\Engine\\audio\\voice\\.venv, listening on 127.0.0.1:8002 (the Northstar gateway
+proxies to it). Started and stopped by C:\\\\Northstar\\\\Engine\\mode.ps1 voice|stop.
 
   GET  /health                 {"ok": true, "sr": 24000, "device": "cuda"}
   GET  /voices                 {"voices": [{"name": ..., "seconds": ...}], "ref": {"min": 5, "max": 15}}

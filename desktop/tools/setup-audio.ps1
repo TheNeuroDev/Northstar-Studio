@@ -1,7 +1,7 @@
-# One-time setup of the audio engines on the desktop. Re-runnable. Log: C:\AI\logs\audio-setup.log
-#   uv (Python manager)  -> C:\AI\tools\uv\uv.exe
-#   ACE-Step 1.5 (music) -> C:\AI\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001)
-#   Chatterbox-Turbo     -> C:\AI\audio\voice\.venv (served by C:\AI\audio\voice_server.py on 127.0.0.1:8002)
+# One-time setup of the audio engines on the desktop. Re-runnable. Log: C:\Northstar\Engine\logs\audio-setup.log
+#   uv (Python manager)  -> C:\Northstar\Engine\tools\uv\uv.exe
+#   ACE-Step 1.5 (music) -> C:\Northstar\Engine\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001)
+#   Chatterbox-Turbo     -> C:\Northstar\Engine\audio\voice\.venv (served by C:\Northstar\Engine\audio\voice_server.py on 127.0.0.1:8002)
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'

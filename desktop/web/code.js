@@ -57,7 +57,7 @@ function askOutside(what, who) {
   });
 }
 const Code = (() => {
-  // The address every device opens (the launcher too): https://<publicHost>/ from C:\AI\config\northstar.json.
+  // The address every device opens (the launcher too): https://<publicHost>/ from C:\Northstar\Engine\config\northstar.json.
   const tailnet = () => (data && data.publicHost) ? `https://${data.publicHost}/` : '';
   let data = null;
   const wsUrl = () => location.protocol === 'https:' && !/^(localhost|127\.)/.test(location.hostname) ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
