@@ -113,7 +113,9 @@ const Models = (() => {
     const key = k + ':' + g.name; d.dataset.name = g.name; d.open = opened.has(key);
     d.ontoggle = () => { if (d.open) opened.add(key); else opened.delete(key); };
     t.append(el('b', null, g.name), el('small', null, `${g.files.length} file${g.files.length === 1 ? '' : 's'} · ${size(bytes)}`));
-    if (g.used.size) t.append(el('span', 'md-inuse', 'In use · ' + [...g.used].join(', ')));
+    // With Magnitude running Chat and Code, llama.cpp's chosen files are kept for when you switch back, not in use.
+    const idle = k === 'llm' && Engine.inUse() === 'magnitude';
+    if (g.used.size) t.append(el('span', idle ? 'md-inuse idle' : 'md-inuse', (idle ? 'For llama.cpp · ' : 'In use · ') + [...g.used].join(', ')));
     // A vision file only joins a model's group once Chat or Code has it attached, so this tag means "this model can see images".
     if (g.files.some(f => f.vision) && g.files.some(f => !f.vision)) t.append(el('span', 'md-vision', 'can see images'));
     const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete all its files'; del.setAttribute('aria-label', 'Delete ' + g.name);
@@ -267,7 +269,8 @@ const Models = (() => {
         more.append(sum, quit, f('mdMagExe', 'magnitude.exe', exe), f('mdMagPort', "Magnitude's port", port), f('mdMagLimit', 'Load time limit (seconds)', lim));
         mag.append(more); box.append(mag);
       }
-      const acts = el('div', 'md-eng-acts'), save = el('button', 'btn primary', 'Save'); save.type = 'button'; save.id = 'mdEngSave';
+      // Tapping an engine above only shows it; this button switches to it (one that isn't in use reads "Use <name>").
+      const acts = el('div', 'md-eng-acts'), save = el('button', 'btn primary', pick !== cur.engine ? 'Use ' + info.name : 'Save'); save.type = 'button'; save.id = 'mdEngSave';
       acts.append(save, el('small', 'md-note', pick === 'magnitude' && !m.chat ? 'Pick a model below to start using Magnitude.' : 'Applies the next time Chat or Code loads its model.')); box.append(acts);
       const changed = () => {
         if (pick !== cur.engine) return true; if (pick !== 'magnitude') return false;
@@ -327,12 +330,13 @@ const Models = (() => {
       const again = el('button', 'btn', 'Read the list again'); again.type = 'button'; again.id = 'mdMagRead'; again.onclick = () => read(true);
       box.append(el('small', 'md-note', 'To rename or delete model files, tap llama.cpp above.'), again);
     }
-    return { load, models, picked: () => pick, reset: () => { pick = ''; magErr = ''; } };
+    return { load, models, picked: () => pick, inUse: () => cur && cur.engine, reset: () => { pick = ''; magErr = ''; } };
   })();
   function open() { syncAdd(); Engine.reset(); load(); sheet.showModal(); }
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open({ again: true }); };
+  $('#mdFindImage').onclick = () => { sheet.close(); Setup.open({ again: true, step: 'studio' }); };   // the live picker (picker.js)
 
   // Uninstall Northstar (gw\setup.ps1 /gw/uninstall): shows tools\uninstall.ps1's plan first. Removing works only on the
   // PC that runs Northstar, as its own Windows user; anywhere else the sheet shows the command to run there.

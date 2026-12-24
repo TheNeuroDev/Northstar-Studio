@@ -207,12 +207,13 @@ function syncComposer() {
 function setNote(sel, msg) { const n = $(sel); n.hidden = !msg; n.innerHTML = msg ? IC.info + '<span>' + esc(msg) + '</span>' : ''; }
 
 function syncGo() {
+  if (typeof ModelStates !== 'undefined') ModelStates.sync();   // the Add a model card, one model's name or a switch
   const mode = cfg.mode, m = MODES.find(x => x.key === mode), need = needFor(mode);
   const go = $('#goBtn');
   let label = m.go, sub = '', disabled = false;
   if (mode === 'image' && cfg.image.count > 1) label = `Generate ${cfg.image.count}`;
   if (!S.reachable) { label = 'Desktop unreachable'; disabled = true; }
-  else if (!installed(mode)) { label = 'Model still downloading'; disabled = true; }
+  else if (!installed(mode)) { const dl = S.st && S.st.downloads; label = dl ? 'Model still downloading' : 'No model yet'; sub = dl ? '' : 'add one in Manage'; disabled = true; }
   else if (mode === 'edit' && !S.src.edit) { label = 'Choose an image to edit'; disabled = true; }
   else if (mode === 'clip' && clipTask()) { label = 'Clipping…'; disabled = true; }
   else if (mode === 'clip' && cfg.clip.source === 'file' && !S.clipUp) { label = 'Choose a video'; disabled = true; }
