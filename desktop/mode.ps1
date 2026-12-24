@@ -185,14 +185,19 @@ function Stop-MagnitudeModel([switch]$always, [string]$except) {
     $p = Start-Process -FilePath $Mag.exe -ArgumentList @('models', 'stop', [string]$s['model']) -WindowStyle Hidden -PassThru
     if (-not $p.WaitForExit(60000)) { $p | Stop-Process -Force -ErrorAction SilentlyContinue }
 }
-# Magnitude opens its port seconds before its API answers (404 until then), so wait for the API itself.
-function Wait-MagnitudeApi($port, $sec = 120) {
-    $end = (Get-Date).AddSeconds($sec)
+# Magnitude opens its port seconds before its API answers (404 until then), and the API can answer before it knows its
+# models. So wait for the API and then, for up to $listSec, for $model to be in its list.
+function Wait-MagnitudeApi($port, $sec = 120, [string]$model = '', $listSec = 20) {
+    $end = (Get-Date).AddSeconds($sec); $listEnd = $null
     do {
-        $code = 0
-        try { $code = [int](Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/inference/v1/models" -TimeoutSec 10).StatusCode }
+        $code = 0; $text = ''
+        try { $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/inference/v1/models" -TimeoutSec 10; $code = [int]$r.StatusCode; $text = [string]$r.Content }
         catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
-        if ($code -and $code -ne 404 -and $code -lt 500) { return $true }   # any other answer: up, and the load below says what is wrong
+        if ($code -and $code -ne 404 -and $code -lt 500) {
+            # Any other answer, or a model that never shows up: go on, and the load says what is wrong.
+            if ($code -ne 200 -or -not $model -or $text.Contains($model)) { return $true }
+            if (-not $listEnd) { $listEnd = (Get-Date).AddSeconds($listSec) } elseif ((Get-Date) -gt $listEnd) { return $true }
+        }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $end)
     return $false
@@ -216,7 +221,7 @@ function Start-Magnitude($role, $cfg, $sig, $keep = '') {
         if (-not (Test-Listening $Mag.port)) { Fail "Magnitude did not start (see $logs\magnitude-serve.log)" }
     }
     $other = Get-LlmCfg $(if ($role -eq 'chat') { 'code' } else { 'chat' })
-    if (-not (Wait-MagnitudeApi $Mag.port)) { Fail "Magnitude is running but its API did not answer within 2 minutes (see $logs\magnitude-serve.log)" }
+    if (-not (Wait-MagnitudeApi $Mag.port -model $cfg.mag_model)) { Fail "Magnitude is running but its API did not answer within 2 minutes (see $logs\magnitude-serve.log)" }
     $aliases = if ((Get-LlmSig $other) -eq $sig) { 'northstar-chat,northstar-code' } else { "northstar-$role" }
     $max = [int](Get-NorthstarLimits (Get-NorthstarCfg)).bodyMaxMb
     $bridge = "$root\tools\magnitude-bridge.ps1"

@@ -124,7 +124,7 @@ try {
     # Magnitude just started: its port is open but the API says 404 for a while (Wait-MagnitudeApi in mode.ps1).
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '..\desktop\mode.ps1')), [ref]$null, [ref]$null)
     foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Wait-MagnitudeApi' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
-    $cold = Free-Port; $Cs = [hashtable]::Synchronized(@{ n = 0; okFrom = 4; stop = $false })
+    $cold = Free-Port; $Cs = [hashtable]::Synchronized(@{ n = 0; okFrom = 4; listFrom = 0; stop = $false })
     $slow = [PowerShell]::Create()
     [void]$slow.AddScript({
         param($port, $Cs)
@@ -134,7 +134,8 @@ try {
             $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $s.ReadTimeout = 5000
             try { [void]$s.Read((New-Object byte[] 8192), 0, 8192); $Cs.n++
                 $code = if ($Cs.n -ge $Cs.okFrom) { 200 } else { 404 }
-                $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code X`r`nContent-Type: application/json`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}"); $s.Write($b, 0, $b.Length)
+                $t = if ($Cs.listFrom -and $Cs.n -ge $Cs.listFrom) { '{"data":[{"id":"hf:a/b/c.gguf"}]}' } else { '{"data":[]}' }
+                $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code X`r`nContent-Type: application/json`r`nContent-Length: $($t.Length)`r`nConnection: close`r`n`r`n$t"); $s.Write($b, 0, $b.Length)
             } catch {} finally { $c.Close() }
         }
         $l.Stop()
@@ -142,6 +143,8 @@ try {
     $slowRun = $slow.BeginInvoke()
     try {
         $w = Wait-MagnitudeApi $cold 30; Check "waits while Magnitude's API still says 404 ($($Cs.n) requests)" ($w -eq $true -and $Cs.n -eq 4)
+        $Cs.n = 0; $Cs.okFrom = 1; $Cs.listFrom = 3; $w = Wait-MagnitudeApi $cold 30 'hf:a/b/c.gguf'; Check "waits until the model is in Magnitude's list ($($Cs.n) requests)" ($w -eq $true -and $Cs.n -eq 3)
+        $w = Wait-MagnitudeApi $cold 30 'hf:not/there.gguf' 2; Check 'a model that never shows up does not wait forever' ($w -eq $true)
         $Cs.okFrom = 1000000; $w = Wait-MagnitudeApi $cold 2; Check 'gives up when the API never comes' ($w -eq $false)
     } finally { $Cs.stop = $true; try { [void]$slow.EndInvoke($slowRun) } catch {}; $slow.Dispose() }
 } finally {

@@ -60,9 +60,10 @@ function gateway(S) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
       if (m === 'POST') S.sent.push({ p, body, q: Object.fromEntries(u.searchParams) });
       const list = k => (k === 'image' ? S.image : S.llm);
+      if (p === '/gw/models/magnitude') { S.magReads = (S.magReads || 0) + 1; return json({ models: [{ id: 'hf:o/r/M-Q4_K_M.gguf', name: 'Big Model (Q4)', ctx: 131072 }, { id: 'local:small:1', name: 'Small Model', ctx: 32768 }] }); }
       if (p === '/gw/models/engine') {   // Chat & Code engine (gw\models.ps1 Handle-LlmEngine)
         if (m !== 'POST') return json(S.engine);
-        if (body.engine === 'magnitude' && !(body.magnitude && body.magnitude.chat)) return json({ error: 'Add the Magnitude model ID for Chat first.' }, 400);
+        if (body.engine === 'magnitude' && !(body.magnitude && body.magnitude.chat)) return json({ error: 'Pick a Magnitude model for Chat first.' }, 400);
         S.engine = { engine: body.engine, magnitude: Object.assign({}, S.engine.magnitude, body.magnitude || {}) };
         return json(Object.assign({ loaded: true }, S.engine));
       }
@@ -117,11 +118,18 @@ function gateway(S) {
     await page.waitForSelector('#mdLlmEngine .seg button');
     ok(/llama\.cpp · in use/.test(await page.textContent('#mdLlmEngine .seg')) && /Loads fast/.test(await page.textContent('#mdLlmEngine')) && await page.locator('#mdEngSave').isDisabled(), `${sz}: the engine block shows llama.cpp in use, its pros and cons, nothing to save`);
     await page.click('#mdLlmEngine .seg button[data-eng="magnitude"]');
-    ok(/twice as fast/.test(await page.textContent('#mdLlmEngine')) && await page.locator('#mdMagChat').isVisible() && await page.locator('#mdEngSave').isDisabled(), `${sz}: Magnitude shows its pros and cons and waits for a model ID`);
-    await page.fill('#mdMagChat', 'hf:o/r/M-Q4_K_M.gguf'); await page.click('#mdEngSave'); await page.waitForTimeout(400);
-    ok(last().p === '/gw/models/engine' && last().body.engine === 'magnitude' && last().body.magnitude.chat === 'hf:o/r/M-Q4_K_M.gguf' && /Magnitude · in use/.test(await page.textContent('#mdLlmEngine .seg')), `${sz}: Save sends the engine and its model ID`);
+    ok(/twice as fast/.test(await page.textContent('#mdLlmEngine')) && !(await page.locator('#mdMagChat').count()) && await page.locator('#mdEngSave').isDisabled(), `${sz}: Magnitude shows its pros and cons, with no box to paste an ID in`);
+    await page.waitForSelector('#mdLlm .md-row');
+    ok((await page.locator('#mdLlm .md-row').count()) === 2 && !(await page.locator('#mdLlm .md-group').count()) && !(await page.locator('#mdLlm .md-inuse').count()), `${sz}: the model list shows Magnitude's models instead of the files, none in use yet`);
+    await page.locator('#mdLlm .md-row', { hasText: 'Big Model' }).getByText('Use for Chat').click(); await page.waitForTimeout(400);
+    ok(last().p === '/gw/models/engine' && last().body.engine === 'magnitude' && last().body.magnitude.chat === 'hf:o/r/M-Q4_K_M.gguf' && /Magnitude · in use/.test(await page.textContent('#mdLlmEngine .seg')), `${sz}: Use for Chat picks the model and the engine in one tap`);
+    ok(await page.locator('#mdLlm .md-row', { hasText: 'Big Model' }).locator('.md-inuse').textContent() === 'In use · Chat, Code', `${sz}: the picked model is tagged In use for both`);
     await page.click('.toasts .t-act:has-text("Reload now")'); await page.waitForTimeout(300);
     ok(last().p === '/gw/use' && last().body.engine === 'llm', `${sz}: Reload now loads the model again with the new engine`);
+    await page.locator('#mdLlm .md-row', { hasText: 'Small Model' }).getByText('Use for Code').click(); await page.waitForTimeout(400);
+    ok(last().body.magnitude.chat === 'hf:o/r/M-Q4_K_M.gguf' && last().body.magnitude.code === 'local:small:1' && await page.locator('#mdLlm .md-row', { hasText: 'Small Model' }).locator('.md-inuse').textContent() === 'In use · Code', `${sz}: Code can use another Magnitude model`);
+    await page.click('#mdLlmEngine .seg button[data-eng="llama"]'); await page.waitForSelector('#mdLlm .md-group');
+    ok(await page.locator('#mdEngSave').isEnabled(), `${sz}: tapping llama.cpp shows the files again and offers to switch back`);
     // Files sit under the model they belong to, models in use first with a green tag, the rest under "Not currently used".
     ok(!(await page.$$eval('#modelsSheet details.md-group', ds => ds.some(d => d.open))), `${sz}: models start folded`);
     ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model, tagged In use`);
