@@ -240,11 +240,12 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Chat + markdown `md()` | `chat.js` | `chat.css` | `routes.ps1` (`/gw/chats*`), `llmstream.ps1` (`/llm/*`), `memory.ps1` |
 | Talk (hold to talk in Chat, answers spoken; Kokoro fallback voice) | `talk.js` (+ `Chat.talk` in `chat.js`) | `chat.css` | `talk.ps1` (which voice speaks, the speech server), `routes.ps1` (`/gw/talk/*`, `/gw/use` talk), `engines.ps1` (`talk`, `talk_ready`, `speech`), `..\mode.ps1 talk` / `speech`, `..\audio\speech_server.py` + `stt.py` + `kokoro_tts.py` (CPU), `..\audio\voice_server.py` (GPU) |
 | Code view, workspace, files, settings, add-ons | `code.js` | `code.css` | `code.ps1`, `agentguard.ps1`, `agentjob.ps1`, `..\tools\code-gate.js`, `..\mode.ps1` (OpenCode config) |
-| Phone pings | `notify.js` | `base.css` | `notify.ps1` |
+| Phone pings, QR codes | `notify.js`, `qr.js` | `select.css` | `notify.ps1` |
 | Models & files sheet (rail > Manage), llmfit suggestions | `models.js`, `fit.js` | `models.css` | `models.ps1`, `fit.ps1` |
 | Welcome screen (first start, Manage > Run setup again), accent color | `setup.js` | `setup.css` | `setup.ps1` |
 | Manage > Uninstall Northstar | `models.js` | `models.css` | `setup.ps1` (`Handle-Uninstall`), `..\tools\uninstall.ps1` |
-| Power & cost tracker | `cost.js` | `cost.css` | `energy.ps1` |
+| Power & cost tracker (and "right now": idle, model loaded, loading or working, from `/gw/status`) | `cost.js` | `cost.css` | `energy.ps1`, `engines.ps1` (`Status`) |
+| Star field background and its shooting stars | `sky.js` | `base.css` (`.starfield`) | |
 | Health | | | `health.ps1` |
 | Start-up (runs last) | `main.js` | | |
 

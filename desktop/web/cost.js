@@ -23,7 +23,31 @@ const Cost = (() => {
   const secs = s => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.max(1, s) + ' s';
   const when = ms => { if (!ms) return ''; const d = new Date(ms), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 
+  // What the desktop is doing right now, from the status the page already polls: working on something, a model
+  // loaded and waiting, loading one, or idle with nothing loaded. Shown at the top of the sheet.
+  const WORK = { img_gen: 'Making an image', vid_gen: 'Making a video', voice: 'Reading text aloud', music: 'Making a song', clip: 'Cutting clips',
+    cad: 'Designing a 3D part', upscale: 'Upscaling an image' };
+  const ENGINE = { image: 'Studio image model', llm: 'Chat model', code: 'Code model', voice: 'Voice model', music: 'Music model' };
+  function now(st) {
+    if (!st) return { state: 'off', head: "Can't reach the desktop", sub: 'Nothing is known about what it is doing.' };
+    const name = st.engine === 'image' ? (st.profile_label ? `Studio image model (${st.profile_label})` : 'Studio image model')
+      : st.engine === 'llm' ? `Chat model${st.chat_model ? ` (${st.chat_model})` : ''}${st.talk ? ' and the voice' : ''}`
+      : st.engine === 'code' ? `Code model${st.code_model ? ` (${st.code_model})` : ''}` : ENGINE[st.engine] || '';
+    const jobs = [...new Set((st.running || []).map(w => WORK[w.kind]).filter(Boolean))];
+    if (st.answering) jobs.unshift(st.engine === 'code' ? 'Code is answering' : 'Answering in Chat');
+    if (st.agent_job) jobs.push('Code is making something in Studio');
+    if (jobs.length || st.busy) return { state: 'working', head: jobs.length ? jobs.join(' · ') : 'Working', sub: name ? `Using the ${name}.` : 'Running on the desktop.' };
+    const sw = st.switching;
+    if (sw && !['done', 'error'].includes(sw.stage)) return { state: 'loading', head: `Loading the ${ENGINE[sw.engine] || sw.engine}`, sub: 'Nothing is being made yet.' };
+    if (st.engine !== 'off') return { state: 'loaded', head: st.ready ? `${name ? name[0].toUpperCase() + name.slice(1) : 'A model'} loaded` : `Starting the ${name || 'model'}`, sub: 'Waiting for you, not working on anything. It holds GPU memory until you free it (the power button at the top).' };
+    return { state: 'idle', head: `${BRAND.appName} is idle`, sub: st.parked ? 'Nothing loaded: the GPU was freed. The PC itself is still on.' : 'Nothing loaded and nothing running. The PC itself is still on.' };
+  }
+  function live(st) {
+    const box = $('#costLive'); if (!box) return;
+    const n = now(st); box.dataset.state = n.state; $('#costLiveHead').textContent = n.head; $('#costLiveSub').textContent = n.sub;
+  }
   function onStatus(st) {
+    live(st);
     const c = st && st.cost, pill = $('#costPill'); if (!pill) return;
     pill.hidden = !c; if (!c) return;
     const all = c.count === 'all';
@@ -98,7 +122,7 @@ const Cost = (() => {
     $('#costBody').hidden = on; $('#costDetail').hidden = !on;
     if (on) loadDetails();
   }
-  function open() { showDetail(false); render(); load(); $('#costSheet').showModal(); }
+  function open() { showDetail(false); render(); live(S.reachable ? S.st : null); load(); $('#costSheet').showModal(); }
   function init() {
     applyUiLabels();
     if (!$('#costPill')) return;
@@ -126,5 +150,5 @@ const Cost = (() => {
     });
     setInterval(() => { if ($('#costSheet').open && !$('#costBody').hidden) load(); }, 5000);
   }
-  return { init, onStatus };
+  return { init, onStatus, now };
 })();

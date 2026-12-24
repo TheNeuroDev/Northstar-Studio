@@ -6,18 +6,18 @@
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
   const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your way', prefs], ['Ready', ready]];
-  let step = 0, info = null, models = null, name0 = '', poll = null;
+  let step = 0, info = null, models = null, name0 = '', poll = null, again = false;
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
   const say = e => toast(e.message, 'error', 5200);
 
-  async function open() {
-    step = 0; name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+  async function open(opts = {}) {
+    again = !!opts.again; step = 0; name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this PC…'));
     try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); sizes(); }
     catch (e) {
-      const again = btn('Try again', open), later = btn('Close', hide);
-      box.replaceChildren(el('p', 'wc-wait', 'Setup could not start: ' + e.message), again, later);
+      const retry = btn('Try again', () => open({ again })), later = btn('Close', hide);
+      box.replaceChildren(el('p', 'wc-wait', 'Setup could not start: ' + e.message), retry, later);
     }
   }
   // How much room each part takes: slow to add up, so it is filled in after the screen is there.
@@ -25,7 +25,7 @@ const Setup = (() => {
     try {
       for (const c of (await req('/gw/setup?sizes=1')).checks) { const mine = info.checks.find(x => x.key === c.key); if (mine && mine.ok) mine.bytes = c.bytes; }
     } catch { return; }
-    if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed', box)) draw();
+    if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed, .wc-add[aria-expanded="true"]', box)) draw();
   }
   function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; }
   // Finished or skipped: it won't open by itself again. A new app name is in the page's text, so that needs a reload.
@@ -69,6 +69,12 @@ const Setup = (() => {
     + '<line x1="245" y1="70" x2="300" y2="82"/><line x1="215" y1="115" x2="300" y2="82"/><line x1="300" y1="82" x2="318" y2="34"/>'
     + '<circle cx="40" cy="170" r="2.5"/><circle cx="100" cy="140" r="2.5"/><circle cx="160" cy="150" r="2.5"/><circle cx="215" cy="115" r="3"/><circle cx="245" cy="70" r="2.5"/><circle cx="300" cy="82" r="3"/>'
     + '<g class="north" transform="translate(318 34)"><path d="M0 -26 L5 -5 L26 0 L5 5 L0 26 L-5 5 L-26 0 L-5 -5 Z" fill="url(#wcStar)"/><path d="M0 -9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2 Z" fill="#fff" opacity=".85"/></g></svg>';
+  // The finish: the north star, large, with rays. Static markup, no user text.
+  const BURST = '<svg viewBox="-100 -100 200 200" aria-hidden="true"><defs><linearGradient id="wcBurst" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" style="stop-color: var(--amber)"/><stop offset=".5" style="stop-color: var(--rose)"/><stop offset="1" style="stop-color: var(--violet)"/></linearGradient>'
+    + '<radialGradient id="wcGlow"><stop offset="0" style="stop-color: var(--rose); stop-opacity: .55"/><stop offset="1" style="stop-color: var(--rose); stop-opacity: 0"/></radialGradient></defs>'
+    + '<circle r="95" fill="url(#wcGlow)"/><g class="rays">' + Array.from({ length: 12 }, (_, i) => `<line x1="0" y1="-46" x2="0" y2="${i % 2 ? -66 : -84}" transform="rotate(${i * 30})"/>`).join('') + '</g>'
+    + '<path d="M0 -58 L11 -11 L58 0 L11 11 L0 58 L-11 11 L-58 0 L-11 -11 Z" fill="url(#wcBurst)"/><path d="M0 -20 L4 -4 L20 0 L4 4 L0 20 L-4 4 L-20 0 L-4 -4 Z" fill="#fff" opacity=".9"/></svg>';
   function hello(body) {
     body.classList.add('wc-hello');
     const art = el('div'); art.innerHTML = SKY; body.append(art.firstChild);
@@ -84,16 +90,22 @@ const Setup = (() => {
     body.append(row, el('small', 'md-note', 'Pick a color, or the rainbow one to choose your own. It tints the whole app, stars included.'));
   }
 
-  // Each part: what it does and whether it is here. The Chat and Code engine is needed. An optional part that is installed
-  // can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't shows how to add it, folded away.
+  // Each part: what it does and whether it is here, as a tag. The Chat and Code engine is needed. An optional part that
+  // is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't has Add,
+  // which opens the steps to add it (the page can't install: that needs Install.cmd or a script on the PC).
   function pc(body) {
     title(body, 'Your PC', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · '));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
-      const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), acts = el('div', 'md-acts'); r.dataset.ok = c.ok; r.dataset.part = c.key;
-      const state = c.need ? (c.ok ? 'Installed. Needed for Chat and Code.' : 'Not installed. Needed for Chat and Code.') : c.ok ? `Installed${c.bytes ? ', ' + size(c.bytes) : ''}.` : 'Not installed.';
-      t.append(el('b', null, c.label), el('small', null, [c.about, state].filter(Boolean).join(' ')));
-      if (!c.ok) { const how = el('details', 'wc-how'); how.append(el('summary', null, 'How to add it'), el('small', null, c.how)); t.append(how); }
+      const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = c.ok; r.dataset.part = c.key;
+      name.append(c.label, el('span', 'wc-tag', c.ok ? 'Installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : 'Not installed'));
+      head.append(name, acts);   // the button sits on the name's line
+      t.append(head, el('small', null, [c.about, c.need ? 'Needed for Chat and Code.' : ''].filter(Boolean).join(' ')));
+      if (!c.ok) {
+        const how = el('small', 'wc-how', c.how); how.hidden = true; t.append(how);
+        const add = btn('Add', () => { how.hidden = !how.hidden; add.textContent = how.hidden ? 'Add' : 'Hide steps'; add.setAttribute('aria-expanded', !how.hidden); }, 'btn wc-add');
+        add.setAttribute('aria-label', 'Add ' + c.label); add.setAttribute('aria-expanded', 'false'); acts.append(add);
+      }
       if (c.removable) {
         const rm = btn('Remove', async () => {
           if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = c.bytes ? `Free ${size(c.bytes)}?` : 'Sure?'; return; }
@@ -105,9 +117,9 @@ const Setup = (() => {
         rm.setAttribute('aria-label', 'Remove ' + c.label); rm.title = 'Deletes its program and downloaded models. What you made, and your saved voices, stay.';
         acts.append(rm);
       }
-      r.append(t, acts); list.append(r);
+      r.append(t); list.append(r);
     }
-    body.append(list, el('small', 'md-note', 'Chat only needs the first part. Remove the ones you won\'t use to free space; what you made with them stays. Run Install.cmd again to add one back.'),
+    body.append(list, el('small', 'md-note', 'Chat only needs the first part. Remove the ones you won\'t use to free space; what you made with them stays.'),
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
@@ -141,7 +153,7 @@ const Setup = (() => {
   async function prefs(body) {
     title(body, 'Make it yours', 'Sensible defaults are already on. Change what you like.');
     body.append(field('Open on', 'The first thing you see.', select([['studio', 'Studio'], ['chat', 'Chat'], ['code', 'Code'], ['', 'Where I left off']], info.startView ?? 'studio', v => put({ startView: v }))));
-    const [mem, code, cost] = await Promise.all(['/gw/memory', '/gw/code/settings', '/gw/energy'].map(u => req(u).catch(() => null)));
+    const [mem, code, cost, pings] = await Promise.all(['/gw/memory', '/gw/code/settings', '/gw/energy', '/gw/notify'].map(u => req(u).catch(() => null)));
     if (!body.isConnected) return;   // moved on while it loaded
     // Saving memories by itself only means something while memory is on, so it hides when memory is off.
     if (mem) {
@@ -151,37 +163,66 @@ const Setup = (() => {
     }
     if (code) body.append(toggle('Code may search the web', 'Search terms leave your PC.', code.websearch, on => post('/gw/code/settings', { websearch: on })),
       toggle('Code may open web pages', 'It reads links you paste and pages it finds.', code.webfetch, on => post('/gw/code/settings', { webfetch: on })));
+    // Electricity: one box, so the price and what to count read as part of the cost, not as settings of their own.
     if (cost && cost.rate) {
       const r = cost.rate, app = info.appName, set = body => post('/gw/energy/rate', body).catch(say);
+      const group = el('div', 'wc-group'), inner = el('div', 'wc-group-body');
       const price = number(+r.price_c || 0, 0, v => set({ price_c: v })); price.step = 'any';
-      const pf = field('Electricity price', "Cents per kWh, everything on your bill. Not sure? Your bill's total divided by the kWh you used, times 100: $120 for 500 kWh is 24¢.", price);
-      const cf = field('What to count', `Work: what ${app} makes and answers. All the time: also while it waits, whenever it is running.`,
-        select([['work', 'Work only'], ['all', 'All the time']], r.count === 'all' ? 'all' : 'work', v => set({ count: v })));
-      const show = on => { pf.hidden = cf.hidden = !on; };
-      body.append(toggle('Track electricity cost', `What running ${app} costs you, shown at the top. Off stops measuring.`, r.enabled !== false,
-        async on => { await post('/gw/energy/rate', { on }); show(on); refreshStatus(); }), pf, cf);
-      show(r.enabled !== false);
+      inner.append(field('Price per kWh, in cents', "Everything on your bill. Not sure? Your bill's total divided by the kWh you used, times 100: $120 for 500 kWh is 24¢.", price),
+        field('Count the cost', `Only while ${app} makes or answers something, or the whole time it is on.`,
+          select([['work', 'While it works'], ['all', 'The whole time']], r.count === 'all' ? 'all' : 'work', v => set({ count: v }))));
+      group.append(toggle('Electricity cost', `What running ${app} costs you, shown at the top. Off stops measuring.`, r.enabled !== false,
+        async on => { await post('/gw/energy/rate', { on }); inner.hidden = !on; refreshStatus(); }), inner);
+      inner.hidden = r.enabled === false; body.append(group);
     }
-    body.append(btn('Set up phone pings', () => $('#notifyBtn').click()), el('small', 'md-note', 'More for Code (shell commands, folders, add-ons, your profile): Code > Settings.'));
+    if (pings) body.append(phone(pings));
+    body.append(el('small', 'md-note', 'More for Code (shell commands, folders, add-ons, your profile): Code > Settings.'));
+  }
+  // Phone pings: on, then a QR code the phone scans to subscribe in the free ntfy app. Everything else is in the
+  // full sheet (More settings). The ntfy:// link subscribes the Android app; the topic is shown too, to type in by hand.
+  function phone(n) {
+    const group = el('div', 'wc-group'), inner = el('div', 'wc-group-body wc-ping'), qr = el('div', 'wc-qr'), how = el('div', 'wc-qr-t');
+    const fill = () => {
+      const host = n.server.replace(/^https?:\/\//, '').replace(/\/+$/, ''), plain = /^http:/.test(n.server);
+      const link = `ntfy://${host}/${n.topic}?display=${encodeURIComponent(info.appName)}${plain ? '&secure=false' : ''}`, tap = el('a', null, 'tap here');
+      qr.replaceChildren(QR.svg(link)); tap.href = link;
+      const steps = el('ol'), li1 = el('li'), li2 = el('li', null, 'Scan this code with your phone\'s camera and open it in ntfy. On this phone? '), li3 = el('li');
+      li2.append(tap, '.');
+      const ios = el('a', null, 'iPhone'), and = el('a', null, 'Android');
+      ios.href = 'https://apps.apple.com/app/ntfy/id1625396347'; and.href = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy';
+      for (const a of [ios, and]) { a.target = '_blank'; a.rel = 'noopener'; }
+      li1.append('Install ntfy: ', ios, ' or ', and, '.');
+      li3.append('Or in ntfy, tap + and type the topic ', el('code', null, n.topic), /^https:\/\/ntfy\.sh\/?$/.test(n.server) ? '.' : ` with the server ${n.server}.`);
+      steps.append(li1, li2, li3);
+      const more = btn('More settings', () => $('#notifyBtn').click()), test = btn('Send a test ping', async () => {
+        test.disabled = true; try { await post('/gw/notify/test', {}); toast('Sent. It should be on your phone in a few seconds.', 'ok', 3200); } catch (e) { say(e); } test.disabled = false; });
+      const row = el('div', 'wc-qr-acts'); row.append(test, more);
+      how.replaceChildren(steps, row);
+    };
+    group.append(toggle('Phone pings', 'A ping on your phone when something finishes or Code needs you. Through the free ntfy app.', n.on, async on => {
+      if (on && !await askOutside('Phone pings', `the ntfy server (${n.server.replace(/^https?:\/\//, '')}), which passes them to your phone`)) throw new Error('Phone pings stay off.');
+      n = await post('/gw/notify', { on }); inner.hidden = !on; if (on) fill(); if (typeof Notify !== 'undefined') Notify.load();
+    }), inner);
+    inner.append(qr, how); inner.hidden = !n.on; if (n.on) fill();
+    return group;
   }
 
+  // The end: a big star, one line, and Get started. A first start opens the page picked under Open on (Studio unless
+  // changed); run again from Manage, it just closes, so you stay where you were.
   function ready(body, foot) {
-    title(body, 'You\'re ready', 'Open this again any time: Manage > Run setup again.');
-    const list = el('div', 'md-list'); body.append(list);
-    foot.append(btn('Open Studio', () => close('studio')), btn('Open Chat', () => close('chat'), 'btn primary'));
-    const line = (a, b) => { const r = el('div', 'md-row'), t = el('div', 'md-t'); t.append(el('b', null, a), el('small', null, b)); r.append(t); list.append(r); };
+    body.classList.add('wc-hello', 'wc-done');
+    const art = el('div', 'wc-burst'); art.innerHTML = BURST; body.append(art);
+    const h = el('h2'); h.id = 'wcTitle'; h.append('You\'re ', el('em', null, 'ready'));
+    body.append(h, el('p', 'wc-note', 'Open this again any time: Manage > Run setup again.'));
+    const go = btn('Get started', () => close(again ? null : (info.startView || 'studio')), 'btn wc-go'), note = el('small', 'md-note');
+    body.append(go, note); foot.classList.add('wc-foot-back');
+    // A model still downloading is worth one line: it switches by itself when done.
     (async function show() {
       try { models = await req('/gw/models'); } catch {}
-      if (!list.isConnected || box.hidden) return;
-      list.replaceChildren();
-      for (const label of ['Chat', 'Code']) {
-        const f = models.llm.files.find(x => x.used.includes(label)), dl = models.downloads.filter(d => (d.use || []).includes(label.toLowerCase()));
-        const run = dl.find(d => d.status === 'running'), bad = dl.find(d => d.status === 'failed');
-        line(label + ' model', run ? `${run.name}: ${run.stage}. You can close this; it switches by itself when it is done.` : bad && !f ? `The download failed: ${bad.error}` : f ? f.path.replace(/(-00001-of-\d{5})?\.gguf$/i, '') : 'None yet. Go back to Your model to pick one.');
-      }
-      const miss = info.checks.filter(c => !c.ok).map(c => c.label);
-      if (miss.length) line('Not installed', miss.join(', '));
-      if (models.downloads.some(d => d.status === 'running')) poll = setTimeout(show, 2000);
+      if (!note.isConnected || box.hidden) return;
+      const run = (models.downloads || []).find(d => d.status === 'running' && (d.use || []).some(u => u === 'chat' || u === 'code'));
+      note.textContent = run ? `${run.name} is still downloading (${run.stage}). It switches on by itself when it is done.` : '';
+      if (run) poll = setTimeout(show, 2000);
     })();
   }
   return { open };

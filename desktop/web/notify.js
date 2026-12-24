@@ -12,6 +12,9 @@ const Notify = (() => {
     $('#notifyBtn').classList.toggle('on', !!N.on);
     $('#ntOn').checked = N.on; $('#ntSetup').hidden = !N.on;
     $('#ntTopic').textContent = N.topic; // ntfy's subscribe box wants the bare topic; the server is a separate field there
+    // The same subscribe link as a QR code (qr.js): ntfy://host/topic opens the ntfy app on the topic.
+    const link = `ntfy://${host().replace(/\/+$/, '')}/${N.topic}?display=${encodeURIComponent(BRAND.appName)}${/^http:/.test(N.server) ? '&secure=false' : ''}`;
+    if ($('#ntLink').getAttribute('href') !== link) { $('#ntLink').href = link; try { $('#ntQr').replaceChildren(QR.svg(link)); } catch { $('#ntQr').replaceChildren(); } }
     const own = !/^https:\/\/ntfy\.sh\/?$/.test(N.server);
     $('#ntSrvNote').hidden = !own; $('#ntSrvNote').textContent = own ? `In ntfy, turn on "Use another server" and enter ${N.server}` : '';
     $('#ntDetails').checked = N.details;

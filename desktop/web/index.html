@@ -30,7 +30,7 @@
 <link rel="stylesheet" href="/cad.css">
 </head>
 <body data-view="studio">
-<div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div><div class="vignette"></div><div class="grain"></div></div>
+<div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
 
 <div class="shell">
   <nav class="siderail" id="siderail" aria-label="Sections">
@@ -960,7 +960,7 @@
       <div class="field"><div class="label"><span>Set up your phone</span></div>
         <ol class="nt-steps">
           <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">iPhone</a> or <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Android</a>.</li>
-          <li>In ntfy, tap <b>+</b> and subscribe to this topic:<div class="nt-topic"><code id="ntTopic"></code><button class="btn inline" id="ntCopy" type="button">Copy</button><button class="btn inline" id="ntNew" type="button">New topic</button></div><small id="ntSrvNote" hidden></small></li>
+          <li>Scan this code with your phone's camera and open it in ntfy (<a id="ntLink" href="#">on this phone, tap here</a>).<div class="wc-qr nt-qr" id="ntQr"></div>Or in ntfy, tap <b>+</b> and subscribe to this topic:<div class="nt-topic"><code id="ntTopic"></code><button class="btn inline" id="ntCopy" type="button">Copy</button><button class="btn inline" id="ntNew" type="button">New topic</button></div><small id="ntSrvNote" hidden></small></li>
           <li><button class="btn inline" id="ntTest" type="button">Send a test ping</button> <small id="ntTestNote"></small></li>
         </ol>
         <small class="nt-note">Anyone who knows the topic can read your pings, so it's long and random. Keep it to yourself.</small>
@@ -1022,6 +1022,7 @@
 <dialog class="sheet" id="costSheet" aria-label="Power and cost">
   <div class="sheet-head"><h3>Power <em>&amp; cost</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body" id="costBody">
+    <div class="cost-live" id="costLive" data-state="off" role="status" aria-live="polite"><i></i><div><b id="costLiveHead">Checking…</b><small id="costLiveSub"></small></div><span>Right now</span></div>
     <div class="seg" id="costRange" role="group" aria-label="Period">
       <button type="button" data-r="today" aria-pressed="true">Today</button><button type="button" data-r="week" aria-pressed="false">7 days</button><button type="button" data-r="month" aria-pressed="false">Month</button><button type="button" data-r="all" aria-pressed="false">All time</button>
     </div>
@@ -1068,6 +1069,8 @@
 
 <script src="/gw/ui.js"></script>
 <script src="/core.js"></script>
+<script src="/sky.js"></script>
+<script src="/qr.js"></script>
 <script src="/status.js"></script>
 <script src="/studio.js"></script>
 <script src="/archive.js"></script>
