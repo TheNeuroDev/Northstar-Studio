@@ -74,7 +74,7 @@ function pollStatusSoon() { clearTimeout(statusTimer); statusTimer = setTimeout(
 async function tickStatus() {
   clearTimeout(statusTimer);
   if (!document.hidden) await refreshStatus();
-  statusTimer = setTimeout(tickStatus, (S.pending || switching() || V.boot) ? 1000 : 4000);
+  statusTimer = setTimeout(tickStatus, (S.pending || switching() || V.boot || V.load) ? 1000 : 4000);
 }
 async function refreshStatus() {
   try {
@@ -169,7 +169,7 @@ async function gpuClick() {
   btn.disabled = true;
   try {
     if (btn.dataset.act === 'load') {
-      if (V.view !== 'studio') { startBoot(V.view, false); return; }
+      if (V.view !== 'studio') { startLoad(V.view, false); return; }
       const n = viewNeed('studio');
       await api.use(n.engine, n.profile, false);
       toast('Loading the model…', 'info', 2400);

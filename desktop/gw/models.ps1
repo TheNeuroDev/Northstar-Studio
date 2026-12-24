@@ -70,30 +70,6 @@ function Model-UsedBy($kind, $full, $rel) {
     }
     return ,$used.ToArray()
 }
-# A GGUF file's architecture (its first header entries), e.g. 'clip' for a vision projector. $null if unreadable.
-function Gguf-Arch($full) {
-    $fs = $null
-    try {
-        $fs = [IO.File]::Open($full, 'Open', 'Read', 'ReadWrite'); $r = New-Object IO.BinaryReader $fs
-        if ([Text.Encoding]::ASCII.GetString($r.ReadBytes(4)) -ne 'GGUF') { return $null }
-        [void]$r.ReadUInt32(); [void]$r.ReadUInt64(); $n = $r.ReadUInt64()
-        $size = @{ 0 = 1; 1 = 1; 2 = 2; 3 = 2; 4 = 4; 5 = 4; 6 = 4; 7 = 1; 10 = 8; 11 = 8; 12 = 8 }
-        for ($i = 0; $i -lt [Math]::Min($n, 16); $i++) {
-            $key = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); $t = $r.ReadUInt32()
-            if ($t -eq 8) { $v = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); if ($key -eq 'general.architecture') { return $v } }
-            elseif ($size.ContainsKey([int]$t)) { [void]$r.ReadBytes($size[[int]$t]) }
-            else { return $null }   # an array before the architecture: give up
-        }
-    } catch {} finally { if ($fs) { $fs.Dispose() } }
-    return $null
-}
-# A vision projector: the file llama.cpp loads with --mmproj so a model can see images. Either named *mmproj*, or a
-# GGUF whose header architecture is 'clip'. Shared by the model list, model picking and the Code model list, so a file
-# is recognised the same everywhere (a "(Vision)"-named file counts, not just "*mmproj*").
-function Test-VisionFile($full) {
-    if ([IO.Path]::GetFileName($full) -like '*mmproj*') { return $true }
-    return ([IO.Path]::GetExtension($full) -eq '.gguf' -and (Gguf-Arch $full) -eq 'clip')
-}
 function Model-List($kind) {
     $base = $ModelDirs[$kind]; $out = New-Object System.Collections.ArrayList
     if (-not (Test-Path -LiteralPath $base)) { return ,$out.ToArray() }
@@ -256,6 +232,7 @@ function Tick-ModelDownload($t) {
         [void](Notify 'studio' 'Model downloaded' $t.name 'studio')
     }
     if ($t.use) { Use-FinishedModel $t.group }
+    if ($t.status -eq 'done' -and $t.kind2 -eq 'llm') { Update-OcModels }
 }
 # A model downloaded "for Chat / Code" is several files (parts, a vision file). When the last one has ended, switch to
 # it if every part of the model arrived (a missing vision file only means it can't see images).
@@ -285,9 +262,14 @@ function Set-LlmFileSetting($role, $key, $value) {
     [IO.File]::WriteAllText("$LlmCfgDir\$role-model.json", ($cfg | ConvertTo-Json -Depth 5), $Utf8)
     $ModelCache.at = [DateTime]::MinValue
 }
+# Writes the downloaded models into OpenCode's settings, so its own chooser lists them (mode.ps1 rules: no restart, OpenCode
+# reads the file again by itself).
+function Update-OcModels {
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'rules') | Out-Null
+}
 # Makes a model file Chat's or Code's (chat-model.json / code-model.json). Its own name and the vision projector that
 # belongs to it (the vision file sharing the longest name prefix, >= 16 characters) come along; flags tuned for the
-# old model are dropped. Picking the other role's model copies its server settings too, so Chat and Code share one
+# old model are dropped. Picking the other role's model copies its name and server settings too, so Chat and Code share one
 # llama-server (no reload on switch). Back to the default model clears the overrides.
 function Set-LlmModel($role, $full) {
     $other = if ($role -eq 'chat') { 'code' } else { 'chat' }
@@ -298,25 +280,18 @@ function Set-LlmModel($role, $full) {
     if ($full -eq $def.gguf) { $cfg.Remove('gguf'); $cfg.Remove('name'); $cfg.Remove('mmproj') }
     else {
         $cfg['gguf'] = $full; $cfg['name'] = [IO.Path]::GetFileNameWithoutExtension(($file -replace '-00001-of-\d{5}\.gguf$', '.gguf'))
-        $best = ''; $bestLen = 15
-        foreach ($mp in @(Get-ChildItem -LiteralPath (Split-Path $full) -Filter '*.gguf' -File -ErrorAction SilentlyContinue)) {
-            if ((Same-Path $mp.FullName $full) -or -not (Test-VisionFile $mp.FullName)) { continue }
-            $n = 0; while ($n -lt [Math]::Min($mp.Name.Length, $file.Length) -and $mp.Name[$n] -eq $file[$n]) { $n++ }
-            # Named after the model ("My model-mmproj-F16.gguf"): its own, however short the name is.
-            $stem = $cfg['name']; if ($mp.Name.StartsWith($stem, [StringComparison]::OrdinalIgnoreCase) -and $mp.Name.Substring($stem.Length) -match '^[-_. (]*(mmproj|vision)') { $n = 1000 }
-            if ($n -gt $bestLen) { $bestLen = $n; $best = $mp.FullName }
-        }
-        $cfg['mmproj'] = $best
+        $cfg['mmproj'] = Find-LlmVision $full
         # The first model on this PC: nobody has tuned it for this card yet, so let llama.cpp place it.
         if (-not ($d -and $d['gguf']) -and -not $cfg.Contains('cpu_moe')) { $cfg['cpu_moe'] = -1 }
     }
     if ((Get-LlmCfg $role).gguf -ne $full -and $cfg.Contains('extra_args')) { $cfg.Remove('extra_args') }
     $o = Get-LlmCfg $other
-    if ($full -eq $o.gguf) { foreach ($k in 'ctx', 'cpu_moe', 'kv_type', 'extra_args') { $cfg[$k] = $o[$k] } }
+    if ($full -eq $o.gguf) { foreach ($k in 'name', 'ctx', 'cpu_moe', 'kv_type', 'extra_args') { $cfg[$k] = $o[$k] } }
     New-Item -ItemType Directory -Force -Path $LlmCfgDir | Out-Null
     [IO.File]::WriteAllText("$LlmCfgDir\$role-model.json", ($cfg | ConvertTo-Json -Depth 5), $Utf8)
     $ModelCache.at = [DateTime]::MinValue
     Log "$role model -> $file"
+    if ($role -eq 'code') { Update-OcModels }
     return (Get-LlmCfg $role)
 }
 # Voice / music / Clip engines keep their own model files (listed read-only in /gw/models, deletable one part at a time).
@@ -425,13 +400,13 @@ function Handle-Models($ctx, $m, $path) {
             foreach ($mv in $done) { try { [IO.File]::Move($mv[1], $mv[0]); if (Test-Path -LiteralPath "$($mv[1]).done") { [IO.File]::Move("$($mv[1]).done", "$($mv[0]).done") } } catch {} }   # all or nothing
             Send-Json $ctx 409 @{ error = $InUseMsg }; return $true
         }
-        $newFull = $moves[0][1]; $codeName = $false
+        $newFull = $moves[0][1]
         if ($kind -eq 'llm') {
             # GetFileName, not Split-Path -Leaf: a role with no model or no vision file has "" here, which Split-Path refuses
             # (it threw after the file was moved, so the other role kept pointing at the old name).
             foreach ($role in 'chat', 'code') {
                 $c = Get-LlmCfg $role
-                if ([IO.Path]::GetFileName($c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ($role -eq 'code') { $codeName = $true }; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
+                if ([IO.Path]::GetFileName($c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
                 if ([IO.Path]::GetFileName($c.mmproj) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.mmproj)) { Set-LlmFileSetting $role 'mmproj' $newFull }
             }
         } else {
@@ -439,8 +414,8 @@ function Handle-Models($ctx, $m, $path) {
             Rename-InModelsJson ($full.Substring($base.Length + 1) -replace '\\', '/') ($newFull.Substring($base.Length + 1) -replace '\\', '/')
         }
         Log "model renamed: $kind $oldLeaf -> $(Split-Path -Leaf $newFull)"
-        # code: OpenCode shows Code's model by the name in its own config, which is rewritten when its workspace restarts.
-        Send-Json $ctx 200 ([ordered]@{ ok = $true; path = ($newFull.Substring($ModelDirs[$kind].Length + 1) -replace '\\', '/'); code = $codeName }); return $true
+        if ($kind -eq 'llm') { Update-OcModels }
+        Send-Json $ctx 200 ([ordered]@{ ok = $true; path = ($newFull.Substring($ModelDirs[$kind].Length + 1) -replace '\\', '/') }); return $true
     }
     if ($path -eq '/gw/models/engine-delete') {
         $data = Read-Json $ctx; $key = [string]$data['key']; $dir = [string]$data['dir']
@@ -478,6 +453,7 @@ function Handle-Models($ctx, $m, $path) {
             try { foreach ($p in (Model-Parts $it.full)) { [IO.File]::Delete($p); if (Test-Path -LiteralPath "$p.done") { [IO.File]::Delete("$p.done") } }; [void]$gone.Add($it.rel); Log "model deleted: $kind $($it.rel)" }
             catch { [void]$failed.Add([ordered]@{ path = $it.rel; error = $InUseMsg }) }
         }
+        if ($kind -eq 'llm' -and $gone.Count) { Update-OcModels }
         Send-Json $ctx 200 ([ordered]@{ ok = $true; deleted = $gone.ToArray(); failed = $failed.ToArray() }); return $true
     }
     return $false

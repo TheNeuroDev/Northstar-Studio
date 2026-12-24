@@ -151,10 +151,8 @@ const Models = (() => {
       const to = inp.value.trim();
       if (!ok || !to || to === leaf) { render(); return; }
       try {
-        const r = await post('/gw/models/rename', { kind: k, path: f.path, to });
-        if (r.code) toast('Renamed. Code shows the new name once its workspace restarts (a reply in progress stops).', 'ok', 9000,
-          { label: 'Restart now', fn: () => post('/gw/code/settings/apply', {}).then(() => toast('Restarting the Code workspace…', 'info', 2400), e => toast(e.message, 'error')) });
-        else toast('Renamed. Settings that used it were updated.', 'ok', 2800);
+        await post('/gw/models/rename', { kind: k, path: f.path, to });
+        toast('Renamed. Settings that used it were updated.', 'ok', 2800);
       }
       catch (e) { toast(e.message, 'error'); }
       load();
