@@ -14,11 +14,18 @@ const Setup = (() => {
   async function open() {
     step = 0; name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this PC…'));
-    try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); }
+    try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); sizes(); }
     catch (e) {
       const again = btn('Try again', open), later = btn('Close', hide);
       box.replaceChildren(el('p', 'wc-wait', 'Setup could not start: ' + e.message), again, later);
     }
+  }
+  // How much room each part takes: slow to add up, so it is filled in after the screen is there.
+  async function sizes() {
+    try {
+      for (const c of (await req('/gw/setup?sizes=1')).checks) { const mine = info.checks.find(x => x.key === c.key); if (mine && mine.ok) mine.bytes = c.bytes; }
+    } catch { return; }
+    if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed', box)) draw();
   }
   function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; }
   // Finished or skipped: it won't open by itself again. A new app name is in the page's text, so that needs a reload.
@@ -92,7 +99,7 @@ const Setup = (() => {
           if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = c.bytes ? `Free ${size(c.bytes)}?` : 'Sure?'; return; }
           rm.disabled = true; rm.textContent = 'Removing…';
           try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Run Install.cmd again to add it back.`, 'ok', 4200); } catch (e) { say(e); }
-          try { info = await req('/gw/setup'); } catch {}
+          try { info = await req('/gw/setup'); sizes(); } catch {}
           draw();
         }, 'btn wc-rm');
         rm.setAttribute('aria-label', 'Remove ' + c.label); rm.title = 'Deletes its program and downloaded models. What you made, and your saved voices, stay.';
@@ -101,7 +108,7 @@ const Setup = (() => {
       r.append(t, acts); list.append(r);
     }
     body.append(list, el('small', 'md-note', 'Chat only needs the first part. Remove the ones you won\'t use to free space; what you made with them stays. Run Install.cmd again to add one back.'),
-      btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); } catch (x) { say(x); } draw(); }));
+      btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
   function model(body) {
