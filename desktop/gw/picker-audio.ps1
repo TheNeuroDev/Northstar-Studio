@@ -37,7 +37,7 @@ $AudioPickerCore = {
         $files = @(foreach ($f in @($tree)) {
             if ([string]$f['type'] -ne 'file') { continue }
             $l = $f['lfs']; $size = if ($l) { [long]$l['size'] } else { [long]$f['size'] }
-            @{ path = [string]$f['path']; bytes = $size; sha = $(if ($l) { [string]$l['oid'] } else { '' }) }
+            @{ path = [string]$f['path']; bytes = $size; sha = $(if ($l -and "$($l['oid'])" -notmatch '\*') { [string]$l['oid'] } else { '' }) }   # a gated repo shows its SHA-256 as ****
         })
         $repoCache[$r] = @{ repo = $id; info = $info; files = $files }
         return $repoCache[$r]
