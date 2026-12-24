@@ -987,10 +987,9 @@
 <dialog class="sheet" id="modelsSheet" aria-label="Models and files">
   <div class="sheet-head"><h3>Models <em>&amp; files</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body md-body">
-    <section><button class="btn" id="mdSetup" type="button">Run setup again</button></section>
-    <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
-    <section id="mdLlmEngSec"><h4>Chat &amp; Code engine</h4><div id="mdLlmEngine" class="md-engine"></div></section>
-    <section><h4>Chat &amp; Code models</h4><div id="mdLlm" class="md-list"></div></section>
+    <!-- Order: what you use most first (the models in use and how to change them), adding models, then what's on the
+         disk, then the rare and risky things (setup, uninstall). models.js fills each list. -->
+    <section id="mdLlmEngSec"><h4>Chat &amp; Code</h4><div id="mdLlmEngine" class="md-engine"></div><b class="md-sub">Models</b><div id="mdLlm" class="md-list"></div></section>
     <section><h4>Image &amp; video models</h4><button type="button" class="btn" id="mdFindImage">Find an image model for this PC</button><div id="mdImage" class="md-list"></div></section>
     <section id="mdEngSec" hidden><h4>Voice, music &amp; Clip models</h4><div id="mdEngines" class="md-list"></div></section>
     <section class="md-add"><h4>Add a model</h4>
@@ -1004,7 +1003,11 @@
       <div class="md-row md-dl" id="mdUpRow" hidden><div class="md-t"><small id="mdUpInfo"></small><div class="md-bar"><i id="mdUpBar"></i></div></div><button class="btn" id="mdUpCancel" type="button">Cancel</button></div>
       <div id="mdDownloads" class="md-list"></div>
     </section>
-    <section class="md-uninstall"><h4>Uninstall</h4><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></section>
+    <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
+    <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
+      <div class="md-end"><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></div>
+      <small class="md-note">Setup shows this PC's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
+    </section>
   </div>
 </dialog>
 
