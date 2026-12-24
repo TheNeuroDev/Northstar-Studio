@@ -28,19 +28,24 @@ const Cost = (() => {
   const WORK = { img_gen: 'Making an image', vid_gen: 'Making a video', voice: 'Reading text aloud', music: 'Making a song', clip: 'Cutting clips',
     cad: 'Designing a 3D part', upscale: 'Upscaling an image' };
   const ENGINE = { image: 'Studio image model', llm: 'Chat model', code: 'Code model', voice: 'Voice model', music: 'Music model' };
+  // The title puts the state first: "Idle: Chat and Voice - <model>", "Loading Model: <model>", "Running: <job> - <model>".
+  const USE = { image: 'Studio images', llm: 'Chat', code: 'Code', voice: 'Voice', music: 'Music' };
+  const engName = e => (UI.engines || {})[e] || ENGINE[e] || e;   // the voice and music engines' own names, when the desktop gives them
   function now(st) {
     if (!st) return { state: 'off', head: "Can't reach the desktop", sub: 'Nothing is known about what it is doing.' };
-    const name = st.engine === 'image' ? (st.profile_label ? `Studio image model (${st.profile_label})` : 'Studio image model')
-      : st.engine === 'llm' ? `Chat model${st.chat_model ? ` (${st.chat_model})` : ''}${st.talk ? ' and the voice' : ''}`
-      : st.engine === 'code' ? `Code model${st.code_model ? ` (${st.code_model})` : ''}` : ENGINE[st.engine] || '';
+    const model = st.engine === 'image' ? st.profile_label || ENGINE.image : st.engine === 'llm' ? st.chat_model || ENGINE.llm
+      : st.engine === 'code' ? st.code_model || ENGINE.code : st.engine && st.engine !== 'off' ? engName(st.engine) : '';
+    const use = st.engine === 'llm' && st.talk ? 'Chat and Voice' : USE[st.engine] || '';
     const jobs = [...new Set((st.running || []).map(w => WORK[w.kind]).filter(Boolean))];
     if (st.answering) jobs.unshift(st.engine === 'code' ? 'Code is answering' : 'Answering in Chat');
     if (st.agent_job) jobs.push('Code is making something in Studio');
-    if (jobs.length || st.busy) return { state: 'working', head: jobs.length ? jobs.join(' · ') : 'Working', sub: name ? `Using the ${name}.` : 'Running on the desktop.' };
+    if (jobs.length || st.busy) return { state: 'working', head: `Running: ${jobs.length ? jobs.join(' · ') : 'Working'}${model ? ' - ' + model : ''}`, sub: 'It uses the GPU until this is done.' };
     const sw = st.switching;
-    if (sw && !['done', 'error'].includes(sw.stage)) return { state: 'loading', head: `Loading the ${ENGINE[sw.engine] || sw.engine}`, sub: 'Nothing is being made yet.' };
-    if (st.engine !== 'off') return { state: 'loaded', head: st.ready ? `${name ? name[0].toUpperCase() + name.slice(1) : 'A model'} loaded` : `Starting the ${name || 'model'}`, sub: 'Waiting for you, not working on anything. It holds GPU memory until you free it (the power button at the top).' };
-    return { state: 'idle', head: `${BRAND.appName} is idle`, sub: st.parked ? 'Nothing loaded: the GPU was freed. The PC itself is still on.' : 'Nothing loaded and nothing running. The PC itself is still on.' };
+    if (sw && !['done', 'error'].includes(sw.stage)) return { state: 'loading', head: `Loading Model: ${engName(sw.engine)}`, sub: 'Nothing is being made yet.' };
+    if (st.engine && st.engine !== 'off') return st.ready
+      ? { state: 'loaded', head: `Idle: ${use || 'Loaded'}${model ? ' - ' + model : ''}`, sub: 'Waiting for you, not working on anything. It holds GPU memory until you free it (the power button at the top).' }
+      : { state: 'loading', head: `Loading Model: ${model || 'a model'}`, sub: 'Nothing is being made yet.' };
+    return { state: 'idle', head: 'Idle: nothing loaded', sub: st.parked ? 'The GPU was freed. The PC itself is still on.' : 'Nothing loaded and nothing running. The PC itself is still on.' };
   }
   function live(st) {
     const box = $('#costLive'); if (!box) return;

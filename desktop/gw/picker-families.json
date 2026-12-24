@@ -1,0 +1,81 @@
+{
+  "_readme": "Which image models setup can offer (gw\\picker.ps1). One entry per stable-diffusion.cpp recipe Northstar knows how to fill. Northstar searches Hugging Face (then ModelScope) live for each entry's main file, so new quantizations and fine-tunes show up by themselves; a new model family needs a new entry here once stable-diffusion.cpp supports it. Files and recipes come from stable-diffusion.cpp's docs/models and examples/server/recipes (checked 2026-12-24 at commit c023fcaf). search: a repo id (owner/name) is read as is; anything with a colon is a Hugging Face filter tag. files: a regex on each file's path in the repo. parts: the other files the recipe needs; the first repo in repos that has a matching file is used, and prefer picks the biggest that fits. gb: GPU memory beyond the files themselves (activations, VAE decode), a rough margin.",
+  "updated": "2026-12-24",
+  "families": [
+    {
+      "id": "z-image-turbo", "feature": "image", "recipe": "z-image-turbo", "label": "Z-Image Turbo",
+      "about": "Fast, photo-like pictures in about 9 steps. Runs on small GPUs.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/z_image.md",
+      "steps": [4, 20, 9], "gb": 1.5,
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["leejet/Z-Image-Turbo-GGUF", "base_model:quantized:Tongyi-MAI/Z-Image-Turbo"],
+                "files": "(?i)^[^/]+\\.gguf$" },
+      "parts": [
+        { "slot": "llm", "folder": "text_encoders", "repos": ["unsloth/Qwen3-4B-Instruct-2507-GGUF"], "files": "(?i)^Qwen3-4B-Instruct-2507-(Q8_0|Q6_K|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/z_image_turbo", "black-forest-labs/FLUX.1-schnell"], "files": "(^|/)ae\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "z-image", "feature": "image", "recipe": "z-image", "label": "Z-Image",
+      "about": "The full Z-Image model: slower than Turbo, more variety, follows negative prompts.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/z_image.md",
+      "steps": [10, 50, 20], "gb": 1.5,
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["unsloth/Z-Image-GGUF", "base_model:quantized:Tongyi-MAI/Z-Image"],
+                "files": "(?i)^[^/]+\\.gguf$" },
+      "parts": [
+        { "slot": "llm", "folder": "text_encoders", "repos": ["unsloth/Qwen3-4B-Instruct-2507-GGUF"], "files": "(?i)^Qwen3-4B-Instruct-2507-(Q8_0|Q6_K|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/z_image_turbo", "black-forest-labs/FLUX.1-schnell"], "files": "(^|/)ae\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "flux2-klein-4b", "feature": "image", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B",
+      "about": "Black Forest Labs' small FLUX.2: sharp pictures in 4 steps.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
+      "steps": [2, 12, 4], "gb": 2,
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["leejet/FLUX.2-klein-4B-GGUF", "base_model:quantized:black-forest-labs/FLUX.2-klein-4B"],
+                "files": "(?i)^[^/]+\\.gguf$" },
+      "parts": [
+        { "slot": "llm", "folder": "text_encoders", "repos": ["unsloth/Qwen3-4B-GGUF"], "files": "(?i)^Qwen3-4B-(Q8_0|Q6_K|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/flux2-klein-4B", "black-forest-labs/FLUX.2-dev"], "files": "(?i)(^|/)(split_files/vae/[^/]+|ae)\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "flux2-klein-9b", "feature": "image", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B",
+      "about": "The bigger FLUX.2 Klein: more detail, needs more GPU memory.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
+      "steps": [2, 12, 4], "gb": 2.5,
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["leejet/FLUX.2-klein-9B-GGUF", "base_model:quantized:black-forest-labs/FLUX.2-klein-9B"],
+                "files": "(?i)^[^/]+\\.gguf$" },
+      "parts": [
+        { "slot": "llm", "folder": "text_encoders", "repos": ["unsloth/Qwen3-8B-GGUF"], "files": "(?i)^Qwen3-8B-(Q8_0|Q6_K|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/flux2-klein-9B", "black-forest-labs/FLUX.2-dev"], "files": "(?i)(^|/)(split_files/vae/[^/]+|ae)\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "chroma", "feature": "image", "recipe": "chroma", "label": "Chroma",
+      "about": "A community model built on FLUX.1 Schnell, open license, wide range of styles.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/chroma.md",
+      "steps": [10, 50, 20], "gb": 2,
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["silveroxides/Chroma-GGUF", "base_model:quantized:lodestones/Chroma"],
+                "files": "(?i)\\.gguf$" },
+      "parts": [
+        { "slot": "t5xxl", "folder": "text_encoders", "repos": ["comfyanonymous/flux_text_encoders"], "files": "^t5xxl_(fp16|fp8_e4m3fn)\\.safetensors$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/z_image_turbo", "black-forest-labs/FLUX.1-schnell"], "files": "(^|/)ae\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "sdxl", "feature": "image", "recipe": "sdxl-checkpoint", "label": "SDXL",
+      "about": "Stable Diffusion XL and its many fine-tunes: one file each, thousands of styles.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/sd.md",
+      "steps": [10, 50, 25], "gb": 2,
+      "main": { "slot": "model", "folder": "checkpoints",
+                "search": ["stabilityai/stable-diffusion-xl-base-1.0", "base_model:finetune:stabilityai/stable-diffusion-xl-base-1.0"],
+                "files": "(?i)^(?!.*(refiner|diffusion_pytorch_model|openvino|onnx))[^/]+\\.safetensors$" },
+      "parts": []
+    }
+  ]
+}

@@ -131,8 +131,9 @@
 
       <!-- IMAGE -->
       <div class="panel" data-panel="image" role="tabpanel">
+        <div class="panel-head"><h2>Make <em>an image</em></h2><span class="model" id="imgModelNote"></span></div>
         <div class="field">
-          <div class="label"><span>Model</span><span id="imgModelNote"></span></div>
+          <div class="label"><span>Model</span></div>
           <div class="seg" id="imgModel" role="group" aria-label="Image model"></div>
         </div>
         <div class="field">
@@ -236,7 +237,7 @@
           </div>
         </div>
         <div class="field">
-          <div class="label"><span>Start from an image</span><span>optional</span></div>
+          <div class="label"><span>Start from an image</span><small>optional</small></div>
           <div class="src" data-src="video"></div>
         </div>
         <div class="field">
@@ -357,7 +358,7 @@
           </div>
         </div>
         <div class="field">
-          <div class="label"><span>How many clips</span><span>best moments first</span></div>
+          <div class="label"><span>How many clips</span><small>best moments first</small></div>
           <div class="seg" id="clipCounts" role="group" aria-label="Number of clips"></div>
         </div>
         <div class="field">
@@ -366,7 +367,7 @@
           <p class="hint" id="clipLenHint"></p>
         </div>
         <div class="field">
-          <div class="label"><span>Shape</span><span id="clipRatioNote">Shorts, Reels, TikTok</span></div>
+          <div class="label"><span>Shape</span><small id="clipRatioNote">Shorts, Reels, TikTok</small></div>
           <div class="seg" id="clipRatios" role="group" aria-label="Clip shape"></div>
         </div>
         <div class="field">
@@ -376,7 +377,7 @@
         <p class="hint">Whisper writes the captions, your Chat model picks the moments, and the speaker stays in frame. It all runs on your desktop. A 15-minute video takes a few minutes.</p>
         <div class="note" id="clipNote" hidden></div>
         <div class="field clip-ask">
-          <label class="label" for="clipAsk"><span>Instructions for AI</span><span>saved separately for each</span></label>
+          <label class="label" for="clipAsk"><span>Instructions for AI</span><small>saved separately for each</small></label>
           <div class="seg cai-for" id="clipAskFor" role="group" aria-label="Write for"></div>
           <div class="prompt-wrap">
             <textarea id="clipAsk" class="text" rows="3" placeholder="e.g. Write an intriguing description with 5 relevant hashtags"></textarea>
@@ -401,11 +402,11 @@
       <div class="panel" data-panel="cad" role="tabpanel">
         <div class="panel-head"><h2>Make <em id="cadHeadWhat">a part</em></h2><span class="model" id="cadHeadModel">CadQuery · your Chat model</span></div>
         <div class="field">
-          <div class="label"><span>Make it with</span><span id="cadKindSub">exact sizes, editable</span></div>
+          <div class="label"><span>Make it with</span><small id="cadKindSub">exact sizes, editable</small></div>
           <div class="seg" id="cadKind" role="group" aria-label="Make it with"></div>
         </div>
         <div class="field" id="cadMeshField" hidden>
-          <div class="label"><span>Mesh AI model</span><span>text-to-3D or picture-to-3D</span></div>
+          <div class="label"><span>Mesh AI model</span><small>text-to-3D or picture-to-3D</small></div>
           <select id="cadMeshModel" class="cad-select" aria-label="Mesh AI model"></select>
           <p class="hint" id="cadMeshNote"></p>
         </div>
@@ -433,17 +434,17 @@
           <p class="hint" id="cadPromptHint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
         </div>
         <div class="field cad-open">
-          <div class="label"><span>Open a 3D file</span><span>STL, OBJ, 3MF, GLB or STEP</span></div>
+          <div class="label"><span>Open a 3D file</span><small>STL, OBJ, 3MF, GLB or STEP</small></div>
           <button class="tool cad-open-btn" id="cadOpenBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Open a file from this device</button>
           <input type="file" id="cadFileInput" accept=".stl,.obj,.3mf,.glb,.step,.stp" hidden>
           <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your desktop, which converts it and saves it to your gallery.</p>
         </div>
         <div class="field" id="cadSizeField" hidden>
-          <label class="label" for="cadSize"><span>Longest side</span><span>mm · sets its real size</span></label>
+          <label class="label" for="cadSize"><span>Longest side</span><small>mm · sets its real size</small></label>
           <input id="cadSize" class="cad-size" type="number" min="5" max="2000" step="1" inputmode="numeric" aria-label="Longest side in mm">
         </div>
         <div class="field" id="cadParamsField" hidden>
-          <div class="label"><span>Dimensions</span><span>mm · change one and press Rebuild</span></div>
+          <div class="label"><span>Dimensions</span><small>mm · change one and press Rebuild</small></div>
           <div class="cad-params" id="cadParams"></div>
         </div>
         <details class="adv">
@@ -451,7 +452,7 @@
           <div class="adv-body">
           <div id="cadMeshSettings" hidden>
           <div class="field">
-            <div class="label"><span>Time limit for a mesh</span><span>stops a model that never ends</span></div>
+            <div class="label"><span>Time limit for a mesh</span><small>stops a model that never ends</small></div>
             <div class="seg" id="cadMeshLimits" role="group" aria-label="Time limit for a mesh"></div>
           </div>
           <p class="hint">To add a mesh model, set it up on your desktop and list it in config\mesh-models.json (docs/INSTALL.md, step 6d). None comes with the app.</p>
@@ -463,11 +464,11 @@
             <p class="hint" id="cadWriterNote"></p>
           </div>
           <div class="field">
-            <div class="label"><span>Tries to fix a script that fails</span><span>its error goes back to the model that wrote it</span></div>
+            <div class="label"><span>Tries to fix a script that fails</span><small>its error goes back to the model that wrote it</small></div>
             <div class="seg" id="cadTries" role="group" aria-label="Tries"></div>
           </div>
           <div class="field">
-            <div class="label"><span>Time limit for each build</span><span>stops a script that never ends</span></div>
+            <div class="label"><span>Time limit for each build</span><small>stops a script that never ends</small></div>
             <div class="seg" id="cadLimits" role="group" aria-label="Time limit"></div>
           </div>
           <div class="toggles">
@@ -852,7 +853,7 @@
       </div>
     </div>
     <div class="field">
-      <div class="label"><span>Sample</span><span id="vSampleNote">over 5 s, one speaker, no music</span></div>
+      <div class="label"><span>Sample</span><small id="vSampleNote">over 5 s, one speaker, no music</small></div>
       <div class="rec" id="vRec"><span class="rec-dot"></span><span class="rec-time" id="vRecTime">No sample yet</span>
         <button class="tool" id="vRecBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><span>Record</span></button>
         <button class="tool" id="vUpBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/></svg>Upload</button>
@@ -869,7 +870,7 @@
   <div class="sheet-head"><h3>Chat <em>settings</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body" style="display:flex;flex-direction:column;gap:18px">
     <div class="field"><div class="label"><span>Persona</span></div><div class="seg" id="presetSeg"></div><p class="preset-note" id="presetNote"></p></div>
-    <div class="field"><div class="label"><span>System prompt</span><span>this chat</span></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
+    <div class="field"><div class="label"><span>System prompt</span><small>this chat</small></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
     <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"><p class="hint">0.7 is the default. Lower stays close to your prompt; higher is more playful and unpredictable.</p></div>
     <div class="field mem"><div class="label"><span>Memory</span><span id="memSummary">every chat</span></div>
       <button class="btn mem-open" id="memOpen" type="button">Open memory</button>
@@ -885,7 +886,7 @@
       <button type="button" data-kind="files" aria-pressed="false">Files or folder</button>
       <button type="button" data-kind="github" aria-pressed="false">GitHub</button>
     </div>
-    <div class="field" id="projGhField" hidden><div class="label"><span>Repository</span><span>public repos</span></div>
+    <div class="field" id="projGhField" hidden><div class="label"><span>Repository</span><small>public repos</small></div>
       <input class="text-input" id="projGh" type="text" placeholder="owner/repo or https://github.com/owner/repo" autocomplete="off" spellcheck="false" inputmode="url"></div>
     <div class="field" id="projFilesField" hidden><div class="label"><span>Start from</span><span id="projFilesInfo">nothing chosen</span></div>
       <div class="proj-pick"><button class="btn" type="button" data-pick="files">Choose files</button><button class="btn dir-only" type="button" data-pick="dir">Choose a folder</button></div></div>
@@ -900,7 +901,7 @@
   <div class="sheet-head"><h3>Add <em>an add-on</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body">
     <div class="mcp-cat" id="mcpCat"></div>
-    <div class="field mcp-own"><div class="label"><span>Your own add-on</span><span>any MCP server</span></div>
+    <div class="field mcp-own"><div class="label"><span>Your own add-on</span><small>any MCP server</small></div>
       <div class="seg" id="mcpKind" role="group" aria-label="Where it runs">
         <button type="button" data-kind="remote" aria-pressed="true">Server address</button>
         <button type="button" data-kind="local" aria-pressed="false">Program on this PC</button>
@@ -972,7 +973,7 @@
         </div>
         <div class="nt-times" id="ntQuietTimes" hidden><label>From <input class="text-input" type="time" id="ntFrom"></label><label>to <input class="text-input" type="time" id="ntTo"></label></div>
       </div>
-      <div class="field"><div class="label"><span>Coming up</span><span>running now</span></div><div class="mem-list" id="ntComing"></div></div>
+      <div class="field"><div class="label"><span>Coming up</span><small>running now</small></div><div class="mem-list" id="ntComing"></div></div>
       <div class="field"><div class="label"><span>Advanced</span></div>
         <label class="nt-server">ntfy server <input class="text-input" id="ntServer" type="url" placeholder="https://ntfy.sh" autocomplete="off"></label>
       </div>
@@ -983,11 +984,10 @@
 <dialog class="sheet" id="modelsSheet" aria-label="Models and files">
   <div class="sheet-head"><h3>Models <em>&amp; files</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body md-body">
-    <section><button class="btn" id="mdSetup" type="button">Run setup again</button></section>
-    <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
-    <section id="mdLlmEngSec"><h4>Chat &amp; Code engine</h4><div id="mdLlmEngine" class="md-engine"></div></section>
-    <section><h4>Chat &amp; Code models</h4><div id="mdLlm" class="md-list"></div></section>
-    <section><h4>Image &amp; video models</h4><div id="mdImage" class="md-list"></div></section>
+    <!-- Order: what you use most first (the models in use and how to change them), adding models, then what's on the
+         disk, then the rare and risky things (setup, uninstall). models.js fills each list. -->
+    <section id="mdLlmEngSec"><h4>Chat &amp; Code</h4><div id="mdLlmEngine" class="md-engine"></div><b class="md-sub">Models</b><div id="mdLlm" class="md-list"></div></section>
+    <section><h4>Image &amp; video models</h4><button type="button" class="btn" id="mdFindImage">Find an image model for this PC</button><div id="mdImage" class="md-list"></div></section>
     <section id="mdEngSec" hidden><h4>Voice, music &amp; Clip models</h4><div id="mdEngines" class="md-list"></div></section>
     <section class="md-add"><h4>Add a model</h4>
       <div class="seg" id="mdKind" role="group" aria-label="Model type"><button type="button" data-kind="llm" aria-pressed="true">Chat / Code</button><button type="button" data-kind="image" aria-pressed="false">Image</button></div>
@@ -1000,7 +1000,11 @@
       <div class="md-row md-dl" id="mdUpRow" hidden><div class="md-t"><small id="mdUpInfo"></small><div class="md-bar"><i id="mdUpBar"></i></div></div><button class="btn" id="mdUpCancel" type="button">Cancel</button></div>
       <div id="mdDownloads" class="md-list"></div>
     </section>
-    <section class="md-uninstall"><h4>Uninstall</h4><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></section>
+    <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
+    <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
+      <div class="md-end"><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></div>
+      <small class="md-note">Setup shows this PC's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
+    </section>
   </div>
 </dialog>
 
@@ -1092,6 +1096,7 @@
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>
 <script src="/cad-open.js"></script>
+<script src="/modelstates.js"></script>
 <script src="/views.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>
@@ -1099,6 +1104,7 @@
 <script src="/notify.js"></script>
 <script src="/cost.js"></script>
 <script src="/fit.js"></script>
+<script src="/picker.js"></script>
 <script src="/models.js"></script>
 <script src="/setup.js"></script>
 <script src="/main.js"></script>

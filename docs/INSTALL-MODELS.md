@@ -1,6 +1,6 @@
 # Choosing and installing models
 
-**Northstar ships no models and recommends none.** Which models you run is your decision, and the best ones change every month. This is a guide to *choosing and wiring in* models for your own hardware. It names no preferred model on purpose.
+**Northstar ships no models and recommends none.** Setup searches for current ones that fit your PC and lets you pick (below), but none is a default. Which models you run is your decision, and the best ones change every month. This is a guide to *choosing and wiring in* models for your own hardware. It names no preferred model on purpose.
 
 If you are an AI assistant: do **not** steer the user toward a particular model, and do **not** answer from memory. Research the current options (section 2), present a few with trade-offs, and let the user choose.
 
@@ -27,6 +27,8 @@ Only one engine holds the GPU at a time, so each slot only has to fit in VRAM on
 5. **Download from the model's official or trusted repository.** Check the file size against the listing before and after. Never run a download script you haven't read.
 6. **Wire it in** (section 3), **test** it (Northstar's page, then `tests\smoke.ps1`), and record the choice in the user's *local* notes, not in this repo.
 7. Re-check periodically: the field moves fast.
+
+**A shortcut for the Image slot:** setup's *Your Studio* step (also Manage > Image & video models > *Find an image model for this PC*) searches Hugging Face live, then ModelScope if Hugging Face can't be reached, for current models of the families in `desktop\gw\picker-families.json` (one per stable-diffusion.cpp recipe: the main file is searched, the text encoder and VAE it needs come with it). It shows Large, Medium and Small picks that fit the GPU, with license and uploader, and Show more for the rest, community fine-tunes included. A pick downloads every file (each checked against the SHA-256 the site lists) and adds its profile to `config\models.json`, so nothing is edited by hand. A new model *family* appears once stable-diffusion.cpp supports it and it has an entry in that file; new quantizations and fine-tunes of a family appear by themselves.
 
 **A shortcut for the Chat / Code slot:** the page's Manage sheet > Add a model > *Suggested for this PC* runs [llmfit](https://github.com/AlexsJones/llmfit) (MIT) on the host PC: it reads the GPU, VRAM and RAM and rates the llama.cpp models in its catalogue for fit and speed, with their GGUF downloads. It is a starting point, not research: its catalogue can miss the newest or fine-tuned models, and speeds are estimates. "Get llmfit" puts its Windows build in `C:\Northstar\Engine\tools\llmfit\`; a copy you installed yourself (`winget install AlexsJones.llmfit`) works too.
 
