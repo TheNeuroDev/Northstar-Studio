@@ -336,6 +336,7 @@ const Models = (() => {
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open({ again: true }); };
+  $('#mdFindImage').onclick = () => { sheet.close(); Setup.open({ again: true, step: 'studio' }); };   // the live picker (picker.js)
 
   // Uninstall Northstar (gw\setup.ps1 /gw/uninstall): shows tools\uninstall.ps1's plan first. Removing works only on the
   // PC that runs Northstar, as its own Windows user; anywhere else the sheet shows the command to run there.
