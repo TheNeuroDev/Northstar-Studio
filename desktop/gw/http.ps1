@@ -201,6 +201,9 @@ function Begin-Request($ctx) {
         Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): unknown host name '$(([string]$req.UserHostName) -replace '[^\w.:\[\]-]', '?')'"
         Send-Json $ctx 403 @{ error = "Northstar only answers to this PC's own address and the tailnet name in config\northstar.json (publicHost). Open it at http://127.0.0.1:1240 or set publicHost." }; return
     }
+    # Who: you at this PC, your tailnet (allowedTailnetUsers), not other Windows users (gw\agentguard.ps1 Test-Access).
+    $no = Test-Access $req
+    if ($no) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $no"; Send-Json $ctx 403 @{ error = 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\northstar.json.' }; return }
     if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
         if ($req.ContentLength64 -gt $BodyMax) { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." }; return }
         $ms = New-Object IO.MemoryStream

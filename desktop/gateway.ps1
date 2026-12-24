@@ -32,6 +32,7 @@
 #   POST /gw/cad      {prompt, from?, params?, tries?, limit?, check?} -> {task}   Studio > 3D Models: CAD part (gw\cad.ps1; a prompt needs engine llm), or {mesh: id, prompt, image?, size?} for a mesh model (gw\mesh.ps1; frees the GPU)
 #   POST /gw/cad/cancel {task}
 #   GET  /gw/health                 is Northstar OK? errors, disk, leftovers (gw\health.ps1)
+#   GET  /gw/whoami                 {who: owner|tailnet|other|unknown, login, limited}   who this device is to Northstar (gw\agentguard.ps1)
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
