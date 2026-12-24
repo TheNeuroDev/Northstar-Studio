@@ -58,7 +58,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
 
 - **Gallery:** everything you've made, newest first, ready to download or share from your phone.
 - **Manage:** see what's using your disk, add models by link or upload, and get suggestions sized for your GPU and RAM.
-- **Welcome screen:** on the first start it checks your PC, suggests a model that fits, and lets you name the app and pick its color.
+- **Welcome screen:** on the first start it checks your PC, lets you remove parts you won't use, suggests models that fit, and lets you pick the app's color.
 - **Memory:** Chat and Code share notes they save for you, and you can read or forget any of them.
 - **Phone pings:** an optional nudge when a render finishes or Code needs your OK.
 - **Power and cost:** see what your GPU is costing you in electricity.
@@ -81,15 +81,15 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 ```
  laptop / phone  ──(Tailscale, private)──►  desktop PC
    browser or                                 gateway.ps1  :1240  (serves the page, switches engines)
-   NorthstarLauncher.pyw                           ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
-                                               ├─ llama-server:8099  chat + code LLM (llama.cpp)
+   NorthstarLauncher.pyw                       ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
+                                               ├─ llama-server:8099  chat + code LLM (llama.cpp, or Magnitude)
                                                ├─ voice       :8002  Chatterbox-Turbo
                                                ├─ speech      :8003  Talk: Parakeet + Kokoro (CPU)
                                                ├─ music       :8001  ACE-Step 1.5
                                                └─ OpenCode    :4096  behind the sign-in gate :4097
 ```
 
-- One GPU engine runs at a time. The page switches them for you.
+- One GPU engine runs at a time (Talk is the exception: it runs the Chat model and the voice together). The page switches them for you.
 - The gateway only answers `127.0.0.1`. `tailscale serve` publishes it to your tailnet over HTTPS. Nothing is open to the internet.
 
 </details>
@@ -127,10 +127,11 @@ A promise is only worth something if it's exact, so here is everything that can 
 | What | Where it goes |
 | --- | --- |
 | Prompts, chats, creations, uploads, memory, logins | Stay on your PC (and your own laptop, if you turn on the mirror) |
-| Model downloads | Only when you start one. A Hugging Face token, if you use one, goes only to huggingface.co |
+| Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list. A Hugging Face token, if you use one, goes only to huggingface.co |
+| Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your PC |
 | Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and you can leave the details out |
 | Your phone and laptop | Reach the page over Tailscale, between your own devices |
-| The Code agent | Its file tools stay in its project folder. Shell commands ask first by default, and an approved command can use the internet |
+| The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your PC (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
 
 Keep your own setup in a **`Northstar` folder on your own machine** (for example `C:\Northstar`): config, secrets, models, outputs, chats and notes about your hardware. None of it belongs in git, and `.gitignore` already blocks the usual suspects.
 
@@ -142,7 +143,7 @@ Keep your own setup in a **`Northstar` folder on your own machine** (for example
 
 - The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
 - POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
-- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `tools\uninstall.ps1` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
+- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `Uninstall.cmd` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
 - Never commit `northstar.config.json`, `C:\Northstar\Engine\config\northstar.json`, anything in `secrets\`, or model files.
 
 Each protection layer, with a check you can run, is in [docs/SECURITY.md](docs/SECURITY.md).
@@ -151,7 +152,7 @@ Each protection layer, with a check you can run, is in [docs/SECURITY.md](docs/S
 
 ## Your models, your call
 
-Northstar ships no models and recommends none. You pick the ones that suit your hardware: [docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md) shows how to research, filter and wire them in.
+Northstar ships no models. The welcome screen suggests ones that fit your PC, from [llmfit](https://github.com/AlexsJones/llmfit)'s public list, and you pick. To choose your own: [docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md) shows how to research, filter and wire them in.
 
 > [!CAUTION]
 > Northstar runs models and model files that you choose and download yourself. Model files can contain code, so only use files from sources you trust. Northstar and its authors are not responsible for anything a model or model file you bring does, including malicious code. Each model also has its own license, and some are non-commercial or research-only: check it before you use a model's output commercially.
@@ -171,8 +172,9 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 | `desktop/web/` | The page: `index.html` plus small scripts and styles split by area (map in `AGENTS.md` section 9). |
 | `desktop/tools/` | Setup and download scripts, Code sign-in gate. |
 | `desktop/config/` | Model settings + `*.example.json` templates. |
-| `scripts/` | Laptop-side: deploy, login change, mirror, backup, and `check-before-push.ps1` (run before every push). |
-| `tests/` | Smoke test + Playwright end-to-end tests (`NORTHSTAR_URL` must be set). |
+| `Install.cmd`, `Uninstall.cmd` | Install or update Northstar, and remove it (`scripts/install.ps1`, `desktop/tools/uninstall.ps1`). |
+| `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Second-PC mirror and backup: `scripts/extras/`. |
+| `tests/` | `tests\run.ps1 fast` runs the checks that need no running desktop; `smoke` and `live` run against your desktop. |
 | `NorthstarLauncher.pyw` | Laptop launcher (private app window). |
 | `laptop/code/opencode.json` | Example OpenCode client config pointing at your desktop's model. |
 | `AGENTS.md` | Guide for AI assistants working on or supporting Northstar. |
