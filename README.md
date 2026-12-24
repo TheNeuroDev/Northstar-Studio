@@ -41,11 +41,11 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
   <tr>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
-      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips, 3D CAD parts and experimental video. Your GPU does the work, and the files never leave home.</p>
+      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, 3D CAD parts, video, and captioned clips cut from your videos. Your GPU does the work, and the files never leave home. Video needs the strongest GPU: see [INSTALL-MODELS](docs/INSTALL-MODELS.md#image--video).</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">
-      <p><b>Chat.</b> A private chat with the model you picked. Switch models mid-conversation, and keep your history on your desktop.</p>
+      <p><b>Chat.</b> A private chat with the model you picked. Hold the mic to talk, and it answers out loud. Switch models mid-conversation, and keep your history on your desktop.</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-code.svg" alt="Code" width="100%">
@@ -58,7 +58,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
 
 - **Gallery:** everything you've made, newest first, ready to download or share from your phone.
 - **Manage:** see what's using your disk, add models by link or upload, and get suggestions sized for your GPU and RAM.
-- **Welcome screen:** on the first start it checks your PC, suggests a model that fits, and lets you name the app and pick its color.
+- **Welcome screen:** on the first start it checks your PC, lets you remove parts you won't use, suggests models that fit, and lets you pick the app's color.
 - **Memory:** Chat and Code share notes they save for you, and you can read or forget any of them.
 - **Phone pings:** an optional nudge when a render finishes or Code needs your OK.
 - **Power and cost:** see what your GPU is costing you in electricity.
@@ -81,15 +81,15 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 ```
  laptop / phone  ──(Tailscale, private)──►  desktop PC
    browser or                                 gateway.ps1  :1240  (serves the page, switches engines)
-   NorthstarLauncher.pyw                           ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
-                                               ├─ llama-server:8099  chat + code LLM (llama.cpp)
+   NorthstarLauncher.pyw                       ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
+                                               ├─ llama-server:8099  chat + code LLM (llama.cpp, or Magnitude)
                                                ├─ voice       :8002  Chatterbox-Turbo
                                                ├─ speech      :8003  Talk: Parakeet + Kokoro (CPU)
                                                ├─ music       :8001  ACE-Step 1.5
                                                └─ OpenCode    :4096  behind the sign-in gate :4097
 ```
 
-- One GPU engine runs at a time. The page switches them for you.
+- One GPU engine runs at a time (Talk is the exception: it runs the Chat model and the voice together). The page switches them for you.
 - The gateway only answers `127.0.0.1`. `tailscale serve` publishes it to your tailnet over HTTPS. Nothing is open to the internet.
 
 </details>
@@ -98,62 +98,27 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 
 ## Quick start
 
-About an hour, mostly downloads. Grab a coffee while the models arrive.
+Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
 
-1. **Check your PC:** Windows 10 or 11, an NVIDIA GPU, and free disk space for the models you pick.
-2. **Make the folders:** create `C:\Northstar\Engine` and copy this repo's `desktop\` into it.
-3. **Add the engines:** the CUDA builds of llama.cpp and stable-diffusion.cpp.
-4. **Start the gateway** and open `http://127.0.0.1:1240`. The Welcome screen checks your PC and suggests a model that fits.
-5. **Take it with you (optional):** publish it to your tailnet with `tailscale serve` and open it from your phone.
+**Download the ZIP**
 
-> [!TIP]
-> Prefer to let an AI assistant do it? Point it at [docs/INSTALL.md](docs/INSTALL.md), a step-by-step runbook with a check after each step.
+> **Why "Unblock"?** Windows marks files downloaded from the internet. Because `Install.cmd` is a plain script, which can't carry a publisher's signature, Windows would then warn "Unknown publisher" before it runs. Unblocking the ZIP before you extract it removes that mark, so the warning doesn't appear. Skipped it? Click **Run** (or **More info**, then **Run anyway**). The whole installer is [`Install.cmd`](Install.cmd) and [`scripts/install.ps1`](scripts/install.ps1), if you'd like to read it first.
 
-<details>
-<summary><b>Full setup, step by step</b></summary>
+1. Download the newest ZIP from [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases), or **Code > Download ZIP** at the top of this page.
+2. Right-click the ZIP > **Properties** > tick **Unblock** > **OK**.
+3. Extract it to a folder you'll keep.
+4. Double-click **`Install.cmd`** and click **Yes** when Windows asks for administrator rights.
+5. When it asks, say yes to a Northstar shortcut on your Desktop and Start menu. Northstar opens in your browser when the install is done: follow the welcome screen.
 
-**What you need**
+**Or use git, in a terminal**
 
-- **One PC**: Windows 10/11, NVIDIA GPU, free disk for models (size depends on the models you pick).
-- **Optional, for remote access and the Code workspace:** Tailscale (free personal plan is fine) with MagicDNS and HTTPS certificates turned on. The Code workspace needs the HTTPS address even on one PC.
-- **Optional, for a second machine:** OpenSSH Server on the host PC for deploying, and on the laptop Windows + Python 3.11 for the launcher app.
+1. `git clone https://github.com/TheNeuroDev/Northstar-Studio.git`
+2. `cd Northstar-Studio`
+3. `.\Install.cmd`, then answer its two questions (go ahead, and add shortcuts).
+4. Northstar opens in your browser when the install is done: follow the welcome screen.
 
-Do these in order. Each step is one thing.
+Later, open Northstar from its Desktop or Start menu shortcut. Run `Install.cmd` again any time to update. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
 
-### 1. Desktop folders
-1. Make `C:\Northstar\Engine` (the engine folder; any plain path works, everything follows the folder it's in).
-2. Copy this repo's `desktop\` contents into `C:\Northstar\Engine` (or use `scripts\deploy.ps1` from a laptop, step 6).
-3. Copy `desktop\config\northstar.example.json` to `C:\Northstar\Engine\config\northstar.json` and set `publicHost` to your desktop's tailnet name.
-
-### 2. Engines
-Download the release builds into these folders:
-- llama.cpp (CUDA build) → `C:\Northstar\Engine\llama.cpp\` (needs `llama-server.exe`)
-- stable-diffusion.cpp (CUDA build) → `C:\Northstar\Engine\sd\` (needs `sd-server.exe`)
-
-### 3. Models
-Northstar ships no models and recommends none. Pick the ones that suit your hardware: see **[docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md)** (how to research, filter and wire them in). Then point `C:\Northstar\Engine\config\chat-model.json` / `code-model.json` at your chosen GGUF (copy the `*.example.json` files).
-Optional: `C:\Northstar\Engine\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines, and Talk's CPU speech server (hearing and the Kokoro voice). Pick your models on the welcome screen, or download a GGUF with `tools\download-gguf.ps1`.
-
-### 4. Secrets and logins
-See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\Northstar\Engine\secrets\` on the desktop. They are never in this repo.
-
-### 5. Start the gateway and publish it
-1. Register a scheduled task **"Northstar Gateway"** that runs at startup:
-   `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1`
-2. Publish it to your tailnet: `tailscale serve --bg --https=443 http://127.0.0.1:1240`
-3. Code workspace (optional): `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1`
-4. Open `https://<your-desktop>.<your-tailnet>.ts.net/` from any device on your tailnet.
-
-### 6. Laptop (optional)
-1. Copy `northstar.config.example.json` to `northstar.config.json` and fill it in. (It's in `.gitignore`.)
-2. Deploy changes: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1` (`-WebOnly` for page-only).
-   It refuses PowerShell that doesn't parse and backs up the live files to `C:\Northstar\Engine\archive\deploy-<time>\` first.
-3. Check it: `powershell -ExecutionPolicy Bypass -File tests\smoke.ps1`
-4. App window: run `NorthstarLauncher.pyw` with pythonw. Put a portable ungoogled-chromium in `app\engine\` for a private app window (Firefox is the fallback).
-
-Optional extras for a second PC, in `scripts\extras\`: `setup-syncthing.ps1` + `setup-mirror.ps1` (two-way mirror of the Northstar folder over Tailscale), `backup-host.ps1` + `register-backup-task.ps1` (pull-only versioned backup of the host PC to the second PC).
-
-</details>
 
 <p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
 
@@ -164,12 +129,13 @@ A promise is only worth something if it's exact, so here is everything that can 
 | What | Where it goes |
 | --- | --- |
 | Prompts, chats, creations, uploads, memory, logins | Stay on your PC (and your own laptop, if you turn on the mirror) |
-| Model downloads | Only when you start one. A Hugging Face token, if you use one, goes only to huggingface.co |
+| Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list. A Hugging Face token, if you use one, goes only to huggingface.co |
+| Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your PC |
 | Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and you can leave the details out |
 | Your phone and laptop | Reach the page over Tailscale, between your own devices |
-| The Code agent | Its file tools stay in its project folder. Shell commands ask first by default, and an approved command can use the internet |
+| The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your PC (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
 
-Keep your own setup in a **`Northstar` folder on your own machine** (for example `C:\Northstar`): config, secrets, models, outputs, chats and notes about your hardware. None of it belongs in git, and `.gitignore` already blocks the usual suspects.
+Your settings, secrets, models and creations live in `C:\Northstar` (or the folder you chose) and never go in git.
 
 > [!IMPORTANT]
 > The tailnet is the lock. Never publish the gateway with `tailscale funnel` or port forwarding.
@@ -177,9 +143,8 @@ Keep your own setup in a **`Northstar` folder on your own machine** (for example
 <details>
 <summary><b>Security notes</b></summary>
 
-- The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
 - POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
-- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `tools\uninstall.ps1` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
+- Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `Uninstall.cmd` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
 - Never commit `northstar.config.json`, `C:\Northstar\Engine\config\northstar.json`, anything in `secrets\`, or model files.
 
 Each protection layer, with a check you can run, is in [docs/SECURITY.md](docs/SECURITY.md).
@@ -188,7 +153,7 @@ Each protection layer, with a check you can run, is in [docs/SECURITY.md](docs/S
 
 ## Your models, your call
 
-Northstar ships no models and recommends none. You pick the ones that suit your hardware: [docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md) shows how to research, filter and wire them in.
+Northstar ships no models. The welcome screen suggests ones that fit your PC, from [llmfit](https://github.com/AlexsJones/llmfit)'s public list, and you pick. To choose your own: [docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md) shows how to research, filter and wire them in.
 
 > [!CAUTION]
 > Northstar runs models and model files that you choose and download yourself. Model files can contain code, so only use files from sources you trust. Northstar and its authors are not responsible for anything a model or model file you bring does, including malicious code. Each model also has its own license, and some are non-commercial or research-only: check it before you use a model's output commercially.
@@ -208,15 +173,15 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 | `desktop/web/` | The page: `index.html` plus small scripts and styles split by area (map in `AGENTS.md` section 9). |
 | `desktop/tools/` | Setup and download scripts, Code sign-in gate. |
 | `desktop/config/` | Model settings + `*.example.json` templates. |
-| `scripts/` | Laptop-side: deploy, login change, mirror, backup, and `check-before-push.ps1` (run before every push). |
-| `tests/` | Smoke test + Playwright end-to-end tests (`NORTHSTAR_URL` must be set). |
+| `Install.cmd`, `Uninstall.cmd` | Install or update Northstar, and remove it (`scripts/install.ps1`, `desktop/tools/uninstall.ps1`). |
+| `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Second-PC mirror and backup: `scripts/extras/`. |
+| `tests/` | `tests\run.ps1 fast` runs the checks that need no running desktop; `smoke` and `live` run against your desktop. |
 | `NorthstarLauncher.pyw` | Laptop launcher (private app window). |
 | `laptop/code/opencode.json` | Example OpenCode client config pointing at your desktop's model. |
 | `AGENTS.md` | Guide for AI assistants working on or supporting Northstar. |
 
 </details>
 
-- [`AGENTS.md`](AGENTS.md): the guide for AI assistants working on or supporting Northstar.
 - [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
 - [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
 

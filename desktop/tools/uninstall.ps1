@@ -67,14 +67,15 @@ $ocData = Join-Path $env:USERPROFILE '.local\share\opencode'   # Code's chat his
 # The voice engine (Chatterbox) downloads its model into the user's Hugging Face cache, not the engine folder.
 $hf = if ($env:HF_HOME) { "$env:HF_HOME\hub" } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
 $hfOurs = @(Get-ChildItem -LiteralPath $hf -Directory -Filter 'models--ResembleAI--chatterbox*' -ErrorAction SilentlyContinue)
-# Desktop / Start menu shortcuts into Northstar: the launcher's (they start NorthstarLauncher.pyw) and any that point
+# Desktop / Start menu shortcuts into Northstar: the launcher's (they start NorthstarLauncher.pyw), the installer's
+# (Explorer opening the page at 127.0.0.1:1240) and any that point
 # into the engine folder. Shortcuts to your files stay, unless the files are deleted (checked at the end).
 $sh = New-Object -ComObject WScript.Shell
 $lnkDirs = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'), "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
 function Get-NsLinks([string[]]$into) {
     @(foreach ($d in $lnkDirs) { Get-ChildItem -LiteralPath $d -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object {
         $l = $sh.CreateShortcut($_.FullName); $tp = [string]$l.TargetPath
-        $l.Arguments -like '*NorthstarLauncher.pyw*' -or @($into | Where-Object { $_ -and ($tp -eq $_ -or $tp -like "$_\*") }).Count } })
+        $l.Arguments -like '*NorthstarLauncher.pyw*' -or ($l.TargetPath -like '*\explorer.exe' -and $l.Arguments -like '*127.0.0.1:1240*') -or @($into | Where-Object { $_ -and ($tp -eq $_ -or $tp -like "$_\*") }).Count } })
 }
 $lnks = Get-NsLinks @($eng, $NorthstarRoot)
 $ts = "${env:ProgramFiles}\Tailscale\tailscale.exe"
