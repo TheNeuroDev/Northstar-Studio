@@ -18,7 +18,7 @@ function applyUiLabels() {
 function needLabel(n) { return n.profile ? PROFILE_LABEL[n.profile] : n.engine === 'image' ? 'the image engine' : ENGINE_LABEL[n.engine]; }
 function installed(mode) {
   const i = (S.st && S.st.installed) || {};
-  if (mode === 'image') return cfg.image.model === UI.preloadProfile || i[engProfile(cfg.image.model)] !== false;
+  if (mode === 'image') return !!(UI.picker && UI.picker.length) && (cfg.image.model === UI.preloadProfile || i[engProfile(cfg.image.model)] !== false);   // no profile at all = no image model yet
   if (mode === 'edit') return i.edit !== false;
   if (mode === 'video') return i.video !== false;
   if (mode === 'voice') return i.voice !== false;
