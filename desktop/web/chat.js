@@ -672,6 +672,11 @@ const Chat = (() => {
     for (const p of [...CHAT_IDEAS].sort(() => Math.random() - .5).slice(0, 3)) { const b = el('button', 'idea', p); b.type = 'button'; b.onclick = () => { input.value = p; autosizeIn(); syncSend(); input.focus(); }; box.append(b); }
   }
   let shown = false;
+  async function resumeIfWriting(id) {
+    let c; try { c = await req('/gw/chats/' + encodeURIComponent(id)); } catch { return; }
+    const lm = (c.messages || [])[(c.messages || []).length - 1];
+    if (lm && lm.role === 'assistant' && lm.stream && !C.cur.messages.length) open(id); else store.set('chatOpen', null);
+  }
   async function show() {
     if (!shown) {
       shown = true; ideas();
@@ -680,9 +685,12 @@ const Chat = (() => {
       render(true);
       memLoad();
       await loadList();
+      // Chat opens on a new chat (Chandler, 2026-12-24); older ones are in the list. The one exception: a reload while an
+      // answer is still being written opens that chat, so it picks the answer up again (chat_resume_e2e.js).
       const last = store.get('chatOpen', null);
-      if (last && C.list.some(c => c.id === last) && !C.cur.messages.length) open(last);
-    } else { renderList(); }
+      if (last && C.list.some(c => c.id === last) && !C.cur.messages.length) resumeIfWriting(last);
+    } else if (C.cur && C.cur.messages.length && !C.streaming && !C.queued) startNew();   // back from Studio or Code: a new chat
+    else renderList();
     if (llmUp()) props();
     syncSend();
   }
