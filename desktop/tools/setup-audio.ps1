@@ -1,7 +1,8 @@
 # One-time setup of the audio engines on the desktop. Re-runnable. Log: C:\Northstar\Engine\logs\audio-setup.log
 #   uv (Python manager)  -> C:\Northstar\Engine\tools\uv\uv.exe
-#   ACE-Step 1.5 (music) -> C:\Northstar\Engine\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001)
-#   Chatterbox-Turbo     -> C:\Northstar\Engine\audio\voice\.venv (served by C:\Northstar\Engine\audio\voice_server.py on 127.0.0.1:8002)
+#   ACE-Step 1.5 (music) -> C:\Northstar\Engine\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001; its model: setup's Your Studio)
+#   Chatterbox           -> C:\Northstar\Engine\audio\voice\.venv (served by C:\Northstar\Engine\audio\voice_server.py on 127.0.0.1:8002;
+#                           its model: setup's Your Studio)
 #   Talk's speech server -> C:\Northstar\Engine\audio\speech\.venv (CPU only: sherpa-onnx, no torch; served by
 #                           C:\Northstar\Engine\audio\speech_server.py on 127.0.0.1:8003) with its two models:
 #     speech-to-text       -> C:\Northstar\Engine\audio\stt\parakeet (Parakeet TDT 0.6B v3 INT8, about 490 MB download)
@@ -50,24 +51,28 @@ if (-not (Test-Path "$Ace\pyproject.toml")) {
     Move-Item (Get-ChildItem "$Root\audio\_ace_tmp" -Directory | Select-Object -First 1).FullName $Ace
     Remove-Item "$Root\audio\_ace_tmp", $zip -Recurse -Force -ErrorAction SilentlyContinue
 }
-@'
-ACESTEP_CONFIG_PATH=acestep-v15-turbo
-ACESTEP_LM_MODEL_PATH=acestep-5Hz-lm-0.6B
-ACESTEP_LM_BACKEND=pt
-ACESTEP_INIT_LLM=true
-ACESTEP_DOWNLOAD_SOURCE=huggingface
-'@ | Set-Content -Encoding ascii "$Ace\.env"
+# Which ACE-Step model it loads is your pick in setup's Your Studio step (gw\picker-audio.ps1 writes ACESTEP_CONFIG_PATH
+# and ACESTEP_LM_MODEL_PATH here, and config\music.json). No model is chosen for you: a new .env gets only the engine's
+# settings, an existing one is kept, and a pick saved in config\music.json is written back (after a reinstall).
+if (-not (Test-Path "$Ace\.env")) { "ACESTEP_LM_BACKEND=pt`r`nACESTEP_DOWNLOAD_SOURCE=huggingface`r`n" | Set-Content -Encoding ascii -NoNewline "$Ace\.env" }
+$pick = $null; try { $pick = [IO.File]::ReadAllText("$Root\config\music.json") | ConvertFrom-Json } catch {}
+if ($pick -and "$($pick.dit)" -match '^[\w.-]{1,80}$' -and "$($pick.lm)" -match '^[\w.-]{0,80}$') {
+    $want = [ordered]@{ ACESTEP_CONFIG_PATH = "$($pick.dit)"; ACESTEP_LM_MODEL_PATH = "$($pick.lm)"; ACESTEP_INIT_LLM = $(if ("$($pick.lm)") { 'true' } else { 'false' }) }
+    $keep = @(Get-Content "$Ace\.env" | Where-Object { $_ -notmatch '^\s*(ACESTEP_CONFIG_PATH|ACESTEP_LM_MODEL_PATH|ACESTEP_INIT_LLM)\s*=' })
+    @($keep) + @(foreach ($k in $want.Keys) { "$k=$($want[$k])" }) | Set-Content -Encoding ascii "$Ace\.env"
+    Log "music model: $($pick.dit) $($pick.lm) (config\music.json)"
+}
 Run $Uv @('sync') $Ace | Out-Null
 
-# 3. Chatterbox-Turbo (Python 3.11, torch 2.6 + CUDA 12.4). setuptools<81: resemble-perth (watermarker)
+# 3. Chatterbox (Python 3.11, torch 2.6 + CUDA 12.4). setuptools<81: resemble-perth (watermarker)
 #    imports pkg_resources; without it the model fails to load with "NoneType is not callable".
 if (-not (Test-Path "$VoiceVenv\Scripts\python.exe")) { Run $Uv @('venv', $VoiceVenv, '--python', '3.11') "$Root\audio\voice" | Out-Null }
 $py = "$VoiceVenv\Scripts\python.exe"
 Run $Uv @('pip', 'install', '--python', $py, 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cu124') "$Root\audio\voice" | Out-Null
 Run $Uv @('pip', 'install', '--python', $py, 'chatterbox-tts', 'soundfile', '"setuptools<81"') "$Root\audio\voice" | Out-Null
 
-# 4. Pre-fetch Chatterbox-Turbo weights so the first request is fast
-Run $py @('-c', '"from chatterbox.tts_turbo import ChatterboxTurboTTS; m = ChatterboxTurboTTS.from_pretrained(device=''cuda''); print(''chatterbox ok'', m.sr)"') "$Root\audio\voice" | Out-Null
+# 4. No voice model is fetched here: you pick one (Chatterbox Turbo, the original or Multilingual) in setup's Your Studio
+#    step, which downloads it into audio\voice\models and writes config\voice.json (gw\picker-audio.ps1).
 
 # 5. Talk's speech server: its own small venv (no torch, nothing on the GPU), so it runs whatever the GPU is doing.
 $SpeechVenv = "$Root\audio\speech\.venv"

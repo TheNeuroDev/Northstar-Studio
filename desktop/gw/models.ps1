@@ -251,10 +251,11 @@ function Tick-ModelDownload($t) {
     if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error } }
     else {
         $t.status = 'done'; $t.finished = Get-Date; $t.stage = 'done'; Log "model downloaded: $($t.kind2) $($t.path)"
-        [void](Notify 'studio' 'Model downloaded' $t.name 'studio')
+        if (-not $t.quiet) { [void](Notify 'studio' 'Model downloaded' $t.name 'studio') }   # quiet: a pick of many files says so once
     }
     if ($t.use) { Use-FinishedModel $t.group }
     if ($t.picker) { Finish-PickerInstall $t.picker }   # gw\picker.ps1
+    if ($t.apicker) { Finish-AudioPick $t.apicker }     # gw\picker-audio.ps1
     if ($t.status -eq 'done' -and $t.kind2 -eq 'llm') { Update-OcModels }
 }
 # A model downloaded "for Chat / Code" is several files (parts, a vision file). When the last one has ended, switch to

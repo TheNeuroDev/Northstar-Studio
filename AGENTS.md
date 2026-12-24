@@ -185,8 +185,8 @@ One GPU engine at a time; switching stops the others. Chat and Code share one ll
 | Image (fast / standard / realistic) and Edit | a stable-diffusion.cpp-supported image model, text encoder and VAE |
 | Upscale 4x | an upscaler model |
 | Video (experimental) | a stable-diffusion.cpp-supported video model |
-| Voice | the voice engine integrated in `desktop\audio\voice_server.py` (Chatterbox-Turbo) |
-| Music | the music engine installed by `setup-audio.ps1` (ACE-Step 1.5) |
+| Voice | the voice engine integrated in `desktop\audio\voice_server.py` (Chatterbox: Turbo, the original or Multilingual, the one picked in setup's Your Studio step, `config\voice.json`) |
+| Music | the music engine installed by `setup-audio.ps1` (ACE-Step 1.5); its model is picked in setup's Your Studio step (`audio\ace-step\.env`, `config\music.json`) |
 | Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `northstar-chat`), with Whisper on the GPU beside the chat model |
 | 3D Models (CAD) | CadQuery (Apache-2.0) on the CPU, and a GGUF through llama-server (`northstar-chat`) to write each script: the Chat model, or one picked in 3D Models > Settings (it loads as the Chat model, through `/gw/models/use`) |
 | Chat / Code | a llama.cpp GGUF (+ optional vision projector) |
@@ -244,7 +244,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Code view, workspace, files, settings, add-ons | `code.js` | `code.css` | `code.ps1`, `agentguard.ps1`, `agentjob.ps1`, `..\tools\code-gate.js`, `..\mode.ps1` (OpenCode config) |
 | Phone pings, QR codes | `notify.js`, `qr.js` | `select.css` | `notify.ps1` |
 | Models & files sheet (rail > Manage), llmfit suggestions | `models.js`, `fit.js` | `models.css` | `models.ps1`, `fit.ps1` |
-| Studio model picks searched live (setup's Your Studio: Image, Edit, Upscale, Video; Manage) | `picker.js`, `setup.js` (studio) | `setup.css` | `picker.ps1`, `picker-families.json` (one entry per family, `feature` says which) |
+| Studio model picks searched live (setup's Your Studio: Image, Edit, Upscale, Video, Music, Voice; Manage) | `picker.js`, `setup.js` (studio) | `setup.css` | `picker.ps1`, `picker-families.json` (one entry per family, `feature` says which); Music and Voice: `picker-audio.ps1`, `picker-audio.json`, `..\audio\voice_server.py` |
 | What each Studio mode shows for your models: Add a model card, one model's name, a switch of names (Image, Edit), skipped modes hidden | `modelstates.js` (called from `syncGo` in `studio.js`) | `studio.css` | `engines.ps1` Installed, `setup.ps1` Get-PageConfig (`skipped`), `gateway.ps1` Get-UiConfig (`editModels`, `upscaler`, `video`) |
 | Welcome screen (first start, Manage > Run setup again), accent color, Size (Spacious / Moderate / Tight) | `setup.js` (`setDensity` in `core.js`) | `setup.css` | `setup.ps1` |
 | Layouts by width: phone (640 px and under), tablet (641 to 900), desktop | `core.js` (`PHONE`) | `base.css` ("responsive"), `studio.css`, `rail.css` | |

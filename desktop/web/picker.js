@@ -2,7 +2,9 @@
 // Used by setup's "Your Studio" step. Picker.mount(box, {feature, onStarted, onSkip}) draws into any box.
 // Three picks that fit this PC (Large, Medium, Small, from the model makers' own uploads), Show more (everything the
 // search found, community fine-tunes included, with why a pick doesn't fit), Use my own (a pasted model page link),
-// and Skip. Non-commercial licenses are shown with a tag, not hidden.
+// and Skip. Non-commercial licenses are shown with a tag, not hidden. Music and Voice (gw\picker-audio.ps1) answer in the
+// same shape with a few more fields: note, engine (false: not installed yet), own (false: no Use my own), install (the
+// route that downloads a pick), and per pick about and languages (a language to choose, for a multilingual voice).
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const Picker = (() => {
@@ -39,21 +41,27 @@ const Picker = (() => {
     function btnEl(text, fn, cls = 'btn') { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
     function row(p, size) {
       const r = el('div', 'md-row fit-row pk-row'), t = el('div', 'md-t'), name = p.label + (p.quant ? ' ' + p.quant : '');
-      const b = btnEl('Download', () => install(b, p, name), size ? 'btn primary' : 'btn');
+      const lang = p.languages && p.languages.length ? langSelect(p.languages) : null;
+      const b = btnEl('Download', () => install(b, p, name, lang && lang.value), size ? 'btn primary' : 'btn');
       const head = el('b', null, (size ? size + ' · ' : '') + name);
-      const bits = [p.need_gb + ' GB of GPU memory', GB(p.bytes) + ' download', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
+      const bits = [p.need_gb + ' GB of GPU memory', p.bytes ? GB(p.bytes) + ' download' : 'already on this PC', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
       const meta = el('small', null, bits.join(' · ')), link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      t.append(head, meta); const tg = tags(p); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
+      t.append(head); if (p.about) t.append(el('small', null, p.about)); t.append(meta); const tg = tags(p); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
       if (p.fit !== 'fits') t.append(el('small', 'pk-why', FIT[p.fit] || p.fit));
       if (!p.disk_ok) t.append(el('small', 'pk-why', 'Not enough free disk on the PC for this one.'));
-      t.append(link);
+      t.append(link); if (lang) t.append(lang);
       b.disabled = !p.disk_ok; b.setAttribute('aria-label', 'Download ' + name);
       r.append(t, b); return r;
     }
-    async function install(b, p, name) {
+    function langSelect(codes) {
+      const s = el('select', 'text-input pk-lang'), names = typeof Intl !== 'undefined' && Intl.DisplayNames ? new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' }) : null;
+      for (const c of codes) { const o = el('option', null, names ? (names.of(c) || c) : c); o.value = c; s.append(o); }
+      s.value = codes.includes('en') ? 'en' : codes[0]; s.setAttribute('aria-label', 'Language it speaks'); return s;
+    }
+    async function install(b, p, name, language) {
       b.disabled = true; const was = b.textContent; b.textContent = 'Starting…';
       try {
-        const r = await post('/gw/picker/install', { id: p.id, feature });
+        const r = await post(res.install || '/gw/picker/install', language ? { id: p.id, feature, language } : { id: p.id, feature });
         UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
         const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the PC.` : '';   // one video profile (gw\picker.ps1)
         toast((r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
@@ -68,8 +76,14 @@ const Picker = (() => {
         if (res.families && res.families.length) out.push(el('small', 'md-note', 'Model families Northstar can set up: ' + res.families.map(f => f.label).join(', ') + '.'));
         box.replaceChildren(...out); return;
       }
+      const acts = el('div', 'pk-acts');
+      if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
+        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this PC yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
+        acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
+        box.replaceChildren(...out); return;
+      }
       const top = three(res.picks);
-      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB.` + (feature === 'upscale' ? ' Each upscaler is one small file.' : ' Sizes include the text encoder and VAE each model needs.')));
+      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file.' : 'Sizes include the text encoder and VAE each model needs.'))));
       if (top.length) for (const { size, p } of top) out.push(row(p, size));
       else out.push(el('div', 'ag-empty', 'None of the models found fits this PC well. Show more lists them all, with what each needs.'));
       const shown = new Set(top.map(x => x.p.id)), rest = res.picks.filter(p => !shown.has(p.id)).sort((a, b) => (a.fit === 'fits' ? 0 : 1) - (b.fit === 'fits' ? 0 : 1) || b.downloads - a.downloads);
@@ -79,8 +93,9 @@ const Picker = (() => {
       }
       const bad = (res.families || []).filter(f => !f.ok);
       if (bad.length) out.push(el('small', 'md-note', 'Not found this time: ' + bad.map(f => `${f.label} (${f.why})`).join('; ')));
-      const acts = el('div', 'pk-acts'); acts.append(btnEl('Search again', () => load(true)), btnEl('Skip this feature', skip, 'btn'));
-      out.push(own(), acts);
+      acts.append(btnEl('Search again', () => load(true)), btnEl('Skip this feature', skip, 'btn'));
+      if (res.own !== false) out.push(own());   // Music and Voice: their engine loads only its own models
+      out.push(acts);
       box.replaceChildren(...out);
     }
     // Use my own: a model page link, checked against one family's rules (which files its engine can load).

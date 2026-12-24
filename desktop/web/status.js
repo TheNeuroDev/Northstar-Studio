@@ -21,8 +21,8 @@ function installed(mode) {
   if (mode === 'image') return !!(UI.picker && UI.picker.length) && (cfg.image.model === UI.preloadProfile || i[engProfile(cfg.image.model)] !== false);   // no profile at all = no image model yet
   if (mode === 'edit') return i.edit !== false;
   if (mode === 'video') return i.video !== false;
-  if (mode === 'voice') return i.voice !== false;
-  if (mode === 'music') return i.music !== false;
+  if (mode === 'voice') return i.voice !== false && i.voice_model !== false;   // the engine and a model picked for it
+  if (mode === 'music') return i.music !== false && i.music_model !== false;   // the engine and a model picked for it
   if (mode === 'clip') return i.clip !== false;
   if (mode === 'cad') return cfg.cad.kind === 'mesh' || i.cad !== false;   // a mesh model needs no CadQuery
   return true;

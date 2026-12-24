@@ -43,9 +43,19 @@ function gateway(S) {
     // Video's picks (feature=video): one that fits, the big A14B pair that doesn't.
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'video') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'v', label: 'Wan 2.2 TI2V 5B', ok: true }],
       picks: [Object.assign(pick('v1', 'Wan 2.2 TI2V 5B', 'Q8_0', 11, 'fits', true), { feature: 'video' }), Object.assign(pick('v2', 'Wan 2.2 T2V A14B', 'Q4_K_M', 20, 'big', true), { feature: 'video' })] });
-    if (p === '/gw/picker') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'f', label: 'Z-Image Turbo', ok: true }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'image') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'f', label: 'Z-Image Turbo', ok: true }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
       picks: [pick('a', 'Z-Image Turbo', 'Q8_0', 10.2, 'fits', true), pick('b', 'Z-Image Turbo', 'Q4_K_M', 6.1, 'fits', true), pick('c', 'FLUX.2 Klein 4B', 'Q4_K_M', 8, 'fits', true), pick('d', 'Huge Model', 'F16', 30, 'big', true), pick('e', 'Fine-tune', 'Q8_0', 9, 'fits', false, true)] });
+    // Music and Voice (gw/picker-audio.ps1): their engine's own models, no Use my own, their own install route.
+    const apick = (id, label, quant, need, extra) => Object.assign({ id, family: 'f', label, quant, bytes: (need - 2) * GB, need_gb: need, fit: 'fits', disk_ok: true, official: true, nc: false, gated: false, new: false,
+      license: 'mit', downloads: 1000, updated: '2026-12-01', uploader: 'maker', link: 'https://huggingface.co/maker/' + id, parts: [] }, extra);
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'music') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, engine: true, own: false, install: '/gw/picker/install-audio',
+      note: 'Music runs ACE-Step 1.5, so these are its own models.', families: [{ id: 'ace-step', label: 'ACE-Step 1.5', ok: true }],
+      picks: [apick('music|turbo|lm', 'ACE-Step 1.5 Turbo', 'with 0.6B song planner', 9.4, { about: 'Fast songs.' }), apick('music|sft|lm', 'ACE-Step 1.5 SFT', 'with 0.6B song planner', 9.5, { bytes: 0 })] });
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'voice') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, engine: !S.noVoiceEngine, own: false, install: '/gw/picker/install-audio',
+      note: 'Voice runs Chatterbox, so these are its own models.', families: [{ id: 'chatterbox-turbo', label: 'Chatterbox Turbo', ok: true }],
+      picks: [apick('voice|chatterbox-turbo', 'Chatterbox Turbo', '', 2.9), apick('voice|chatterbox-multilingual', 'Chatterbox Multilingual', '', 5, { languages: ['de', 'en', 'fr'] })] });
     if (p === '/gw/picker/install') return json({ group: 'g1', tasks: ['t1', 't2'], label: 'FLUX.2 Klein 4B Q4_K_M' }, 202);
+    if (p === '/gw/picker/install-audio') return json({ group: 'g2', tasks: ['t3'], label: 'x' }, 202);
     if (p === '/gw/picker/skip') return json({ ok: true, skipped: [body.feature] });
     if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
     if (p === '/gw/code/settings') return json({ websearch: true, webfetch: true, mcp: [], catalog: [], skills: [], folders: [] });
@@ -64,7 +74,7 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
+    const S = { first: true, noVoiceEngine: sz === 'phone', sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
@@ -125,7 +135,7 @@ function gateway(S) {
     ok(/Pick your Studio models/.test(await page.textContent('#wcTitle')), `${sz}: it moves on to Studio's models while the Chat model downloads`);
     await page.waitForSelector('.pk-row');
     const img = page.locator('.pk-feature[data-feature="image"]');
-    ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video', `${sz}: Your Studio has Image, Edit, Upscale and Video, Image open first`);
+    ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature, Image open first`);
     const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
     ok(tops.join('|') === 'Large · Z-Image Turbo Q8_0|Medium · FLUX.2 Klein 4B Q4_K_M|Small · Z-Image Turbo Q4_K_M', `${sz}: three picks that fit, biggest to smallest, from the makers' own uploads (${tops.join('|')})`);
     ok(/Show more \(2\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
@@ -153,6 +163,25 @@ function gateway(S) {
     ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Too big for this GPU/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video opens next: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
     await vid.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
     ok(sent('/gw/picker/skip').some(b => b.feature === 'video') && /Skipped/.test(await vid.locator(':scope > summary').textContent()), `${sz}: Skip on Video skips video`);
+    const mus = '.pk-feature[data-feature="music"]', voi = '.pk-feature[data-feature="voice"]';
+    // Music: ACE-Step's own models, each with its song planner; no Use my own; one already on the PC says so.
+    await page.waitForSelector(mus + ' .pk-row');
+    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this PC/.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
+    await page.locator(mus + ' .pk-row', { hasText: 'Turbo' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
+    ok(sent('/gw/picker/install-audio')[0].id === 'music|turbo|lm' && !('language' in sent('/gw/picker/install-audio')[0]) && /Downloading/.test(await page.textContent(mus + ' > summary')), `${sz}: a Music pick goes to its own install route`);
+    await page.locator(voi + ' .pk-acts').waitFor();
+    if (sz === 'phone') {   // Voice's engine not installed here: it says how, and Skip moves on
+      ok(/Voice runs Chatterbox, which isn't installed on this PC yet/.test(await page.textContent(voi)) && !(await page.locator(voi + ' .pk-row').count()), `${sz}: with no voice engine, Voice says how to install it and offers no download`);
+      await page.locator(voi + ' button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(400);
+      ok(sent('/gw/picker/skip').some(b => b.feature === 'voice'), `${sz}: Voice can be skipped`);
+    } else {
+      await page.waitForSelector(voi + ' .pk-lang');
+      ok((await page.locator(voi + ' .pk-lang').count()) === 1 && await page.locator(voi + ' .pk-lang').inputValue() === 'en', `${sz}: only Multilingual asks for a language, English to start`);
+      await page.selectOption(voi + ' .pk-lang', 'fr'); await shot('3c-studio-audio');
+      await page.locator(voi + ' .pk-row', { hasText: 'Multilingual' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
+      const v = sent('/gw/picker/install-audio')[1];
+      ok(v.id === 'voice|chatterbox-multilingual' && v.language === 'fr', `${sz}: a Voice pick sends the language chosen`);
+    }
     await page.click('.wc-foot .btn.primary'); await page.waitForTimeout(200);
     ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: Next moves on while the models download`);
     // Size: three buttons and a live preview of Studio's composer that changes as you pick.
