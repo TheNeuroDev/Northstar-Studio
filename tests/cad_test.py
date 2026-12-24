@@ -109,6 +109,12 @@ def test_worker(tmp: Path) -> None:
        f"a script error names its line ({rb.get('error', '')[:80]})")
 
 
+class QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):  # Cancel hangs up mid-answer on purpose; anything else still shows
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 class FakeLlm(BaseHTTPRequestHandler):
     answers: list[str] = []
     seen: list[dict] = []
@@ -148,7 +154,7 @@ def run_job(tmp: Path, name: str, env: dict, args: list[str], cancel_after: floa
 
 
 def test_runner(tmp: Path) -> None:
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLlm)
+    srv = QuietServer(("127.0.0.1", 0), FakeLlm)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     llm = {"NORTHSTAR_CAD_LLM": f"http://127.0.0.1:{srv.server_address[1]}/v1"}
     try:
