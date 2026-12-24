@@ -207,6 +207,7 @@ function syncComposer() {
 function setNote(sel, msg) { const n = $(sel); n.hidden = !msg; n.innerHTML = msg ? IC.info + '<span>' + esc(msg) + '</span>' : ''; }
 
 function syncGo() {
+  if (typeof ModelStates !== 'undefined') ModelStates.sync();   // the Add a model card, one model's name or a switch
   const mode = cfg.mode, m = MODES.find(x => x.key === mode), need = needFor(mode);
   const go = $('#goBtn');
   let label = m.go, sub = '', disabled = false;
