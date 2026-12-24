@@ -1,6 +1,6 @@
 # Northstar Code's agent runs as its own Windows user (tools\setup-agent-user.ps1). This gateway runs as the PC's
-# user with admin rights, so a request from the agent's user could change the agent's own switches, delete files
-# or start jobs. Every loopback request is traced to the process that opened it (Windows' TCP table -> process ->
+# user, so a request from the agent's user could change the agent's own switches, delete files or start jobs.
+# Every loopback request is traced to the process that opened it (Windows' TCP table -> process ->
 # its user) and the agent's user is refused. Nothing happens when the agent user isn't set up.
 # config\agent-sandbox.json (written by setup-agent-user.ps1): { user, sid, ... }
 Add-Type -TypeDefinition @'
@@ -87,6 +87,7 @@ function Test-AgentCaller($req) {
 #   - devices on your tailnet through tailscale serve: it runs as SYSTEM, adds Tailscale-User-Login and removes any copy
 #     a client sent. allowedTailnetUsers in config\northstar.json (["you@example.test"]) lets only those accounts in;
 #     empty = every account and device your tailnet's access rules let reach this PC (as before)
+#     A program on this PC coming in through the tailnet name is refused while the agent user is set up (above)
 #   - another Windows user, or another program running as SYSTEM: refused, unless allowOtherWindowsUsers is true
 # A caller that can't be traced is let in, as before, so a Windows change can't lock you out; it is logged.
 $AccessPids = @{}
@@ -107,6 +108,39 @@ function Get-TailnetAllowList {
     return @(foreach ($x in @($l)) { $v = ([string]$x).Trim().ToLowerInvariant(); if ($v) { $v } })
 }
 $SystemSid = 'S-1-5-18'
+# A program on this PC can also come in through this PC's own tailnet name (https://<publicHost>/): tailscale serve
+# then hands the request on as tailscaled, so the trace above sees SYSTEM, not the program, and the agent user would
+# get past Test-AgentCaller. tailscale serve puts the sender's tailnet address in X-Forwarded-For (it replaces any copy
+# a client sent): when that is one of this PC's own addresses, the request came from a program here. With the agent
+# user set up, those are refused (at this PC the page is http://127.0.0.1:1240). "allowTailnetFromThisPC": true in
+# config\northstar.json lets them in again.
+$FromThisPCWhy = 'a program on this PC through the tailnet name'
+$LocalAddrs = @{ set = $null; at = [datetime]::MinValue }
+function Addr-Key([Net.IPAddress]$a) {
+    if ($a.IsIPv4MappedToIPv6) { $a = $a.MapToIPv4() }
+    return [BitConverter]::ToString($a.GetAddressBytes())   # no IPv6 zone (%12): the same address compares equal
+}
+# This PC's own addresses, its Tailscale ones included; read again at most every 30 s.
+function Get-LocalAddrs {
+    if ($script:LocalAddrs.set -and ((Get-Date) - $script:LocalAddrs.at).TotalSeconds -lt 30) { return $script:LocalAddrs.set }
+    $s = New-Object 'System.Collections.Generic.HashSet[string]'
+    try {
+        foreach ($ni in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            foreach ($u in $ni.GetIPProperties().UnicastAddresses) { [void]$s.Add((Addr-Key $u.Address)) }
+        }
+    } catch { Log "access: could not list this PC's addresses ($($_.Exception.Message))" }
+    $script:LocalAddrs.set = $s; $script:LocalAddrs.at = Get-Date
+    return $s
+}
+# True when a request that tailscale serve handed on came from this PC. No readable X-Forwarded-For counts as this PC:
+# tailscale serve always sets it, so its absence can't be trusted (fails closed).
+function Test-FromThisPC($req) {
+    $f = ([string]$req.Headers['X-Forwarded-For']).Split(',')[-1].Trim()
+    $a = $null
+    if (-not [Net.IPAddress]::TryParse($f, [ref]$a)) { return $true }
+    if ([Net.IPAddress]::IsLoopback($a)) { return $true }
+    return (Get-LocalAddrs).Contains((Addr-Key $a))
+}
 # '' = this caller may use Northstar; otherwise why not (for the log).
 function Test-Access($req) {
     $c = Get-CallerInfo $req
@@ -116,6 +150,7 @@ function Test-Access($req) {
     }
     if ($c.sid -eq $OwnSid) { return '' }
     if ($c.sid -eq $SystemSid -and $c.name -eq 'tailscaled') {
+        if ((Get-AgentSid) -and $NorthstarCfg['allowTailnetFromThisPC'] -ne $true -and (Test-FromThisPC $req)) { return $FromThisPCWhy }
         $allow = Get-TailnetAllowList
         if (-not $allow.Count) { return '' }
         $login = ([string]$req.Headers['Tailscale-User-Login']).Trim().ToLowerInvariant()

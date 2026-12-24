@@ -254,6 +254,8 @@ function Get-ModelsCfg {
 # mode.ps1 (Sync-OpenCodeConfig) turns it into OpenCode's permissions and MCP add-ons. Not in git.
 #   websearch  true|false      web search tool (OpenCode's built-in web search)                      default true
 #   webfetch   true|false      read web pages and links the user pastes                             default true
+#   webfetch_ask true|false    it asks you before it opens each page (a page can carry instructions, and the
+#                              address itself can carry what it read to that site)                  default true
 #   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
 #                              ('allow' also lets commands reach files outside the project: the fence only covers file tools)
 #   explain    true|false      the agent must explain each shell command in plain words first     default true
@@ -349,11 +351,11 @@ function Get-SkillText($name) {
     try { return @{ text = [IO.File]::ReadAllText($m); error = '' } } catch { return @{ text = ''; error = "Couldn't read the skill: $($_.Exception.Message)" } }
 }
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; freshsummary = $true; aboutpc = $true; pastchats = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; webfetch_ask = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; freshsummary = $true; aboutpc = $true; pastchats = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'webfetch_ask', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             foreach ($k in 'loop_reads', 'loop_compactions') { if ($d -and $d[$k] -is [int] -and $d[$k] -ge 1 -and $d[$k] -le 99) { $c[$k] = $d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
             if ($d -and $d['folders'] -is [array]) {

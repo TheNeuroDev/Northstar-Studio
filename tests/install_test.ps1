@@ -22,6 +22,17 @@ Check 'stable-diffusion.cpp: the CUDA 12 build' ((Select-ReleaseAsset $sd $S.mai
 Check 'stable-diffusion.cpp: its CUDA 12 runtime' ((Select-ReleaseAsset $sd $S.runtime).name -eq 'cudart-sd-bin-win-cu12-x64.zip')
 Check 'a release without a CUDA 12 build gives nothing (it says so instead of installing another build)' (-not (Select-ReleaseAsset (& $a 'llama-b1-bin-win-cuda-13.5-x64.zip', 'llama-b1-bin-win-cpu-x64.zip') $L.main))
 
+# The gateway runs without admin rights by default: the last step runs tools\setup-no-admin.ps1, after Code (so the
+# agent's tasks exist and your account gets to start them); -GatewayAsAdmin keeps admin (or puts it back with -Undo).
+$src = [IO.File]::ReadAllText($inst)
+$iRights = $src.IndexOf("Step 'rights'"); $iCode = $src.IndexOf("Step 'code'"); $iSum = $src.IndexOf('# ---- Summary ----')
+$rights = if ($iRights -ge 0 -and $iSum -gt $iRights) { $src.Substring($iRights, $iSum - $iRights) } else { '' }
+Check 'the rights step comes after Code and before the summary' ($iRights -gt $iCode -and $iCode -gt 0 -and $rights)
+Check 'by default it runs setup-no-admin.ps1 (no admin for the gateway)' ($rights -match 'elseif \(Run-Script "\$NsDir\\tools\\setup-no-admin\.ps1"\)')
+Check '-GatewayAsAdmin is a switch, and only it keeps or restores admin (-Undo)' ($src -match '\[switch\]\$GatewayAsAdmin' -and $rights -match "if \(\`$GatewayAsAdmin\)" -and $rights -match "setup-no-admin\.ps1`" @\('-Undo'\)")
+$na = [IO.File]::ReadAllText((Join-Path $repo 'desktop\tools\setup-no-admin.ps1'))
+Check 'setup-no-admin.ps1 sets the task to normal rights and restarts and checks the gateway' ($na -match "'Limited'" -and $na -match 'Start-ScheduledTask -TaskName \$GwTask' -and $na -match '/gw/status')
+
 if ($env:OS -eq 'Windows_NT') {
     $ps = { param([string[]]$x) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File @x 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } }
     $r = & $ps @($inst, '-Plan', '-Skip', 'clip,bogus')
@@ -30,6 +41,9 @@ if ($env:OS -eq 'Windows_NT') {
     Check 'plan mode lists every part, marks the skipped ones and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+skipped' -and $r.out -match 'code\s+skipped' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
     Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+Desktop and Start menu')
+    Check 'plan mode says the gateway runs without admin rights' ($r.out -match 'rights\s+the gateway runs without administrator rights')
+    $r = & $ps @($inst, '-Plan', '-GatewayAsAdmin')
+    Check '-GatewayAsAdmin: the plan says it stays administrator' ($r.code -eq 0 -and $r.out -match 'rights\s+the gateway runs as administrator')
     $r = & $ps @($inst, '-Plan', '-NoShortcuts')
     Check '-NoShortcuts skips them' ($r.code -eq 0 -and $r.out -match 'shortcuts\s+skipped')
     # The uninstaller run from a copy (what Manage > Uninstall Northstar does) still finds Northstar through -Root.

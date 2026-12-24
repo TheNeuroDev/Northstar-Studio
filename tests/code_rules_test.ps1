@@ -31,12 +31,24 @@ try {
 
     Check 'up-to-date summaries are on by default' ($cs.freshsummary -eq $true)
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    # Web pages: on, but the agent asks before each one (a page can carry instructions; an address can carry data out).
+    $wf = { param($o) @($o.permissions | Where-Object { $_.action -eq 'webfetch' }) }
+    Check 'web pages: on, and it asks first, by default' ($cs.webfetch -and $cs.webfetch_ask -and (& $wf $oc).Count -eq 1 -and (& $wf $oc)[0].effect -eq 'ask')
     Check 'on: OpenCode writes no summary ahead of time' ($oc.compaction.background -is [bool] -and -not $oc.compaction.background)
     $cs.freshsummary = $false; Save-CodeSettings $cs; $cs = Get-CodeSettings
     Check 'turning it off is kept' ($cs.freshsummary -eq $false)
     Check 'switching it asks for a restart' (Sync-OpenCodeConfig)
     $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
     Check 'off: OpenCode keeps its own way' ($oc.compaction.background -eq $true)
+    $cs.webfetch_ask = $false; Save-CodeSettings $cs; $cs = Get-CodeSettings
+    Check 'opening pages without asking is kept and asks for a restart' ($cs.webfetch_ask -eq $false -and (Sync-OpenCodeConfig))
+    $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'then pages open without asking' ((& $wf $oc)[0].effect -eq 'allow')
+    $cs.webfetch = $false; Save-CodeSettings $cs; [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'web pages off: refused, whatever the ask switch says' ((& $wf $oc)[0].effect -eq 'deny')
+    [IO.File]::WriteAllText($CodeSettingsFile, '{"webfetch":true}'); $cs = Get-CodeSettings
+    Check 'a settings file from before this switch asks first' ($cs.webfetch -and $cs.webfetch_ask)
+    $cs.freshsummary = $false; Save-CodeSettings $cs; [void](Sync-OpenCodeConfig)
 
     Check 'searching earlier chats is on by default' ($cs.pastchats -eq $true -and $oc.experimental.sqlite_fts -eq $true)
     [void](Sync-AgentRules $cs $tmp); $r = [IO.File]::ReadAllText("$tmp\northstar-rules.md")

@@ -26,7 +26,7 @@ const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
-const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, pastchats: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
+const mkAgent = () => ({ websearch: false, webfetch: false, webfetch_ask: true, gwadmin: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, pastchats: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
 let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
@@ -89,7 +89,7 @@ async function fakeGateway(route, mode) {
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
   if (m === 'POST' && p === '/gw/code/settings') {
     const b = route.request().postDataJSON() || {};
-    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc', 'pastchats']) if (k in b) AGENT[k] = b[k];
+    for (const k of ['websearch', 'webfetch', 'webfetch_ask', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc', 'pastchats']) if (k in b) AGENT[k] = b[k];
     if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
     if (b.mcp_add && b.mcp_add.name && b.mcp_add.command) { if (b.mcp_add.key) KEYS[b.mcp_add.name] = b.mcp_add.key; AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'local', host: '', builtin: false, asks: true, token: !!b.mcp_add.key, command: b.mcp_add.command, key_env: b.mcp_add.key_env || '' }); }
@@ -218,6 +218,24 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agBash').click());
       await until(() => AGENT.bash === 'ask');
       check(AGENT.bash === 'ask' && !(await page.isVisible('#dangerSheet')), `${name}: turning it off never asks`);
+      // Web pages: the "without asking" red switch shows only while reading pages is on, asks first, and is off by default.
+      check(await page.isHidden('#agFetchFreeRow'), `${name}: with web pages off, there is no "without asking" switch`);
+      await page.evaluate(() => document.querySelector('#agWebfetch').click()); await page.click('#privYes');
+      await until(() => AGENT.webfetch === true);
+      await page.waitForFunction(() => !document.querySelector('#agFetchFreeRow').hidden, null, { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(400);   // let the save's own redraw land before the next switch
+      check(AGENT.webfetch === true && AGENT.webfetch_ask === true && await page.isVisible('#agFetchFreeRow') && !(await page.isChecked('#agFetchFree')), `${name}: web pages on: it still asks before each page by default`);
+      await page.evaluate(() => document.querySelector('#agFetchFree').click());
+      check(await page.isVisible('#dangerSheet') && /web pages without asking/.test(await page.textContent('#dangerTitle')), `${name}: opening pages without asking asks first`);
+      await page.click('#dangerNo');
+      await page.waitForFunction(() => !document.querySelector('#dangerSheet').open && !document.querySelector('#agFetchFree').checked, null, { timeout: 2000 }).catch(() => {});
+      check(AGENT.webfetch_ask === true && !(await page.isChecked('#agFetchFree')), `${name}: Keep asking me leaves pages asking`);
+      await page.evaluate(() => document.querySelector('#agFetchFree').click()); await page.click('#dangerYes');
+      await until(() => AGENT.webfetch_ask === false);
+      check(AGENT.webfetch_ask === false, `${name}: Turn it on saves opening pages without asking`);
+      await page.evaluate(() => document.querySelector('#agFetchFree').click());
+      await until(() => AGENT.webfetch_ask === true);
+      check(AGENT.webfetch_ask === true && !(await page.isVisible('#dangerSheet')), `${name}: asking again never asks`);
       await page.evaluate(() => document.querySelector('#agExplain').click());
       await until(() => AGENT.explain === false);
       check(AGENT.explain === false, `${name}: explanations can be turned off`);
@@ -233,6 +251,7 @@ async function fakeGateway(route, mode) {
       await page.waitForFunction(() => /Walled off/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
       check(/Walled off/.test(await page.textContent('#agWall')) && /Code folder/.test(await page.textContent('#agNoFenceTitle')), `${name}: with the agent user the wall shows on`);
       check(await page.isVisible('#agAdminRow') && await page.isDisabled('#agAdmin'), `${name}: admin switch waits for the wall switch`);
+      check(/runs without administrator rights/.test(await page.textContent('#agAdminNote')), `${name}: without admin rights itself, Northstar says the admin switch gives the agent none`);
       await page.fill('#agFolderNew', 'D:\\Photos'); await page.click('#agFolderAdd');
       await until(() => AGENT.folders.length === 1);
       await page.waitForFunction(() => document.querySelectorAll('#agFolders .ag-row').length === 1, null, { timeout: 3000 }).catch(() => {});
@@ -246,9 +265,11 @@ async function fakeGateway(route, mode) {
       check(/wall/i.test(await page.textContent('#dangerTitle')), `${name}: taking the wall down asks first`);
       await page.click('#dangerYes'); await until(() => AGENT.fence === false);
       await page.waitForFunction(() => !document.querySelector('#agAdmin').disabled, null, { timeout: 3000 }).catch(() => {});
+      AGENT.gwadmin = true;   // Northstar with admin rights (Install.cmd -GatewayAsAdmin): the switch can hand them on
       await page.evaluate(() => document.querySelector('#agAdmin').click());
       check(await page.isVisible('#dangerSheet') && /administrator/.test(await page.textContent('#dangerTitle')), `${name}: admin asks first`);
       await page.click('#dangerYes'); await until(() => AGENT.admin === true);
+      await page.waitForFunction(() => /administrator/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
       check(AGENT.admin === true && /administrator/.test(await page.textContent('#agWall')), `${name}: admin can be turned on`);
       await page.evaluate(() => document.querySelector('#agAdd').click());
       check(await page.isVisible('#mcpSheet') && /Context7/.test(await page.textContent('#mcpCat')), `${name}: Add lists the built-in add-ons`);

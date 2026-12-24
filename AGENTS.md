@@ -161,7 +161,7 @@ Data folders can be moved with `C:\Northstar\Engine\config\paths.json` (see `des
 
 | Thing | How it runs | Port |
 |---|---|---|
-| Gateway (`C:\Northstar\Engine\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Northstar Gateway", at boot (as admin, or without admin after `tools\setup-no-admin.ps1`) | 1240 |
+| Gateway (`C:\Northstar\Engine\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Northstar Gateway", at boot, without admin rights (`Install.cmd` runs `tools\setup-no-admin.ps1`; `-GatewayAsAdmin` keeps admin) | 1240 |
 | sd-server (stable-diffusion.cpp) | `mode.ps1 image` | 1234 |
 | llama-server (llama.cpp) | `mode.ps1 llm` / `code` | 8099 |
 | Magnitude (optional engine instead of llama.cpp: `llmEngine` in `northstar.json`) | `magnitude serve` (or its app), started by `mode.ps1 llm` / `code`; `tools\magnitude-bridge.ps1` holds 8099 for it | 10100 (Magnitude's own), 8099 (bridge) |

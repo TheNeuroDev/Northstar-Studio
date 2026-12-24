@@ -1,4 +1,7 @@
 # Phone pings through ntfy (https://ntfy.sh, or the user's own ntfy server). Off until the user turns it on.
+# Details (prompts, project names, the agent's words) are left out until the user turns them on: ntfy's server, and
+# anyone who learns the topic, sees what is sent. detailsSet marks a choice the user made: files from before it (which
+# saved the old default, details on, the first time they were read) start with details off again.
 # Settings in <config>\notify.json; every ping type is a switch, quiet hours make pings silent (they still arrive).
 #   GET  /gw/notify                 settings + what's running that will ping ("Coming up") + the last send error
 #   POST /gw/notify {on, server, topic, details, quiet: {on, from, to}, types: {studio, codeDone, codeAsk, agent}}
@@ -16,12 +19,13 @@ $NotifyLast = @{ task = $null; error = '' }
 
 function New-NotifyTopic { 'northstar-' + [Guid]::NewGuid().ToString('N').Substring(0, 20) }   # the topic is the only key: keep it long and random
 function Get-Notify {
-    $n = [ordered]@{ on = $false; server = 'https://ntfy.sh'; topic = ''; details = $true; quiet = [ordered]@{ on = $false; from = '22:00'; to = '07:00' }; types = [ordered]@{} }
+    $n = [ordered]@{ on = $false; server = 'https://ntfy.sh'; topic = ''; details = $false; detailsSet = $false; quiet = [ordered]@{ on = $false; from = '22:00'; to = '07:00' }; types = [ordered]@{} }
     foreach ($k in $NotifyTypes.Keys) { $n.types[$k] = $true }
     if (Test-Path -LiteralPath $NotifyFile) {
         try {
             $d = $Json.DeserializeObject([IO.File]::ReadAllText($NotifyFile, $Utf8))
-            foreach ($k in 'on', 'details') { if ($d.ContainsKey($k)) { $n[$k] = [bool]$d[$k] } }
+            if ($d.ContainsKey('on')) { $n.on = [bool]$d['on'] }
+            if ($d['detailsSet'] -eq $true -and $d.ContainsKey('details')) { $n.details = [bool]$d['details']; $n.detailsSet = $true }
             foreach ($k in 'server', 'topic') { if ($d[$k]) { $n[$k] = [string]$d[$k] } }
             if ($d['quiet']) { foreach ($k in 'on', 'from', 'to') { if ($d['quiet'].ContainsKey($k)) { $n.quiet[$k] = $d['quiet'][$k] } }; $n.quiet.on = [bool]$n.quiet.on }
             if ($d['types']) { foreach ($k in @($NotifyTypes.Keys)) { if ($d['types'].ContainsKey($k)) { $n.types[$k] = [bool]$d['types'][$k] } } }
@@ -169,7 +173,8 @@ function Handle-Notify($ctx, $m, $path) {
     $n = Get-Notify
     switch ($path) {
         '/gw/notify' {
-            foreach ($k in 'on', 'details') { if ($data.ContainsKey($k)) { $n[$k] = [bool]$data[$k] } }
+            if ($data.ContainsKey('on')) { $n.on = [bool]$data['on'] }
+            if ($data.ContainsKey('details')) { $n.details = [bool]$data['details']; $n.detailsSet = $true }
             if ($data.ContainsKey('server')) {
                 $sv = ([string]$data['server']).Trim().TrimEnd('/')
                 if ($sv -notmatch '^https://[^\s/]+(/[^\s]*)?$' -and $sv -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') { Send-Json $ctx 400 @{ error = 'The ntfy server must be an https:// address (plain http only on this PC).' }; return $true }
