@@ -1,19 +1,16 @@
 /* Northstar page: Code view and its tabs, then phone/desktop rules for all views. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
 /* ---------- code ---------- */
 .codev { grid-template-columns: minmax(0, 1fr); padding: 10px clamp(16px, 3vw, 36px) 40px; max-width: 1180px; margin: 0 auto; min-height: calc(100dvh - var(--top-h, 64px) - var(--tab-h)); align-content: start; gap: 26px; }
-.code-hero { position: relative; overflow: hidden; padding: clamp(34px, 6vw, 64px) clamp(22px, 5vw, 56px); border-radius: var(--r-lg); border: 1px solid var(--line);
+.code-hero { position: relative; overflow: hidden; text-align: center; padding: clamp(34px, 6vw, 64px) clamp(22px, 5vw, 56px); border-radius: var(--r-lg); border: 1px solid var(--line);
   background: radial-gradient(90% 120% at 100% 0%, rgba(141,107,255,.16), transparent 60%), radial-gradient(70% 90% at 0% 100%, rgba(255,140,80,.10), transparent 60%), linear-gradient(180deg, rgba(20,20,28,.72), rgba(12,12,17,.72)); }
 .code-hero h1 { margin: 20px 0 12px; font-weight: 600; font-size: clamp(36px, 5vw, 64px); line-height: .98; letter-spacing: -.045em; }
 .code-hero h1 em { font-family: var(--serif); font-weight: 400; font-style: italic; letter-spacing: -.02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
-.code-hero p { margin: 0 0 26px; max-width: 520px; color: var(--muted); font-size: 15.5px; }
-.code-cta { display: flex; flex-wrap: wrap; gap: 10px; }
+.code-hero p { margin: 0 auto 26px; max-width: 520px; color: var(--muted); font-size: 15.5px; }
+.code-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .code-cta .go { width: auto; height: 48px; padding: 0 22px; margin: 0; text-decoration: none; white-space: nowrap; }
 .code-cta .go[aria-disabled] { filter: grayscale(.85) brightness(.55); cursor: not-allowed; box-shadow: none; }
 .code-cta .btn { height: 48px; padding: 0 18px; }
 .code-cta .note { flex-basis: 100%; }
-.code-hero .term { position: absolute; right: clamp(20px, 4vw, 48px); top: 50%; transform: translateY(-50%); width: 300px; padding: 14px 16px; border-radius: 14px; background: rgba(5,5,8,.75); border: 1px solid var(--line-2);
-  font-family: var(--mono); font-size: 12px; line-height: 1.75; color: var(--faint); box-shadow: 0 30px 80px -30px rgba(0,0,0,.9); }
-.code-hero .term b { color: #b9a6ff; font-weight: 500; } .code-hero .term i { font-style: normal; color: var(--ok); } .code-hero .term span { color: var(--muted); }
 .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 6px 2px -10px; }
 .sec-head h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.03em; }
 .sec-head h2 em { font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--muted); }
@@ -134,7 +131,7 @@
 .occ-confirm span { flex: 1 1 100%; }
 .ws-menu .occ-confirm .btn.danger.solid { background: rgba(248,113,113,.2); border-color: rgba(248,113,113,.6); color: #fff; }
 .occ-empty { padding: 14px 12px; font-size: 13px; color: var(--muted); }
-.code-model { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 18px; max-width: 560px; font-size: 13px; color: var(--muted); }
+.code-model { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 12px; margin: 18px auto 0; max-width: 560px; font-size: 13px; color: var(--muted); }
 .code-model[hidden] { display: none; }
 .code-model label { font-weight: 600; color: var(--text); }
 .code-model small { flex-basis: 100%; color: var(--faint); font-size: 12px; }
@@ -284,7 +281,6 @@
 }
 
 /* ---------- responsive (views) ---------- */
-@media (max-width: 1100px) { .code-hero .term { display: none; } }
 @media (max-width: 900px) {
   .chat { grid-template-columns: minmax(0, 1fr); padding: 0 0 0; gap: 0; height: calc(100dvh - var(--top-h, 60px) - var(--tab-h)); }
   .chat-main { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }

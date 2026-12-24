@@ -31,7 +31,7 @@ body[data-view="chat"] #chatView, body[data-view="code"] #codeView { display: gr
 .loadbar .lb-time { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .loadbar .btn { min-height: 34px; }
 .chat-compose .loadbar { margin-bottom: 8px; }
-.code-hero .loadbar { margin-top: 18px; max-width: 560px; }
+.code-hero .loadbar { margin: 18px auto 0; max-width: 560px; text-align: left; }
 .code-ws .loadbar { flex: none; border-width: 0 0 1px; border-radius: 0; }
 
 /* ---------- the desktop can't be reached (full screen over Chat and Code) ---------- */

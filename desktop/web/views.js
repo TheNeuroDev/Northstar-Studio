@@ -29,6 +29,25 @@ function fitTop() {
 }
 function setTopH() { fitTop(); document.documentElement.style.setProperty('--top-h', $('#top').offsetHeight + 'px'); }
 { let q = 0; const ro = new ResizeObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; setTopH(); }); }); for (const e of [$('#top'), $('#modes'), $('#top .top-right')]) ro.observe(e); }
+// Phones: the bottom tab bar is fixed to the browser's layout viewport. iOS (seen in the home-screen app, 2026-12-24) can leave
+// that viewport offset from the screen, so while scrolling the bar floated up to mid-screen with content under it, by about a
+// keyboard's height. The visual viewport is what's really on screen: --vv-b moves the bar (and the bars that sit on it, rail.css)
+// by the gap between the bar's bottom and the screen's bottom, which is 0 wherever the browser keeps the bar in place (also
+// Safari's toolbar sliding away). Not while a field is focused, so an open keyboard doesn't lift the bar.
+if (window.visualViewport) {
+  const vv = visualViewport, root = document.documentElement, rail = $('#siderail'); let q = 0, shift = 0;
+  const pin = () => {
+    q = 0;
+    const typing = document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable="true"]');
+    let gap = 0;
+    if (innerWidth <= 900 && !typing && vv.scale < 1.01) gap = Math.round(vv.offsetTop + vv.height - (rail.getBoundingClientRect().bottom - shift));
+    if (Math.abs(gap) <= 1) gap = 0;
+    if (gap !== shift) { shift = gap; root.style.setProperty('--vv-b', gap + 'px'); }
+  };
+  const later = () => { if (!q) q = requestAnimationFrame(pin); };
+  for (const [t, e] of [[vv, 'resize'], [vv, 'scroll'], [window, 'scroll'], [window, 'resize'], [window, 'focusin'], [window, 'focusout']]) t.addEventListener(e, later, { passive: true });
+  later();
+}
 function applyView(v) {
   V.view = v; document.body.dataset.view = v;
   $('#viewName').textContent = v === 'studio' ? 'Studio' : v === 'chat' ? 'Chat' : 'Code';
