@@ -10,6 +10,8 @@
 #                        script with params (no Chat model needed). from: the id of an earlier Model item.
 #                        tries 1-5 (default 3), limit 10-600 s per build (default 60), check false = skip the
 #                        script check (the script still runs with only CadQuery and math).
+#                        import: {name, data} opens a STEP file from the user's device instead (data: the file in
+#                        base64, within the gateway's request body limit, bodyMaxMb): no Chat model, saved like a part.
 #   POST /gw/cad/cancel  {task}
 # One Model job at a time. Logs: C:\Northstar\Engine\logs\cad-<task>.log. Work folders: <Northstar>\cad\jobs\<task> (removed when
 # the job ends; all of them when the gateway starts).
@@ -33,11 +35,14 @@ function Cad-Installed { return [bool]((Test-Path $CadPy) -and (Test-Path $CadRu
 function Cad-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'cad' -and $t.status -eq 'running') { return $t } }; return $null }
 
 # $scriptPath: full path of an earlier model.py (a change or a rebuild) or $null. $params: a dictionary of new values or $null.
-function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [int]$limit, [bool]$check) {
-    $title = if ($prompt) { $prompt } elseif ($from) { [string]$from['prompt'] } else { '3D model' }
-    $t = New-Task 'cad' @{ prompt = $title; status_file = ''; dir = ''; pct = 0.0; proc = $null; cancelAt = $null; from = $(if ($from) { [string]$from['id'] } else { $null }) }
+# $import: @{ name; bytes } for a STEP file the user opened, or $null.
+function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [int]$limit, [bool]$check, $import = $null) {
+    $title = if ($import) { [IO.Path]::GetFileNameWithoutExtension($import.name) } elseif ($prompt) { $prompt } elseif ($from) { [string]$from['prompt'] } else { '3D model' }
+    $t = New-Task 'cad' @{ prompt = $title; status_file = ''; dir = ''; pct = 0.0; proc = $null; cancelAt = $null; from = $(if ($from) { [string]$from['id'] } else { $null }); mode = $(if ($import) { 'import' } else { 'cad' }) }
     $t.dir = Join-Path $CadJobs $t.id
     New-Item -ItemType Directory -Force -Path $t.dir | Out-Null
+    $stepFile = ''
+    if ($import) { $stepFile = Join-Path $t.dir $import.name; [IO.File]::WriteAllBytes($stepFile, [byte[]]$import.bytes) }
     $t.status_file = Join-Path $t.dir 'status.json'
     $t.log = "$LogDir\cad-$($t.id).log"
     $t.stage = if ($prompt) { 'write' } else { 'build' }; $t.progress = if ($prompt) { 'Writing the script' } else { 'Building' }
@@ -51,11 +56,12 @@ function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [i
     $psi.EnvironmentVariables['NORTHSTAR_CAD_PROMPT'] = $prompt
     $psi.EnvironmentVariables['NORTHSTAR_CAD_SCRIPT'] = [string]$scriptPath
     $psi.EnvironmentVariables['NORTHSTAR_CAD_PARAMS'] = $pf
+    $psi.EnvironmentVariables['NORTHSTAR_CAD_IMPORT'] = $stepFile
     $psi.EnvironmentVariables['NORTHSTAR_CAD_LLM'] = "$Llm/v1"
     $psi.EnvironmentVariables['NORTHSTAR_CAD_MODEL'] = 'northstar-chat'
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $t.proc = [Diagnostics.Process]::Start($psi)
-    Log "cad $($t.id) started: $(if ($prompt) { 'prompt' } else { 'rebuild' })$(if ($from) { " from $($from['id'])" }) ($tries tries, $limit s$(if (-not $check) { ', no check' }))"
+    Log "cad $($t.id) started: $(if ($import) { 'open a STEP file' } elseif ($prompt) { 'prompt' } else { 'rebuild' })$(if ($from) { " from $($from['id'])" }) ($tries tries, $limit s$(if (-not $check) { ', no check' }))"
     return $t
 }
 
@@ -94,7 +100,7 @@ function Cad-Save($t, $s) {
     $params = [ordered]@{}
     if ($r['params']) { foreach ($k in $r['params'].Keys) { $v = $r['params'][$k]; $params[[string]$k] = $(if ($v -is [bool] -or $v -is [string]) { $v } else { [double]$v }) } }
     $entry = [ordered]@{
-        id = (NewId 'cad'); job = $t.id; kind = 'cad'; mode = 'cad'; file = $files['step']; thumb = $thumbRel; mesh = $mesh; files = $files
+        id = (NewId 'cad'); job = $t.id; kind = 'cad'; mode = [string]$t.mode; file = $files['step']; thumb = $thumbRel; mesh = $mesh; files = $files
         prompt = [string]$t.prompt; parent = $t.from; params = $params; bbox = $bbox
         volume = [double]$r['volume']; area = [double]$r['area']; faces = [int]$r['faces']; triangles = [int]$r['triangles']
         tries = [int]$s['try']; model = 'CadQuery'; format = 'step'; mime = 'model/step'; bytes = $bytes
@@ -108,6 +114,11 @@ function Cad-DropDir($t) {
 }
 
 function Tick-Cad($t) {
+    if ($t.mode -eq 'mesh') { Tick-Mesh $t; return }   # gw\mesh.ps1
+    Tick-CadStatus $t 'Cad-Save' 'The Model builder stopped unexpectedly.'
+}
+# Follow a job's status file (cad_run.py and mesh_run.py write the same shape); $save copies the files into the gallery.
+function Tick-CadStatus($t, [string]$save, [string]$stopped) {
     if ((Get-Date) -lt $t.nextPoll) { return }
     $t.nextPoll = (Get-Date).AddMilliseconds(600)
     $s = $null
@@ -118,7 +129,7 @@ function Tick-Cad($t) {
     if ($t.cancelAt) { $t.progress = 'Cancelling…' }
     if ($s -and $s['status'] -eq 'done') {
         [void]$t.proc.WaitForExit(3000)
-        $entry = Cad-Save $t $s
+        $entry = & $save $t $s
         $t.progress = '3D model ready'
         Cad-DropDir $t
         Done-Task $t $entry
@@ -130,7 +141,7 @@ function Tick-Cad($t) {
     }
     # cad_run.py stops itself within a second of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
-        Log "cad $($t.id): did not stop on its own, ending it"
+        Log "$($t.kind) $($t.id): did not stop on its own, ending it"
         & taskkill.exe /PID $t.proc.Id /T /F 2>$null | Out-Null
     }
     if ($t.proc.HasExited) {
@@ -140,14 +151,32 @@ function Tick-Cad($t) {
         Cad-DropDir $t
         if ($t.cancelAt) { Fail-Task $t 'Cancelled.'; return }
         $tail = (Get-Content -LiteralPath $t.log -Tail 4 -ErrorAction SilentlyContinue) -join ' '
-        Fail-Task $t "The Model builder stopped unexpectedly. $tail"
+        Fail-Task $t "$stopped $tail"
     }
 }
 
 function Handle-Cad($ctx, $m, $path) {
+    if ($m -eq 'GET' -and $path -eq '/gw/cad/mesh') {   # the mesh models set up in config\mesh-models.json (gw\mesh.ps1)
+        $list = @(foreach ($x in @(Mesh-Models)) { [ordered]@{ id = $x.id; name = $x.name; input = $x.input; note = $x.note; ready = $x.ready; problem = $x.problem } })
+        Send-Json $ctx 200 @{ models = $list; config = $MeshCfgFile; cad = (Cad-Installed) }; return $true
+    }
     if ($m -eq 'POST' -and $path -eq '/gw/cad') {
         $data = Read-Json $ctx
+        if ($data['mesh']) { Handle-Mesh $ctx $data; return $true }   # a mesh model: no CadQuery needed
         if (-not (Cad-Installed)) { Send-Json $ctx 409 @{ error = "The 3D Models engine is not installed. Run $Root\tools\setup-cad.ps1 on the desktop." }; return $true }
+        if ($data['import'] -is [Collections.IDictionary]) {   # a STEP file opened from the user's device
+            $name = (([string]$data['import']['name'] -replace '\\', '/') -replace '^.*/', '') -replace '[<>:"|?*\x00-\x1f]', '' -replace '\s+', ' '
+            $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
+            if ($ext -notin '.step', '.stp') { Send-Json $ctx 400 @{ error = 'Open a STEP file (.step or .stp) here. STL, OBJ, 3MF and GLB open in the page itself.' }; return $true }
+            $stem = ([IO.Path]::GetFileNameWithoutExtension($name)).Trim(' ', '.'); if (-not $stem) { $stem = 'part' }
+            if ($stem.Length -gt 80) { $stem = $stem.Substring(0, 80) }
+            $bytes = $null; try { $bytes = [Convert]::FromBase64String([string]$data['import']['data']) } catch {}
+            if (-not $bytes -or $bytes.Length -lt 64) { Send-Json $ctx 400 @{ error = 'The file arrived empty or cut off. Choose it again.' }; return $true }
+            if (Cad-Running) { Send-Json $ctx 409 @{ error = 'A 3D model is already being made. Wait for it to finish, or cancel it.' }; return $true }
+            $limit = 120; if ($data['limit']) { $limit = [Math]::Max(10, [Math]::Min(600, [int]$data['limit'])) }
+            $t = Start-Cad '' $null $null $null 1 $limit $true @{ name = "$stem$ext"; bytes = $bytes }
+            Send-Json $ctx 202 @{ task = $t.id }; return $true
+        }
         $prompt = ([string]$data['prompt']).Trim()
         if ($prompt.Length -gt 4000) { Send-Json $ctx 400 @{ error = 'Keep the description under 4000 characters.' }; return $true }
         $from = $null; $scriptPath = $null

@@ -1,5 +1,6 @@
 // The Code start page shows its welcome (title + one line on what Code does) on phones too, like Studio's start page,
-// and New project still sits on the first screen. Fake gateway, no desktop, no GPU. Phone and desktop.
+// and New project still sits on the first screen. The welcome is centered, like Chat's. After scrolling to the end of the
+// project list the tab bar (phones) / side rail (desktop) still ends at the bottom of the screen. Fake gateway, no desktop, no GPU. Phone and desktop.
 //   node tests\code_welcome_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\code-welcome-*.png
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
@@ -14,7 +15,7 @@ const STATUS = { engine: 'code', ready: true, profile: 'fast', profile_label: 'T
   chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 0,
   cost: { today_c: 1.2, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: false, running: [],
   installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, code: true, clip: true } };
-const PROJECTS = [1, 2, 3].map(i => ({ name: 'project-' + i, git: i === 1, modified: 1765000000000 - i * 864e5 }));
+const PROJECTS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ name: 'project-' + i, git: i === 1, modified: 1765000000000 - i * 864e5 }));
 
 function gateway() {
   return async route => {
@@ -45,10 +46,12 @@ const state = () => {
   const vis = e => { if (!e || e.offsetParent === null) return false; const s = getComputedStyle(e), r = e.getBoundingClientRect();
     return s.visibility !== 'hidden' && +s.opacity > 0 && r.width > 0 && r.height > 0; };
   const h1 = document.querySelector('.code-hero h1'), p = document.querySelector('.code-hero > p'), go = document.querySelector('#codeNew');
-  const r = go.getBoundingClientRect(), hr = h1.getBoundingClientRect();
+  const r = go.getBoundingClientRect(), hr = h1.getBoundingClientRect(), hb = document.querySelector('.code-hero').getBoundingClientRect(), pr = p.getBoundingClientRect();
+  const mid = b => (b.left + b.right) / 2;
   return { view: document.body.dataset.view, title: vis(h1), text: vis(p), titleText: h1.textContent.replace(/\s+/g, ' ').trim(),
     titleFits: hr.right <= innerWidth + 1 && h1.scrollWidth <= h1.clientWidth + 1,
-    goOnScreen: vis(go) && r.bottom <= innerHeight, goBottom: Math.round(r.bottom), vh: innerHeight };
+    goOnScreen: vis(go) && r.bottom <= innerHeight, goBottom: Math.round(r.bottom), vh: innerHeight,
+    centered: getComputedStyle(h1).textAlign === 'center' && getComputedStyle(p).textAlign === 'center' && Math.abs(mid(pr) - mid(hb)) <= 2 };
 };
 
 (async () => {
@@ -72,6 +75,11 @@ const state = () => {
     check(s.title && s.text, `${sz}: welcome shows ("${s.titleText}" + intro line)`);
     check(s.titleFits, `${sz}: the welcome title fits the screen width`);
     check(s.goOnScreen, `${sz}: New project is on the first screen (bottom ${s.goBottom} of ${s.vh})`);
+    check(s.centered, `${sz}: the welcome title and text are centered, like Chat's`);
+    await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })); await page.waitForTimeout(400);
+    const bar = await page.evaluate(() => { const b = document.querySelector('#siderail').getBoundingClientRect(); return { bottom: Math.round(b.bottom), vh: innerHeight, y: Math.round(scrollY) }; });
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-welcome-${sz}-scrolled.png`) });
+    check(Math.abs(bar.bottom - bar.vh) <= 1, `${sz}: scrolled to the end (${bar.y} px), the tab bar still ends at the bottom of the screen (${bar.bottom} of ${bar.vh})`);
     check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }

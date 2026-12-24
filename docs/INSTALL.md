@@ -8,6 +8,11 @@ Do the steps in order. Each ends with a **Check**: don't move on until it passes
 
 **The one-step way.** `Install.cmd` in the repo (double-click; it asks for admin) runs steps 2, 4, 6, 6b, 7, 8 and 9 below for the user: `scripts\install.ps1`. It shows its plan first, keeps what is already installed, checks each part and ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%\northstar-install-*.log`. Options: `-Skip engines,audio,clip,code`, `-Plan` (changes nothing), `-Yes` (no question). It downloads no Chat, Code or image model (step 5 is the welcome screen's, or the user's), and it sets up Code only when Tailscale is installed and signed in (it then also sets `publicHost` and publishes port 443). For an AI helping: run `-Plan` first and show it, and run the real install only with the user's OK (**[STOP]**). The steps below stay the reference for what it does and for fixing a part that failed.
 
+### If Windows warns
+- **"Open File - Security Warning" / "Windows protected your PC", "Unknown publisher":** shown for a downloaded ZIP that wasn't unblocked. `Install.cmd` is a plain script, and scripts can't carry a publisher's signature. Click **Run** (or **More info**, then **Run anyway**). Unblocking the ZIP before extracting (right-click > Properties > Unblock) prevents it; a `git clone` never gets it. `Install.cmd` and `scripts\install.ps1` are the whole installer: read them first if you like. They download the engines from their official GitHub releases.
+- **"Do you want to allow this app to make changes to your device?":** the installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**.
+- The installer then shows its plan; press Enter to go on, then answer whether to add a Northstar shortcut to your Desktop and Start menu (it opens the page in your browser; `-NoShortcuts` skips the question). When it's done it opens Northstar in your browser. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`. Options: `-Plan` (only show the plan), `-NoShortcuts`, `-Folder D:\Northstar` (another place than `C:\Northstar`), `-Skip clip,code` (leave parts out). For phone access and the Code workspace, install Tailscale and sign in before running it.
+
 ### Step 0. Ask the user first
 1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)
 2. NVIDIA GPU model and VRAM (`nvidia-smi`), RAM, free disk (need ~150 GB: models alone ~90 GB). Northstar runs whatever this machine can: weaker hardware means smaller models and slower results.
@@ -59,7 +64,15 @@ Only add `extra_args` your chosen model's card recommends. **Check:** every file
 `C:\Northstar\Engine\tools\setup-clip.ps1` (needs `uv` and ffmpeg from step 6). It installs autoclip at a pinned commit into `C:\Northstar\Engine\clip`, the CUDA libraries for Whisper, the face-tracking models and the Whisper model, and points autoclip at the local llama-server. Nothing is sent anywhere at run time (`HF_HUB_OFFLINE`, no API keys); only if the Whisper model was deleted in Manage does the next Clip job download it again. Check: it ends with `autoclip doctor` saying Ready and `ok clip engine installed`. YouTube sometimes asks for a sign-in check; then set `ingest.cookies_from_browser` in `C:\Northstar\Engine\clip\home\config.json`.
 
 ### Step 6c. 3D Models, CAD (optional)
-`C:\Northstar\Engine\tools\setup-cad.ps1` (needs `uv` from step 6). It makes a Python 3.11 environment in `C:\Northstar\Engine\cad` with CadQuery (about 1-2 GB) and builds a sample part. Studio > 3D Models then uses your Chat model to write each part's script and builds it on the CPU, so it needs no GPU memory of its own. No AI model comes with it: to use a model made for writing CAD code, add its GGUF under Manage > Models & files and pick it in 3D Models > Settings. Check: it ends with `ok:` and `Done.`
+`C:\Northstar\Engine\tools\setup-cad.ps1` (needs `uv` from step 6). It makes a Python 3.11 environment in `C:\Northstar\Engine\cad` with CadQuery (about 1-2 GB) and builds a sample part. Studio > 3D Models then uses your Chat model to write each part's script and builds it on the CPU, so it needs no GPU memory of its own. No AI model comes with it: to use a model made for writing CAD code, add its GGUF under Manage > Models & files and pick it in 3D Models > Settings. Check: it ends with `ok:` and `Done.` The viewer can also open a 3D file from your phone or PC: STL, OBJ, 3MF and GLB show in the browser without this step; a STEP file needs it, since the desktop converts it.
+
+### Step 6d. 3D Models, mesh models (optional)
+Studio > 3D Models > Make it with > **Mesh model** runs a text-to-3D or picture-to-3D model that **you** set up (for example Hunyuan3D or TRELLIS). None comes with Northstar, and none is downloaded for you: pick one with the user (research its GPU memory needs, license and Windows support first, as for any model in `docs/INSTALL-MODELS.md`).
+1. Install the model in its own folder and Python environment, following its own README (for example `C:\Northstar\Engine\mesh\<model>\.venv`). **[STOP]** before any large download or driver/CUDA install until the user agrees.
+2. Copy `C:\Northstar\Engine\tools\mesh_adapter_example.py` into that folder as `northstar_mesh.py` and change `make_mesh()` to call the model. The contract is at the top of the file and of `tools\mesh_run.py`: read the prompt and picture from environment variables, save one `.glb`, `.obj`, `.stl` or `.ply` file into `NORTHSTAR_MESH_OUT`, optionally print `progress 0.4 message` lines.
+3. Copy `desktop\config\mesh-models.example.json` to `C:\Northstar\Engine\config\mesh-models.json` and list the model: its Python, adapter, folder, `input` (`text`, `image` or `both`) and a time limit. The example's first entry is a test adapter that makes a box with no AI (any Python 3.8+ can run it); use it to check the setup, then delete it.
+
+A mesh job frees the GPU first (the Chat, image, voice and music engines unload; Chat and Studio load again on their next use) and pages wait while it runs. The result is scaled so its longest side is the size set in the panel (100 mm by default), turned Z-up and set on Z = 0. You get the model's own file (colors and textures kept), STL and 3MF. Check: pick the test adapter, press Make 3D model, and a 100 × 50 × 25 mm box appears. Logs: `C:\Northstar\Engine\logs\mesh-<task>.log`.
 
 ### Step 7. Start the gateway
 Quick test first (works anywhere, stops when the window closes): `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1`.
@@ -93,6 +106,7 @@ Only for users who deploy or back up from another Windows PC.
 2. `scripts\deploy.ps1` pushes later changes (SSH from step 1).
 3. `tests\smoke.ps1` is the post-deploy check. Playwright tests need `NORTHSTAR_URL`.
 4. `NorthstarLauncher.pyw` (run with pythonw) opens the page as an app window; put a portable ungoogled-chromium in `app\engine\` for a private window, else it uses Firefox.
+5. Optional extras in `scripts\extras\`: `setup-syncthing.ps1` + `setup-mirror.ps1` (two-way mirror of the Northstar folder over Tailscale), `backup-host.ps1` + `register-backup-task.ps1` (pull-only versioned backup of the host PC to the second PC).
 
 ### Step 11. Final verification
 | Test | Expected |
