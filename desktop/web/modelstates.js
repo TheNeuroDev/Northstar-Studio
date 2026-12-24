@@ -13,13 +13,12 @@ const ModelStates = (() => {
   const chatModel = () => !!(S.st && S.st.chat_model);
   const imgReady = i => IMG_MODELS.filter(m => m[0] === UI.preloadProfile || i[engProfile(m[0])] !== false);
   const cadKinds = i => [i.cad !== false && chatModel() ? 'code' : '', i.mesh === true ? 'mesh' : ''].filter(Boolean);
-  const toSetup = step => () => Setup.open({ again: true, step });
+  const toSetup = (step, feature) => () => Setup.open({ again: true, step, feature });
 
   // What a mode is missing: null when it has a model, else { title, text, acts: [[label, fn]] }.
   function missing(mode, i) {
     const dl = S.st && S.st.downloads;
     const wait = (what) => ({ title: `Your ${what} is downloading`, text: 'Studio can use it once it finishes. The download keeps going if you close this page.', acts: [] });
-    const manage = [['Open Manage', () => Models.open()]];
     if (mode === 'image') {
       if (imgReady(i).length) return null;
       if (dl) return wait('image model');
@@ -27,17 +26,22 @@ const ModelStates = (() => {
         return { title: 'Your image model is ready', text: 'Reload the page to start using it.', acts: [['Reload', () => location.reload()]] };
       return { title: 'No image model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find an image model', toSetup('studio')]] };
     }
-    if (mode === 'edit' || mode === 'video') {
+    if (mode === 'video') {   // searched live like Image (setup's Your Studio step, picker.js)
+      if (i.video !== false) return UI.labels && !UI.labels.video ? { title: 'Your video model is ready', text: 'Reload the page to start using it.', acts: [['Reload', () => location.reload()]] } : null;
+      if (dl) return wait('video model');
+      return { title: 'No video model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find a video model', toSetup('studio', 'video')]] };
+    }
+    if (mode === 'edit') {
       if (i[mode] !== false) return null;
       if (dl) return wait(mode + ' model');
-      return { title: `No ${mode} model yet`, text: `Add ${mode === 'edit' ? 'an edit' : 'a video'} model in Manage, under Image & video models.`, acts: manage };
+      return { title: 'No edit model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current editing models and downloads the one you choose.', acts: [['Find an edit model', toSetup('studio', 'edit')]] };
     }
     if (mode === 'voice' || mode === 'music') {   // the engine (setup's Your PC step), then one of its models (Your Studio)
       const eng = mode === 'voice' ? 'Chatterbox' : 'ACE-Step 1.5';
       if (i[mode] === false) return { title: `${NAMES[mode]} isn't set up yet`, text: `${NAMES[mode]} runs ${eng} on your PC. Setup's Your PC step adds it.`, acts: [['Open setup', toSetup('pc')]] };
       if (i[mode + '_model'] !== false) return null;
       if (dl) return wait(mode + ' model');
-      return { title: `No ${mode} model yet`, text: `Pick one of ${eng}'s models that fits your PC. ` + BRAND.appName + ' looks up the current ones and downloads the one you choose.', acts: [[`Find a ${mode} model`, toSetup('studio')]] };
+      return { title: `No ${mode} model yet`, text: `Pick one of ${eng}'s models that fits your PC. ` + BRAND.appName + ' looks up the current ones and downloads the one you choose.', acts: [[`Find a ${mode} model`, toSetup('studio', mode)]] };
     }
     if (mode === 'clip') {
       const eng = i.clip !== false, chat = chatModel();
@@ -87,6 +91,19 @@ const ModelStates = (() => {
     }
     const s = $('#imgModel'); if (s._select && s.value !== cfg.image.model) s.value = cfg.image.model;
   }
+  // Edit's switch: from two edit models (setup's edit picks), names in a dropdown in place of the model's name.
+  function editSwitch() {
+    if (EDIT_MODELS.length < 2 || $('#editModel')) return;
+    const name = $('.panel[data-panel="edit"] .panel-head .model'); if (!name) return;
+    const sel = el('select', 'cad-select'); sel.id = 'editModel'; sel.setAttribute('aria-label', 'Edit model');
+    for (const [key, label] of EDIT_MODELS) sel.append(new Option(label, key));
+    sel.value = EDIT_PROFILE;
+    sel.onchange = () => {
+      if (!useEditModel(sel.value)) return;
+      cfg.edit.model = sel.value; cfg.edit.steps = stepRange(EDIT_PROFILE)[2]; save(); syncComposer();
+    };
+    name.replaceWith(sel);
+  }
   // 3D: the CAD code / Mesh switch only when both can run; with one, that one is used.
   function cadSwitch(i) {
     const kinds = cadKinds(i), f = $('#cadKind').closest('.field');
@@ -97,7 +114,7 @@ const ModelStates = (() => {
 
   function sync(force) {
     const i = inst(); if (!i) return;
-    imageSwitch();
+    imageSwitch(); editSwitch();
     const sk = skipped(), state = {};
     for (const m of MODES) state[m.key] = missing(m.key, i);
     const s = JSON.stringify([state, sk, cadKinds(i), IMG_MODELS.length, cfg.mode]);

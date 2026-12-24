@@ -86,7 +86,7 @@ const HERO = {
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
   clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.'],
-  cad: ['3D models you can<br><em>actually make.</em>', 'Describe a part in plain words and your Chat model writes it as CAD code: exact sizes, STEP for CAD, STL or 3MF for printing, and a dimension you change rebuilds in seconds. Or use your own text-to-3D model for organic shapes, as a mesh.']
+  cad: ['Turn ideas<br><em>into objects.</em>', 'Describe a part in plain words and your Chat model writes it as CAD code: exact sizes, STEP for CAD, STL or 3MF for printing, and a dimension you change rebuilds in seconds. Or use your own text-to-3D model for organic shapes, as a mesh.']
 };
 const RATIOS = [['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['21:9',21,9]];
 const SIZES = [['draft','Draft',0.5],['standard','Standard',1.0],['high','High',1.6]];
@@ -113,7 +113,12 @@ function samplerFor(key, w, h) {
 }
 const SIZE_MP = UI.sizeMp || {};    // key -> { draft, standard, high } megapixels, for models that need their own sizes
 const DEFAULT_MODEL = UI.defaultModel || (IMG_MODELS[0] || [''])[0];
-const EDIT_PROFILE = UI.editProfile || DEFAULT_MODEL;
+const EDIT_MODELS = UI.editModels || [];   // [key, label] per edit model setup added (Edit's switch shows from two)
+let EDIT_PROFILE = UI.editProfile || DEFAULT_MODEL;   // the one Edit runs on: cfg.edit.model when that is still an edit model
+function useEditModel(key) {
+  const m = EDIT_MODELS.find(x => x[0] === key); if (!m) return false;
+  EDIT_PROFILE = key; PROFILE_LABEL.edit = m[1]; return true;
+}
 const FALLBACK_PROFILE = UI.fallbackProfile || DEFAULT_MODEL;
 // Archive label -> image profile: the longest configured label contained in the item's model name wins.
 const LABEL_KEYS = Object.keys(PROFILE_LABEL).filter(k => k !== 'video').sort((x, y) => PROFILE_LABEL[y].length - PROFILE_LABEL[x].length);
@@ -123,11 +128,15 @@ function profileOf(it) {
 }
 const EDIT_SIZES = [['small', 'Small', 0.35], ['draft', 'Medium', 0.6], ['standard', 'Full', 1.0]];
 const VID_SHAPES = [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1']];
-const VID_RES = [['480', '480p'], ['704', '720p']];
+// What the video model wants: models.json profile "video", set by its pick (gw\picker.ps1, /gw/ui.js UI.video): frames a
+// second, the inputs it takes (text, image or both) and its Quality buttons. Without one: 24 fps, both, 480p and 720p.
+const VID = Object.assign({ fps: 24, inputs: 'both', res: ['480', '704'] }, UI.video || {});
+const VID_RES = (r => r.length ? r : [['480', '480p'], ['704', '720p']])([['480', '480p'], ['704', '720p']].filter(r => [].concat(VID.res).map(String).includes(r[0])));
+const vidRes = r => VID_RES.some(x => x[0] === r) ? r : VID_RES[0][0];   // a Quality this model offers
 const VID_DIMS = { '480': { '16:9': [832, 480], '9:16': [480, 832], '1:1': [640, 640] },
                    '704': { '16:9': [1280, 704], '9:16': [704, 1280], '1:1': [960, 960] } };
-const VID_LEN = [['2', '2s', 49], ['3', '3s', 73], ['5', '5s', 121]];
-const VID_FPS = 24;
+const VID_FPS = +VID.fps || 24;
+const VID_LEN = [['2', '2s'], ['3', '3s'], ['5', '5s']].map(([k, l]) => [k, l, +k * VID_FPS + 1]);   // 49/73/121 at 24 fps, 33/49/81 at 16
 const CLIP_COUNTS = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5'], ['8', '8']];
 const CLIP_RATIOS = [['9:16', '9:16'], ['1:1', '1:1'], ['16:9', '16:9']];
 const CLIP_RATIO_NOTE = { '9:16': 'Shorts, Reels, TikTok', '1:1': 'Square feed posts', '16:9': 'Widescreen' };
@@ -228,12 +237,12 @@ const store = {
 const DEFAULTS = {
   mode: 'image', filter: 'all',
   image: { prompt: '', model: DEFAULT_MODEL, ratio: '1:1', size: 'standard', count: 1, steps: Object.fromEntries(Object.entries(STEP_RANGE).map(([k, v]) => [k, v[2]])), format: 'png', seed: '', seedLock: false },
-  edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true },
+  edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true, model: '' },
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
   voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
   clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 },
-  cad: { prompt: '', tries: 3, limit: 60, check: true, from: null, writer: '', kind: 'code', mesh: '', size: 100, meshLimit: 1800, srcId: null }
+  cad: { prompt: '', tries: 3, limit: 60, write: 600, think: false, check: true, from: null, writer: '', kind: 'code', mesh: '', size: 100, unit: 'mm', meshStop: 600, preview: true, srcId: null }
 };
 const cfg = (() => {
   const saved = store.get('settings2', null);
@@ -247,6 +256,7 @@ const cfg = (() => {
   if (typeof c.image.steps !== 'object') c.image.steps = Object.assign({}, DEFAULTS.image.steps);
   if (!IMG_MODELS.some(m => m[0] === c.image.model)) c.image.model = DEFAULT_MODEL;
   if (!MODES.some(m => m.key === c.mode)) c.mode = 'image';
+  if (c.edit.model) useEditModel(c.edit.model);   // the edit model you picked last, if it is still there
   { const [lo, hi, def] = stepRange(EDIT_PROFILE);   // a stored step count outside the edit model's range (another model's) resets to its default
     if (!c.edit.v21 || !(+c.edit.steps >= lo && +c.edit.steps <= hi)) { c.edit.v21 = true; c.edit.steps = def; } }
   return c;
@@ -339,7 +349,7 @@ function editDims() {
   const ar = s.w / s.h, px = mp * 1048576;
   return { w: r16(Math.sqrt(px * ar)), h: r16(Math.sqrt(px / ar)) };
 }
-function vidDims() { const [w, h] = VID_DIMS[cfg.video.res][cfg.video.shape]; return { w, h }; }
+function vidDims() { const [w, h] = VID_DIMS[vidRes(cfg.video.res)][cfg.video.shape]; return { w, h }; }
 const vidFrames = () => (VID_LEN.find(l => l[0] === cfg.video.len) || VID_LEN[0])[2];
 function fmtMs(ms) { if (!ms) return '—'; const s = ms / 1000; return s < 59.95 ? s.toFixed(1) + 's' : (Math.floor(s / 60) + (Math.round(s % 60) === 60 ? 1 : 0)) + 'm ' + (Math.round(s % 60) % 60) + 's'; }
 function fmtDur(s) { s = Math.max(0, Math.round(+s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }

@@ -53,7 +53,7 @@ function Image-Roles {
     $ui = Get-UiConfig; $roles = @{}
     $add = { param($p, $r) if ($p -and $Profiles.Contains($p)) { if (-not $roles[$p]) { $roles[$p] = New-Object System.Collections.ArrayList }; if ($roles[$p] -notcontains $r) { [void]$roles[$p].Add($r) } } }
     foreach ($row in $ui.picker) { $k = [string]$row[0]; & $add $(if ($ui.alias.Contains($k)) { [string]$ui.alias[$k] } else { $k }) ([string]$row[1]) }
-    & $add $ui.editProfile 'Edit'; & $add 'video' 'Video'; & $add $ui.fallbackProfile 'Backup'; & $add $ui.preloadProfile 'Preloaded'
+    & $add $ui.editProfile 'Edit'; foreach ($e in $ui.editModels) { & $add ([string]$e[0]) 'Edit' }; & $add 'video' 'Video'; & $add $ui.fallbackProfile 'Backup'; & $add $ui.preloadProfile 'Preloaded'
     return $roles
 }
 # Which settings use a model file: Chat / Code (model or vision projector), image profiles the app uses ("Image: <label>
@@ -70,7 +70,7 @@ function Model-UsedBy($kind, $full, $rel) {
         $roles = Image-Roles
         foreach ($k in $Profiles.Keys) { if ($roles[$k] -and @($Profiles[$k].models.Values) -contains $r) { [void]$used.Add("Image: $([string]$Profiles[$k].label)$(if (-not $Profiles[$k].label) { $k }) ($($roles[$k] -join ', '))") } }
         if (@($ModelsCfg.preload.Values) -contains $r -and -not $used.Count) { [void]$used.Add('Image (preloaded)') }
-        if ($r -eq 'upscale_models/RealESRGAN_x4plus.pth') { [void]$used.Add('Upscale') }
+        if ($r -match '^upscale_models/[^/]+$') { $up = Upscaler-File; if ($up -and $r -eq "upscale_models/$(Split-Path -Leaf $up)") { [void]$used.Add('Upscale') } }
     }
     return ,$used.ToArray()
 }

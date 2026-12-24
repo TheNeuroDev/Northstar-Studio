@@ -171,6 +171,7 @@ function onViewStatus() {
   }
   $('#chatModel').textContent = chatModelName() + (llmUp() ? '' : ' · asleep');
   $('#chatEyebrow').textContent = chatModelName() + ' · running on your desktop';
+  if (cfg.mode === 'cad') heroEyebrow();   // 3D Models names the Chat model, which the status just told us
   $('#codeEyebrow').textContent = 'OpenCode · ' + chatModelName() + ' · on your desktop';
   // Two status checks in a row failed: Chat and Code can't work, so say so instead of showing a box that can't send.
   if (S.reachable) showOffline(false); else if (V.view !== 'studio' && S.downN >= 2 && !Chat.streaming) showOffline(true);

@@ -240,7 +240,7 @@ function remix(it) {
   const k = kindOf(it);
   closeLb();
   if (k === 'cad' && it.mode === 'mesh') {   // the same mesh model, prompt and size again
-    cfg.cad.kind = 'mesh'; if (it.model_id) cfg.cad.mesh = it.model_id; if (it.size) cfg.cad.size = it.size; $('#cadSize').value = cfg.cad.size; save();
+    cfg.cad.kind = 'mesh'; if (it.model_id) cfg.cad.mesh = it.model_id; if (it.size) cfg.cad.size = it.size; cadSizeShow(); save();
     setMode('cad', false); T.cad.value = it.from_image && it.prompt === 'From a picture' ? '' : it.prompt || ''; T.cad.dispatchEvent(new Event('input'));
     $('.composer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return;
   }
@@ -263,8 +263,8 @@ function remix(it) {
     setMode('video', false);
     T.video.value = it.prompt || ''; T.video.dispatchEvent(new Event('input'));
     const ar = it.width / it.height; cfg.video.shape = ar > 1.25 ? '16:9' : ar < 0.8 ? '9:16' : '1:1';
-    cfg.video.res = Math.min(it.width, it.height) > 600 ? '704' : '480';
-    const f = it.frames || 49; cfg.video.len = f > 100 ? '5' : f > 60 ? '3' : '2';
+    cfg.video.res = vidRes(Math.min(it.width, it.height) > 600 ? '704' : '480');
+    const sec = (it.frames || 49) / VID_FPS; cfg.video.len = sec > 4 ? '5' : sec > 2.5 ? '3' : '2';
     if (it.seed) { cfg.video.seed = String(it.seed); cfg.video.seedLock = true; }
     if (it.steps) cfg.video.steps = it.steps;
     const parent = it.parent && S.gallery.find(g => g.id === it.parent); if (parent) setSourceItem('video', parent);
@@ -667,11 +667,12 @@ function openLb(it) {
   if (S.lbIndex < 0 || !S.lbList[S.lbIndex]) { S.lbList = [it]; S.lbIndex = 0; }
   stopStageMedia();
   renderLb();
-  if (!lb.open) lb.showModal();
+  if (!lb.open) { lb.showModal(); document.documentElement.classList.add('lb-lock'); }
 }
 function stopLbMedia() { lbVid.pause(); for (const a of $$('audio', lbAudio)) a.pause(); cadLbView.stop(); }
 function renderLb() {
   const it = S.lbList[S.lbIndex]; if (!it) return closeLb();
+  lb.scrollTop = 0;   // a new item starts at its picture (the viewer scrolls as one column in narrow windows)
   const k = kindOf(it);
   stopLbMedia();
   lbImg.hidden = k !== 'image'; lbVid.hidden = k !== 'video'; lbAudio.hidden = !isAudio(it); $('#lbCad').hidden = k !== 'cad';
@@ -758,16 +759,16 @@ async function deleteItem(it, b) {
   }
 }
 function closeLb() { stopLbMedia(); if (lb.open) lb.close(); }
-lb.addEventListener('close', stopLbMedia);
+lb.addEventListener('close', () => { stopLbMedia(); document.documentElement.classList.remove('lb-lock'); });
 function step(n) { const i = S.lbIndex + n; if (i >= 0 && i < S.lbList.length) { S.lbIndex = i; renderLb(); } }
 $('#lbPrev').onclick = () => step(-1); $('#lbNext').onclick = () => step(1); $('#lbClose').onclick = closeLb;
 lb.addEventListener('click', e => { if (e.target === lb || e.target === $('#lbView')) closeLb(); });
 lb.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); });
-let tx = null, ty = null;
-$('#lbView').addEventListener('touchstart', e => { if (e.target.closest('.wave, video')) { tx = null; return; } tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+let tx = null, ty = null, top0 = 0;   // top0: the viewer's scroll when the touch began (swipe down closes only from the top)
+$('#lbView').addEventListener('touchstart', e => { if (e.target.closest('.wave, video')) { tx = null; return; } tx = e.touches[0].clientX; ty = e.touches[0].clientY; top0 = lb.scrollTop; }, { passive: true });
 $('#lbView').addEventListener('touchend', e => {
   if (tx == null) return; const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; tx = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1); else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1); else if (dy > 90 && Math.abs(dy) > Math.abs(dx) && top0 <= 0) closeLb();
 }, { passive: true });
 
 /* ---------------- misc ---------------- */

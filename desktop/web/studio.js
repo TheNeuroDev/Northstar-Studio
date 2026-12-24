@@ -75,6 +75,7 @@ function buildComposer() {
 
   // video
   segButtons('#vidShapes', VID_SHAPES, () => cfg.video.shape, k => { cfg.video.shape = k; });
+  cfg.video.res = vidRes(cfg.video.res);
   segButtons('#vidRes', VID_RES, () => cfg.video.res, k => { cfg.video.res = k; });
   segButtons('#vidLengths', VID_LEN, () => cfg.video.len, k => { cfg.video.len = k; });
   $('#vidSteps').value = cfg.video.steps;
@@ -113,6 +114,9 @@ $('#clipLen').addEventListener('input', e => { cfg.clip.len = CLIP_LENS[+e.targe
 
   for (const m of ['image', 'edit', 'video', 'music']) buildSeed(m);
   buildSource('edit'); buildSource('video');
+  // A video model that takes only a prompt has no image to start from; one that always starts from an image needs one.
+  const vsf = $('.src[data-src="video"]').closest('.field');
+  vsf.hidden = VID.inputs === 'text'; vsf.querySelector('.label > :last-child').textContent = VID.inputs === 'image' ? 'needed' : 'optional';
   renderVoices();
   $('#goBtn').onclick = () => go();
   for (const ta of [...Object.values(T), lyr]) autosize(ta);
@@ -136,14 +140,20 @@ function surprise(mode) {
   ta.value = p; ta.dispatchEvent(new Event('input'));
 }
 
+// The pill over Studio's welcome line: which model this mode runs on. 3D Models (and any mode with no label of its own)
+// runs on the Chat model; a missing name never shows as "undefined".
+function heroEyebrow() {
+  const mode = cfg.mode, n = needFor(mode);
+  const name = n.profile ? PROFILE_LABEL[n.profile] : mode === 'cad' ? chatModelName() : ENGINE_LABEL[mode] || (n.engine === 'llm' ? chatModelName() : '');
+  $('#heroEyebrow').textContent = name ? name + ' · running on your desktop' : 'Running on your desktop';
+}
 function setMode(mode, user) {
   cfg.mode = mode; save();
   for (const b of $('#modes').children) b.setAttribute('aria-selected', b.dataset.mode === mode);
   for (const p of $$('.panel')) p.classList.toggle('on', p.dataset.panel === mode);
   const [h, t] = HERO[mode];
   $('#heroTitle').innerHTML = h; $('#heroText').textContent = t;
-  const n = needFor(mode);
-  $('#heroEyebrow').textContent = (n.profile ? PROFILE_LABEL[n.profile] : ENGINE_LABEL[mode]) + ' · running on your desktop';
+  heroEyebrow();
   buildIdeas();
   if (mode === 'voice' && !S.voicesLoaded && S.st && S.st.engine === 'voice' && S.st.ready) loadVoices();
   syncComposer();
@@ -215,6 +225,7 @@ function syncGo() {
   if (!S.reachable) { label = 'Desktop unreachable'; disabled = true; }
   else if (!installed(mode)) { const dl = S.st && S.st.downloads; label = dl ? 'Model still downloading' : 'No model yet'; sub = dl ? '' : 'add one in Manage'; disabled = true; }
   else if (mode === 'edit' && !S.src.edit) { label = 'Choose an image to edit'; disabled = true; }
+  else if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { label = 'Choose an image to start from'; disabled = true; }
   else if (mode === 'clip' && clipTask()) { label = 'Clipping…'; disabled = true; }
   else if (mode === 'clip' && cfg.clip.source === 'file' && !S.clipUp) { label = 'Choose a video'; disabled = true; }
   else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status === 'uploading') { label = `Uploading… ${clipUpPct()}%`; disabled = true; }
@@ -244,8 +255,9 @@ function renderSource(which) {
   const th = el('div', 'src-thumb');
   if (s) { const im = el('img'); im.src = s.thumb || s.url; im.alt = ''; th.append(im); } else th.innerHTML = IC.image;
   const body = el('div', 'src-body');
-  body.append(el('div', 'src-title', s ? (s.title || 'Image') : which === 'edit' ? 'No image chosen' : 'None, start from text'),
-              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from your gallery or upload' : which === 'cad' ? 'Make the 3D model from one of your images' : 'Optional: animate one of your images'));
+  const need = which === 'edit' || (which === 'video' && VID.inputs === 'image');
+  body.append(el('div', 'src-title', s ? (s.title || 'Image') : need ? 'No image chosen' : 'None, start from text'),
+              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from your gallery or upload' : which === 'cad' ? 'Make the 3D model from one of your images' : need ? 'This video model starts from one of your images' : 'Optional: animate one of your images'));
   const btns = el('div', 'src-btns');
   const mk = (html, fn, title) => { const b = el('button', 'tool'); b.type = 'button'; b.innerHTML = html; if (title) b.title = title; b.onclick = fn; btns.append(b); };
   mk(IC.archive + 'Gallery', () => openPicker(which), 'Choose from your gallery');
@@ -488,6 +500,7 @@ function go(over) {
   const needsText = (mode !== 'music' || !cfg.music.instrumental) && !(mode === 'clip' && cfg.clip.source === 'file') && !(mode === 'cad' && cadFrom());
   if (needsText && !ta.value.trim() && !(over && over.prompt)) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'edit' && !S.src.edit) { shake($('.src[data-src="edit"]')); return; }
+  if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { shake($('.src[data-src="video"]')); return; }
   if (mode === 'clip' && cfg.clip.source === 'file' && !(S.clipUp && S.clipUp.status === 'ready')) { shake($('#clipFile')); return; }
   if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(ta.value.trim())) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'clip' && clipTask()) { toast('A clip job is already running.', 'info'); return; }
@@ -520,6 +533,7 @@ async function submitSd(kind, body, meta, mode) {
     const j = S.jobs.get(S.activeId); if (j) showProgress(j);
     pump();
     if (matchMedia(PHONE).matches) $('#canvas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return job.id;
   } catch (e) {
     toast(e.status === 503 ? 'The image engine is not ready. Try again in a moment.' : 'Could not start: ' + e.message, 'error', 5000);
     pollStatusSoon();
@@ -546,11 +560,12 @@ async function runEdit(s) {
   submitSd('img_gen', body, { model: PROFILE_LABEL.edit, mode: 'edit', parent: src.item ? src.item.id : null }, 'edit');
 }
 async function runVideo(s) {
-  const [w, h] = VID_DIMS[s.res][s.shape], frames = (VID_LEN.find(l => l[0] === s.len) || VID_LEN[0])[2];
+  const [w, h] = VID_DIMS[vidRes(s.res)][s.shape], frames = (VID_LEN.find(l => l[0] === s.len) || VID_LEN[0])[2];
+  const src = VID.inputs === 'text' ? null : s.src;   // a prompt-only model gets no starting image
   const body = { prompt: s.prompt, negative_prompt: '', width: w, height: h, seed: s.seedValue, video_frames: frames, fps: VID_FPS,
     output_format: 'webm', output_compression: 100, preview: 'proj', preview_interval: 1, sample_params: { sample_steps: s.steps } };
-  if (s.src) { try { body.init_image = await sourceDataUrl(s.src, w, h); } catch (e) { toast(e.message, 'error'); return; } }
-  submitSd('vid_gen', body, { model: PROFILE_LABEL.video, mode: s.src ? 'animate' : 'video', parent: s.src && s.src.item ? s.src.item.id : null }, 'video');
+  if (src) { try { body.init_image = await sourceDataUrl(src, w, h); } catch (e) { toast(e.message, 'error'); return; } }
+  submitSd('vid_gen', body, { model: PROFILE_LABEL.video, mode: src ? 'animate' : 'video', parent: src && src.item ? src.item.id : null }, 'video');
 }
 async function runVoice(s) {
   try {
@@ -656,7 +671,10 @@ function fmtLeft(u) {
 }
 function runUpscale(it) {
   if (Math.max(it.width, it.height) * 4 > 8192) { toast('This image is too large to upscale 4× (the limit is 8192 px).', 'info', 4000); return; }
-  if (!(S.st && S.st.installed && S.st.installed.upscale !== false)) { toast('The upscaler is still downloading.', 'info'); return; }
+  if (!(S.st && S.st.installed && S.st.installed.upscale !== false)) {
+    if (S.st && S.st.downloads) { toast('The upscaler is still downloading.', 'info'); return; }
+    closeLb(); toast('No upscaler yet. Pick one that fits your PC.', 'info', 3600); Setup.open({ again: true, step: 'studio', feature: 'upscale' }); return;   // picker.js
+  }
   ensure({ engine: 'image', profile: null }, 'the image engine', async () => {
     try { const r = await api.upscale(it.id, 1); addTask(r.task, 'upscale', 'Upscaling 4×', it.prompt || 'Image', it); }
     catch (e) { toast('Could not upscale: ' + e.message, 'error', 5000); }
@@ -695,7 +713,7 @@ async function pump() {
           if (d.preview && d.preview.b64_json) j.preview = 'data:image/png;base64,' + d.preview.b64_json;
           if (d.status === 'completed') { S.jobs.delete(j.id); await onJobDone(j, d); }
           else if (d.status === 'failed' || d.status === 'cancelled') {
-            S.jobs.delete(j.id);
+            S.jobs.delete(j.id); cadPreviewGone(j.id);
             if (d.status === 'failed') toast((d.error && d.error.message) || 'Generation failed.', 'error', 6000);
             else toast('Cancelled.', 'info', 2000);
             afterWork();
@@ -728,6 +746,7 @@ function afterWork() { renderClips(); if (!S.jobs.size && !S.tasks.size) { hideP
 async function onJobDone(job, data) {
   await loadGallery(true);
   const items = S.gallery.filter(g => g.job === job.id).sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+  cadPreviewDone(job.id, items[0]);   // a 3D Models mesh preview waits for Use this
   if (!S.jobs.size && !S.tasks.size) hideProgress();
   const secs = ((job.startedAt ? Date.now() - job.startedAt : Date.now() - job.t0) / 1000);
   if (items.length) {

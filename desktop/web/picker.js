@@ -1,5 +1,5 @@
-// Northstar page: model picks for a Studio feature, searched live (gw\picker.ps1 /gw/picker). Used by setup's
-// "Your Studio" step. Picker.mount(box, {feature, onStarted, onSkip}) draws into any box.
+// Northstar page: model picks for a Studio feature (image, edit, upscale), searched live (gw\picker.ps1 /gw/picker).
+// Used by setup's "Your Studio" step. Picker.mount(box, {feature, onStarted, onSkip}) draws into any box.
 // Three picks that fit this PC (Large, Medium, Small, from the model makers' own uploads), Show more (everything the
 // search found, community fine-tunes included, with why a pick doesn't fit), Use my own (a pasted model page link),
 // and Skip. Non-commercial licenses are shown with a tag, not hidden. Music and Voice (gw\picker-audio.ps1) answer in the
@@ -63,7 +63,8 @@ const Picker = (() => {
       try {
         const r = await post(res.install || '/gw/picker/install', language ? { id: p.id, feature, language } : { id: p.id, feature });
         UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
-        toast(r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`, 'ok', 5200);
+        const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the PC.` : '';   // one video profile (gw\picker.ps1)
+        toast((r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
         if (opts.onStarted) opts.onStarted(name);
       } catch (e) { toast(e.message, 'error', 6000); }
       b.disabled = false; b.textContent = was;
@@ -82,7 +83,7 @@ const Picker = (() => {
         box.replaceChildren(...out); return;
       }
       const top = three(res.picks);
-      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || 'Sizes include the text encoder and VAE each model needs.')));
+      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file.' : 'Sizes include the text encoder and VAE each model needs.'))));
       if (top.length) for (const { size, p } of top) out.push(row(p, size));
       else out.push(el('div', 'ag-empty', 'None of the models found fits this PC well. Show more lists them all, with what each needs.'));
       const shown = new Set(top.map(x => x.p.id)), rest = res.picks.filter(p => !shown.has(p.id)).sort((a, b) => (a.fit === 'fits' ? 0 : 1) - (b.fit === 'fits' ? 0 : 1) || b.downloads - a.downloads);
