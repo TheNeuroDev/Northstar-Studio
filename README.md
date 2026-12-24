@@ -9,7 +9,7 @@
   <img src="docs/assets/readme/badge-no-cloud-ai.svg" alt="No cloud AI">
   <img src="docs/assets/readme/badge-windows.svg" alt="Windows 10 and 11">
   <img src="docs/assets/readme/badge-nvidia.svg" alt="NVIDIA GPU">
-  <img src="docs/assets/readme/badge-mit.svg" alt="MIT license">
+  <img src="docs/assets/readme/badge-noncommercial.svg" alt="Free for noncommercial use">
 </p>
 
 <p align="center">
@@ -221,8 +221,14 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 - [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
 - [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
 
+## License
+
+Northstar is free for any noncommercial use: run it, change it and share it under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not allowed, and that includes selling it or using it in paid work. The embedded fonts keep their own license: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Earlier versions were published under the MIT license, and those versions stay MIT.
+
 <br>
 
 <p align="center">
-  <img src="docs/assets/readme/footer.svg" width="100%" alt="Built for people who'd rather own their tools. MIT license.">
+  <img src="docs/assets/readme/footer.svg" width="100%" alt="Built for people who'd rather own their tools. Free for noncommercial use.">
 </p>
