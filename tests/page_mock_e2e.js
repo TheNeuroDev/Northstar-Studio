@@ -358,6 +358,10 @@ async function fakeGateway(route, mode) {
         check(!/\[remember/i.test(lastA) && /Saved to memory/.test(lastA), `${name}: the tag is hidden and the answer shows "Saved to memory"`);
         check(/\[remember: one short sentence\]/.test(JSON.stringify(LAST_START || {})), `${name}: the request tells the model how to save`);
         ANSWER = plainAnswer; MEM = [];
+        // Chat always opens on a new chat; the one just used is in the list.
+        await page.evaluate(() => document.querySelector('#views button[data-view="code"]').click()); await page.waitForTimeout(300);
+        await page.evaluate(() => document.querySelector('#views button[data-view="chat"]').click()); await page.waitForTimeout(400);
+        check(await page.locator('#thread .msg').count() === 0 && await page.locator('.chat-item').count() >= 1, `${name}: back to Chat opens a new chat, the last one is in the list`);
       }
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800);
       check(!(await page.locator('#codeOpen').count()) && await page.isVisible('#codeNew'), `${name}: Code shows New project and no workspace button`);

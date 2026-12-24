@@ -56,16 +56,18 @@ function gateway(S) {
     // Right now: idle, a model loaded and waiting, loading, working.
     const liveIs = async (state, re, what) => { await page.evaluate(() => refreshStatus()); await page.waitForTimeout(150);
       ok(await page.getAttribute('#costLive', 'data-state') === state && re.test(await page.textContent('#costLive')), `${sz}: right now: ${what}`); };
-    await liveIs('idle', /Northstar is idle.*Nothing loaded/, 'idle with nothing loaded says so');
+    await liveIs('idle', /^Idle: nothing loaded.*Nothing loaded/, 'idle with nothing loaded says so');
     S.live = { engine: 'llm', ready: true, llm: true, chat_model: 'Test Chat 9B', parked: false };
-    await liveIs('loaded', /Chat model \(Test Chat 9B\) loaded.*not working on anything/, 'a loaded model waiting is told apart from working');
+    await liveIs('loaded', /^Idle: Chat - Test Chat 9B.*not working on anything/, 'a loaded model waiting: "Idle: Chat - <model>"');
+    S.live = { engine: 'llm', ready: true, llm: true, chat_model: 'Test Chat 9B', talk: true, parked: false };
+    await liveIs('loaded', /^Idle: Chat and Voice - Test Chat 9B/, 'Chat with the voice loaded: "Idle: Chat and Voice - <model>"');
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-cost-loaded.png`) });
     S.live = { engine: 'off', parked: false, switching: { engine: 'image', stage: 'engine', elapsed: 3 } };
-    await liveIs('loading', /Loading the Studio image model/, 'loading a model');
+    await liveIs('loading', /^Loading Model: Studio image model/, 'loading a model: "Loading Model: <model>"');
     S.live = { engine: 'music', ready: true, busy: 1, parked: false, running: [{ id: 't1', kind: 'music', title: 'x' }] };
-    await liveIs('working', /Making a song.*Music model/, 'a job running names what it makes');
+    await liveIs('working', /^Running: Making a song - /, 'a job running: "Running: <job> - <model>"');
     S.live = { engine: 'llm', ready: true, llm: true, chat_model: 'Test Chat 9B', answering: 1, parked: false };
-    await liveIs('working', /Answering in Chat/, 'a chat answer being written counts as working');
+    await liveIs('working', /^Running: Answering in Chat - Test Chat 9B/, 'a chat answer being written counts as working');
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-cost-working.png`) });
     S.live = null; await page.evaluate(() => refreshStatus());
     await page.click('#costRate summary'); await page.waitForTimeout(200);
