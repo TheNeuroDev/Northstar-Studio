@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-24: README: a **Thanks** section credits every open-source project the template installs or downloads (engines, tools, the Talk and Clip models, fonts), each with its link and license.
 - 2026-12-24: **Choose who may use Northstar.** `allowedTailnetUsers` in `config\northstar.json` lets only the Tailscale accounts you list open Northstar through your tailnet (empty = as before, everyone your tailnet lets in). Other Windows users and programs on the PC are refused (`allowOtherWindowsUsers` lifts that). `/gw/whoami` shows a device's login. Test: `tests\audit_guards_test.ps1`.
 - 2026-12-24: **Manage: clearer engine switch.** Tapping llama.cpp or Magnitude in Chat & Code engine only shows that engine; the button under it now reads **Use Magnitude** (or **Use llama.cpp**) instead of Save, so it's clear a tap there is what switches. While Magnitude runs Chat and Code, llama.cpp's chosen files say **For llama.cpp · Chat** instead of In use. Test: `tests\models_e2e.js`.
 - 2026-12-24: **Chat: Regenerate is back on good replies.** Regenerate, To Studio and the speed (tok/s) only showed under failed or empty replies, because the code that adds them was attached to the wrong check. Now every finished reply has them (To Studio not on a failed one). Test: `tests\page_mock_e2e.js`.

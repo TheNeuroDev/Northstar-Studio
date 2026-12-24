@@ -185,6 +185,44 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 - [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
 - [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
 
+## Thanks
+
+Northstar is glue around other people's open-source work. The template downloads or installs these, each under its own license (checked on each project's page, Dec 2026):
+
+**Engines and tools it installs**
+
+| Project | What it does in Northstar | License |
+| --- | --- | --- |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs your Chat and Code model | MIT |
+| [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | Makes images and video in Studio | MIT |
+| [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) | Makes music | MIT |
+| [Chatterbox](https://github.com/resemble-ai/chatterbox) | Voice: reads text aloud in a voice you give it | MIT |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Talk: hears you and speaks on the CPU | Apache-2.0 |
+| [AutoClip](https://github.com/artbyjazi/autoclip) | Clip: cuts captioned short clips from a video | MIT |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Clip's captions (through AutoClip) | MIT |
+| [CadQuery](https://github.com/CadQuery/cadquery) | 3D Models: turns the model's script into a real solid | Apache-2.0 |
+| [OpenCode](https://github.com/anomalyco/opencode) | The Code workspace, and Bun inside it runs the sign-in gate | MIT |
+| [llmfit](https://github.com/AlexsJones/llmfit) | Checks your PC and suggests models that fit | MIT |
+| [uv](https://github.com/astral-sh/uv) | Installs Python and each engine's packages | MIT or Apache-2.0 |
+| [PyTorch](https://github.com/pytorch/pytorch) | Runs the voice and music models on the GPU | BSD-3-Clause |
+| [FFmpeg](https://ffmpeg.org) ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/) Windows build) | Reads and writes audio and video | GPLv3 (this build) |
+
+**Models it downloads for Talk and Clip** (you pick every other model yourself)
+
+| Model | Used for | License |
+| --- | --- | --- |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (NVIDIA) | Talk: speech to text | CC-BY-4.0 |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | Talk: the CPU voice | Apache-2.0 |
+| [Whisper large-v3-turbo](https://github.com/openai/whisper) (OpenAI) | Clip: captions | MIT |
+
+**Works with** (installed and signed in to by you, not by Northstar): [Tailscale](https://tailscale.com) for reaching Northstar from your phone, and [ntfy](https://github.com/binwiederhier/ntfy) (Apache-2.0 or GPLv2) for phone pings.
+
+**Fonts:** [Inter Tight](https://github.com/rsms/inter-tight), [Instrument Serif](https://github.com/Instrument/instrument-serif) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), all SIL OFL 1.1 (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+
+**For development only:** [Playwright](https://github.com/microsoft/playwright) (Apache-2.0) drives the page tests.
+
+Each of these brings its own dependencies, which keep their own licenses.
+
 ## License
 
 Northstar is free for any noncommercial use: run it, change it and share it under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not allowed, and that includes selling it or using it in paid work. The embedded fonts keep their own license: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
