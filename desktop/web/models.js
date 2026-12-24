@@ -41,7 +41,7 @@ const Models = (() => {
       if (d.status === 'running') { const c = el('button', 'btn', 'Cancel'); c.type = 'button'; c.onclick = () => post('/gw/models/cancel', { task: d.id }).then(load, e => toast(e.message, 'error')); row.append(c); }
       dl.append(row);
     }
-    list($('#mdLlm'), data.llm.files, 'llm');
+    llmList();
     list($('#mdImage'), data.image.files, 'image');
     engines(data.engines || []);
     const fs = $('#mdFolder'), cur = fs.value; fs.innerHTML = '';
@@ -82,6 +82,11 @@ const Models = (() => {
       box.append(el('div', 'md-sub', `Not currently used · ${idle.length} model${idle.length === 1 ? '' : 's'} · ${size(idle.reduce((a, g) => a + g.files.reduce((b, f) => b + f.bytes, 0), 0))}`));
       for (const g of idle) box.append(group(g, k));
     }
+  }
+  // Chat & Code models: one list, showing what the engine picked above can run. llama.cpp = the files on the desktop.
+  function llmList() {
+    if (Engine.picked() === 'magnitude') Engine.models($('#mdLlm'));
+    else if (data) list($('#mdLlm'), data.llm.files, 'llm');
   }
   // Voice, music and Clip engines keep their own model folders (gw\models.ps1 $engines): shown with sizes, not edited
   // here, since each engine downloads again whatever it finds missing.
@@ -224,17 +229,17 @@ const Models = (() => {
              'Tool calls for Code were right 20 times out of 20 (llama.cpp: 19).'],
       watch: ['Slow to load: about 42 s when the model loads again, longer the first time (it tunes the model for your GPU).',
               'Tunes models on the GPU while it waits, so Northstar quits it before Studio runs, and Chat loads again afterwards.',
-              'Uses its own model list: you pick a Magnitude model ID here, not a file below. No vision files.',
+              'Runs only the models Magnitude has: the list below shows them. No vision files.',
               'Unloads a model after an hour without use (a Magnitude setting), so the next message waits for a load.',
               'Not yet tested in a long run: stability is unconfirmed.'] },
     note: 'Measured Dec 23, 2026 on one PC with a 12 GB GPU and a 35B mixture-of-experts model, 3 runs each. Your PC will differ.'
   };
   const Engine = (() => {
-    const box = $('#mdLlmEngine'); let cur = null, pick = 'llama';
+    const box = $('#mdLlmEngine'); let cur = null, pick = '', mag = null, reading = false, magErr = '';   // pick: the engine being looked at; '' = the one in use
     const f = (id, label, input) => { const l = el('label', 'md-ef'); l.append(el('span', null, label), input); input.id = id; return l; };
     const inp = (ph, mode) => { const i = el('input', 'text-input'); i.type = 'text'; i.placeholder = ph; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocapitalize', 'none'); if (mode) i.inputMode = mode; return i; };
     async function load() {
-      try { cur = await req('/gw/models/engine'); pick = cur.engine; draw(); }
+      try { cur = await req('/gw/models/engine'); pick = pick || cur.engine; draw(); }
       catch (e) { box.replaceChildren(el('div', 'ag-empty', 'Could not read the engine setting: ' + e.message)); }
     }
     function list(title, items, cls) { const d = el('div', 'md-eng-l ' + cls); d.append(el('b', null, title)); const u = el('ul'); for (const t of items) u.append(el('li', null, t)); d.append(u); return d; }
@@ -244,17 +249,14 @@ const Models = (() => {
       const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Engine for Chat and Code');
       for (const k of ['llama', 'magnitude']) {
         const b = el('button', null, ENGINE_INFO[k].name + (cur.engine === k ? ' · in use' : '')); b.type = 'button'; b.dataset.eng = k; b.setAttribute('aria-pressed', pick === k);
-        b.onclick = () => { pick = k; draw(); }; seg.append(b);
+        b.onclick = () => { pick = k; draw(); llmList(); }; seg.append(b);
       }
       const facts = el('div', 'md-eng-info');
       facts.append(el('p', 'md-note', info.about), list('Good for', info.good, 'good'), list('Watch out', info.watch, 'watch'), el('small', 'md-note', ENGINE_INFO.note));
       box.append(seg, facts);
       if (pick === 'magnitude') {
         const mag = el('div', 'md-eng-mag');
-        const chat = inp('hf:owner/repo/model-Q4_K_M.gguf'), code = inp('Same as Chat');
-        chat.value = m.chat; code.value = m.code;
-        mag.append(f('mdMagChat', 'Magnitude model ID for Chat', chat), f('mdMagCode', 'Model ID for Code', code),
-          el('small', 'md-note', "Copy an ID from Magnitude's Models page, or run magnitude models list on the desktop."),
+        mag.append(
           el('small', 'md-note md-mag-found ' + (m.found ? 'ok' : 'bad'), m.found ? 'Magnitude found: ' + m.found : 'Magnitude is not installed on the desktop yet (magnitude.dev), or not where Northstar looks. Set its path under More.'));
         const more = el('details', 'md-eng-more'), sum = el('summary', null, 'More');
         const quit = el('label', 'toggle'), qs = el('span'), qi = el('input'), sw = el('span', 'switch');
@@ -266,34 +268,68 @@ const Models = (() => {
         mag.append(more); box.append(mag);
       }
       const acts = el('div', 'md-eng-acts'), save = el('button', 'btn primary', 'Save'); save.type = 'button'; save.id = 'mdEngSave';
-      acts.append(save, el('small', 'md-note', 'Applies the next time Chat or Code loads its model.')); box.append(acts);
+      acts.append(save, el('small', 'md-note', pick === 'magnitude' && !m.chat ? 'Pick a model below to start using Magnitude.' : 'Applies the next time Chat or Code loads its model.')); box.append(acts);
       const changed = () => {
         if (pick !== cur.engine) return true; if (pick !== 'magnitude') return false;
         const v = id => $('#' + id).value.trim();
-        return v('mdMagChat') !== m.chat || v('mdMagCode') !== m.code || v('mdMagExe') !== m.exe || v('mdMagPort') !== String(m.port) || v('mdMagLimit') !== String(m.loadTimeoutSec) || $('#mdMagQuit').checked !== m.quitForGpu;
+        return v('mdMagExe') !== m.exe || v('mdMagPort') !== String(m.port) || v('mdMagLimit') !== String(m.loadTimeoutSec) || $('#mdMagQuit').checked !== m.quitForGpu;
       };
-      const sync = () => { save.disabled = !changed() || (pick === 'magnitude' && !$('#mdMagChat').value.trim()); };
+      const sync = () => { save.disabled = !changed() || (pick === 'magnitude' && !m.chat); };
       box.oninput = sync; box.onchange = sync; sync();
       save.onclick = async () => {
         const body = { engine: pick };
         if (pick === 'magnitude') {
           const v = id => $('#' + id).value.trim();
-          body.magnitude = { chat: v('mdMagChat'), code: v('mdMagCode'), exe: v('mdMagExe'), port: parseInt(v('mdMagPort'), 10) || 0,
+          body.magnitude = { exe: v('mdMagExe'), port: parseInt(v('mdMagPort'), 10) || 0,
             loadTimeoutSec: parseInt(v('mdMagLimit'), 10) || 0, quitForGpu: $('#mdMagQuit').checked };
         }
         save.disabled = true;
+        await apply(body); sync();
+      };
+    }
+    async function apply(body) {
         try {
-          const r = await post('/gw/models/engine', body), was = cur.engine; cur = r; pick = r.engine; draw();
+          const r = await post('/gw/models/engine', body), was = cur.engine; cur = r; pick = r.engine; draw(); llmList();
           const name = ENGINE_INFO[r.engine].name;
           if (r.loaded) toast(`Saved. ${name} runs Chat and Code from the next model load.`, 'ok', 9000,
             { label: 'Reload now', fn: () => { const e = S.st && S.st.engine === 'code' ? 'code' : 'llm'; post('/gw/use', { engine: e }).then(() => { toast(`Loading the model with ${name}…`, 'info', 3000); pollStatusSoon(); }, e2 => toast(e2.message, 'error')); } });
           else toast(was === r.engine ? 'Saved.' : `Saved. ${name} runs Chat and Code from now on.`, 'ok', 3600);
-        } catch (e) { toast(e.message, 'error', 6000); sync(); }
-      };
+        } catch (e) { toast(e.message, 'error', 6000); }
     }
-    return { load };
+    // Magnitude's models in the Chat & Code list. "Use for" also makes Magnitude the engine: one choice, not two.
+    async function read(refresh) {
+      reading = true; magErr = ''; llmList();
+      try { mag = (await req('/gw/models/magnitude' + (refresh ? '?refresh=1' : ''))).models; } catch (e) { magErr = e.message; }
+      reading = false; llmList();
+    }
+    function models(box) {
+      const m = cur.magnitude, on = cur.engine === 'magnitude';
+      if (!mag && !reading && !magErr) { read(); return; }
+      box.innerHTML = '';
+      if (reading) { box.append(el('div', 'ag-empty', "Reading Magnitude's models. This takes about 10 seconds if it isn't running.")); return; }
+      if (magErr) box.append(el('div', 'ag-empty', magErr));
+      else if (!mag.length) box.append(el('div', 'ag-empty', 'Magnitude has no models yet. Add one in Magnitude, then read the list again.'));
+      const uses = { chat: m.chat, code: m.code || m.chat };
+      for (const x of mag || []) {
+        const row = el('div', 'md-row'), t = el('div', 'md-t'), acts = el('div', 'md-acts');
+        t.append(el('b', null, x.name), el('small', null, x.id.startsWith('local:') ? 'From your model files' : x.id.replace(/^hf:/, '').split('/').slice(0, 2).join('/')));
+        const used = [['chat', 'Chat'], ['code', 'Code']].filter(([r]) => on && uses[r] === x.id).map(r => r[1]);
+        if (used.length) t.append(el('span', 'md-inuse', 'In use · ' + used.join(', ')));
+        for (const [r, label] of [['chat', 'Chat'], ['code', 'Code']]) {
+          if (used.includes(label)) continue;
+          const b = el('button', 'btn', 'Use for ' + label); b.type = 'button';
+          b.onclick = () => { const n = { ...uses, [r]: x.id }; n.chat = n.chat || x.id; b.disabled = true; apply({ engine: 'magnitude', magnitude: { chat: n.chat, code: n.code === n.chat ? '' : n.code } }).then(() => { b.disabled = false; }); };
+          acts.append(b);
+        }
+        row.append(t, acts); box.append(row);
+      }
+      if (on && mag && !magErr) for (const id of new Set(Object.values(uses))) if (id && !mag.some(x => x.id === id)) box.append(el('small', 'md-note', 'Chosen but no longer in Magnitude: ' + id));
+      const again = el('button', 'btn', 'Read the list again'); again.type = 'button'; again.id = 'mdMagRead'; again.onclick = () => read(true);
+      box.append(el('small', 'md-note', 'To rename or delete model files, tap llama.cpp above.'), again);
+    }
+    return { load, models, picked: () => pick, reset: () => { pick = ''; magErr = ''; } };
   })();
-  function open() { syncAdd(); load(); sheet.showModal(); }
+  function open() { syncAdd(); Engine.reset(); load(); sheet.showModal(); }
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open(); };
