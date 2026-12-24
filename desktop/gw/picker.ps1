@@ -318,7 +318,7 @@ function Handle-Picker($ctx, $m, $path) {
             $only = @{ repo = $repo; family = [string]$q['family'] }
             if (-not $only.family) { Send-Json $ctx 400 @{ error = 'Choose which kind of model it is.' }; return $true }
         }
-        $skipped = @($NorthstarCfg['skipped'] | Where-Object { $_ })
+        $skipped = [string[]]@($NorthstarCfg['skipped'] | Where-Object { $_ })   # [string[]]: Windows PowerShell's JSON writer fails on strings that came through a pipeline
         $hit = $PickerCache.results[$feature]
         if (-not $only -and -not $q['refresh'] -and $hit -and ((Get-Date) - $hit.at).TotalHours -lt 24) {
             $r = [ordered]@{}; foreach ($k in $hit.out.Keys) { $r[$k] = $hit.out[$k] }; $r['skipped'] = $skipped; $r['cached'] = $true
