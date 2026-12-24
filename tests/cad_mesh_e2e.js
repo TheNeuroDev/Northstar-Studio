@@ -29,7 +29,7 @@ const MESH_SVG = fs.readFileSync(path.join(work, 'job', 'out', 'model.svg'));
 
 const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] }, engines: {}, defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
 const STATUS = { engine: 'llm', ready: true, profile: null, image: 'off', llm: true, code: false, chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null,
-  pending: 0, tasks: 0, saved: 0, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: false, installed: { cad: false, mesh: true, fast: true } };
+  pending: 0, tasks: 0, saved: 0, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: false, installed: { cad: true, mesh: true, fast: true } };
 const MODELS = [{ id: 'test-box', name: 'Test adapter (a box, no AI)', input: 'both', note: 'Checks the setup.', ready: true, problem: null },
   { id: 'pic3d', name: 'Picture model', input: 'image', note: 'About 4 minutes on my GPU.', ready: true, problem: null },
   { id: 'broken', name: 'Half set up', input: 'text', note: '', ready: false, problem: 'its Python was not found (C:\\x\\python.exe)' }];

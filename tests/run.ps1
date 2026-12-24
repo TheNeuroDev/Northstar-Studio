@@ -85,6 +85,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
         if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }
+        if ($hasPw) { Step 'Studio with no model, one or several, per mode (model_states_e2e.js)' { & node (Join-Path $PSScriptRoot 'model_states_e2e.js') } }
         if ($hasPw) { Step 'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone (voice_script_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_script_e2e.js') } }
         if ($hasPw) { Step 'Studio top bar: mode tabs never run into the pills, phone to wide desktop (topbar_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'topbar_fit_e2e.js') } }
         if ($hasPw) { Step 'Studio card titles and labels stay on one line in a narrow composer (studio_titles_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_titles_e2e.js') } }
