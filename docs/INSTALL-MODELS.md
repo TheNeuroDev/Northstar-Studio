@@ -63,6 +63,8 @@ llama.cpp is the default. [Magnitude](https://magnitude.dev) is an optional seco
 - Saved in `C:\Northstar\Engine\config\northstar.json`: `"llmEngine": "llama" | "magnitude"` and a `"magnitude"` block (`chat`, `code`, `exe`, `port`, `quitForGpu`, `loadTimeoutSec`); see `desktop\llm-config.ps1`.
 
 ### Image / video
+Video takes the most GPU memory of anything in Northstar, and how much depends on the model and clip size you pick. stable-diffusion.cpp's [video guide](https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/wan.md) notes that even ~12 GB cards need `--vae-tiling` for some video models.
+
 Put the files under `C:\Northstar\Engine\image-models\` in sd-server's layout: `diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\`. Then copy `desktop\config\models.example.json` to `C:\Northstar\Engine\config\models.json` and describe them: each entry under `profiles` has a `label`, an sd-server `recipe` name and the component file paths relative to `C:\Northstar\Engine\image-models` (use the recipe and files the model's stable-diffusion.cpp docs give). `preload` names the model sd-server loads at start; without it, image mode will not start. Profile keys are yours to choose, except that a profile named `video` is used for video and one named `edit` for image edits. The page builds its image picker from your profiles. To control it (button labels and notes, step ranges, sampler settings such as guidance, size, which profile edits use), add an optional `ui` block; `models.example.json` explains each field. Setting up a new model family usually means reading its stable-diffusion.cpp recipe for the right `recipe`, files and sampler settings.
 
 ### Voice and music: swapping weights vs swapping the engine

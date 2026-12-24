@@ -41,11 +41,11 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
   <tr>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
-      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips, 3D CAD parts and video. Your GPU does the work, and the files never leave home. Video takes the most: it needs a strong GPU, and how strong depends on the video model you pick (stable-diffusion.cpp's video guide notes that even 12 GB cards need its memory-saving tiling for some of them).</p>
+      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, 3D CAD parts, video, and captioned clips cut from your videos. Your GPU does the work, and the files never leave home. Video needs the strongest GPU: see [INSTALL-MODELS](docs/INSTALL-MODELS.md#image--video).</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">
-      <p><b>Chat.</b> A private chat with the model you picked. Switch models mid-conversation, and keep your history on your desktop.</p>
+      <p><b>Chat.</b> A private chat with the model you picked. Hold the mic to talk, and it answers out loud. Switch models mid-conversation, and keep your history on your desktop.</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-code.svg" alt="Code" width="100%">
@@ -102,20 +102,22 @@ Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
 
 **Download the ZIP**
 
+> **Why "Unblock"?** Windows marks files downloaded from the internet. Because `Install.cmd` is a plain script, which can't carry a publisher's signature, Windows would then warn "Unknown publisher" before it runs. Unblocking the ZIP before you extract it removes that mark, so the warning doesn't appear. Skipped it? Click **Run** (or **More info**, then **Run anyway**). The whole installer is [`Install.cmd`](Install.cmd) and [`scripts/install.ps1`](scripts/install.ps1), if you'd like to read it first.
+
 1. Download the newest ZIP from [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases), or **Code > Download ZIP** at the top of this page.
 2. Right-click the ZIP > **Properties** > tick **Unblock** > **OK**.
 3. Extract it to a folder you'll keep.
 4. Double-click **`Install.cmd`** and click **Yes** when Windows asks for administrator rights.
-5. Open `http://127.0.0.1:1240` and follow the welcome screen.
+5. When it asks, say yes to a Northstar shortcut on your Desktop and Start menu. Northstar opens in your browser when the install is done: follow the welcome screen.
 
 **Or use git, in a terminal**
 
 1. `git clone https://github.com/TheNeuroDev/Northstar-Studio.git`
 2. `cd Northstar-Studio`
-3. `.\Install.cmd`
-4. Open `http://127.0.0.1:1240` and follow the welcome screen.
+3. `.\Install.cmd`, then answer its two questions (go ahead, and add shortcuts).
+4. Northstar opens in your browser when the install is done: follow the welcome screen.
 
-Run `Install.cmd` again any time to update. Windows warns "Unknown publisher"? See [the install guide](docs/INSTALL.md#if-windows-warns) for why and what to click. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
+Later, open Northstar from its Desktop or Start menu shortcut. Run `Install.cmd` again any time to update. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
 
 
 <p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
@@ -133,7 +135,7 @@ A promise is only worth something if it's exact, so here is everything that can 
 | Your phone and laptop | Reach the page over Tailscale, between your own devices |
 | The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your PC (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
 
-Keep your own setup in a **`Northstar` folder on your own machine** (for example `C:\Northstar`): config, secrets, models, outputs, chats and notes about your hardware. None of it belongs in git, and `.gitignore` already blocks the usual suspects.
+Your settings, secrets, models and creations live in `C:\Northstar` (or the folder you chose) and never go in git.
 
 > [!IMPORTANT]
 > The tailnet is the lock. Never publish the gateway with `tailscale funnel` or port forwarding.
@@ -141,7 +143,6 @@ Keep your own setup in a **`Northstar` folder on your own machine** (for example
 <details>
 <summary><b>Security notes</b></summary>
 
-- The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
 - POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
 - Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `Uninstall.cmd` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
 - Never commit `northstar.config.json`, `C:\Northstar\Engine\config\northstar.json`, anything in `secrets\`, or model files.
@@ -181,7 +182,6 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 
 </details>
 
-- [`AGENTS.md`](AGENTS.md): the guide for AI assistants working on or supporting Northstar.
 - [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
 - [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
 
