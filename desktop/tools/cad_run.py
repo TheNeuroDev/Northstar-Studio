@@ -87,7 +87,15 @@ class Job:
         self.s.update(kv)
         tmp = Path(str(self.status_path) + ".tmp")
         tmp.write_text(json.dumps(self.s), encoding="utf-8")
-        os.replace(tmp, self.status_path)
+        # Windows refuses the swap while the gateway has the file open for a read: retry for up to 2 s.
+        for attempt in range(40):
+            try:
+                os.replace(tmp, self.status_path)
+                return
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.05)
 
     def check_cancel(self) -> None:
         if self.cancel_path.exists():

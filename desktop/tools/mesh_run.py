@@ -407,7 +407,15 @@ class Job:
     def write(self):
         tmp = self.status_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.state), encoding="utf-8")
-        os.replace(tmp, self.status_path)
+        # Windows refuses the swap while the gateway has the file open for a read: retry for up to 2 s.
+        for attempt in range(40):
+            try:
+                os.replace(tmp, self.status_path)
+                return
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.05)
 
     def set(self, **kw):
         self.state.update(kw)
