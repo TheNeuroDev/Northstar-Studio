@@ -98,19 +98,43 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 
 ## Quick start
 
-About an hour, mostly downloads. Grab a coffee while the models arrive.
+About an hour, mostly downloads. You need Windows 10 or 11, an NVIDIA GPU with its driver, and about 50 GB free for the engines (models need more). The installer shows its plan and asks before it changes anything, keeps what is already installed, and can be run again any time to update.
 
-1. **Check your PC:** Windows 10 or 11, an NVIDIA GPU, and free disk space for the models you pick.
-2. **Make the folders:** create `C:\Northstar\Engine` and copy this repo's `desktop\` into it.
-3. **Add the engines:** the CUDA builds of llama.cpp and stable-diffusion.cpp.
-4. **Start the gateway** and open `http://127.0.0.1:1240`. The Welcome screen checks your PC and suggests a model that fits.
-5. **Take it with you (optional):** publish it to your tailnet with `tailscale serve` and open it from your phone.
+Pick one way:
+
+**A. Download the ZIP (no tools needed)**
+
+1. Download the newest ZIP from [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases) (before the first release: **Code > Download ZIP** at the top of this page).
+2. **Unblock it before you extract it:** right-click the ZIP > **Properties**, tick **Unblock** at the bottom, then **OK**. This stops the "downloaded from the internet" warning for every file inside. No Unblock box? Windows didn't mark the file, so skip this.
+3. Extract it to a folder you keep, such as `Downloads\Northstar-Studio`. You run the installer from it again to update.
+4. Double-click **`Install.cmd`** in that folder.
+
+**B. With git, from a terminal**
+
+```powershell
+git clone https://github.com/TheNeuroDev/Northstar-Studio.git
+cd Northstar-Studio
+.\Install.cmd -Plan    # shows what it would do, changes nothing
+.\Install.cmd          # installs
+```
+
+Both ask for administrator rights first. A git clone isn't marked as downloaded, so Windows shows no file warning, only the administrator prompt. To update later: `git pull`, then `.\Install.cmd` again.
+
+**What you'll see**
+
+- **"Open File - Security Warning" or "Windows protected your PC"** (ZIP only, if you skipped Unblock): `Install.cmd` is a plain script, and scripts can't carry a publisher's signature, so Windows says "Unknown publisher". Click **Run** (or **More info**, then **Run anyway**). You can read [`Install.cmd`](Install.cmd) and [`scripts/install.ps1`](scripts/install.ps1) first: they are the whole installer, and they download the engines from their official GitHub releases.
+- **"Do you want to allow this app to make changes to your device?"**: the installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**.
+- The installer window shows its plan; press Enter to go on. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`.
+
+Want it on your phone, or the Code workspace? Install [Tailscale](https://tailscale.com/download) and sign in before you run the installer (optional; without it everything else works on this PC).
+
+Then open `http://127.0.0.1:1240`. The welcome screen checks your PC and helps you pick a model that fits. Options: `Install.cmd -Folder D:\Northstar` (somewhere other than `C:\Northstar`), `-Skip clip,code` (leave parts out). To remove it all: `Uninstall.cmd`.
 
 > [!TIP]
 > Prefer to let an AI assistant do it? Point it at [docs/INSTALL.md](docs/INSTALL.md), a step-by-step runbook with a check after each step.
 
 <details>
-<summary><b>Full setup, step by step</b></summary>
+<summary><b>By hand, step by step (what the installer does)</b></summary>
 
 **What you need**
 
