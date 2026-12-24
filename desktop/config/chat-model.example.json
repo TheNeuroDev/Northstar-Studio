@@ -1,11 +1,11 @@
 {
-  "_readme": "Copy to C:\\AI\\config\\chat-model.json (and code-model.example.json to code-model.json) and set 'gguf' to the model YOU chose (see docs/INSTALL-MODELS.md). Every field except gguf is optional. Unknown keys such as this one are ignored.",
+  "_readme": "Copy to C:\\Northstar\\Engine\\config\\chat-model.json (and code-model.example.json to code-model.json) and set 'gguf' to the model YOU chose (see docs/INSTALL-MODELS.md). Every field except gguf is optional. Unknown keys such as this one are ignored.",
   "name": "My chat model",
-  "gguf": "C:\\AI\\models\\YOUR-MODEL.gguf",
+  "gguf": "C:\\Northstar\\Engine\\models\\YOUR-MODEL.gguf",
   "mmproj": "",
   "ctx": 32768,
   "cpu_moe": 0,
   "kv_type": "q8_0",
   "extra_args": "",
-  "server": "C:\\AI\\llama.cpp\\llama-server.exe"
+  "server": "C:\\Northstar\\Engine\\llama.cpp\\llama-server.exe"
 }

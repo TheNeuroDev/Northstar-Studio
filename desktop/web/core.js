@@ -44,9 +44,9 @@ const IC = {
 };
 
 /* ---------------- models & modes ---------------- */
-// Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\AI\config\models.json).
+// Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\Northstar\Engine\config\models.json).
 const UI = window.NORTHSTAR_UI || {};
-// The app's name, from the brand block in the desktop config (C:\AI\config\northstar.json).
+// The app's name, from the brand block in the desktop config (C:\Northstar\Engine\config\northstar.json).
 // Your accent color (welcome screen; brand.accent in northstar.json). '' = the built-in colors. Styles: setup.css.
 function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } }
 const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
@@ -124,7 +124,7 @@ const CLIP_RATIOS = [['9:16', '9:16'], ['1:1', '1:1'], ['16:9', '16:9']];
 const CLIP_RATIO_NOTE = { '9:16': 'Shorts, Reels, TikTok', '1:1': 'Square feed posts', '16:9': 'Widescreen' };
 const CLIP_STYLES = [['bold_pop', 'Pop'], ['karaoke_fill', 'Karaoke'], ['clean_lower', 'Clean'], ['boxed', 'Boxed']];
 const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fill: 'words fill as they are spoken', clean_lower: 'quiet lower third', boxed: 'text on a solid block' };
-// Suggested clip length: slider stops in seconds (0 = Auto, autoclip's own 20–75 s from C:\AI\clip\home\config.json).
+// Suggested clip length: slider stops in seconds (0 = Auto, autoclip's own 20–75 s from C:\Northstar\Engine\clip\home\config.json).
 // A target becomes a range the Chat model is told to pick within; clips still end on a full sentence.
 const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
 const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;

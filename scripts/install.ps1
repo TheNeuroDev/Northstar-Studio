@@ -4,11 +4,13 @@
 #   ... -Skip clip,code                                                             leave parts out: engines, audio, clip, code
 #   ... -Plan                                                                       only shows what it would do (no admin needed)
 #   ... -Yes                                                                        no question (for scripts)
+#   ... -Folder D:\Northstar                                                       where Northstar goes (default C:\Northstar)
 # Safe to run again: parts already installed are kept, parts that failed are tried again, and the code is updated.
 # In order (each part uses the repo's own setup script where there is one, so there is one way to install each thing):
 #   0. checks     Windows, administrator, NVIDIA driver, free disk, curl.exe and tar.exe
-#   1. core       C:\Northstar\Engine linked as C:\AI (scripts use C:\AI paths), this repo's desktop\ copied into it,
-#                 its logs, secrets, models and image-models folders, and the Studio, Chats and Code folders
+#   1. core       the engine folder <Folder>\Engine with this repo's desktop\ copied into it, its logs, secrets, models
+#                 and image-models folders, and the Studio, Chats and Code folders beside it. Everything is in <Folder>.
+#                 An older setup's C:\AI (a plain folder or a link) is used as it is, so an update never moves it.
 #   2. engines    the newest Windows CUDA 12 builds of llama.cpp (Chat, Code) and stable-diffusion.cpp (Image), with
 #                 their CUDA runtime, checked against the SHA-256 GitHub lists for each file
 #   3. tools      uv (Python manager) and ffmpeg (tools\install-ffmpeg.ps1), used by voice, music and Clip
@@ -20,7 +22,7 @@
 #                 (tools\setup-agent-user.ps1). Without Tailscale it is skipped, and the rest works on this PC.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
-param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause)
+param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -45,6 +47,8 @@ $Skip = @($Skip | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ } | 
 $bad = @($Skip | Where-Object { $_ -notin $Parts })
 if ($bad) { Write-Output "Unknown part to skip: $($bad -join ', '). Parts: $($Parts -join ', ')."; exit 2 }
 function Wanted($part) { $part -notin $Skip }
+$Folder = $Folder.TrimEnd('\')
+if ($Folder -notmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { Write-Output "-Folder must be a plain folder path like C:\Northstar (no spaces or quotes), not '$Folder'."; exit 2 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by tests\install_test.ps1: functions only
 
@@ -89,10 +93,12 @@ function Get-Asset($asset, $dest) {
 
 # ---- What is here now ----
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$aiItem = Get-Item -LiteralPath 'C:\AI' -ErrorAction SilentlyContinue
-# C:\AI is a link to C:\Northstar\Engine; an older setup may have a plain C:\AI folder: that is used as it is.
-$Ai = 'C:\AI'
-$Eng = if ($aiItem -and $aiItem.Target) { @($aiItem.Target)[0] } elseif ($aiItem) { $aiItem.FullName } else { 'C:\Northstar\Engine' }
+# The engine folder: <Folder>\Engine. Older setups kept it at C:\AI (a plain folder, or a link to the real folder):
+# when that holds Northstar it is used as it is, so running this again updates it in place.
+$old = Get-Item -LiteralPath 'C:\AI' -ErrorAction SilentlyContinue
+$NsDir = if ($old -and (Test-Path -LiteralPath 'C:\AI\gateway.ps1')) { 'C:\AI' } else { "$Folder\Engine" }
+$Eng = if ($NsDir -eq 'C:\AI' -and $old.Target) { @($old.Target)[0] } else { $NsDir }
+$writePaths = ($NsDir -ne 'C:\AI') -and ($Folder -ne 'C:\Northstar') -and -not (Test-Path -LiteralPath "$NsDir\config\paths.json")
 $smi = @("$env:SystemRoot\System32\nvidia-smi.exe", "${env:ProgramFiles}\NVIDIA Corporation\NVSMI\nvidia-smi.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $free = [long](Get-PSDrive -Name ($env:SystemDrive.TrimEnd(':')) -ErrorAction SilentlyContinue).Free
 $tsHost = ''
@@ -100,20 +106,20 @@ if (Test-Path -LiteralPath $Ts) {
     try { $st = (Native { & $Ts status --json 2>$null } | Out-String) | ConvertFrom-Json; if ($st.BackendState -eq 'Running') { $tsHost = ([string]$st.Self.DNSName).TrimEnd('.') } } catch {}
 }
 $have = [ordered]@{
-    core = Test-Path -LiteralPath "$Ai\gateway.ps1"
-    engines = @($Engines | Where-Object { Test-Path -LiteralPath "$Ai\$($_.dir)\$($_.exe)" }).Count -eq $Engines.Count
-    tools = (Test-Path -LiteralPath "$Ai\tools\uv\uv.exe") -and (Test-Path -LiteralPath "$Ai\tools\ffmpeg\bin\ffmpeg.exe")
-    audio = (Test-Path -LiteralPath "$Ai\audio\voice\.venv\Scripts\python.exe") -and (Test-Path -LiteralPath "$Ai\audio\ace-step\.venv")
-    clip = Test-Path -LiteralPath "$Ai\clip\.venv\Scripts\autoclip.exe"
+    core = Test-Path -LiteralPath "$NsDir\gateway.ps1"
+    engines = @($Engines | Where-Object { Test-Path -LiteralPath "$NsDir\$($_.dir)\$($_.exe)" }).Count -eq $Engines.Count
+    tools = (Test-Path -LiteralPath "$NsDir\tools\uv\uv.exe") -and (Test-Path -LiteralPath "$NsDir\tools\ffmpeg\bin\ffmpeg.exe")
+    audio = (Test-Path -LiteralPath "$NsDir\audio\voice\.venv\Scripts\python.exe") -and (Test-Path -LiteralPath "$NsDir\audio\ace-step\.venv")
+    clip = Test-Path -LiteralPath "$NsDir\clip\.venv\Scripts\autoclip.exe"
     gateway = [bool](Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue)
-    code = Test-Path -LiteralPath "$Ai\tools\opencode\opencode.exe"
+    code = Test-Path -LiteralPath "$NsDir\tools\opencode\opencode.exe"
 }
 
 Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 $state = { param($k) if ($have[$k]) { 'already here: checked and kept' } else { 'install' } }
 Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $env:SystemDrive $([math]::Round($free / 1GB)) GB"
-Show 'core' "$(if ($have.core) { 'update the code in' } else { 'make' }) $Ai$(if (-not $aiItem) { " (link to $Eng)" }); your settings and files are kept"
+Show 'core' "$(if ($have.core) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
 Show 'engines' $(if (-not (Wanted 'engines')) { 'skipped' } else { & $state 'engines' })
 Show 'tools' $(if (-not ((Wanted 'audio') -or (Wanted 'clip'))) { 'skipped (audio and clip are skipped)' } else { & $state 'tools' })
 Show 'audio' $(if (-not (Wanted 'audio')) { 'skipped' } else { & $state 'audio' })
@@ -144,17 +150,17 @@ $t0 = Get-Date
 # ---- 1. Core ----
 Step 'core'
 try {
-    if (-not $aiItem) {
-        New-Item -ItemType Directory -Force -Path $Eng | Out-Null
-        Native { & cmd /c mklink /J $Ai $Eng 2>&1 } | Out-Null
-        if (-not (Get-Item -LiteralPath $Ai -ErrorAction SilentlyContinue).Target) { throw "could not make the link $Ai -> $Eng" }
-    }
+    New-Item -ItemType Directory -Force -Path $NsDir | Out-Null
     # Copy-Item -Force replaces only the files the repo has: your config, secrets, models and logs stay.
-    Copy-Item -Path "$Repo\desktop\*" -Destination $Ai -Recurse -Force
-    New-Item -ItemType Directory -Force -Path "$Ai\logs", "$Ai\secrets", "$Ai\models", "$Ai\image-models" | Out-Null
-    . "$Ai\llm-config.ps1"; $p = Get-NorthstarPaths   # Studio, Chats and Code: where config\paths.json says, else C:\Northstar
+    Copy-Item -Path "$Repo\desktop\*" -Destination $NsDir -Recurse -Force
+    New-Item -ItemType Directory -Force -Path "$NsDir\logs", "$NsDir\secrets", "$NsDir\models", "$NsDir\image-models", "$NsDir\config" | Out-Null
+    if ($writePaths) {   # Studio, Chats and Code beside the engine, in the folder you chose
+        $pj = [ordered]@{ code = "$Folder\Code"; studio = "$Folder\Studio"; chats = "$Folder\Chats" }
+        [IO.File]::WriteAllText("$NsDir\config\paths.json", ($pj | ConvertTo-Json), $Utf8)
+    }
+    . "$NsDir\llm-config.ps1"; $p = Get-NorthstarPaths   # Studio, Chats and Code: where config\paths.json says, else C:\Northstar
     New-Item -ItemType Directory -Force -Path $p.studio, $p.chats, $p.code | Out-Null
-    Result 'core' 'ok' "$Ai -> $Eng"
+    Result 'core' 'ok' $(if ($Eng -ne $NsDir) { "$NsDir (= $Eng)" } else { $NsDir })
 } catch { Result 'core' 'FAILED' $_.Exception.Message; Stop-Transcript | Out-Null; Write-Output "log: $log"; Done; exit 1 }
 
 # ---- 2. Engines ----
@@ -162,7 +168,7 @@ Step 'engines'
 if (-not (Wanted 'engines')) { Result 'engines' 'skipped' '' }
 else {
     foreach ($e in $Engines) {
-        $dir = "$Ai\$($e.dir)"
+        $dir = "$NsDir\$($e.dir)"
         if (Test-Path -LiteralPath "$dir\$($e.exe)") { Result $e.name 'ok' 'already installed (kept)'; continue }
         $tmp = Join-Path $env:TEMP "northstar-$($e.dir)-$(Get-Random)"
         try {
@@ -191,14 +197,14 @@ else {
 if ((Wanted 'audio') -or (Wanted 'clip')) {
     Step 'tools'
     try {
-        if (-not (Test-Path -LiteralPath "$Ai\tools\uv\uv.exe")) {   # the same download as tools\setup-audio.ps1
+        if (-not (Test-Path -LiteralPath "$NsDir\tools\uv\uv.exe")) {   # the same download as tools\setup-audio.ps1
             $zip = Join-Path $env:TEMP 'northstar-uv.zip'
             Native { & curl.exe -L --fail -s -S --retry 3 -o $zip 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' 2>&1 } | Out-Null
             if ($LASTEXITCODE) { throw "uv download failed (curl exit $LASTEXITCODE)" }
-            Expand-Archive -LiteralPath $zip -DestinationPath "$Ai\tools\uv" -Force; Remove-Item -LiteralPath $zip -Force
+            Expand-Archive -LiteralPath $zip -DestinationPath "$NsDir\tools\uv" -Force; Remove-Item -LiteralPath $zip -Force
         }
-        if (Run-Script "$Ai\tools\install-ffmpeg.ps1") { throw 'tools\install-ffmpeg.ps1 failed (see above)' }
-        Result 'tools' 'ok' "uv $((Native { & "$Ai\tools\uv\uv.exe" --version 2>&1 }) -replace '^uv ', ''), ffmpeg"
+        if (Run-Script "$NsDir\tools\install-ffmpeg.ps1") { throw 'tools\install-ffmpeg.ps1 failed (see above)' }
+        Result 'tools' 'ok' "uv $((Native { & "$NsDir\tools\uv\uv.exe" --version 2>&1 }) -replace '^uv ', ''), ffmpeg"
     } catch { Result 'tools' 'FAILED' $_.Exception.Message }
 }
 
@@ -206,19 +212,19 @@ if ((Wanted 'audio') -or (Wanted 'clip')) {
 Step 'audio'
 if (-not (Wanted 'audio')) { Result 'audio' 'skipped' '' }
 else {
-    Write-Output '  a few GB of downloads; details in C:\AI\logs\audio-setup.log'
-    $null = Run-Script "$Ai\tools\setup-audio.ps1"   # logs to a file and goes on after a failed step: the check below decides
-    $null = Run-Script "$Ai\tools\prefetch-music-models.ps1"
-    $miss = @("$Ai\audio\voice\.venv\Scripts\python.exe", "$Ai\audio\ace-step\.venv") | Where-Object { -not (Test-Path -LiteralPath $_) }
-    if ($miss) { Result 'audio' 'FAILED' "missing $($miss -join ', '): read $Ai\logs\audio-setup.log" } else { Result 'audio' 'ok' 'voice and music' }
+    Write-Output "  a few GB of downloads; details in $NsDir\logs\audio-setup.log"
+    $null = Run-Script "$NsDir\tools\setup-audio.ps1"   # logs to a file and goes on after a failed step: the check below decides
+    $null = Run-Script "$NsDir\tools\prefetch-music-models.ps1"
+    $miss = @("$NsDir\audio\voice\.venv\Scripts\python.exe", "$NsDir\audio\ace-step\.venv") | Where-Object { -not (Test-Path -LiteralPath $_) }
+    if ($miss) { Result 'audio' 'FAILED' "missing $($miss -join ', '): read $NsDir\logs\audio-setup.log" } else { Result 'audio' 'ok' 'voice and music' }
 }
 
 # ---- 5. Clip ----
 Step 'clip'
 if (-not (Wanted 'clip')) { Result 'clip' 'skipped' '' }
-elseif (-not (Test-Path -LiteralPath "$Ai\tools\ffmpeg\bin\ffmpeg.exe")) { Result 'clip' 'FAILED' 'needs uv and ffmpeg, which did not install (see tools above)' }
+elseif (-not (Test-Path -LiteralPath "$NsDir\tools\ffmpeg\bin\ffmpeg.exe")) { Result 'clip' 'FAILED' 'needs uv and ffmpeg, which did not install (see tools above)' }
 else {
-    if (Run-Script "$Ai\tools\setup-clip.ps1") { Result 'clip' 'FAILED' 'tools\setup-clip.ps1 stopped (see above)' } else { Result 'clip' 'ok' '' }
+    if (Run-Script "$NsDir\tools\setup-clip.ps1") { Result 'clip' 'FAILED' 'tools\setup-clip.ps1 stopped (see above)' } else { Result 'clip' 'ok' '' }
 }
 
 # ---- 6. Gateway ----
@@ -226,13 +232,13 @@ Step 'gateway'
 try {
     $task = 'Northstar Gateway'
     if (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) {   # as in docs\INSTALL.md step 7
-        $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $Ai\gateway.ps1"
+        $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$NsDir\gateway.ps1`""
         $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
         $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
         Register-ScheduledTask $task -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings $s | Out-Null
     }
     # Restart, so the gateway runs the code just copied.
-    if (Restart-Gateway) { Result 'gateway' 'ok' "http://127.0.0.1:$Port/" } else { Result 'gateway' 'FAILED' "no answer on port $Port after a minute: read $Ai\logs\gateway.log" }
+    if (Restart-Gateway) { Result 'gateway' 'ok' "http://127.0.0.1:$Port/" } else { Result 'gateway' 'FAILED' "no answer on port $Port after a minute: read $NsDir\logs\gateway.log" }
 } catch { Result 'gateway' 'FAILED' $_.Exception.Message }
 
 # ---- 7. Code (needs Tailscale) ----
@@ -242,7 +248,7 @@ elseif (-not $tsHost) { Result 'code' 'skipped' 'install Tailscale, sign in, tur
 else {
     try {
         # publicHost: the page's tailnet name. Other settings in northstar.json are kept.
-        $f = "$Ai\config\northstar.json"; $cfg = [ordered]@{}
+        $f = "$NsDir\config\northstar.json"; $cfg = [ordered]@{}
         if (Test-Path -LiteralPath $f) {
             $d = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($f))
             if ($d -isnot [System.Collections.IDictionary]) { throw "$f can't be read; fix or rename it, then run this again" }
@@ -251,11 +257,11 @@ else {
         if ($cfg['publicHost'] -ne $tsHost) { $cfg['publicHost'] = $tsHost; [IO.File]::WriteAllText($f, ($cfg | ConvertTo-Json -Depth 10), $Utf8) }
         Native { & $Ts serve --bg --https=443 "http://127.0.0.1:$Port" 2>&1 } | Out-Null
         if ($LASTEXITCODE) { throw 'tailscale serve failed: turn on HTTPS certificates in the Tailscale admin console' }
-        if (Run-Script "$Ai\tools\setup-code.ps1") { throw 'tools\setup-code.ps1 stopped (see above)' }
-        if (Run-Script "$Ai\tools\setup-agent-user.ps1") { throw 'tools\setup-agent-user.ps1 stopped (see above)' }
+        if (Run-Script "$NsDir\tools\setup-code.ps1") { throw 'tools\setup-code.ps1 stopped (see above)' }
+        if (Run-Script "$NsDir\tools\setup-agent-user.ps1") { throw 'tools\setup-agent-user.ps1 stopped (see above)' }
         # The gateway reads publicHost when it starts.
-        if (-not (Restart-Gateway)) { throw "the gateway did not come back after setting publicHost: read $Ai\logs\gateway.log" }
-        Result 'code' 'ok' "https://$tsHost (your Code sign-in password: $Ai\secrets\opencode-password.txt)"
+        if (-not (Restart-Gateway)) { throw "the gateway did not come back after setting publicHost: read $NsDir\logs\gateway.log" }
+        Result 'code' 'ok' "https://$tsHost (your Code sign-in password: $NsDir\secrets\opencode-password.txt)"
     } catch { Result 'code' 'FAILED' $_.Exception.Message }
 }
 

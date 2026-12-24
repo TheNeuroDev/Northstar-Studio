@@ -1,14 +1,14 @@
 # Installs the 3D Models engine for Studio > 3D Models: CadQuery (github.com/CadQuery/cadquery, Apache-2.0) in its own Python
-# environment in C:\AI\cad. It builds 3D CAD parts on the CPU with the OpenCascade kernel (the one FreeCAD uses), so
+# environment in C:\Northstar\Engine\cad. It builds 3D CAD parts on the CPU with the OpenCascade kernel (the one FreeCAD uses), so
 # it needs no GPU memory. The scripts it builds are written by your own Chat model (llama-server, northstar-chat):
 # nothing leaves this PC and nothing else is downloaded at run time.
 #
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-cad.ps1
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-cad.ps1 -Version 2.9.0   # another CadQuery
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-cad.ps1
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-cad.ps1 -Version 2.9.0   # another CadQuery
 #
-# Layout: C:\AI\cad\.venv (Python 3.11 + CadQuery, about 1-2 GB), C:\AI\cad\jobs (one work folder per running job).
+# Layout: C:\Northstar\Engine\cad\.venv (Python 3.11 + CadQuery, about 1-2 GB), C:\Northstar\Engine\cad\jobs (one work folder per running job).
 # Keep it out of any synced folder. Re-running is safe: it reinstalls the package and keeps nothing else.
-# Uninstall: delete C:\AI\cad (Studio keeps the parts you made; they are in your Studio folder).
+# Uninstall: delete C:\Northstar\Engine\cad (Studio keeps the parts you made; they are in your Studio folder).
 param([string]$Version = '2.8.0')   # tested with tools\cad_worker.py on 2026-12-23
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'

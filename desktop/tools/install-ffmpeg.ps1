@@ -1,5 +1,5 @@
-# Installs a portable ffmpeg into C:\AI\tools\ffmpeg (ACE-Step needs it to write MP3s; mode.ps1 puts
-# C:\AI\tools\ffmpeg\bin on the PATH of the engines it starts). Re-runnable. Log: C:\AI\logs\audio-setup.log
+# Installs a portable ffmpeg into C:\Northstar\Engine\tools\ffmpeg (ACE-Step needs it to write MP3s; mode.ps1 puts
+# C:\Northstar\Engine\tools\ffmpeg\bin on the PATH of the engines it starts). Re-runnable. Log: C:\Northstar\Engine\logs\audio-setup.log
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Stop'
 $Dest = "$Root\tools\ffmpeg"

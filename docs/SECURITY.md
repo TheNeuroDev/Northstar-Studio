@@ -11,8 +11,8 @@ Windows settings, and before trusting a new device on your tailnet. Every comman
 | Cross-site requests | POSTs need the page's own Origin: a host Northstar serves, on the very address the request came in on, so another app's page on `localhost` is refused too. Only the Code agent's `remember`, `notify` and `studio_job` calls carry none, each only while its switch is on. | `Invoke-WebRequest -Method POST http://127.0.0.1:1240/gw/memory/add -Headers @{Origin='https://evil.example'}` | `403`, nothing saved |
 | Code workspace | Sign-in gate on 8443 (30-day cookie), OpenCode only on 127.0.0.1:4096. | `curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:4097/` | `401` |
 | Engines | Every engine binds 127.0.0.1. | `Get-NetTCPConnection -State Listen \| ? LocalPort -in 1234,4096,4097,8001,8002,8003,8099` | `LocalAddress` 127.0.0.1 |
-| Secrets | `C:\AI\secrets` readable by you, Administrators and SYSTEM only (docs/SECRETS.md). | `icacls C:\AI\secrets` | no Users / Everyone / NorthstarAgent entries |
-| The Code agent | Optional agent user + wall (docs/CODE.md); the gateway refuses every request from it except the switches you turned on. | `powershell -File C:\AI\tools\agent-sandbox-test.ps1` | every probe PASS |
+| Secrets | `C:\Northstar\Engine\secrets` readable by you, Administrators and SYSTEM only (docs/SECRETS.md). | `icacls C:\Northstar\Engine\secrets` | no Users / Everyone / NorthstarAgent entries |
+| The Code agent | Optional agent user + wall (docs/CODE.md); the gateway refuses every request from it except the switches you turned on. | `powershell -File C:\Northstar\Engine\tools\agent-sandbox-test.ps1` | every probe PASS |
 | Uploads and imports | Paths stay inside their folder; size caps; a write that would leave less than 5 GB free is refused (Code uploads, GitHub imports, Clip uploads). | | |
 | The repo | No secrets or personal values committed. | `scripts\check-before-push.ps1` (runs gitleaks when installed: `winget install gitleaks.gitleaks`) | OK |
 
