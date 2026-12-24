@@ -1,0 +1,48 @@
+# One-step installer (scripts\install.ps1, Install.cmd) and the uninstaller's -Root (desktop\tools\uninstall.ps1).
+# No admin, no network, changes nothing: the engine picker on real release file lists, the -Skip names, and both
+# scripts' plan mode.   powershell -File tests\install_test.ps1
+$ErrorActionPreference = 'Stop'
+$fails = 0
+function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
+$repo = Split-Path -Parent $PSScriptRoot
+$inst = Join-Path $repo 'scripts\install.ps1'
+. $inst   # functions and the engine list only (it stops before doing anything when dot-sourced)
+
+# Asset names as GitHub lists them (llama.cpp b12939, stable-diffusion.cpp master-920), plus older spellings.
+$a = { param([string[]]$n) @($n | ForEach-Object { [pscustomobject]@{ name = $_ } }) }
+$llama = & $a 'llama-b12939-bin-win-cpu-x64.zip', 'llama-b12939-bin-win-cuda-13.5-x64.zip', 'llama-b12939-bin-win-cuda-12.4-x64.zip',
+    'llama-b12939-bin-win-cuda-13.5-arm64.zip', 'cudart-llama-bin-win-cuda-13.5-x64.zip', 'cudart-llama-bin-win-cuda-12.4-x64.zip',
+    'llama-b12939-bin-win-vulkan-x64.zip', 'llama-b12939-bin-ubuntu-x64.zip'
+$sd = & $a 'cudart-sd-bin-win-cu12-x64.zip', 'sd-master-2f88688-bin-win-cpu-x64.zip', 'sd-master-2f88688-bin-win-cuda12-x64.zip',
+    'sd-master-2f88688-bin-win-rocm-7.14.0-x64.zip', 'sd-master-2f88688-bin-Linux-Ubuntu-24.04-x86_64.zip'
+$L = $Engines | Where-Object { $_.dir -eq 'llama.cpp' }; $S = $Engines | Where-Object { $_.dir -eq 'sd' }
+Check 'llama.cpp: the CUDA 12 x64 build, not CUDA 13 or arm64' ((Select-ReleaseAsset $llama $L.main).name -eq 'llama-b12939-bin-win-cuda-12.4-x64.zip')
+Check 'llama.cpp: its CUDA 12 runtime' ((Select-ReleaseAsset $llama $L.runtime).name -eq 'cudart-llama-bin-win-cuda-12.4-x64.zip')
+Check 'stable-diffusion.cpp: the CUDA 12 build' ((Select-ReleaseAsset $sd $S.main).name -eq 'sd-master-2f88688-bin-win-cuda12-x64.zip')
+Check 'stable-diffusion.cpp: its CUDA 12 runtime' ((Select-ReleaseAsset $sd $S.runtime).name -eq 'cudart-sd-bin-win-cu12-x64.zip')
+Check 'a release without a CUDA 12 build gives nothing (it says so instead of installing another build)' (-not (Select-ReleaseAsset (& $a 'llama-b1-bin-win-cuda-13.5-x64.zip', 'llama-b1-bin-win-cpu-x64.zip') $L.main))
+
+if ($env:OS -eq 'Windows_NT') {
+    $ps = { param([string[]]$x) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File @x 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } }
+    $r = & $ps @($inst, '-Plan', '-Skip', 'clip,bogus')
+    Check 'an unknown part to skip is refused before anything runs' ($r.code -eq 2 -and $r.out -match 'Unknown part to skip: bogus')
+    $r = & $ps @($inst, '-Plan', '-Skip', 'clip,code')
+    Check 'plan mode lists every part, marks the skipped ones and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+skipped' -and $r.out -match 'code\s+skipped' -and $r.out -match 'gateway')
+    if ($r.code) { $r.out }
+    # The uninstaller run from a copy (what Manage > Uninstall Northstar does) still finds Northstar through -Root.
+    $tmp = Join-Path $env:TEMP "ns-uninst-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Force $tmp | Out-Null
+    try {
+        Copy-Item (Join-Path $repo 'desktop\tools\uninstall.ps1') $tmp
+        $r = & $ps @("$tmp\uninstall.ps1", '-Plan', '-Root', (Join-Path $repo 'desktop'))
+        Check 'uninstall -Plan from a copy, with -Root, shows the plan and changes nothing' ($r.code -eq 0 -and $r.out -match 'Northstar uninstall: plan' -and $r.out -match 'Nothing changed \(plan only\)')
+        if ($r.code) { $r.out }
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    # Install.cmd and Uninstall.cmd ask for admin, then run these two scripts.
+    $cmd = Get-Content -Raw (Join-Path $repo 'Install.cmd'); $ucmd = Get-Content -Raw (Join-Path $repo 'Uninstall.cmd')
+    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'scripts\\install\.ps1' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $cmd -match 'RunAs' -and $ucmd -match 'RunAs')
+} else { '  skip plan-mode runs (not Windows)' }
+
+if ($fails) { "$fails failed"; exit 1 }
+'all ok'
+exit 0

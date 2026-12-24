@@ -151,10 +151,8 @@ const Models = (() => {
       const to = inp.value.trim();
       if (!ok || !to || to === leaf) { render(); return; }
       try {
-        const r = await post('/gw/models/rename', { kind: k, path: f.path, to });
-        if (r.code) toast('Renamed. Code shows the new name once its workspace restarts (a reply in progress stops).', 'ok', 9000,
-          { label: 'Restart now', fn: () => post('/gw/code/settings/apply', {}).then(() => toast('Restarting the Code workspace…', 'info', 2400), e => toast(e.message, 'error')) });
-        else toast('Renamed. Settings that used it were updated.', 'ok', 2800);
+        await post('/gw/models/rename', { kind: k, path: f.path, to });
+        toast('Renamed. Settings that used it were updated.', 'ok', 2800);
       }
       catch (e) { toast(e.message, 'error'); }
       load();
@@ -212,5 +210,37 @@ const Models = (() => {
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open(); };
+
+  // Uninstall Northstar (gw\setup.ps1 /gw/uninstall): shows tools\uninstall.ps1's plan first. Removing works only on the
+  // PC that runs Northstar, as its own Windows user; anywhere else the sheet shows the command to run there.
+  const un = $('#uninstallSheet');
+  function unCommand(cmd) { $('#unCmd').textContent = cmd || ''; $('#unCmdRow').hidden = !cmd; }
+  async function openUninstall() {
+    sheet.close();
+    $('#unLead').textContent = 'Checking what would be removed…'; $('#unPlan').hidden = true; $('#unDo').hidden = true; unCommand('');
+    $('#unDelete').checked = false; $('#unConfirm').value = ''; $('#unYes').disabled = true;
+    un.showModal();
+    let d;
+    try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'Could not reach the desktop: ' + e.message; return; }
+    $('#unPlan').textContent = d.plan || ''; $('#unPlan').hidden = !d.plan;
+    if (!d.here) { $('#unLead').textContent = 'Northstar can only be removed on the PC that runs it. On that PC, open Northstar and use this button, or run this in an administrator PowerShell:'; unCommand(d.command); return; }
+    if (!d.admin) { $('#unLead').textContent = 'Northstar runs without administrator rights, so it can\'t remove itself from here. Run this in an administrator PowerShell on this PC, or double-click Uninstall.cmd in the repo:'; unCommand(d.command); return; }
+    $('#unLead').textContent = 'This removes Northstar from this PC: everything listed below. Your files are kept unless you turn on the switch. This page stops working once it starts.';
+    $('#unDo').hidden = false; $('#unConfirm').focus();
+  }
+  $('#unConfirm').oninput = () => { $('#unYes').disabled = $('#unConfirm').value !== 'REMOVE'; };
+  $('#unNo').onclick = () => un.close();
+  $('#unCopy').onclick = () => { navigator.clipboard.writeText($('#unCmd').textContent).then(() => toast('Command copied.', 'ok', 2000), () => toast('Copy failed: select the command instead.', 'error', 4000)); };
+  $('#unYes').onclick = async () => {
+    $('#unYes').disabled = true;
+    try {
+      await post('/gw/uninstall', { confirm: $('#unConfirm').value, deleteMyFiles: $('#unDelete').checked });
+      $('#unDo').hidden = true; $('#unPlan').hidden = true;
+      $('#unLead').textContent = 'Northstar is being removed. In a minute this page stops answering. The log is in your Temp folder, named northstar-uninstall- and the time.';
+    } catch (e) {
+      $('#unLead').textContent = e.message; unCommand(e.data && e.data.command); $('#unYes').disabled = $('#unConfirm').value !== 'REMOVE';
+    }
+  };
+  $('#mdUninstall').onclick = openUninstall;
   return { open, load };
 })();

@@ -29,6 +29,7 @@ function Handle($ctx) {
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if ($path -eq '/gw/setup' -and (Handle-Setup $ctx $m $path)) { return }
+    if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/models*' -and ((Handle-Models $ctx $m $path) -or (Handle-Fit $ctx $m $path))) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
@@ -42,7 +43,7 @@ function Handle($ctx) {
         $f = if ($path -eq '/favicon.ico') { "$Web\icon-192.png" } else { "$Web$($path -replace '/', '\')" }
         Send-File $ctx $f 'public, max-age=86400'; return
     }
-    if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-UiConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
+    if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-PageConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
     if ($path -eq '/gw/status') { Send-Json $ctx 200 (Status); return }
     if ($m -eq 'GET' -and $path -eq '/gw/health') { Send-Json $ctx 200 (Health); return }
     if ($path -eq '/gw/gallery') {
@@ -135,7 +136,7 @@ function Handle($ctx) {
         $data = Read-Json $ctx
         $engine = [string]$data['engine']; $profile = [string]$data['profile']
         Chat-Log (Caller $ctx) "gpu request: $engine $profile force=$([bool]$data['force'])"
-        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code', 'talk') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
         # The Code agent's Studio job holds the GPU (gw\agentjob.ps1): wait, or force = stop that job.
         if (AgentJob-HoldsGpu) {
             if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
@@ -145,11 +146,15 @@ function Handle($ctx) {
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
         $st = Status
-        $toLlm = $engine -in 'llm', 'code'
+        $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
+        # Talk already runs (Chat model + voice): Talk and Chat need nothing more.
+        if (-not $busySwitch -and $engine -in 'talk', 'llm' -and $st.talk_ready -and $st.engine -eq 'llm') { Send-Json $ctx 200 @{ ok = $true; ready = $true }; return }
+        $toLlm = $engine -in 'llm', 'code', 'talk'   # Talk reloads the Chat model, so it needs no "switch away from Chat?" ask
         if ($st.llm -and -not $toLlm -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'llm-busy'; status = $st }; return }
         if ($toLlm -and $st.busy -gt 0 -and $st.engine -notin 'llm', 'code' -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
-        $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
-        if ($toLlm -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
+        # OpenCode is (re)starting on its own right now: both would start it. The page asks again in a moment.
+        if ($engine -eq 'code' -and (Test-CodeApplying)) { Send-Json $ctx 409 @{ error = 'Still switching: the workspace is starting. Try again in a moment.' }; return }
+        if ($toLlm -and $engine -ne 'talk' -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
             # Chat <-> Code on the same llama-server settings: just hand it over (no reload).
             $role = if ($engine -eq 'code') { 'code' } else { 'chat' }
             $cfg = Get-LlmCfg $role; $sig = Get-LlmSig $cfg; $lst = Get-LlmState
@@ -211,6 +216,22 @@ function Handle($ctx) {
         if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
         Send-Json $ctx 202 @{ task = (Start-Voice (Read-Json $ctx)).id }; return
     }
+    # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on the desktop.' }; return }
+        Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
+    }
+    if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {
+        if (-not (Engine-Ready 'speech')) { Send-Json $ctx 409 @{ error = 'needs-speech' }; return }
+        Talk-Speech $ctx "$Speech/voices" $null; return
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/stt') {
+        if (-not (Engine-Ready 'speech')) { Send-Json $ctx 409 @{ error = 'needs-speech' }; return }
+        $wav = (Read-Json $ctx)['wav']
+        if ($wav -isnot [string] -or -not $wav) { Send-Json $ctx 400 @{ error = 'no audio' }; return }
+        Talk-Speech $ctx "$Speech/stt" @{ wav = $wav }; return
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/say') { Talk-Say $ctx (Read-Json $ctx); return }
     if ($m -eq 'POST' -and $path -eq '/gw/music') {
         if (-not (Engine-Ready 'music')) { Send-Json $ctx 409 @{ error = 'needs-music-engine' }; return }
         Send-Json $ctx 202 @{ task = (Start-Music (Read-Json $ctx)).id }; return
@@ -301,19 +322,7 @@ function Handle($ctx) {
     if ($m -eq 'GET' -and $path -eq '/gw/code/models') {
         $cur = Get-LlmCfg 'code'; $chat = Get-LlmCfg 'chat'
         $list = New-Object System.Collections.ArrayList
-        foreach ($f in @(Get-ChildItem -LiteralPath $LlmModels -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-            if (Test-VisionFile $f.FullName) { continue }
-            # A model split in parts (name-00001-of-00003.gguf): llama.cpp is given part 1 and loads the rest, so list only part 1, with the total size.
-            $bytes = [long]$f.Length
-            if ($f.Name -match '-(\d{5})-of-(\d{5})\.gguf$') {
-                if ([int]$Matches[1] -ne 1) { continue }
-                $stem = $f.Name.Substring(0, $f.Name.Length - '-00001-of-00000.gguf'.Length)
-                $bytes = [long](@(Get-ChildItem -LiteralPath $LlmModels -Filter "$stem-*-of-$($Matches[2]).gguf" -File -ErrorAction SilentlyContinue) | Measure-Object Length -Sum).Sum
-            }
-            # Our downloads leave a .done marker; a file without one may still be downloading.
-            [void]$list.Add([ordered]@{ file = [string]$f.Name; name = [string]($f.BaseName -replace '-00001-of-\d{5}$', ''); bytes = $bytes
-                                        complete = [bool](Test-Path -LiteralPath "$($f.FullName).done") })
-        }
+        foreach ($x in (Get-LlmModels)) { [void]$list.Add([ordered]@{ file = $x.file; id = $x.id; name = $x.name; bytes = $x.bytes; complete = $x.complete }) }
         Send-Json $ctx 200 ([ordered]@{ models = $list.ToArray(); current = [string](Split-Path -Leaf $cur.gguf); current_name = [string]$cur.name
                                         chat = [string](Split-Path -Leaf $chat.gguf); chat_name = [string]$chat.name }); return
     }

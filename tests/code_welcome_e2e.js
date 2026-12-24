@@ -66,8 +66,6 @@ const state = () => {
     await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#projGrid a, #projGrid .proj'), null, { timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(1200);
-    // The fake desktop has no real workspace: close the loading screen if it is still up, like the page does once Code is ready.
-    await page.evaluate(() => { const b = document.querySelector('#boot'); if (b) b.style.display = 'none'; });
     const s = await page.evaluate(state);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-welcome-${sz}.png`) });
     check(s.view === 'code', `${sz}: Code view is open (${s.view})`);

@@ -1,6 +1,6 @@
 # The Code agent's house rules and plugins (Sync-AgentRules, Sync-OcPlugins in desktop\mode.ps1) follow the switches
 # "Split big jobs" and "Loop breaker", and the loop breaker's limits are saved and checked. "Up-to-date summaries" sets
-# OpenCode's background compaction in opencode.json (Sync-OpenCodeConfig).
+# OpenCode's background compaction in opencode.json (Sync-OpenCodeConfig). Its chooser gets every downloaded model.
 # No desktop, no GPU:   powershell -File tests\code_rules_test.ps1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\desktop\llm-config.ps1')
@@ -9,13 +9,13 @@ function Check($name, $ok) { if ($ok) { Write-Host "  ok   $name" } else { Write
 $tmp = Join-Path $env:TEMP "ns-rules-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $tmp | Out-Null
 # mode.ps1 runs a mode when it is loaded, so take only the functions under test out of it.
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '..\desktop\mode.ps1')), [ref]$null, [ref]$null)
-foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins', 'Sync-OpenCodeConfig' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins', 'Sync-OpenCodeConfig', 'Get-OcModels', 'Sync-OcModels' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
 function Get-AboutPc { 'about' }
 function Get-OcConfigDir { $tmp }
 function Sync-OcSkills { @{ paths = @(); changed = $false } }
 function Get-AgentMemory { '' }
 function Get-AgentSandbox { $null }
-$root = (Resolve-Path (Join-Path $PSScriptRoot '..\desktop')).Path; $AgentProfileFile = "$tmp\none.md"; $CodeSettingsFile = "$tmp\code-settings.json"
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\desktop')).Path; $LlmPort = 8099; $LlmCfgDir = "$tmp\config"; $LlmModels = "$tmp\models"; $AgentProfileFile = "$tmp\none.md"; $CodeSettingsFile = "$tmp\code-settings.json"
 try {
     $cs = Get-CodeSettings
     Check 'both switches are on by default, limits 3 and 3' ($cs.bigjobs -and $cs.loopguard -and $cs.loop_reads -eq 3 -and $cs.loop_compactions -eq 3)
@@ -43,5 +43,24 @@ try {
     Check 'loop breaker off: the plugin is removed' ((Sync-OcPlugins $cs $tmp) -and -not (Test-Path "$tmp\plugins\northstar-loop.js") -and (Test-Path "$tmp\plugins\northstar-notify.js"))
     [IO.File]::WriteAllText($CodeSettingsFile, '{"loop_reads":0,"loop_compactions":"many"}'); $cs = Get-CodeSettings
     Check 'a bad limit in the file falls back to 3' ($cs.loop_reads -eq 3 -and $cs.loop_compactions -eq 3)
+
+    # The chooser: one entry per finished model, a split one once, no vision files; changing the model asks for no restart.
+    New-Item -ItemType Directory $LlmModels, $LlmCfgDir | Out-Null
+    foreach ($n in 'My model A-00001-of-00002.gguf', 'My model A-00002-of-00002.gguf', 'Second-Model-With-Eyes.gguf', 'Second-Model-With-Eyes-mmproj.gguf', 'Half.gguf') { [IO.File]::WriteAllText("$LlmModels\$n", 'x'); if ($n -ne 'Half.gguf') { [IO.File]::WriteAllText("$LlmModels\$n.done", '') } }
+    $use = { param($f, $n) [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", (@{ gguf = "$LlmModels\$f"; name = $n; ctx = 65536 } | ConvertTo-Json)) }
+    & $use 'My model A-00001-of-00002.gguf' 'Short name'
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
+    Check 'every finished model is listed once' ((@($ms.PSObject.Properties.Name) -join '|') -eq 'My-model-A|Second-Model-With-Eyes')
+    Check "Code's model is the default, under its own name" ($oc.model -eq 'northstar/My-model-A' -and $ms.'My-model-A'.name -eq 'Short name' -and $ms.'My-model-A'.limit.context -eq 65536)
+    Check 'only a model with a vision file takes images' (($ms.'Second-Model-With-Eyes'.capabilities.input -join ',') -eq 'text,image' -and ($ms.'My-model-A'.capabilities.input -join ',') -eq 'text')
+    Check 'nothing changed: no restart' (-not (Sync-OpenCodeConfig))
+    & $use 'Second-Model-With-Eyes.gguf' 'Second'
+    Check 'another model: no restart (OpenCode reads the file again)' (-not (Sync-OpenCodeConfig))
+    Check 'and it is the default now' (([IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json).model -eq 'northstar/Second-Model-With-Eyes')
+    Remove-Item "$LlmModels\My model*"; Sync-OcModels; $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'a deleted model leaves the chooser, the rest of the file stays' (@($oc.providers.northstar.models.PSObject.Properties).Count -eq 1 -and @($oc.policies).Count -ge 7 -and $oc.compaction)
+    Check 'and still no restart' (-not (Sync-OpenCodeConfig))
+    $cs.webfetch = -not $cs.webfetch; Save-CodeSettings $cs
+    Check 'a changed permission still asks for one' (Sync-OpenCodeConfig)
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "code_rules_test: $fails failed"; exit 1 } else { Write-Host 'code_rules_test: all passed'; exit 0 }
