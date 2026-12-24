@@ -9,11 +9,21 @@
 #   server      llama-server.exe to use (e.g. a newer llama.cpp build)
 # Chat and Code share one llama-server process (aliases northstar-chat,northstar-code) when all of these match, so switching
 # between them is instant; otherwise switching reloads llama-server with the other model.
+#
+# The engine that runs them: config\northstar.json "llmEngine" = "llama" (llama.cpp's llama-server, the default) or
+# "magnitude" (Magnitude, magnitude.dev). Magnitude runs a model from its own list, named by its Magnitude ID, and
+# tools\magnitude-bridge.ps1 puts it on llama-server's port, so Chat, Code and Clip work unchanged. Set in the page:
+# Manage > Chat & Code engine. It applies the next time the model loads. The "magnitude" block (all optional):
+#   exe             magnitude.exe ("" = the usual install folders, then PATH)
+#   chat, code      Magnitude model IDs (hf:owner/repo/file.gguf or local:...; `magnitude models list`); code "" = chat's
+#   port            Magnitude's own port (default 10100, its network.port)
+#   quitForGpu      quit Magnitude completely when Studio needs the GPU (default true: it tunes models on the GPU while idle)
+#   loadTimeoutSec  how long loading may take before Northstar gives up (default 900: a first load tunes the model)
 Add-Type -AssemblyName System.Web.Extensions
 $NorthstarRoot = $PSScriptRoot   # the Northstar folder (llm-config.ps1 lives in it)
 $LlmCfgDir = "$NorthstarRoot\config"
 $LlmModels = "$NorthstarRoot\models"
-$LlmStateFile = "$NorthstarRoot\logs\llm-state.json"   # {sig, aliases, role, pid, oc} of the llama-server mode.ps1 started
+$LlmStateFile = "$NorthstarRoot\logs\llm-state.json"   # {sig, aliases, role, pid, oc, engine} of the llama-server (or Magnitude bridge) mode.ps1 started
 $LlmSer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $LlmSer.MaxJsonLength = [int]::MaxValue
 
@@ -42,10 +52,51 @@ function Get-LlmCfg($role) {   # 'chat' | 'code'
     }
     foreach ($k in 'name', 'gguf', 'mmproj', 'kv_type', 'extra_args', 'server') { $c[$k] = [string]$c[$k] }
     $c.ctx = [int]$c.ctx; $c.cpu_moe = [int]$c.cpu_moe
+    # Magnitude: the model is its Magnitude ID (the llama.cpp settings above stay as they are for when you switch back).
+    $e = Get-LlmEngine; $c.engine = $e.engine; $c.mag_model = ''
+    if ($e.engine -eq 'magnitude') {
+        $c.mag_model = if ($role -eq 'code' -and $e.code) { $e.code } else { $e.chat }
+        if ($c.mag_model) { $c.name = Get-MagnitudeLabel $c.mag_model }
+    }
     return $c
 }
-# Everything that needs a different llama-server process.
-function Get-LlmSig($c) { "$($c.server)|$($c.gguf)|$($c.mmproj)|$($c.ctx)|$($c.cpu_moe)|$($c.kv_type)|$($c.extra_args)" }
+# Everything that needs a different llama-server process (or, with Magnitude, a different model).
+function Get-LlmSig($c) {
+    if ($c.engine -eq 'magnitude') { return "magnitude|$($c.mag_model)" }
+    "$($c.server)|$($c.gguf)|$($c.mmproj)|$($c.ctx)|$($c.cpu_moe)|$($c.kv_type)|$($c.extra_args)"
+}
+# Which engine runs Chat and Code, from northstar.json (see the top of this file). Never fails: bad values give defaults.
+function Get-LlmEngine {
+    $n = Get-NorthstarCfg
+    $m = if ($n['magnitude'] -is [System.Collections.IDictionary]) { $n['magnitude'] } else { @{} }
+    $e = [ordered]@{ engine = 'llama'; exe = ''; chat = ''; code = ''; port = 10100; quitForGpu = $true; loadTimeoutSec = 900 }
+    if ([string]$n['llmEngine'] -eq 'magnitude') { $e.engine = 'magnitude' }
+    foreach ($k in 'exe', 'chat', 'code') { if ($m.ContainsKey($k) -and $m[$k] -is [string]) { $e[$k] = $m[$k].Trim() } }
+    foreach ($k in 'chat', 'code') { if ($e[$k] -and -not (Test-MagnitudeId $e[$k])) { $e[$k] = '' } }   # a hand edit can't break the command line
+    if ($e.exe -match '["\r\n]' -or ($e.exe -and $e.exe -notmatch '\.exe$')) { $e.exe = '' }
+    $v = 0; if ($m.ContainsKey('port') -and [int]::TryParse([string]$m['port'], [ref]$v) -and $v -ge 1 -and $v -le 65535) { $e.port = $v }
+    if ($m.ContainsKey('quitForGpu')) { $e.quitForGpu = [bool]$m['quitForGpu'] }
+    if ($m.ContainsKey('loadTimeoutSec') -and [int]::TryParse([string]$m['loadTimeoutSec'], [ref]$v) -and $v -ge 60) { $e.loadTimeoutSec = $v }
+    return $e
+}
+# magnitude.exe: the one set in northstar.json, else where its installers put it, else PATH. '' = not found.
+function Find-MagnitudeExe($exe) {
+    if ($exe) { if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }; return '' }
+    foreach ($p in "$env:LOCALAPPDATA\Programs\Magnitude CLI\magnitude.exe", "$env:USERPROFILE\.magnitude\bin\magnitude.exe") {
+        if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { return $p }
+    }
+    $g = Get-Command magnitude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($g) { return $g.Source }
+    return ''
+}
+# A readable name for a Magnitude ID: hf:owner/repo/Some-Model-Q4_K_M.gguf -> Some-Model-Q4_K_M, local:label:hash -> label.
+function Get-MagnitudeLabel([string]$id) {
+    if ($id -match '^local:([^:]+):') { return $Matches[1] }
+    if ($id -match '([^/:@]+)\.gguf') { return $Matches[1] }
+    return $id
+}
+# What a Magnitude ID may look like (it goes on a command line and into JSON): no spaces, quotes or backslashes.
+function Test-MagnitudeId([string]$id) { return [bool]($id -match '^[A-Za-z0-9][A-Za-z0-9._:/@+=~-]{0,299}$') }
 function Get-LlmArgs($c, $aliases, $port) {
     # -1: leave both placement flags out, so llama.cpp's own --fit (on by default) decides what goes on the GPU.
     $place = if ($c.cpu_moe -lt 0) { '' } else { "-ngl 99 --n-cpu-moe $($c.cpu_moe) " }
@@ -60,7 +111,10 @@ function Get-LlmState {
     if (-not (Test-Path -LiteralPath $LlmStateFile)) { return $null }
     try { $s = $LlmSer.DeserializeObject([IO.File]::ReadAllText($LlmStateFile)) } catch { return $null }
     $p = Get-Process -Id ([int]$s['pid']) -ErrorAction SilentlyContinue
-    if (-not $p -or $p.ProcessName -ne 'llama-server') { return $null }
+    if (-not $p) { return $null }
+    # With Magnitude the process is the bridge (tools\magnitude-bridge.ps1) that mode.ps1 started on this port.
+    $want = if ($s['engine'] -eq 'magnitude') { @('powershell', 'pwsh') } else { @('llama-server') }
+    if ($p.ProcessName -notin $want) { return $null }
     return $s
 }
 function Save-LlmState($s) {

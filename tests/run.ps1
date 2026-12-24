@@ -49,6 +49,8 @@ if ($Layer -eq 'fast') {
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'welcome screen settings, first model, switch after download (setup_test.ps1)' { & $ps 'setup_test.ps1' }
+    Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
+    Step 'Magnitude bridge: paths, model name, streaming, limits (magnitude_bridge_test.ps1)' { & $ps 'magnitude_bridge_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
     if ($hasNode) {

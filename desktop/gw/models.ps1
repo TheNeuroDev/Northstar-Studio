@@ -15,6 +15,9 @@
 #   POST /gw/models/delete   {kind, paths, force}   409 {error, used} when a setting uses one, unless force
 #   POST /gw/models/engine-delete {key: music|voice|clip, dir, force}   deletes one part of an engine's model folder
 #   POST /gw/models/use      {role: chat|code, path}   makes it Chat's or Code's model (takes effect on the next load)
+#   GET  /gw/models/engine             {engine: llama|magnitude, magnitude:{exe, found, chat, code, port, quitForGpu, loadTimeoutSec}}
+#   POST /gw/models/engine   {engine?, magnitude?:{...same keys}}   which engine runs Chat and Code (northstar.json
+#                                       llmEngine + magnitude, see llm-config.ps1); applies the next time the model loads
 # A file a running engine holds open can't be renamed or deleted: the answer says to free the GPU first.
 
 $ModelDirs = @{ llm = $LlmModels; image = "$Root\image-models" }
@@ -329,8 +332,58 @@ function Engine-ModelDirs {
 }
 $InUseMsg = 'An engine is using this file right now. Free the GPU (the power button at the top) and try again.'
 
+# Chat & Code engine (Manage sheet): llama.cpp or Magnitude. Saved to northstar.json; mode.ps1 reads it at each model load.
+function Engine-Out {
+    $e = Get-LlmEngine
+    return [ordered]@{ engine = $e.engine; magnitude = [ordered]@{ exe = [string]$e.exe; found = [string](Find-MagnitudeExe $e.exe); chat = [string]$e.chat
+                       code = [string]$e.code; port = [int]$e.port; quitForGpu = [bool]$e.quitForGpu; loadTimeoutSec = [int]$e.loadTimeoutSec } }
+}
+function Handle-LlmEngine($ctx, $m) {
+    if ($m -eq 'GET') { Send-Json $ctx 200 (Engine-Out); return }
+    if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return }
+    $d = Read-Json $ctx; $cur = Get-LlmEngine
+    $mag = [ordered]@{ exe = $cur.exe; chat = $cur.chat; code = $cur.code; port = $cur.port; quitForGpu = $cur.quitForGpu; loadTimeoutSec = $cur.loadTimeoutSec }
+    $old = $NorthstarCfg['magnitude']; if ($old -is [System.Collections.IDictionary]) { foreach ($k in $old.Keys) { if (-not $mag.Contains($k)) { $mag[$k] = $old[$k] } } }   # keys added by hand stay
+    $engine = $cur.engine
+    if ($d.ContainsKey('engine')) {
+        $engine = [string]$d['engine']
+        if ($engine -notin 'llama', 'magnitude') { Send-Json $ctx 400 @{ error = 'The engine is llama or magnitude.' }; return }
+    }
+    $in = $d['magnitude']
+    if ($null -ne $in) {
+        if ($in -isnot [System.Collections.IDictionary]) { Send-Json $ctx 400 @{ error = 'magnitude must be an object.' }; return }
+        foreach ($k in 'chat', 'code') {
+            if (-not $in.ContainsKey($k)) { continue }
+            $v = ([string]$in[$k]).Trim()
+            if ($v -and -not (Test-MagnitudeId $v)) { Send-Json $ctx 400 @{ error = "The $(if ($k -eq 'chat') { 'Chat' } else { 'Code' }) model ID doesn't look like a Magnitude ID: copy it from magnitude models list (no spaces or quotes)." }; return }
+            $mag[$k] = $v
+        }
+        if ($in.ContainsKey('exe')) {
+            $v = ([string]$in['exe']).Trim().Trim('"')
+            if ($v -and ($v.Length -gt 260 -or $v -notmatch '^[A-Za-z]:\\[^"<>|?*\x00-\x1f]*\.exe$')) { Send-Json $ctx 400 @{ error = 'magnitude.exe: a full path like C:\...\magnitude.exe, or empty to look in the usual places.' }; return }
+            $mag['exe'] = $v
+        }
+        if ($in.ContainsKey('port')) {
+            if ($in['port'] -isnot [int] -or $in['port'] -lt 1 -or $in['port'] -gt 65535 -or $in['port'] -in 1240, 8099) { Send-Json $ctx 400 @{ error = "Magnitude's port: a number from 1 to 65535 that Northstar doesn't use (not 1240 or 8099)." }; return }
+            $mag['port'] = $in['port']
+        }
+        if ($in.ContainsKey('quitForGpu')) { $mag['quitForGpu'] = [bool]$in['quitForGpu'] }
+        if ($in.ContainsKey('loadTimeoutSec')) {
+            if ($in['loadTimeoutSec'] -isnot [int] -or $in['loadTimeoutSec'] -lt 60 -or $in['loadTimeoutSec'] -gt 7200) { Send-Json $ctx 400 @{ error = 'Load time limit: 60 to 7200 seconds.' }; return }
+            $mag['loadTimeoutSec'] = $in['loadTimeoutSec']
+        }
+    }
+    if ($engine -eq 'magnitude' -and -not $mag['chat']) { Send-Json $ctx 400 @{ error = 'Add the Magnitude model ID for Chat first (magnitude models list shows them).' }; return }
+    $bad = Set-NorthstarCfg ([ordered]@{ llmEngine = $engine; magnitude = $mag })
+    if ($bad) { Send-Json $ctx 409 @{ error = $bad }; return }
+    $ModelCache.at = [DateTime]::MinValue
+    if ($engine -ne $cur.engine) { Log "chat/code engine -> $engine" }
+    $out = Engine-Out; $out['loaded'] = [bool](Engine-Running).llm   # the page offers to reload it now
+    Send-Json $ctx 200 $out
+}
 function Handle-Models($ctx, $m, $path) {
     $req = $ctx.Request
+    if ($path -eq '/gw/models/engine') { Handle-LlmEngine $ctx $m; return $true }
     if ($m -eq 'GET' -and $path -eq '/gw/models') {
         $free = Get-FreeBytes $ModelDirs.llm
         $folders = @(if (Test-Path -LiteralPath $ModelDirs.image) { Get-ChildItem -LiteralPath $ModelDirs.image -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name } })

@@ -13,7 +13,7 @@ const STATUS = { engine: 'llm', ready: true, image: 'off', llm: true, code: true
 const GB = 1073741824;
 
 function state() {
-  return { sent: [], downloads: [], fit: false, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
+  return { sent: [], downloads: [], fit: false, engine: { engine: 'llama', magnitude: { exe: '', found: 'C:\\U\\Magnitude CLI\\magnitude.exe', chat: '', code: '', port: 10100, quitForGpu: true, loadTimeoutSec: 900 } }, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
     llm: [{ path: 'chat-model-Q4_K_M.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
           { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
           { path: 'Renamed Vision.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
@@ -45,11 +45,18 @@ function gateway(S) {
     if (p === '/gw/models/hf') { S.sent.push({ p, q: Object.fromEntries(u.searchParams) }); return json({ repo: u.searchParams.get('repo'), files: [
       { path: 'Big-35B-A3B-Q4_K_M.gguf', bytes: 20 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf', bytes: 15 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00002-of-00002.gguf', bytes: 13 * GB },
       { path: 'Big-35B-A3B-Q6_K_L.gguf', bytes: 29 * GB }, { path: 'mmproj-BF16.gguf', bytes: GB }, { path: 'mmproj-F16.gguf', bytes: GB }] }); }
+    if (p === '/gw/use') { S.sent.push({ p, body: JSON.parse(r.postData() || '{}') }); return json({ ok: true, switching: true }, 202); }
     if (p === '/gw/code/settings/apply') { S.applied = (S.applied || 0) + 1; return json({ ok: true, applying: true }, 202); }
     if (p.startsWith('/gw/models')) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
       if (m === 'POST') S.sent.push({ p, body, q: Object.fromEntries(u.searchParams) });
       const list = k => (k === 'image' ? S.image : S.llm);
+      if (p === '/gw/models/engine') {   // Chat & Code engine (gw\models.ps1 Handle-LlmEngine)
+        if (m !== 'POST') return json(S.engine);
+        if (body.engine === 'magnitude' && !(body.magnitude && body.magnitude.chat)) return json({ error: 'Add the Magnitude model ID for Chat first.' }, 400);
+        S.engine = { engine: body.engine, magnitude: Object.assign({}, S.engine.magnitude, body.magnitude || {}) };
+        return json(Object.assign({ loaded: true }, S.engine));
+      }
       if (p === '/gw/models') return json({ llm: { dir: 'C:\\E\\models', files: S.llm }, image: { dir: 'C:\\E\\image-models', folders: ['diffusion_models', 'vae'], files: S.image },
         free: 300 * GB, hf_token: false, downloads: S.downloads,
         engines: [{ key: 'music', label: 'Music engine models', path: 'C:\\E\\audio\\ace-step\\checkpoints', bytes: 10 * GB, used: 'Music', parts: S.musicParts },
@@ -97,6 +104,15 @@ function gateway(S) {
     ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Manage opens Models & files`);
     ok((await page.locator('#mdStorage .md-row').count()) === 4 && /300 GB free/.test(await page.textContent('#mdStorage')), `${sz}: your files and free space are listed`);
     ok(/Open Gallery/.test(await page.textContent('#mdStorage')), `${sz}: Studio creations link to the Gallery`);
+    // Chat & Code engine: llama.cpp or Magnitude, with their pros and cons.
+    await page.waitForSelector('#mdLlmEngine .seg button');
+    ok(/llama\.cpp · in use/.test(await page.textContent('#mdLlmEngine .seg')) && /Loads fast/.test(await page.textContent('#mdLlmEngine')) && await page.locator('#mdEngSave').isDisabled(), `${sz}: the engine block shows llama.cpp in use, its pros and cons, nothing to save`);
+    await page.click('#mdLlmEngine .seg button[data-eng="magnitude"]');
+    ok(/twice as fast/.test(await page.textContent('#mdLlmEngine')) && await page.locator('#mdMagChat').isVisible() && await page.locator('#mdEngSave').isDisabled(), `${sz}: Magnitude shows its pros and cons and waits for a model ID`);
+    await page.fill('#mdMagChat', 'hf:o/r/M-Q4_K_M.gguf'); await page.click('#mdEngSave'); await page.waitForTimeout(400);
+    ok(last().p === '/gw/models/engine' && last().body.engine === 'magnitude' && last().body.magnitude.chat === 'hf:o/r/M-Q4_K_M.gguf' && /Magnitude · in use/.test(await page.textContent('#mdLlmEngine .seg')), `${sz}: Save sends the engine and its model ID`);
+    await page.click('.toasts .t-act:has-text("Reload now")'); await page.waitForTimeout(300);
+    ok(last().p === '/gw/use' && last().body.engine === 'llm', `${sz}: Reload now loads the model again with the new engine`);
     // Files sit under the model they belong to, models in use first with a green tag, the rest under "Not currently used".
     ok(!(await page.$$eval('#modelsSheet details.md-group', ds => ds.some(d => d.open))), `${sz}: models start folded`);
     ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model, tagged In use`);
