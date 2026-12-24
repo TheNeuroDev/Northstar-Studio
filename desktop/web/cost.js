@@ -26,9 +26,10 @@ const Cost = (() => {
   function onStatus(st) {
     const c = st && st.cost, pill = $('#costPill'); if (!pill) return;
     pill.hidden = !c; if (!c) return;
-    $('#costPillVal').textContent = money(c.today_c);
+    const all = c.count === 'all';
+    $('#costPillVal').textContent = money(all ? c.all_c : c.today_c);
     pill.classList.toggle('live', !!(st.busy || (st.switching && st.switching.stage !== 'done')));
-    pill.title = `${BRAND.appName} work today ${money(c.today_c)} · idle ${money(c.idle_c)}${c.w ? ` · ${Math.round(c.w)} W now` : ''}`;
+    pill.title = (all ? `Today ${money(c.all_c)} in all · ${BRAND.appName} work ${money(c.today_c)}` : `${BRAND.appName} work today ${money(c.today_c)} · idle ${money(c.idle_c)}`) + (c.w ? ` · ${Math.round(c.w)} W now` : '');
   }
   async function load() {
     try { sum = await req('/gw/energy'); } catch { sum = null; }
@@ -37,9 +38,16 @@ const Cost = (() => {
   function render() {
     for (const b of $$('#costRange button')) b.setAttribute('aria-pressed', b.dataset.r === range);
     if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach the desktop."; return; }
-    const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {};
-    $('#costBig').innerHTML = esc(money(t.jobs_c)) + '<small>' + esc(BRAND.appName) + ' work</small>';
-    $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while the desktop sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
+    const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {}, all = r.count === 'all';
+    for (const b of $$('#costCount button')) b.setAttribute('aria-pressed', b.dataset.c === (all ? 'all' : 'work'));
+    $('#costOn').checked = r.enabled !== false;
+    if (all) {
+      $('#costBig').innerHTML = esc(money(t.cents)) + '<small>while ' + esc(BRAND.appName) + ' runs</small>';
+      $('#costSub').innerHTML = `<b>${esc(money(t.jobs_c))}</b> of it was ${esc(BRAND.appName)} work and <b>${esc(money(t.idle_c))}</b> was the desktop on with ${esc(BRAND.appName)} idle, ${esc(energy(t.wh))} in all.`;
+    } else {
+      $('#costBig').innerHTML = esc(money(t.jobs_c)) + '<small>' + esc(BRAND.appName) + ' work</small>';
+      $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while the desktop sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
+    }
     $('#costWatts').textContent = p.w ? Math.round(p.w) + ' W' : '– W';
     const by = t.by_kind || {}, total = Object.values(by).reduce((a, b) => a + b, 0);
     const keys = Object.keys(KIND).filter(k => by[k] > 0);
@@ -47,14 +55,14 @@ const Cost = (() => {
     $('#costLegend').innerHTML = keys.length ? keys.map(k => `<li><i style="background:${KIND[k][1]}"></i>${esc(KIND[k][0])} <b>${esc(money(by[k]))}</b></li>`).join('') : '<li>Nothing made yet in this period.</li>';
     const since = sum.since ? new Date(sum.since + 'T00:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) : '';
     $('#costStats').innerHTML = [['Today', sum.today], ['7 days', sum.week], ['Month', sum.month]]
-      .map(([l, x]) => `<div><span>${l}</span><b>${esc(money(x.jobs_c))}</b><small>${esc(money(x.cents))} with idle</small></div>`).join('');
+      .map(([l, x]) => all ? `<div><span>${l}</span><b>${esc(money(x.cents))}</b><small>${esc(money(x.jobs_c))} work</small></div>`
+        : `<div><span>${l}</span><b>${esc(money(x.jobs_c))}</b><small>${esc(money(x.cents))} with idle</small></div>`).join('');
     $('#costUtil').textContent = (r.utility || 'Rate').split(',')[0];
     $('#costRateVal').textContent = (+r.total_c).toFixed(3) + '¢/kWh';
-    const inS = $('#rateSupply'), inD = $('#rateDelivery');
-    if (document.activeElement !== inS) inS.value = r.supply_c; if (document.activeElement !== inD) inD.value = r.delivery_c;
+    const inP = $('#ratePrice'); if (document.activeElement !== inP) inP.value = r.price_c;
     const src = (r.sources || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">source ${i + 1}</a>`).join(', ');
-    $('#rateNote').innerHTML = `${esc(r.town || '')}: ${esc(r.utility || '')}. Supply ${esc(r.supply_c)}¢ (${esc(r.supply_note || '')}). Delivery ${esc(r.delivery_c)}¢ (${esc(r.delivery_note || '')}). ` +
-      `The $${esc(r.customer_charge)} monthly customer charge isn't counted. ${src ? 'From ' + src + '. ' : ''}Changing the rate re-prices all history. Tracking since ${esc(since)}.`;
+    $('#rateNote').innerHTML = `${esc([r.town, r.utility].filter(Boolean).join(': '))}. ${esc(r.price_c)}¢ per kWh: everything your bill charges per kWh, supply and delivery together. ` +
+      `Not sure? Your bill's total divided by the kWh you used, times 100 (for example $120 for 500 kWh is 24¢). The $${esc(r.customer_charge)} monthly customer charge isn't counted. ${src ? 'From ' + src + '. ' : ''}Changing the price re-prices all history. Tracking since ${esc(since)}.`;
     $('#powerNote').textContent = `How it's measured: the GPU reports its own draw${p.gpu_measured ? '' : ' (not reading right now, using an estimate)'}` +
       `${p.gpu_w != null ? ` (${Math.round(p.gpu_w)} W now)` : ''}. CPU is estimated from its load (${p.cpu_w != null ? Math.round(p.cpu_w) + ' W now' : 'n/a'}), plus ${esc(r.rest_w)} W for the rest of the PC, ` +
       `divided by ${Math.round((r.psu_eff || .88) * 100)}% power-supply efficiency. The monitor isn't included. Expect roughly ±15–20%; a smart plug would make it exact.`;
@@ -99,10 +107,20 @@ const Cost = (() => {
     $('#costTab').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; renderDetails(); });
     $('#costDetailsBtn').addEventListener('click', () => showDetail(true));
     $('#costBack').addEventListener('click', () => showDetail(false));
+    $('#costCount').addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      try { sum = await post('/gw/energy/rate', { count: b.dataset.c }); render(); refreshStatus(); } catch (x) { toast(x.message, 'error', 4000); }
+    });
+    $('#costOn').addEventListener('change', async e => {
+      const on = e.target.checked;
+      try { sum = await post('/gw/energy/rate', { on }); } catch (x) { e.target.checked = !on; toast(x.message, 'error', 4000); return; }
+      refreshStatus();
+      if (!on) { $('#costSheet').close(); toast('Cost tracking is off. Turn it back on in Manage > Run setup again.', 'ok', 5000); }
+    });
     $('#rateSave').addEventListener('click', async () => {
-      const s = parseFloat($('#rateSupply').value), d = parseFloat($('#rateDelivery').value), btn = $('#rateSave');
-      if (!(s >= 0 && s <= 200 && d >= 0 && d <= 200)) { btn.textContent = 'Check the numbers'; setTimeout(() => btn.textContent = 'Save', 1800); return; }
-      try { sum = await post('/gw/energy/rate', { supply_c: s, delivery_c: d }); btn.textContent = 'Saved'; render(); refreshStatus(); }
+      const s = parseFloat($('#ratePrice').value), btn = $('#rateSave');
+      if (!(s >= 0 && s <= 200)) { btn.textContent = 'Check the number'; setTimeout(() => btn.textContent = 'Save', 1800); return; }
+      try { sum = await post('/gw/energy/rate', { price_c: s }); btn.textContent = 'Saved'; render(); refreshStatus(); }
       catch (e) { btn.textContent = 'Not saved'; }
       setTimeout(() => btn.textContent = 'Save', 1800);
     });

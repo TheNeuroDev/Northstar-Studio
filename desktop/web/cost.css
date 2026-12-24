@@ -1,6 +1,7 @@
 /* Northstar page: Power & cost tracker. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
 /* ================= power & cost tracker (2026-11-18) ================= */
 .cost-pill { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; transition: color .2s, background .2s, border-color .2s; }
+.cost-pill[hidden] { display: none; }
 .cost-pill:hover { color: var(--text); background: var(--surface-2); }
 .cost-pill svg { width: 14px; height: 14px; color: var(--amber); flex: none; }
 .cost-pill b { font-family: var(--mono); font-size: 12.5px; font-weight: 500; color: var(--text); }
@@ -60,10 +61,10 @@
 .cost-rate .in { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; color: var(--faint); line-height: 1.5; }
 .cost-rate .in p { margin: 0; }
 .cost-rate .in a { color: var(--muted); }
-.cost-rate .grid { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
-.cost-rate label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-.cost-rate input { height: 40px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(0,0,0,.25); padding: 0 10px; font-family: var(--mono); font-size: 14px; color: var(--text); outline: 0; width: 100%; }
-.cost-rate input:focus { border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
+.cost-rate .grid { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.cost-rate .grid label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.cost-rate .grid input { height: 40px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(0,0,0,.25); padding: 0 10px; font-family: var(--mono); font-size: 14px; color: var(--text); outline: 0; width: 100%; }
+.cost-rate .grid input:focus { border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
 .cost-rate .btn { height: 40px; }
 .cost-back { align-self: flex-start; height: 34px; }
-@media (max-width: 600px) { .cost-hero .big { font-size: 44px; } .cost-stats b { font-size: 13.5px; } .cost-rate .grid { grid-template-columns: 1fr 1fr; } .cost-rate .grid .btn { grid-column: 1 / -1; } }
+@media (max-width: 600px) { .cost-hero .big { font-size: 44px; } .cost-stats b { font-size: 13.5px; } }

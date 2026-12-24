@@ -63,7 +63,7 @@ function gateway(sc) {
     if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
     if (p === '/gw/code/models') return json({ models: [], current: null });
     if (p === '/gw/code/chats') return json({ chats: [] });
-    if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 8 }, today_c: 1.2, month_c: 30 });
+    if (p === '/gw/energy') return json({ rate: { price_c: 18, enabled: true, count: 'work' }, today_c: 1.2, month_c: 30 });
     if (p.startsWith('/gw/energy/details')) return json({ studio: [], chat: [], code: [], days: [] });
     if (p === '/gw/voice/voices') return json({ voices: [] });
     if (p === '/gw/llm/start') return sc.stream500 ? json({ error: 'The chat model stopped while answering (llama-server exited).' }, 502) : json({ ok: true });
