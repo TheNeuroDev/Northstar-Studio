@@ -38,6 +38,7 @@
 .md-group > .md-list { padding: 0 10px 10px; }
 .md-group .md-row { background: var(--surface-2); }
 .md-inuse { align-self: flex-start; margin-top: 2px; padding: 3px 9px; border-radius: 6px; background: rgba(74,222,128,.14); border: 1px solid rgba(74,222,128,.35); color: var(--ok); font-size: 12px; font-weight: 600; }
+.md-inuse.idle { background: var(--surface-3); border-color: var(--line-2); color: var(--muted); }
 .md-vision { align-self: flex-start; margin-top: 2px; padding: 3px 9px; border-radius: 6px; background: rgba(141,107,255,.14); border: 1px solid rgba(141,107,255,.35); color: var(--violet); font-size: 12px; font-weight: 600; }
 .md-sub { margin-top: 6px; font-size: 12.5px; font-weight: 550; color: var(--muted); }
 /* "Suggested for this PC" (llmfit, fit.js). */
