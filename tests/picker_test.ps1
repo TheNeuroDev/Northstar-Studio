@@ -25,13 +25,14 @@ $now = [DateTime]'2026-12-24'
 $fakeRepos = @{
     'leejet/Z-Image-Turbo-GGUF' = @{ info = @{ sha = 'abc123'; cardData = @{ license = 'apache-2.0' }; downloads = 50000; lastModified = '2026-11-01T00:00:00Z'; createdAt = '2026-01-01T00:00:00Z'; gated = $false }
         tree = @(@{ type = 'file'; path = 'z_image_turbo-Q8_0.gguf'; lfs = @{ oid = 'aa'; size = 7 * $GB } }, @{ type = 'file'; path = 'z_image_turbo-Q4_K_M.gguf'; lfs = @{ oid = 'bb'; size = 4 * $GB } },
-                 @{ type = 'file'; path = 'big-00001-of-00002.gguf'; lfs = @{ oid = 'cc'; size = 9 * $GB } }, @{ type = 'file'; path = 'README.md'; size = 900 }) }
+                 @{ type = 'file'; path = 'big-00001-of-00002.gguf'; lfs = @{ oid = 'cc'; size = 9 * $GB } }, @{ type = 'file'; path = 'README.md'; size = 900 },
+                 @{ type = 'file'; path = 'z_image_offset_example-lora_1.0.gguf'; lfs = @{ oid = 'ff'; size = 50000000 } }) }
     'someone/Z-Image-Turbo-Finetune-GGUF' = @{ info = @{ sha = 'def456'; cardData = @{ license = 'flux-1-dev-non-commercial-license' }; downloads = 500; lastModified = '2026-12-20T00:00:00Z'; createdAt = '2026-12-10T00:00:00Z'; gated = 'manual' }
         tree = @(@{ type = 'file'; path = 'ft-Q5_K_M.gguf'; lfs = @{ oid = 'dd'; size = 5 * $GB } }) }
     'nobody/rarely-used' = @{ info = @{ sha = 'x'; downloads = 3 }; tree = @(@{ type = 'file'; path = 'r-Q4_K_M.gguf'; lfs = @{ oid = 'ee'; size = 4 * $GB } }) }
     'unsloth/Qwen3-4B-Instruct-2507-GGUF' = @{ info = @{ sha = 'q1' }; tree = @(@{ type = 'file'; path = 'Qwen3-4B-Instruct-2507-Q8_0.gguf'; lfs = @{ oid = 'q8'; size = [long](4.3 * $GB) } },
         @{ type = 'file'; path = 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf'; lfs = @{ oid = 'q4'; size = [long](2.5 * $GB) } }, @{ type = 'file'; path = 'Qwen3-4B-Instruct-2507-Q2_K.gguf'; lfs = @{ oid = 'q2'; size = [long](1.6 * $GB) } }) }
-    'black-forest-labs/FLUX.1-schnell' = @{ info = @{ sha = 'v1' }; tree = @(@{ type = 'file'; path = 'ae.safetensors'; lfs = @{ oid = 'vae'; size = [long](0.33 * $GB) } }) }
+    'Comfy-Org/z_image_turbo' = @{ info = @{ sha = 'v1'; gated = $false }; tree = @(@{ type = 'file'; path = 'split_files/vae/ae.safetensors'; lfs = @{ oid = 'vae'; size = [long](0.33 * $GB) } }) }
     # Edit: FLUX.1 Kontext and its three other files. Upscale: one repo of ESRGAN weights, a 2x among them.
     'QuantStack/FLUX.1-Kontext-dev-GGUF' = @{ info = @{ sha = 'k1'; cardData = @{ license = 'other'; license_name = 'flux-1-dev-non-commercial-license' }; downloads = 90000; createdAt = '2025-06-27T00:00:00Z' }
         tree = @(@{ type = 'file'; path = 'flux1-kontext-dev-Q4_K_M.gguf'; lfs = @{ oid = 'k4'; size = [long](6.9 * $GB) } }, @{ type = 'file'; path = 'flux1-kontext-dev-Q8_0.gguf'; lfs = @{ oid = 'k8'; size = [long](12.7 * $GB) } }) }
@@ -54,14 +55,19 @@ $fake = {
 }
 $r = & $PickerCore $rules 'image' 12 (300 * $GB) $fake $null $now
 $zt = @($r.picks | Where-Object { $_.family -eq 'z-image-turbo' })
-Check 'every file the engine can load, from both repos, no split parts or READMEs' ($zt.Count -eq 3 -and -not @($zt | Where-Object { $_.file -match 'of-|README' }).Count)
+Check 'every file the engine can load, from both repos, no split parts, READMEs or LoRAs' ($zt.Count -eq 3 -and -not @($zt | Where-Object { $_.file -match 'of-|README|lora' }).Count)
 Check 'a little-used upload is left out unless you name it' (-not @($r.picks | Where-Object { $_.repo -eq 'nobody/rarely-used' }).Count)
 $q8 = $zt | Where-Object { $_.file -eq 'z_image_turbo-Q8_0.gguf' }; $q4 = $zt | Where-Object { $_.file -eq 'z_image_turbo-Q4_K_M.gguf' }
 Check 'on 12 GB the big main file gets the text encoder size that still fits' ($q8.fit -eq 'fits' -and ($q8.parts | Where-Object { $_.slot -eq 'llm' }).path -eq 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf' -and $q8.need_gb -le 11.4)
-Check 'the small main file keeps the best text encoder' (($q4.parts | Where-Object { $_.slot -eq 'llm' }).path -eq 'Qwen3-4B-Instruct-2507-Q8_0.gguf' -and ($q4.parts | Where-Object { $_.slot -eq 'vae' }).path -eq 'ae.safetensors')
+Check 'the small main file keeps the best text encoder' (($q4.parts | Where-Object { $_.slot -eq 'llm' }).path -eq 'Qwen3-4B-Instruct-2507-Q8_0.gguf' -and ($q4.parts | Where-Object { $_.slot -eq 'vae' }).path -eq 'split_files/vae/ae.safetensors' -and -not $q4.gated)
 Check 'quant, recipe, revision, SHA-256 and the makers own repo are carried' ($q8.quant -eq 'Q8_0' -and $q8.recipe -eq 'z-image-turbo' -and $q8.rev -eq 'abc123' -and $q8.sha -eq 'aa' -and $q8.official -and $q8.slot -eq 'diffusion_model')
 $ft = $zt | Where-Object { $_.repo -eq 'someone/Z-Image-Turbo-Finetune-GGUF' }
 Check 'a community upload: non-commercial, gated, new, not the makers own' ($ft.nc -and $ft.gated -and $ft.new -and -not $ft.official -and $ft.uploader -eq 'someone')
+$open = $fakeRepos['Comfy-Org/z_image_turbo']; $fakeRepos.Remove('Comfy-Org/z_image_turbo')
+$fakeRepos['black-forest-labs/FLUX.1-schnell'] = @{ info = @{ sha = 'v2'; gated = 'auto' }; tree = @(@{ type = 'file'; path = 'ae.safetensors'; lfs = @{ oid = '****'; size = [long](0.33 * $GB) } }) }
+$rg = @((& $PickerCore $rules 'image' 12 (300 * $GB) $fake $null $now).picks | Where-Object { $_.repo -eq 'leejet/Z-Image-Turbo-GGUF' })[0]
+Check 'a pick whose VAE needs a Hugging Face sign-in says so, and a hidden checksum is not used' ($rg.gated -and ($rg.parts | Where-Object { $_.slot -eq 'vae' }).sha -eq '')
+$fakeRepos.Remove('black-forest-labs/FLUX.1-schnell'); $fakeRepos['Comfy-Org/z_image_turbo'] = $open
 $r4 = & $PickerCore $rules 'image' 4 (300 * $GB) $fake $null $now
 Check 'on 4 GB they are tight or too big, never fits' (-not @($r4.picks | Where-Object { $_.fit -eq 'fits' }).Count -and @($r4.picks | Where-Object { $_.fit -eq 'big' }).Count)
 $rd = & $PickerCore $rules 'image' 12 (6 * $GB) $fake $null $now
@@ -91,10 +97,10 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) "ns-picker-$([guid]::NewGuid().ToStr
 New-Item -ItemType Directory $tmp | Out-Null
 $LlmCfgDir = $tmp; $InstalledCache = @{ at = $now }
 $LlmSer = if ($jss) { $jss } else { [pscustomobject]@{} | Add-Member -PassThru ScriptMethod DeserializeObject { param($t) $t | ConvertFrom-Json -AsHashtable } }
-function Get-ModelsCfg {
-    $d = FromJson ([IO.File]::ReadAllText((Join-Path $LlmCfgDir 'models.json'))); $ui = $null
+function Get-ModelsCfg {   # ordered, like the gateway's
+    $d = FromJson ([IO.File]::ReadAllText((Join-Path $LlmCfgDir 'models.json'))); $t = [ordered]@{}; foreach ($k in $d['profiles'].Keys) { $t[$k] = $d['profiles'][$k] }; $ui = $null
     if ($d['ui']) { $ui = [ordered]@{}; foreach ($k in $d['ui'].Keys) { $ui[$k] = $d['ui'][$k] } }   # like ConvertTo-OrderedTable
-    return @{ profiles = $d['profiles']; ui = $ui }
+    return @{ profiles = $t; ui = $ui }
 }
 try {
     [IO.File]::WriteAllText((Join-Path $tmp 'models.json'), '{ "profiles": { "mine": { "label": "Mine", "recipe": "sdxl-checkpoint", "models": { "model": "checkpoints/a.safetensors" } } }, "ui": { "picker": [["mine", "Mine", "my note"]], "defaultModel": "mine" } }')
@@ -110,13 +116,13 @@ try {
     Remove-Item (Join-Path $tmp 'models.json'); $Profiles = @{}
     $err = Add-ImageProfile 'first' 'First' 'chroma' ([ordered]@{ diffusion_model = 'diffusion_models/c.gguf' }) @(10, 50, 20)
     $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
-    Check 'with no models.json yet, one is made with just that profile' (-not $err -and @($d['profiles'].Keys).Count -eq 1 -and $d['profiles']['first']['recipe'] -eq 'chroma' -and -not $d['ui'].Contains('picker'))
+    Check 'with no models.json yet, one is made with just that profile' (-not $err -and @($d['profiles'].Keys).Count -eq 1 -and $d['profiles']['first']['recipe'] -eq 'chroma' -and @($d['ui'].Keys) -notcontains 'picker')
     # An edit pick: its own profile, marked edit, out of the image picker, and the one Edit runs on.
     $ModelsCfg = Get-ModelsCfg; $Profiles = $ModelsCfg.profiles
     $err = Add-ImageProfile 'img2' 'Image Two' 'chroma' ([ordered]@{ diffusion_model = 'diffusion_models/i2.gguf' }) @(10, 50, 20)
     $err2 = Add-ImageProfile 'flux-1-kontext-q4-k-m' 'FLUX.1 Kontext Q4_K_M' 'flux1-kontext' ([ordered]@{ diffusion_model = 'diffusion_models/k.gguf'; clip_l = 'text_encoders/clip_l.safetensors'; t5xxl = 'text_encoders/t5.safetensors'; vae = 'vae/ae.safetensors' }) @(10, 40, 24) 'edit'
     $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
-    Check 'an edit pick is a profile marked edit and becomes the Edit model' (-not $err -and -not $err2 -and $d['profiles']['flux-1-kontext-q4-k-m']['feature'] -eq 'edit' -and $d['ui']['editProfile'] -eq 'flux-1-kontext-q4-k-m' -and [int]$d['ui']['steps']['flux-1-kontext-q4-k-m'][2] -eq 24 -and -not $d['profiles']['img2'].Contains('feature'))
+    Check 'an edit pick is a profile marked edit and becomes the Edit model' (-not $err -and -not $err2 -and $d['profiles']['flux-1-kontext-q4-k-m']['feature'] -eq 'edit' -and $d['ui']['editProfile'] -eq 'flux-1-kontext-q4-k-m' -and [int]$d['ui']['steps']['flux-1-kontext-q4-k-m'][2] -eq 24 -and @($d['profiles']['img2'].Keys) -notcontains 'feature')
     Check 'models.json is reloaded after a pick, so Installed follows the new Edit model' ($EditProfile -eq 'flux-1-kontext-q4-k-m' -and $Profiles.Contains('flux-1-kontext-q4-k-m'))
     $u = Get-UiConfig
     Check 'the page: edit models stay out of the image picker and list for Edit' (((& { foreach ($row in $u.picker) { [string]$row[0] } }) -join ',') -eq 'first,img2' -and $u.editModels.Count -eq 1 -and [string]$u.editModels[0][0] -eq 'flux-1-kontext-q4-k-m' -and $u.editProfile -eq 'flux-1-kontext-q4-k-m' -and $u.labels['edit'] -eq 'FLUX.1 Kontext Q4_K_M')
