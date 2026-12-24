@@ -11,10 +11,12 @@ function Test-FirstStart {
     if ($NorthstarCfg['setupDone'] -or $Profiles.Count) { return $false }
     return -not ((Get-LlmCfg 'chat').gguf -or (Get-LlmCfg 'code').gguf)
 }
+# The page to open on: Studio until one is picked; '' = the view this device had open last ("Where I left off").
+function Get-StartView { if (@($NorthstarCfg.Keys) -contains 'startView') { return [string]$NorthstarCfg['startView'] }; return 'studio' }
 # Everything the page gets at load (/gw/ui.js): image models and name, the view to open, and the first start.
 function Get-PageConfig {
     $r = Get-UiConfig
-    $r.startView = [string]$NorthstarCfg['startView']   # '' = the view this device had open last
+    $r.startView = Get-StartView
     $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
     return $r
 }
@@ -127,7 +129,7 @@ function Handle-Setup($ctx, $m, $path) {
     if ($m -eq 'GET') {
         $c = Get-LlmCfg 'chat'; $own = Read-LlmFile 'chat'
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
-                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = [string]$NorthstarCfg['startView']
+                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = (Get-StartView)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
         Start-Work $SetupScript @($ctx, $out, $Smi, $SetupParts) | Out-Null; return $true
     }

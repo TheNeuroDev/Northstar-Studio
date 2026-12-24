@@ -24,7 +24,7 @@ html[data-accent] .blob.b3 { background: radial-gradient(circle at 50% 50%, colo
 .wc-body h3 { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
 .wc-note { margin: 0 0 6px; color: var(--muted); }
 .wc-field { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.25); }
-.wc-field[hidden] { display: none; }
+.wc-field[hidden], .wc-body .toggle[hidden] { display: none; }
 .wc-field > span { flex: 1; min-width: 0; }
 .wc-field b { display: block; font-size: 13.5px; font-weight: 550; }
 .wc-field small { display: block; margin-top: 1px; font-size: 12px; color: var(--faint); }

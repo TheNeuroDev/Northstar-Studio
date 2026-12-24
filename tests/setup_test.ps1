@@ -30,6 +30,8 @@ function Cfg { return $LlmSer.DeserializeObject([IO.File]::ReadAllText("$cfgDir\
 
 try {
     Check 'nothing set up = first start' (Test-FirstStart)
+    Check 'no start page picked = Studio' ((Get-StartView) -eq 'studio')
+    $NorthstarCfg = @{ startView = '' }; Check 'Where I left off is kept as empty' ((Get-StartView) -eq ''); $NorthstarCfg = @{}
     $Profiles = @{ a = 1 }; Check 'an image model means it is set up' (-not (Test-FirstStart)); $Profiles = @{}
 
     [void](Handle-Setup $null 'GET' '/gw/setup'); $o = $script:work[1]

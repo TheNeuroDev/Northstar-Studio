@@ -53,9 +53,6 @@ const Setup = (() => {
 
   function hello(body) {
     title(body, `Welcome to ${info.appName}`, 'Images, voice, music, chat and code, all on your own PC. This takes a few minutes. Skip anything: you can change it all later.');
-    const n = el('input', 'text-input'); n.value = info.appName; n.maxLength = 30;
-    n.onchange = async () => { if (await put({ appName: n.value.trim() })) $('#wcTitle').textContent = `Welcome to ${info.appName}`; else n.value = info.appName; };
-    body.append(field('App name', 'Call it whatever you like.', n));
     const row = el('div', 'wc-colors'), own = el('input'); own.type = 'color';
     const mark = () => { for (const b of $$('button', row)) b.setAttribute('aria-pressed', b.dataset.hex === info.accent); own.value = info.accent || '#ff5d8f'; };
     const pick = async hex => { const old = info.accent; setAccent(hex); if (!await put({ accent: hex })) setAccent(old); mark(); };
@@ -120,11 +117,15 @@ const Setup = (() => {
 
   async function prefs(body) {
     title(body, 'Make it yours', 'Sensible defaults are already on. Change what you like.');
-    body.append(field('Open on', 'The first thing you see.', select([['', 'Where I left off'], ['studio', 'Studio'], ['chat', 'Chat'], ['code', 'Code']], info.startView || '', v => put({ startView: v }))));
+    body.append(field('Open on', 'The first thing you see.', select([['studio', 'Studio'], ['chat', 'Chat'], ['code', 'Code'], ['', 'Where I left off']], info.startView ?? 'studio', v => put({ startView: v }))));
     const [mem, code, cost] = await Promise.all(['/gw/memory', '/gw/code/settings', '/gw/energy'].map(u => req(u).catch(() => null)));
     if (!body.isConnected) return;   // moved on while it loaded
-    if (mem) body.append(toggle('Use memory', 'Notes the model is given in every chat. Kept on your PC.', mem.enabled, on => post('/gw/memory/enabled', { on })),
-      toggle('Save memories automatically', 'The model saves things worth keeping by itself.', mem.auto, on => post('/gw/memory/auto', { on })));
+    // Saving memories by itself only means something while memory is on, so it hides when memory is off.
+    if (mem) {
+      const auto = toggle('Save memories automatically', 'The model saves things worth keeping by itself.', mem.auto, on => post('/gw/memory/auto', { on }));
+      auto.hidden = !mem.enabled;
+      body.append(toggle('Use memory', 'Notes the model is given in every chat. Kept on your PC.', mem.enabled, async on => { await post('/gw/memory/enabled', { on }); auto.hidden = !on; }), auto);
+    }
     if (code) body.append(toggle('Code may search the web', 'Search terms leave your PC.', code.websearch, on => post('/gw/code/settings', { websearch: on })),
       toggle('Code may open web pages', 'It reads links you paste and pages it finds.', code.webfetch, on => post('/gw/code/settings', { webfetch: on })));
     if (cost && cost.rate) {

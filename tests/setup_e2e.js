@@ -48,7 +48,7 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', startView: '' } };
+    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', startView: 'studio' } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
     const load = async () => { await page.goto(ORIGIN + '/'); await page.waitForTimeout(900); };
@@ -62,10 +62,7 @@ function gateway(S) {
     await load();
     ok(await page.isVisible('#wcTitle') && /Welcome to Northstar/.test(await page.textContent('#wcTitle')), `${sz}: the first start opens the welcome screen`);
     ok(await page.$eval('.shell', n => n.inert), `${sz}: the page behind it can't be tabbed into`);
-    await page.fill('.wc-body .text-input', 'bad<'); await page.press('.wc-body .text-input', 'Tab'); await page.waitForTimeout(200);
-    ok(await page.inputValue('.wc-body .text-input') === 'Northstar', `${sz}: a refused name goes back to the old one`);
-    await page.fill('.wc-body .text-input', 'My Studio'); await page.press('.wc-body .text-input', 'Tab'); await page.waitForTimeout(200);
-    ok(/Welcome to My Studio/.test(await page.textContent('#wcTitle')), `${sz}: the app can be renamed`);
+    ok(/Welcome to Northstar/.test(await page.textContent('#wcTitle')) && !(await page.locator('.wc-body input.text-input').count()), `${sz}: the name is Northstar, with no box to change it`);
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     ok(S.set.accent === '#3b9dff' && await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--rose').includes('#3b9dff')), `${sz}: a color applies at once and is saved`);
     await shot('1-welcome'); await next();
@@ -91,7 +88,15 @@ function gateway(S) {
     const d = sent('/gw/models/download')[0];
     ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
     ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the model downloads`);
-    await page.selectOption('.wc-body select', 'chat'); await page.locator('.toggle', { hasText: 'search the web' }).click();
+    const openOn = page.locator('.wc-field', { hasText: 'Open on' }).locator('select');
+    ok(await openOn.inputValue() === 'studio' && (await openOn.locator('option').allTextContents()).join() === 'Studio,Chat,Code,Where I left off', `${sz}: Open on starts on Studio, Where I left off is last`);
+    const auto = page.locator('.wc-body .toggle', { hasText: 'Save memories automatically' });
+    ok(await auto.isVisible(), `${sz}: with memory on, saving by itself can be set`);
+    await page.locator('.wc-body .toggle', { hasText: 'Use memory' }).click(); await page.waitForTimeout(200);
+    ok(sent('/gw/memory/enabled')[0].on === false && !(await auto.isVisible()), `${sz}: memory off hides Save memories automatically`);
+    await page.locator('.wc-body .toggle', { hasText: 'Use memory' }).click(); await page.waitForTimeout(200);
+    ok(await auto.isVisible(), `${sz}: and it comes back with memory on`);
+    await openOn.selectOption('chat'); await page.locator('.toggle', { hasText: 'search the web' }).click();
     await page.locator('.wc-field', { hasText: 'Electricity price' }).locator('input').fill('20'); await page.keyboard.press('Tab'); await page.waitForTimeout(200);
     ok(S.set.startView === 'chat' && sent('/gw/code/settings')[0].websearch === false && JSON.stringify(sent('/gw/energy/rate')[0]) === '{"supply_c":20,"delivery_c":5}', `${sz}: start page, web search and price are saved, delivery price is kept`);
     await shot('4-prefs'); await next(); await page.waitForTimeout(300);
@@ -100,7 +105,6 @@ function gateway(S) {
     ok(/Chat modelHelper/.test(await page.textContent('.wc-body')), `${sz}: and the model once it is in`);
     await shot('5-ready'); await page.click('text=Open Chat'); await page.waitForTimeout(1200);
     ok(S.set.done === true && !(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'chat', `${sz}: Open Chat finishes setup and opens Chat`);
-    ok(/My Studio/.test(await page.textContent('[data-brand] >> nth=0')), `${sz}: the new name shows in the app`);
     await page.evaluate(() => { history.replaceState(null, '', '/'); localStorage.setItem('northstar.view', '"studio"'); }); await load();
     ok(!(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'chat', `${sz}: it does not come back, and the start page choice holds`);
 
