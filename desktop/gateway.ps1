@@ -33,7 +33,7 @@
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
-#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
+#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, pastchats, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)

@@ -156,6 +156,8 @@ function Get-ModelsCfg {
 #   freshsummary true|false    a full chat is summarized when it is full, so it keeps up with the work so far. Off =
 #                              OpenCode writes it early, in the background: no pause, but it misses newer work   default true
 #   aboutpc    true|false      tell the agent about this PC and itself (model, context, GPU, RAM, OS)          default true
+#   pastchats  true|false      the agent can search and read earlier Code chats (OpenCode's own session search,
+#                              experimental.sqlite_fts): chats of every project, not only this one         default true
 #   studio     true|false      the agent may run Studio jobs (image, voice, music; gw\agentjob.ps1): its code model
 #                              is unloaded while the job runs, then it gets the result and carries on    default true
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
@@ -233,11 +235,11 @@ function Get-SkillText($name) {
     try { return @{ text = [IO.File]::ReadAllText($m); error = '' } } catch { return @{ text = ''; error = "Couldn't read the skill: $($_.Exception.Message)" } }
 }
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; freshsummary = $true; aboutpc = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; freshsummary = $true; aboutpc = $true; pastchats = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             foreach ($k in 'loop_reads', 'loop_compactions') { if ($d -and $d[$k] -is [int] -and $d[$k] -ge 1 -and $d[$k] -le 99) { $c[$k] = $d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
             if ($d -and $d['folders'] -is [array]) {
