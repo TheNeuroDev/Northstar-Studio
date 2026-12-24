@@ -32,7 +32,12 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .codev[data-state="workspace"] > .tips-wrap { display: none; }
 .chat-recent { display: none; }
 
-@media (max-width: 900px) {
+/* Tablet layout (641 to 900 px, base.css "responsive"): the rail stays, a little narrower. */
+@media (min-width: 641px) and (max-width: 900px) {
+  :root { --rail-w: 72px; }
+  .siderail .views button, .rail-arch { width: 60px; }
+}
+@media (max-width: 640px) {
   :root { --rail-w: 0px; --tab-h: calc(60px + var(--safe-b)); }
   body { padding-bottom: var(--tab-h); }
   .top .brand > .mark-link { display: inline-grid; }
@@ -85,6 +90,6 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   .chat-hero .ideas { justify-content: flex-start; margin-top: 18px; }
   .chat-hero .idea { flex: none; max-width: 250px; }
 }
-@media (max-width: 900px) {
+@media (max-width: 640px) {
   .brand-name { display: none; }
 }

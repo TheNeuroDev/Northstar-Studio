@@ -148,7 +148,7 @@ function setMode(mode, user) {
   if (mode === 'voice' && !S.voicesLoaded && S.st && S.st.engine === 'voice' && S.st.ready) loadVoices();
   syncComposer();
   for (const ta of Object.values(T)) autosize(ta);
-  if (user && matchMedia('(max-width: 900px)').matches) {
+  if (user && matchMedia(PHONE).matches) {
     const c = $('.composer'); if (c.getBoundingClientRect().top > innerHeight * .9) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
@@ -518,7 +518,7 @@ async function submitSd(kind, body, meta, mode) {
     pickActive(); renderQueue(); syncGo();
     const j = S.jobs.get(S.activeId); if (j) showProgress(j);
     pump();
-    if (matchMedia('(max-width: 900px)').matches) $('#canvas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (matchMedia(PHONE).matches) $('#canvas').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     toast(e.status === 503 ? 'The image engine is not ready. Try again in a moment.' : 'Could not start: ' + e.message, 'error', 5000);
     pollStatusSoon();

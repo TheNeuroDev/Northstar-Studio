@@ -249,7 +249,7 @@ function renderOverlay() {
     renderEngine();
   };
   // Phones: Generate sits at the bottom of a long page, so bring a newly shown notice into view.
-  if (show && !sl.classList.contains('on') && matchMedia('(max-width: 900px)').matches && V.view === 'studio')
+  if (show && !sl.classList.contains('on') && matchMedia(PHONE).matches && V.view === 'studio')
     requestAnimationFrame(() => $('#canvas').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   sl.classList.toggle('on', show);
 }

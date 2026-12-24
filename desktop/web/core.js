@@ -43,6 +43,10 @@ const IC = {
   cad: svg('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>')
 };
 
+// The phone layout (tab bar, everything stacked) is 640 px and under; 641 to 900 px is the tablet layout, which keeps the
+// side rail and the composer beside the canvas. The CSS uses the same width (base.css "responsive").
+const PHONE = '(max-width: 640px)';
+
 /* ---------------- models & modes ---------------- */
 // Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\Northstar\Engine\config\models.json).
 const UI = window.NORTHSTAR_UI || {};
@@ -51,6 +55,11 @@ const UI = window.NORTHSTAR_UI || {};
 function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } }
 const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
 if (/^#[0-9a-f]{6}$/i.test(BRAND.accent || '')) setAccent(BRAND.accent);
+// How roomy the controls are (welcome screen > Your way; brand.density in northstar.json): '' = spacious (the original
+// sizes), 'moderate' or 'tight'. Styles: setup.css html[data-density].
+const DENSITIES = [['', 'Spacious'], ['moderate', 'Moderate'], ['tight', 'Tight']];
+function setDensity(d) { const r = document.documentElement; if (d === 'moderate' || d === 'tight') r.dataset.density = d; else delete r.dataset.density; }
+setDensity(BRAND.density);
 // The page's static text names the default; swap it when the config names another.
 if (BRAND.appName !== 'Northstar') {
   document.title = document.title.replace('Northstar', BRAND.appName);

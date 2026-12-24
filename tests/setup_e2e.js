@@ -12,7 +12,7 @@ function gateway(S) {
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
     const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(js|css|webmanifest)$/.test(p) ? p.slice(1) : null;
     if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
-    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify({ brand: { appName: S.set.appName, accent: S.set.accent }, startView: S.set.startView, setup: S.first && !S.set.done }) + ';' });
+    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify({ brand: { appName: S.set.appName, accent: S.set.accent, density: S.set.density }, startView: S.set.startView, setup: S.first && !S.set.done }) + ';' });
     const body = m === 'POST' ? JSON.parse(r.postData() || '{}') : null;
     if (m === 'POST' && p !== '/gw/debug') S.sent.push({ p, body });
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {} });
@@ -50,7 +50,7 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', startView: 'studio' },
+    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
@@ -109,6 +109,18 @@ function gateway(S) {
     const d = sent('/gw/models/download')[0];
     ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
     ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the model downloads`);
+    // Size: three buttons and a live preview of Studio's composer that changes as you pick.
+    const sizeSeg = page.locator('.wc-size > .seg'), pvH = () => page.$eval('.wc-preview .ratio', r => Math.round(r.getBoundingClientRect().height));
+    ok((await sizeSeg.locator('button').allTextContents()).join() === 'Spacious,Moderate,Tight' && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Spacious'
+      && await page.isVisible('.wc-preview .go') && (await page.locator('.wc-preview .ratio').count()) === 9, `${sz}: Size offers Spacious, Moderate and Tight (Spacious picked) over a preview of Studio's composer`);
+    const h0 = await pvH();
+    await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250); const h2 = await pvH();
+    ok(S.set.density === 'tight' && await page.evaluate(() => document.documentElement.dataset.density) === 'tight' && h2 < h0 - 15, `${sz}: Tight applies at once, the preview shrinks (${h0} -> ${h2} px), and it is saved`);
+    await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const h1 = await pvH();
+    ok(S.set.density === 'moderate' && h1 > h2 && h1 < h0 && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Moderate', `${sz}: Moderate sits between (${h1} px)`);
+    await shot('4-prefs-size');
+    await sizeSeg.locator('button', { hasText: 'Spacious' }).click(); await page.waitForTimeout(250);
+    ok(S.set.density === '' && !(await page.evaluate(() => 'density' in document.documentElement.dataset)) && await pvH() === h0, `${sz}: Spacious brings the original sizes back`);
     const openOn = page.locator('.wc-field', { hasText: 'Open on' }).locator('select');
     ok(await openOn.inputValue() === 'studio' && (await openOn.locator('option').allTextContents()).join() === 'Studio,Chat,Code,Where I left off', `${sz}: Open on starts on Studio, Where I left off is last`);
     const auto = page.locator('.wc-body .toggle', { hasText: 'Save memories automatically' });

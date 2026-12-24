@@ -45,7 +45,7 @@
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET/POST /gw/models/engine       which engine runs Chat and Code: llama.cpp or Magnitude (northstar.json; gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
-#   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
+#   GET  /gw/setup, POST /gw/setup {done, appName, accent, density, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -75,7 +75,7 @@ $NorthstarCfg = Get-NorthstarCfg       # C:\Northstar\Engine\config\northstar.js
 $Limits = Get-NorthstarLimits $NorthstarCfg   # the size/stall limits below, all changeable in northstar.json
 $BodyMax = [long]($Limits.bodyMaxMb * 1MB)    # biggest request body the gateway buffers for a JSON route (gw\http.ps1 Begin-Request)
 # The app's name (brand block in C:\Northstar\Engine\config\northstar.json): page title, install name, toasts, download file names.
-$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = '' }   # accent: '#rrggbb', '' = the built-in colors
+$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = ''; density = '' }   # accent: '#rrggbb', '' = the built-in colors; density: '' (spacious), 'moderate' or 'tight'
 if ($NorthstarCfg.ContainsKey('brand') -and $NorthstarCfg['brand']) { $b = $NorthstarCfg['brand']; foreach ($k in @($Brand.Keys)) { if ($b.ContainsKey($k) -and $b[$k]) { $Brand[$k] = [string]$b[$k] } } }
 $PublicHost = [string]$NorthstarCfg['publicHost']   # e.g. your-desktop.your-tailnet.ts.net
 $OriginOk = '^https?://(' + $(if ($PublicHost) { [regex]::Escape($PublicHost) + '|' } else { '' }) + '127\.0\.0\.1|localhost)(:\d+)?$'

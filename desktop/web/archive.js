@@ -5,7 +5,7 @@
 const canvas = $('#canvas'), fit = $('#fit'), preview = $('#preview'), finalImg = $('#final'), finalVid = $('#finalVid');
 let stageAR = 1;
 function layoutStage() {
-  const mobile = matchMedia('(max-width: 900px)').matches;
+  const mobile = matchMedia(PHONE).matches;
   const framed = canvas.classList.contains('has-frame'), audio = canvas.classList.contains('audio-mode');
   // Phones: min-height, not height, so the canvas can still grow when the GPU notice is taller than the picture.
   const frameH = mobile && framed && !audio ? Math.round(Math.min(canvas.clientWidth / stageAR, window.innerHeight * 0.72) + 24) : 0;

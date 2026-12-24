@@ -1,9 +1,9 @@
 # First start: the welcome screen (web\setup.js). Everything it saves is an ordinary setting that can be changed later;
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
-#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, about, ok, need, how, removable, bytes}], appName, accent, startView, ctx, cpu_moe}
+#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, about, ok, need, how, removable, bytes}], appName, accent, density, startView, ctx, cpu_moe}
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
-#   POST /gw/setup   {done?, appName?, accent?, startView?}   -> config\northstar.json (setupDone, brand, startView)
+#   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
 # "First start" = setup was never finished or skipped, and no Chat, Code or image model is configured: an install that
 # already works never sees the screen by itself. Manage > "Run setup again" opens it any time.
@@ -130,7 +130,7 @@ function Handle-Setup($ctx, $m, $path) {
     if ($m -eq 'GET') {
         $c = Get-LlmCfg 'chat'; $own = Read-LlmFile 'chat'
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
-                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = (Get-StartView)
+                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; density = [string]$Brand.density; startView = (Get-StartView)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
         Start-Work $SetupScript @($ctx, $out, $Smi, $(if ([string]$ctx.Request.Url.Query -match '[?&]sizes=1') { $SetupParts })) | Out-Null; return $true
     }
@@ -147,6 +147,10 @@ function Handle-Setup($ctx, $m, $path) {
         $a = [string]$data['accent']; if ($a -and $a -notmatch '^#[0-9a-fA-F]{6}$') { Send-Json $ctx 400 @{ error = 'The color must look like #ff5d8f.' }; return $true }
         $look['accent'] = $a; $set['brand'] = $look
     }
+    if ($data.ContainsKey('density')) {
+        $d = [string]$data['density']; if ($d -notin '', 'moderate', 'tight') { Send-Json $ctx 400 @{ error = 'Size must be spacious, moderate or tight.' }; return $true }
+        $look['density'] = $d; $set['brand'] = $look
+    }
     if ($data.ContainsKey('startView')) {
         $v = [string]$data['startView']; if ($v -notin '', 'studio', 'chat', 'code') { Send-Json $ctx 400 @{ error = 'startView must be studio, chat, code or empty.' }; return $true }
         $set['startView'] = $v
@@ -161,7 +165,7 @@ function Handle-Setup($ctx, $m, $path) {
     }
     # Everything is checked before anything is saved.
     if ($set.Count) { $bad = Set-NorthstarCfg $set; if ($bad) { Send-Json $ctx 409 @{ error = $bad }; return $true } }
-    foreach ($k in 'appName', 'shortName', 'accent') { if ($look.Contains($k)) { $script:Brand[$k] = [string]$look[$k] } }
+    foreach ($k in 'appName', 'shortName', 'accent', 'density') { if ($look.Contains($k)) { $script:Brand[$k] = [string]$look[$k] } }
     foreach ($role in 'chat', 'code') { foreach ($k in $llm.Keys) { Set-LlmFileSetting $role $k $llm[$k] } }
     Send-Json $ctx 200 @{ ok = $true }; return $true
 }

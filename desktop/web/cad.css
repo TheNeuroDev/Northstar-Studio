@@ -50,6 +50,8 @@
   .cad-views { bottom: auto; top: 48px; }   /* a row under the tools, clear of the part */
   .cad-views .cad-tool { height: 28px; padding: 0 7px; font-size: 12px; }
   .cad-cutbar { bottom: 50px; }
+}
+@media (max-width: 640px) {
   .cad-stage.on { height: min(68vh, 520px); padding: 10px; }
   .lb-cad { height: 100%; min-height: 240px; }
 }
