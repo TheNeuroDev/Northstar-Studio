@@ -174,9 +174,38 @@ dialog.sheet .field.mem { display: flex; flex-direction: column; gap: 10px; }
 .mem-item .t { flex: 1; min-width: 0; overflow-wrap: anywhere; padding-top: 3px; }
 .mem-item .icon-btn { width: 32px; height: 32px; flex: none; color: var(--faint); }
 .mem-item .icon-btn:hover { color: var(--text); }
+.mem-list[hidden], .mem-add[hidden] { display: none; }
 .mem-empty { font-size: 12.5px; color: var(--faint); padding: 2px 2px; }
 .mem-add { display: flex; gap: 8px; }
 .mem-add .text-input { flex: 1; min-width: 0; }
+/* The memory sheet (chat.js openMem): switches, search and add, then the notes grouped by topic, Clear all last. */
+.mem-body { display: flex; flex-direction: column; gap: 16px; }
+.mem-main { display: flex; flex-direction: column; gap: 14px; }
+.mem-main[hidden], .mem-off[hidden], .mem-clear[hidden] { display: none; }
+.mem-off { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.mem-tools { display: flex; align-items: center; gap: 10px; }
+.mem-tools .text-input { flex: 1; min-width: 0; }
+.mem-count { flex: none; font-family: var(--mono); font-size: 12.5px; color: var(--faint); }
+.mem-add select.text-input { flex: none; width: auto; }
+.mem-sheet .mem-list { max-height: none; overflow: visible; gap: 18px; }
+.mem-group { display: flex; flex-direction: column; gap: 6px; }
+.mem-group h4 { margin: 0 0 2px; display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.mem-group h4 span { font-family: var(--mono); letter-spacing: 0; }
+.mem-sheet .mem-item { align-items: center; padding: 10px 8px 10px 12px; }
+.mem-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mem-b .t { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.45; text-align: left; overflow-wrap: anywhere; cursor: text; }
+.mem-b .t:hover { color: #fff; }
+.mem-meta { font-size: 12px; color: var(--faint); }
+.mem-edit { width: 100%; resize: vertical; font-size: 14px; line-height: 1.45; padding: 8px 10px; }
+.mem-acts { flex: none; display: flex; align-items: center; gap: 4px; }
+.mem-topic { height: 32px; max-width: 132px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px; }
+.mem-clear { align-self: flex-start; }
+.mem-open { align-self: flex-start; }
+@media (max-width: 640px) {
+  .mem-sheet .mem-item { flex-wrap: wrap; }
+  .mem-acts { margin-left: auto; }
+  .mem-edit, .mem-tools .text-input, .mem-add .text-input { font-size: 16px; }   /* phones zoom into smaller fields */
+}
 .mem-chip { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 12px; color: var(--faint); }
 .mem-chip svg { width: 12px; height: 12px; }
 dialog.sheet textarea.sys { width: 100%; min-height: 130px; resize: vertical; border-radius: 14px; border: 1px solid var(--line); background: rgba(0,0,0,.25); padding: 12px 14px; font-size: 14px; line-height: 1.55; color: var(--text); outline: 0; }
@@ -206,6 +235,15 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 .talk-note { color: var(--faint); font-size: 12px; text-align: center; }
 .talk-fb { max-width: 640px; color: var(--amber); font-size: 13px; text-align: center; }   /* Kokoro speaking for your voice */
 .talk-fb[hidden] { display: none; }
+
+/* Voice chat beside New chat (talk.js): a sound wave and its name, the name hidden on phones. */
+.chat-bar .vc-btn { width: auto; padding: 0 11px; display: inline-flex; gap: 6px; font-size: 13px; font-weight: 550; }
+@media (max-width: 640px) { .chat-bar .vc-btn { width: 34px; padding: 0; justify-content: center; } .chat-bar .vc-btn span { display: none; } }
+/* The message box's microphone types what you say (dictate.js): red while recording, dimmed while it's typed. */
+.mic-btn[data-state="rec"] { color: #fff; background: rgba(248,113,113,.22); border-color: rgba(248,113,113,.6); animation: mic-pulse 1.4s ease-in-out infinite; }
+.mic-btn[data-state="hear"] { opacity: .6; cursor: progress; }
+@keyframes mic-pulse { 50% { box-shadow: 0 0 0 5px rgba(248,113,113,.18); } }
+@media (prefers-reduced-motion: reduce) { .mic-btn[data-state="rec"] { animation: none; } }
 
 /* Attachments that aren't pictures (chat-attach.js): a chip with the file's name, in the box and on the message. */
 .file-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 260px; height: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); font-size: 12.5px; position: relative; }
