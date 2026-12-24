@@ -1014,10 +1014,13 @@
       <summary><span>Rate · <span id="costUtil">Your utility</span></span><b id="costRateVal">–</b></summary>
       <div class="in">
         <div class="grid">
-          <label>Supply ¢/kWh<input id="rateSupply" inputmode="decimal" autocomplete="off"></label>
-          <label>Delivery ¢/kWh<input id="rateDelivery" inputmode="decimal" autocomplete="off"></label>
+          <label>Price ¢/kWh<input id="ratePrice" inputmode="decimal" autocomplete="off"></label>
           <button class="btn" id="rateSave" type="button">Save</button>
         </div>
+        <div class="seg" id="costCount" role="group" aria-label="What to count">
+          <button type="button" data-c="work" aria-pressed="true">Only <span data-brand>Northstar</span>'s work</button><button type="button" data-c="all" aria-pressed="false">All the time it runs</button>
+        </div>
+        <label class="toggle"><span><b>Track electricity cost</b><small>Off stops measuring and hides this button. Turn it back on in Manage &gt; Run setup again.</small></span><input type="checkbox" id="costOn" checked><span class="switch"></span></label>
         <p id="rateNote"></p>
         <p id="powerNote"></p>
       </div>

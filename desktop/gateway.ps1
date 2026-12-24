@@ -53,7 +53,7 @@
 #   POST /gw/code/save {project, path, text, m}   Preview > Edit: change an existing text file (409 if it changed since m)
 #   GET  /gw/energy                     electricity: power now, rate, cost today/week/month/all time
 #   GET  /gw/energy/details?range=today|week|month|all   cost per Studio item, per Chat thread, other
-#   POST /gw/energy/rate {supply_c, delivery_c}           cents per kWh (C:\AI\config\electricity.json)
+#   POST /gw/energy/rate {price_c?, on?, count?}          cents per kWh, on/off, 'work'|'all' (C:\AI\config\electricity.json)
 #   *    /llm/*                          streamed straight through to llama-server (127.0.0.1:8099),
 #                                        on a background runspace so a long answer never blocks the gateway
 # Header X-Northstar-Meta (JSON) on /sdcpp/v1/img_gen|vid_gen: {model, mode, parent} stored with the result.

@@ -505,7 +505,7 @@ const Code = (() => {
     tell();
     await Promise.all([worker(), worker(), worker()].slice(0, Math.max(1, Math.min(3, list.length))));
   }
-  // The project open in the workspace, when it's one of the folders in AI Projects.
+  // The project open in the workspace, when it's one of the project folders under the Code folder.
   function wsProject() {
     const p = current() !== wsUrl() && wsDir(); if (!p) return null;
     const root = ((data && data.root) || ROOT0).toLowerCase() + '\\';

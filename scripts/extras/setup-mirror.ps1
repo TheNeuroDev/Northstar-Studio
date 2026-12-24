@@ -1,13 +1,15 @@
-# Northstar mirror: Syncthing folder "northstar" = desktop C:\Northstar <-> laptop <laptopRoot> (e.g. D:\Northstar), both ways.
-# Run on each machine (desktop first): powershell -ExecutionPolicy Bypass -File setup-mirror.ps1 -Path C:\Northstar
+# Northstar mirror: Syncthing folder "northstar" = host PC's Northstar folder <-> the second PC's <laptopRoot>, both ways.
+# Run on each machine (desktop first): powershell -ExecutionPolicy Bypass -File setup-mirror.ps1 -Path <that PC's Northstar folder, e.g. C:\Northstar>
 # Assumes setup-syncthing.ps1 already ran on both machines (Syncthing installed, autostart task, firewall rule, peer paired).
-param([Parameter(Mandatory)][string]$Path)
+# -RepoFolder: where this repo sits inside the mirrored folder, if it does (e.g. Source\northstar-studio). Its launcher
+# data and northstar.config.json then stay on each PC instead of syncing.
+param([Parameter(Mandatory)][string]$Path, [string]$RepoFolder = '')
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Path)) { throw "$Path missing" }
 
 # Ignores first, so the first scan never sees model weights, secrets or Python environments.
 @'
-// Northstar mirror ignores: the same file on desktop C:\Northstar and the laptop copy.
+// Northstar mirror ignores: the same file on the host PC and the second PC.
 // Ignored files are never sent, changed or deleted on either side.
 /Engine/secrets
 /Engine/models
@@ -28,15 +30,12 @@ if (-not (Test-Path -LiteralPath $Path)) { throw "$Path missing" }
 .env.*
 // laptop-only: the backup (so a delete on the desktop can't reach it) and the launcher's private browser data
 /Backups
-/Source/Northstar Studio/app
-/Source/Northstar Studio/browser-profile
-/Source/Northstar Studio/northstar.config.json
-(?d)**/.git/*.lock
+__REPO__(?d)**/.git/*.lock
 (?d)**/.git/refs/**/*.lock
 (?d)~$*
 (?d)Thumbs.db
 (?d)desktop.ini
-'@ | Set-Content -Encoding UTF8 (Join-Path $Path '.stignore')
+'@ -replace '__REPO__', $(if ($RepoFolder) { $r = '/' + ($RepoFolder.Trim('\/') -replace '\\', '/'); "$r/app`n$r/browser-profile`n$r/northstar.config.json`n" } else { '' }) | Set-Content -Encoding UTF8 (Join-Path $Path '.stignore')
 
 $cfg = "$env:LOCALAPPDATA\Syncthing\config.xml"
 $h = @{ 'X-API-Key' = ([xml](Get-Content $cfg)).configuration.gui.apikey }; $b = 'http://127.0.0.1:8384/rest'

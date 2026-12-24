@@ -110,7 +110,7 @@ A self-hosted, private AI studio that runs on the user's own PC, with whatever t
 
 **Optional extras.** If the user has extra computing power or other devices, Northstar can use them:
 - **Remote access**: reach the host PC's page from a laptop or phone over a private Tailscale network.
-- **A dedicated "data center" PC**: a stronger always-on PC that does the heavy work, with a laptop or phone as the thin front end. This is how the original author runs it, but it is not what a normal install looks like.
+- **A dedicated host PC**: a stronger always-on PC that does the heavy work, with a laptop or phone as the thin front end. It is not what a normal install looks like.
 - **A second machine for development**: deploy changes and run backups over SSH.
 
 Modes (left rail; bottom tab bar on phones):
@@ -178,18 +178,18 @@ Avoid port 8080 (often taken by other vendors' services). Models don't start at 
 
 One GPU engine at a time; switching stops the others. Chat and Code share one llama-server when their settings match. The one exception is **Talk** (`mode.ps1 talk`): the voice engine loads first, then the Chat model beside it with llama.cpp's own placement (`cpu_moe` -1, whatever `chat-model.json` says), so it fits into the VRAM the voice leaves. `/gw/status` then says `engine: llm` with `talk: true`; going back to Chat alone or to any Studio engine reloads as usual. `tests\talk_measure.ps1` shows whether it fits and how fast it is on this PC. Talk in a Kokoro voice needs only Chat (`mode.ps1 llm`) plus the CPU speech server.
 
-| Slot | What it needs | The author's example (history, not a recommendation) |
-|---|---|---|
-| Image (fast / standard / realistic) and Edit | a stable-diffusion.cpp-supported image model, text encoder and VAE | Qwen-Image 2.1 family, 8 to 50 steps; ~15 s to minutes on a 12 GB card |
-| Upscale 4x | an upscaler model | Real-ESRGAN x4plus |
-| Video (experimental) | a stable-diffusion.cpp-supported video model | Wan 2.2 TI2V 5B |
-| Voice | the voice engine integrated in `desktop\audio\voice_server.py` | Chatterbox-Turbo |
-| Music | the music engine installed by `setup-audio.ps1` | ACE-Step 1.5 |
-| Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `northstar-chat`) | Whisper large-v3-turbo on the GPU beside the chat model (~11.7 GB of 12 GB used) |
-| 3D Models (CAD) | CadQuery (Apache-2.0) on the CPU, and a GGUF through llama-server (`northstar-chat`) to write each script: the Chat model, or one picked in 3D Models > Settings (it loads as the Chat model, through `/gw/models/use`) | no GPU memory of its own: it uses the Chat model that is already loaded |
-| Chat / Code | a llama.cpp GGUF (+ optional vision projector) | a Qwen3.6-family MoE, 128K ctx, ~35-45 tok/s on a 12 GB card |
+| Slot | What it needs |
+|---|---|
+| Image (fast / standard / realistic) and Edit | a stable-diffusion.cpp-supported image model, text encoder and VAE |
+| Upscale 4x | an upscaler model |
+| Video (experimental) | a stable-diffusion.cpp-supported video model |
+| Voice | the voice engine integrated in `desktop\audio\voice_server.py` (Chatterbox-Turbo) |
+| Music | the music engine installed by `setup-audio.ps1` (ACE-Step 1.5) |
+| Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `northstar-chat`), with Whisper on the GPU beside the chat model |
+| 3D Models (CAD) | CadQuery (Apache-2.0) on the CPU, and a GGUF through llama-server (`northstar-chat`) to write each script: the Chat model, or one picked in 3D Models > Settings (it loads as the Chat model, through `/gw/models/use`) |
+| Chat / Code | a llama.cpp GGUF (+ optional vision projector) |
 
-**Do not copy the right-hand column.** It is one person's picks for one GPU at one moment. Choose models by researching current options for *this* user's hardware (`docs/INSTALL-MODELS.md`). Be aware how much of this is functional code rather than configuration: the LLM is fully configurable (`chat-model.json` / `code-model.json`), and so are the image profiles and the preloaded image model (`models.json`, see `desktop\config\models.example.json`). The page's image picker, labels, step ranges, sampler settings and sizes come from the same file through `/gw/ui.js` (the optional `ui` block; without it the picker is built from your profiles). Only voice and music are wired to specific engines (`voice_server.py`, `setup-audio.ps1`): other audio engines mean code changes, though the names the page shows can be set under `ui.engines`.
+Choose models by researching current options for *this* user's hardware (`docs/INSTALL-MODELS.md`). Be aware how much of this is functional code rather than configuration: the LLM is fully configurable (`chat-model.json` / `code-model.json`), and so are the image profiles and the preloaded image model (`models.json`, see `desktop\config\models.example.json`). The page's image picker, labels, step ranges, sampler settings and sizes come from the same file through `/gw/ui.js` (the optional `ui` block; without it the picker is built from your profiles). Only voice and music are wired to specific engines (`voice_server.py`, `setup-audio.ps1`): other audio engines mean code changes, though the names the page shows can be set under `ui.engines`.
 
 - Model ids: Chat asks llama-server for `northstar-chat`, OpenCode for the picked file's own id (`Get-LlmId`). llama-server runs one model and answers any name, so the page loads the right one before a message goes out (`docs/CODE.md`).
 - Engine for Chat and Code: llama.cpp (default) or Magnitude, chosen in Manage > Chat & Code engine (`llmEngine` and `magnitude` in `northstar.json`, read by `Get-LlmEngine` in `desktop\llm-config.ps1`). With Magnitude the model is a Magnitude model ID, not a GGUF path; `tools\magnitude-bridge.ps1` sits on port 8099 and renames `northstar-chat`/`northstar-code` to that ID, so Chat, Code and Clip are unchanged. Magnitude tunes models on the GPU while idle, so `mode.ps1` quits it before another engine starts (switch `quitForGpu`). See `docs/INSTALL-MODELS.md`.
@@ -255,7 +255,7 @@ Moved to [`docs/CODE.md`](docs/CODE.md). Read it before changing anything in Cod
 
 ## 11. Cost tracker, launcher, deploy, tests
 
-- **Cost**: GPU measured by `nvidia-smi` every 2 s + CPU estimated from load + rest-of-PC watts, divided by PSU efficiency (`desktop\gw\energy.ps1`). Rate in `C:\AI\config\electricity.json` (set from the page). Ledger stores Wh, so a new rate re-prices history. Rough accuracy ±15-20%.
+- **Cost**: GPU measured by `nvidia-smi` every 2 s + CPU estimated from load + rest-of-PC watts, divided by PSU efficiency (`desktop\gw\energy.ps1`). One price per kWh (`price_c`, everything on the bill) in `C:\AI\config\electricity.json`, set from the page (setup or the cost sheet), with an on/off switch (`enabled`; off stops the sampler and hides the cost button) and `count` (`work` = Northstar's work first, `all` = all the time it runs, idle included; both are always in the ledger). Ledger stores Wh, so a new price re-prices history. Rough accuracy ±15-20%.
 - **Updating on a single PC**: copy the repo's `desktop\*` over `C:\AI` (keep your own `config\*.json`), then restart the gateway (`docs/TROUBLESHOOTING.md`). Page-only changes (`desktop\web\*`) need no restart.
 - **Second machine (optional)**: `scripts\deploy.ps1` does the same over SSH (`-WebOnly` for the page). It refuses uncommitted files under `desktop\` and any branch other than the live one (`liveBranch` in `northstar.config.json`, default `main`), takes a lock (`C:\AI\deploy.lock`) so two deploys can't overlap, and waits up to 10 minutes while anything is running (a gateway restart ends running jobs; `-NoWait` refuses at once). It refuses `.ps1` that doesn't parse and page JavaScript with syntax errors or undefined names (`scripts\check-js.js`, needs Node), backs up live files (page, gateway, `gw\`, `tools\` and `audio\` scripts) to `C:\AI\archive\deploy-<stamp>\` (keeps the 10 newest plus one per week for 5 weeks), copies, restarts the gateway task if gateway files changed, writes `C:\AI\DEPLOYED.txt` (commit, time), then runs `tests\smoke.ps1` and rolls back by itself if it fails. `-Force` skips the safety checks (emergencies only). `scripts\rollback.ps1` lists backups; `rollback.ps1 latest` or `rollback.ps1 deploy-<stamp>` puts one back (saving the current files first) and restarts the gateway. `config\*.json` are not deployed. It reads `northstar.config.json`.
 - **Launcher (optional)**: `NorthstarLauncher.pyw` opens `publicUrl/#launch` (from `northstar.config.json`) as a private app window in portable ungoogled-chromium (`app\engine\`, gitignored) or a Firefox fallback, wipes history/cache on close, and connects Tailscale if it's off. Only useful with remote access.
@@ -288,7 +288,7 @@ Moved to [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md). Symptoms, checks 
 
 ## 15. Glossary
 
-- **Host PC**: the PC that runs Northstar (the gateway, models and files). Also called the "data center" when it's a dedicated machine.
+- **Host PC**: the PC that runs Northstar (the gateway, models and files). It may be a dedicated always-on machine.
 - **Engine**: `C:\Northstar\Engine` (= `C:\AI`), or one GPU program (image, voice, music, llm).
 - **Gateway**: `gateway.ps1`, the web server that serves the page and controls the engines.
 - **Mode**: which engine holds the GPU.
@@ -309,7 +309,7 @@ This repo is the public template; the owner's real Northstar is separate and may
 | If you change... | Also update... |
 |---|---|
 | a port, folder, or service | section 5/6 here, the README diagram, the troubleshooting checks in `docs/TROUBLESHOOTING.md` |
-| a model slot, profile or download script | `docs/INSTALL-MODELS.md`, the table in section 7, the example `desktop\tools\download-*.ps1` |
+| a model slot, profile or download script | `docs/INSTALL-MODELS.md`, the table in section 7, `desktop\tools\download-gguf.ps1` |
 | a setting or secret location | `docs/SECRETS.md`, the matching `*.example.json` |
 | install steps or prerequisites | `docs/INSTALL.md`, `scripts\install.ps1` (the one-step installer) and the README Setup section |
 | anything Northstar puts on the PC (a folder, task, user, setting) | `tools\uninstall.ps1`, so it is removed again |

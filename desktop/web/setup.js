@@ -145,10 +145,15 @@ const Setup = (() => {
     if (code) body.append(toggle('Code may search the web', 'Search terms leave your PC.', code.websearch, on => post('/gw/code/settings', { websearch: on })),
       toggle('Code may open web pages', 'It reads links you paste and pages it finds.', code.webfetch, on => post('/gw/code/settings', { webfetch: on })));
     if (cost && cost.rate) {
-      const r = { supply_c: +cost.rate.supply_c || 0, delivery_c: +cost.rate.delivery_c || 0 };
-      const price = k => { const i = number(r[k], 0, v => { r[k] = v; post('/gw/energy/rate', r).catch(say); }); i.step = 'any'; return i; };
-      body.append(field('Electricity price', 'Cents per kWh, for the cost tracker. All of it, if your bill has one price.', price('supply_c')),
-        field('Electricity delivery', 'Cents per kWh. 0 if your bill has one price.', price('delivery_c')));
+      const r = cost.rate, app = info.appName, set = body => post('/gw/energy/rate', body).catch(say);
+      const price = number(+r.price_c || 0, 0, v => set({ price_c: v })); price.step = 'any';
+      const pf = field('Electricity price', "Cents per kWh, everything on your bill. Not sure? Your bill's total divided by the kWh you used, times 100: $120 for 500 kWh is 24¢.", price);
+      const cf = field('What to count', `Work: what ${app} makes and answers. All the time: also while it waits, whenever it is running.`,
+        select([['work', 'Work only'], ['all', 'All the time']], r.count === 'all' ? 'all' : 'work', v => set({ count: v })));
+      const show = on => { pf.hidden = cf.hidden = !on; };
+      body.append(toggle('Track electricity cost', `What running ${app} costs you, shown at the top. Off stops measuring.`, r.enabled !== false,
+        async on => { await post('/gw/energy/rate', { on }); show(on); refreshStatus(); }), pf, cf);
+      show(r.enabled !== false);
     }
     body.append(btn('Set up phone pings', () => $('#notifyBtn').click()), el('small', 'md-note', 'More for Code (shell commands, folders, add-ons, your profile): Code > Settings.'));
   }
