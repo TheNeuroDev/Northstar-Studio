@@ -31,6 +31,7 @@ function Handle($ctx) {
     if (($path -in @('/gw/setup', '/gw/setup/remove')) -and (Handle-Setup $ctx $m $path)) { return }
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/models*' -and ((Handle-Models $ctx $m $path) -or (Handle-Fit $ctx $m $path))) { return }
+    if ($path -like '/gw/picker*' -and (Handle-Picker $ctx $m $path)) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-Page $ctx; return }

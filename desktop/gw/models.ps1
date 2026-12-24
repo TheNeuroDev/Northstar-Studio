@@ -138,7 +138,7 @@ $StorageScript = {
 # A download: streamed to <file>.part (resumes one left by a cancelled run? no: Cancel deletes it), then renamed and
 # marked .done. Runs in the work pool; $s is shared with the main loop for progress and Cancel.
 $ModelDownloadScript = {
-    param($url, $dest, $token, $reserve, $s, $allowLan, $stallSec)
+    param($url, $dest, $token, $reserve, $s, $allowLan, $stallSec, $sha)
     $part = "$dest.part"; $c = $null
     # A target is allowed when it is a public http/https address: loopback and link-local never are (they reach
     # this PC's own services), and private LAN ranges only with downloadAllowLan in northstar.json.
@@ -216,6 +216,12 @@ $ModelDownloadScript = {
             }
         } finally { $cts.Dispose(); $fs.Dispose(); $src.Dispose() }
         if ($total -and $s.bytes -ne $total) { throw "The download stopped early ($([Math]::Round($s.bytes / 1MB)) of $([Math]::Round($total / 1MB)) MB)." }
+        # A file whose SHA-256 the source published (Hugging Face and ModelScope list it) must match it.
+        if ($sha) {
+            $s.stage = 'checking'; $hs = [IO.File]::OpenRead($part)
+            try { $got = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($hs) | ForEach-Object { $_.ToString('x2') }) } finally { $hs.Dispose() }
+            if ($got -ne ([string]$sha).ToLowerInvariant()) { throw "The download didn't match its SHA-256 checksum, so it was deleted. Try again; if it happens again, the file on the site may have changed." }
+        }
         if ([IO.File]::Exists($dest)) { [IO.File]::Delete($dest) }
         [IO.File]::Move($part, $dest)
         [IO.File]::WriteAllText("$dest.done", '')
@@ -225,10 +231,22 @@ $ModelDownloadScript = {
         $s.error = "$($e.Message)"; try { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } } catch {}
     } finally { if ($c) { $c.Dispose() }; $s.finished = $true }
 }
+# Starts one model file download as a task (the page shows it in Manage). $sha: the SHA-256 it must match, or $null.
+function Start-ModelDownload($kind, $url, $rel, $name, $sha, $extra) {
+    $u = [Uri]$url; $full = Model-Full $kind $rel
+    $token = $null; if ($u.Host -eq 'huggingface.co' -and (Test-Path -LiteralPath $HfTokenFile)) { $token = ([IO.File]::ReadAllText($HfTokenFile)).Trim() }
+    $sync = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; finished = $false; cancel = $false; stage = 'starting' })
+    $x = @{ sync = $sync; kind2 = $kind; path = $rel; full = $full; name = $name }; foreach ($k in $extra.Keys) { $x[$k] = $extra[$k] }
+    $t = New-Task 'model' $x
+    $t.stage = 'starting'
+    $t.job = Start-Work $ModelDownloadScript @($u.AbsoluteUri, $full, $token, [long]$DiskReserve, $sync, $Limits.downloadAllowLan, $Limits.downloadStallSec, $sha)
+    Log "model download: $($u.Host) -> $kind $rel"
+    return $t
+}
 function Tick-ModelDownload($t) {
     $s = $t.sync
     $t.progress = if ($s.total) { [Math]::Round(100.0 * $s.bytes / $s.total) } else { $null }
-    $t.stage = "downloading $([Math]::Round($s.bytes / 1GB, 2)) GB$(if ($s.total) { " of $([Math]::Round($s.total / 1GB, 2)) GB" })"
+    $t.stage = if ($s.stage -eq 'checking') { 'checking the file' } else { "downloading $([Math]::Round($s.bytes / 1GB, 2)) GB$(if ($s.total) { " of $([Math]::Round($s.total / 1GB, 2)) GB" })" }
     if (-not $s.finished) { return }
     if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error } }
     else {
@@ -236,6 +254,7 @@ function Tick-ModelDownload($t) {
         [void](Notify 'studio' 'Model downloaded' $t.name 'studio')
     }
     if ($t.use) { Use-FinishedModel $t.group }
+    if ($t.picker) { Finish-PickerInstall $t.picker }   # gw\picker.ps1
     if ($t.status -eq 'done' -and $t.kind2 -eq 'llm') { Update-OcModels }
 }
 # A model downloaded "for Chat / Code" is several files (parts, a vision file). When the last one has ended, switch to
@@ -449,12 +468,7 @@ function Handle-Models($ctx, $m, $path) {
         if (@($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.status -eq 'running' -and $_.full -eq $full }).Count) { Send-Json $ctx 409 @{ error = 'That file is already downloading.' }; return $true }
         $use = @(@($data['use']) | Where-Object { $_ -in 'chat', 'code' }); $group = [string]$data['group']; $count = $data['count']
         if ($use.Count -and ($kind -ne 'llm' -or $group -notmatch '^[\w-]{1,40}$' -or $count -isnot [int] -or $count -lt 1)) { Send-Json $ctx 400 @{ error = 'use needs kind llm, a group and a count.' }; return $true }
-        $token = $null; if ($u.Host -eq 'huggingface.co' -and (Test-Path -LiteralPath $HfTokenFile)) { $token = ([IO.File]::ReadAllText($HfTokenFile)).Trim() }
-        $sync = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; finished = $false; cancel = $false; stage = 'starting' })
-        $t = New-Task 'model' @{ sync = $sync; kind2 = $kind; path = $rel; full = $full; name = $name; use = $use; group = $group; files = $count; main = [bool]$data['main'] }
-        $t.stage = 'starting'
-        $t.job = Start-Work $ModelDownloadScript @($u.AbsoluteUri, $full, $token, [long]$DiskReserve, $sync, $Limits.downloadAllowLan, $Limits.downloadStallSec)
-        Log "model download: $($u.Host) -> $kind $rel"
+        $t = Start-ModelDownload $kind $u.AbsoluteUri $rel $name $null @{ use = $use; group = $group; files = $count; main = [bool]$data['main'] }
         Send-Json $ctx 202 ([ordered]@{ task = $t.id; path = $rel }); return $true
     }
     if ($path -eq '/gw/models/cancel') {
