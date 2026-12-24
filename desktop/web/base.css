@@ -128,12 +128,13 @@ html.away *, html.away *::before, html.away *::after { animation-play-state: pau
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* empty hero */
-.hero { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; z-index: 2; transition: opacity .5s var(--ease), transform .6s var(--ease); }
+.hero { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; z-index: 2; container-type: inline-size; transition: opacity .5s var(--ease), transform .6s var(--ease); }
 .canvas.has-frame .hero { opacity: 0; transform: scale(.98); pointer-events: none; }
-.hero-inner { max-width: 640px; }
-.eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
+.hero-inner { max-width: 640px; min-width: 0; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
 .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--grad); }
-.hero h1 { margin: 22px 0 14px; font-weight: 600; font-size: clamp(40px, 5.6vw, 76px); line-height: .98; letter-spacing: -.045em; }
+/* Sized by the canvas (cqi), not the window, so the longest welcome line always fits the canvas it sits in. */
+.hero h1 { margin: 22px 0 14px; font-weight: 600; font-size: clamp(28px, 9.5cqi, 76px); overflow-wrap: break-word; line-height: .98; letter-spacing: -.045em; }
 .hero h1 em { font-family: var(--serif); font-weight: 400; font-style: italic; letter-spacing: -.02em;
   background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
 .hero p { margin: 0 auto; max-width: 460px; color: var(--muted); font-size: 16px; }
@@ -340,7 +341,6 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
 @media (min-width: 641px) and (max-width: 900px) {
   .studio { grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
   .hero { padding: 20px; }
-  .hero h1 { font-size: clamp(32px, 4.6vw, 48px); }
   .idea { max-width: 100%; }
 }
 @media (max-width: 900px) {
