@@ -13,7 +13,7 @@
 #                        import: {name, data} opens a STEP file from the user's device instead (data: the file in
 #                        base64, within the gateway's request body limit, bodyMaxMb): no Chat model, saved like a part.
 #   POST /gw/cad/cancel  {task}
-# One Model job at a time. Logs: C:\AI\logs\cad-<task>.log. Work folders: <Northstar>\cad\jobs\<task> (removed when
+# One Model job at a time. Logs: C:\Northstar\Engine\logs\cad-<task>.log. Work folders: <Northstar>\cad\jobs\<task> (removed when
 # the job ends; all of them when the gateway starts).
 
 $CadDir = "$Root\cad"

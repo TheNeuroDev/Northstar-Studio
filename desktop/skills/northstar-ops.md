@@ -37,7 +37,7 @@ and paste back, one at a time, and say what each does. Useful ones:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:1240/gw/status | ConvertTo-Json -Depth 4   # what runs on the GPU, errors
-Get-Content C:\AI\logs\gateway.log -Tail 40                                    # the gateway's last events
+Get-Content C:\Northstar\Engine\logs\gateway.log -Tail 40                                    # the gateway's last events
 nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv   # GPU memory in use
 ```
 
@@ -46,6 +46,6 @@ Common cases: Code workspace blank = the GPU is on another mode (open Code again
 roll back the last deploy (Northstar's `docs/TROUBLESHOOTING.md`).
 
 ## The full guide
-Northstar's complete guide for assistants is `AGENTS.md` in its public repository:
-https://github.com/TheNeuroDev/Northstar-Studio/blob/main/AGENTS.md (read it with webfetch when reading web pages is
-on; otherwise ask the user to paste the section you need).
+Northstar's complete guide for assistants is `AGENTS.md` at the top of the Northstar repository this PC was installed
+from. It is outside your project folder, so ask the user to paste the section you need. With reading web pages on, the
+upstream copy is https://github.com/TheNeuroDev/Northstar-Studio/blob/main/AGENTS.md (the user's own copy may differ).

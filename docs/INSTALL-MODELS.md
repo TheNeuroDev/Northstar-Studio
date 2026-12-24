@@ -8,8 +8,8 @@ If you are an AI assistant: do **not** steer the user toward a particular model,
 
 | Slot | What the code expects | Swapping it |
 |---|---|---|
-| **Chat** and **Code** LLM | Any GGUF that [llama.cpp](https://github.com/ggml-org/llama.cpp) can run, served by `llama-server` | Edit `C:\AI\config\chat-model.json` / `code-model.json` (section 3). No code change. |
-| **Image, Edit, Upscale, Video** | Any model [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) supports, served by `sd-server` | Describe it in `C:\AI\config\models.json` (section 3). No gateway or page code change. |
+| **Chat** and **Code** LLM | Any GGUF that [llama.cpp](https://github.com/ggml-org/llama.cpp) can run, served by `llama-server` | Edit `C:\Northstar\Engine\config\chat-model.json` / `code-model.json` (section 3). No code change. |
+| **Image, Edit, Upscale, Video** | Any model [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) supports, served by `sd-server` | Describe it in `C:\Northstar\Engine\config\models.json` (section 3). No gateway or page code change. |
 | **Voice** and **Music** | Northstar integrates a specific voice engine (`desktop\audio\voice_server.py`) and music engine (`setup-audio.ps1`, `mode.ps1`) | Swapping the *engine* needs code changes; section 3 lists the HTTP contract to match and the files to touch. Swapping its *weights* may not. |
 
 Only one engine holds the GPU at a time, so each slot only has to fit in VRAM on its own.
@@ -28,23 +28,23 @@ Only one engine holds the GPU at a time, so each slot only has to fit in VRAM on
 6. **Wire it in** (section 3), **test** it (Northstar's page, then `tests\smoke.ps1`), and record the choice in the user's *local* notes, not in this repo.
 7. Re-check periodically: the field moves fast.
 
-**A shortcut for the Chat / Code slot:** the page's Manage sheet > Add a model > *Suggested for this PC* runs [llmfit](https://github.com/AlexsJones/llmfit) (MIT) on the host PC: it reads the GPU, VRAM and RAM and rates the llama.cpp models in its catalogue for fit and speed, with their GGUF downloads. It is a starting point, not research: its catalogue can miss the newest or fine-tuned models, and speeds are estimates. "Get llmfit" puts its Windows build in `C:\AI\tools\llmfit\`; a copy you installed yourself (`winget install AlexsJones.llmfit`) works too.
+**A shortcut for the Chat / Code slot:** the page's Manage sheet > Add a model > *Suggested for this PC* runs [llmfit](https://github.com/AlexsJones/llmfit) (MIT) on the host PC: it reads the GPU, VRAM and RAM and rates the llama.cpp models in its catalogue for fit and speed, with their GGUF downloads. It is a starting point, not research: its catalogue can miss the newest or fine-tuned models, and speeds are estimates. "Get llmfit" puts its Windows build in `C:\Northstar\Engine\tools\llmfit\`; a copy you installed yourself (`winget install AlexsJones.llmfit`) works too.
 
 ## 3. Wiring a model in
 
 ### Chat / Code LLM
-Copy `desktop\config\chat-model.example.json` to `C:\AI\config\chat-model.json` (and `code-model.example.json` to `code-model.json`) and set at least `gguf`:
+Copy `desktop\config\chat-model.example.json` to `C:\Northstar\Engine\config\chat-model.json` (and `code-model.example.json` to `code-model.json`) and set at least `gguf`:
 
 ```json
 {
   "name": "My chat model",
-  "gguf": "C:\\AI\\models\\YOUR-MODEL.gguf",
+  "gguf": "C:\\Northstar\\Engine\\models\\YOUR-MODEL.gguf",
   "mmproj": "",
   "ctx": 32768,
   "cpu_moe": 0,
   "kv_type": "q8_0",
   "extra_args": "",
-  "server": "C:\\AI\\llama.cpp\\llama-server.exe"
+  "server": "C:\\Northstar\\Engine\\llama.cpp\\llama-server.exe"
 }
 ```
 - `mmproj`: the vision projector, if the model has one and you want image input.
@@ -55,8 +55,17 @@ Copy `desktop\config\chat-model.example.json` to `C:\AI\config\chat-model.json` 
 - If Chat and Code have identical settings they share one llama-server, so switching is instant.
 - **Without these files the code falls back to a placeholder path that won't exist on your machine, and the LLM will fail to start.** Create them before first use.
 
+### Chat / Code engine: llama.cpp or Magnitude
+llama.cpp is the default. [Magnitude](https://magnitude.dev) is an optional second engine: often faster to answer on big mixture-of-experts models (it streams experts from RAM and the SSD and tunes the model for your GPU), but slower to load. Choose in the page: **Manage > Chat & Code engine**, which also lists the pros and cons. It applies the next time Chat or Code loads its model (the page offers **Reload now**); the gateway needs no restart.
+- Install Magnitude yourself (its own installer, or its CLI) and get a model in it. Magnitude runs models from its own list, named by a **Magnitude model ID** (`magnitude models list` on the desktop, or its Models page): `hf:owner/repo/file.gguf` or `local:...`. A GGUF you already have can be added with `magnitude models folders add <folder>`. The files in Manage's list are llama.cpp's; vision files are not used by Magnitude.
+- Northstar starts `magnitude serve` when neither it nor the Magnitude app is running, and `tools\magnitude-bridge.ps1` on llama-server's port (8099), so Chat, Code and Clip need no other change. The first load of a model can take minutes (Magnitude tunes it); later loads about 40 s.
+- Magnitude tunes models on the GPU while it waits. With **Quit Magnitude when Studio needs the GPU** on (the default), Northstar quits it completely before any other engine starts, including a Magnitude app you opened yourself. Off: only its model is unloaded. If you registered `magnitude serve` as a service that restarts itself, it will come back: turn that off, or the switch.
+- Saved in `C:\Northstar\Engine\config\northstar.json`: `"llmEngine": "llama" | "magnitude"` and a `"magnitude"` block (`chat`, `code`, `exe`, `port`, `quitForGpu`, `loadTimeoutSec`); see `desktop\llm-config.ps1`.
+
 ### Image / video
-Put the files under `C:\AI\image-models\` in sd-server's layout: `diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\`. Then copy `desktop\config\models.example.json` to `C:\AI\config\models.json` and describe them: each entry under `profiles` has a `label`, an sd-server `recipe` name and the component file paths relative to `C:\AI\image-models` (use the recipe and files the model's stable-diffusion.cpp docs give). `preload` names the model sd-server loads at start; without it, image mode will not start. Profile keys are yours to choose, except that a profile named `video` is used for video and one named `edit` for image edits. The page builds its image picker from your profiles. To control it (button labels and notes, step ranges, sampler settings such as guidance, size, which profile edits use), add an optional `ui` block; `models.example.json` explains each field. Setting up a new model family usually means reading its stable-diffusion.cpp recipe for the right `recipe`, files and sampler settings.
+Video takes the most GPU memory of anything in Northstar, and how much depends on the model and clip size you pick. stable-diffusion.cpp's [video guide](https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/wan.md) notes that even ~12 GB cards need `--vae-tiling` for some video models.
+
+Put the files under `C:\Northstar\Engine\image-models\` in sd-server's layout: `diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\`. Then copy `desktop\config\models.example.json` to `C:\Northstar\Engine\config\models.json` and describe them: each entry under `profiles` has a `label`, an sd-server `recipe` name and the component file paths relative to `C:\Northstar\Engine\image-models` (use the recipe and files the model's stable-diffusion.cpp docs give). `preload` names the model sd-server loads at start; without it, image mode will not start. Profile keys are yours to choose, except that a profile named `video` is used for video and one named `edit` for image edits. The page builds its image picker from your profiles. To control it (button labels and notes, step ranges, sampler settings such as guidance, size, which profile edits use), add an optional `ui` block; `models.example.json` explains each field. Setting up a new model family usually means reading its stable-diffusion.cpp recipe for the right `recipe`, files and sampler settings.
 
 ### Voice and music: swapping weights vs swapping the engine
 
@@ -96,23 +105,21 @@ Music is more tightly tied to its engine than voice is (lyric writing, tempo and
 4. `desktop\gateway.ps1`: only if the contract differs. The readiness check (`Engine-Ready`) and the task code are the places.
 5. `models.json`, `ui.engines`: the names the page displays.
 
-**Check it:** run `tests\smoke.ps1`, switch to Voice or Music in the page and make one clip, and read `C:\AI\logs\voice-server.log` / `music-server.log` if it does not come up. The engine must free the GPU when `mode.ps1` stops it, because only one engine holds the GPU at a time. Record your choice in your own local notes (`MY-NORTHSTAR.md`), not in this repo.
+**Check it:** run `tests\smoke.ps1`, switch to Voice or Music in the page and make one clip, and read `C:\Northstar\Engine\logs\voice-server.log` / `music-server.log` if it does not come up. The engine must free the GPU when `mode.ps1` stops it, because only one engine holds the GPU at a time. Record your choice in your own local notes (`MY-NORTHSTAR.md`), not in this repo.
 
 ## 4. Where files go
 
 | Folder | What goes there |
 |---|---|
-| `C:\AI\models\` | LLM GGUFs and vision projectors |
-| `C:\AI\image-models\diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\` | Image and video components |
-| `C:\AI\audio\...` | Voice and music engines and weights (created by `setup-audio.ps1`) |
+| `C:\Northstar\Engine\models\` | LLM GGUFs and vision projectors |
+| `C:\Northstar\Engine\image-models\diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\` | Image and video components |
+| `C:\Northstar\Engine\audio\...` | Voice and music engines and weights (created by `setup-audio.ps1`) |
 
-If you use the example download scripts, a finished file gets a `<file>.done` marker so reruns skip it.
+A finished download gets a `<file>.done` marker so reruns skip it.
 
-## 5. Example scripts and the author's picks (history, not advice)
+## 5. Download scripts
 
-`desktop\tools\download-chat-model.ps1`, `download-models.ps1` and `prefetch-music-models.ps1` are **examples**. They download the models the original author chose for one 12 GB GPU in late 2026. Read them to see how downloads are scripted (resume, slow-connection retry, `.done` markers), then copy and edit them with the list *you* chose. They are not kept up to date.
-
-For the record, that setup used a Qwen3.6-family mixture-of-experts LLM, Qwen-Image 2.1-family image models, Real-ESRGAN for upscaling, Wan 2.2 for experimental video, Chatterbox-Turbo for voice and ACE-Step 1.5 for music. That was one person's pick at one moment. Research again before copying any of it.
+`desktop\tools\download-gguf.ps1 -Repo owner/Some-Model-GGUF -Files ...` downloads the GGUF files you chose into the models folder: resumable, retries slow connections, and writes a `.done` marker per finished file. The welcome screen and Manage's model picker use the same kind of download. `prefetch-music-models.ps1` fetches the files the music engine (ACE-Step 1.5) needs; it is part of the voice and music install, not a model choice.
 
 ## 6. Hugging Face tokens
 

@@ -1,14 +1,14 @@
-# C:\AI\gateway.ps1 - always-on front door for Northstar Studio (images, edits, upscales, video, voice, music).
+# C:\Northstar\Engine\gateway.ps1 - always-on front door for Northstar Studio (images, edits, upscales, video, voice, music).
 # Video is an experimental placeholder.
 #
 # Listens on port 1240 and only answers requests from this PC (tailscale serve and the laptop's
 # SSH tunnel both arrive from 127.0.0.1). It:
-#   - serves the studio page from C:\AI\web
+#   - serves the studio page from C:\Northstar\Engine\web
 #   - passes /sdcpp/*, /v1/*, /sdapi/* through to sd-server (127.0.0.1:1234)
 #   - switches the GPU between engines (mode.ps1) and the image engine between model profiles
 #   - runs slow work (upscale, voice, music) as background tasks the page polls
 #   - saves everything to the Studio folder (C:\Northstar\Studio; + thumbnails/posters and a line in gallery.jsonl)
-# Runs at boot as the scheduled task "Northstar Gateway". Log: C:\AI\logs\gateway.log
+# Runs at boot as the scheduled task "Northstar Gateway". Log: C:\Northstar\Engine\logs\gateway.log
 #
 # Page-facing API (all JSON):
 #   GET  /gw/status                      engine, profile, readiness, switching progress
@@ -40,11 +40,12 @@
 #   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
-#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
-#   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\AI\config\code-model.json; next Code load)
+#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, pastchats, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
+#   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\Northstar\Engine\config\code-model.json; next Code load)
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
+#   GET/POST /gw/models/engine       which engine runs Chat and Code: llama.cpp or Magnitude (northstar.json; gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
-#   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}   the welcome screen (gw\setup.ps1)
+#   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -52,7 +53,7 @@
 #   POST /gw/code/save {project, path, text, m}   Preview > Edit: change an existing text file (409 if it changed since m)
 #   GET  /gw/energy                     electricity: power now, rate, cost today/week/month/all time
 #   GET  /gw/energy/details?range=today|week|month|all   cost per Studio item, per Chat thread, other
-#   POST /gw/energy/rate {supply_c, delivery_c}           cents per kWh (C:\AI\config\electricity.json)
+#   POST /gw/energy/rate {price_c?, on?, count?}          cents per kWh, on/off, 'work'|'all' (C:\Northstar\Engine\config\electricity.json)
 #   *    /llm/*                          streamed straight through to llama-server (127.0.0.1:8099),
 #                                        on a background runspace so a long answer never blocks the gateway
 # Header X-Northstar-Meta (JSON) on /sdcpp/v1/img_gen|vid_gen: {model, mode, parent} stored with the result.
@@ -61,19 +62,19 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-# The Northstar folder is wherever this file lives (C:\AI unless you deploy elsewhere: desktopRoot in northstar.config.json).
+# The Northstar folder is wherever this file lives (C:\Northstar\Engine unless you deploy elsewhere: desktopRoot in northstar.config.json).
 $Root   = $PSScriptRoot
 if (-not $Root) { throw 'Start gateway.ps1 with -File so it knows its own folder.' }
 $env:NORTHSTAR_ROOT = $Root   # passed down to mode.ps1, the sign-in gate, the clip and voice engines
 $Web    = "$Root\web"
 # A file still streaming in.
 $UploadPartial = '\.northstar-upload$'
-. "$Root\llm-config.ps1"   # Chat / Code models (C:\AI\config\chat-model.json, code-model.json) + Get-NorthstarPaths
-$NorthstarPaths = Get-NorthstarPaths   # C:\AI\config\paths.json: where Code, Studio and Chats live
-$NorthstarCfg = Get-NorthstarCfg       # C:\AI\config\northstar.json: your public tailnet name etc. (see config\northstar.example.json)
+. "$Root\llm-config.ps1"   # Chat / Code models (C:\Northstar\Engine\config\chat-model.json, code-model.json) + Get-NorthstarPaths
+$NorthstarPaths = Get-NorthstarPaths   # C:\Northstar\Engine\config\paths.json: where Code, Studio and Chats live
+$NorthstarCfg = Get-NorthstarCfg       # C:\Northstar\Engine\config\northstar.json: your public tailnet name etc. (see config\northstar.example.json)
 $Limits = Get-NorthstarLimits $NorthstarCfg   # the size/stall limits below, all changeable in northstar.json
 $BodyMax = [long]($Limits.bodyMaxMb * 1MB)    # biggest request body the gateway buffers for a JSON route (gw\http.ps1 Begin-Request)
-# The app's name (brand block in C:\AI\config\northstar.json): page title, install name, toasts, download file names.
+# The app's name (brand block in C:\Northstar\Engine\config\northstar.json): page title, install name, toasts, download file names.
 $Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = '' }   # accent: '#rrggbb', '' = the built-in colors
 if ($NorthstarCfg.ContainsKey('brand') -and $NorthstarCfg['brand']) { $b = $NorthstarCfg['brand']; foreach ($k in @($Brand.Keys)) { if ($b.ContainsKey($k) -and $b[$k]) { $Brand[$k] = [string]$b[$k] } } }
 $PublicHost = [string]$NorthstarCfg['publicHost']   # e.g. your-desktop.your-tailnet.ts.net
@@ -95,8 +96,8 @@ $Chats  = $NorthstarPaths.chats
 $CodeRoot = $NorthstarPaths.code
 $UploadMax = 2GB   # per file, /gw/code/upload
 
-# Image-engine model profiles: sd-server recipe + component files (relative to C:\AI\image-models).
-# They come from C:\AI\config\models.json (copy desktop\config\models.example.json and edit it for the models you
+# Image-engine model profiles: sd-server recipe + component files (relative to C:\Northstar\Engine\image-models).
+# They come from C:\Northstar\Engine\config\models.json (copy desktop\config\models.example.json and edit it for the models you
 # chose: docs/INSTALL-MODELS.md). The page gets its picker, labels and step ranges from the same file (the optional
 # "ui" block) through /gw/ui.js; without a "ui" block they are built from the profiles.
 $ModelsCfg = Get-ModelsCfg
@@ -262,11 +263,11 @@ function Start-LlmProxy($ctx, $target, $chat) {
 }
 # Chat: answers that survive a dropped connection.
 . "$Root\gw\llmstream.ps1"
-# Studio > Clip: YouTube link -> short clips with autoclip (C:\AI\clip, tools\setup-clip.ps1).
+# Studio > Clip: YouTube link -> short clips with autoclip (C:\Northstar\Engine\clip, tools\setup-clip.ps1).
 . "$Root\gw\clip.ps1"
-# Studio > 3D Models: CAD parts (CadQuery in C:\AI\cad, tools\setup-cad.ps1; scripts written by the Chat model).
+# Studio > 3D Models: CAD parts (CadQuery in C:\Northstar\Engine\cad, tools\setup-cad.ps1; scripts written by the Chat model).
 . "$Root\gw\cad.ps1"
-# Studio > 3D Models: mesh models you set up yourself (C:\AI\config\mesh-models.json, tools\mesh_run.py).
+# Studio > 3D Models: mesh models you set up yourself (C:\Northstar\Engine\config\mesh-models.json, tools\mesh_run.py).
 . "$Root\gw\mesh.ps1"
 # Chat memory: notes to remember across chats (GET/POST /gw/memory*).
 . "$Root\gw\memory.ps1"

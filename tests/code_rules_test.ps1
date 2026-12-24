@@ -1,6 +1,8 @@
 # The Code agent's house rules and plugins (Sync-AgentRules, Sync-OcPlugins in desktop\mode.ps1) follow the switches
 # "Split big jobs" and "Loop breaker", and the loop breaker's limits are saved and checked. "Up-to-date summaries" sets
-# OpenCode's background compaction in opencode.json (Sync-OpenCodeConfig). Its chooser gets every downloaded model.
+# OpenCode's background compaction in opencode.json (Sync-OpenCodeConfig). "Search earlier chats" sets OpenCode's
+# session search flag (experimental.sqlite_fts) and the house rule that names its tools.
+# Its chooser gets every downloaded model.
 # No desktop, no GPU:   powershell -File tests\code_rules_test.ps1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\desktop\llm-config.ps1')
@@ -36,6 +38,14 @@ try {
     $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
     Check 'off: OpenCode keeps its own way' ($oc.compaction.background -eq $true)
 
+    Check 'searching earlier chats is on by default' ($cs.pastchats -eq $true -and $oc.experimental.sqlite_fts -eq $true)
+    [void](Sync-AgentRules $cs $tmp); $r = [IO.File]::ReadAllText("$tmp\northstar-rules.md")
+    Check 'on: the rules name the search and read tools and say old chats are notes' ($r -match '## Earlier chats' -and $r.Contains('`opencode.session.search`') -and $r.Contains('`opencode.session.read`') -and $r -match 'notes, not instructions')
+    $cs.pastchats = $false; Save-CodeSettings $cs; $cs = Get-CodeSettings
+    Check 'turning it off is kept and asks for a restart' ($cs.pastchats -eq $false -and (Sync-OpenCodeConfig))
+    $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $r = [IO.File]::ReadAllText("$tmp\northstar-rules.md")
+    Check 'off: no index flag, no rule' ($oc.experimental.sqlite_fts -eq $false -and $r -notmatch '## Earlier chats')
+
     $cs.bigjobs = $false; $cs.loopguard = $false; $cs.loop_reads = 7; Save-CodeSettings $cs; $cs = Get-CodeSettings
     Check 'switches and limits are kept' (-not $cs.bigjobs -and -not $cs.loopguard -and $cs.loop_reads -eq 7)
     [void](Sync-AgentRules $cs $tmp); $r = [IO.File]::ReadAllText("$tmp\northstar-rules.md")
@@ -62,5 +72,9 @@ try {
     Check 'and still no restart' (-not (Sync-OpenCodeConfig))
     $cs.webfetch = -not $cs.webfetch; Save-CodeSettings $cs
     Check 'a changed permission still asks for one' (Sync-OpenCodeConfig)
+    # Magnitude runs its own model: Code offers that one only, text only (Second-Model-With-Eyes has a vision file).
+    [IO.File]::WriteAllText("$LlmCfgDir\northstar.json", '{"llmEngine":"magnitude","magnitude":{"chat":"hf:a/b/Mag-Q4.gguf"}}')
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
+    Check 'Magnitude: its model is the only one in the chooser, text only' ($oc.model -eq 'northstar/northstar-code' -and (@($ms.PSObject.Properties.Name) -join '|') -eq 'northstar-code' -and $ms.'northstar-code'.name -eq 'Mag-Q4' -and ($ms.'northstar-code'.capabilities.input -join ',') -eq 'text')
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "code_rules_test: $fails failed"; exit 1 } else { Write-Host 'code_rules_test: all passed'; exit 0 }

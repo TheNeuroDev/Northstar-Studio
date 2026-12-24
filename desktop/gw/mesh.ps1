@@ -1,7 +1,7 @@
 # Studio > 3D Models: mesh models (text-to-3D or picture-to-3D) you set up yourself (dot-sourced by gateway.ps1,
 # after cad.ps1). No mesh model comes with Northstar.
 #
-# List each model in C:\AI\config\mesh-models.json (copy desktop\config\mesh-models.example.json):
+# List each model in C:\Northstar\Engine\config\mesh-models.json (copy desktop\config\mesh-models.example.json):
 #   {"models": [{"id": "...", "name": "...", "python": "<its venv>\Scripts\python.exe", "adapter": "<its folder>\northstar_mesh.py",
 #                "cwd": "<its folder>", "input": "text|image|both", "up": "y|z", "limit": 1800, "note": "..."}]}
 # The adapter follows the contract in tools\mesh_run.py (tools\mesh_adapter_example.py is a template and a no-AI test).

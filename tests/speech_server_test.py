@@ -20,7 +20,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.path.join(HERE, "..", "desktop", "audio", "speech_server.py")
-ROOT = sys.argv[1] if len(sys.argv) > 1 else (os.environ.get("NORTHSTAR_ROOT") or r"C:\AI")
+ROOT = sys.argv[1] if len(sys.argv) > 1 else (os.environ.get("NORTHSTAR_ROOT") or r"C:\Northstar\Engine")
 fails = 0
 
 

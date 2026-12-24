@@ -1,6 +1,6 @@
 # Lets the Northstar gateway run WITHOUT administrator rights, so restarts and deploys need no admin prompt.
 # Run once, in an administrator PowerShell (again any time: it repairs):
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-no-admin.ps1              switch to no-admin
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-no-admin.ps1              switch to no-admin
 #   ... -WithAgent                                                                          also run setup-agent-user.ps1 first
 #   ... -Undo                                                                               back to running as admin
 # The gateway only needed admin for two things; this gives your account just those two, once:

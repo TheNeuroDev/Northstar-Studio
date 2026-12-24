@@ -44,9 +44,9 @@ const IC = {
 };
 
 /* ---------------- models & modes ---------------- */
-// Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\AI\config\models.json).
+// Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\Northstar\Engine\config\models.json).
 const UI = window.NORTHSTAR_UI || {};
-// The app's name, from the brand block in the desktop config (C:\AI\config\northstar.json).
+// The app's name, from the brand block in the desktop config (C:\Northstar\Engine\config\northstar.json).
 // Your accent color (welcome screen; brand.accent in northstar.json). '' = the built-in colors. Styles: setup.css.
 function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } }
 const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
@@ -73,7 +73,7 @@ const MODES = [
 const HERO = {
   image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.'],
   edit: ['Change anything,<br><em>keep the rest.</em>', 'Pick an image, say what should change, and the model repaints just that part.'],
-  video: ['Set it<br><em>in motion.</em>', 'Experimental. Describe a shot, or start from one of your images, and the model turns it into a short, often wonderfully wrong clip.'],
+  video: ['Set it<br><em>in motion.</em>', 'Describe a shot, or start from one of your images, and the model turns it into a short clip. Video needs the strongest GPU.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
   clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.'],
@@ -124,7 +124,7 @@ const CLIP_RATIOS = [['9:16', '9:16'], ['1:1', '1:1'], ['16:9', '16:9']];
 const CLIP_RATIO_NOTE = { '9:16': 'Shorts, Reels, TikTok', '1:1': 'Square feed posts', '16:9': 'Widescreen' };
 const CLIP_STYLES = [['bold_pop', 'Pop'], ['karaoke_fill', 'Karaoke'], ['clean_lower', 'Clean'], ['boxed', 'Boxed']];
 const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fill: 'words fill as they are spoken', clean_lower: 'quiet lower third', boxed: 'text on a solid block' };
-// Suggested clip length: slider stops in seconds (0 = Auto, autoclip's own 20–75 s from C:\AI\clip\home\config.json).
+// Suggested clip length: slider stops in seconds (0 = Auto, autoclip's own 20–75 s from C:\Northstar\Engine\clip\home\config.json).
 // A target becomes a range the Chat model is told to pick within; clips still end on a full sentence.
 const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
 const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;

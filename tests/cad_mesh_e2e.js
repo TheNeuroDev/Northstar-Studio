@@ -51,7 +51,7 @@ function gateway() {
     if (p.endsWith('.svg')) { G.svgLoads++; return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: MESH_SVG }); }
     if (/\.(png|jpg)$/.test(p)) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
     if (p === '/gw/status') return json({ ...STATUS, running: G.running });
-    if (p === '/gw/cad/mesh') return json({ models: G.models, config: 'C:\\AI\\config\\mesh-models.json', cad: false });
+    if (p === '/gw/cad/mesh') return json({ models: G.models, config: 'C:\\Northstar\\Engine\\config\\mesh-models.json', cad: false });
     if (m === 'POST' && p === '/gw/use') { G.calls.push('load'); return json({ ok: true, ready: true }); }
     if (m === 'POST' && p === '/gw/cad') {
       const b = JSON.parse(route.request().postData() || '{}'); G.posts.push(b);

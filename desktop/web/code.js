@@ -57,7 +57,7 @@ function askOutside(what, who) {
   });
 }
 const Code = (() => {
-  // The address every device opens (the launcher too): https://<publicHost>/ from C:\AI\config\northstar.json.
+  // The address every device opens (the launcher too): https://<publicHost>/ from C:\Northstar\Engine\config\northstar.json.
   const tailnet = () => (data && data.publicHost) ? `https://${data.publicHost}/` : '';
   let data = null;
   const wsUrl = () => location.protocol === 'https:' && !/^(localhost|127\.)/.test(location.hostname) ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
@@ -505,7 +505,7 @@ const Code = (() => {
     tell();
     await Promise.all([worker(), worker(), worker()].slice(0, Math.max(1, Math.min(3, list.length))));
   }
-  // The project open in the workspace, when it's one of the folders in AI Projects.
+  // The project open in the workspace, when it's one of the project folders under the Code folder.
   function wsProject() {
     const p = current() !== wsUrl() && wsDir(); if (!p) return null;
     const root = ((data && data.root) || ROOT0).toLowerCase() + '\\';
@@ -781,7 +781,7 @@ const Code = (() => {
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
     $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false; $('#agFresh').checked = ag.freshsummary !== false;
     $('#agLoopReads').value = ag.loop_reads || 3; $('#agLoopCompactions').value = ag.loop_compactions || 3; $('#agLoopLimits').hidden = ag.loopguard === false;
-    $('#agAboutPc').checked = ag.aboutpc !== false; $('#agStudio').checked = ag.studio !== false;
+    $('#agAboutPc').checked = ag.aboutpc !== false; $('#agPastChats').checked = ag.pastchats !== false; $('#agStudio').checked = ag.studio !== false;
     // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
     const wall = !!ag.sandbox, open = ag.fence === false;
     $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
@@ -974,6 +974,7 @@ const Code = (() => {
     $(id).onchange = e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 99) agSave({ [key]: n }); else { toast('Use a whole number from 1 to 99.', 'error'); renderAgent(); } };
   }
   $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
+  $('#agPastChats').onchange = e => agSave({ pastchats: e.target.checked });
   // The gateway reads this switch on every job, so it needs no workspace restart.
   $('#agStudio').onchange = async e => { try { ag = await post('/gw/code/settings', { studio: e.target.checked }); } catch (x) { toast(x.message, 'error'); } renderAgent(); };
   // The red switches ask first, in plain words; turning one off never asks. Every safety guard is the user's choice.

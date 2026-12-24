@@ -1,5 +1,5 @@
 # Removes Northstar from this PC. Run in an administrator PowerShell:
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\uninstall.ps1        shows what it would remove, then asks
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\uninstall.ps1        shows what it would remove, then asks
 #   ... -Yes                                                                   removes Northstar without asking, KEEPS your files
 #   ... -Yes -DeleteMyFiles                                                    also deletes your files (see below), for good
 #   ... -Plan                                                                  only shows the plan, changes nothing
@@ -7,7 +7,7 @@
 # Removes: Northstar's scheduled tasks ("Northstar ..."), its processes, its tailscale serve entries (only those that
 # point at Northstar's ports), its firewall rules, the NorthstarAgent user with its profile, rights and every folder
 # permission it was given, OpenCode's Northstar settings (%ProgramData%\opencode and the user's own, when they are
-# Northstar's), the engine folder (programs, settings, secrets, logs) and the C:\AI link, the test kit in %TEMP%,
+# Northstar's), the engine folder (programs, settings, secrets, logs) and an older setup's C:\AI link, the test kit in %TEMP%,
 # the voice engine's model download in the user's Hugging Face cache, and the launcher's Desktop/Start menu shortcuts.
 # "Your files" = Studio creations, Chats, Code projects, models (in the engine folder) and Code's chat history.
 # Without -DeleteMyFiles they stay where they are, with normal Windows permissions again, and models are moved out of
@@ -22,10 +22,25 @@ $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $env:TEMP   # a shell sitting inside the engine folder would stop it from being deleted
 
 # Where things are. From the engine's own settings when they are still there, otherwise the documented defaults.
-if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+# The installed engine folder when this script doesn't run from inside it: the folder the "Northstar Gateway" task
+# starts gateway.ps1 from (install.ps1 -Folder can put it anywhere), else an older setup's C:\AI (Northstar's files,
+# or its link to C:\Northstar\Engine), else the default C:\Northstar\Engine.
+function Find-Engine {
+    $arg = [string](@((Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue).Actions) | Select-Object -First 1).Arguments
+    if ($arg -match '-File\s+"?([A-Za-z]:\\[^"]*?)\\gateway\.ps1') { return $Matches[1] }
+    $ai = Get-Item -LiteralPath 'C:\AI' -ErrorAction SilentlyContinue
+    if ($ai -and ((Test-Path -LiteralPath 'C:\AI\gateway.ps1') -or ([string]@($ai.Target)[0]).TrimEnd('\') -eq 'C:\Northstar\Engine')) { return 'C:\AI' }
+    return 'C:\Northstar\Engine'
+}
+if (-not $Root) {
+    $Root = Split-Path -Parent $PSScriptRoot
+    # Run from the repo (Uninstall.cmd): the repo's desktop folder is not the installed engine, so find that instead.
+    if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Root) 'Install.cmd')) { $Root = Find-Engine }
+}
 if (Test-Path -LiteralPath "$Root\llm-config.ps1") { . "$Root\llm-config.ps1"; $paths = Get-NorthstarPaths; $sb = Get-AgentSandbox }
 else {
-    $NorthstarRoot = 'C:\AI'; $AgentUser = 'NorthstarAgent'; $sb = $null
+    $NorthstarRoot = Find-Engine
+    $AgentUser = 'NorthstarAgent'; $sb = $null
     $paths = [ordered]@{ code = 'C:\Northstar\Code'; studio = 'C:\Northstar\Studio'; chats = 'C:\Northstar\Chats' }
 }
 $engItem = Get-Item -LiteralPath $NorthstarRoot -ErrorAction SilentlyContinue
@@ -52,14 +67,15 @@ $ocData = Join-Path $env:USERPROFILE '.local\share\opencode'   # Code's chat his
 # The voice engine (Chatterbox) downloads its model into the user's Hugging Face cache, not the engine folder.
 $hf = if ($env:HF_HOME) { "$env:HF_HOME\hub" } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
 $hfOurs = @(Get-ChildItem -LiteralPath $hf -Directory -Filter 'models--ResembleAI--chatterbox*' -ErrorAction SilentlyContinue)
-# Desktop / Start menu shortcuts into Northstar: the launcher's (they start NorthstarLauncher.pyw) and any that point
+# Desktop / Start menu shortcuts into Northstar: the launcher's (they start NorthstarLauncher.pyw), the installer's
+# (Explorer opening the page at 127.0.0.1:1240) and any that point
 # into the engine folder. Shortcuts to your files stay, unless the files are deleted (checked at the end).
 $sh = New-Object -ComObject WScript.Shell
 $lnkDirs = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'), "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
 function Get-NsLinks([string[]]$into) {
     @(foreach ($d in $lnkDirs) { Get-ChildItem -LiteralPath $d -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object {
         $l = $sh.CreateShortcut($_.FullName); $tp = [string]$l.TargetPath
-        $l.Arguments -like '*NorthstarLauncher.pyw*' -or @($into | Where-Object { $_ -and ($tp -eq $_ -or $tp -like "$_\*") }).Count } })
+        $l.Arguments -like '*NorthstarLauncher.pyw*' -or ($l.TargetPath -like '*\explorer.exe' -and $l.Arguments -like '*127.0.0.1:1240*') -or @($into | Where-Object { $_ -and ($tp -eq $_ -or $tp -like "$_\*") }).Count } })
 }
 $lnks = Get-NsLinks @($eng, $NorthstarRoot)
 $ts = "${env:ProgramFiles}\Tailscale\tailscale.exe"
