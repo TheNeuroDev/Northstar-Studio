@@ -373,14 +373,15 @@ function cadSync() {   // called by syncComposer
 /* ----- the model that writes the parts: your Chat model, or any model you added (Manage > Models & files) ----- */
 // Nothing is bundled: the list is the GGUF files in your models folder. A picked model loads as the Chat model when
 // you press Make 3D model (the same switch as Chat's model picker), and stays the Chat model until you switch back.
-let cadModels = null, cadModelsAsked = false;   // the last /gw/code/models answer
+let cadModels = null, cadModelsAsked = false, cadChatName = '';   // the last /gw/code/models answer, and the Chat model it named
 async function cadLoadModels() {
   const sel = $('#cadWriter');
   try { cadModels = await req('/gw/code/models'); } catch { cadModels = null; }
   const items = ((cadModels && cadModels.models) || []).filter(m => m.complete);
   const cur = items.find(m => m.file === (cadModels && cadModels.chat));
   sel.innerHTML = '';
-  sel.append(new Option(`Your Chat model${cur ? ' (now ' + cur.name + ')' : ''}`, ''));
+  cadChatName = cur ? cur.name : '';
+  sel.append(new Option('Your Chat model', ''));   // the model it is now goes in the note under the box, so the box isn't cut off
   for (const m of items) sel.append(new Option(m.name, m.file));
   if (cfg.cad.writer && !items.some(m => m.file === cfg.cad.writer)) {
     if (cadModels) { cfg.cad.writer = ''; save(); }   // deleted or renamed: back to the Chat model
@@ -392,7 +393,7 @@ async function cadLoadModels() {
 function cadWriterNote() {
   const w = cfg.cad.writer, m = w && cadModels && (cadModels.models || []).find(x => x.file === w);
   $('#cadWriterNote').textContent = w ? `${m ? m.name : 'This model'} loads as your Chat model when you press Make 3D model, and stays your Chat model until you switch back.`
-    : 'Uses whichever Chat model is loaded. To use an AI model made for CAD, add it with Add an AI model, then pick it here.';
+    : `${cadChatName ? `Now ${cadChatName}. ` : ''}Uses whichever Chat model is loaded. To use an AI model made for CAD, add it with Add an AI model, then pick it here.`;
 }
 // Before a prompt runs: load the picked model if it isn't the one running. true = go on (ensure() waits for the load).
 async function cadWriterReady() {
