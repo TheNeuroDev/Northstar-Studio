@@ -440,8 +440,8 @@
           <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your desktop, which converts it and saves it to your gallery.</p>
         </div>
         <div class="field" id="cadSizeField" hidden>
-          <label class="label" for="cadSize"><span>Longest side</span><small>mm · sets its real size</small></label>
-          <input id="cadSize" class="cad-size" type="number" min="5" max="2000" step="1" inputmode="numeric" aria-label="Longest side in mm">
+          <label class="label" for="cadSize"><span>Longest side</span><small>sets its real size</small></label>
+          <div class="cad-size-row"><input id="cadSize" class="cad-size" type="number" min="5" max="2000" step="1" inputmode="decimal" aria-label="Longest side in mm"><div class="seg" id="cadUnits" role="group" aria-label="Unit"></div></div>
         </div>
         <div class="field" id="cadParamsField" hidden>
           <div class="label"><span>Dimensions</span><small>mm · change one and press Rebuild</small></div>
@@ -452,8 +452,11 @@
           <div class="adv-body">
           <div id="cadMeshSettings" hidden>
           <div class="field">
-            <div class="label"><span>Time limit for a mesh</span><small>stops a model that never ends</small></div>
-            <div class="seg" id="cadMeshLimits" role="group" aria-label="Time limit for a mesh"></div>
+            <div class="label"><span>Stop a mesh job after</span><small>a safety cap for a stuck job, not how long it takes; the estimate is under Make</small></div>
+            <div class="seg" id="cadMeshLimits" role="group" aria-label="Stop a mesh job after"></div>
+          </div>
+          <div class="toggles">
+            <label class="toggle"><span><b>Show a picture first</b><small>Your Image model makes a quick picture of the prompt, and the mesh build starts only when you press Use this</small></span><input type="checkbox" id="cadPreviewOn"><span class="switch"></span></label>
           </div>
           <p class="hint">To add a mesh model, set it up on your desktop and list it in config\mesh-models.json (docs/INSTALL.md, step 6d). None comes with the app.</p>
           </div>
@@ -468,17 +471,30 @@
             <div class="seg" id="cadTries" role="group" aria-label="Tries"></div>
           </div>
           <div class="field">
-            <div class="label"><span>Time limit for each build</span><small>stops a script that never ends</small></div>
-            <div class="seg" id="cadLimits" role="group" aria-label="Time limit"></div>
+            <div class="label"><span>Time limit for writing each script</span><small>how long your Chat model may take to write or fix one script</small></div>
+            <div class="seg" id="cadWrite" role="group" aria-label="Time limit for writing"></div>
+          </div>
+          <div class="field">
+            <div class="label"><span>Time limit for building</span><small>how long CadQuery may run one finished script; stops one that never ends</small></div>
+            <div class="seg" id="cadLimits" role="group" aria-label="Time limit for building"></div>
           </div>
           <div class="toggles">
+            <label class="toggle"><span><b>Think before writing</b><small>Slower: a thinking model can spend several minutes on each try before it writes. Off is usually enough, since errors go back to it</small></span><input type="checkbox" id="cadThink"><span class="switch"></span></label>
             <label class="toggle"><span><b>Check scripts before they run</b><small>Only CadQuery and math: no files, network or other programs</small></span><input type="checkbox" id="cadCheck"><span class="switch"></span></label>
           </div>
           </div>
           </div>
         </details>
-        <p class="hint" id="cadFootHint">Building runs on your desktop's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
+        <p class="hint" id="cadFootHint">Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your desktop's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
         <div class="note" id="cadNote" hidden></div>
+        <div class="cad-preview" id="cadPreview" hidden>
+          <img id="cadPreviewImg" alt="Quick picture of your prompt" hidden>
+          <div class="cad-preview-body">
+            <b id="cadPreviewTitle">Is this what you mean?</b>
+            <small id="cadPreviewSub"></small>
+            <div class="cad-preview-acts"><button class="btn primary inline" id="cadPreviewUse" type="button">Use this</button><button class="btn" id="cadPreviewRetry" type="button">Try again</button><button class="btn" id="cadPreviewEdit" type="button">Edit prompt</button></div>
+          </div>
+        </div>
       </div>
 
       <div class="go-wrap">

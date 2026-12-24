@@ -240,7 +240,7 @@ function remix(it) {
   const k = kindOf(it);
   closeLb();
   if (k === 'cad' && it.mode === 'mesh') {   // the same mesh model, prompt and size again
-    cfg.cad.kind = 'mesh'; if (it.model_id) cfg.cad.mesh = it.model_id; if (it.size) cfg.cad.size = it.size; $('#cadSize').value = cfg.cad.size; save();
+    cfg.cad.kind = 'mesh'; if (it.model_id) cfg.cad.mesh = it.model_id; if (it.size) cfg.cad.size = it.size; cadSizeShow(); save();
     setMode('cad', false); T.cad.value = it.from_image && it.prompt === 'From a picture' ? '' : it.prompt || ''; T.cad.dispatchEvent(new Event('input'));
     $('.composer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return;
   }

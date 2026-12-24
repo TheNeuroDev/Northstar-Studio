@@ -533,6 +533,7 @@ async function submitSd(kind, body, meta, mode) {
     const j = S.jobs.get(S.activeId); if (j) showProgress(j);
     pump();
     if (matchMedia(PHONE).matches) $('#canvas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return job.id;
   } catch (e) {
     toast(e.status === 503 ? 'The image engine is not ready. Try again in a moment.' : 'Could not start: ' + e.message, 'error', 5000);
     pollStatusSoon();
@@ -709,7 +710,7 @@ async function pump() {
           if (d.preview && d.preview.b64_json) j.preview = 'data:image/png;base64,' + d.preview.b64_json;
           if (d.status === 'completed') { S.jobs.delete(j.id); await onJobDone(j, d); }
           else if (d.status === 'failed' || d.status === 'cancelled') {
-            S.jobs.delete(j.id);
+            S.jobs.delete(j.id); cadPreviewGone(j.id);
             if (d.status === 'failed') toast((d.error && d.error.message) || 'Generation failed.', 'error', 6000);
             else toast('Cancelled.', 'info', 2000);
             afterWork();
@@ -742,6 +743,7 @@ function afterWork() { renderClips(); if (!S.jobs.size && !S.tasks.size) { hideP
 async function onJobDone(job, data) {
   await loadGallery(true);
   const items = S.gallery.filter(g => g.job === job.id).sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+  cadPreviewDone(job.id, items[0]);   // a 3D Models mesh preview waits for Use this
   if (!S.jobs.size && !S.tasks.size) hideProgress();
   const secs = ((job.startedAt ? Date.now() - job.startedAt : Date.now() - job.t0) / 1000);
   if (items.length) {
