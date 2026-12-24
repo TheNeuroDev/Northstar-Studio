@@ -53,7 +53,8 @@ const Picker = (() => {
     async function install(b, p, name) {
       b.disabled = true; const was = b.textContent; b.textContent = 'Starting…';
       try {
-        const r = await post('/gw/picker/install', { id: p.id });
+        const r = await post('/gw/picker/install', { id: p.id, feature });
+        UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
         toast(r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`, 'ok', 5200);
         if (opts.onStarted) opts.onStarted(name);
       } catch (e) { toast(e.message, 'error', 6000); }
@@ -98,7 +99,7 @@ const Picker = (() => {
       return d;
     }
     async function skip() {
-      try { await post('/gw/picker/skip', { feature, skip: true }); toast('Skipped. You can add a model later in Manage.', 'info', 3200); if (opts.onSkip) opts.onSkip(); }
+      try { const r = await post('/gw/picker/skip', { feature, skip: true }); UI.skipped = r.skipped; toast('Skipped. You can add a model later in Manage.', 'info', 3200); if (opts.onSkip) opts.onSkip(); }
       catch (e) { toast(e.message, 'error', 5200); }
     }
     load(false);

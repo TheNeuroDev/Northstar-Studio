@@ -239,3 +239,11 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
   .modes button svg { display: none; }
 }
 
+
+/* What a mode shows with no model (modelstates.js): the Add a model card in place of the composer. */
+.panel.no-model > :not(.add-model):not(.panel-head) { display: none; }
+.add-model { display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 16px; border: 1px dashed var(--line-2); background: rgba(0,0,0,.18); }
+.add-model h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.add-model p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.add-model-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.seg[hidden], #modes button[hidden], .composer.no-model .go-wrap { display: none; }

@@ -152,6 +152,7 @@ function Installed {
         $v[$k] = [bool]$ok
     }
     $v['edit'] = [bool]$v[$EditProfile]
+    $v['video'] = [bool]$v['video']   # no video profile in models.json: not installed (the page shows Add a model)
     $v['upscale'] = [bool](Test-Path "$Root\image-models\upscale_models\RealESRGAN_x4plus.pth.done")
     $v['voice'] = [bool](Test-Path "$Root\audio\voice\.venv\Scripts\python.exe")
     $v['speech'] = [bool](Test-Path "$Root\audio\speech\.venv\Scripts\python.exe")   # Talk: hearing + the Kokoro voice (CPU)
