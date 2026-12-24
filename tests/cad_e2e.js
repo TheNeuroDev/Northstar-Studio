@@ -4,7 +4,8 @@
 // a finished model shows in 3D on the canvas (the part is drawn, with its size in mm) and becomes "Starting from";
 // its dimensions show as boxes, and changing one turns the button into Rebuild, which sends only the new values
 // (no Chat model needed); New part clears it; the gallery has a Models filter, the tile opens the viewer in 3D with
-// STEP, STL, 3MF and Script downloads; dragging and pinching the view throws nothing; no script errors.
+// STEP, STL, 3MF and Script downloads; dragging and pinching the view throws nothing; a model you added can be picked
+// in Settings to write the parts, and Make model loads it as the Chat model first; Add a model opens Manage; no script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
@@ -51,8 +52,12 @@ function gateway() {
     if (p.endsWith('.mesh.json')) { G.meshLoads++; return json(boxMesh(60, 40, 5)); }
     if (p.endsWith('.svg')) return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG });
     if (/\.(png|jpg)$/.test(p)) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
-    if (p === '/gw/status') return json({ ...STATUS, running: G.running });
-    if (m === 'POST' && p === '/gw/cad') { const b = JSON.parse(route.request().postData() || '{}'); G.posts.push(b); const id = 'cad_t' + G.posts.length; G.running = [{ id, kind: 'cad', mode: '', title: b.prompt || '' }]; G.tasks[id] = { status: 'running', stage: 'write', progress: 'Writing the script', pct: 0.3 }; return json({ task: id }, 202); }
+    if (p === '/gw/status') return json({ ...STATUS, chat_model: G.chat === 'cad-coder.gguf' ? 'CAD Coder' : 'Test Chat', running: G.running });
+    if (p === '/gw/models') return json({ llm: { dir: 'models', files: [] }, image: { dir: 'image-models', folders: [], files: [] }, free: 1e12, storage: [], downloads: [] });   // the Manage sheet
+    if (p === '/gw/code/models') return json({ chat: G.chat, current: G.chat, models: [{ file: 'test-chat.gguf', name: 'Test Chat', bytes: 9e9, complete: true }, { file: 'cad-coder.gguf', name: 'CAD Coder', bytes: 5e9, complete: true }, { file: 'half.gguf', name: 'Half', bytes: 1e9, complete: false }] });
+    if (m === 'POST' && p === '/gw/models/use') { const b = JSON.parse(route.request().postData() || '{}'); G.calls.push('use-model:' + b.path); G.chat = b.path; return json({ ok: true, role: 'chat', name: 'CAD Coder' }); }
+    if (m === 'POST' && p === '/gw/use') { G.calls.push('load:' + JSON.parse(route.request().postData() || '{}').engine); return json({ ok: true, ready: true }); }
+    if (m === 'POST' && p === '/gw/cad') { const b = JSON.parse(route.request().postData() || '{}'); G.posts.push(b); G.calls.push('cad'); const id = 'cad_t' + G.posts.length; G.running = [{ id, kind: 'cad', mode: '', title: b.prompt || '' }]; G.tasks[id] = { status: 'running', stage: 'write', progress: 'Writing the script', pct: 0.3 }; return json({ task: id }, 202); }
     if (p.startsWith('/gw/task/')) { const id = decodeURIComponent(p.slice(9)), d = G.tasks[id]; return d ? json({ id, kind: 'cad', ...d }) : json({ error: 'Unknown task.' }, 404); }
     if (p === '/gw/gallery') return json({ items: G.gallery, count: G.gallery.length });
     if (p === '/gw/chats') return json({ chats: [] });
@@ -88,12 +93,12 @@ function partPixels(png) {
   let fails = 0, runs = 0;
   const check = (ok, msg) => { runs++; if (!ok) fails++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); };
   for (const [sz, dev] of Object.entries(sizes)) {
-    G = { running: [], tasks: {}, posts: [], gallery: [IMG], meshLoads: 0 };
+    G = { running: [], tasks: {}, posts: [], gallery: [IMG], meshLoads: 0, chat: 'test-chat.gguf', calls: [] };
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.addInitScript(() => { window.confirm = () => true; });
     await ctx.route('**/*', gateway());
     const page = await ctx.newPage(); const errs = [];
-    page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
+    page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 400)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1200);
 
@@ -188,6 +193,33 @@ function partPixels(png) {
     await page.evaluate(() => { showEntry(S.gallery.find(g => g.kind === 'image')); });
     s = await page.evaluate(() => ({ on: document.querySelector('#cadStage').classList.contains('on'), cv: !!document.querySelector('#cadStage canvas') }));
     check(!s.on && !s.cv, `${sz}: showing a picture removes the 3D view`);
+
+    // A model you added writes the parts: pick it in Settings; Make model loads it as the Chat model, then runs
+    await page.evaluate(() => { cadUse(null); document.querySelector('.panel[data-panel="cad"] details.adv').open = true; });
+    await page.waitForTimeout(600);
+    s = await page.evaluate(() => [...document.querySelectorAll('#cadWriter option')].map(o => o.textContent));
+    check(s.join('|') === 'Your Chat model (now Test Chat)|Test Chat|CAD Coder', `${sz}: Settings lists your downloaded models to write the parts (${s.join(', ')})`);
+    await page.selectOption('#cadWriter', 'cad-coder.gguf');
+    if (SHOTS) { await page.evaluate(() => document.querySelector('#cadWriter').scrollIntoView({ block: 'center' })); await page.screenshot({ path: path.join(SHOTS, `cad-${sz}-writer.png`) }); }
+    s = await page.evaluate(() => ({ note: document.querySelector('#cadWriterNote').textContent, saved: JSON.parse(localStorage.getItem('northstar.settings2')).cad.writer }));
+    check(s.saved === 'cad-coder.gguf' && /CAD Coder loads as your Chat model/.test(s.note), `${sz}: the pick is kept and says what it does ("${s.note}")`);
+    G.calls = [];
+    await page.fill('#cadPrompt', 'a spacer, 12 mm outside, 5.3 mm hole, 15 mm long');
+    await page.click('#goBtn'); await page.waitForTimeout(2500);
+    check(G.calls.join() === 'use-model:cad-coder.gguf,load:llm,cad' && (G.posts[G.posts.length - 1] || {}).prompt === 'a spacer, 12 mm outside, 5.3 mm hole, 15 mm long',
+      `${sz}: Make model loads the picked model first, then starts (${G.calls.join(', ')})`);
+    G.tasks['cad_t' + G.posts.length] = { status: 'failed', error: 'test stop' }; G.running = [];
+    await page.waitForTimeout(2200);
+    // Picked model already running: no switch
+    G.calls = [];
+    await page.evaluate(() => cadUse(null)); await page.fill('#cadPrompt', 'a washer'); await page.click('#goBtn'); await page.waitForTimeout(1500);
+    check(G.calls.join() === 'cad', `${sz}: with the picked model already loaded it starts at once (${G.calls.join(', ')})`);
+    G.tasks['cad_t' + G.posts.length] = { status: 'failed', error: 'test stop' }; G.running = [];
+    await page.waitForTimeout(2200);
+    await page.evaluate(() => document.querySelector('#cadAddModel').click()); await page.waitForTimeout(500);
+    s = await page.evaluate(() => document.querySelector('#modelsSheet').open);
+    check(s, `${sz}: Add a model opens Manage, where models are added by link or upload`);
+    await page.evaluate(() => document.querySelector('#modelsSheet').close());
     check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }

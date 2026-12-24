@@ -166,7 +166,7 @@ function cadViewer(box) {
 }
 
 /* ---------------- facts and downloads for one model ---------------- */
-const CAD_FILES = [['step', 'STEP', 'SolidWorks, Fusion, FreeCAD'], ['stl', 'STL', '3D printing'], ['3mf', '3MF', '3D printing'], ['glb', 'GLB', 'Blender, 3D apps'], ['py', 'Script', 'the CadQuery source']];
+const CAD_FILES = [['step', 'STEP', 'any CAD app'], ['stl', 'STL', '3D printing'], ['3mf', '3MF', '3D printing'], ['glb', 'GLB', 'Blender, 3D apps'], ['py', 'Script', 'the CadQuery source']];
 const cadSize = it => Array.isArray(it.bbox) && it.bbox.length === 3 ? it.bbox.map(v => Math.round(v * 100) / 100).join(' × ') + ' mm' : '';
 function cadFileName(it, kind) { return `${BRAND.slug}-cad-${String(it.id).replace(/[^\w-]/g, '').slice(-12)}.${kind === 'py' ? 'py' : kind}`; }
 function cadDownloads(it, box) {
@@ -210,6 +210,9 @@ function cadBuild() {
     cfg.cad.check = chk.checked; save();
   };
   $('#cadFromClear').onclick = () => cadUse(null);
+  $('#cadWriter').onchange = e => { cfg.cad.writer = e.target.value; save(); cadWriterNote(); };
+  $('#cadAddModel').onclick = () => $('#railManage').click();   // Manage > Models & files: add a model by link or upload
+  $('.panel[data-panel="cad"] details.adv').addEventListener('toggle', e => { if (e.target.open) cadLoadModels(); });
 }
 function cadSync() {   // called by syncComposer
   const it = cadFrom();
@@ -231,8 +234,61 @@ function cadSync() {   // called by syncComposer
       }
     }
   }
+  if (cfg.mode === 'cad' && !cadModelsAsked) { cadModelsAsked = true; cadLoadModels(); }
   setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? 'The Model engine is not installed on your desktop yet (run tools\\setup-cad.ps1 in the Northstar folder).' : '');
 }
+/* ----- the model that writes the parts: your Chat model, or any model you added (Manage > Models & files) ----- */
+// Nothing is bundled: the list is the GGUF files in your models folder. A picked model loads as the Chat model when
+// you press Make model (the same switch as Chat's model picker), and stays the Chat model until you switch back.
+let cadModels = null, cadModelsAsked = false;   // the last /gw/code/models answer
+async function cadLoadModels() {
+  const sel = $('#cadWriter');
+  try { cadModels = await req('/gw/code/models'); } catch { cadModels = null; }
+  const items = ((cadModels && cadModels.models) || []).filter(m => m.complete);
+  const cur = items.find(m => m.file === (cadModels && cadModels.chat));
+  sel.innerHTML = '';
+  sel.append(new Option(`Your Chat model${cur ? ' (now ' + cur.name + ')' : ''}`, ''));
+  for (const m of items) sel.append(new Option(m.name, m.file));
+  if (cfg.cad.writer && !items.some(m => m.file === cfg.cad.writer)) {
+    if (cadModels) { cfg.cad.writer = ''; save(); }   // deleted or renamed: back to the Chat model
+    else sel.append(new Option('Your saved pick', cfg.cad.writer));   // the list could not be read: keep the pick
+  }
+  sel.value = cfg.cad.writer || '';
+  cadWriterNote();
+}
+function cadWriterNote() {
+  const w = cfg.cad.writer, m = w && cadModels && (cadModels.models || []).find(x => x.file === w);
+  $('#cadWriterNote').textContent = w ? `${m ? m.name : 'This model'} loads as your Chat model when you press Make model, and stays your Chat model until you switch back.`
+    : 'Uses whichever Chat model is loaded. To use a model made for CAD, add it with Add a model, then pick it here.';
+}
+// Before a prompt runs: load the picked model if it isn't the one running. true = go on (ensure() waits for the load).
+async function cadWriterReady() {
+  const w = cfg.cad.writer; if (!w) return true;
+  let d; try { d = await req('/gw/code/models'); } catch (e) { toast('Could not read your models: ' + e.message, 'error', 6000); return false; }
+  const m = (d.models || []).find(x => x.file === w && x.complete);
+  if (!m) { cfg.cad.writer = ''; save(); cadLoadModels(); toast('The model picked in Model settings is gone, so it is back to your Chat model. Press Make model again.', 'error', 7000); return false; }
+  await refreshStatus();
+  const st = S.st || {}, running = st.engine === 'llm' || st.engine === 'code';
+  if (d.chat === w && (!running || st.chat_model === m.name)) return true;   // set already: ensure() loads it if needed
+  if (st.answering) { toast('A Chat answer is still being written. Let it finish, then press Make model.', 'error', 6000); return false; }
+  try {
+    if (d.chat !== w) await post('/gw/models/use', { role: 'chat', path: w });
+    await api.use('llm', '', false);
+  } catch (e) { toast(`Could not load ${m.name}: ${e.message}`, 'error', 7000); return false; }
+  toast(`Loading ${m.name} to write the part…`, 'info', 3000);
+  await refreshStatus();
+  return true;
+}
+function cadGo(over) {   // go() for a prompt when a model is picked in Settings
+  cadWriterReady().then(ok => {
+    if (!ok) return;
+    const need = needFor('cad'), snap = snapshot('cad', over);
+    ensure(need, needLabel(need), () => runCad(snap));
+    if (S.pending) S.pending.mode = 'cad';
+    renderEngine();
+  });
+}
+
 // Start from a model (Change / Remix / a finished job), or null for a new part.
 function cadUse(it, focus = true) {
   cfg.cad.from = it ? it.id : null; save();

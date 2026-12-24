@@ -491,6 +491,7 @@ function go(over) {
   if (mode === 'clip' && clipTask()) { toast('A clip job is already running.', 'info'); return; }
   if (mode === 'cad' && cadTask()) { toast('A model is already being made.', 'info'); return; }
   if (mode === 'cad' && cadRebuild()) { runCad(snapshot(mode, over)); return; }   // new dimensions only: CadQuery rebuilds the script, no Chat model needed
+  if (mode === 'cad' && cfg.cad.writer && installed(mode)) { cadGo(over); return; }   // a model picked in Model settings loads first
   if (!installed(mode)) { toast('That model is still downloading on your desktop.', 'info'); return; }
   const m = MODES.find(x => x.key === mode), need = needFor(mode);
   const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic, clip: runClip, cad: runCad }[mode];

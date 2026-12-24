@@ -19,6 +19,8 @@
 .tile.cad { aspect-ratio: 1 / 1; background: linear-gradient(160deg, #e9ebf1, #c9cdd8); }
 .tile.cad img { object-fit: contain; padding: 6%; }
 /* the Model panel */
+.cad-select { width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
+.cad-select:focus { outline: none; border-color: var(--accent); }
 .cad-from-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
 .cad-from-ic svg { width: 20px; height: 20px; color: var(--muted); display: block; }
 .cad-from-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
