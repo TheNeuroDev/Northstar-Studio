@@ -195,7 +195,7 @@ function gateway(S) {
     ok(!S.sent.some(x => x.p === '/gw/models/fit/install'), `${sz}: llmfit is only installed when asked`);
     await page.click('#mdFit button:has-text("Get llmfit")'); await page.waitForSelector('#mdFit .fit-row');
     ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
-    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · ~38 tok\/s · good fit · Q6_K · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed and fit`);
+    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · fast replies · good fit · Q6_K · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed in words and fit`);
     await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: the newest model list can be fetched`);
     ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
     const names = async use => { await page.click(`#mdFit [data-use="${use}"]`); return (await page.locator('#mdFit .fit-row b').allTextContents()).join(); };

@@ -30,6 +30,8 @@ function Cfg { return $LlmSer.DeserializeObject([IO.File]::ReadAllText("$cfgDir\
 
 try {
     Check 'nothing set up = first start' (Test-FirstStart)
+    Check 'no start page picked = Studio' ((Get-StartView) -eq 'studio')
+    $NorthstarCfg = @{ startView = '' }; Check 'Where I left off is kept as empty' ((Get-StartView) -eq ''); $NorthstarCfg = @{}
     $Profiles = @{ a = 1 }; Check 'an image model means it is set up' (-not (Test-FirstStart)); $Profiles = @{}
 
     [void](Handle-Setup $null 'GET' '/gw/setup'); $o = $script:work[1]
@@ -101,5 +103,26 @@ try {
     [void](UnPost @{ confirm = 'REMOVE'; deleteMyFiles = $true }); $c = [string]$script:cim.CommandLine
     Check 'the switch adds -DeleteMyFiles' ($c -match ' -DeleteMyFiles$')
     if ($c -match '-File "([^"]+)"') { Remove-Item -LiteralPath (Split-Path $Matches[1]) -Recurse -Force -ErrorAction SilentlyContinue }
+
+    # Your PC step: removing an optional part (/gw/setup/remove).
+    $script:running = @{}; $script:clipBusy = $null
+    $InstalledCache = @{ at = [DateTime]::Now; value = $null }
+    function Engine-Running { return $script:running }
+    function Clip-Running { return $script:clipBusy }
+    function Cad-Running { return $null }
+    function RmPost($o) { $script:body = $o; $script:work = $null; [void](Handle-Setup $null 'POST' '/gw/setup/remove'); return $script:code }
+    $music = Join-Path $tmp 'audio\ace-step'; New-Item -ItemType Directory -Force "$music\.venv" | Out-Null; [IO.File]::WriteAllText("$music\.venv\x.bin", 'abc')
+    Check 'remove: the needed engine and Code are refused' ((RmPost @{ key = 'llm' }) -eq 400 -and (RmPost @{ key = 'code' }) -eq 400 -and (RmPost @{ key = '..' }) -eq 400 -and (Test-Path $music))
+    $script:running = @{ music = $true }
+    Check 'remove: a part that is running is refused and kept' ((RmPost @{ key = 'music' }) -eq 409 -and (Test-Path $music) -and -not $script:work)
+    $script:running = @{}
+    [void](RmPost @{ key = 'music' }); $moved = @($script:work[1])
+    Check 'remove: the folder is moved aside at once, then deleted off the main loop' (-not (Test-Path $music) -and $moved.Count -eq 1 -and $moved[0] -like "$music.removing-*" -and (Test-Path -LiteralPath $moved[0]))
+    & $PartRemoveScript $null $moved 'Music'
+    Check 'remove: and the background step deletes it' (-not (Test-Path -LiteralPath $moved[0]))
+    Check 'remove: what is installed is read again' ($InstalledCache.at -eq [DateTime]::MinValue)
+    $o = (Setup-Checks) | ForEach-Object { $_ } | Where-Object { $_.key -eq 'music' }
+    Check 'remove: removable only when installed' (-not $o.removable)
+    Check 'remove: a part that is already gone is fine' ((RmPost @{ key = 'clip' }) -eq 200 -and -not $script:work)
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "setup_test: $fails failed"; exit 1 } else { Write-Host 'setup_test: all passed'; exit 0 }

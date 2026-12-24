@@ -45,7 +45,7 @@
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET/POST /gw/models/engine       which engine runs Chat and Code: llama.cpp or Magnitude (northstar.json; gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
-#   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}   the welcome screen (gw\setup.ps1)
+#   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -53,7 +53,7 @@
 #   POST /gw/code/save {project, path, text, m}   Preview > Edit: change an existing text file (409 if it changed since m)
 #   GET  /gw/energy                     electricity: power now, rate, cost today/week/month/all time
 #   GET  /gw/energy/details?range=today|week|month|all   cost per Studio item, per Chat thread, other
-#   POST /gw/energy/rate {supply_c, delivery_c}           cents per kWh (C:\Northstar\Engine\config\electricity.json)
+#   POST /gw/energy/rate {price_c?, on?, count?}          cents per kWh, on/off, 'work'|'all' (C:\Northstar\Engine\config\electricity.json)
 #   *    /llm/*                          streamed straight through to llama-server (127.0.0.1:8099),
 #                                        on a background runspace so a long answer never blocks the gateway
 # Header X-Northstar-Meta (JSON) on /sdcpp/v1/img_gen|vid_gen: {model, mode, parent} stored with the result.
