@@ -6,7 +6,7 @@
 #   /v1/messages[/count_tokens]       -> <Upstream>/inference/anthropic/v1/messages[...]   (Anthropic style)
 #   /v1/<rest>, /chat/completions ... -> <Upstream>/inference/v1/<rest>                     (OpenAI style)
 #   the body's top-level "model" (northstar-chat / northstar-code, as llama-server's aliases) -> -Model
-#   chat_template_kwargs.enable_thinking = false (llama.cpp's way to skip thinking) -> also reasoning_effort "none"
+#   chat_template_kwargs.enable_thinking = false (llama.cpp's way to skip thinking) -> reasoning_effort "none" instead (Magnitude refuses both)
 #   GET /health    503 until the model has answered once (mode.ps1 sends that first request), then Magnitude's /health
 #   GET /v1/models the aliases, like llama-server;  GET /props  the context size Northstar was given (-Ctx) and no vision
 # A plain TCP listener (no http.sys), so it needs no URL reservation or admin rights. Loopback only, like llama-server.
@@ -127,7 +127,11 @@ $Handle = {
                 if ($d -is [System.Collections.IDictionary]) {
                     $d['model'] = $S.model
                     $k = $d['chat_template_kwargs']
-                    if ($k -is [System.Collections.IDictionary] -and $k.ContainsKey('enable_thinking') -and $k['enable_thinking'] -eq $false -and -not $d.ContainsKey('reasoning_effort')) { $d['reasoning_effort'] = 'none' }
+                    if ($k -is [System.Collections.IDictionary] -and $k.ContainsKey('enable_thinking')) {
+                        if ($k['enable_thinking'] -eq $false -and -not $d.ContainsKey('reasoning_effort')) { $d['reasoning_effort'] = 'none' }
+                        # Magnitude refuses a request that has both (400 "reasoning_effort conflicts").
+                        if ($d.ContainsKey('reasoning_effort')) { [void]$k.Remove('enable_thinking'); if (-not $k.Count) { [void]$d.Remove('chat_template_kwargs') } }
+                    }
                     $out = if ($S.ser) { $ser.Serialize($d) } else { ConvertTo-Json $d -Depth 100 -Compress }
                     $bytes = $enc.GetBytes($out)
                 }
