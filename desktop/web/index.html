@@ -865,23 +865,6 @@
   </div>
 </dialog>
 
-<!-- Memory (chat.js Mem): notes Chat and Code are given, grouped by topic. Opened from Chat settings and Code settings. -->
-<dialog class="sheet mem-sheet" id="memSheet" aria-label="Memory">
-  <div class="sheet-head"><h3>Your <em>memory</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="sheet-body mem-body">
-    <div class="toggles">
-      <label class="toggle"><span><b>Use memory</b><small>Notes here are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
-      <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself, and files each under a topic.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
-    </div>
-    <p class="mem-off" id="memOff" hidden></p>
-    <div class="mem-main" id="memMain">
-      <div class="mem-tools"><input class="text-input" id="memSearch" type="search" placeholder="Search your notes" autocomplete="off" aria-label="Search your notes"><span class="mem-count" id="memCount"></span></div>
-      <div class="mem-add"><input class="text-input" id="memNew" type="text" maxlength="1000" placeholder="Add something to remember" autocomplete="off"><select class="text-input" id="memNewTopic" aria-label="Topic"></select><button class="btn inline" id="memAddBtn" type="button">Add</button></div>
-      <div class="mem-list" id="memList"></div>
-      <button class="btn danger mem-clear" id="memClear" type="button" hidden>Clear all</button>
-    </div>
-  </div>
-</dialog>
 <dialog class="sheet" id="chatSheet" aria-label="Chat settings">
   <div class="sheet-head"><h3>Chat <em>settings</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body" style="display:flex;flex-direction:column;gap:18px">
@@ -1074,6 +1057,24 @@
       <button type="button" data-t="studio" aria-pressed="true">Studio</button><button type="button" data-t="chats" aria-pressed="false">Chats</button><button type="button" data-t="other" aria-pressed="false">Other</button>
     </div>
     <ul class="cost-rows" id="costRows"></ul>
+  </div>
+</dialog>
+<!-- Memory (chat.js Mem): notes Chat and Code are given, grouped by topic. Opened from Chat settings and Code settings.
+     Last of the sheets on purpose: toast() shows in the last open dialog, so Undo lands here, not in the sheet under it. -->
+<dialog class="sheet mem-sheet" id="memSheet" aria-label="Memory">
+  <div class="sheet-head"><h3>Your <em>memory</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body mem-body">
+    <div class="toggles">
+      <label class="toggle"><span><b>Use memory</b><small>Notes here are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
+      <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself, and files each under a topic.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
+    </div>
+    <p class="mem-off" id="memOff" hidden></p>
+    <div class="mem-main" id="memMain">
+      <div class="mem-tools"><input class="text-input" id="memSearch" type="search" placeholder="Search your notes" autocomplete="off" aria-label="Search your notes"><span class="mem-count" id="memCount"></span></div>
+      <div class="mem-add"><input class="text-input" id="memNew" type="text" maxlength="1000" placeholder="Add something to remember" autocomplete="off"><select class="text-input" id="memNewTopic" aria-label="Topic"></select><button class="btn inline" id="memAddBtn" type="button">Add</button></div>
+      <div class="mem-list" id="memList"></div>
+      <button class="btn danger mem-clear" id="memClear" type="button" hidden>Clear all</button>
+    </div>
   </div>
 </dialog>
 <input type="file" id="upFiles" multiple hidden>

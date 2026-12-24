@@ -86,7 +86,7 @@ function Handle-Memory($ctx, $m, $path, $fromAgent) {
             }
             if ($data.ContainsKey('topic')) {
                 if ($MemoryTopics -notcontains ([string]$data['topic'])) { Send-Json $ctx 400 @{ error = 'Topic must be about, prefs, projects or other.' }; return $true }
-                $item.topic = [string]$data['topic']
+                $item.topic = (Memory-Topic $data['topic'])
             }
             Memory-Save $mem
             Send-Json $ctx 200 (Memory-Out $mem @{ item = $item }); return $true
