@@ -155,7 +155,7 @@ Get-ChildItem $DR\skills -File | Copy-Item -Destination "`$b\skills\" -ErrorActi
     if (-not $WebOnly) {
         New-Item -ItemType Directory -Force "$stage\gw", "$stage\tools", "$stage\audio" | Out-Null
         foreach ($f in 'gateway.ps1', 'llm-config.ps1', 'mode.ps1') { Copy-Item "$Src\$f" "$stage\" }
-        Get-ChildItem "$Src\gw" -File -Filter *.ps1 | Copy-Item -Destination "$stage\gw\"
+        Get-ChildItem "$Src\gw" -File | Where-Object { $_.Extension -in '.ps1', '.json' } | Copy-Item -Destination "$stage\gw\"   # .json: picker-families.json
         Get-ChildItem "$Src\tools" -File | Where-Object { $_.Extension -in '.ps1', '.js', '.py' } | Copy-Item -Destination "$stage\tools\"
         if (Test-Path "$Src\audio") { Get-ChildItem "$Src\audio" -File | Copy-Item -Destination "$stage\audio\" }
         if (Test-Path "$Src\skills") { New-Item -ItemType Directory -Force "$stage\skills" | Out-Null; Get-ChildItem "$Src\skills" -File -Filter *.md | Copy-Item -Destination "$stage\skills\" }
