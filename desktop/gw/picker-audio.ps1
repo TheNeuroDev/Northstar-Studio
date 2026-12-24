@@ -68,7 +68,7 @@ $AudioPickerCore = {
                 @{ repo = $rr.repo; rev = [string]$rr.info['sha']; path = $f.path; rel = "$name/$sub"; bytes = $f.bytes; sha = $f.sha }
             })
             if (-not @($fs | Where-Object { $_.path -match '(?i)\.(safetensors|bin)$' }).Count) { return }   # no weights: not a model
-            $comp[$name] = @{ name = $name; repo = $rr.repo; info = $rr.info; files = $fs; bytes = (& $sum $fs); main = [bool]$prefix }
+            $comp[$name] = @{ name = [string]$name; repo = $rr.repo; info = $rr.info; files = $fs; bytes = (& $sum $fs); main = [bool]$prefix }
         }
         $main = $null
         foreach ($o in @($m['orgs'])) { try { $main = & $readRepo "$o/$($m['main'])"; break } catch {} }
@@ -126,7 +126,7 @@ $AudioPickerCore = {
             $total = & $sum $files; $dl = & $missingBytes $files
             $need = [Math]::Round($total / $gb + [double]$v['gb'], 1); $mt = & $meta $rr.info
             [void]$picks.Add([ordered]@{ id = "voice|$($var['id'])"; family = [string]$var['id']; label = [string]$var['label']; quant = ''; about = [string]$var['about']
-                variant = [string]$var['id']; class = [string]$var['class']; languages = @($var['languages'] | Where-Object { $_ }); repo = $rr.repo; files = $files
+                variant = [string]$var['id']; class = [string]$var['class']; languages = [string[]]@($var['languages'] | Where-Object { $_ }); repo = $rr.repo; files = $files
                 bytes = $dl; need_gb = $need; fit = (& $fit $need); disk_ok = [bool]($freeBytes -le 0 -or $dl + 2GB -le $freeBytes)
                 license = $mt.license; nc = $mt.nc; gated = $mt.gated; downloads = $mt.downloads; updated = $mt.updated; new = $mt.new
                 uploader = ($rr.repo -split '/')[0]; official = $true; parts = @() })
@@ -286,7 +286,7 @@ function Handle-AudioPicker($ctx, $m, $path) {
         $ok = AudioEngine-Ok $feature; $c = $AudioPickCache[$feature]
         if (-not $q['refresh'] -and $c -and ((Get-Date) - $c.at).TotalHours -lt 24) {
             $r = [ordered]@{}; foreach ($k in $c.result.Keys) { $r[$k] = $c.result[$k] }
-            $r['engine'] = $ok; $r['skipped'] = @($NorthstarCfg['skipped'] | Where-Object { $_ }); $r['cached'] = $true
+            $r['engine'] = $ok; $r['skipped'] = [string[]]@($NorthstarCfg['skipped'] | Where-Object { $_ }); $r['cached'] = $true
             Send-Json $ctx 200 $r; return $true
         }
         $token = $null; if (Test-Path -LiteralPath $HfTokenFile) { $token = ([IO.File]::ReadAllText($HfTokenFile)).Trim() }

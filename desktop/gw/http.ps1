@@ -1,44 +1,13 @@
 # App icons, HTTP helpers (Send, Send-File with ranges/ETags), non-blocking waits, request bodies, proxy/relay to engines.
 # Dot-sourced by gateway.ps1 at this point (shares its variables and functions). Map: AGENTS.md "Code map".
 
-# ---------------- icons (drawn once) ----------------
-function Make-Icon($size, $path) {
-    $bmp = New-Object Drawing.Bitmap($size, $size)
-    $g = [Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = 'AntiAlias'
-    $g.Clear([Drawing.Color]::FromArgb(255, 9, 9, 14))
-    $rect = New-Object Drawing.RectangleF(0, 0, $size, $size)
-    $path1 = New-Object Drawing.Drawing2D.GraphicsPath
-    $path1.AddEllipse([float]($size * -0.15), [float]($size * -0.1), [float]($size * 1.0), [float]($size * 0.95))
-    $glow = New-Object Drawing.Drawing2D.PathGradientBrush($path1)
-    $glow.CenterColor = [Drawing.Color]::FromArgb(230, 255, 140, 90)
-    $glow.SurroundColors = @([Drawing.Color]::FromArgb(0, 120, 70, 240))
-    $g.FillRectangle($glow, $rect)
-    $path2 = New-Object Drawing.Drawing2D.GraphicsPath
-    $path2.AddEllipse([float]($size * 0.25), [float]($size * 0.3), [float]($size * 0.95), [float]($size * 0.9))
-    $glow2 = New-Object Drawing.Drawing2D.PathGradientBrush($path2)
-    $glow2.CenterColor = [Drawing.Color]::FromArgb(200, 139, 92, 246)
-    $glow2.SurroundColors = @([Drawing.Color]::FromArgb(0, 139, 92, 246))
-    $g.FillRectangle($glow2, $rect)
-    $c = $size / 2.0; $r = $size * 0.30; $t = $size * 0.055
-    $pts = @(
-        (New-Object Drawing.PointF($c, ($c - $r))), (New-Object Drawing.PointF(($c + $t), ($c - $t))),
-        (New-Object Drawing.PointF(($c + $r), $c)), (New-Object Drawing.PointF(($c + $t), ($c + $t))),
-        (New-Object Drawing.PointF($c, ($c + $r))), (New-Object Drawing.PointF(($c - $t), ($c + $t))),
-        (New-Object Drawing.PointF(($c - $r), $c)), (New-Object Drawing.PointF(($c - $t), ($c - $t))))
-    $g.FillPolygon([Drawing.Brushes]::White, [Drawing.PointF[]]$pts)
-    $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose()
-}
-foreach ($s in 180, 192, 512) {
-    $f = if ($s -eq 180) { "$Web\apple-touch-icon.png" } else { "$Web\icon-$s.png" }
-    if (-not (Test-Path $f)) { try { Make-Icon $s $f } catch { Log "icon failed: $_" } }
-}
+# App icons: files in desktop\web (favicon.ico, icon.svg, icon-192/512.png, apple-touch-icon.png), made by
+# scripts\make-icon.py with the shortcut icon northstar-icon.ico, so they all match. routes.ps1 serves them.
 
 # ---------------- HTTP helpers ----------------
 $Mime = @{ '.html' = 'text/html; charset=utf-8'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'
            '.webp' = 'image/webp'; '.webmanifest' = 'application/manifest+json'; '.json' = 'application/json'
-           '.svg' = 'image/svg+xml'; '.js' = 'text/javascript'; '.css' = 'text/css'
+           '.svg' = 'image/svg+xml'; '.ico' = 'image/x-icon'; '.js' = 'text/javascript'; '.css' = 'text/css'
            '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.avi' = 'video/x-msvideo'
            '.mp3' = 'audio/mpeg'; '.wav' = 'audio/wav'; '.flac' = 'audio/flac'; '.ogg' = 'audio/ogg'; '.opus' = 'audio/ogg' }
 

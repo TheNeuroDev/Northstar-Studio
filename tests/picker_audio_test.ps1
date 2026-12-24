@@ -103,6 +103,11 @@ Check 'Multilingual carries its languages; the others none' (@($vm.languages).Co
 $rvx = & $AudioPickerCore $rules 'voice' 12 (300 * $GB) { param($kind, $arg, $x) if ($arg -eq 'ResembleAI/chatterbox') { throw 'down' }; & $fake $kind $arg $x } $none $now
 Check 'a repo that can''t be read: its models say why, the rest still show' (@($rvx.picks).Count -eq 1 -and @($rvx.families | Where-Object { -not $_.ok -and $_.why }).Count -eq 2)
 
+# The page gets the picks through Windows PowerShell's JSON writer, which fails on values that came through a pipeline.
+function Sends($x) { if (-not $jss) { return $true }; try { [void]$jss.Serialize($x); return $true } catch { return $false } }
+$page = { param($res) @{ families = $res.families; picks = @(foreach ($p in $res.picks) { $o = [ordered]@{}; foreach ($k in $p.Keys) { if ($k -ne 'files') { $o[$k] = $p[$k] } }; $o }) } }
+Check 'the Music and Voice answers can be sent to the page' ((Sends (& $page $r)) -and (Sends (& $page $r4)) -and (Sends (& $page $rv)) -and (Sends (& $page $rvx)))
+
 # ---- what a pick writes, and what counts as there ----
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "ns-apick-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 New-Item -ItemType Directory "$tmp/config", "$tmp/ace/checkpoints", "$tmp/voice/models", "$tmp/hub" | Out-Null
@@ -152,6 +157,13 @@ try {
     function Picker-Url($source, $repo, $rev, $path) { "https://huggingface.co/$repo/resolve/$rev/$path" }
     function Start-ModelDownload($kind, $url, $rel, $name, $sha, $extra) { $id = "t$($dls.Count)"; [void]$dls.Add(@{ kind = $kind; url = $url; rel = $rel; sha = $sha; extra = $extra }); $Tasks[$id] = @{ kind = 'model'; status = 'running'; apicker = $extra.apicker }; return @{ id = $id } }
     $post = { param($b) $script:body = $b; $sent.Clear(); $dls.Clear(); [void](Handle-AudioPicker $null 'POST' '/gw/picker/install-audio'); $sent[0] }
+    if ($jss) {
+        Add-Type -AssemblyName System.Web; $keep = $NorthstarCfg; $NorthstarCfg = @{ skipped = @('image', 'edit') }; $had = $AudioPickCache['music']; $sent.Clear()
+        $AudioPickCache['music'] = @{ at = (Get-Date); result = (& $page $r) }
+        [void](Handle-AudioPicker @{ Request = @{ Url = [Uri]'http://x/gw/picker?feature=music' } } 'GET' '/gw/picker')
+        Check 'opened again with a feature skipped: the kept answer and the skipped list still send' ($sent[0].code -eq 200 -and (@($sent[0].obj['skipped']) -join ',') -eq 'image,edit' -and (Sends $sent[0].obj))
+        $NorthstarCfg = $keep; $AudioPickCache['music'] = $had; $sent.Clear()
+    }
     $tid = @($r.picks | Where-Object { $_.dit -eq 'acestep-v15-turbo' })[0].id
     $a = & $post @{ id = $tid }
     Check 'no music engine on this PC: nothing downloads, and it says how to install it' ($a.code -eq 409 -and $a.obj.error -match 'setup-audio' -and -not $dls.Count)

@@ -680,10 +680,11 @@ switch ($Mode) {
         Write-Output "ok talk speech-$sp voice-$v llm-$(Start-Llm 'chat' 'voice' $cfg)"
     }
     'ocsync' {
-        # Code settings changed on the page: rewrite opencode.json, and restart OpenCode if it runs so they apply now.
+        # Code settings changed on the page: rewrite opencode.json, and restart OpenCode if it runs so they apply now
+        # (and the sign-in gate, if an update changed it).
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }
         $changed = Sync-OpenCodeConfig
-        if ((Get-Engine 'code') -or (Test-Listening $CodePort)) { Start-OpenCode; Write-Output "ok ocsync restarted$(if ($changed) { ' (config updated)' })" }
+        if ((Get-Engine 'code') -or (Test-Listening $CodePort)) { $null = Ensure-CodeGate; Start-OpenCode; Write-Output "ok ocsync restarted$(if ($changed) { ' (config updated)' })" }
         else { Write-Output "ok ocsync$(if ($changed) { ' (config updated)' }) next-start" }
     }
     'rules' {
