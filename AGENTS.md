@@ -110,7 +110,7 @@ A self-hosted, private AI studio that runs on the user's own PC, with whatever t
 
 **Optional extras.** If the user has extra computing power or other devices, Northstar can use them:
 - **Remote access**: reach the host PC's page from a laptop or phone over a private Tailscale network.
-- **A dedicated "data center" PC**: a stronger always-on PC that does the heavy work, with a laptop or phone as the thin front end. This is how the original author runs it, but it is not what a normal install looks like.
+- **A dedicated host PC**: a stronger always-on PC that does the heavy work, with a laptop or phone as the thin front end. It is not what a normal install looks like.
 - **A second machine for development**: deploy changes and run backups over SSH.
 
 Modes (left rail; bottom tab bar on phones):
@@ -174,17 +174,17 @@ Avoid port 8080 (often taken by other vendors' services). Models don't start at 
 
 One GPU engine at a time; switching stops the others. Chat and Code share one llama-server when their settings match.
 
-| Slot | What it needs | The author's example (history, not a recommendation) |
-|---|---|---|
-| Image (fast / standard / realistic) and Edit | a stable-diffusion.cpp-supported image model, text encoder and VAE | Qwen-Image 2.1 family, 8 to 50 steps; ~15 s to minutes on a 12 GB card |
-| Upscale 4x | an upscaler model | Real-ESRGAN x4plus |
-| Video (experimental) | a stable-diffusion.cpp-supported video model | Wan 2.2 TI2V 5B |
-| Voice | the voice engine integrated in `desktop\audio\voice_server.py` | Chatterbox-Turbo |
-| Music | the music engine installed by `setup-audio.ps1` | ACE-Step 1.5 |
-| Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `northstar-chat`) | Whisper large-v3-turbo on the GPU beside the chat model (~11.7 GB of 12 GB used) |
-| Chat / Code | a llama.cpp GGUF (+ optional vision projector) | a Qwen3.6-family MoE, 128K ctx, ~35-45 tok/s on a 12 GB card |
+| Slot | What it needs |
+|---|---|
+| Image (fast / standard / realistic) and Edit | a stable-diffusion.cpp-supported image model, text encoder and VAE |
+| Upscale 4x | an upscaler model |
+| Video (experimental) | a stable-diffusion.cpp-supported video model |
+| Voice | the voice engine integrated in `desktop\audio\voice_server.py` (Chatterbox-Turbo) |
+| Music | the music engine installed by `setup-audio.ps1` (ACE-Step 1.5) |
+| Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `northstar-chat`), with Whisper on the GPU beside the chat model |
+| Chat / Code | a llama.cpp GGUF (+ optional vision projector) |
 
-**Do not copy the right-hand column.** It is one person's picks for one GPU at one moment. Choose models by researching current options for *this* user's hardware (`docs/INSTALL-MODELS.md`). Be aware how much of this is functional code rather than configuration: the LLM is fully configurable (`chat-model.json` / `code-model.json`), and so are the image profiles and the preloaded image model (`models.json`, see `desktop\config\models.example.json`). The page's image picker, labels, step ranges, sampler settings and sizes come from the same file through `/gw/ui.js` (the optional `ui` block; without it the picker is built from your profiles). Only voice and music are wired to specific engines (`voice_server.py`, `setup-audio.ps1`): other audio engines mean code changes, though the names the page shows can be set under `ui.engines`.
+Choose models by researching current options for *this* user's hardware (`docs/INSTALL-MODELS.md`). Be aware how much of this is functional code rather than configuration: the LLM is fully configurable (`chat-model.json` / `code-model.json`), and so are the image profiles and the preloaded image model (`models.json`, see `desktop\config\models.example.json`). The page's image picker, labels, step ranges, sampler settings and sizes come from the same file through `/gw/ui.js` (the optional `ui` block; without it the picker is built from your profiles). Only voice and music are wired to specific engines (`voice_server.py`, `setup-audio.ps1`): other audio engines mean code changes, though the names the page shows can be set under `ui.engines`.
 
 - Model ids: Chat asks llama-server for `northstar-chat`, OpenCode for `northstar-code`.
 - LLM settings: `C:\AI\config\chat-model.json` / `code-model.json` (see `desktop\llm-config.ps1` and `docs/INSTALL-MODELS.md`).
@@ -277,7 +277,7 @@ Moved to [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md). Symptoms, checks 
 
 ## 15. Glossary
 
-- **Host PC**: the PC that runs Northstar (the gateway, models and files). Also called the "data center" when it's a dedicated machine.
+- **Host PC**: the PC that runs Northstar (the gateway, models and files). It may be a dedicated always-on machine.
 - **Engine**: `C:\Northstar\Engine` (= `C:\AI`), or one GPU program (image, voice, music, llm).
 - **Gateway**: `gateway.ps1`, the web server that serves the page and controls the engines.
 - **Mode**: which engine holds the GPU.
@@ -298,7 +298,7 @@ This repo is the public template; the owner's real Northstar is separate and may
 | If you change... | Also update... |
 |---|---|
 | a port, folder, or service | section 5/6 here, the README diagram, the troubleshooting checks in `docs/TROUBLESHOOTING.md` |
-| a model slot, profile or download script | `docs/INSTALL-MODELS.md`, the table in section 7, the example `desktop\tools\download-*.ps1` |
+| a model slot, profile or download script | `docs/INSTALL-MODELS.md`, the table in section 7, `desktop\tools\download-gguf.ps1` |
 | a setting or secret location | `docs/SECRETS.md`, the matching `*.example.json` |
 | install steps or prerequisites | `docs/INSTALL.md` and the README Setup section |
 | a gateway endpoint | the header comment of `desktop\gateway.ps1` and section 8 |
