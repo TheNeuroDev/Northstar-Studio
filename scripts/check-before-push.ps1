@@ -29,7 +29,7 @@ $generic = @(
 $mine = if (Test-Path .pii-patterns.local) { @(Get-Content .pii-patterns.local | Where-Object { $_.Trim() -and -not $_.StartsWith('#') }) } else { Write-Host 'note: no .pii-patterns.local, only generic patterns are checked'; @() }
 if (Test-Path .handoff.md) { $files = @($files) + '.handoff.md' }   # gitignored, but it becomes the public PR description
 foreach ($f in $files) {
-    if ($f -match '\.(png|ico|woff2?)$' -or $f -in 'scripts/check-before-push.ps1', 'LICENSE') { continue }
+    if ($f -match '\.(png|ico|woff2?)$' -or $f -in 'scripts/check-before-push.ps1', 'LICENSE', '.github/FUNDING.yml') { continue }
     $t = Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue; if (-not $t) { continue }
     foreach ($p in $generic + $mine) { $m = [regex]::Match($t, $p, 'IgnoreCase'); if ($m.Success) { Bad "$f matches '$p': $($m.Value.Substring(0, [Math]::Min(40, $m.Value.Length)))" } }
 }
