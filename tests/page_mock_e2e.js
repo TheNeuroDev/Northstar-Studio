@@ -25,7 +25,7 @@ const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
-const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
+const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, pastchats: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
 let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
@@ -86,7 +86,7 @@ async function fakeGateway(route, mode) {
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
   if (m === 'POST' && p === '/gw/code/settings') {
     const b = route.request().postDataJSON() || {};
-    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc']) if (k in b) AGENT[k] = b[k];
+    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc', 'pastchats']) if (k in b) AGENT[k] = b[k];
     if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
     if (b.mcp_add && b.mcp_add.name && b.mcp_add.command) { if (b.mcp_add.key) KEYS[b.mcp_add.name] = b.mcp_add.key; AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'local', host: '', builtin: false, asks: true, token: !!b.mcp_add.key, command: b.mcp_add.command, key_env: b.mcp_add.key_env || '' }); }
@@ -156,8 +156,8 @@ async function fakeGateway(route, mode) {
       // Code > Settings: anything that reaches the internet asks "Leave private mode?" first; add-ons add and remove.
       AGENT = mkAgent();
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(700);
-      // The fake desktop has no Code model loaded: hide the loading screen and show the workspace so the Settings tab is on screen.
-      await page.evaluate(() => { const b = document.querySelector('#boot'); if (b) b.style.display = 'none'; document.querySelector('.codev').dataset.state = 'workspace'; document.querySelector('[data-tab="set"]').click(); });
+      // The fake desktop has no Code model loaded: show the workspace so the Settings tab is on screen.
+      await page.evaluate(() => { document.querySelector('.codev').dataset.state = 'workspace'; document.querySelector('[data-tab="set"]').click(); });
       await page.waitForFunction(() => document.querySelector('#agAdd') && document.querySelector('#agMcp .ag-empty'), null, { timeout: 5000 }).catch(() => {});
       await page.evaluate(() => document.querySelector('#agWebsearch').click());
       check(await page.isVisible('#privSheet'), `${name}: turning on web search asks "Leave private mode?" first`);
@@ -187,6 +187,10 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agFresh').click());
       for (let i = 0; i < 30 && AGENT.freshsummary !== false; i++) await page.waitForTimeout(100);
       check(AGENT.freshsummary === false, `${name}: up-to-date summaries can be turned off`);
+      check(await page.isChecked('#agPastChats'), `${name}: searching earlier chats is on by default`);
+      await page.evaluate(() => document.querySelector('#agPastChats').click());
+      for (let i = 0; i < 30 && AGENT.pastchats !== false; i++) await page.waitForTimeout(100);
+      check(AGENT.pastchats === false, `${name}: searching earlier chats can be turned off`);
       // Memory shared with Chat: both switches on by default; turning auto-save off reaches the gateway.
       MEMAUTO = true; MEMON = true;
       check(await page.isChecked('#agMem') && await page.isChecked('#agMemAuto') && /Shared with Chat/.test(await page.textContent('#agMemNote')), `${name}: Code shows the shared memory switches, on`);
@@ -310,7 +314,6 @@ async function fakeGateway(route, mode) {
       await page.click('#selCancel');
       check(!(await page.isVisible('#selBar')) && !(await page.locator('#grid .tile.sel').count()), `${name}: Cancel clears the selection`);
       await page.goto(ORIGIN + '/#chat', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200);
-      for (let k = 0; k < 5 && await page.isVisible('#bootGo').catch(() => false); k++) { await page.click('#bootGo'); await page.waitForTimeout(600); }
       const hasInput = await page.isVisible('#chatInput').catch(() => false);
       check(hasInput, `${name}: chat box visible`);
       if (hasInput) {

@@ -3,7 +3,8 @@
   "publicUrl": "https://YOUR-DESKTOP.YOUR-TAILNET.ts.net",
   "desktopSsh": "YOUR-WINDOWS-USER@YOUR-DESKTOP-TAILSCALE-IP",
   "desktopRoot": "C:\\Northstar\\Engine",
-  "laptopRoot": "D:\\Northstar",
+  "laptopRoot": "C:\\Northstar",
+  "desktopDataRoot": "C:\\Northstar",
   "liveBranch": "main",
   "disconnectTailscaleOnClose": false,
   "brand": { "appName": "Northstar" }

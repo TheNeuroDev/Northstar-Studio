@@ -15,6 +15,8 @@ $LlmCfgDir = $cfgDir; $LlmModels = $models; $Root = $tmp; $NorthstarRoot = $tmp
 $Utf8 = New-Object Text.UTF8Encoding($false); $ModelCache = @{ at = [DateTime]::MinValue; value = $null }
 function Log($m) {}
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop\gw\models.ps1')
+$script:OcLists = 0
+function Update-OcModels { $script:OcLists++ }   # would start mode.ps1
 # What the gateway's http.ps1 gives the route, cut down to what this test needs (the path guard has its own test).
 function Inside($base, $rel) { return (Join-Path $base $rel) }
 $script:Req = $null; $script:Res = $null
@@ -37,7 +39,7 @@ try {
     Check 'the file is renamed' ((Test-Path -LiteralPath $new) -and -not (Test-Path -LiteralPath $m))
     Check 'Chat points at the new name' ((Get-LlmCfg 'chat').gguf -eq $new)
     Check 'Code points at the new name' ((Get-LlmCfg 'code').gguf -eq $new)
-    Check 'the page is told Code''s model changed' ($r.body.code -eq $true)
+    Check 'OpenCode''s model list is written again with the new name' ($script:OcLists -eq 1)
 
     # A model with a vision file: renaming the vision file re-points mmproj, and the model stays.
     $v = Join-Path $models 'ExampleModel-mmproj.gguf'; [IO.File]::WriteAllText($v, 'x')

@@ -9,7 +9,7 @@
   <img src="docs/assets/readme/badge-no-cloud-ai.svg" alt="No cloud AI">
   <img src="docs/assets/readme/badge-windows.svg" alt="Windows 10 and 11">
   <img src="docs/assets/readme/badge-nvidia.svg" alt="NVIDIA GPU">
-  <img src="docs/assets/readme/badge-mit.svg" alt="MIT license">
+  <img src="docs/assets/readme/badge-noncommercial.svg" alt="Free for noncommercial use">
 </p>
 
 <p align="center">
@@ -41,7 +41,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
   <tr>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
-      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips and experimental video. Your GPU does the work, and the files never leave home.</p>
+      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips, 3D CAD parts and experimental video. Your GPU does the work, and the files never leave home.</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">
@@ -84,6 +84,7 @@ One small PowerShell gateway serves the page and switches the GPU between engine
    NorthstarLauncher.pyw                           ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
                                                ├─ llama-server:8099  chat + code LLM (llama.cpp)
                                                ├─ voice       :8002  Chatterbox-Turbo
+                                               ├─ speech      :8003  Talk: Parakeet + Kokoro (CPU)
                                                ├─ music       :8001  ACE-Step 1.5
                                                └─ OpenCode    :4096  behind the sign-in gate :4097
 ```
@@ -131,7 +132,7 @@ Download the release builds into these folders:
 
 ### 3. Models
 Northstar ships no models and recommends none. Pick the ones that suit your hardware: see **[docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md)** (how to research, filter and wire them in). Then point `C:\Northstar\Engine\config\chat-model.json` / `code-model.json` at your chosen GGUF (copy the `*.example.json` files).
-Optional: `C:\Northstar\Engine\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines. The `download-*.ps1` scripts are examples of how to script a download, not a model list to follow.
+Optional: `C:\Northstar\Engine\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines, and Talk's CPU speech server (hearing and the Kokoro voice). Pick your models on the welcome screen, or download a GGUF with `tools\download-gguf.ps1`.
 
 ### 4. Secrets and logins
 See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\Northstar\Engine\secrets\` on the desktop. They are never in this repo.
@@ -150,7 +151,7 @@ See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\Northstar\Engine
 3. Check it: `powershell -ExecutionPolicy Bypass -File tests\smoke.ps1`
 4. App window: run `NorthstarLauncher.pyw` with pythonw. Put a portable ungoogled-chromium in `app\engine\` for a private app window (Firefox is the fallback).
 
-Optional extras: `scripts\setup-syncthing.ps1` + `scripts\setup-mirror.ps1` (two-way mirror of `C:\Northstar` over Tailscale), `scripts\backup-datacenter.ps1` + `scripts\register-backup-task.ps1` (pull-only versioned backup to the laptop).
+Optional extras for a second PC, in `scripts\extras\`: `setup-syncthing.ps1` + `setup-mirror.ps1` (two-way mirror of the Northstar folder over Tailscale), `backup-host.ps1` + `register-backup-task.ps1` (pull-only versioned backup of the host PC to the second PC).
 
 </details>
 
@@ -201,7 +202,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 
 | Path | What |
 |---|---|
-| `desktop/` | Everything that runs on the desktop. Mirrors the engine folder (`C:\Northstar\Engine`). |
+| `desktop/` | Everything that runs on the desktop. Mirrors `C:\Northstar\Engine`. |
 | `desktop/gateway.ps1`, `desktop/gw/*.ps1` | The web server + API (PowerShell 5.1). |
 | `desktop/mode.ps1`, `desktop/llm-config.ps1` | Engine switching and LLM settings. |
 | `desktop/web/` | The page: `index.html` plus small scripts and styles split by area (map in `AGENTS.md` section 9). |
@@ -219,8 +220,14 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 - [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
 - [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
 
+## License
+
+Northstar is free for any noncommercial use: run it, change it and share it under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not allowed, and that includes selling it or using it in paid work. The embedded fonts keep their own license: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Earlier versions were published under the MIT license, and those versions stay MIT.
+
 <br>
 
 <p align="center">
-  <img src="docs/assets/readme/footer.svg" width="100%" alt="Built for people who'd rather own their tools. MIT license.">
+  <img src="docs/assets/readme/footer.svg" width="100%" alt="Built for people who'd rather own their tools. Free for noncommercial use.">
 </p>

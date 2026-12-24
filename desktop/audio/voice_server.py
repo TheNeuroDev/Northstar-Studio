@@ -1,4 +1,4 @@
-"""Northstar voice server: Chatterbox-Turbo text-to-speech with optional voice cloning.
+"""Northstar voice server: Chatterbox-Turbo text-to-speech with optional voice cloning (on the GPU).
 
 Runs on the desktop in C:\\\\Northstar\\\\Engine\\audio\\voice\\.venv, listening on 127.0.0.1:8002 (the Northstar gateway
 proxies to it). Started and stopped by C:\\\\Northstar\\\\Engine\\mode.ps1 voice|stop.
@@ -9,7 +9,8 @@ proxies to it). Started and stopped by C:\\\\Northstar\\\\Engine\\mode.ps1 voice
   POST /voices                 {"name": str, "wav": base64 WAV}       save a reference voice (longer than ref.min seconds)
   POST /voices/delete          {"name": str}
   POST /tts                    {"text": str, "voice": str|"", "temperature": float?}
-                               -> {"wav": base64 WAV, "sr": int, "seconds": float, "ms": int}
+                               -> {"wav": base64 WAV, "sr": int, "seconds": float, "ms": int, "engine": "chatterbox"}
+Talk mode's hearing and its CPU fallback voice are in speech_server.py (no GPU), so they work without this server.
 """
 import base64
 import io
@@ -41,6 +42,7 @@ MODEL = ChatterboxTurboTTS.from_pretrained(device=DEVICE)
 SR = MODEL.sr
 DEFAULT_CONDS = getattr(MODEL, "conds", None)  # the built-in voice; cloning replaces model.conds
 LOCK = threading.Lock()
+LOADED = None  # (path, modified time) of the cloned voice in MODEL.conds; Talk speaks one sentence per request
 
 
 def ref_limits():
@@ -93,14 +95,19 @@ def chunks(text):
 
 
 def synthesize(text, voice, temperature):
+    global LOADED
     ref = voice_path(voice) if voice else None
     if ref and not os.path.exists(ref):
         raise ValueError(f"voice '{voice}' not found")
     kwargs = {}
     if ref:
-        MODEL.prepare_conditionals(ref)          # clone once per request; reused for every chunk
+        key = (ref, os.path.getmtime(ref))
+        if LOADED != key:                        # clone once, then reuse it for every chunk and every request
+            MODEL.prepare_conditionals(ref)
+            LOADED = key
     elif DEFAULT_CONDS is not None:
         MODEL.conds = DEFAULT_CONDS              # back to the built-in voice
+        LOADED = None
     if temperature is not None:
         kwargs["temperature"] = float(temperature)
     pieces = []
@@ -184,7 +191,8 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     wav, secs = synthesize(text, data.get("voice") or "", data.get("temperature"))
                 return self.send_json(200, {"wav": base64.b64encode(wav).decode("ascii"), "sr": SR,
-                                            "seconds": round(secs, 2), "ms": int((time.time() - t0) * 1000)})
+                                            "seconds": round(secs, 2), "ms": int((time.time() - t0) * 1000),
+                                            "engine": "chatterbox"})
         except ValueError as e:
             return self.send_json(400, {"error": str(e)})
         except Exception as e:  # keep the server alive on model errors

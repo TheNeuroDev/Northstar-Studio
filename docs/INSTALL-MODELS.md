@@ -55,6 +55,13 @@ Copy `desktop\config\chat-model.example.json` to `C:\Northstar\Engine\config\cha
 - If Chat and Code have identical settings they share one llama-server, so switching is instant.
 - **Without these files the code falls back to a placeholder path that won't exist on your machine, and the LLM will fail to start.** Create them before first use.
 
+### Chat / Code engine: llama.cpp or Magnitude
+llama.cpp is the default. [Magnitude](https://magnitude.dev) is an optional second engine: often faster to answer on big mixture-of-experts models (it streams experts from RAM and the SSD and tunes the model for your GPU), but slower to load. Choose in the page: **Manage > Chat & Code engine**, which also lists the pros and cons. It applies the next time Chat or Code loads its model (the page offers **Reload now**); the gateway needs no restart.
+- Install Magnitude yourself (its own installer, or its CLI) and get a model in it. Magnitude runs models from its own list, named by a **Magnitude model ID** (`magnitude models list` on the desktop, or its Models page): `hf:owner/repo/file.gguf` or `local:...`. A GGUF you already have can be added with `magnitude models folders add <folder>`. The files in Manage's list are llama.cpp's; vision files are not used by Magnitude.
+- Northstar starts `magnitude serve` when neither it nor the Magnitude app is running, and `tools\magnitude-bridge.ps1` on llama-server's port (8099), so Chat, Code and Clip need no other change. The first load of a model can take minutes (Magnitude tunes it); later loads about 40 s.
+- Magnitude tunes models on the GPU while it waits. With **Quit Magnitude when Studio needs the GPU** on (the default), Northstar quits it completely before any other engine starts, including a Magnitude app you opened yourself. Off: only its model is unloaded. If you registered `magnitude serve` as a service that restarts itself, it will come back: turn that off, or the switch.
+- Saved in `C:\Northstar\Engine\config\northstar.json`: `"llmEngine": "llama" | "magnitude"` and a `"magnitude"` block (`chat`, `code`, `exe`, `port`, `quitForGpu`, `loadTimeoutSec`); see `desktop\llm-config.ps1`.
+
 ### Image / video
 Put the files under `C:\Northstar\Engine\image-models\` in sd-server's layout: `diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\`. Then copy `desktop\config\models.example.json` to `C:\Northstar\Engine\config\models.json` and describe them: each entry under `profiles` has a `label`, an sd-server `recipe` name and the component file paths relative to `C:\Northstar\Engine\image-models` (use the recipe and files the model's stable-diffusion.cpp docs give). `preload` names the model sd-server loads at start; without it, image mode will not start. Profile keys are yours to choose, except that a profile named `video` is used for video and one named `edit` for image edits. The page builds its image picker from your profiles. To control it (button labels and notes, step ranges, sampler settings such as guidance, size, which profile edits use), add an optional `ui` block; `models.example.json` explains each field. Setting up a new model family usually means reading its stable-diffusion.cpp recipe for the right `recipe`, files and sampler settings.
 
@@ -106,13 +113,11 @@ Music is more tightly tied to its engine than voice is (lyric writing, tempo and
 | `C:\Northstar\Engine\image-models\diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\` | Image and video components |
 | `C:\Northstar\Engine\audio\...` | Voice and music engines and weights (created by `setup-audio.ps1`) |
 
-If you use the example download scripts, a finished file gets a `<file>.done` marker so reruns skip it.
+A finished download gets a `<file>.done` marker so reruns skip it.
 
-## 5. Example scripts and the author's picks (history, not advice)
+## 5. Download scripts
 
-`desktop\tools\download-chat-model.ps1`, `download-models.ps1` and `prefetch-music-models.ps1` are **examples**. They download the models the original author chose for one 12 GB GPU in late 2026. Read them to see how downloads are scripted (resume, slow-connection retry, `.done` markers), then copy and edit them with the list *you* chose. They are not kept up to date.
-
-For the record, that setup used a Qwen3.6-family mixture-of-experts LLM, Qwen-Image 2.1-family image models, Real-ESRGAN for upscaling, Wan 2.2 for experimental video, Chatterbox-Turbo for voice and ACE-Step 1.5 for music. That was one person's pick at one moment. Research again before copying any of it.
+`desktop\tools\download-gguf.ps1 -Repo owner/Some-Model-GGUF -Files ...` downloads the GGUF files you chose into the models folder: resumable, retries slow connections, and writes a `.done` marker per finished file. The welcome screen and Manage's model picker use the same kind of download. `prefetch-music-models.ps1` fetches the files the music engine (ACE-Step 1.5) needs; it is part of the voice and music install, not a model choice.
 
 ## 6. Hugging Face tokens
 

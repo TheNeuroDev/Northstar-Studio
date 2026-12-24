@@ -16,6 +16,7 @@ $Profiles = @{}; $NorthstarCfg = @{}; $Tasks = @{}
 $Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = '' }
 function Log($m) {}
 . "$desk\gw\models.ps1"
+function Update-OcModels {}   # would start mode.ps1
 . "$desk\gw\setup.ps1"
 # What the gateway gives the route: the request body in, the answer out.
 $script:body = @{}; $script:code = 0; $script:answer = $null; $script:work = $null
@@ -32,7 +33,7 @@ try {
     $Profiles = @{ a = 1 }; Check 'an image model means it is set up' (-not (Test-FirstStart)); $Profiles = @{}
 
     [void](Handle-Setup $null 'GET' '/gw/setup'); $o = $script:work[1]
-    Check 'the answer has the checks and the settings' ($o.first -and $o.checks.Count -eq 6 -and $o.cpu_moe -eq -1 -and $o.free -eq 5GB)
+    Check 'the answer has the checks and the settings' ($o.first -and $o.checks.Count -eq 7 -and $o.cpu_moe -eq -1 -and $o.free -eq 5GB)
     $json = ''; try { $json = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).Serialize($o) } catch { "  $_" }
     Check 'and it can be sent as JSON' ($json -match '"key":"code"' -and $json -match '"ok":true')
 

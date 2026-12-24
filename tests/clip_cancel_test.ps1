@@ -1,6 +1,6 @@
 param([string]$Source = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', [switch]$Link, [int]$Wait = 20, [string]$Root = 'C:\Northstar\Engine')   # -Root: the Northstar folder (desktopRoot)
 # Cancel test for Clip mode: start clip_run.py the way the gateway does, cancel mid-fetch, time the stop,
-# then check for leftover processes and files. Run on the Data Center.
+# then check for leftover processes and files. Run on the host PC.
 $ProgressPreference = 'SilentlyContinue'
 $ClipDir = "$Root\clip"; $Home2 = "$ClipDir\home"
 $id = 'canceltest' + (Get-Random)

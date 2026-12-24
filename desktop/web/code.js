@@ -81,7 +81,8 @@ const Code = (() => {
     if (s === 'workspace') { window.scrollTo({ top: 0 }); ensureFrame(); } else render();
   }
   function ensureFrame() {
-    if (state !== 'workspace' || V.view !== 'code' || !viewReady('code')) return;
+    if (state !== 'workspace' || V.view !== 'code' || !S.st || !S.reachable) return;
+    if (!wsUp()) { if (!switching()) startWs().then(ok => { if (ok) ensureFrame(); }); return; }
     const u = current();
     // Never open OpenCode without a project: a session at the top would not be fenced to one folder.
     if (u === wsUrl()) { if (frame) { frame.src = 'about:blank'; frameUrl = u; } wsLoadHide(); $('#wsName').textContent = 'No project open'; $('#wsRename').hidden = true; if (tab === 'ws') setTab('art'); return; }
@@ -96,6 +97,51 @@ const Code = (() => {
     // The workspace sits behind Northstar's sign-in gate: load it only once signed in.
     if (!authed) return checkAuth();
     frameUrl = u; frame.src = u; wsLoadShow();
+  }
+  // OpenCode is off (after a reboot): start it, without a model. One at a time; true once it answers.
+  let wsStarting = null;
+  function startWs() {
+    return wsStarting || (wsStarting = (async () => {
+      toast('Starting the workspace on your desktop…', 'info', 3200);
+      try {
+        await post('/gw/code/settings/start', {});
+        for (let i = 0; i < 40 && !wsUp(); i++) { await sleep(1000); await refreshStatus(); }
+        if (!wsUp()) toast('The workspace did not start. Try Load now, or restart it in Settings.', 'error');
+      } catch (e) { toast(e.message, 'error'); }
+      // Not again right away when it failed: every status check would ask.
+      setTimeout(() => { wsStarting = null; }, wsUp() ? 0 : 30000);
+      return wsUp();
+    })());
+  }
+  // ---- OpenCode's own model chooser (tools\code-gate.js frameModels): it lists every downloaded model, the desktop runs one ----
+  // The frame says which model was picked, or which one a message about to go out needs; this loads it and tells the
+  // frame what runs, so it can show that at the chooser and let the message go.
+  let want = null, models = [];   // want: { id, held } the model asked for last, until it runs
+  function tellFrame(o) { if (frame && frameUrl && frameUrl !== wsUrl()) try { frame.contentWindow.postMessage(Object.assign({ northstar: 'model' }, o), wsUrl()); } catch {} }
+  function tellModel() {
+    if (!S.st) return;
+    const up = codeUp(); if (want && up && (!want.id || want.id === S.st.code_id)) want = null;
+    tellFrame({ id: S.st.code_id || '', name: codeModelName(), state: up ? 'ready' : V.load && V.load.view === 'code' && V.load.state === 'loading' || isSwitchingTo('code') ? 'loading' : 'idle' });
+  }
+  function unqueue() { if (!want) return; want = null; tellFrame({ cancel: true }); }
+  async function wantModel(d) {
+    const id = String(d.id || ''), mine = want = { id, held: !!d.held || !!(want && want.held) };
+    if (codeUp() && (!id || id === S.st.code_id)) return tellModel();
+    const load = async () => {
+      if (want !== mine) return;
+      V.load = null;
+      try {
+        if (id && id !== S.st.code_id) {
+          if (!models.some(m => m.id === id)) await loadModels();
+          const m = models.find(x => x.id === id);
+          if (!m) throw new Error('That model is not on the desktop any more. Pick another one.');
+          await post('/gw/code/model', { gguf: m.file }); loadModels(); await refreshStatus();
+        }
+      } catch (e) { unqueue(); renderLoad(); return toast(e.message, 'error'); }
+      if (want === mine && !codeUp()) await startLoad('code', false);
+      tellModel();
+    };
+    if (d.busy && codeUp()) askLoad('code', 'The agent is still working. Switching the model stops it.', load); else await load();
   }
   function openWs(u, dir) {
     if (!u || !canEmbed()) return;
@@ -113,6 +159,7 @@ const Code = (() => {
   async function openProject(p) {
     if (!p || !canEmbed()) return;
     const seg = b64url(p.path); let id = store.get('code.chat.' + seg, null);
+    if (!wsUp() && !await startWs()) return;
     try {
       const list = await fetchChats(p.name);
       if (!list.some(c => c.id === id)) id = list.length ? list[0].id : (await post('/gw/code/chats/new', { project: p.name })).id;
@@ -170,6 +217,7 @@ const Code = (() => {
   addEventListener('message', e => {
     const d = e.data;
     if (frame && e.source === frame.contentWindow && e.origin + '/' === wsUrl() && d && d.northstar === 'oc-load') return wsLoadMsg(d);
+    if (frame && e.source === frame.contentWindow && e.origin + '/' === wsUrl() && d && d.northstar === 'oc-model') return d.hello ? tellModel() : wantModel(d);
     if (!frame || e.source !== frame.contentWindow || e.origin + '/' !== wsUrl() || !d || d.northstar !== 'oc-loc' || typeof d.path !== 'string') return;
     const id = chatOf(d.path), seg = segOf();
     if (!id || !seg || current() === wsUrl() || chatOf(current()) === id) return;
@@ -305,7 +353,7 @@ const Code = (() => {
     authed = true; $('#wsPass').value = ''; showAuth(false); ensureFrame();
   }
   function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; wsLoadShow(); }
-  function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } }
+  function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } tellModel(); }
   async function load() {
     if (!state) setState('launcher');   // Code always opens on the Projects page
     try { data = await req('/gw/code/projects'); } catch { data = data || { root: 'C:\\Northstar\\Code', port: 8443, projects: [] }; }
@@ -457,7 +505,7 @@ const Code = (() => {
     tell();
     await Promise.all([worker(), worker(), worker()].slice(0, Math.max(1, Math.min(3, list.length))));
   }
-  // The project open in the workspace, when it's one of the folders in AI Projects.
+  // The project open in the workspace, when it's one of the project folders under the Code folder.
   function wsProject() {
     const p = current() !== wsUrl() && wsDir(); if (!p) return null;
     const root = ((data && data.root) || ROOT0).toLowerCase() + '\\';
@@ -522,8 +570,8 @@ const Code = (() => {
   async function loadModels() {
     const row = $('#codeModelRow'), sel = $('#codeModel');
     let d; try { d = await req('/gw/code/models'); } catch { row.hidden = true; return; }
-    sel.innerHTML = '';
-    for (const m of d.models || []) {
+    models = d.models || []; sel.innerHTML = '';
+    for (const m of models) {
       const o = el('option'); o.value = m.file;
       o.textContent = `${m.file === d.chat ? d.chat_name : m.name} · ${(m.bytes / 1073741824).toFixed(1)} GB${m.file === d.chat ? ' · same as Chat' : ''}`;
       o.selected = m.file === d.current; sel.append(o);
@@ -733,7 +781,7 @@ const Code = (() => {
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
     $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false; $('#agFresh').checked = ag.freshsummary !== false;
     $('#agLoopReads').value = ag.loop_reads || 3; $('#agLoopCompactions').value = ag.loop_compactions || 3; $('#agLoopLimits').hidden = ag.loopguard === false;
-    $('#agAboutPc').checked = ag.aboutpc !== false; $('#agStudio').checked = ag.studio !== false;
+    $('#agAboutPc').checked = ag.aboutpc !== false; $('#agPastChats').checked = ag.pastchats !== false; $('#agStudio').checked = ag.studio !== false;
     // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
     const wall = !!ag.sandbox, open = ag.fence === false;
     $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
@@ -926,6 +974,7 @@ const Code = (() => {
     $(id).onchange = e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 99) agSave({ [key]: n }); else { toast('Use a whole number from 1 to 99.', 'error'); renderAgent(); } };
   }
   $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
+  $('#agPastChats').onchange = e => agSave({ pastchats: e.target.checked });
   // The gateway reads this switch on every job, so it needs no workspace restart.
   $('#agStudio').onchange = async e => { try { ag = await post('/gw/code/settings', { studio: e.target.checked }); } catch (x) { toast(x.message, 'error'); } renderAgent(); };
   // The red switches ask first, in plain words; turning one off never asks. Every safety guard is the user's choice.
@@ -1109,5 +1158,5 @@ const Code = (() => {
   $('#wsRename').onclick = () => { const p = wsProject(); if (!p) return; renaming = p; setTab('set'); };
   $('#wsReload').onclick = reload;
   $('#wsAuthForm').addEventListener('submit', signIn);
-  return { load, sync };
+  return { load, sync, unqueue, get queued() { return !!(want && want.held); } };
 })();

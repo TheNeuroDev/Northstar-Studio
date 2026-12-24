@@ -10,6 +10,13 @@ function Test-FirstStart {
     if ($NorthstarCfg['setupDone'] -or $Profiles.Count) { return $false }
     return -not ((Get-LlmCfg 'chat').gguf -or (Get-LlmCfg 'code').gguf)
 }
+# Everything the page gets at load (/gw/ui.js): image models and name, the view to open, and the first start.
+function Get-PageConfig {
+    $r = Get-UiConfig
+    $r.startView = [string]$NorthstarCfg['startView']   # '' = the view this device had open last
+    $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
+    return $r
+}
 # Changes keys in northstar.json and keeps the rest. A file that exists but can't be read is left alone (it may hold
 # publicHost, which remote access depends on). Returns '' or what went wrong.
 function Set-NorthstarCfg($changes) {
@@ -35,6 +42,7 @@ function Setup-Checks {
     & $add 'voice' 'Voice' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'music' 'Music' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'clip' 'Clip' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.'
+    & $add 'cad' 'Model (3D CAD)' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
     & $add 'code' 'Code workspace' $i['code'] 'Install Tailscale and sign in, then run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder).'
     return , $list.ToArray()
 }
