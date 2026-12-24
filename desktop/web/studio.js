@@ -136,14 +136,20 @@ function surprise(mode) {
   ta.value = p; ta.dispatchEvent(new Event('input'));
 }
 
+// The pill over Studio's welcome line: which model this mode runs on. 3D Models (and any mode with no label of its own)
+// runs on the Chat model; a missing name never shows as "undefined".
+function heroEyebrow() {
+  const mode = cfg.mode, n = needFor(mode);
+  const name = n.profile ? PROFILE_LABEL[n.profile] : mode === 'cad' ? chatModelName() : ENGINE_LABEL[mode] || (n.engine === 'llm' ? chatModelName() : '');
+  $('#heroEyebrow').textContent = name ? name + ' · running on your desktop' : 'Running on your desktop';
+}
 function setMode(mode, user) {
   cfg.mode = mode; save();
   for (const b of $('#modes').children) b.setAttribute('aria-selected', b.dataset.mode === mode);
   for (const p of $$('.panel')) p.classList.toggle('on', p.dataset.panel === mode);
   const [h, t] = HERO[mode];
   $('#heroTitle').innerHTML = h; $('#heroText').textContent = t;
-  const n = needFor(mode);
-  $('#heroEyebrow').textContent = (n.profile ? PROFILE_LABEL[n.profile] : ENGINE_LABEL[mode]) + ' · running on your desktop';
+  heroEyebrow();
   buildIdeas();
   if (mode === 'voice' && !S.voicesLoaded && S.st && S.st.engine === 'voice' && S.st.ready) loadVoices();
   syncComposer();
