@@ -324,16 +324,22 @@ $MagListScript = {
     try {
         if (-not (& $up)) {
             if ($busy) { throw 'The desktop is busy (a job is running or a model is loading). Try again when it is done.' }
-            $si = New-Object System.Diagnostics.ProcessStartInfo $exe, 'serve'; $si.UseShellExecute = $false; $si.CreateNoWindow = $true
-            [void][System.Diagnostics.Process]::Start($si); $mine = $true
+            $si = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', "/c `"`"$exe`" serve > `"$(Split-Path $flag)\magnitude-serve.log`" 2>&1 < nul`""   # a console program: give it real output, as mode.ps1 does
+            $si.UseShellExecute = $false; $si.CreateNoWindow = $true
+            $proc = [System.Diagnostics.Process]::Start($si); $mine = $true
         }
-        # Its port opens seconds before its API answers (404 until then).
-        $r = $null; $end = (Get-Date).AddSeconds(60)
-        while (-not $r -and (Get-Date) -lt $end) {
-            if (& $up) { try { $w = New-Object Net.WebClient; $w.Proxy = $null; $w.Encoding = [Text.Encoding]::UTF8; $r = $w.DownloadString("http://127.0.0.1:$port/inference/v1/models") } catch {} }
-            if (-not $r) { Start-Sleep -Milliseconds 400 }
+        # Its port opens seconds before its API answers (404), and the first answers can be an empty list.
+        $r = $null; $why = 'its port never opened'; $end = (Get-Date).AddSeconds(60); $emptyEnd = $null
+        while ((Get-Date) -lt $end) {
+            if (& $up) { try { $w = New-Object Net.WebClient; $w.Proxy = $null; $w.Encoding = [Text.Encoding]::UTF8; $r = $w.DownloadString("http://127.0.0.1:$port/inference/v1/models") } catch { $why = [string]$_.Exception.Message } }
+            if ($r) {
+                if (@((ConvertFrom-Json $r).data).Count) { break }
+                if (-not $emptyEnd) { $emptyEnd = (Get-Date).AddSeconds(15) } elseif ((Get-Date) -gt $emptyEnd) { break }   # really none
+            }
+            if ($mine -and $proc.HasExited) { throw "Magnitude closed right after starting (see $(Split-Path $flag)\magnitude-serve.log)." }
+            Start-Sleep -Milliseconds 400
         }
-        if (-not $r) { throw 'Magnitude did not answer within a minute.' }
+        if (-not $r) { throw "Magnitude did not answer within a minute ($why)." }
         $list.models = @((ConvertFrom-Json $r).data | Where-Object { $_.id } | ForEach-Object { @{ id = [string]$_.id; name = $(if ($_.name) { [string]$_.name } else { [string]$_.id }); ctx = [int]$_.context_length } })
         $out = @{ models = $list.models }
     } catch { $code = 503; $out = @{ error = "Could not read Magnitude's models: $($_.Exception.Message)" } }

@@ -132,7 +132,7 @@ function Handle-Setup($ctx, $m, $path) {
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
                            appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = (Get-StartView)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
-        Start-Work $SetupScript @($ctx, $out, $Smi, $(if ($ctx.Request.QueryString['sizes']) { $SetupParts })) | Out-Null; return $true
+        Start-Work $SetupScript @($ctx, $out, $Smi, $(if ([string]$ctx.Request.Url.Query -match '[?&]sizes=1') { $SetupParts })) | Out-Null; return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
     $data = Read-Json $ctx; $set = [ordered]@{}; $look = [ordered]@{}; $llm = [ordered]@{}
