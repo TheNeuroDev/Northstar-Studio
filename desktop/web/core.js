@@ -39,7 +39,8 @@ const IC = {
   folder: svg('<path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>'),
   chat: svg('<path d="M5 18.5V7a2.5 2.5 0 012.5-2.5h9A2.5 2.5 0 0119 7v6.5a2.5 2.5 0 01-2.5 2.5H9z"/>'),
   clip: svg('<circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.6 8.1L20 18M8.6 15.9L20 6"/>'),
-  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  cad: svg('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>')
 };
 
 /* ---------------- models & modes ---------------- */
@@ -66,7 +67,8 @@ const MODES = [
   { key: 'video', label: 'Video', icon: IC.video, go: 'Make video', verb: 'video' },
   { key: 'voice', label: 'Voice', icon: IC.voice, go: 'Speak', verb: 'clip' },
   { key: 'music', label: 'Music', icon: IC.music, go: 'Compose', verb: 'song' },
-  { key: 'clip', label: 'Clip', icon: IC.clip, go: 'Make clips', verb: 'clip job' }
+  { key: 'clip', label: 'Clip', icon: IC.clip, go: 'Make clips', verb: 'clip job' },
+  { key: 'cad', label: '3D Models', icon: IC.cad, go: 'Make 3D model', verb: '3D model' }
 ];
 const HERO = {
   image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.'],
@@ -74,7 +76,8 @@ const HERO = {
   video: ['Set it<br><em>in motion.</em>', 'Experimental. Describe a shot, or start from one of your images, and the model turns it into a short, often wonderfully wrong clip.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
-  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.']
+  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.'],
+  cad: ['Parts you can<br><em>actually make.</em>', 'Describe a part in plain words. Your Chat model writes it as a CadQuery script, your desktop builds it, and you get STEP for CAD and STL or 3MF for printing. Change a dimension and it rebuilds in seconds.']
 };
 const RATIOS = [['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['21:9',21,9]];
 const SIZES = [['draft','Draft',0.5],['standard','Standard',1.0],['high','High',1.6]];
@@ -195,7 +198,15 @@ const IDEAS = {
     'Euphoric progressive house, rolling bassline, airy pads, big festival drop, 126 BPM',
     'Delta blues, slide guitar, stomping foot percussion, gritty raspy vocals'
   ],
-  clip: []
+  clip: [],
+  cad: [
+    'An L-bracket, 3 mm thick, 50 × 40 mm legs, two M5 clearance holes in each leg, 2 mm inside fillet',
+    'A NEMA 17 motor mount plate, 5 mm thick, with the 31 mm bolt pattern and a 22 mm center bore',
+    'A cable clip for a 6 mm cable that screws down with one M4 countersunk screw',
+    'A round enclosure lid, 80 mm across, 3 mm wall, with a 2 mm lip that fits inside an 74 mm opening',
+    'A 20 mm cube with a 10 mm through hole on every face, edges chamfered 1 mm',
+    'A spacer, 12 mm outside, 5.3 mm hole, 15 mm long'
+  ]
 };
 
 /* ---------------- settings ---------------- */
@@ -212,7 +223,8 @@ const DEFAULTS = {
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
   voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
-  clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 }
+  clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 },
+  cad: { prompt: '', tries: 3, limit: 60, check: true, from: null, writer: '' }
 };
 const cfg = (() => {
   const saved = store.get('settings2', null);
@@ -284,7 +296,9 @@ const api = {
   clip: body => post('/gw/clip', body),
   clipCancel: task => post('/gw/clip/cancel', { task }),
   taskCancel: task => post('/gw/task/cancel', { task }),
-  clipDiscard: upload => post('/gw/clip/discard', { upload })
+  clipDiscard: upload => post('/gw/clip/discard', { upload }),
+  cad: body => post('/gw/cad', body),
+  cadCancel: task => post('/gw/cad/cancel', { task })
 };
 const fileUrl = rel => '/gw/file/' + String(rel).split('/').map(encodeURIComponent).join('/');
 

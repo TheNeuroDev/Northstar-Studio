@@ -24,6 +24,7 @@ function Handle($ctx) {
         if (-not $ok) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
+    if ($path -like '/gw/cad*' -and (Handle-Cad $ctx $m $path)) { return }
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
@@ -67,7 +68,8 @@ function Handle($ctx) {
             $e = $Gallery[$i]; $id = [string]$e['id']
             if (-not $want.Remove($id)) { continue }
             $moved = New-Object System.Collections.Generic.List[object]
-            foreach ($rel in @($e['file'], $e['thumb']) | Where-Object { $_ } | Select-Object -Unique) {
+            $rels = @($e['file'], $e['thumb'], $e['mesh']) + @(if ($e['files'] -is [Collections.IDictionary]) { $e['files'].Values })   # a Model item has several files
+            foreach ($rel in $rels | Where-Object { $_ } | Select-Object -Unique) {
                 $full = Inside $Out $rel
                 if ($full -and (Test-Path -LiteralPath $full)) {
                     $name = $rel -replace '[\\/]', '_'
@@ -381,7 +383,7 @@ function Handle($ctx) {
         if (-not $t) { Send-Json $ctx 404 @{ error = 'unknown task' }; return }
         Send-Json $ctx 200 ([ordered]@{ id = $t.id; kind = $t.kind; status = $t.status; stage = $t.stage; progress = $t.progress
             elapsed = [int](((Get-Date) - $t.started).TotalSeconds); entry = $t.entry; error = $t.error
-            pct = $t.pct; entries = $t.entries; title = $(if ($t.kind -eq 'clip') { [string]$t.prompt } else { $null }) }); return
+            pct = $t.pct; entries = $t.entries; title = $(if ($t.kind -in 'clip', 'cad') { [string]$t.prompt } else { $null }) }); return
     }
     if ($path -like '/sdcpp/*' -or $path -like '/v1/*' -or $path -like '/sdapi/*') { Proxy $ctx $pq; return }
     Send-Json $ctx 404 @{ error = 'not found' }

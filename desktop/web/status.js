@@ -7,6 +7,7 @@ function needFor(mode) {
   if (mode === 'edit') return { engine: 'image', profile: EDIT_PROFILE };
   if (mode === 'video') return { engine: 'image', profile: 'video' };
   if (mode === 'clip') return { engine: 'llm', profile: null };   // the chat model picks the moments
+  if (mode === 'cad') return { engine: 'llm', profile: null };    // the chat model writes the CAD script
   return { engine: mode, profile: null };
 }
 // Fill model names in the static page from the configured labels (elements with data-label="edit|video|voice|music").
@@ -23,6 +24,7 @@ function installed(mode) {
   if (mode === 'voice') return i.voice !== false;
   if (mode === 'music') return i.music !== false;
   if (mode === 'clip') return i.clip !== false;
+  if (mode === 'cad') return i.cad !== false;
   return true;
 }
 const switching = () => !!(S.st && S.st.switching && !['done', 'error'].includes(S.st.switching.stage));

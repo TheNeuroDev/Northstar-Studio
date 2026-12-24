@@ -42,6 +42,7 @@ function Setup-Checks {
     & $add 'voice' 'Voice' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'music' 'Music' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'clip' 'Clip' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.'
+    & $add 'cad' 'Model (3D CAD)' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
     & $add 'code' 'Code workspace' $i['code'] 'Install Tailscale and sign in, then run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder).'
     return , $list.ToArray()
 }

@@ -26,7 +26,7 @@ function stopStageMedia() { finalVid.pause(); finalVid.classList.remove('on'); f
 function showProgress(w) {
   const isTask = S.tasks.has(w.id);
   $('#sleep').classList.remove('on');
-  $('#cancelBtn').style.display = isTask && !['clip', 'upscale', 'voice', 'music'].includes(w.kind) ? 'none' : '';
+  $('#cancelBtn').style.display = isTask && !['clip', 'upscale', 'voice', 'music', 'cad'].includes(w.kind) ? 'none' : '';
   let pct = 4, label = '<strong>Queued</strong>';
   if (!isTask) {
     const j = w, p = j.progress || {};
@@ -55,7 +55,8 @@ function showProgress(w) {
   } else {
     const t = w, secs = (Date.now() - t.t0) / 1000;
     const est = t.kind === 'voice' ? estimateTask('voice', t.title) : t.kind === 'music' ? estimate('music') : 30;
-    pct = t.kind === 'clip' ? 3 + 95 * Math.max(0, Math.min(1, +t.pct || 0)) : Math.min(92, 6 + 86 * (est ? secs / est : 0.5));
+    pct = t.kind === 'clip' || t.kind === 'cad' ? 3 + 95 * Math.max(0, Math.min(1, +t.pct || 0)) : Math.min(92, 6 + 86 * (est ? secs / est : 0.5));
+    if (t.kind === 'cad') { label = `<strong>Modeling</strong> · ${esc(t.progress || 'Starting')}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; return; }
     if (t.kind === 'clip') { const pc = Math.round((+t.pct || 0) * 100); label = `<strong>Clipping</strong> · ${esc(plainProgress(t.progress) || 'Starting')}${pc > 0 ? ' · ' + pc + '%' : ''}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; renderClipJob(t); return; }
     label = `<strong>${t.label}</strong>`;
     const say = plainProgress(t.progress);
@@ -83,6 +84,7 @@ setInterval(() => {
 $('#cancelBtn').onclick = async () => {
   const id = S.activeId;
   const ct = id && S.tasks.get(id);
+  if (ct && ct.kind === 'cad') { ct.progress = 'Cancelling…'; toast('Cancelling the 3D model…', 'info', 2200); try { await api.cadCancel(id); } catch (e) { toast(e.message, 'error'); } return; }
   if (ct && ct.kind === 'clip') { ct.progress = 'Cancelling…'; if ($('#clipJob')) renderClipJob(ct); toast('Cancelling the clip job…', 'info', 2200); try { await api.clipCancel(id); } catch (e) { toast(e.message, 'error'); } return; }
   if (ct) {   // upscale, voice, music: the page stops at once; the gateway drops the result
     S.tasks.delete(id); afterWork(); pickActive(); renderQueue(); syncGo();
@@ -99,11 +101,12 @@ function showEntry(it, opts = {}) {
   if (!it) return;
   S.shown = it;
   const k = kindOf(it);
+  if (k !== 'cad') cadStageOff();
   const dl = $('#dlBtn'); dl.href = fileUrl(it.file); dl.setAttribute('download', downloadName(it));
   // Same smart Download as the viewer: on phones that can share files, images and videos open the share
   // sheet (Save to Photos); everything else downloads. Desktop keeps the plain link.
   dl.onclick = deviceSharesFiles ? (e => { e.preventDefault(); dlSmart(it, dl); }) : null;
-  $('#rerollBtn').style.display = isAudio(it) ? 'none' : '';
+  $('#rerollBtn').style.display = isAudio(it) || k === 'cad' ? 'none' : '';
   $('#expandBtn').style.display = '';
   $('#meta').classList.add('on');
   $('#metaPrompt').innerHTML = ''; $('#metaPrompt').append(el('b', null, itemTitle(it)));
@@ -134,6 +137,8 @@ function showEntry(it, opts = {}) {
     finalVid.classList.add('on');
     finalVid.muted = true; finalVid.play().catch(() => {});
     setChips([`${it.width}×${it.height}`, (it.duration || 0).toFixed(1) + 's', it.fps ? it.fps + ' fps' : '', fmtMs(it.ms)]);
+  } else if (k === 'cad') {
+    showCadStage(it);
   } else {
     stopStageMedia();
     canvas.classList.add('has-frame', 'audio-mode'); canvas.classList.remove('is-empty');
@@ -155,7 +160,7 @@ function showBatch(items) {
   });
 }
 function resetStage() {
-  stopStageMedia();
+  stopStageMedia(); cadStageOff();
   canvas.classList.remove('has-frame', 'audio-mode'); canvas.classList.add('is-empty');
   $('#audioStage').classList.remove('on');
   $('#meta').classList.remove('on'); $('#strip').innerHTML = ''; layoutStage();
@@ -234,6 +239,7 @@ function nearestRatio(ar) { let best = RATIOS[0], bd = 9; for (const r of RATIOS
 function remix(it) {
   const k = kindOf(it);
   closeLb();
+  if (k === 'cad') { cadUse(it); $('.composer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); toast('Describe a change, or edit the dimensions and press Rebuild.', 'info', 3200); return; }
   if (k === 'image' && it.mode === 'edit') {
     setMode('edit', false);
     T.edit.value = it.prompt || ''; T.edit.dispatchEvent(new Event('input'));
@@ -293,7 +299,7 @@ function reroll(it) {
 /* ---------------- archive ---------------- */
 const grid = $('#grid');
 const PAGE = 40;
-const FILTERS = [['all', 'All'], ['image', 'Images'], ['video', 'Video'], ['audio', 'Audio']];
+const FILTERS = [['all', 'All'], ['image', 'Images'], ['video', 'Video'], ['audio', 'Audio'], ['cad', '3D models']];
 function buildFilters() {
   const box = $('#filters'); box.innerHTML = '';
   for (const [key, label] of FILTERS) {
@@ -304,8 +310,8 @@ function buildFilters() {
   syncFilters();
 }
 function syncFilters() {
-  const c = { all: S.gallery.length, image: 0, video: 0, audio: 0 };
-  for (const g of S.gallery) { const k = kindOf(g); if (k === 'image') c.image++; else if (k === 'video') c.video++; else c.audio++; }
+  const c = { all: S.gallery.length, image: 0, video: 0, audio: 0, cad: 0 };
+  for (const g of S.gallery) { const k = kindOf(g); if (k === 'image') c.image++; else if (k === 'video') c.video++; else if (k === 'cad') c.cad++; else c.audio++; }
   for (const b of $('#filters').children) { b.setAttribute('aria-pressed', b.dataset.key === cfg.filter); b.querySelector('.n').textContent = c[b.dataset.key] || ''; }
 }
 async function loadGallery(force) {
@@ -339,6 +345,7 @@ function matches(it) {
   if (f === 'image' && k !== 'image') return false;
   if (f === 'video' && k !== 'video') return false;
   if (f === 'audio' && !isAudio(it)) return false;
+  if (f === 'cad' && k !== 'cad') return false;
   if (!S.query) return true;
   return [it.prompt, it.lyrics, it.voice, it.model].some(v => String(v || '').toLowerCase().includes(S.query));
 }
@@ -444,10 +451,12 @@ function tile(it) {
       b.addEventListener('mouseenter', () => { v = el('video', 'hover'); v.muted = true; v.loop = true; v.playsInline = true; v.src = fileUrl(it.file); b.append(v); v.play().catch(() => {}); });
       b.addEventListener('mouseleave', () => { if (v) { v.pause(); v.remove(); v = null; } });
     }
+  } else if (k === 'cad') {
+    b.classList.add('cad'); const badge = el('span', 'badge'); badge.innerHTML = IC.cad + '3D model'; b.append(badge);
   } else if (it.mode === 'edit' || it.mode === 'upscale') {
     const badge = el('span', 'badge'); badge.innerHTML = it.mode === 'edit' ? IC.edit + 'Edited' : IC.upscale + '4×'; b.append(badge);
   }
-  const cap = el('span', 'cap'); cap.append(el('span', 'p', it.prompt || ''), el('span', 'm', `${it.width}×${it.height} · ${fmtDate(it.created)}`));
+  const cap = el('span', 'cap'); cap.append(el('span', 'p', it.prompt || ''), el('span', 'm', `${k === 'cad' ? cadSize(it) : it.width + '×' + it.height} · ${fmtDate(it.created)}`));
   b.append(cap);
   return b;
 }
@@ -654,12 +663,12 @@ function openLb(it) {
   renderLb();
   if (!lb.open) lb.showModal();
 }
-function stopLbMedia() { lbVid.pause(); for (const a of $$('audio', lbAudio)) a.pause(); }
+function stopLbMedia() { lbVid.pause(); for (const a of $$('audio', lbAudio)) a.pause(); cadLbView.stop(); }
 function renderLb() {
   const it = S.lbList[S.lbIndex]; if (!it) return closeLb();
   const k = kindOf(it);
   stopLbMedia();
-  lbImg.hidden = k !== 'image'; lbVid.hidden = k !== 'video'; lbAudio.hidden = !isAudio(it);
+  lbImg.hidden = k !== 'image'; lbVid.hidden = k !== 'video'; lbAudio.hidden = !isAudio(it); $('#lbCad').hidden = k !== 'cad';
   if (k === 'image') {
     lbImg.style.animation = 'none'; void lbImg.offsetWidth; lbImg.style.animation = '';
     const full = fileUrl(it.file), thumb = fileUrl(it.thumb || it.file);
@@ -668,7 +677,8 @@ function renderLb() {
   } else if (k === 'video') {
     lbVid.src = fileUrl(it.file); if (it.thumb) lbVid.poster = fileUrl(it.thumb); else lbVid.removeAttribute('poster');
     lbVid.muted = false; lbVid.play().catch(() => { lbVid.muted = true; lbVid.play().catch(() => {}); });
-  } else { lbAudio.innerHTML = ''; lbAudio.append(audioCard(it)); }
+  } else if (k === 'cad') cadLbView.show(it);
+  else { lbAudio.innerHTML = ''; lbAudio.append(audioCard(it)); }
   $('#lbCount').textContent = `${S.lbIndex + 1} / ${S.lbList.length}`;
   $('#lbPrompt').textContent = itemTitle(it);
   const lyr = k === 'music' && it.lyrics && it.lyrics !== '[Instrumental]' ? it.lyrics : '';
@@ -681,6 +691,7 @@ function renderLb() {
     ['Steps', it.steps || '—'], ['Render time', fmtMs(it.ms)], ['Created', fmtDate(it.created)], ['File', file]];
   else if (k === 'video') rows = [['Size', `${it.width} × ${it.height}`], ['Length', `${(it.duration || 0).toFixed(1)}s · ${it.frames || '?'} frames`],
     ['Model', it.model || PROFILE_LABEL.video || 'Video model'], ['Seed', it.seed || '—'], ['Steps', it.steps || '—'], ['Render time', fmtMs(it.ms)], ['Created', fmtDate(it.created)], ['File', file]];
+  else if (k === 'cad') rows = cadSpecs(it);
   else if (k === 'voice') rows = [['Voice', it.voice || 'Default'], ['Length', fmtDur(it.duration)], ['Model', it.model || ENGINE_LABEL.voice],
     ['Render time', fmtMs(it.ms)], ['Created', fmtDate(it.created)], ['File', file]];
   else rows = [['Length', fmtDur(it.duration)], ['Tempo', it.bpm ? it.bpm + ' BPM' : '—'], ['Key', it.key || '—'], ['Seed', it.seed || '—'],
@@ -705,8 +716,9 @@ function renderLbActions(it) {
     btn(IC.upscale, 'Upscale 4×', () => runUpscale(it), { disabled: big, title: big ? 'Too large to upscale 4× (limit 8192 px)' : `To ${it.width * 4} × ${it.height * 4}` });
     btn(IC.chat, 'Ask in Chat', () => { closeLb(); Chat.askAboutUrl(fileUrl(it.file)); }, { title: 'Start a chat about this image' });
   }
-  btn(IC.remix, 'Remix', () => remix(it));
-  if (!isAudio(it) && it.mode !== 'upscale') btn(IC.reroll, 'Re-roll', () => reroll(it));
+  if (k === 'cad') { cadDownloads(it, box); btn(IC.edit, 'Change', () => remix(it), { title: 'Change this part in 3D Models: describe a change or edit its dimensions' }); }
+  else btn(IC.remix, 'Remix', () => remix(it));
+  if (!isAudio(it) && it.mode !== 'upscale' && k !== 'cad') btn(IC.reroll, 'Re-roll', () => reroll(it));
   btn(IC.copy, k === 'voice' ? 'Copy text' : 'Copy prompt', () => copyText(it.prompt || ''));
   const del = btn(IC.trash, 'Delete', () => deleteItem(it, del), { cls: 'danger' });
   if (box.children.length % 2 === 0) del.classList.add('wide');
