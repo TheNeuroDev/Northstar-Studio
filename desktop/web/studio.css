@@ -195,7 +195,7 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
 }
 @media (max-width: 900px) {
   .arch-link { display: none; }
-  .lb-view video { max-height: 58dvh; }
+  .lb-view video { max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px)); }
   .lb-view .acard { width: 100%; }
   #lbAudio { width: 100%; }
   .arch-tools { flex-wrap: wrap; width: 100%; }

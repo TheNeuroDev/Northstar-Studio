@@ -667,11 +667,12 @@ function openLb(it) {
   if (S.lbIndex < 0 || !S.lbList[S.lbIndex]) { S.lbList = [it]; S.lbIndex = 0; }
   stopStageMedia();
   renderLb();
-  if (!lb.open) lb.showModal();
+  if (!lb.open) { lb.showModal(); document.documentElement.classList.add('lb-lock'); }
 }
 function stopLbMedia() { lbVid.pause(); for (const a of $$('audio', lbAudio)) a.pause(); cadLbView.stop(); }
 function renderLb() {
   const it = S.lbList[S.lbIndex]; if (!it) return closeLb();
+  lb.scrollTop = 0;   // a new item starts at its picture (the viewer scrolls as one column in narrow windows)
   const k = kindOf(it);
   stopLbMedia();
   lbImg.hidden = k !== 'image'; lbVid.hidden = k !== 'video'; lbAudio.hidden = !isAudio(it); $('#lbCad').hidden = k !== 'cad';
@@ -758,7 +759,7 @@ async function deleteItem(it, b) {
   }
 }
 function closeLb() { stopLbMedia(); if (lb.open) lb.close(); }
-lb.addEventListener('close', stopLbMedia);
+lb.addEventListener('close', () => { stopLbMedia(); document.documentElement.classList.remove('lb-lock'); });
 function step(n) { const i = S.lbIndex + n; if (i >= 0 && i < S.lbList.length) { S.lbIndex = i; renderLb(); } }
 $('#lbPrev').onclick = () => step(-1); $('#lbNext').onclick = () => step(1); $('#lbClose').onclick = closeLb;
 lb.addEventListener('click', e => { if (e.target === lb || e.target === $('#lbView')) closeLb(); });
