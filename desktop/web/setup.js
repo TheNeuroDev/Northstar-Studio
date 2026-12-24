@@ -44,21 +44,37 @@ const Setup = (() => {
     STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => { step = i; draw(); }, ''); if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
     head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
-    card.append(head, body, foot); box.replaceChildren(card);
+    const sky = el('div', 'starfield'); sky.append(el('i'));
+    card.append(head, body, foot); box.replaceChildren(sky, card);
     STEPS[step][1](body, foot);
     if (step < STEPS.length - 1) foot.append(btn(step ? 'Next' : 'Get started', () => { step++; draw(); }, 'btn primary'));
     box.scrollTop = 0; const h = $('#wcTitle'); h.tabIndex = -1; h.focus();
   }
   function title(body, text, note) { const h = el('h2', null, text); h.id = 'wcTitle'; body.append(h, el('p', 'wc-note', note)); }
 
+  // Swatches show the gradient each color gives the app (setup.css html[data-accent] mixes --amber and --violet from it).
+  const SUNSET = 'linear-gradient(115deg, #ffb46b, #ff5d8f 48%, #8d6bff)';
+  const swatch = hex => hex ? `linear-gradient(115deg, color-mix(in oklab, ${hex}, #ffd9a0 45%), ${hex} 48%, color-mix(in oklab, ${hex}, #6a5cff 45%))` : SUNSET;
+  // A constellation (drawn, not a picture) that ends at the bright north star. Static markup, no user text.
+  const SKY = '<svg class="wc-sky" viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="wcStar" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" style="stop-color: var(--amber)"/><stop offset=".5" style="stop-color: var(--rose)"/><stop offset="1" style="stop-color: var(--violet)"/></linearGradient></defs>'
+    + '<line x1="40" y1="170" x2="100" y2="140"/><line x1="100" y1="140" x2="160" y2="150"/><line x1="160" y1="150" x2="215" y2="115"/><line x1="215" y1="115" x2="245" y2="70"/>'
+    + '<line x1="245" y1="70" x2="300" y2="82"/><line x1="215" y1="115" x2="300" y2="82"/><line x1="300" y1="82" x2="318" y2="34"/>'
+    + '<circle cx="40" cy="170" r="2.5"/><circle cx="100" cy="140" r="2.5"/><circle cx="160" cy="150" r="2.5"/><circle cx="215" cy="115" r="3"/><circle cx="245" cy="70" r="2.5"/><circle cx="300" cy="82" r="3"/>'
+    + '<g class="north" transform="translate(318 34)"><path d="M0 -26 L5 -5 L26 0 L5 5 L0 26 L-5 5 L-26 0 L-5 -5 Z" fill="url(#wcStar)"/><path d="M0 -9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2 Z" fill="#fff" opacity=".85"/></g></svg>';
   function hello(body) {
-    title(body, `Welcome to ${info.appName}`, 'Images, voice, music, chat and code, all on your own PC. This takes a few minutes. Skip anything: you can change it all later.');
-    const row = el('div', 'wc-colors'), own = el('input'); own.type = 'color';
-    const mark = () => { for (const b of $$('button', row)) b.setAttribute('aria-pressed', b.dataset.hex === info.accent); own.value = info.accent || '#ff5d8f'; };
+    body.classList.add('wc-hello');
+    const art = el('div'); art.innerHTML = SKY; body.append(art.firstChild);
+    const h = el('h2'); h.id = 'wcTitle'; h.append('Welcome to ', el('em', null, 'Northstar'));
+    body.append(h, el('p', 'wc-note', 'Images, voice, music, chat and code, all on your own PC. This takes a few minutes. Skip anything: you can change it all later.'));
+    const row = el('div', 'wc-colors'), own = el('label', 'wc-color wc-own'), pickOwn = el('input'), mid = el('span', null, '+');
+    const preset = hex => COLORS.some(([h]) => h === hex);
+    const mark = () => { for (const b of $$('button', row)) b.setAttribute('aria-pressed', b.dataset.hex === info.accent); own.classList.toggle('on', !preset(info.accent)); pickOwn.value = info.accent || '#ff5d8f'; };
     const pick = async hex => { const old = info.accent; setAccent(hex); if (!await put({ accent: hex })) setAccent(old); mark(); };
-    for (const [hex, label] of COLORS) { const b = btn('', () => pick(hex), 'wc-color'); b.dataset.hex = hex; b.title = label; b.setAttribute('aria-label', label); b.style.background = hex || 'linear-gradient(115deg, #ffb46b, #ff5d8f 48%, #8d6bff)'; row.append(b); }
-    own.setAttribute('aria-label', 'Your own color'); own.title = 'Your own color'; own.onchange = () => pick(own.value); row.append(own); mark();
-    const f = el('div', 'wc-field'), t = el('span'); t.append(el('b', null, 'Color'), el('small', null, 'Or pick your own with the last one.')); f.append(t, row); body.append(f);
+    for (const [hex, label] of COLORS) { const b = btn('', () => pick(hex), 'wc-color'); b.dataset.hex = hex; b.title = label; b.setAttribute('aria-label', label); b.style.background = swatch(hex); row.append(b); }
+    pickOwn.type = 'color'; pickOwn.setAttribute('aria-label', 'Choose your own color'); pickOwn.onchange = () => pick(pickOwn.value);
+    own.title = 'Choose your own color'; own.append(mid, pickOwn); row.append(own); mark();
+    body.append(row, el('small', 'md-note', 'Pick a color, or the rainbow one to choose your own. It tints the whole app, stars included.'));
   }
 
   // Each part: what it does and whether it is here. The Chat and Code engine is needed. An optional part that is installed
