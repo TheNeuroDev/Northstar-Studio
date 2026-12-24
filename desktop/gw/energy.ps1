@@ -1,21 +1,21 @@
-﻿# C:\AI\gw\energy.ps1 - dot-sourced by C:\AI\gateway.ps1 at this point (shares its variables and functions).
+﻿# C:\Northstar\Engine\gw\energy.ps1 - dot-sourced by C:\Northstar\Engine\gateway.ps1 at this point (shares its variables and functions).
 # ---------------- electricity cost tracker ----------------
 # Samples the desktop's power draw every 2 s, turns it into watt-hours, and charges each interval to whatever
 # Northstar was doing then: a Studio job (image/video/voice/song/upscale), a Chat thread, the Code workspace, a model
 # load, or nothing ("idle": the PC is on and Northstar is waiting). Cost = energy x the one price per kWh in
-# C:\AI\config\electricity.json (editable from the page), so changing the price re-prices all history.
+# C:\Northstar\Engine\config\electricity.json (editable from the page), so changing the price re-prices all history.
 # Both kinds are always measured; the rate file's "count" only picks which one the page shows first
 # ('work' = Northstar's work, 'all' = all the time the gateway runs, idle included). "enabled" = $false stops it all.
 # Power: GPU = nvidia-smi power.draw (measured by the card itself). CPU = estimated from CPU load between the
 # the CPU's idle and full-load package power (defaults in the rate file below). Rest of the PC (board, RAM, drives, fans) = a fixed estimate.
 # The sum is divided by the power supply's efficiency to get watts at the wall. The monitor is not counted.
-# Ledger: C:\AI\energy\ledger.json (only watt-hours are stored; written every minute).
+# Ledger: C:\Northstar\Engine\energy\ledger.json (only watt-hours are stored; written every minute).
 $EnergyDir  = "$Root\energy"
 $EnergyFile = "$EnergyDir\ledger.json"
 $RateFile   = "$Root\config\electricity.json"
 New-Item -ItemType Directory -Force -Path $EnergyDir, "$Root\config" | Out-Null
 $RateDefaults = [ordered]@{
-    # Placeholders: set your own price from the page (setup, or Cost > Rate) or in C:\AI\config\electricity.json.
+    # Placeholders: set your own price from the page (setup, or Cost > Rate) or in C:\Northstar\Engine\config\electricity.json.
     enabled = $true; count = 'work'
     utility = 'Your electric utility'; town = ''
     price_c = 25.0; price_note = 'Everything your bill charges per kWh, supply and delivery together'

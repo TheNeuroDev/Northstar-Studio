@@ -1,4 +1,4 @@
-# Push Northstar Studio from this project folder to the desktop (C:\AI): over SSH from a second machine, or directly
+# Push Northstar Studio from this project folder to the desktop (C:\Northstar\Engine): over SSH from a second machine, or directly
 # when run on the desktop itself (desktopSsh 'local', or this PC's own name or IP, in northstar.config.json).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1            # deploy everything
@@ -10,11 +10,11 @@
 # Safety rules (each one stopped a real problem):
 #   - Only committed code on the live branch ships (northstar.config.json "liveBranch", default main).
 #     Two assistants can share this folder; shipping uncommitted files shipped each other's half-done work.
-#   - A lock file on the desktop (C:\AI\deploy.lock) stops two deploys at once.
+#   - A lock file on the desktop (C:\Northstar\Engine\deploy.lock) stops two deploys at once.
 #   - A gateway restart ends every running job (they live in its memory), so a deploy that restarts the
 #     gateway waits until nothing is generating, answering, clipping or switching models.
 #   - Live files (page, gateway, gw\, tools\ scripts, audio\ scripts) are backed up first. Keeps the 10 newest
-#     backups plus the newest one of each of the last 5 weeks. C:\AI\DEPLOYED.txt says what is live.
+#     backups plus the newest one of each of the last 5 weeks. C:\Northstar\Engine\DEPLOYED.txt says what is live.
 #   - After copying, tests\smoke.ps1 runs. If it fails, the backup is put back (scripts\rollback.ps1).
 #
 # The page (desktop\web) is read fresh on every request, so page changes are live immediately.
@@ -28,7 +28,7 @@ $PublicUrl = "$($Northstar.publicUrl)".TrimEnd('/')
 $LiveBranch = if ($Northstar.liveBranch) { [string]$Northstar.liveBranch } else { 'main' }
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'   # Windows OpenSSH (uses the ssh-agent key)
 $Scp = 'C:\Windows\System32\OpenSSH\scp.exe'
-$DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (northstar.config.json desktopRoot, default C:\AI)
+$DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (northstar.config.json desktopRoot, default C:\Northstar\Engine)
 $Repo = Split-Path -Parent $PSScriptRoot
 $Src = Join-Path $Repo 'desktop'
 

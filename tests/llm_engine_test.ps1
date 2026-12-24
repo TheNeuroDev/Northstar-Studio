@@ -26,7 +26,7 @@ $ID = 'hf:example/Test-Model-GGUF/Test-Model-Q4_K_M.gguf'
 
 try {
     [IO.File]::WriteAllText("$cfgDir\northstar.json", '{"publicHost":"pc.example.ts.net"}'); $NorthstarCfg = Get-NorthstarCfg
-    [IO.File]::WriteAllText("$cfgDir\chat-model.json", '{"gguf":"C:\\AI\\models\\chat.gguf","ctx":65536}')
+    [IO.File]::WriteAllText("$cfgDir\chat-model.json", '{"gguf":"C:\\Northstar\\Engine\\models\\chat.gguf","ctx":65536}')
     $c = Get-LlmCfg 'chat'
     Check 'llama.cpp is the default engine' ((Get-LlmEngine).engine -eq 'llama' -and $c.engine -eq 'llama' -and (Get-LlmSig $c) -like '*chat.gguf*')
     [void](Handle-Models $null 'GET' '/gw/models/engine')
@@ -47,7 +47,7 @@ try {
     $ch = Get-LlmCfg 'chat'; $co = Get-LlmCfg 'code'
     Check 'Chat runs the Magnitude ID, under a readable name' ($ch.engine -eq 'magnitude' -and $ch.mag_model -eq $ID -and $ch.name -eq 'Test-Model-Q4_K_M')
     Check 'Code with no ID of its own shares Chat''s model (no reload between them)' ($co.mag_model -eq $ID -and (Get-LlmSig $ch) -eq (Get-LlmSig $co) -and (Get-LlmSig $ch) -eq "magnitude|$ID")
-    Check 'the llama.cpp settings are kept for switching back' ($ch.gguf -eq 'C:\AI\models\chat.gguf' -and $ch.ctx -eq 65536)
+    Check 'the llama.cpp settings are kept for switching back' ($ch.gguf -eq 'C:\Northstar\Engine\models\chat.gguf' -and $ch.ctx -eq 65536)
     $ModelCache.at = [DateTime]::MinValue; Check 'the status says which engine runs' ((Model-Names).engine -eq 'magnitude' -and (Model-Names).same)
 
     [void](Post @{ magnitude = @{ code = 'local:Coder-Q4_K_M:0123456789ab' } })

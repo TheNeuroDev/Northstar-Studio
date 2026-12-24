@@ -1,4 +1,4 @@
-# C:\AI\tools\magnitude-bridge.ps1 - puts Magnitude (magnitude.dev) where llama-server would be, so Chat, Code
+# C:\Northstar\Engine\tools\magnitude-bridge.ps1 - puts Magnitude (magnitude.dev) where llama-server would be, so Chat, Code
 # (OpenCode) and Clip reach it at the same address with the same model names. mode.ps1 starts it when northstar.json
 # says "llmEngine": "magnitude" (Manage > Chat & Code engine) and stops it with the other engines.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File magnitude-bridge.ps1 -Port 8099 -Upstream http://127.0.0.1:10100 -Model <Magnitude ID>

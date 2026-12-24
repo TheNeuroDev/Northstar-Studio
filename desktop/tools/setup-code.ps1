@@ -1,12 +1,12 @@
 # Sets up Northstar's Code mode on the desktop (run as the Windows user that runs the gateway, from an admin
 # PowerShell; safe to run again, also to move from OpenCode 1 to 2):
-#   - OpenCode 2 (MIT) in C:\AI\tools\opencode: the version pinned below, checked against its SHA-256
+#   - OpenCode 2 (MIT) in C:\Northstar\Engine\tools\opencode: the version pinned below, checked against its SHA-256
 #   - OpenCode's system config folder %ProgramData%\opencode, where Northstar writes its settings (mode.ps1
 #     Sync-OpenCodeConfig): only administrators may change it, so a project or the agent can't loosen them
-#   - a random password for your Code sign-in in C:\AI\secrets\opencode-password.txt (if there is none yet)
+#   - a random password for your Code sign-in in C:\Northstar\Engine\secrets\opencode-password.txt (if there is none yet)
 #   - the projects folder C:\Northstar\Code
 #   - tailscale serve: https://<desktop>.ts.net:8443 -> Northstar's sign-in gate 127.0.0.1:4097 -> OpenCode 4096
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1
 # To move to a newer OpenCode: check its release notes (the settings Northstar writes, plugins and the API it uses),
 # set $Version and $Sha256 from the release page, run this again, then Restart workspace in Code > Settings.
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)

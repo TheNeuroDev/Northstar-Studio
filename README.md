@@ -101,7 +101,7 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 About an hour, mostly downloads. Grab a coffee while the models arrive.
 
 1. **Check your PC:** Windows 10 or 11, an NVIDIA GPU, and free disk space for the models you pick.
-2. **Make the folders:** create `C:\Northstar\Engine`, link it as `C:\AI`, and copy this repo's `desktop\` into it.
+2. **Make the folders:** create `C:\Northstar\Engine` and copy this repo's `desktop\` into it.
 3. **Add the engines:** the CUDA builds of llama.cpp and stable-diffusion.cpp.
 4. **Start the gateway** and open `http://127.0.0.1:1240`. The Welcome screen checks your PC and suggests a model that fits.
 5. **Take it with you (optional):** publish it to your tailnet with `tailscale serve` and open it from your phone.
@@ -121,34 +121,33 @@ About an hour, mostly downloads. Grab a coffee while the models arrive.
 Do these in order. Each step is one thing.
 
 ### 1. Desktop folders
-1. Make `C:\Northstar\Engine`, then a link so the scripts' `C:\AI` paths work:
-   `cmd /c mklink /J C:\AI C:\Northstar\Engine`
-2. Copy this repo's `desktop\` contents into `C:\AI` (or use `scripts\deploy.ps1` from a laptop, step 6).
-3. Copy `desktop\config\northstar.example.json` to `C:\AI\config\northstar.json` and set `publicHost` to your desktop's tailnet name.
+1. Make `C:\Northstar\Engine` (the engine folder; any plain path works, everything follows the folder it's in).
+2. Copy this repo's `desktop\` contents into `C:\Northstar\Engine` (or use `scripts\deploy.ps1` from a laptop, step 6).
+3. Copy `desktop\config\northstar.example.json` to `C:\Northstar\Engine\config\northstar.json` and set `publicHost` to your desktop's tailnet name.
 
 ### 2. Engines
 Download the release builds into these folders:
-- llama.cpp (CUDA build) → `C:\AI\llama.cpp\` (needs `llama-server.exe`)
-- stable-diffusion.cpp (CUDA build) → `C:\AI\sd\` (needs `sd-server.exe`)
+- llama.cpp (CUDA build) → `C:\Northstar\Engine\llama.cpp\` (needs `llama-server.exe`)
+- stable-diffusion.cpp (CUDA build) → `C:\Northstar\Engine\sd\` (needs `sd-server.exe`)
 
 ### 3. Models
-Northstar ships no models and recommends none. Pick the ones that suit your hardware: see **[docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md)** (how to research, filter and wire them in). Then point `C:\AI\config\chat-model.json` / `code-model.json` at your chosen GGUF (copy the `*.example.json` files).
-Optional: `C:\AI\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines, and Talk's CPU speech server (hearing and the Kokoro voice). Pick your models on the welcome screen, or download a GGUF with `tools\download-gguf.ps1`.
+Northstar ships no models and recommends none. Pick the ones that suit your hardware: see **[docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md)** (how to research, filter and wire them in). Then point `C:\Northstar\Engine\config\chat-model.json` / `code-model.json` at your chosen GGUF (copy the `*.example.json` files).
+Optional: `C:\Northstar\Engine\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines, and Talk's CPU speech server (hearing and the Kokoro voice). Pick your models on the welcome screen, or download a GGUF with `tools\download-gguf.ps1`.
 
 ### 4. Secrets and logins
-See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\AI\secrets\` on the desktop. They are never in this repo.
+See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\Northstar\Engine\secrets\` on the desktop. They are never in this repo.
 
 ### 5. Start the gateway and publish it
 1. Register a scheduled task **"Northstar Gateway"** that runs at startup:
-   `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\gateway.ps1`
+   `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1`
 2. Publish it to your tailnet: `tailscale serve --bg --https=443 http://127.0.0.1:1240`
-3. Code workspace (optional): `powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-code.ps1`
+3. Code workspace (optional): `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1`
 4. Open `https://<your-desktop>.<your-tailnet>.ts.net/` from any device on your tailnet.
 
 ### 6. Laptop (optional)
 1. Copy `northstar.config.example.json` to `northstar.config.json` and fill it in. (It's in `.gitignore`.)
 2. Deploy changes: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1` (`-WebOnly` for page-only).
-   It refuses PowerShell that doesn't parse and backs up the live files to `C:\AI\archive\deploy-<time>\` first.
+   It refuses PowerShell that doesn't parse and backs up the live files to `C:\Northstar\Engine\archive\deploy-<time>\` first.
 3. Check it: `powershell -ExecutionPolicy Bypass -File tests\smoke.ps1`
 4. App window: run `NorthstarLauncher.pyw` with pythonw. Put a portable ungoogled-chromium in `app\engine\` for a private app window (Firefox is the fallback).
 
@@ -181,7 +180,7 @@ Keep your own setup in a **`Northstar` folder on your own machine** (for example
 - The tailnet is the lock. Don't publish the gateway with `tailscale funnel` or port forwarding.
 - POSTs from foreign web origins are refused (`publicHost` in `northstar.json` is the allowed one).
 - Northstar Code's file tools stay in its own project folder, and every shell command asks first (with a plain-words explanation). Without the agent user, the fence does not cover shell commands: an approved command runs as your Windows user and can reach any folder you can. With it (`tools\setup-agent-user.ps1`), the agent runs as the standard Windows user `NorthstarAgent`, Northstar's folders are locked to you, and the gateway refuses settings changes from the agent. Still open with the wall on: shell commands can use the internet, and the agent can read what any standard Windows user can (Program Files, ProgramData). `tools\uninstall.ps1` removes Northstar, the agent user included (it asks before deleting your files and models, and keeps them by default).
-- Never commit `northstar.config.json`, `C:\AI\config\northstar.json`, anything in `secrets\`, or model files.
+- Never commit `northstar.config.json`, `C:\Northstar\Engine\config\northstar.json`, anything in `secrets\`, or model files.
 
 Each protection layer, with a check you can run, is in [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -203,7 +202,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 
 | Path | What |
 |---|---|
-| `desktop/` | Everything that runs on the desktop. Mirrors `C:\AI`. |
+| `desktop/` | Everything that runs on the desktop. Mirrors `C:\Northstar\Engine`. |
 | `desktop/gateway.ps1`, `desktop/gw/*.ps1` | The web server + API (PowerShell 5.1). |
 | `desktop/mode.ps1`, `desktop/llm-config.ps1` | Engine switching and LLM settings. |
 | `desktop/web/` | The page: `index.html` plus small scripts and styles split by area (map in `AGENTS.md` section 9). |

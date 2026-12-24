@@ -1,4 +1,4 @@
-# C:\AI\gw\code.ps1 - dot-sourced by C:\AI\gateway.ps1 at this point (shares its variables and functions).
+# C:\Northstar\Engine\gw\code.ps1 - dot-sourced by C:\Northstar\Engine\gateway.ps1 at this point (shares its variables and functions).
 # ---------------- Code: uploads and GitHub imports (background runspaces) ----------------
 # Both can take minutes; the main loop keeps serving while they run.
 $WorkPool = [RunspaceFactory]::CreateRunspacePool(1, 4)
@@ -585,7 +585,7 @@ function Rename-CodeProject($from, $to) {
     return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $n } }
 }
 
-# ---------------- Code settings: what the agent may do (C:\AI\config\code-settings.json, llm-config.ps1) ----------------
+# ---------------- Code settings: what the agent may do (C:\Northstar\Engine\config\code-settings.json, llm-config.ps1) ----------------
 #   GET  /gw/code/settings   {websearch, webfetch, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
 #                             catalog:[{id, title, about, sends, who, added}], skills:[{name, source, editable, overrides, description}], workspace}
 #   POST /gw/code/settings   {websearch?, webfetch?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_remove?:name,

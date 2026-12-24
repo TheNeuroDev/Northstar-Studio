@@ -1,7 +1,7 @@
 # Change the OpenCode (Northstar Code) login on the desktop, from this laptop.
 #   Right-click > Run with PowerShell, or:  powershell -ExecutionPolicy Bypass -File scripts\set-opencode-login.ps1
 # Asks for the new username and password here, sends them over SSH on stdin (never on a command line or
-# in a file on this laptop), writes C:\AI\secrets\opencode-username.txt / opencode-password.txt on the
+# in a file on this laptop), writes C:\Northstar\Engine\secrets\opencode-username.txt / opencode-password.txt on the
 # desktop. The sign-in gate checks it at the next sign-in. -Check only tests the connection.
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
