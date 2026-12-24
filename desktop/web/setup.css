@@ -2,6 +2,31 @@
 html[data-accent] { --rose: var(--accent); --amber: color-mix(in oklab, var(--accent), #ffd9a0 45%); --violet: color-mix(in oklab, var(--accent), #6a5cff 45%);
   --grad: linear-gradient(115deg, var(--amber) 0%, var(--rose) 48%, var(--violet) 100%); }
 
+/* Size (welcome screen > Your way, core.js setDensity): no attribute = Spacious, the original sizes. Moderate and Tight
+   make Studio's controls and the mode tabs shorter and closer together; text stays readable and taps stay easy.
+   The welcome screen's preview uses the same classes, so what it shows is what you get. */
+html[data-density="moderate"] .composer { gap: 16px; padding: 18px; }
+html[data-density="moderate"] .panel { gap: 16px; }
+html[data-density="moderate"] .field { gap: 8px; }
+html[data-density="moderate"] .seg button { height: 31px; }
+html[data-density="moderate"] .panel textarea.text { min-height: 100px; }
+html[data-density="moderate"] .ratio { height: 50px; gap: 5px; }
+html[data-density="moderate"] .go { height: 50px; }
+html[data-density="moderate"] .go-wrap { margin: 0 -18px -18px; padding: 20px 18px calc(18px + var(--safe-b)); }
+html[data-density="moderate"] .modes button { height: 30px; }
+html[data-density="tight"] .composer { gap: 12px; padding: 14px; }
+html[data-density="tight"] .panel { gap: 12px; }
+html[data-density="tight"] .field { gap: 6px; }
+html[data-density="tight"] .seg { padding: 3px; gap: 3px; }
+html[data-density="tight"] .seg button { height: 28px; font-size: 12.5px; }
+html[data-density="tight"] .panel textarea.text { min-height: 80px; font-size: 14.5px; padding: 12px 13px 42px; }
+html[data-density="tight"] .ratios { gap: 6px; }
+html[data-density="tight"] .ratio { height: 38px; flex-direction: row; gap: 7px; font-size: 11.5px; }
+html[data-density="tight"] .ratio .glyph { transform: scale(.75); }
+html[data-density="tight"] .go { height: 44px; font-size: 14.5px; }
+html[data-density="tight"] .go-wrap { margin: 0 -14px -14px; padding: 16px 14px calc(14px + var(--safe-b)); }
+html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
+
 .welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; background: var(--bg);
   padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + var(--safe-b)); }
 /* The app's star field fills the whole screen behind the card (base.css .starfield). */
@@ -91,6 +116,14 @@ html[data-accent] { --rose: var(--accent); --amber: color-mix(in oklab, var(--ac
 .wc-more > summary { cursor: pointer; font-size: 13.5px; font-weight: 550; padding: 4px 0; }
 .wc-more > :not(summary) { margin-top: 8px; }
 .wc-foot { display: flex; justify-content: flex-end; gap: 8px; }
+/* Size picker and its live preview: a small copy of Studio's composer drawn with Studio's own classes (not clickable). */
+.wc-size { display: flex; flex-direction: column; gap: 10px; }
+.wc-size-t b { display: block; font-size: 13.5px; font-weight: 550; }
+.wc-size-t small { display: block; margin-top: 1px; font-size: 12px; color: var(--faint); }
+.wc-size .seg { max-width: 420px; }
+.wc-preview { width: min(404px, 100%); align-self: center; pointer-events: none; user-select: none; }
+.wc-preview .composer { position: relative; top: 0; max-height: none; overflow: visible; box-shadow: none; }
+.wc-preview .go-wrap { position: relative; border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .wc-foot .btn { min-width: 110px; }
 .fit-scan { display: flex; align-items: center; gap: 18px; padding: 18px; border-radius: 14px; border: 1px solid var(--line);
   background: radial-gradient(120% 140% at 0% 50%, color-mix(in srgb, var(--rose) 14%, transparent), transparent 60%), rgba(0,0,0,.25); }

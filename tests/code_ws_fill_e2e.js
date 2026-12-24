@@ -28,7 +28,7 @@ async function run(browser, name, opts, insets) {
   const frame = await (await page.waitForSelector('.ws-stage iframe', { timeout: 30000 })).contentFrame();
   await frame.waitForSelector('main', { timeout: 60000 }); await page.waitForTimeout(3000);
   const outer = await page.evaluate(() => { const r = e => e && e.getBoundingClientRect(); const s = r(document.querySelector('.ws-stage')), t = r(document.querySelector('.siderail'));
-    return { stage: [Math.round(s.top), Math.round(s.bottom)], rail: t ? [Math.round(t.top), Math.round(t.bottom)] : null, mobile: innerWidth <= 900 }; });
+    return { stage: [Math.round(s.top), Math.round(s.bottom)], rail: t ? [Math.round(t.top), Math.round(t.bottom)] : null, mobile: innerWidth <= 640 }; });
   const inner = await frame.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect();
     return { framed: document.documentElement.classList.contains('northstar-framed'), top: Math.round(m.top), bottom: Math.round(innerHeight - m.bottom) }; });
   await page.screenshot({ path: path.join(OUT, `wsfill-${name}.png`) });

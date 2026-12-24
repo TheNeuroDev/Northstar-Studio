@@ -1,8 +1,8 @@
 {
   "_readme": "Copy to C:\\Northstar\\Engine\\config\\northstar.json on the desktop (not deployed by deploy.ps1, not in git). Restart the gateway after changing it.",
   "publicHost": "YOUR-DESKTOP.YOUR-TAILNET.ts.net",
-  "brand": { "appName": "Northstar", "shortName": "Northstar", "slug": "northstar", "accent": "" },
-  "_look_readme": "brand.accent: your own color as #rrggbb, empty = the built-in colors. startView: studio, chat, code, or empty = where you left off. setupDone: true = the welcome screen does not open by itself. The welcome screen sets these.",
+  "brand": { "appName": "Northstar", "shortName": "Northstar", "slug": "northstar", "accent": "", "density": "" },
+  "_look_readme": "brand.accent: your own color as #rrggbb, empty = the built-in colors. brand.density: how roomy the controls are: empty = spacious, moderate or tight. startView: studio, chat, code, or empty = where you left off. setupDone: true = the welcome screen does not open by itself. The welcome screen sets these.",
   "startView": "",
   "setupDone": false,
   "_engine_readme": "Chat and Code engine: llama (llama.cpp, default) or magnitude (Magnitude, magnitude.dev). Set it in the page: Manage > Chat & Code engine. magnitude.chat / code: Magnitude model IDs (code empty = chat's). exe empty = found automatically. Applies at the next model load.",

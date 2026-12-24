@@ -2,7 +2,7 @@
 // GPU button), at any window width and with long engine names. Fake gateway, no desktop, no GPU.
 //   node tests\topbar_fit_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\topbar-*.png
 // Checks, for widths from phone to wide desktop and two engine labels: no tab overlaps the pills, every tab is fully
-// on screen (or the tab row scrolls on phones), the page below starts under the bar (--top-h), no script errors.
+// on screen (or the tab row scrolls on phones, 640 px and under), the page below starts under the bar (--top-h), no script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium } = pw;
 const fs = require('fs'), path = require('path');
@@ -39,7 +39,7 @@ const gateway = engine => async route => {
   let browser;
   try { browser = await chromium.launch({ headless: true, channel: 'msedge' }); } catch { browser = await chromium.launch({ headless: true }); }
   let fails = 0, runs = 0;
-  for (const engine of ['llm', 'code']) for (const width of [390, 700, 900, 901, 950, 1000, 1100, 1240, 1300, 1600, 1900]) {
+  for (const engine of ['llm', 'code']) for (const width of [390, 640, 641, 700, 760, 860, 900, 901, 950, 1000, 1100, 1240, 1300, 1600, 1900]) {
     runs++;
     const ctx = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: 'dark' });
     await ctx.route('**/*', gateway(engine));
@@ -62,7 +62,7 @@ const gateway = engine => async route => {
     });
     const bad = [];
     if (r.overlap) bad.push('a tab overlaps the pills');
-    if (width > 900 && (r.scrolls || r.cut)) bad.push('tabs cut off');
+    if (width > 640 && (r.scrolls || r.cut)) bad.push('tabs cut off');
     if (Math.abs(r.topH - r.barH) > 1) bad.push(`--top-h ${r.topH} != bar ${r.barH}`);
     if (errs.length) bad.push('script errors: ' + errs.join(' | '));
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `topbar-${engine}-${width}.png`), clip: { x: 0, y: 0, width, height: 150 } });
