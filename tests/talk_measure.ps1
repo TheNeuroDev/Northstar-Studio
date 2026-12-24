@@ -10,6 +10,7 @@
 param([string]$Base = $(if ($env:NORTHSTAR_URL) { $env:NORTHSTAR_URL.TrimEnd('/') } else { (. (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') }),
       [string]$Voice = '')
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Net.Http   # Windows PowerShell 5.1 does not load it by itself
 $fail = 0
 function Check($ok, $what) { Write-Host ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what); if (-not $ok) { $script:fail++ } }
 function Get($p) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "$Base$p" }
