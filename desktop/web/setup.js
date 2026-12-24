@@ -1,18 +1,18 @@
 // Northstar page: welcome screen, shown by itself on the first start (UI.setup) and from Manage > Run setup again.
-// Five steps, each can be skipped, and every choice is an ordinary setting that can be changed later.
+// Six steps, each can be skipped, and every choice is an ordinary setting that can be changed later.
 // Gateway: gw\setup.ps1 (/gw/setup); models go through /gw/models* and fit.js.
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
-  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your way', prefs], ['Ready', ready]];
+  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
   let step = 0, info = null, models = null, name0 = '', poll = null, again = false;
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
   const say = e => toast(e.message, 'error', 5200);
 
   async function open(opts = {}) {
-    again = !!opts.again; step = 0; name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+    again = !!opts.again; step = Math.max(0, STEPS.findIndex(x => x[1].name === opts.step)); name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this PC…'));
     try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); sizes(); }
     catch (e) {
@@ -123,6 +123,19 @@ const Setup = (() => {
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
+  // Studio's models, searched live for this PC (picker.js, gw\picker.ps1), one picker per feature. Once each has a pick
+  // downloading or is skipped, setup moves on; Next moves on at any time.
+  const FEATURES = [['image', 'Image'], ['video', 'Video']];
+  function studio(body) {
+    title(body, 'Pick your Studio models', 'Studio makes pictures and videos with models on this PC. These are current models that fit it, found just now. Pick one for each, or skip one and add it later in Manage.');
+    const left = new Set(FEATURES.map(f => f[0]));
+    for (const [key, name] of FEATURES) {
+      const box = el('div', 'pk-feature'); box.dataset.feature = key;
+      const done = note => { box.replaceChildren(el('small', 'md-note', note)); left.delete(key); if (!left.size) { step = STEPS.findIndex(x => x[1] === prefs); draw(); } };
+      body.append(el('h3', null, name), box);
+      Picker.mount(box, { feature: key, onStarted: n => done(`Downloading ${n}. It keeps going while you finish setup.`), onSkip: () => done(`${name} skipped. You can add a model later in Manage.`) });
+    }
+  }
   function model(body) {
     title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');
     const have = models.llm.files.filter(f => !f.vision), now = el('div', 'md-list');

@@ -147,3 +147,12 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
   .wc-ping { flex-direction: column; align-items: stretch; }
   .wc-qr { align-self: center; width: 180px; }
 }
+/* Studio model picks (picker.js) */
+.pk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pk-tag { padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--surface-3); border: 1px solid var(--line-2); color: var(--muted); }
+.pk-tag.pk-new { color: var(--ok); border-color: rgba(74,222,128,.35); background: rgba(74,222,128,.12); }
+.pk-tag.pk-warn { color: var(--warn); border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.10); }
+.pk-why { color: var(--warn); }
+.pk-link { font-size: 12px; color: var(--muted); }
+.pk-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pk-own select, .pk-own input { margin: 6px 6px 6px 0; }

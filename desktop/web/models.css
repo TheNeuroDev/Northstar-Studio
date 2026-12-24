@@ -38,6 +38,7 @@
 .md-group > .md-list { padding: 0 10px 10px; }
 .md-group .md-row { background: var(--surface-2); }
 .md-inuse { align-self: flex-start; margin-top: 2px; padding: 3px 9px; border-radius: 6px; background: rgba(74,222,128,.14); border: 1px solid rgba(74,222,128,.35); color: var(--ok); font-size: 12px; font-weight: 600; }
+.md-inuse.idle { background: var(--surface-3); border-color: var(--line-2); color: var(--muted); }
 .md-vision { align-self: flex-start; margin-top: 2px; padding: 3px 9px; border-radius: 6px; background: rgba(141,107,255,.14); border: 1px solid rgba(141,107,255,.35); color: var(--violet); font-size: 12px; font-weight: 600; }
 .md-sub { margin-top: 6px; font-size: 12.5px; font-weight: 550; color: var(--muted); }
 /* "Suggested for this PC" (llmfit, fit.js). */
@@ -56,8 +57,12 @@
 /* Chat & Code engine (llama.cpp or Magnitude): the choice, its pros and cons, Magnitude's settings. */
 .md-engine { display: flex; flex-direction: column; gap: 10px; }
 .md-engine .seg button { flex: 1; }
-.md-eng-info { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
-.md-eng-info p { margin: 0; }
+.md-eng-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.md-eng-title { font-size: 13.5px; font-weight: 550; }
+.md-eng-about { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.md-eng-info { display: flex; flex-direction: column; gap: 8px; }
+.md-eng-info > summary { cursor: pointer; font-size: 13px; font-weight: 550; color: var(--muted); padding: 2px 0; }
+.md-eng-info[open] > summary { margin-bottom: 4px; }
 .md-eng-l b { font-size: 12.5px; font-weight: 600; }
 .md-eng-l.good b { color: var(--ok); }
 .md-eng-l.watch b { color: var(--warn); }
@@ -72,7 +77,8 @@
 .md-eng-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* Manage > Uninstall Northstar */
 .md-uninstall { padding-top: 8px; border-top: 1px solid var(--line); }
-.md-uninstall .btn { align-self: flex-start; }
+.md-end { display: flex; flex-wrap: wrap; gap: 8px; }
+.md-end .btn { flex: 0 0 auto; }
 .un-plan { margin: 0; max-height: 40vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); font: 12px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .un-plan[hidden], .un-cmd[hidden], .un-do[hidden] { display: none; }
 .un-cmd { display: flex; align-items: center; gap: 8px; }

@@ -19,6 +19,7 @@ function Get-PageConfig {
     $r = Get-UiConfig
     $r.startView = Get-StartView
     $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
+    $r.skipped = @($NorthstarCfg['skipped'] | Where-Object { $_ } | ForEach-Object { [string]$_ })   # Studio hides these modes while they have no model
     return $r
 }
 # Changes keys in northstar.json and keeps the rest. A file that exists but can't be read is left alone (it may hold
@@ -57,7 +58,7 @@ function Setup-Checks {
     & $add 'music' 'Music' 'Makes songs from a description.' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'clip' 'Clip' 'Cuts short captioned clips from a video.' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.'
     & $add 'cad' 'Model (3D CAD)' 'Designs 3D parts you can print.' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
-    & $add 'code' 'Code workspace' 'Lets your model write and run code in projects.' $i['code'] 'Install Tailscale and sign in, then run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder).'
+    & $add 'code' 'Code workspace' 'Lets your model write and run code in projects.' $i['code'] 'Run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder). Tailscale is only needed to use it from your phone or laptop.'
     return , $list.ToArray()
 }
 # Deletes a renamed part folder off the main loop, then answers.

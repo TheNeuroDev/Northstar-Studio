@@ -67,6 +67,8 @@ function gateway() {
     const page = await ctx.newPage(); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
     await page.goto(ORIGIN + '/#chat', { waitUntil: 'domcontentloaded' });
+    // Chat opens on a new chat, so pick the test chat from the list (a drawer on phones, so no real tap).
+    await page.waitForSelector('.chat-item', { state: 'attached', timeout: 20000 }); await page.evaluate(() => document.querySelector('.chat-item').click());
     await page.waitForFunction(() => document.querySelectorAll('#msgs .msg').length === 2, { timeout: 20000 });
     await page.waitForTimeout(600);
     return { ctx, page, errs, gw };

@@ -551,6 +551,7 @@
         <button class="icon-btn rail-btn" id="railBtn" type="button" aria-label="Show chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
         <div class="chat-title" id="chatTitle">New chat</div>
         <span class="chip" id="chatModel">Local model</span>
+        <button class="icon-btn vc-btn" id="voiceChatBtn" type="button" title="Voice chat: speak and hear the answer" aria-label="Voice chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg><span>Voice chat</span></button>
         <button class="icon-btn" id="chatNewBtn" type="button" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/></svg></button>
         <button class="icon-btn" id="chatSetBtn" type="button" title="Chat settings" aria-label="Chat settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
       </div>
@@ -573,7 +574,7 @@
             <div class="attach-row" id="attachRow"></div>
             <textarea id="chatInput" rows="1" placeholder="Message Northstar…" aria-label="Message"></textarea>
             <div class="chat-tools">
-              <button class="icon-btn" id="attachBtn" type="button" title="Attach an image" aria-label="Attach an image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
+              <button class="icon-btn" id="attachBtn" type="button" title="Attach a file" aria-label="Attach a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
               <button class="pill" id="thinkBtn" type="button" aria-pressed="false" title="Let the model reason before it answers (slower, better on hard questions)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>Think</button>
               <div class="model-pick" id="modelPick">
                 <button class="pill" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelPop" title="Switch the model Chat runs on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg><span id="modelBtnName">Local model</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -597,7 +598,7 @@
                   <p id="ctxNote">Counted after each reply.</p>
                 </div>
               </div>
-              <button class="icon-btn" id="talkBtn" type="button" title="Talk: speak and hear the answer" aria-label="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
+              <button class="icon-btn mic-btn" id="micBtn" type="button" title="Speak to type" aria-label="Speak to type" aria-pressed="false" data-state="idle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
               <button class="send" id="sendBtn" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg></button>
             </div>
           </div>
@@ -723,6 +724,7 @@
                   <label class="toggle"><span><b>Use memory</b><small id="agMemNote">Shared with Chat.</small></span><input type="checkbox" id="agMem"><span class="switch"></span></label>
                   <label class="toggle"><span><b>Save memories automatically</b><small>The agent saves preferences and decisions worth keeping by itself. A web page could get it to save something too: check the notes now and then.</small></span><input type="checkbox" id="agMemAuto"><span class="switch"></span></label>
                 </div>
+                <button class="btn mem-open" id="agMemOpen" type="button">Open memory</button>
               </div>
               <div class="ag-addons-head"><span><b>Your profile</b><small>Your own words for the agent: who you are, how you like answers, rules to follow. Used from its next message.</small></span></div>
               <textarea class="text-input ag-profile" id="agProfile" rows="6" maxlength="20000" aria-label="Your profile for the agent" placeholder="For example: I'm new to coding, so explain things simply. Keep answers short. Ask before deleting anything."></textarea>
@@ -837,10 +839,10 @@
 </dialog>
 
 <!-- Talk: push-to-talk voice chat in the open Chat (talk.js) -->
-<div class="talk" id="talkView" role="dialog" aria-modal="true" aria-label="Talk" hidden>
+<div class="talk" id="talkView" role="dialog" aria-modal="true" aria-label="Voice chat" hidden>
   <div class="talk-top">
     <select id="talkVoice" aria-label="Voice"><option value="">Built-in voice</option></select>
-    <button class="icon-btn" id="talkClose" type="button" title="Close Talk" aria-label="Close Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button class="icon-btn" id="talkClose" type="button" title="Close Voice chat" aria-label="Close Voice chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div class="talk-cap"><p class="you" id="talkYou"></p><p class="bot" id="talkBot"></p></div>
   <button class="talk-orb" id="talkOrb" type="button" aria-label="Hold to talk" data-state="idle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
@@ -887,11 +889,11 @@
     <div class="field"><div class="label"><span>Persona</span></div><div class="seg" id="presetSeg"></div><p class="preset-note" id="presetNote"></p></div>
     <div class="field"><div class="label"><span>System prompt</span><small>this chat</small></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
     <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"><p class="hint">0.7 is the default. Lower stays close to your prompt; higher is more playful and unpredictable.</p></div>
-    <div class="field mem"><div class="label"><span>Memory</span><span id="memCount">every chat</span></div>
-      <label class="toggle"><span><b>Use memory</b><small>Notes below are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
-      <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself. Delete any note here.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
-      <div class="mem-list" id="memList"></div>
-      <div class="mem-add"><input class="text-input" id="memNew" type="text" maxlength="1000" placeholder="Add something to remember" autocomplete="off"><button class="btn inline" id="memAddBtn" type="button">Add</button></div>
+    <div class="field"><div class="label"><span>Attachments</span><span>every chat</span></div>
+      <div class="att-set"><label>Video frames sent<input class="text-input" type="number" id="attFrames" min="2" max="16" step="1" inputmode="numeric"></label><label>Longest audio, in seconds<input class="text-input" type="number" id="attAudio" min="10" max="600" step="10" inputmode="numeric"></label></div>
+      <p class="hint">Text, code and PDFs go to any model as text. A video goes as pictures taken across the clip, only to a model that can see; more frames show more and use more of its context. Audio goes only to a model that can hear.</p></div>
+    <div class="field mem"><div class="label"><span>Memory</span><span id="memSummary">every chat</span></div>
+      <button class="btn mem-open" id="memOpen" type="button">Open memory</button>
     </div>
   </div>
 </dialog>
@@ -1002,11 +1004,10 @@
 <dialog class="sheet" id="modelsSheet" aria-label="Models and files">
   <div class="sheet-head"><h3>Models <em>&amp; files</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body md-body">
-    <section><button class="btn" id="mdSetup" type="button">Run setup again</button></section>
-    <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
-    <section id="mdLlmEngSec"><h4>Chat &amp; Code engine</h4><div id="mdLlmEngine" class="md-engine"></div></section>
-    <section><h4>Chat &amp; Code models</h4><div id="mdLlm" class="md-list"></div></section>
-    <section><h4>Image &amp; video models</h4><div id="mdImage" class="md-list"></div></section>
+    <!-- Order: what you use most first (the models in use and how to change them), adding models, then what's on the
+         disk, then the rare and risky things (setup, uninstall). models.js fills each list. -->
+    <section id="mdLlmEngSec"><h4>Chat &amp; Code</h4><div id="mdLlmEngine" class="md-engine"></div><b class="md-sub">Models</b><div id="mdLlm" class="md-list"></div></section>
+    <section><h4>Image &amp; video models</h4><button type="button" class="btn" id="mdFindImage">Find an image or video model for this PC</button><div id="mdImage" class="md-list"></div></section>
     <section id="mdEngSec" hidden><h4>Voice, music &amp; Clip models</h4><div id="mdEngines" class="md-list"></div></section>
     <section class="md-add"><h4>Add a model</h4>
       <div class="seg" id="mdKind" role="group" aria-label="Model type"><button type="button" data-kind="llm" aria-pressed="true">Chat / Code</button><button type="button" data-kind="image" aria-pressed="false">Image</button></div>
@@ -1019,7 +1020,11 @@
       <div class="md-row md-dl" id="mdUpRow" hidden><div class="md-t"><small id="mdUpInfo"></small><div class="md-bar"><i id="mdUpBar"></i></div></div><button class="btn" id="mdUpCancel" type="button">Cancel</button></div>
       <div id="mdDownloads" class="md-list"></div>
     </section>
-    <section class="md-uninstall"><h4>Uninstall</h4><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></section>
+    <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
+    <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
+      <div class="md-end"><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></div>
+      <small class="md-note">Setup shows this PC's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
+    </section>
   </div>
 </dialog>
 
@@ -1078,9 +1083,27 @@
     <ul class="cost-rows" id="costRows"></ul>
   </div>
 </dialog>
+<!-- Memory (chat.js Mem): notes Chat and Code are given, grouped by topic. Opened from Chat settings and Code settings.
+     Last of the sheets on purpose: toast() shows in the last open dialog, so Undo lands here, not in the sheet under it. -->
+<dialog class="sheet mem-sheet" id="memSheet" aria-label="Memory">
+  <div class="sheet-head"><h3>Your <em>memory</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body mem-body">
+    <div class="toggles">
+      <label class="toggle"><span><b>Use memory</b><small>Notes here are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
+      <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself, and files each under a topic.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
+    </div>
+    <p class="mem-off" id="memOff" hidden></p>
+    <div class="mem-main" id="memMain">
+      <div class="mem-tools"><input class="text-input" id="memSearch" type="search" placeholder="Search your notes" autocomplete="off" aria-label="Search your notes"><span class="mem-count" id="memCount"></span></div>
+      <div class="mem-add"><input class="text-input" id="memNew" type="text" maxlength="1000" placeholder="Add something to remember" autocomplete="off"><select class="text-input" id="memNewTopic" aria-label="Topic"></select><button class="btn inline" id="memAddBtn" type="button">Add</button></div>
+      <div class="mem-list" id="memList"></div>
+      <button class="btn danger mem-clear" id="memClear" type="button" hidden>Clear all</button>
+    </div>
+  </div>
+</dialog>
 <input type="file" id="upFiles" multiple hidden>
 <input type="file" id="upDir" multiple webkitdirectory hidden>
-<input type="file" id="chatFile" accept="image/*" multiple hidden>
+<input type="file" id="chatFile" accept="image/*,text/*,application/pdf,.pdf,.md,.csv,.json" multiple hidden>
 <input type="file" id="imgFile" accept="image/*" hidden>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -1093,13 +1116,17 @@
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>
 <script src="/cad-open.js"></script>
+<script src="/modelstates.js"></script>
 <script src="/views.js"></script>
+<script src="/chat-attach.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>
+<script src="/dictate.js"></script>
 <script src="/code.js"></script>
 <script src="/notify.js"></script>
 <script src="/cost.js"></script>
 <script src="/fit.js"></script>
+<script src="/picker.js"></script>
 <script src="/models.js"></script>
 <script src="/setup.js"></script>
 <script src="/main.js"></script>
