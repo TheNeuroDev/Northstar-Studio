@@ -47,12 +47,12 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-body > .btn { align-self: flex-start; }
 .wc-body h2 { margin: 0; font-size: clamp(26px, 5vw, 36px); line-height: 1.1; letter-spacing: -.03em; font-weight: 600; outline: 0; }
 .wc-body h3 { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
-.wc-note { margin: 0 0 6px; color: var(--muted); }
+.wc-note { margin: 0 0 6px; color: var(--muted); line-height: 1.5; }
 .wc-field { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.25); }
 .wc-field[hidden], .wc-body .toggle[hidden] { display: none; }
 .wc-field > span { flex: 1; min-width: 0; }
 .wc-field b { display: block; font-size: 13.5px; font-weight: 550; }
-.wc-field small { display: block; margin-top: 1px; font-size: 12px; color: var(--faint); }
+.wc-field small { display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.4; color: var(--faint); }
 .wc-field .text-input { width: 190px; flex-shrink: 0; }
 .wc-group { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.25); }
 .wc-group > .toggle { border: 0; background: transparent; }
