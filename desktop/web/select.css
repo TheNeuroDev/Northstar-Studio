@@ -71,7 +71,10 @@ dialog.priv-sheet { width: min(520px, calc(100vw - 32px)); }
 
 /* phone pings sheet */
 .notify-btn.on { color: var(--accent, var(--text)); }
-.nt { display: flex; flex-direction: column; gap: 18px; }
+.nt, #ntSetup { display: flex; flex-direction: column; gap: 18px; }
+#ntSetup[hidden] { display: none; }
+.wc-qr.nt-qr { width: 156px; margin: 10px 0; }
+.wc-qr.nt-qr:empty { display: none; }
 .nt-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
 .nt-steps a { color: var(--text); }
 .nt-topic { display: flex; align-items: center; gap: 8px; margin-top: 6px; }

@@ -20,7 +20,7 @@ function gateway(S) {
     if (p === '/gw/status') {
       const t = total();
       return json({ engine: 'off', ready: false, llm: false, code: false, busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {},
-        cost: S.rate.enabled ? { today_c: t.jobs_c, idle_c: t.idle_c, all_c: t.cents, count: S.rate.count, w: 80 } : null });
+        cost: S.rate.enabled ? { today_c: t.jobs_c, idle_c: t.idle_c, all_c: t.cents, count: S.rate.count, w: 80 } : null, ...(S.live || {}) });
     }
     if (p === '/gw/energy') return json(summary());
     if (p === '/gw/energy/rate' && m === 'POST') {
@@ -53,6 +53,21 @@ function gateway(S) {
     ok(await page.textContent('#costPillVal') === '2.00¢', `${sz}: the button counts Northstar's work by default`);
     await page.click('#costPill'); await page.waitForSelector('#costSheet[open]'); await page.waitForTimeout(300);
     ok(/2\.00¢/.test(await page.textContent('#costBig')) && /work/.test(await page.textContent('#costBig')), `${sz}: the sheet leads with the work cost`);
+    // Right now: idle, a model loaded and waiting, loading, working.
+    const liveIs = async (state, re, what) => { await page.evaluate(() => refreshStatus()); await page.waitForTimeout(150);
+      ok(await page.getAttribute('#costLive', 'data-state') === state && re.test(await page.textContent('#costLive')), `${sz}: right now: ${what}`); };
+    await liveIs('idle', /Northstar is idle.*Nothing loaded/, 'idle with nothing loaded says so');
+    S.live = { engine: 'llm', ready: true, llm: true, chat_model: 'Test Chat 9B', parked: false };
+    await liveIs('loaded', /Chat model \(Test Chat 9B\) loaded.*not working on anything/, 'a loaded model waiting is told apart from working');
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-cost-loaded.png`) });
+    S.live = { engine: 'off', parked: false, switching: { engine: 'image', stage: 'engine', elapsed: 3 } };
+    await liveIs('loading', /Loading the Studio image model/, 'loading a model');
+    S.live = { engine: 'music', ready: true, busy: 1, parked: false, running: [{ id: 't1', kind: 'music', title: 'x' }] };
+    await liveIs('working', /Making a song.*Music model/, 'a job running names what it makes');
+    S.live = { engine: 'llm', ready: true, llm: true, chat_model: 'Test Chat 9B', answering: 1, parked: false };
+    await liveIs('working', /Answering in Chat/, 'a chat answer being written counts as working');
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-cost-working.png`) });
+    S.live = null; await page.evaluate(() => refreshStatus());
     await page.click('#costRate summary'); await page.waitForTimeout(200);
     ok(await page.inputValue('#ratePrice') === '20' && !(await page.$('#rateSupply')) && !(await page.$('#rateDelivery')), `${sz}: one price box, no supply or delivery`);
     await shot('work');

@@ -15,7 +15,7 @@ img { display: block; max-width: 100%; }
 
 /* ---------- ambient background: the star field ---------- */
 /* One shared, reusable background: <div class="starfield"></div> in any box (the page's .ambient, the welcome screen).
-   Faint stars in two tiled layers (the nearer one twinkles), tinted by your color (--rose), with a soft glow of it.
+   Still stars in two tiled layers, tinted by your color (--rose), with a soft glow of it.
    Themes can restyle it here; nothing else draws the background. */
 .ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .starfield { position: absolute; inset: 0; pointer-events: none; overflow: hidden;
@@ -23,15 +23,16 @@ img { display: block; max-width: 100%; }
     radial-gradient(70% 50% at 0% 100%, color-mix(in srgb, var(--violet) 12%, transparent), transparent 70%), var(--bg); }
 .starfield::before, .starfield::after { content: ''; position: absolute; inset: 0; }
 .starfield::before { background-image: radial-gradient(1px 1px at 231px 238px, rgba(255,255,255,0.53), transparent), radial-gradient(1.2px 1.2px at 97px 94px, rgba(255,255,255,0.52), transparent), radial-gradient(1px 1px at 95px 48px, rgba(255,255,255,0.46), transparent), radial-gradient(1.2px 1.2px at 46px 21px, rgba(255,255,255,0.69), transparent), radial-gradient(1.2px 1.2px at 231px 80px, rgba(255,255,255,0.36), transparent), radial-gradient(1px 1px at 32px 30px, rgba(255,255,255,0.42), transparent), radial-gradient(1px 1px at 123px 15px, rgba(255,255,255,0.46), transparent), radial-gradient(1.2px 1.2px at 100px 119px, rgba(255,255,255,0.45), transparent), radial-gradient(1px 1px at 2px 43px, rgba(255,255,255,0.58), transparent), radial-gradient(1.2px 1.2px at 208px 42px, rgba(255,255,255,0.44), transparent), radial-gradient(1px 1px at 117px 147px, rgba(255,255,255,0.37), transparent), radial-gradient(1px 1px at 55px 205px, rgba(255,255,255,0.65), transparent), radial-gradient(1px 1px at 197px 34px, rgba(255,255,255,0.65), transparent), radial-gradient(1px 1px at 0px 109px, rgba(255,255,255,0.67), transparent); background-size: 260px 260px; opacity: .8; }
-.starfield::after { background-image: radial-gradient(1.8px 1.8px at 26px 240px, rgba(255,255,255,0.94), transparent), radial-gradient(1.4px 1.4px at 203px 214px, rgba(255,255,255,0.8), transparent), radial-gradient(2.2px 2.2px at 101px 398px, rgba(255,255,255,0.69), transparent), radial-gradient(1.8px 1.8px at 44px 159px, rgba(255,255,255,0.61), transparent), radial-gradient(1.4px 1.4px at 209px 388px, rgba(255,255,255,0.65), transparent), radial-gradient(1.4px 1.4px at 361px 51px, rgba(255,255,255,0.62), transparent), radial-gradient(1.4px 1.4px at 408px 249px, rgba(255,255,255,0.84), transparent); background-size: 420px 420px; animation: twinkle 5s ease-in-out infinite alternate; }
+.starfield::after { background-image: radial-gradient(1.8px 1.8px at 26px 240px, rgba(255,255,255,0.94), transparent), radial-gradient(1.4px 1.4px at 203px 214px, rgba(255,255,255,0.8), transparent), radial-gradient(2.2px 2.2px at 101px 398px, rgba(255,255,255,0.69), transparent), radial-gradient(1.8px 1.8px at 44px 159px, rgba(255,255,255,0.61), transparent), radial-gradient(1.4px 1.4px at 209px 388px, rgba(255,255,255,0.65), transparent), radial-gradient(1.4px 1.4px at 361px 51px, rgba(255,255,255,0.62), transparent), radial-gradient(1.4px 1.4px at 408px 249px, rgba(255,255,255,0.84), transparent); background-size: 420px 420px; opacity: .8; }
 /* A slight hue of your color over the stars. */
 .starfield > i { position: absolute; inset: 0; background: color-mix(in srgb, var(--rose) 22%, transparent); mix-blend-mode: soft-light; }
-@keyframes twinkle { from { opacity: .35; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .starfield::after { animation: none; opacity: .8; } }
-html.away *, html.away *::before, html.away *::after { animation-play-state: paused !important; }   /* page hidden (archive.js): no twinkle */
-.vignette { position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 0%, transparent 40%, rgba(7,7,10,.85) 100%); }
-.grain { position: absolute; inset: -50%; opacity: .07; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+/* The stars stay still. Now and then a shooting star crosses one spot (sky.js adds it; none with reduced motion). */
+.starfield .shoot { position: absolute; width: 150px; height: 2px; border-radius: 2px; transform-origin: 100% 50%; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rose) 55%, #fff) 70%, #fff);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--rose) 80%, #fff)); animation: shoot 1.2s cubic-bezier(.3,.6,.4,1) forwards; }
+@keyframes shoot { 0% { opacity: 0; transform: rotate(var(--a)) translateX(0) scaleX(.3); } 15% { opacity: 1; }
+  70% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(380px) scaleX(1); } }
+html.away *, html.away *::before, html.away *::after { animation-play-state: paused !important; }   /* page hidden (archive.js) */
 
 
 /* ---------- header ---------- */

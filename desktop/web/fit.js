@@ -104,9 +104,16 @@ const Fit = (() => {
     head.append(uses, sel, q); box.replaceChildren(...(opts.simple ? [] : [head]), body);
 
     const mark = () => { for (const b of uses.children) b.setAttribute('aria-pressed', b.dataset.use === use); };
+    // Setup's waiting state: a sweep over a small star chart, so it reads as working rather than stuck.
+    function scanning() {
+      const w = el('div', 'fit-scan'), dial = el('div', 'fit-dial'), t = el('div', 'fit-scan-t'); w.setAttribute('role', 'status');
+      dial.append(el('i', 'fit-sweep'), el('b', 'fit-north'));
+      t.append(el('b', null, 'Checking what fits this PC'), el('small', null, 'Matching models to your graphics card, memory and free space.'));
+      w.append(dial, t); return w;
+    }
     async function load() {
       mark();
-      body.replaceChildren(el('div', 'ag-empty', 'Checking what fits this PC…'));
+      body.replaceChildren(opts.simple ? scanning() : el('div', 'ag-empty', 'Checking what fits this PC…'));
       try { res = await req('/gw/models/fit'); draw(); }
       catch (e) { body.replaceChildren(el('div', 'ag-empty', 'llmfit could not run: ' + e.message)); }
     }
