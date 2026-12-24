@@ -26,7 +26,7 @@ $ID = 'hf:example/Test-Model-GGUF/Test-Model-Q4_K_M.gguf'
 
 try {
     [IO.File]::WriteAllText("$cfgDir\northstar.json", '{"publicHost":"pc.example.ts.net"}'); $NorthstarCfg = Get-NorthstarCfg
-    [IO.File]::WriteAllText("$cfgDir\chat-model.json", '{"gguf":"C:\\AI\\models\\chat.gguf","ctx":65536}')
+    [IO.File]::WriteAllText("$cfgDir\chat-model.json", '{"gguf":"C:\\Northstar\\Engine\\models\\chat.gguf","ctx":65536}')
     $c = Get-LlmCfg 'chat'
     Check 'llama.cpp is the default engine' ((Get-LlmEngine).engine -eq 'llama' -and $c.engine -eq 'llama' -and (Get-LlmSig $c) -like '*chat.gguf*')
     [void](Handle-Models $null 'GET' '/gw/models/engine')
