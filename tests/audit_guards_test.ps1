@@ -17,7 +17,6 @@ $OriginOk = '^https?://(desk\.example\.ts\.net|127\.0\.0\.1|localhost)(:\d+)?$'
 $BodyMax = 1000; $UploadPartial = '\.northstar-upload$'; $LlmJobs = New-Object System.Collections.ArrayList
 $Code = 'http://127.0.0.1:9'
 function Log($m) {}
-foreach ($s in 180, 192, 512) { [IO.File]::WriteAllText("$Web\$(if ($s -eq 180) { 'apple-touch-icon' } else { "icon-$s" }).png", '') }   # so http.ps1 draws none
 . "$gw\http.ps1"
 . "$gw\code.ps1"
 $ModelsSrc = [IO.File]::ReadAllText("$gw\models.ps1", $Utf8)

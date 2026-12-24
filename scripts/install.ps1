@@ -262,6 +262,8 @@ else {
             $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
             $x.IconLocation = "$NsDir\northstar.ico,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
         }
+        # Windows keeps shortcut icons in a cache: ask it to redraw them, so a new icon shows without a sign-out.
+        try { & "$env:WINDIR\System32\ie4uinit.exe" -show 2>$null } catch {}
         Result 'shortcuts' 'ok' "Northstar on your Desktop and in the Start menu$kept"
     } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
 }
