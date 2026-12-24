@@ -32,7 +32,7 @@ function gateway(S) {
     if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
     if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
     if (p === '/gw/code/settings') return json({ websearch: true, webfetch: true, mcp: [], catalog: [], skills: [], folders: [] });
-    if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 5 } });
+    if (p === '/gw/energy') return json({ rate: { price_c: 15, enabled: true, count: 'work' } });
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/code/projects') return json({ projects: [] });
@@ -81,9 +81,19 @@ function gateway(S) {
     ok(d.name === 'Helper.gguf' && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: the download carries the name and what to use it for`);
     ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the model downloads`);
     await page.selectOption('.wc-body select', 'chat'); await page.locator('.toggle', { hasText: 'search the web' }).click();
-    await page.locator('.wc-field', { hasText: 'Electricity price' }).locator('input').fill('20'); await page.keyboard.press('Tab'); await page.waitForTimeout(200);
-    ok(S.set.startView === 'chat' && sent('/gw/code/settings')[0].websearch === false && JSON.stringify(sent('/gw/energy/rate')[0]) === '{"supply_c":20,"delivery_c":5}', `${sz}: start page, web search and price are saved, delivery price is kept`);
-    await shot('4-prefs'); await next(); await page.waitForTimeout(300);
+    const priceBox = page.locator('.wc-field', { hasText: 'Electricity price' }), countBox = page.locator('.wc-field', { hasText: 'What to count' });
+    ok(await priceBox.locator('input').inputValue() === '15' && await countBox.locator('select').inputValue() === 'work', `${sz}: one electricity price box and what to count, from the saved values`);
+    await priceBox.locator('input').fill('20'); await page.keyboard.press('Tab'); await page.waitForTimeout(200);
+    ok(S.set.startView === 'chat' && sent('/gw/code/settings')[0].websearch === false && JSON.stringify(sent('/gw/energy/rate')[0]) === '{"price_c":20}', `${sz}: start page, web search and the one price are saved`);
+    await countBox.locator('select').selectOption('all'); await page.waitForTimeout(200);
+    ok(JSON.stringify(sent('/gw/energy/rate')[1]) === '{"count":"all"}', `${sz}: counting all the time is saved`);
+    await shot('4-prefs');
+    await page.locator('.wc-body .toggle', { hasText: 'Track electricity cost' }).click(); await page.waitForTimeout(200);
+    ok(JSON.stringify(sent('/gw/energy/rate')[2]) === '{"on":false}' && !(await priceBox.isVisible()) && !(await countBox.isVisible()), `${sz}: cost tracking can be switched off, and its boxes hide`);
+    await shot('4-prefs-off');
+    await page.locator('.wc-body .toggle', { hasText: 'Track electricity cost' }).click(); await page.waitForTimeout(200);
+    ok(JSON.stringify(sent('/gw/energy/rate')[3]) === '{"on":true}' && await priceBox.isVisible(), `${sz}: and back on`);
+    await next(); await page.waitForTimeout(300);
     ok(/Helper\.gguf: downloading 1 GB of 20 GB/.test(await page.textContent('.wc-body')), `${sz}: the last step shows the download`);
     S.downloads = []; S.files = [{ path: 'Helper.gguf', bytes: 20 * GB, vision: false, used: ['Chat', 'Code'] }]; await page.waitForTimeout(2400);
     ok(/Chat modelHelper/.test(await page.textContent('.wc-body')), `${sz}: and the model once it is in`);
