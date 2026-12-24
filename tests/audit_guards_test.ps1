@@ -1,4 +1,4 @@
-# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, allowed host names, body limit, path guard, model
+# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, allowed host names, who may use Northstar, body limit, path guard, model
 # download targets, junction-safe project listing and zip, import size limit, hashed script/style links.
 # No desktop, no engines.   powershell -File tests\audit_guards_test.ps1 [-Net]
 # -Net also imports a tiny public GitHub repository with a 100-byte limit (needs the internet).
@@ -36,6 +36,26 @@ try {
     Check 'a rebound host name is not answered' (-not (Host-Allowed 'evil.example') -and -not (Host-Allowed 'evil.example:1240') -and -not (Host-Allowed 'localhost.evil.example'))
     Check 'a look-alike tailnet name is not answered' (-not (Host-Allowed 'desk.example.ts.net.evil.example') -and -not (Host-Allowed 'xdesk.example.ts.net'))
     Check 'no Host header is not answered' (-not (Host-Allowed '') -and -not (Host-Allowed $null))
+
+    # ---- who may use Northstar (gw\agentguard.ps1 Test-Access; the caller trace itself needs Windows) ----
+    $agSrc = [IO.File]::ReadAllText("$gw\agentguard.ps1", $Utf8)
+    $agAst = [Management.Automation.Language.Parser]::ParseInput($agSrc, [ref]$null, [ref]$null)
+    foreach ($fn in 'Test-Access', 'Get-TailnetAllowList') { . ([scriptblock]::Create($agAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
+    $OwnSid = 'S-1-5-21-1-1-1-1001'; $SystemSid = 'S-1-5-18'; function Get-AgentSid { 'S-1-5-21-1-1-1-1002' }
+    function Get-CallerInfo($req) { $script:Caller }
+    $treq = { param($login) [pscustomobject]@{ Headers = @{ 'Tailscale-User-Login' = $login } } }
+    $NorthstarCfg = @{}
+    $Caller = @{ sid = $OwnSid; name = 'msedge' }; Check 'you at this PC are let in' ((Test-Access (& $treq '')) -eq '')
+    $Caller = @{ sid = $SystemSid; name = 'tailscaled' }; Check 'any tailnet account while the list is empty (as before)' ((Test-Access (& $treq 'friend@example.test')) -eq '')
+    $NorthstarCfg = @{ allowedTailnetUsers = @('Me@Example.test') }
+    Check 'a listed tailnet account is let in (any case)' ((Test-Access (& $treq 'me@example.test')) -eq '')
+    Check 'an unlisted account or a tagged device is refused' (((Test-Access (& $treq 'friend@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }; Check 'another Windows user is refused' ((Test-Access (& $treq 'me@example.test')) -ne '')
+    $Caller = @{ sid = $SystemSid; name = 'svchost' }; Check 'another SYSTEM program is refused, even with a forged login' ((Test-Access (& $treq 'me@example.test')) -ne '')
+    $NorthstarCfg = @{ allowOtherWindowsUsers = $true }; $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }
+    Check 'allowOtherWindowsUsers lets other users in' ((Test-Access (& $treq '')) -eq '')
+    $NorthstarCfg = @{}; $Caller = @{ sid = 'S-1-5-21-1-1-1-1002'; name = 'opencode' }; Check "the Code agent's user is left to Test-AgentCaller" ((Test-Access (& $treq '')) -eq '')
+    $Caller = $null; $AccessUntraced = $true; Check 'a caller that cannot be traced is let in (no lock-out)' ((Test-Access (& $treq '')) -eq '')
 
     # ---- path guard ----
     [IO.File]::WriteAllText("$tmp\outside\secret.txt", 'secret'); [IO.File]::WriteAllText("$CodeRoot\demo\sub\a.txt", 'a')
