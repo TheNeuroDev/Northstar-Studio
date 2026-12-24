@@ -38,13 +38,13 @@ Copy `desktop\config\chat-model.example.json` to `C:\Northstar\Engine\config\cha
 ```json
 {
   "name": "My chat model",
-  "gguf": "C:\\\\Northstar\\\\Engine\\models\\YOUR-MODEL.gguf",
+  "gguf": "C:\\Northstar\\Engine\\models\\YOUR-MODEL.gguf",
   "mmproj": "",
   "ctx": 32768,
   "cpu_moe": 0,
   "kv_type": "q8_0",
   "extra_args": "",
-  "server": "C:\\\\Northstar\\\\Engine\\llama.cpp\\llama-server.exe"
+  "server": "C:\\Northstar\\Engine\\llama.cpp\\llama-server.exe"
 }
 ```
 - `mmproj`: the vision projector, if the model has one and you want image input.

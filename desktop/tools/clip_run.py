@@ -1,6 +1,6 @@
 """Run one autoclip job for Northstar Studio's Clip mode and report progress as JSON.
 
-Started by the gateway (gw\\clip.ps1) with the Clip engine's own Python (C:\\\\Northstar\\\\Engine\\clip\\.venv, see
+Started by the gateway (gw\\clip.ps1) with the Clip engine's own Python (C:\\Northstar\\Engine\\clip\\.venv, see
 tools\\setup-clip.ps1). It does what `autoclip clip <url>` does, but writes its progress to a small
 JSON file the gateway polls instead of drawing a terminal progress bar:
 
