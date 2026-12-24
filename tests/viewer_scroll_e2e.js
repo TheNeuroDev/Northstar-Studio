@@ -33,7 +33,9 @@ const gateway = async route => {
 
 (async () => {
   let browser;
-  try { browser = await chromium.launch({ headless: true, channel: 'msedge' }); } catch { browser = await chromium.launch({ headless: true }); }
+  // Real scrollbars: with Playwright's hidden ones, scrollbar-gutter still reserves 15 px, so locking the page would shift it (no real browser does).
+  const opts = { headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] };
+  try { browser = await chromium.launch({ ...opts, channel: 'msedge' }); } catch { browser = await chromium.launch(opts); }
   let fails = 0, runs = 0;
   const report = (name, bad) => { runs++; if (bad.length) fails++; console.log(`${bad.length ? 'FAIL' : 'ok  '} ${name}${bad.length ? ': ' + bad.join('; ') : ''}`); };
   for (const [width, height] of [[390, 844], [860, 900], [1400, 900]]) {
