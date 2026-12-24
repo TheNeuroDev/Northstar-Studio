@@ -55,7 +55,8 @@ const Picker = (() => {
       try {
         const r = await post('/gw/picker/install', { id: p.id, feature });
         UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
-        toast(r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`, 'ok', 5200);
+        const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the PC.` : '';   // one video profile (gw\picker.ps1)
+        toast((r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
         if (opts.onStarted) opts.onStarted(name);
       } catch (e) { toast(e.message, 'error', 6000); }
       b.disabled = false; b.textContent = was;

@@ -263,8 +263,8 @@ function remix(it) {
     setMode('video', false);
     T.video.value = it.prompt || ''; T.video.dispatchEvent(new Event('input'));
     const ar = it.width / it.height; cfg.video.shape = ar > 1.25 ? '16:9' : ar < 0.8 ? '9:16' : '1:1';
-    cfg.video.res = Math.min(it.width, it.height) > 600 ? '704' : '480';
-    const f = it.frames || 49; cfg.video.len = f > 100 ? '5' : f > 60 ? '3' : '2';
+    cfg.video.res = vidRes(Math.min(it.width, it.height) > 600 ? '704' : '480');
+    const sec = (it.frames || 49) / VID_FPS; cfg.video.len = sec > 4 ? '5' : sec > 2.5 ? '3' : '2';
     if (it.seed) { cfg.video.seed = String(it.seed); cfg.video.seedLock = true; }
     if (it.steps) cfg.video.steps = it.steps;
     const parent = it.parent && S.gallery.find(g => g.id === it.parent); if (parent) setSourceItem('video', parent);

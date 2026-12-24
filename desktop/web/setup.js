@@ -123,12 +123,18 @@ const Setup = (() => {
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
-  // Studio's models, searched live for this PC (picker.js, gw\picker.ps1). Image first; the other features follow.
+  // Studio's models, searched live for this PC (picker.js, gw\picker.ps1), one picker per feature. Once each has a pick
+  // downloading or is skipped, setup moves on; Next moves on at any time.
+  const FEATURES = [['image', 'Image'], ['video', 'Video']];
   function studio(body) {
-    title(body, 'Pick your Studio models', 'Studio makes pictures with an image model. These are current models that fit this PC, found just now. Pick one, or skip it and add one later in Manage.');
-    const box = el('div');
-    body.append(el('h3', null, 'Image'), box);
-    Picker.mount(box, { feature: 'image', onStarted: () => { step = STEPS.findIndex(x => x[1] === prefs); draw(); }, onSkip: () => { step = STEPS.findIndex(x => x[1] === prefs); draw(); } });
+    title(body, 'Pick your Studio models', 'Studio makes pictures and videos with models on this PC. These are current models that fit it, found just now. Pick one for each, or skip one and add it later in Manage.');
+    const left = new Set(FEATURES.map(f => f[0]));
+    for (const [key, name] of FEATURES) {
+      const box = el('div', 'pk-feature'); box.dataset.feature = key;
+      const done = note => { box.replaceChildren(el('small', 'md-note', note)); left.delete(key); if (!left.size) { step = STEPS.findIndex(x => x[1] === prefs); draw(); } };
+      body.append(el('h3', null, name), box);
+      Picker.mount(box, { feature: key, onStarted: n => done(`Downloading ${n}. It keeps going while you finish setup.`), onSkip: () => done(`${name} skipped. You can add a model later in Manage.`) });
+    }
   }
   function model(body) {
     title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');

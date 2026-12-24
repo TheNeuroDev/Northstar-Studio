@@ -36,6 +36,9 @@ function gateway(S) {
     // Studio's live picks (web/picker.js, gw/picker.ps1): 3 official fits, one too big, one community fine-tune.
     const pick = (id, label, quant, need, fit, official, nc) => ({ id, family: 'f', label, quant, bytes: (need - 1.5) * GB, need_gb: need, fit, disk_ok: true, official, nc: !!nc, gated: false, new: id === 'c',
       license: nc ? 'other' : 'apache-2.0', downloads: 1000, updated: '2026-12-01', uploader: 'owner', link: 'https://huggingface.co/owner/' + id, parts: [] });
+    // Video's picks (feature=video): one that fits, the big A14B pair that doesn't.
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'video') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'v', label: 'Wan 2.2 TI2V 5B', ok: true }],
+      picks: [Object.assign(pick('v1', 'Wan 2.2 TI2V 5B', 'Q8_0', 11, 'fits', true), { feature: 'video' }), Object.assign(pick('v2', 'Wan 2.2 T2V A14B', 'Q4_K_M', 20, 'big', true), { feature: 'video' })] });
     if (p === '/gw/picker') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'f', label: 'Z-Image Turbo', ok: true }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
       picks: [pick('a', 'Z-Image Turbo', 'Q8_0', 10.2, 'fits', true), pick('b', 'Z-Image Turbo', 'Q4_K_M', 6.1, 'fits', true), pick('c', 'FLUX.2 Klein 4B', 'Q4_K_M', 8, 'fits', true), pick('d', 'Huge Model', 'F16', 30, 'big', true), pick('e', 'Fine-tune', 'Q8_0', 9, 'fits', false, true)] });
     if (p === '/gw/picker/install') return json({ group: 'g1', tasks: ['t1', 't2'], label: 'FLUX.2 Klein 4B Q4_K_M' }, 202);
@@ -116,17 +119,23 @@ function gateway(S) {
     const d = sent('/gw/models/download')[0];
     ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
     ok(/Pick your Studio models/.test(await page.textContent('#wcTitle')), `${sz}: it moves on to Studio's models while the Chat model downloads`);
-    await page.waitForSelector('.pk-row');
-    const tops = await page.locator('.wc-body > div > .pk-row b').allTextContents();
+    await page.waitForSelector('[data-feature="image"] .pk-row'); await page.waitForSelector('[data-feature="video"] .pk-row');
+    const tops = await page.locator('[data-feature="image"] > .pk-row b').allTextContents();
     ok(tops.join('|') === 'Large · Z-Image Turbo Q8_0|Medium · FLUX.2 Klein 4B Q4_K_M|Small · Z-Image Turbo Q4_K_M', `${sz}: three picks that fit, biggest to smallest, from the makers' own uploads (${tops.join('|')})`);
-    ok(/Show more \(2\)/.test(await page.textContent('.pk-more summary')) && /Not found this time: Gone Family/.test(await page.textContent('.wc-body')), `${sz}: the rest under Show more, and a family with nothing found says so`);
-    await page.click('.pk-more summary');
-    ok(/Too big for this GPU/.test(await page.textContent('.pk-more')) && /Non-commercial/.test(await page.textContent('.pk-more')) && /Community/.test(await page.textContent('.pk-more')), `${sz}: Show more says what doesn't fit, and tags non-commercial and community models`);
+    const vtops = await page.locator('[data-feature="video"] > .pk-row b').allTextContents();
+    ok((await page.locator('.wc-body h3').allTextContents()).join() === 'Image,Video' && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Too big for this GPU/.test(await page.textContent('[data-feature="video"] .pk-more')),
+      `${sz}: a Video picker under Image, searched on its own: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
+    ok(/Show more \(2\)/.test(await page.textContent('[data-feature="image"] .pk-more summary')) && /Not found this time: Gone Family/.test(await page.textContent('.wc-body')), `${sz}: the rest under Show more, and a family with nothing found says so`);
+    await page.click('[data-feature="image"] .pk-more summary');
+    ok(/Too big for this GPU/.test(await page.textContent('[data-feature="image"] .pk-more')) && /Non-commercial/.test(await page.textContent('.pk-more')) && /Community/.test(await page.textContent('.pk-more')), `${sz}: Show more says what doesn't fit, and tags non-commercial and community models`);
     ok(/New/.test(await page.locator('.pk-row', { hasText: 'FLUX.2 Klein 4B' }).first().textContent()), `${sz}: a model from the last 30 days is tagged New`);
     await shot('3b-studio');
     await page.locator('.pk-row', { hasText: 'Medium' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
     ok(sent('/gw/picker/install')[0].id === 'c', `${sz}: Download installs that pick by its id`);
-    ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the image model downloads`);
+    ok(/Downloading FLUX\.2 Klein 4B Q4_K_M/.test(await page.textContent('[data-feature="image"]')) && /Pick your Studio models/.test(await page.textContent('#wcTitle')), `${sz}: the image pick downloads and setup waits for Video`);
+    await page.locator('[data-feature="video"] button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(500);
+    ok(sent('/gw/picker/skip')[0].feature === 'video', `${sz}: Skip on Video skips video only`);
+    ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: with Image downloading and Video skipped, it moves on`);
     // Size: three buttons and a live preview of Studio's composer that changes as you pick.
     const sizeSeg = page.locator('.wc-size > .seg'), pvH = () => page.$eval('.wc-preview .ratio', r => Math.round(r.getBoundingClientRect().height));
     ok((await sizeSeg.locator('button').allTextContents()).join() === 'Spacious,Moderate,Tight' && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Spacious'

@@ -134,6 +134,7 @@ function Get-UiConfig {
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand
+    $r.video = if ($Profiles.Contains('video') -and $Profiles['video'].video) { $Profiles['video'].video } else { $null }   # fps, inputs, res (gw\picker.ps1)
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)

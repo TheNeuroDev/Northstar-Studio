@@ -75,6 +75,7 @@ function buildComposer() {
 
   // video
   segButtons('#vidShapes', VID_SHAPES, () => cfg.video.shape, k => { cfg.video.shape = k; });
+  cfg.video.res = vidRes(cfg.video.res);
   segButtons('#vidRes', VID_RES, () => cfg.video.res, k => { cfg.video.res = k; });
   segButtons('#vidLengths', VID_LEN, () => cfg.video.len, k => { cfg.video.len = k; });
   $('#vidSteps').value = cfg.video.steps;
@@ -113,6 +114,9 @@ $('#clipLen').addEventListener('input', e => { cfg.clip.len = CLIP_LENS[+e.targe
 
   for (const m of ['image', 'edit', 'video', 'music']) buildSeed(m);
   buildSource('edit'); buildSource('video');
+  // A video model that takes only a prompt has no image to start from; one that always starts from an image needs one.
+  const vsf = $('.src[data-src="video"]').closest('.field');
+  vsf.hidden = VID.inputs === 'text'; vsf.querySelector('.label span:last-child').textContent = VID.inputs === 'image' ? 'needed' : 'optional';
   renderVoices();
   $('#goBtn').onclick = () => go();
   for (const ta of [...Object.values(T), lyr]) autosize(ta);
@@ -215,6 +219,7 @@ function syncGo() {
   if (!S.reachable) { label = 'Desktop unreachable'; disabled = true; }
   else if (!installed(mode)) { const dl = S.st && S.st.downloads; label = dl ? 'Model still downloading' : 'No model yet'; sub = dl ? '' : 'add one in Manage'; disabled = true; }
   else if (mode === 'edit' && !S.src.edit) { label = 'Choose an image to edit'; disabled = true; }
+  else if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { label = 'Choose an image to start from'; disabled = true; }
   else if (mode === 'clip' && clipTask()) { label = 'Clipping…'; disabled = true; }
   else if (mode === 'clip' && cfg.clip.source === 'file' && !S.clipUp) { label = 'Choose a video'; disabled = true; }
   else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status === 'uploading') { label = `Uploading… ${clipUpPct()}%`; disabled = true; }
@@ -244,8 +249,9 @@ function renderSource(which) {
   const th = el('div', 'src-thumb');
   if (s) { const im = el('img'); im.src = s.thumb || s.url; im.alt = ''; th.append(im); } else th.innerHTML = IC.image;
   const body = el('div', 'src-body');
-  body.append(el('div', 'src-title', s ? (s.title || 'Image') : which === 'edit' ? 'No image chosen' : 'None, start from text'),
-              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from your gallery or upload' : which === 'cad' ? 'Make the 3D model from one of your images' : 'Optional: animate one of your images'));
+  const need = which === 'edit' || (which === 'video' && VID.inputs === 'image');
+  body.append(el('div', 'src-title', s ? (s.title || 'Image') : need ? 'No image chosen' : 'None, start from text'),
+              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from your gallery or upload' : which === 'cad' ? 'Make the 3D model from one of your images' : need ? 'This video model starts from one of your images' : 'Optional: animate one of your images'));
   const btns = el('div', 'src-btns');
   const mk = (html, fn, title) => { const b = el('button', 'tool'); b.type = 'button'; b.innerHTML = html; if (title) b.title = title; b.onclick = fn; btns.append(b); };
   mk(IC.archive + 'Gallery', () => openPicker(which), 'Choose from your gallery');
@@ -488,6 +494,7 @@ function go(over) {
   const needsText = (mode !== 'music' || !cfg.music.instrumental) && !(mode === 'clip' && cfg.clip.source === 'file') && !(mode === 'cad' && cadFrom());
   if (needsText && !ta.value.trim() && !(over && over.prompt)) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'edit' && !S.src.edit) { shake($('.src[data-src="edit"]')); return; }
+  if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { shake($('.src[data-src="video"]')); return; }
   if (mode === 'clip' && cfg.clip.source === 'file' && !(S.clipUp && S.clipUp.status === 'ready')) { shake($('#clipFile')); return; }
   if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(ta.value.trim())) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'clip' && clipTask()) { toast('A clip job is already running.', 'info'); return; }
@@ -546,11 +553,12 @@ async function runEdit(s) {
   submitSd('img_gen', body, { model: PROFILE_LABEL.edit, mode: 'edit', parent: src.item ? src.item.id : null }, 'edit');
 }
 async function runVideo(s) {
-  const [w, h] = VID_DIMS[s.res][s.shape], frames = (VID_LEN.find(l => l[0] === s.len) || VID_LEN[0])[2];
+  const [w, h] = VID_DIMS[vidRes(s.res)][s.shape], frames = (VID_LEN.find(l => l[0] === s.len) || VID_LEN[0])[2];
+  const src = VID.inputs === 'text' ? null : s.src;   // a prompt-only model gets no starting image
   const body = { prompt: s.prompt, negative_prompt: '', width: w, height: h, seed: s.seedValue, video_frames: frames, fps: VID_FPS,
     output_format: 'webm', output_compression: 100, preview: 'proj', preview_interval: 1, sample_params: { sample_steps: s.steps } };
-  if (s.src) { try { body.init_image = await sourceDataUrl(s.src, w, h); } catch (e) { toast(e.message, 'error'); return; } }
-  submitSd('vid_gen', body, { model: PROFILE_LABEL.video, mode: s.src ? 'animate' : 'video', parent: s.src && s.src.item ? s.src.item.id : null }, 'video');
+  if (src) { try { body.init_image = await sourceDataUrl(src, w, h); } catch (e) { toast(e.message, 'error'); return; } }
+  submitSd('vid_gen', body, { model: PROFILE_LABEL.video, mode: src ? 'animate' : 'video', parent: src && src.item ? src.item.id : null }, 'video');
 }
 async function runVoice(s) {
   try {
