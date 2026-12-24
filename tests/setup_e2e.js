@@ -110,7 +110,7 @@ function gateway(S) {
     ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
     ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the model downloads`);
     // Size: three buttons and a live preview of Studio's composer that changes as you pick.
-    const sizeSeg = page.locator('.wc-size .seg'), pvH = () => page.$eval('.wc-preview .ratio', r => Math.round(r.getBoundingClientRect().height));
+    const sizeSeg = page.locator('.wc-size > .seg'), pvH = () => page.$eval('.wc-preview .ratio', r => Math.round(r.getBoundingClientRect().height));
     ok((await sizeSeg.locator('button').allTextContents()).join() === 'Spacious,Moderate,Tight' && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Spacious'
       && await page.isVisible('.wc-preview .go') && (await page.locator('.wc-preview .ratio').count()) === 9, `${sz}: Size offers Spacious, Moderate and Tight (Spacious picked) over a preview of Studio's composer`);
     const h0 = await pvH();
