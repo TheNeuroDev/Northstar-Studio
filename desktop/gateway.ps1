@@ -37,7 +37,7 @@
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/notify, POST /gw/notify {on, server, topic, details, quiet, types} | newtopic | test | send {text}   phone pings via ntfy (gw\notify.ps1)
 #   POST /gw/agent/job {session, mode, prompt, note, options} | /gw/agent/job/cancel   the Code agent's Studio jobs (gw\agentjob.ps1)
-#   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
+#   GET  /gw/memory, POST /gw/memory/add {text, topic} | edit {id, text, topic} | delete {ids} | restore {items} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, pastchats, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
