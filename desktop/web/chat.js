@@ -685,7 +685,7 @@ const Chat = (() => {
       render(true);
       memLoad();
       await loadList();
-      // Chat opens on a new chat (Chandler, 2026-12-24); older ones are in the list. The one exception: a reload while an
+      // Chat opens on a new chat; older ones are in the list. The one exception: a reload while an
       // answer is still being written opens that chat, so it picks the answer up again (chat_resume_e2e.js).
       const last = store.get('chatOpen', null);
       if (last && C.list.some(c => c.id === last) && !C.cur.messages.length) resumeIfWriting(last);
