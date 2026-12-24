@@ -41,7 +41,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
   <tr>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
-      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips, 3D CAD parts and video. Your GPU does the work, and the files never leave home. Video takes the most: a strong GPU, with how much depending on the video model you pick (stable-diffusion.cpp's video guide notes that even 12 GB cards need its memory-saving tiling for some of them).</p>
+      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, video clips, 3D CAD parts and video. Your GPU does the work, and the files never leave home. Video takes the most: it needs a strong GPU, and how strong depends on the video model you pick (stable-diffusion.cpp's video guide notes that even 12 GB cards need its memory-saving tiling for some of them).</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">
