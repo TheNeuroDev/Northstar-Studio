@@ -15,7 +15,7 @@
 #   2. engines    the newest Windows CUDA 12 builds of llama.cpp (Chat, Code) and stable-diffusion.cpp (Image), with
 #                 their CUDA runtime, checked against the SHA-256 GitHub lists for each file
 #   3. tools      uv (Python manager) and ffmpeg (tools\install-ffmpeg.ps1), used by voice, music and Clip
-#   4. audio      voice and music engines and their model weights (tools\setup-audio.ps1, prefetch-music-models.ps1)
+#   4. audio      voice and music engines (tools\setup-audio.ps1); their models are picked in setup's Your Studio step
 #   5. clip       Studio > Clip (tools\setup-clip.ps1)
 #   6. gateway    the "Northstar Gateway" task (starts at boot, as you, with admin rights), started and checked
 #   7. code       only with Tailscale installed and signed in: publicHost in config\northstar.json, the page on the
@@ -220,7 +220,6 @@ if (-not (Wanted 'audio')) { Result 'audio' 'skipped' '' }
 else {
     Write-Output "  a few GB of downloads; details in $NsDir\logs\audio-setup.log"
     $null = Run-Script "$NsDir\tools\setup-audio.ps1"   # logs to a file and goes on after a failed step: the check below decides
-    $null = Run-Script "$NsDir\tools\prefetch-music-models.ps1"
     $miss = @("$NsDir\audio\voice\.venv\Scripts\python.exe", "$NsDir\audio\ace-step\.venv") | Where-Object { -not (Test-Path -LiteralPath $_) }
     if ($miss) { Result 'audio' 'FAILED' "missing $($miss -join ', '): read $NsDir\logs\audio-setup.log" } else { Result 'audio' 'ok' 'voice and music' }
 }

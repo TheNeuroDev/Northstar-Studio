@@ -123,12 +123,20 @@ const Setup = (() => {
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
-  // Studio's models, searched live for this PC (picker.js, gw\picker.ps1). Image first; the other features follow.
+  // Studio's models, searched live for this PC (picker.js; gw\picker.ps1 for Image, gw\picker-audio.ps1 for Music and
+  // Voice). One card per feature, each decided on its own; the step moves on once every card is picked or skipped.
+  const STUDIO = [['image', 'Image'], ['music', 'Music'], ['voice', 'Voice']];
   function studio(body) {
-    title(body, 'Pick your Studio models', 'Studio makes pictures with an image model. These are current models that fit this PC, found just now. Pick one, or skip it and add one later in Manage.');
-    const box = el('div');
-    body.append(el('h3', null, 'Image'), box);
-    Picker.mount(box, { feature: 'image', onStarted: () => { step = STEPS.findIndex(x => x[1] === prefs); draw(); }, onSkip: () => { step = STEPS.findIndex(x => x[1] === prefs); draw(); } });
+    title(body, 'Pick your Studio models', 'Each Studio feature runs on a model. These are current ones that fit this PC, found just now. Pick one for each, or skip a feature and add it later.');
+    const left = new Set(STUDIO.map(f => f[0]));
+    const done = (f, box, text) => {
+      box.replaceChildren(el('div', 'ag-empty', text)); left.delete(f);
+      if (!left.size) { step = STEPS.findIndex(x => x[1] === prefs); draw(); }
+    };
+    for (const [f, label] of STUDIO) {
+      const box = el('div', 'pk-card'); box.dataset.feature = f; body.append(el('h3', null, label), box);
+      Picker.mount(box, { feature: f, onStarted: name => done(f, box, `${name}: downloading. Studio can use it once it's done.`), onSkip: () => done(f, box, `${label} skipped. You can pick a model later.`) });
+    }
   }
   function model(body) {
     title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');

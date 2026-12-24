@@ -4,7 +4,7 @@
 // Checks: one image model hides the switch, two show it, four make a dropdown; no model shows an Add a model card (with
 // a Reload card after a download, a "downloading" card while one runs); Skip hides the tab and opens the next mode; a
 // skipped mode with a model keeps its tab; Clip and 3D name a missing Chat model; 3D's CAD code / Mesh switch shows only
-// when both can run.
+// when both can run. Voice and Music: no engine sends you to Your PC, an engine with no model picked to Your Studio.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium } = pw;
 const fs = require('fs'), path = require('path');
@@ -56,6 +56,12 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   check(/downloading/.test(await q(card('image'), 'e.textContent')) && !(await q(card('image') + ' button', '1')), 'a download running: says so, no buttons');
   await open([['qwen', 'Q', '']], Object.assign({}, all, { video: false, voice: false }));
   check(/No video model/.test(await q(card('video'), 'e.textContent')) && /Voice isn/.test(await q(card('voice'), 'e.textContent')) && !(await q(card('music'), '1')), 'no video model and no voice: a card for each');
+  await open([['qwen', 'Q', '']], Object.assign({}, all, { voice_model: false, music_model: false }));
+  check(/No voice model yet/.test(await q(card('voice'), 'e.textContent')) && /No music model yet/.test(await q(card('music'), 'e.textContent')) && /ACE-Step 1\.5/.test(await q(card('music'), 'e.textContent')), 'engine there but no model picked: Voice and Music each say so, with their engine');
+  await page.evaluate('calls.length = 0'); await page.click(card('music') + ' button.primary');
+  check((await page.evaluate('calls')).includes('setup studio') && /Find a music model/.test(await q(card('music') + ' button.primary', 'e.textContent')), 'Find a music model opens setup at Your Studio');
+  await open([['qwen', 'Q', '']], Object.assign({}, all, { voice_model: false }), { st: { downloads: 1 } });
+  check(/voice model is downloading/.test(await q(card('voice'), 'e.textContent')), 'a voice model downloading: says so');
   await open([['qwen', 'Q', '']], all, { ui: { skipped: ['music'] } });
   check(!(await q('[data-mode="music"]', 'e.hidden')), 'a skipped mode that has a model keeps its tab');
   await open([['qwen', 'Q', '']], Object.assign({}, all, { music: false }), { ui: { skipped: ['music'] } });

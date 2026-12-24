@@ -5,7 +5,7 @@
 'use strict';
 const ModelStates = (() => {
   // Keys of /gw/status installed that are parts, not image profiles (an image profile's key is its models.json name).
-  const PARTS = new Set(['edit', 'upscale', 'voice', 'speech', 'music', 'code', 'clip', 'cad', 'mesh', 'video']);
+  const PARTS = new Set(['edit', 'upscale', 'voice', 'speech', 'music', 'voice_model', 'music_model', 'code', 'clip', 'cad', 'mesh', 'video']);
   const NAMES = { image: 'Image', edit: 'Edit', video: 'Video', voice: 'Voice', music: 'Music', clip: 'Clip', cad: '3D Models' };
   let sig = '';
   const skipped = () => [].concat(UI.skipped || []);
@@ -32,9 +32,12 @@ const ModelStates = (() => {
       if (dl) return wait(mode + ' model');
       return { title: `No ${mode} model yet`, text: `Add ${mode === 'edit' ? 'an edit' : 'a video'} model in Manage, under Image & video models.`, acts: manage };
     }
-    if (mode === 'voice' || mode === 'music') {
-      if (i[mode] !== false) return null;
-      return { title: `${NAMES[mode]} isn't set up yet`, text: `${mode === 'voice' ? 'Voice runs Chatterbox' : 'Music runs ACE-Step'} on your PC. Setup's Your PC step adds it.`, acts: [['Open setup', toSetup('pc')]] };
+    if (mode === 'voice' || mode === 'music') {   // the engine (setup's Your PC step), then one of its models (Your Studio)
+      const eng = mode === 'voice' ? 'Chatterbox' : 'ACE-Step 1.5';
+      if (i[mode] === false) return { title: `${NAMES[mode]} isn't set up yet`, text: `${NAMES[mode]} runs ${eng} on your PC. Setup's Your PC step adds it.`, acts: [['Open setup', toSetup('pc')]] };
+      if (i[mode + '_model'] !== false) return null;
+      if (dl) return wait(mode + ' model');
+      return { title: `No ${mode} model yet`, text: `Pick one of ${eng}'s models that fits your PC. ` + BRAND.appName + ' looks up the current ones and downloads the one you choose.', acts: [[`Find a ${mode} model`, toSetup('studio')]] };
     }
     if (mode === 'clip') {
       const eng = i.clip !== false, chat = chatModel();
