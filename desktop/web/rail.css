@@ -59,7 +59,9 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   /* Studio on phones: compact empty state so the prompt and Generate are on the first screen */
   .canvas.is-empty { min-height: 0; }
   .hero { padding: 18px 14px 16px; }
-  .hero .eyebrow, .hero p { display: none; }
+  .hero .eyebrow { display: none; }
+  .hero p { margin: 0 auto 14px; font-size: 14px; line-height: 1.45; }
+  .canvas:has(> .hud.on) .hero p { display: none; }   /* a job is running: keep its progress and Cancel on the first screen (small phones) */
   .hero h1 { margin: 0 0 12px; font-size: 30px; }
   .hero h1 br { display: none; }
   .hero h1 em { margin-left: .22em; }
@@ -68,13 +70,14 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   .ideas::-webkit-scrollbar { display: none; }
   .hero .idea { flex: none; max-width: 230px; }
   .go-wrap { bottom: var(--tab-h); }
+  .siderail, .sel-bar, .toasts { translate: 0 var(--vv-b, 0px); }   /* follow the screen when iOS offsets the layout viewport (views.js) */
 
   /* Code on phones: a compact welcome (title on one line, like Studio's start page), then the buttons, then projects */
   .code-hero { padding: 18px; }
   .code-hero h1 { margin: 16px 0 8px; font-size: 30px; }
   .code-hero h1 br { display: none; }
   .code-hero h1 em { margin-left: .22em; }
-  .code-hero > p { margin: 0 0 16px; font-size: 14px; line-height: 1.45; }
+  .code-hero > p { margin: 0 auto 16px; font-size: 14px; line-height: 1.45; }
   .sec-head { flex-wrap: wrap; }
   .sec-head span { overflow-wrap: anywhere; }
 

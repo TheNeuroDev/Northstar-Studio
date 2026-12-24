@@ -2,7 +2,8 @@
 // Fake gateway with one picture in the archive, no desktop, no GPU. Phone and desktop.
 //   node tests\studio_landing_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\landing-*.png
 // Checks: on load the canvas is empty and the start page shows; a finished picture shows on the canvas;
-// the Close button goes back to the start page; a reload lands on the start page again.
+// the Close button goes back to the start page; a reload lands on the start page again. The start page keeps the mode's
+// description line under its title on phones too (the same element shows every mode's text, studio.js setMode).
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path');
@@ -49,7 +50,7 @@ const state = () => {
   const cv = document.querySelector('#canvas'), hero = document.querySelector('#hero'), meta = document.querySelector('#meta');
   const vis = e => !!e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden' && +getComputedStyle(e).opacity > 0;
   return { empty: cv.classList.contains('is-empty'), frame: cv.classList.contains('has-frame'), hero: vis(hero), meta: meta.classList.contains('on'),
-    title: (document.querySelector('#heroTitle') || {}).textContent || '' };
+    title: (document.querySelector('#heroTitle') || {}).textContent || '', text: vis(document.querySelector('#heroText')) && !!document.querySelector('#heroText').textContent.trim() };
 };
 
 (async () => {
@@ -71,6 +72,7 @@ const state = () => {
     let s = await page.evaluate(state);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `landing-${sz}-open.png`) });
     check(s.empty && !s.frame && s.hero && !s.meta, `${sz}: Studio opens on the start page ("${s.title}"), not the newest picture`);
+    check(s.text, `${sz}: the start page shows the mode's description under the title`);
 
     // Finished work puts its result on the canvas (archive tiles open the viewer instead): an upscale finishes on the fake desktop.
     G.running = [{ id: 'up-' + sz, kind: 'upscale', mode: '', title: 'test picture' }]; G.tasks['up-' + sz] = { status: 'done', entry: GALLERY[0] };

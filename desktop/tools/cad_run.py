@@ -9,6 +9,7 @@ Input travels in environment variables, never on the command line:
     NORTHSTAR_CAD_PROMPT   what to make, or what to change (empty: rebuild NORTHSTAR_CAD_SCRIPT as it is)
     NORTHSTAR_CAD_SCRIPT   path of an earlier model.py to change or rebuild (optional)
     NORTHSTAR_CAD_PARAMS   path of a JSON file of params to set before building (optional)
+    NORTHSTAR_CAD_IMPORT   path of a STEP file to open instead (no Chat model): preview and STL, 3MF, GLB copies
     NORTHSTAR_CAD_LLM      the Chat model's OpenAI-style address (default http://127.0.0.1:8099/v1)
     NORTHSTAR_CAD_MODEL    the model alias to ask (default northstar-chat)
 
@@ -86,7 +87,15 @@ class Job:
         self.s.update(kv)
         tmp = Path(str(self.status_path) + ".tmp")
         tmp.write_text(json.dumps(self.s), encoding="utf-8")
-        os.replace(tmp, self.status_path)
+        # Windows refuses the swap while the gateway has the file open for a read: retry for up to 2 s.
+        for attempt in range(40):
+            try:
+                os.replace(tmp, self.status_path)
+                return
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.05)
 
     def check_cancel(self) -> None:
         if self.cancel_path.exists():
@@ -144,12 +153,12 @@ def ask_llm(messages: list[dict], job: Job, timeout: float) -> str:
     return text
 
 
-def build(script: Path, out: Path, params: Path | None, limit: float, check: bool, job: Job) -> dict:
-    """One cad_worker.py process, ended after limit seconds or on cancel."""
-    args = [sys.executable, "-I", "-u", str(WORKER), str(script), str(out)]
-    if params:
+def build(script: Path, out: Path, params: Path | None, limit: float, check: bool, job: Job, imp: bool = False) -> dict:
+    """One cad_worker.py process, ended after limit seconds or on cancel. imp: script is a STEP file to open."""
+    args = [sys.executable, "-I", "-u", str(WORKER)] + (["--import"] if imp else []) + [str(script), str(out)]
+    if params and not imp:
         args += ["--params", str(params)]
-    if not check:
+    if not check and not imp:
         args.append("--no-check")
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
     env["PYTHONIOENCODING"] = "utf-8"
@@ -185,8 +194,18 @@ def run(a: argparse.Namespace) -> int:
     base_script = os.environ.get("NORTHSTAR_CAD_SCRIPT", "")
     params_file = os.environ.get("NORTHSTAR_CAD_PARAMS", "")
     old = Path(base_script).read_text(encoding="utf-8") if base_script else ""
+    imp = os.environ.get("NORTHSTAR_CAD_IMPORT", "")
     try:
         job.write()
+        if imp:   # a STEP file the user opened: no Chat model, no script
+            out = root / "try-1"
+            out.mkdir(exist_ok=True)
+            job.write(stage="build", message="Reading the STEP file", progress=0.5, **{"try": 1})
+            r = build(Path(imp), out, None, a.limit, True, job, imp=True)
+            if not r.get("ok"):
+                raise RuntimeError(r.get("error") or "the STEP file could not be opened")
+            job.write(status="done", stage="done", message="3D model ready", progress=1.0, result=r | {"dir": str(out)})
+            return 0
         if not prompt:   # rebuild an earlier script, with new params: no Chat model needed
             if not old:
                 raise RuntimeError("nothing to build: no prompt and no earlier script")

@@ -224,7 +224,7 @@
 
       <!-- VIDEO -->
       <div class="panel" data-panel="video" role="tabpanel">
-        <div class="panel-head"><h2>Make <em>a video</em></h2><span class="model"><span class="exp">Experimental</span> <span data-label="video">Video model</span></span></div>
+        <div class="panel-head"><h2>Make <em>a video</em></h2><span class="model"><span data-label="video">Video model</span></span></div>
         <div class="field">
           <label class="label" for="vidPrompt"><span>Prompt</span><span id="vidCount">0</span></label>
           <div class="prompt-wrap">
@@ -399,7 +399,20 @@
 
       <!-- 3D MODELS (CAD, cad.js) -->
       <div class="panel" data-panel="cad" role="tabpanel">
-        <div class="panel-head"><h2>Make <em>a part</em></h2><span class="model">CadQuery · your Chat model</span></div>
+        <div class="panel-head"><h2>Make <em id="cadHeadWhat">a part</em></h2><span class="model" id="cadHeadModel">CadQuery · your Chat model</span></div>
+        <div class="field">
+          <div class="label"><span>Make it with</span><span id="cadKindSub">exact sizes, editable</span></div>
+          <div class="seg" id="cadKind" role="group" aria-label="Make it with"></div>
+        </div>
+        <div class="field" id="cadMeshField" hidden>
+          <div class="label"><span>Mesh AI model</span><span>text-to-3D or picture-to-3D</span></div>
+          <select id="cadMeshModel" class="cad-select" aria-label="Mesh AI model"></select>
+          <p class="hint" id="cadMeshNote"></p>
+        </div>
+        <div class="field" id="cadPicField" hidden>
+          <div class="label"><span>Picture</span><span id="cadPicSub">optional</span></div>
+          <div class="src" data-src="cad"></div>
+        </div>
         <div class="field cad-from" id="cadFromField" hidden>
           <div class="label"><span>Starting from</span><span id="cadFromSize"></span></div>
           <div class="cad-from-row">
@@ -417,7 +430,17 @@
               <button class="tool right" data-clear="cadPrompt" type="button">Clear</button>
             </div>
           </div>
-          <p class="hint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
+          <p class="hint" id="cadPromptHint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
+        </div>
+        <div class="field cad-open">
+          <div class="label"><span>Open a 3D file</span><span>STL, OBJ, 3MF, GLB or STEP</span></div>
+          <button class="tool cad-open-btn" id="cadOpenBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Open a file from this device</button>
+          <input type="file" id="cadFileInput" accept=".stl,.obj,.3mf,.glb,.step,.stp" hidden>
+          <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your desktop, which converts it and saves it to your gallery.</p>
+        </div>
+        <div class="field" id="cadSizeField" hidden>
+          <label class="label" for="cadSize"><span>Longest side</span><span>mm · sets its real size</span></label>
+          <input id="cadSize" class="cad-size" type="number" min="5" max="2000" step="1" inputmode="numeric" aria-label="Longest side in mm">
         </div>
         <div class="field" id="cadParamsField" hidden>
           <div class="label"><span>Dimensions</span><span>mm · change one and press Rebuild</span></div>
@@ -426,6 +449,14 @@
         <details class="adv">
           <summary>Settings <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
           <div class="adv-body">
+          <div id="cadMeshSettings" hidden>
+          <div class="field">
+            <div class="label"><span>Time limit for a mesh</span><span>stops a model that never ends</span></div>
+            <div class="seg" id="cadMeshLimits" role="group" aria-label="Time limit for a mesh"></div>
+          </div>
+          <p class="hint">To add a mesh model, set it up on your desktop and list it in config\mesh-models.json (docs/INSTALL.md, step 6d). None comes with the app.</p>
+          </div>
+          <div id="cadCodeSettings">
           <div class="field">
             <div class="label"><span>AI model that writes the parts</span><button class="tool" id="cadAddModel" type="button">Add an AI model</button></div>
             <select id="cadWriter" class="cad-select" aria-label="AI model that writes the parts"><option value="">Your Chat model</option></select>
@@ -443,8 +474,9 @@
             <label class="toggle"><span><b>Check scripts before they run</b><small>Only CadQuery and math: no files, network or other programs</small></span><input type="checkbox" id="cadCheck"><span class="switch"></span></label>
           </div>
           </div>
+          </div>
         </details>
-        <p class="hint">Building runs on your desktop's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
+        <p class="hint" id="cadFootHint">Building runs on your desktop's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
         <div class="note" id="cadNote" hidden></div>
       </div>
 
@@ -572,12 +604,6 @@
         <label for="codeModel">Coding model</label>
         <span class="sel"><select id="codeModel"></select></span>
         <small>Takes effect next time Code loads</small>
-      </div>
-      <div class="term" aria-hidden="true">
-        <div><b>plan</b> <span>› read the repo, list the steps</span></div>
-        <div><b>build</b> <span>› edit 3 files, run tests</span></div>
-        <div><i>✓</i> <span>12 passed · 0 failed</span></div>
-        <div><b>@review</b> <span>› sub-agent checks the diff</span></div>
       </div>
     </section>
     <div class="sec-head"><h2>Your <em>projects</em></h2><span id="codeRoot">C:\Northstar\Code</span><button class="btn sm" id="codeManage" type="button">Manage</button></div>
@@ -1049,6 +1075,7 @@
 <script src="/studio.js"></script>
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>
+<script src="/cad-open.js"></script>
 <script src="/views.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>

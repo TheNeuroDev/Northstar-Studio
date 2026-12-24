@@ -24,7 +24,7 @@ function installed(mode) {
   if (mode === 'voice') return i.voice !== false;
   if (mode === 'music') return i.music !== false;
   if (mode === 'clip') return i.clip !== false;
-  if (mode === 'cad') return i.cad !== false;
+  if (mode === 'cad') return cfg.cad.kind === 'mesh' || i.cad !== false;   // a mesh model needs no CadQuery
   return true;
 }
 const switching = () => !!(S.st && S.st.switching && !['done', 'error'].includes(S.st.switching.stage));

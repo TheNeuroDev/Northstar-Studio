@@ -75,7 +75,7 @@ try {
     Check 'OpenAI requests go to /inference/v1' ([int]$r.StatusCode -eq 200 -and $q.path -eq '/inference/v1/chat/completions')
     Check 'the model name becomes the Magnitude ID' ($q.body -match ('"model":"' + [regex]::Escape($ID) + '"'))
     Check 'a "model" inside the messages is left alone' ($q.body -match 'keep-me')
-    Check 'thinking off also asks Magnitude for no reasoning' ($q.body -match '"reasoning_effort":"none"' -and $q.body -match '"temperature":0.7')
+    Check 'thinking off asks Magnitude for no reasoning, in one way only (it refuses two)' ($q.body -match '"reasoning_effort":"none"' -and $q.body -notmatch 'enable_thinking|chat_template_kwargs' -and $q.body -match '"temperature":0.7')
     Check 'the answer comes back' ($r.Content.ReadAsStringAsync().Result -match 'hello')
     $r = $http.GetAsync("$Base/health").Result; Check '/health is 200 after the first answer' ([int]$r.StatusCode -eq 200)
 

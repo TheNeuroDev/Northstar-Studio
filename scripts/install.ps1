@@ -4,6 +4,7 @@
 #   ... -Skip clip,code                                                             leave parts out: engines, audio, clip, code
 #   ... -Plan                                                                       only shows what it would do (no admin needed)
 #   ... -Yes                                                                        no question (for scripts)
+#   ... -NoShortcuts                                                               no Desktop / Start menu shortcuts (otherwise it asks)
 #   ... -Folder D:\Northstar                                                       where Northstar goes (default C:\Northstar)
 # Safe to run again: parts already installed are kept, parts that failed are tried again, and the code is updated.
 # In order (each part uses the repo's own setup script where there is one, so there is one way to install each thing):
@@ -22,7 +23,7 @@
 #                 (tools\setup-agent-user.ps1). Without Tailscale it is skipped, and the rest works on this PC.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
-param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar')
+param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -115,6 +116,9 @@ $have = [ordered]@{
     code = Test-Path -LiteralPath "$NsDir\tools\opencode\opencode.exe"
 }
 
+# Desktop and Start menu shortcuts that open the page in your browser (through Explorer, like the end of the install).
+$Links = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Northstar.lnk'), "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Northstar.lnk")
+$haveLinks = @($Links | Where-Object { Test-Path -LiteralPath $_ }).Count -eq $Links.Count
 Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 $state = { param($k) if ($have[$k]) { 'already here: checked and kept' } else { 'install' } }
@@ -125,6 +129,7 @@ Show 'tools' $(if (-not ((Wanted 'audio') -or (Wanted 'clip'))) { 'skipped (audi
 Show 'audio' $(if (-not (Wanted 'audio')) { 'skipped' } else { & $state 'audio' })
 Show 'clip' $(if (-not (Wanted 'clip')) { 'skipped' } else { & $state 'clip' })
 Show 'gateway' $(if ($have.gateway) { 'task exists: restarted' } else { 'register the "Northstar Gateway" task and start it' })
+Show 'shortcuts' $(if ($NoShortcuts) { 'skipped' } elseif ($haveLinks) { 'Desktop and Start menu "Northstar": already there, kept' } else { 'Desktop and Start menu "Northstar", which opens the page (it asks first)' })
 Show 'code' $(if (-not (Wanted 'code')) { 'skipped' } elseif (-not $tsHost) { 'skipped: Tailscale is not installed or not signed in' } else { "$(& $state 'code'), on https://$tsHost (port 443 and 8443), with the agent user" })
 Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; Done; exit 0 }
@@ -142,6 +147,7 @@ if ($stop) { Write-Output ''; Write-Output 'Nothing changed:'; $stop | ForEach-O
 if (-not $Yes) {
     if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) { Write-Output 'Nothing changed. Run again with -Yes to install.'; exit 0 }
     if ((Read-Host 'Press Enter to install (type N to cancel)') -match '^\s*n') { Write-Output 'Cancelled. Nothing changed.'; Done; exit 0 }
+    if (-not $NoShortcuts -and -not $haveLinks) { $NoShortcuts = (Read-Host 'Add Northstar to your Desktop and Start menu, so you never type the address? (Y/n)') -match '^\s*n' }
 }
 $log = Join-Path $env:TEMP "northstar-install-$(Get-Date -Format yyyyMMdd-HHmmss).log"
 Start-Transcript -LiteralPath $log | Out-Null
@@ -240,6 +246,25 @@ try {
     # Restart, so the gateway runs the code just copied.
     if (Restart-Gateway) { Result 'gateway' 'ok' "http://127.0.0.1:$Port/" } else { Result 'gateway' 'FAILED' "no answer on port $Port after a minute: read $NsDir\logs\gateway.log" }
 } catch { Result 'gateway' 'FAILED' $_.Exception.Message }
+
+# ---- 6b. Shortcuts ----
+Step 'shortcuts'
+if ($NoShortcuts) { Result 'shortcuts' 'skipped' '' }
+else {
+    try {
+        Copy-Item -LiteralPath "$Repo\northstar-icon.ico" -Destination "$NsDir\northstar.ico" -Force
+        $sh = New-Object -ComObject WScript.Shell
+        $kept = ''
+        foreach ($l in $Links) {
+            $x = $sh.CreateShortcut($l)
+            # Another shortcut of the same name (the launcher's, or your own to a folder) is not ours: keep it.
+            if ((Test-Path -LiteralPath $l) -and $x.Arguments -notlike "*127.0.0.1:$Port*") { $kept += " (kept your own $l)"; continue }
+            $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
+            $x.IconLocation = "$NsDir\northstar.ico,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
+        }
+        Result 'shortcuts' 'ok' "Northstar on your Desktop and in the Start menu$kept"
+    } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
+}
 
 # ---- 7. Code (needs Tailscale) ----
 Step 'code'
