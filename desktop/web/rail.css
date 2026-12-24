@@ -71,6 +71,7 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   .hero .idea { flex: none; max-width: 230px; }
   .go-wrap { bottom: var(--tab-h); }
   .siderail, .sel-bar, .toasts { translate: 0 var(--vv-b, 0px); }   /* follow the screen when iOS offsets the layout viewport (views.js) */
+  html { overscroll-behavior-y: none; }   /* no rubber band past the top or bottom: it opened a gap over the header and shook the tab bar (views.js) */
 
   /* Code on phones: a compact welcome (title on one line, like Studio's start page), then the buttons, then projects */
   .code-hero { padding: 18px; }

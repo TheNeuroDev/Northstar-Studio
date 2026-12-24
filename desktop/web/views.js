@@ -33,11 +33,16 @@ function setTopH() { fitTop(); document.documentElement.style.setProperty('--top
 // that viewport offset from the screen, so while scrolling the bar floated up to mid-screen with content under it, by about a
 // keyboard's height. The visual viewport is what's really on screen: --vv-b moves the bar (and the bars that sit on it, rail.css)
 // by the gap between the bar's bottom and the screen's bottom, which is 0 wherever the browser keeps the bar in place (also
-// Safari's toolbar sliding away). Not while a field is focused, so an open keyboard doesn't lift the bar.
+// Safari's toolbar sliding away). Not while a field is focused, so an open keyboard doesn't lift the bar. Not while the page
+// is pulled past its top or bottom either (iOS rubber band, scrollY outside 0..max): mid-bounce the viewport numbers move with
+// the pull, and the bar jumped up by about twice the pull (seen 2026-12-24); it keeps its place and is measured again once
+// the page springs back. rail.css also turns the bounce off on phones where the browser allows it.
 if (window.visualViewport) {
   const vv = visualViewport, root = document.documentElement, rail = $('#siderail'); let q = 0, shift = 0;
   const pin = () => {
     q = 0;
+    const se = document.scrollingElement || root, max = Math.max(0, se.scrollHeight - innerHeight);
+    if (scrollY < 0 || scrollY > max + 1) return;
     const typing = document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable="true"]');
     let gap = 0;
     if (matchMedia(PHONE).matches && !typing && vv.scale < 1.01) gap = Math.round(vv.offsetTop + vv.height - (rail.getBoundingClientRect().bottom - shift));
@@ -45,7 +50,7 @@ if (window.visualViewport) {
     if (gap !== shift) { shift = gap; root.style.setProperty('--vv-b', gap + 'px'); }
   };
   const later = () => { if (!q) q = requestAnimationFrame(pin); };
-  for (const [t, e] of [[vv, 'resize'], [vv, 'scroll'], [window, 'scroll'], [window, 'resize'], [window, 'focusin'], [window, 'focusout']]) t.addEventListener(e, later, { passive: true });
+  for (const [t, e] of [[vv, 'resize'], [vv, 'scroll'], [window, 'scroll'], [window, 'scrollend'], [window, 'resize'], [window, 'focusin'], [window, 'focusout']]) t.addEventListener(e, later, { passive: true });
   later();
 }
 function applyView(v) {
