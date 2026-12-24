@@ -10,6 +10,13 @@ function Test-FirstStart {
     if ($NorthstarCfg['setupDone'] -or $Profiles.Count) { return $false }
     return -not ((Get-LlmCfg 'chat').gguf -or (Get-LlmCfg 'code').gguf)
 }
+# Everything the page gets at load (/gw/ui.js): image models and name, the view to open, and the first start.
+function Get-PageConfig {
+    $r = Get-UiConfig
+    $r.startView = [string]$NorthstarCfg['startView']   # '' = the view this device had open last
+    $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
+    return $r
+}
 # Changes keys in northstar.json and keeps the rest. A file that exists but can't be read is left alone (it may hold
 # publicHost, which remote access depends on). Returns '' or what went wrong.
 function Set-NorthstarCfg($changes) {
