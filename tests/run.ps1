@@ -49,7 +49,10 @@ if ($Layer -eq 'fast') {
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
-    Step 'welcome screen settings, first model, switch after download (setup_test.ps1)' { & $ps 'setup_test.ps1' }
+    Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
+    Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
+    Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
+    Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
     if ($hasNode) {
@@ -68,13 +71,14 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone (voice_script_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_script_e2e.js') } }
         if ($hasPw) { Step 'Studio top bar: mode tabs never run into the pills, phone to wide desktop (topbar_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'topbar_fit_e2e.js') } }
         if ($hasPw) { Step 'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone (code_edit_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_edit_e2e.js') } }
-        if ($hasPw) { Step 'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
+        if ($hasPw) { Step 'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
         if ($hasPw) { Step 'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone (setup_e2e.js)' { & node (Join-Path $PSScriptRoot 'setup_e2e.js') } }
         if ($hasPw) { Step 'Studio progress pill stays on screen, desktop + phones (hud_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'hud_fit_e2e.js') } }
         if ($hasPw) { Step 'Code loading screen + gate compression, desktop + phone (code_loading_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_loading_e2e.js') } }
         if ($hasPw) { Step 'Code start page shows its welcome, desktop + phones (code_welcome_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_welcome_e2e.js') } }
         if ($hasPw) { Step 'Chat typing stays fast in long chats, message box + Latest on phones (chat_typing_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_typing_e2e.js') } }
-        if ($hasPw) { Step 'Chat model switcher: list, mid-chat switch, Send pauses while loading, desktop + phone (chat_model_pick_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_model_pick_e2e.js') } }
+        if ($hasPw) { Step 'Chat and Code open before their model, Code''s chooser switches models, desktop + phone (load_bar_e2e.js)' { & node (Join-Path $PSScriptRoot 'load_bar_e2e.js') } }
+        if ($hasPw) { Step 'Chat model switcher: list, mid-chat switch, desktop + phone (chat_model_pick_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_model_pick_e2e.js') } }
         else { Write-Host '== skipped page_mock_e2e.js: playwright-core not found (see the top of this file)' }
     } else { Write-Host '== skipped the Node tests: no Node, Bun or OpenCode binary found' }
 }

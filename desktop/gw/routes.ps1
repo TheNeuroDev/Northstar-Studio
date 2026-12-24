@@ -28,6 +28,7 @@ function Handle($ctx) {
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if ($path -eq '/gw/setup' -and (Handle-Setup $ctx $m $path)) { return }
+    if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/models*' -and ((Handle-Models $ctx $m $path) -or (Handle-Fit $ctx $m $path))) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
@@ -41,7 +42,7 @@ function Handle($ctx) {
         $f = if ($path -eq '/favicon.ico') { "$Web\icon-192.png" } else { "$Web$($path -replace '/', '\')" }
         Send-File $ctx $f 'public, max-age=86400'; return
     }
-    if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-UiConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
+    if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-PageConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
     if ($path -eq '/gw/status') { Send-Json $ctx 200 (Status); return }
     if ($m -eq 'GET' -and $path -eq '/gw/health') { Send-Json $ctx 200 (Health); return }
     if ($path -eq '/gw/gallery') {
@@ -149,6 +150,8 @@ function Handle($ctx) {
         $toLlm = $engine -in 'llm', 'code', 'talk'   # Talk reloads the Chat model, so it needs no "switch away from Chat?" ask
         if ($st.llm -and -not $toLlm -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'llm-busy'; status = $st }; return }
         if ($toLlm -and $st.busy -gt 0 -and $st.engine -notin 'llm', 'code' -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
+        # OpenCode is (re)starting on its own right now: both would start it. The page asks again in a moment.
+        if ($engine -eq 'code' -and (Test-CodeApplying)) { Send-Json $ctx 409 @{ error = 'Still switching: the workspace is starting. Try again in a moment.' }; return }
         if ($toLlm -and $engine -ne 'talk' -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
             # Chat <-> Code on the same llama-server settings: just hand it over (no reload).
             $role = if ($engine -eq 'code') { 'code' } else { 'chat' }
@@ -317,19 +320,7 @@ function Handle($ctx) {
     if ($m -eq 'GET' -and $path -eq '/gw/code/models') {
         $cur = Get-LlmCfg 'code'; $chat = Get-LlmCfg 'chat'
         $list = New-Object System.Collections.ArrayList
-        foreach ($f in @(Get-ChildItem -LiteralPath $LlmModels -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-            if (Test-VisionFile $f.FullName) { continue }
-            # A model split in parts (name-00001-of-00003.gguf): llama.cpp is given part 1 and loads the rest, so list only part 1, with the total size.
-            $bytes = [long]$f.Length
-            if ($f.Name -match '-(\d{5})-of-(\d{5})\.gguf$') {
-                if ([int]$Matches[1] -ne 1) { continue }
-                $stem = $f.Name.Substring(0, $f.Name.Length - '-00001-of-00000.gguf'.Length)
-                $bytes = [long](@(Get-ChildItem -LiteralPath $LlmModels -Filter "$stem-*-of-$($Matches[2]).gguf" -File -ErrorAction SilentlyContinue) | Measure-Object Length -Sum).Sum
-            }
-            # Our downloads leave a .done marker; a file without one may still be downloading.
-            [void]$list.Add([ordered]@{ file = [string]$f.Name; name = [string]($f.BaseName -replace '-00001-of-\d{5}$', ''); bytes = $bytes
-                                        complete = [bool](Test-Path -LiteralPath "$($f.FullName).done") })
-        }
+        foreach ($x in (Get-LlmModels)) { [void]$list.Add([ordered]@{ file = $x.file; id = $x.id; name = $x.name; bytes = $x.bytes; complete = $x.complete }) }
         Send-Json $ctx 200 ([ordered]@{ models = $list.ToArray(); current = [string](Split-Path -Leaf $cur.gguf); current_name = [string]$cur.name
                                         chat = [string](Split-Path -Leaf $chat.gguf); chat_name = [string]$chat.name }); return
     }

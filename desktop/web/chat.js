@@ -91,7 +91,7 @@ const CHAT_IDEAS = [
   'Summarise the trade-offs between Rust and Go for a CLI tool'
 ];
 const Chat = (() => {
-  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, attach: [], editFrom: null, loaded: false, saveT: null, modelWait: null, tap: null };
+  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, attach: [], editFrom: null, loaded: false, saveT: null, modelWait: null, queued: null, tap: null };
   // Talk mode (talk.js): the answer is read aloud, so ask for speech, not a document.
   const TALK_PROMPT = 'The user is talking to you out loud and your reply is spoken by a voice. Answer in short, natural spoken sentences. No Markdown, lists, tables, emoji or code unless the user asks for them; say numbers and symbols the way a person would.';
   const newId = () => 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -354,7 +354,9 @@ const Chat = (() => {
     }
     if (C.streaming) { s.disabled = false; s.innerHTML = IC.stop; s.setAttribute('aria-label', 'Stop'); return; }
     s.innerHTML = IC.send; s.setAttribute('aria-label', 'Send');
-    s.disabled = !llmUp() || !(input.value.trim() || C.attach.length);
+    // Send or Regenerate pressed before the model was loaded: do it now that it is.
+    if (C.queued && llmUp()) { const q = C.queued; C.queued = null; if (C.cur === q.chat) { q.run(); return; } }
+    s.disabled = !S.reachable || !!C.queued || !(input.value.trim() || C.attach.length);
   }
 
   /* ----- composer ----- */
@@ -458,8 +460,14 @@ const Chat = (() => {
     }
     return out;
   }
+  // Runs it now, or loads Chat's model first (the load bar shows that, and can call it off; the text stays in the box).
+  function whenUp(run) {
+    if (llmUp()) return true;
+    if (S.reachable && !C.queued) { C.queued = { run, chat: C.cur }; syncSend(); startLoad('chat', false); }
+    return false;
+  }
   async function send() {
-    const text = input.value.trim(); if ((!text && !C.attach.length) || !llmUp() || C.streaming) return;
+    const text = input.value.trim(); if ((!text && !C.attach.length) || C.streaming || !whenUp(send)) return;
     const c = C.cur;
     if (C.editFrom != null) { c.messages.splice(C.editFrom); C.editFrom = null; $('#editChip').hidden = true; }
     const um = { id: mid(), role: 'user', text, images: C.attach.length ? [...C.attach] : undefined, at: Date.now() };
@@ -471,7 +479,7 @@ const Chat = (() => {
     await reply();
   }
   async function regenerate() {
-    const c = C.cur; if (C.streaming || !llmUp()) return;
+    const c = C.cur; if (C.streaming || !whenUp(regenerate)) return;
     while (c.messages.length && c.messages[c.messages.length - 1].role === 'assistant') c.messages.pop();
     render(true); await reply();
   }
@@ -677,5 +685,5 @@ const Chat = (() => {
   async function askAboutUrl(url) {
     try { const b = await (await fetch(url)).blob(); askAbout(await shrink(b)); } catch (e) { toast('Could not load that image: ' + e.message, 'error'); }
   }
-  return { show, syncSend, props, askAboutUrl, talk, stop, get streaming() { return !!C.streaming; } };
+  return { show, syncSend, props, askAboutUrl, talk, stop, get streaming() { return !!C.streaming; }, get queued() { return !!C.queued; }, unqueue: () => { C.queued = null; syncSend(); } };
 })();

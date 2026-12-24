@@ -1,6 +1,7 @@
 // Manage sheet (rail > Manage, web/models.js): your files, and models: use, rename, delete, download, upload.
 // Fake gateway that keeps state, no desktop.   node tests\models_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
 // Runs at desktop and phone size. Checks what each tap sends and what the sheet shows after it.
+// Also Manage > Uninstall Northstar: the plan first, REMOVE to confirm, and only the command when not on the PC itself.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path');
@@ -13,7 +14,7 @@ const STATUS = { engine: 'llm', ready: true, image: 'off', llm: true, code: true
 const GB = 1073741824;
 
 function state() {
-  return { sent: [], downloads: [], fit: false, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
+  return { sent: [], downloads: [], fit: false, un: { here: true, admin: true }, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
     llm: [{ path: 'chat-model-Q4_K_M.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
           { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
           { path: 'Renamed Vision.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
@@ -45,6 +46,14 @@ function gateway(S) {
     if (p === '/gw/models/hf') { S.sent.push({ p, q: Object.fromEntries(u.searchParams) }); return json({ repo: u.searchParams.get('repo'), files: [
       { path: 'Big-35B-A3B-Q4_K_M.gguf', bytes: 20 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf', bytes: 15 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00002-of-00002.gguf', bytes: 13 * GB },
       { path: 'Big-35B-A3B-Q6_K_L.gguf', bytes: 29 * GB }, { path: 'mmproj-BF16.gguf', bytes: GB }, { path: 'mmproj-F16.gguf', bytes: GB }] }); }
+    if (p === '/gw/uninstall') {
+      const cmd = 'powershell -ExecutionPolicy Bypass -File "C:\\E\\tools\\uninstall.ps1"';
+      if (m === 'GET') return json({ here: S.un.here, admin: S.un.admin, command: cmd, plan: 'Northstar uninstall: plan\n  scheduled tasks   Northstar Gateway\nNothing changed (plan only).' });
+      const body = JSON.parse(r.postData() || '{}'); S.sent.push({ p, body });
+      if (body.confirm !== 'REMOVE') return json({ error: 'Type REMOVE to confirm.' }, 400);
+      if (!S.un.here) return json({ error: 'Northstar can only be removed on the PC that runs it.', command: cmd }, 403);
+      return json({ ok: true }, 202);
+    }
     if (p === '/gw/code/settings/apply') { S.applied = (S.applied || 0) + 1; return json({ ok: true, applying: true }, 202); }
     if (p.startsWith('/gw/models')) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
@@ -134,9 +143,7 @@ function gateway(S) {
     await openAll(); ok((await row('renamed.gguf').count()) === 1, `${sz}: the renamed file is listed`);
     await openAll(); await row('chat-model-Q4_K_M').locator('.icon-btn[title="Rename"]').click();
     await page.fill('.md-ren', 'code-model-new.gguf'); await page.press('.md-ren', 'Enter'); await page.waitForTimeout(400);
-    ok(/Code shows the new name/.test(await page.textContent('.toasts')), `${sz}: renaming Code's model says when Code shows the new name`);
-    await page.click('.toasts .t-act'); await page.waitForTimeout(300);
-    ok(S.applied === 1, `${sz}: Restart now restarts the Code workspace`);
+    ok(last().body.to === 'code-model-new.gguf' && !S.applied, `${sz}: renaming Code's model needs no restart`);
 
     const del = row('renamed.gguf').locator('.ag-rm');
     await del.click(); ok(S.sent.length && last().p !== '/gw/models/delete', `${sz}: one tap on delete sends nothing`);
@@ -203,6 +210,30 @@ function gateway(S) {
 
     await page.click('#mdStorage button:has-text("Open Gallery")'); await page.waitForTimeout(500);
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)), `${sz}: Open Gallery closes the sheet`);
+
+    // Uninstall Northstar: last in the Manage sheet, shows the plan, needs REMOVE typed, keeps files unless switched.
+    await page.click('#railManage'); await page.waitForSelector('#mdUninstall');
+    ok(await page.$eval('#modelsSheet .md-body', b => b.lastElementChild.classList.contains('md-uninstall')), `${sz}: Uninstall Northstar is at the bottom of Manage`);
+    await page.click('#mdUninstall'); await page.waitForSelector('#unPlan:not([hidden])');
+    ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)) && await page.locator('#uninstallSheet').evaluate(d => d.open), `${sz}: the button opens the uninstall sheet`);
+    const over2 = await page.evaluate(() => { const s = document.querySelector('#uninstallSheet'); return s.scrollWidth - s.clientWidth; });
+    ok(over2 <= 1, `${sz}: the uninstall sheet doesn't stick out sideways (${over2}px)`);
+    ok(/Northstar Gateway/.test(await page.textContent('#unPlan')) && await page.isDisabled('#unYes') && !(await page.isChecked('#unDelete')), `${sz}: it shows the plan first; Uninstall is off and files are kept by default`);
+    await page.fill('#unConfirm', 'remove');
+    ok(await page.isDisabled('#unYes'), `${sz}: lower-case remove doesn't arm it`);
+    await page.fill('#unConfirm', 'REMOVE');
+    ok(!(await page.isDisabled('#unYes')), `${sz}: REMOVE arms it`);
+    await page.click('#unYes'); await page.waitForTimeout(400);
+    ok(last().p === '/gw/uninstall' && last().body.confirm === 'REMOVE' && last().body.deleteMyFiles === false && /being removed/.test(await page.textContent('#unLead')) && await page.locator('#unDo').isHidden(), `${sz}: it sends REMOVE and keep-my-files, then says it's being removed`);
+    await page.click('#uninstallSheet [data-close]');
+    S.un.here = false; S.sent.length = 0;
+    await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');
+    ok(await page.locator('#unDo').isHidden() && /PC that runs it/.test(await page.textContent('#unLead')) && /uninstall\.ps1/.test(await page.textContent('#unCmd')) && !S.sent.length, `${sz}: away from the PC it shows only the command, and sends nothing`);
+    await page.click('#uninstallSheet [data-close]');
+    S.un.here = true; S.un.admin = false;
+    await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');
+    ok(await page.locator('#unDo').isHidden() && /administrator/.test(await page.textContent('#unLead')), `${sz}: without admin rights it shows the command instead`);
+    await page.click('#uninstallSheet [data-close]');
     ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }
