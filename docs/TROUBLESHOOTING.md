@@ -6,7 +6,7 @@ Read-only checks to give the user (PowerShell on the host PC):
 
 ```powershell
 Get-ScheduledTask 'Northstar Gateway' | Select-Object TaskName, State
-Get-NetTCPConnection -State Listen -LocalPort 1240,1234,8099,4096,4097,8001,8002 -ErrorAction SilentlyContinue |
+Get-NetTCPConnection -State Listen -LocalPort 1240,1234,8099,4096,4097,8001,8002,8003 -ErrorAction SilentlyContinue |
   Select-Object LocalPort, @{n='Process';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}}
 Invoke-RestMethod http://127.0.0.1:1240/gw/status | ConvertTo-Json -Depth 4
 & 'C:\Program Files\Tailscale\tailscale.exe' status

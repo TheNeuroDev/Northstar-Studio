@@ -106,6 +106,66 @@ function Get-LlmArgs($c, $aliases, $port) {
     if ($c.extra_args) { $a += " $($c.extra_args)" }
     return $a
 }
+# A GGUF file's architecture (its first header entries), e.g. 'clip' for a vision projector. $null if unreadable.
+function Gguf-Arch($full) {
+    $fs = $null
+    try {
+        $fs = [IO.File]::Open($full, 'Open', 'Read', 'ReadWrite'); $r = New-Object IO.BinaryReader $fs
+        if ([Text.Encoding]::ASCII.GetString($r.ReadBytes(4)) -ne 'GGUF') { return $null }
+        [void]$r.ReadUInt32(); [void]$r.ReadUInt64(); $n = $r.ReadUInt64()
+        $size = @{ 0 = 1; 1 = 1; 2 = 2; 3 = 2; 4 = 4; 5 = 4; 6 = 4; 7 = 1; 10 = 8; 11 = 8; 12 = 8 }
+        for ($i = 0; $i -lt [Math]::Min($n, 16); $i++) {
+            $key = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); $t = $r.ReadUInt32()
+            if ($t -eq 8) { $v = [Text.Encoding]::UTF8.GetString($r.ReadBytes([int]$r.ReadUInt64())); if ($key -eq 'general.architecture') { return $v } }
+            elseif ($size.ContainsKey([int]$t)) { [void]$r.ReadBytes($size[[int]$t]) }
+            else { return $null }   # an array before the architecture: give up
+        }
+    } catch {} finally { if ($fs) { $fs.Dispose() } }
+    return $null
+}
+# A vision projector: the file llama.cpp loads with --mmproj so a model can see images. Either named *mmproj*, or a
+# GGUF whose header architecture is 'clip'. Shared by the model list, model picking and the Code model list, so a file
+# is recognised the same everywhere (a "(Vision)"-named file counts, not just "*mmproj*").
+function Test-VisionFile($full) {
+    if ([IO.Path]::GetFileName($full) -like '*mmproj*') { return $true }
+    return ([IO.Path]::GetExtension($full) -eq '.gguf' -and (Gguf-Arch $full) -eq 'clip')
+}
+# The vision projector that belongs to a model file: the one in its folder sharing the longest name prefix (>= 16 characters),
+# or named after the model ("My model-mmproj-F16.gguf": its own, however short the name is). '' = none.
+function Find-LlmVision($full) {
+    $file = Split-Path -Leaf $full; $stem = Get-LlmStem $file; $best = ''; $bestLen = 15
+    foreach ($mp in @(Get-ChildItem -LiteralPath (Split-Path $full) -Filter '*.gguf' -File -ErrorAction SilentlyContinue)) {
+        if ($mp.Name -eq $file -or -not (Test-VisionFile $mp.FullName)) { continue }
+        $n = 0; while ($n -lt [Math]::Min($mp.Name.Length, $file.Length) -and $mp.Name[$n] -eq $file[$n]) { $n++ }
+        if ($mp.Name.StartsWith($stem, [StringComparison]::OrdinalIgnoreCase) -and $mp.Name.Substring($stem.Length) -match '^[-_. (]*(mmproj|vision)') { $n = 1000 }
+        if ($n -gt $bestLen) { $bestLen = $n; $best = $mp.FullName }
+    }
+    return $best
+}
+# A model file's plain name: no .gguf, no -00001-of-00002.
+function Get-LlmStem($file) { return [IO.Path]::GetFileNameWithoutExtension(((Split-Path -Leaf $file) -replace '-00001-of-\d{5}\.gguf$', '.gguf')) }
+# The id OpenCode knows a model by: fixed per file, so a chat keeps its model when Code switches to another one.
+function Get-LlmId($file) { return ((Get-LlmStem $file) -replace '[^A-Za-z0-9._-]+', '-').Trim('-') }
+# The id of Code's current model in OpenCode ($c: Get-LlmCfg 'code'). Magnitude's model is no file here, so it keeps the plain alias.
+function Get-OcModelId($c) { if ($c.gguf -and $c.engine -ne 'magnitude') { return (Get-LlmId $c.gguf) }; return 'northstar-code' }
+# The downloaded Chat / Code models (no vision files): {file, full, id, name, bytes, complete}. A model split in parts
+# (name-00001-of-00003.gguf) is one entry: llama.cpp is given part 1 and loads the rest.
+function Get-LlmModels {
+    $list = New-Object System.Collections.ArrayList
+    foreach ($f in @(Get-ChildItem -LiteralPath $LlmModels -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        if (Test-VisionFile $f.FullName) { continue }
+        $bytes = [long]$f.Length
+        if ($f.Name -match '-(\d{5})-of-(\d{5})\.gguf$') {
+            if ([int]$Matches[1] -ne 1) { continue }
+            $stem = $f.Name.Substring(0, $f.Name.Length - '-00001-of-00000.gguf'.Length)
+            $bytes = [long](@(Get-ChildItem -LiteralPath $LlmModels -Filter "$stem-*-of-$($Matches[2]).gguf" -File -ErrorAction SilentlyContinue) | Measure-Object Length -Sum).Sum
+        }
+        # Our downloads leave a .done marker; a file without one may still be downloading.
+        [void]$list.Add([ordered]@{ file = [string]$f.Name; full = [string]$f.FullName; id = [string](Get-LlmId $f.Name); name = [string](Get-LlmStem $f.Name); bytes = $bytes
+                                    complete = [bool](Test-Path -LiteralPath "$($f.FullName).done") })
+    }
+    return ,$list.ToArray()
+}
 # The running llama-server's state, or $null if mode.ps1 didn't start the one that's running (or none runs).
 function Get-LlmState {
     if (-not (Test-Path -LiteralPath $LlmStateFile)) { return $null }
@@ -210,6 +270,8 @@ function Get-ModelsCfg {
 #   freshsummary true|false    a full chat is summarized when it is full, so it keeps up with the work so far. Off =
 #                              OpenCode writes it early, in the background: no pause, but it misses newer work   default true
 #   aboutpc    true|false      tell the agent about this PC and itself (model, context, GPU, RAM, OS)          default true
+#   pastchats  true|false      the agent can search and read earlier Code chats (OpenCode's own session search,
+#                              experimental.sqlite_fts): chats of every project, not only this one         default true
 #   studio     true|false      the agent may run Studio jobs (image, voice, music; gw\agentjob.ps1): its code model
 #                              is unloaded while the job runs, then it gets the result and carries on    default true
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
@@ -287,11 +349,11 @@ function Get-SkillText($name) {
     try { return @{ text = [IO.File]::ReadAllText($m); error = '' } } catch { return @{ text = ''; error = "Couldn't read the skill: $($_.Exception.Message)" } }
 }
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; freshsummary = $true; aboutpc = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; freshsummary = $true; aboutpc = $true; pastchats = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
-            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
+            foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             foreach ($k in 'loop_reads', 'loop_compactions') { if ($d -and $d[$k] -is [int] -and $d[$k] -ge 1 -and $d[$k] -le 99) { $c[$k] = $d[$k] } }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
             if ($d -and $d['folders'] -is [array]) {

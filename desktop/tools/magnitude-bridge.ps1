@@ -127,7 +127,7 @@ $Handle = {
                 if ($d -is [System.Collections.IDictionary]) {
                     $d['model'] = $S.model
                     $k = $d['chat_template_kwargs']
-                    if ($k -is [System.Collections.IDictionary] -and $k.Contains('enable_thinking') -and $k['enable_thinking'] -eq $false -and -not $d.Contains('reasoning_effort')) { $d['reasoning_effort'] = 'none' }
+                    if ($k -is [System.Collections.IDictionary] -and $k.ContainsKey('enable_thinking') -and $k['enable_thinking'] -eq $false -and -not $d.ContainsKey('reasoning_effort')) { $d['reasoning_effort'] = 'none' }
                     $out = if ($S.ser) { $ser.Serialize($d) } else { ConvertTo-Json $d -Depth 100 -Compress }
                     $bytes = $enc.GetBytes($out)
                 }

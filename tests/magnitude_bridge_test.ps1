@@ -46,13 +46,13 @@ $fake = [PowerShell]::Create()
     }
     $l.Stop()
 }).AddArgument($up).AddArgument($Log)
-$fakeRun = $fake.BeginInvoke()
 
 $shell = (Get-Process -Id $PID).Path
 $out = [IO.Path]::GetTempFileName()
 $hide = @{}; if ($IsWindows -ne $false) { $hide.WindowStyle = 'Hidden' }   # PowerShell 7 elsewhere has no window style
 $proc = Start-Process -FilePath $shell -PassThru @hide -RedirectStandardOutput $out -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $bridge,
     '-Port', $port, '-Upstream', "http://127.0.0.1:$up", '-Model', $ID, '-Aliases', 'northstar-chat,northstar-code', '-MaxBodyMb', '1', '-Ctx', '32768')
+$fakeRun = $fake.BeginInvoke()   # after the bridge: a process started later inherits this listener on Windows, and the port would stay open once the fake stops
 $http = New-Object System.Net.Http.HttpClient((New-Object System.Net.Http.HttpClientHandler -Property @{ UseProxy = $false })); $http.Timeout = [TimeSpan]::FromSeconds(30)
 $Base = "http://127.0.0.1:$port"
 function Post($path, $json, $headers) {

@@ -20,7 +20,12 @@ const STORE = path.join(SECRETS, 'code-gate-sessions.txt');   // sha256 of each 
 // tab bar, so on an iPhone the workspace showed empty bands above and below OpenCode. frame.js marks the page
 // html.northstar-framed only when it is inside Northstar's frame, and only then is that padding removed (Northstar's own page
 // already handles the safe areas). If OpenCode stops using that inline style, the rule matches nothing.
-const INJECT = sizes => '<style id="northstar-gate">header[data-slot="titlebar-v2"]{display:none!important}html.northstar-framed [style*="safe-area-inset"]{padding-top:0!important;padding-bottom:0!important}</style>' +
+// The chooser's circle and check mark (frameModels), and the note a separate tab shows.
+const MODEL_CSS = 'html[data-ns-model="loading"] [data-action="composer-model"]::after,html[data-ns-model="ready"] [data-action="composer-model"]::after{content:"";flex:none;box-sizing:border-box;margin-left:7px;color:#8b8b93}' +
+  'html[data-ns-model="loading"] [data-action="composer-model"]::after{width:12px;height:12px;border:2px solid rgba(139,139,147,.35);border-top-color:#8b8b93;border-radius:50%;animation:ns-spin .8s linear infinite}' +
+  'html[data-ns-model="ready"] [data-action="composer-model"]::after{width:10px;height:6px;border-left:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(-45deg)}@keyframes ns-spin{to{transform:rotate(1turn)}}' +
+  '#northstar-note{position:fixed;left:50%;bottom:140px;transform:translateX(-50%);z-index:9999;max-width:90vw;padding:10px 14px;border-radius:10px;background:#1b1b22;color:#eee;font:13px/1.4 system-ui}';
+const INJECT = sizes => '<style id="northstar-gate">header[data-slot="titlebar-v2"]{display:none!important}html.northstar-framed [style*="safe-area-inset"]{padding-top:0!important;padding-bottom:0!important}' + MODEL_CSS + '</style>' +
   `<script src="/__northstar/frame.js" data-sizes='${JSON.stringify(sizes).replace(/&/g, '&amp;').replace(/'/g, '&#39;')}'></script>`;
 // Loading progress for Northstar's loading screen (oc-load messages): the gate puts the byte size of each file the page
 // preloads on the script tag (data-sizes), and frame.js counts the ones the browser has finished (cached ones count too).
@@ -41,6 +46,86 @@ function end(){if(done)return;done=1;ph='ready';say()}
 addEventListener('load',function(){if(done)return;ph='start';t0=Date.now();say()});
 (function chk(){if(done)return;if(ready()||(t0&&Date.now()-t0>8000))return end();setTimeout(chk,150)})();
 say()})();`;
+
+// OpenCode's own model chooser. It lists every downloaded model (opencode.json, mode.ps1 Get-OcModels), but the desktop
+// runs one at a time and llama-server answers under any name, so picking one here did nothing by itself and a message
+// could be answered by another model than the one shown. This runs in OpenCode's page, inside Northstar's frame:
+//   - a pick, or a message for a model that isn't loaded, is told to the Northstar page (oc-model), which loads it;
+//   - the message waits here until that model runs. If the load is called off, OpenCode gets an error and says so;
+//   - a small grey circle beside the chooser while the shown model loads, then a grey check mark (CSS on <html data-ns-model>);
+//   - a chat whose model was renamed or deleted moves to Code's current one.
+// Opened in a tab of its own there is no Northstar page to load anything: a message for another model is refused.
+function frameModels() {
+  const framed = parent !== window, home = location.protocol + '//' + location.hostname, plain = window.fetch.bind(window);
+  const picked = {};   // chat id -> the model its next message uses, as OpenCode last set it
+  let st = null, waits = [], tapped = 0, fixed = '', refused = '';
+  const tell = o => { try { parent.postMessage(Object.assign({ northstar: 'oc-model' }, o), home); } catch {} };
+  const get = p => plain(p).then(r => r.json()).then(j => j.data);
+  const runs = id => st && st.state === 'ready' && (!id || id === st.id);
+  const busy = () => get('/api/session/active').then(a => Object.keys(a || {}).length > 0, () => false);
+  const shown = () => { const b = document.querySelector('[data-action="composer-model"] bdi:last-of-type'); return b ? b.textContent.trim() : ''; };
+  const mark = () => { const on = st && st.name && shown() === st.name ? st.state : ''; if (document.documentElement.dataset.nsModel !== on) document.documentElement.dataset.nsModel = on; };
+  async function need(id) {
+    if (!framed) {
+      const d = await get('/api/model/default').catch(() => null);
+      if (id && d && d.id && d.id !== id) { alertBar('This tab can only use ' + d.name + '. Open this chat in Northstar to switch models.'); throw 0; }
+      return;
+    }
+    if (!st || runs(id)) return;   // no Northstar page listening: leave OpenCode alone
+    const b = await busy();
+    return new Promise((ok, no) => { waits.push({ id, ok, no }); tell({ id, held: true, busy: b }); });
+  }
+  function alertBar(text) {
+    let b = document.getElementById('northstar-note');
+    if (!b) { b = document.createElement('div'); b.id = 'northstar-note'; b.setAttribute('role', 'alert'); document.body.append(b); }
+    b.textContent = text; clearTimeout(b.t); b.t = setTimeout(() => b.remove(), 8000);
+  }
+  window.fetch = async function (input, init) {
+    const args = arguments;
+    let m = null, text = '';
+    try {
+      const url = new URL(input instanceof Request ? input.url : input, location.href), how = (init && init.method) || (input instanceof Request ? input.method : 'GET');
+      m = how === 'POST' && url.origin === location.origin && /^\/api\/session\/(ses_?[A-Za-z0-9]+)\/(model|prompt|command|compact)$/.exec(url.pathname);
+      if (m) text = init && typeof init.body === 'string' ? init.body : input instanceof Request ? await input.clone().text() : '';
+    } catch { m = null; }
+    if (!m) return plain(...args);
+    let j = {}; try { j = JSON.parse(text); } catch {}
+    if (m[2] === 'model') { if (j.model) picked[m[1]] = j.model.id; return plain(...args); }
+    // OpenCode sends a refused message a second time by itself: don't ask for the model again.
+    try { if (j.id && j.id === refused) throw 0; await need((j.metadata && j.metadata.model && j.metadata.model.modelID) || picked[m[1]] || ''); }
+    catch { refused = j.id; return new Response(JSON.stringify({ _tag: 'InvalidRequestError', message: 'Not sent: the model was not loaded.' }), { status: 400, headers: { 'content-type': 'application/json' } }); }
+    return plain(...args);
+  };
+  // The chat's own model is gone (renamed or deleted file, or a chat from before models had ids).
+  async function fixChat() {
+    const c = /\/session\/(ses_?[A-Za-z0-9]+)/.exec(location.pathname), id = c && c[1];
+    if (!id || !st || !st.id || fixed === id + st.id) return;
+    fixed = id + st.id;
+    try {
+      const [s, list] = await Promise.all([get('/api/session/' + id), get('/api/model')]), has = x => list.some(y => y.id === x);
+      if (s.model && s.model.providerID === 'northstar' && !has(s.model.id) && has(st.id))
+        await plain('/api/session/' + id + '/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: { id: st.id, providerID: 'northstar' } }) });
+    } catch { fixed = ''; }
+  }
+  if (!framed) return;
+  // OpenCode saves a pick as the first "recent" model. It also writes that list on its own, so only right after a tap or key.
+  for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { tapped = Date.now(); }, true);
+  const save = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k, v) {
+    save.apply(this, arguments);
+    if (k !== 'opencode.global.dat:model' || Date.now() - tapped > 1500) return;
+    let r; try { r = JSON.parse(v).recent[0]; } catch { return; }
+    if (r && r.providerID === 'northstar' && !runs(r.modelID)) busy().then(b => tell({ id: r.modelID, busy: b }));
+  };
+  addEventListener('message', e => {
+    if (e.source !== parent || e.origin !== home || !e.data || e.data.northstar !== 'model') return;
+    if (e.data.cancel) { for (const w of waits.splice(0)) w.no(0); return; }
+    st = e.data; mark(); fixChat();
+    waits = waits.filter(w => !runs(w.id) || w.ok());
+  });
+  setInterval(() => { mark(); fixChat(); }, 400);
+  tell({ hello: true });
+}
 
 const read = f => { try { return fs.readFileSync(path.join(SECRETS, f), 'utf8').trim(); } catch { return ''; } };
 const login = () => ({ user: read('opencode-username.txt') || 'opencode', pass: read('opencode-password.txt') });
@@ -145,7 +230,7 @@ Bun.serve({
   hostname: '127.0.0.1', port: PORT, idleTimeout: 0,
   async fetch(req, server) {
     const url = new URL(req.url);
-    if (url.pathname === '/__northstar/frame.js') return new Response(FRAME_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
+    if (url.pathname === '/__northstar/frame.js') return new Response(FRAME_JS + '\n(' + frameModels + ')();', { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
     if (url.pathname.startsWith('/__northstar/')) return api(req, url);
     if (!signedIn(req)) return new Response(LOCKED, { status: 401, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     const target = UP + url.pathname + url.search;

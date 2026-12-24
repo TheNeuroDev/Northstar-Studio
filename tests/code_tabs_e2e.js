@@ -11,11 +11,11 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 async function waitBoot(page, label, timeout = 240000) {
   const start = Date.now(); await page.waitForTimeout(400);
   while (Date.now() - start < timeout) {
-    const st = await page.evaluate(() => { const b = document.getElementById('boot'), go = document.getElementById('bootGo');
-      return { on: b.classList.contains('on'), err: b.classList.contains('error'), go: go && !go.hidden, text: b.innerText.replace(/\s+/g, ' ').slice(0, 200) }; });
+    const st = await page.evaluate(() => { const b = [...document.querySelectorAll('.loadbar')].find(e => e.offsetParent);
+      return b ? { on: true, err: b.dataset.state === 'error', go: ['idle', 'ask'].includes(b.dataset.state), text: b.innerText.replace(/\s+/g, ' ').slice(0, 200) } : { on: false }; });
     if (!st.on) { log(`  ${label}: ready after ${((Date.now() - start) / 1000).toFixed(1)}s`); return; }
     if (st.err) throw new Error(`${label}: ${st.text}`);
-    if (st.go) await page.click('#bootGo');
+    if (st.go) await page.click('.loadbar:visible .lb-go');
     await page.waitForTimeout(1000);
   }
   throw new Error(`${label}: still loading`);

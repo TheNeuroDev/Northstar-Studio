@@ -20,40 +20,31 @@ body[data-view="chat"] .foot, body[data-view="code"] .foot { display: none; }
 .view { display: none; }
 body[data-view="chat"] #chatView, body[data-view="code"] #codeView { display: grid; animation: fade .4s var(--ease); }
 
-/* ---------- loading screen ---------- */
+/* ---------- load bar: Chat's / Code's model isn't loaded, is loading, or didn't load ---------- */
+.loadbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: rgba(20,20,28,.85); border: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.4; }
+.loadbar[hidden], .loadbar [hidden] { display: none; }
+.loadbar .lb-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--faint); }
+.loadbar[data-state="loading"] .lb-dot { width: 14px; height: 14px; background: none; border: 2px solid rgba(255,255,255,.16); border-top-color: var(--muted); animation: spin .8s linear infinite; }
+.loadbar[data-state="error"] .lb-dot { background: #f87171; }
+.loadbar[data-state="ask"] .lb-dot { background: #fbbf24; }
+.loadbar .lb-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.loadbar .lb-time { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.loadbar .btn { min-height: 34px; }
+.chat-compose .loadbar { margin-bottom: 8px; }
+.code-hero .loadbar { margin-top: 18px; max-width: 560px; }
+.code-ws .loadbar { flex: none; border-width: 0 0 1px; border-radius: 0; }
+
+/* ---------- the desktop can't be reached (full screen over Chat and Code) ---------- */
 .boot { position: fixed; inset: 0; z-index: 25; display: none; place-items: center; padding: calc(var(--top-h, 64px) + 20px) 20px calc(24px + var(--safe-b) + var(--tab-h));
   background: radial-gradient(90% 70% at 50% 40%, rgba(7,7,10,.35), rgba(7,7,10,.82)); backdrop-filter: blur(14px) saturate(120%); -webkit-backdrop-filter: blur(14px) saturate(120%); }
 .boot.on { display: grid; animation: fade .35s var(--ease); }
-.boot.out { opacity: 0; transition: opacity .45s var(--ease); }
 .boot-card { width: min(460px, 100%); text-align: center; }
 .orb { position: relative; width: 108px; height: 108px; margin: 0 auto 26px; display: grid; place-items: center; }
-.orb::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--grad); filter: blur(26px); opacity: .55; animation: breathe 2.6s ease-in-out infinite; }
-.orb::after { content: ""; position: absolute; inset: 14px; border-radius: 50%; border: 1px solid rgba(255,255,255,.16);
-  background: conic-gradient(from 0deg, transparent 0 70%, rgba(255,255,255,.55) 85%, transparent 100%); -webkit-mask: radial-gradient(circle, transparent 61%, #000 62%); mask: radial-gradient(circle, transparent 61%, #000 62%);
-  animation: spin 1.6s linear infinite; }
-.boot.idle .orb::after, .boot.error .orb::after { animation: none; background: none; }
-.boot.idle .orb::before { animation: none; opacity: .3; }
-.boot.error .orb::before { background: linear-gradient(115deg, #f87171, #ff5d8f); opacity: .4; animation: none; }
+.orb::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--grad); filter: blur(26px); opacity: .3; }
 .orb .mark { position: relative; width: 52px; height: 52px; border-radius: 16px; z-index: 1; }
 .orb .mark svg { width: 26px; height: 26px; }
-@keyframes breathe { 50% { transform: scale(1.18); opacity: .8; } }
 .boot h2 { margin: 18px 0 10px; font-size: clamp(30px, 4.4vw, 44px); line-height: 1.02; letter-spacing: -.04em; font-weight: 600; }
 .boot h2 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
 .boot p { margin: 0 auto 24px; max-width: 380px; color: var(--muted); font-size: 14.5px; }
-.boot-steps { list-style: none; margin: 0 auto 22px; padding: 6px; max-width: 340px; text-align: left; border-radius: 16px; background: rgba(16,16,23,.7); border: 1px solid var(--line); }
-.boot-steps li { display: flex; align-items: center; gap: 12px; padding: 9px 10px; font-size: 13.5px; color: var(--faint); border-radius: 10px; transition: color .3s, background .3s; }
-.boot-steps li .st { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.14); }
-.boot-steps li[data-s="active"] { color: var(--text); background: var(--surface); }
-.boot-steps li[data-s="active"] .st { border-color: rgba(255,255,255,.15); border-top-color: var(--rose); animation: spin .8s linear infinite; }
-.boot-steps li[data-s="done"] { color: var(--muted); }
-.boot-steps li[data-s="done"] .st { border: 0; background: rgba(74,222,128,.16); color: var(--ok); }
-.boot-steps li[data-s="done"] .st::after { content: ""; width: 8px; height: 4px; border-left: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: translateY(-1px) rotate(-45deg); }
-.boot-steps li .sub { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--faint); }
-.boot .sw-bar { position: relative; height: 3px; max-width: 340px; margin: 0 auto 12px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
-.boot .sw-bar i { position: absolute; inset: 0; width: 40%; border-radius: 3px; background: var(--grad); animation: indet 1.4s var(--ease) infinite; }
-.boot.idle .sw-bar, .boot.error .sw-bar, .boot.ask .sw-bar { display: none; }
-.boot-time { font-family: var(--mono); font-size: 12px; color: var(--faint); min-height: 18px; margin-bottom: 18px; }
 .boot .row { display: flex; gap: 10px; justify-content: center; max-width: 340px; margin: 0 auto; }
 .boot .row .btn { flex: 1; }
-.boot .row .go { flex: 1.4; height: 44px; margin: 0; font-size: 14.5px; }
-.boot .row [hidden] { display: none; }

@@ -295,7 +295,9 @@ $OcWork = {
             }
             'list' { & $send 200 ([ordered]@{ project = [string](Split-Path -Leaf $dir); chats = (& $sessions $dir) }) }
             'new' {
-                $r = & $oc 'POST' '/session' @{ location = @{ directory = [string]$dir } }
+                # On Code's current model ($extra = its id): OpenCode would otherwise start on the one it used last.
+                $body = @{ location = @{ directory = [string]$dir } }; if ($extra) { $body.model = @{ id = [string]$extra; providerID = 'northstar' } }
+                $r = & $oc 'POST' '/session' $body
                 $s = if ($r.ok -and $r.data -is [Collections.IDictionary]) { $r.data['data'] } else { $null }
                 if (-not $s) { & $send 502 @{ error = "Couldn't start a chat." }; break }
                 & $log "code chat started: $dir $($s['id'])"
@@ -343,7 +345,7 @@ function Handle-CodeChats($ctx, $m, $path) {
         $title = (([string]$data['title']) -replace '[\x00-\x1f\x7f]', ' ' -replace '\s+', ' ').Trim()
         if (-not $title -or $title.Length -gt 100) { Send-Json $ctx 400 @{ error = 'Use 1 to 100 characters.' }; return $true }
     }
-    Start-Work $OcWork @($ctx, $op, $dir, $id, $title, $Code, $Root, $LogDir, $null) | Out-Null; return $true
+    Start-Work $OcWork @($ctx, $op, $dir, $id, $title, $Code, $Root, $LogDir, [string](Model-Names).code_id) | Out-Null; return $true
 }
 # Streams a zip of $dirs (each as its own top folder, .git left out) from a temp file, on a work runspace.
 $ZipScript = {
@@ -591,6 +593,7 @@ function Rename-CodeProject($from, $to) {
 #                             key?:{name: 'github' | add-on name, value: the key, '' removes it},
 #                             skill_save?:{name, text}, skill_delete?:name}   keys are write-only; skills are your own
 #                            -> same as GET; saved for the next start
+#   POST /gw/code/settings/start   starts OpenCode if it is off, without a model (mode.ps1 workspace)
 #   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
 #   GET  /gw/code/skill?name=   one of your own skills' text (for editing); 404 if it isn't yours
 function Code-SettingsOut {
@@ -611,7 +614,7 @@ function Code-SettingsOut {
     $fo = New-Object System.Collections.ArrayList   # a foreach statement: dictionaries from a pipeline come out PSObject-wrapped
     foreach ($f in @($cs.folders)) { if ($f) { [void]$fo.Add([ordered]@{ path = [string]$f.path; write = [bool]$f.write; exists = [bool](Test-Path -LiteralPath $f.path -PathType Container) }) } }
     return [ordered]@{
-        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; bigjobs = [bool]$cs.bigjobs; loopguard = [bool]$cs.loopguard; loop_reads = [int]$cs.loop_reads; loop_compactions = [int]$cs.loop_compactions; freshsummary = [bool]$cs.freshsummary; aboutpc = [bool]$cs.aboutpc; studio = [bool]$cs.studio; github = [bool]$cs.github
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; bigjobs = [bool]$cs.bigjobs; loopguard = [bool]$cs.loopguard; loop_reads = [int]$cs.loop_reads; loop_compactions = [int]$cs.loop_compactions; freshsummary = [bool]$cs.freshsummary; aboutpc = [bool]$cs.aboutpc; pastchats = [bool]$cs.pastchats; studio = [bool]$cs.studio; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
         sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray(); skills = @(Get-Skills)
@@ -621,12 +624,12 @@ function Code-SettingsOut {
 $CodeApply = $null        # @{ proc; outFile; started }: the running mode.ps1 ocsync
 $CodeApplyAgain = $false  # an apply came in while one ran: its settings were saved after that run read them, so run again
 function Test-CodeApplying { return [bool]($script:CodeApply -and -not $script:CodeApply.proc.HasExited) }
-function Start-CodeApply {
+function Start-CodeApply($mode = 'ocsync') {
     $out = Join-Path $env:TEMP 'northstar-mode-ocsync.txt'
     $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -RedirectStandardOutput $out `
-        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'ocsync')
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", $mode)
     $script:CodeApply = @{ proc = $p; outFile = $out; started = Get-Date }; $script:CodeApplyAgain = $false
-    Log 'code settings: applying (mode.ps1 ocsync)'
+    Log "code settings: applying (mode.ps1 $mode)"
 }
 # Main loop: start the queued apply once the running one is done (and no model switch is under way).
 function Tick-CodeApply {
@@ -659,13 +662,13 @@ function Handle-CodeSettings($ctx, $m, $path) {
         if ($r.error) { Send-Json $ctx 404 @{ error = $r.error }; return $true }
         Send-Json $ctx 200 ([ordered]@{ name = ([string]$q['name']).Trim(); text = $r.text }); return $true
     }
-    if ($path -ne '/gw/code/settings' -and $path -ne '/gw/code/settings/apply') { return $false }
+    if ($path -notin '/gw/code/settings', '/gw/code/settings/apply', '/gw/code/settings/start') { return $false }
     if ($m -eq 'GET' -and $path -eq '/gw/code/settings') { Send-Json $ctx 200 (Code-SettingsOut); return $true }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
     if ($path -eq '/gw/code/settings') {
         $data = Read-Json $ctx
         $cs = Get-CodeSettings
-        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'studio', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
         foreach ($k in 'loop_reads', 'loop_compactions') {
             if (-not $data.ContainsKey($k)) { continue }
             if ($data[$k] -isnot [int] -or $data[$k] -lt 1 -or $data[$k] -gt 99) { Send-Json $ctx 400 @{ error = 'The loop breaker limits are whole numbers from 1 to 99.' }; return $true }
@@ -739,11 +742,16 @@ function Handle-CodeSettings($ctx, $m, $path) {
             Log "code settings: skill deleted: $sn"
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
-        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) bigjobs=$($cs.bigjobs) loopguard=$($cs.loopguard)/$($cs.loop_reads)/$($cs.loop_compactions) freshsummary=$($cs.freshsummary) aboutpc=$($cs.aboutpc) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) bigjobs=$($cs.bigjobs) loopguard=$($cs.loopguard)/$($cs.loop_reads)/$($cs.loop_compactions) freshsummary=$($cs.freshsummary) aboutpc=$($cs.aboutpc) pastchats=$($cs.pastchats) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'The desktop is switching models. Try again in a moment.' }; return $true }
+    # start: OpenCode alone, no model and no GPU change, so Code can be looked around (it is off after a reboot).
+    if ($path -eq '/gw/code/settings/start') {
+        if (-not (Engine-Ready 'ws') -and -not (Test-CodeApplying)) { Start-CodeApply 'workspace' }
+        Send-Json $ctx 202 @{ ok = $true }; return $true
+    }
     # One already running read the settings before this request's changes: queue one more run (Tick-CodeApply).
     if (Test-CodeApplying) { $script:CodeApplyAgain = $true; Log 'code settings: apply queued behind the running one' }
     else { Start-CodeApply }
