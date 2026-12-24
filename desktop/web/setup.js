@@ -185,7 +185,7 @@ const Setup = (() => {
     const box = el('div', 'wc-size'), seg = el('div', 'seg'), pv = preview();
     seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Size');
     const mark = () => { for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.key === (info.density || '')); };
-    const pick = async d => { const old = info.density || ''; setDensity(d); mark(); if (!await put({ density: d })) { info.density = old; setDensity(old); mark(); } };
+    const pick = async d => { const old = info.density || ''; setDensity(d); if (!await put({ density: d })) setDensity(old); mark(); };
     for (const [key, label] of DENSITIES) { const b = btn(label, () => pick(key), ''); b.dataset.key = key; seg.append(b); }
     mark();
     const t = el('div', 'wc-size-t'); t.append(el('b', null, 'Size'), el('small', null, 'How roomy the buttons and boxes are. Tight fits more in a small or half-screen window.'));

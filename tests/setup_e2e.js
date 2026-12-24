@@ -117,7 +117,7 @@ function gateway(S) {
     await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250); const h2 = await pvH();
     ok(S.set.density === 'tight' && await page.evaluate(() => document.documentElement.dataset.density) === 'tight' && h2 < h0 - 15, `${sz}: Tight applies at once, the preview shrinks (${h0} -> ${h2} px), and it is saved`);
     await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const h1 = await pvH();
-    ok(S.set.density === 'moderate' && h1 > h2 && h1 < h0, `${sz}: Moderate sits between (${h1} px)`);
+    ok(S.set.density === 'moderate' && h1 > h2 && h1 < h0 && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Moderate', `${sz}: Moderate sits between (${h1} px)`);
     await shot('4-prefs-size');
     await sizeSeg.locator('button', { hasText: 'Spacious' }).click(); await page.waitForTimeout(250);
     ok(S.set.density === '' && !(await page.evaluate(() => 'density' in document.documentElement.dataset)) && await pvH() === h0, `${sz}: Spacious brings the original sizes back`);
