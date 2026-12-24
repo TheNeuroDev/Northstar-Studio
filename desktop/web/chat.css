@@ -216,3 +216,15 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 .mic-btn[data-state="hear"] { opacity: .6; cursor: progress; }
 @keyframes mic-pulse { 50% { box-shadow: 0 0 0 5px rgba(248,113,113,.18); } }
 @media (prefers-reduced-motion: reduce) { .mic-btn[data-state="rec"] { animation: none; } }
+
+/* Attachments that aren't pictures (chat-attach.js): a chip with the file's name, in the box and on the message. */
+.file-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 260px; height: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); font-size: 12.5px; position: relative; }
+.file-chip svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.file-chip .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.file-chip .fm { flex: none; color: var(--faint); font-family: var(--mono); font-size: 11px; }
+.file-chip.att-file { padding-right: 30px; }
+.file-chip.att-file button { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 20px; height: 20px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; }
+.file-chip.att-file button svg { width: 10px; height: 10px; color: #fff; }
+.msg.user .files { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+.att-set { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.att-set label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }

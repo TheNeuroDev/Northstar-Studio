@@ -91,7 +91,7 @@ const CHAT_IDEAS = [
   'Summarise the trade-offs between Rust and Go for a CLI tool'
 ];
 const Chat = (() => {
-  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, attach: [], editFrom: null, loaded: false, saveT: null, modelWait: null, queued: null, tap: null };
+  const C = { list: [], cur: null, streaming: null, propsAt: 0, nctx: 0, vision: null, audio: null, attach: [], editFrom: null, loaded: false, saveT: null, modelWait: null, queued: null, tap: null };
   // Talk mode (talk.js): the answer is read aloud, so ask for speech, not a document.
   const TALK_PROMPT = 'The user is talking to you out loud and your reply is spoken by a voice. Answer in short, natural spoken sentences. No Markdown, lists, tables, emoji or code unless the user asks for them; say numbers and symbols the way a person would.';
   const newId = () => 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -227,6 +227,7 @@ const Chat = (() => {
     const n = el('div', 'msg ' + m.role + (last ? ' last' : '')); n.dataset.id = m.id;
     if (m.role === 'user') {
       if (m.images && m.images.length) { const im = el('div', 'imgs'); for (const s of m.images) { const g = el('img'); g.src = s; g.alt = 'Attached image'; im.append(g); } n.append(im); }
+      if (m.files && m.files.length) { const fl = el('div', 'files'); for (const f of m.files) fl.append(fileChip(f)); n.append(fl); }
       n.append(el('div', 'bubble', m.text));
       if (m.remembered && Mem.items.some(x => x.id === m.remembered)) { const ch = el('div', 'mem-chip'); ch.innerHTML = IC.memory + 'Saved to memory'; n.append(ch); }
     } else {
@@ -375,9 +376,9 @@ const Chat = (() => {
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover) and (pointer: fine)').matches) { e.preventDefault(); if (!C.streaming) send(); }
   });
-  input.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } });
+  input.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f); } });
   $('#chatView').addEventListener('dragover', e => { if ([...e.dataTransfer.items].some(i => i.kind === 'file')) e.preventDefault(); });
-  $('#chatView').addEventListener('drop', e => { const f = [...e.dataTransfer.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } });
+  $('#chatView').addEventListener('drop', e => { const f = [...e.dataTransfer.files]; if (f.length) { e.preventDefault(); addFiles(f); } });
   $('#sendBtn').onclick = () => C.streaming ? stop() : send();
   $('#thinkBtn').onclick = () => { pref.think = !pref.think; store.set('chatPrefs', pref); $('#thinkBtn').setAttribute('aria-pressed', pref.think); };
   /* ----- model switcher: every downloaded model, switchable mid-chat (the model reloads while you wait) ----- */
@@ -431,38 +432,70 @@ const Chat = (() => {
   const closeRail = () => { $('#chatRail').classList.remove('open'); $('#railScrim').classList.remove('on'); };
   $('#railBtn').onclick = openRail; $('#railClose').onclick = closeRail; $('#railScrim').onclick = closeRail;
 
-  function shrink(file, max = 1280) {
-    return new Promise((res, rej) => {
-      const url = URL.createObjectURL(file), img = new Image();
-      img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', .88)); };
-      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read that image')); };
-      img.src = url;
-    });
-  }
+  const shrink = f => ChatAttach.shrink(f);
+  // What the open model takes (llama-server's /props), and the limits from Chat settings.
+  const caps = () => ({ vision: C.vision, audio: C.audio, nctx: C.nctx, frames: pref.frames || 8, audioSecs: pref.audioSecs || 120 });
+  function syncAttach() { const k = caps(); $('#chatFile').accept = ChatAttach.accept(k); const b = $('#attachBtn'); b.title = ChatAttach.title(k); b.setAttribute('aria-label', b.title); }
+  syncAttach();
+  // Up to four attachments a message; each says why when the model can't take it.
   async function addFiles(files) {
-    for (const f of files.slice(0, 4 - C.attach.length)) { try { C.attach.push(await shrink(f)); } catch (e) { toast(e.message, 'error'); } }
+    if (C.attach.length + files.length > 4) toast('Up to four attachments a message. The rest were left out.', 'info', 3600);
+    for (const f of files.slice(0, Math.max(0, 4 - C.attach.length))) {
+      try { const a = await ChatAttach.read(f, caps()); C.attach.push(a); if (a.cut) toast(a.kind === 'audio' ? `Only the first ${fmtDur(a.secs)} of ${a.name} goes to the model (set in Chat settings).` : `${a.name} is long, so the first part goes to the model (as much as fits half its context).`, 'info', 5200); }
+      catch (e) { toast(e.message, 'error', 6000); }
+    }
     renderAttach(); syncSend();
-    if (C.vision === false) toast("This model build can't see images yet. They'll be skipped.", 'info', 3200);
+  }
+  const DOC_IC = svg('<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>');
+  const FILE_IC = { text: DOC_IC, pdf: DOC_IC, video: IC.video, audio: IC.music };
+  function fileChip(a) {
+    const ch = el('div', 'file-chip'); ch.innerHTML = FILE_IC[a.kind] || '';
+    const meta = a.kind === 'video' ? `${a.frames.length} frames · ${a.dur}` : a.kind === 'audio' ? fmtDur(a.secs) : a.kind === 'pdf' ? 'PDF' : 'text';
+    ch.append(el('span', 'fn', a.name), el('span', 'fm', meta)); ch.title = a.name; return ch;
   }
   function renderAttach() {
     const row = $('#attachRow'); row.innerHTML = '';
-    C.attach.forEach((s, i) => { const a = el('div', 'att'); const g = el('img'); g.src = s; g.alt = ''; const x = el('button'); x.type = 'button'; x.innerHTML = IC.x; x.setAttribute('aria-label', 'Remove image'); x.onclick = () => { C.attach.splice(i, 1); renderAttach(); syncSend(); }; a.append(g, x); row.append(a); });
+    C.attach.forEach((a, i) => {
+      const x = el('button'); x.type = 'button'; x.innerHTML = IC.x; x.setAttribute('aria-label', 'Remove ' + (a.kind === 'image' ? 'image' : a.name)); x.onclick = () => { C.attach.splice(i, 1); renderAttach(); syncSend(); };
+      if (a.kind === 'image') { const d = el('div', 'att'); const g = el('img'); g.src = a.url; g.alt = ''; d.append(g, x); row.append(d); }
+      else { const ch = fileChip(a); ch.classList.add('att-file'); ch.append(x); row.append(ch); }
+    });
   }
+  // Audio stays in this page (it's large) and goes with the turn it was attached to; the saved chat keeps its name.
+  const AUDIO = new Map();   // message id -> [{ data }]
   function editAt(i) {
     const m = C.cur.messages[i]; if (!m || C.streaming) return;
-    C.editFrom = i; input.value = m.text; C.attach = [...(m.images || [])]; renderAttach();
+    const au = AUDIO.get(m.id) || [];
+    C.editFrom = i; input.value = m.text; C.attach = [...(m.images || []).map(url => ({ kind: 'image', url })), ...(m.files || []).map((f, k) => f.kind === 'audio' ? Object.assign({}, f, au[k] || {}) : f).filter(f => f.kind !== 'audio' || f.data)]; renderAttach();
+    if ((m.files || []).some(f => f.kind === 'audio') && !au.length) toast('Audio isn\u2019t kept with the chat. Attach it again to send it.', 'info', 4200);
     $('#editChip').hidden = false; autosizeIn(); syncSend(); input.focus();
   }
 
   /* ----- talking to the model ----- */
+  // A message with attachments: files as text in the message, images and video frames as pictures (only when the model
+  // can see), audio as input_audio (only when it can hear, and only with the newest message: it's large).
+  function userContent(m, newest) {
+    const files = m.files || [], pics = C.vision === false ? [] : [...(m.images || [])], au = newest && C.audio ? (AUDIO.get(m.id) || []) : [];
+    let text = m.text || '';
+    files.forEach((f, k) => {
+      if (f.kind === 'text' || f.kind === 'pdf') text += `\n\n<file name="${f.name}">\n${f.text}\n</file>` + (f.cut ? `\n(Only the first ${f.text.length} of ${f.cut} characters of ${f.name} are included.)` : '');
+      else if (f.kind === 'video') { if (C.vision !== false) { pics.push(...f.frames); text += `\n\n[Video ${f.name}, ${f.dur} long: the ${f.frames.length} pictures${m.images && m.images.length ? ' after the images' : ''} are frames from it, at ${f.times.join(', ')}.]`; } else text += `\n\n[Video ${f.name}: this model can't see, so its frames were left out.]`; }
+      else if (f.kind === 'audio') text += au[k] && au[k].data ? `\n\n[Audio ${f.name}, ${fmtDur(f.secs)}, is attached.]` : `\n\n[Audio ${f.name} was attached earlier.]`;
+    });
+    if (!text.trim()) text = pics.length ? 'Describe this image.' : 'See the attached file.';
+    const parts = [{ type: 'text', text: text.trim() }, ...pics.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+    files.forEach((f, k) => { if (f.kind === 'audio' && au[k] && au[k].data) parts.push({ type: 'input_audio', input_audio: { data: au[k].data, format: 'wav' } }); });
+    return parts.length === 1 ? parts[0].text : parts;
+  }
   function apiMessages(list, talk) {
     const c = C.cur, out = [];
     const sys = [memPrompt(), (c.system || '').trim(), talk ? TALK_PROMPT : ''].filter(Boolean).join('\n\n');
     if (sys) out.push({ role: 'system', content: sys });
+    const lastUser = [...list].reverse().find(m => m.role === 'user');
     for (const m of list) {
       if (m.error || (m.role === 'assistant' && !m.text)) continue;
-      if (m.role === 'user' && m.images && m.images.length && C.vision !== false) out.push({ role: 'user', content: [{ type: 'text', text: m.text || 'Describe this image.' }, ...m.images.map(u => ({ type: 'image_url', image_url: { url: u } }))] });
-      else out.push({ role: m.role, content: m.text || '' });
+      if (m.role !== 'user' || (!(m.images && m.images.length) && !(m.files && m.files.length))) { out.push({ role: m.role, content: m.text || '' }); continue; }
+      out.push({ role: 'user', content: userContent(m, m === lastUser) });
     }
     return out;
   }
@@ -476,7 +509,9 @@ const Chat = (() => {
     const text = input.value.trim(); if ((!text && !C.attach.length) || C.streaming || !whenUp(send)) return;
     const c = C.cur;
     if (C.editFrom != null) { c.messages.splice(C.editFrom); C.editFrom = null; $('#editChip').hidden = true; }
-    const um = { id: mid(), role: 'user', text, images: C.attach.length ? [...C.attach] : undefined, at: Date.now() };
+    const imgs = C.attach.filter(a => a.kind === 'image').map(a => a.url), files = C.attach.filter(a => a.kind !== 'image');
+    const um = { id: mid(), role: 'user', text, images: imgs.length ? imgs : undefined, files: files.length ? files.map(({ data, ...f }) => f) : undefined, at: Date.now() };
+    if (files.some(f => f.kind === 'audio')) AUDIO.set(um.id, files.map(f => ({ data: f.kind === 'audio' ? f.data : null })));
     c.messages.push(um);
     input.value = ''; store.set('chatDraft', ''); C.attach = []; renderAttach(); autosizeIn();
     const rm = /\?\s*$/.test(text) ? null : REMEMBER_RE.exec(text);
@@ -624,7 +659,8 @@ const Chat = (() => {
       const p = await req('/llm/props');
       C.nctx = (p.default_generation_settings && (p.default_generation_settings.n_ctx || (p.default_generation_settings.params && p.default_generation_settings.params.n_ctx))) || p.n_ctx || 0;
       C.vision = p.modalities ? !!p.modalities.vision : null;
-      $('#attachBtn').hidden = C.vision === false;
+      C.audio = p.modalities ? !!p.modalities.audio : null;   // llama-server with an audio projector (unverified here)
+      syncAttach();
       renderCtx();
     } catch {}
   }
@@ -639,7 +675,7 @@ const Chat = (() => {
   function askAbout(src) {
     goView('chat', { user: true });
     if (C.cur && C.cur.messages.length) startNew();
-    C.attach = [src]; renderAttach();
+    C.attach = [{ kind: 'image', url: src }]; renderAttach();
     input.value = input.value || 'Describe this image in detail, then suggest three ways to make it better.'; autosizeIn(); syncSend();
   }
 
@@ -659,9 +695,13 @@ const Chat = (() => {
       seg.append(b);
     }
     $('#sysPrompt').value = c.system || ''; const tv = +c.temp || 0.7; $('#tempRange').value = tv; $('#tempVal').textContent = tv.toFixed(2); $('#tempRange').style.setProperty('--p', (tv / 1.5 * 100) + '%');
+    $('#attFrames').value = pref.frames || 8; $('#attAudio').value = pref.audioSecs || 120;
     sync(); renderMem(); memLoad(); $('#chatSheet').showModal();
   };
   $('#sysPrompt').oninput = e => { const c = C.cur; c.system = e.target.value; if (c.preset === 'custom' || !PRESETS.some(p => p[3] && p[3] === c.system)) { pref.custom = c.system; store.set('chatPrefs', pref); } const p = PRESETS.find(x => x[0] === c.preset); if (p && p[0] !== 'custom' && p[3] !== c.system) { c.preset = 'custom'; for (const b of $('#presetSeg').children) b.setAttribute('aria-pressed', b.dataset.k === 'custom'); } save(); };
+  const setNum = (key, lo, hi, def) => e => { const v = Math.max(lo, Math.min(hi, Math.round(+e.target.value || def))); e.target.value = v; pref[key] = v; store.set('chatPrefs', pref); };
+  $('#attFrames').onchange = setNum('frames', 2, 16, 8);
+  $('#attAudio').onchange = setNum('audioSecs', 10, 600, 120);
   $('#memOn').onchange = async e => {
     try { const r = await post('/gw/memory/enabled', { on: e.target.checked }); Mem.enabled = r.enabled !== false; Mem.items = r.items || []; } catch (x) { toast(x.message, 'error'); }
     renderMem();
