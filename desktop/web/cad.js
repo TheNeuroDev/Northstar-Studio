@@ -99,16 +99,16 @@ class CadView {
     if (this.cut) {
       [...this.axisBox.children].forEach((x, i) => x.setAttribute('aria-pressed', i === this.cut.axis));
       this.cutRange.value = String(Math.round(this.cut.at * 1000));
-      if (this.lo) this.cutOut.textContent = `${'XYZ'[this.cut.axis]} ${this.fmt(this.cutPos())} mm`;
+      if (this.lo) this.cutOut.textContent = `${'XYZ'[this.cut.axis]} ${this.fmt(this.cutPos())} ${cadUnit()}`;
     }
     this.readout.hidden = !this.measuring;
     if (this.measuring) {
       const [a, c] = this.marks;
       this.readout.textContent = !a ? 'Tap a point on the part' : !c ? 'Tap a second point' :
-        `${this.fmt(Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]))} mm  ·  X ${this.fmt(Math.abs(c[0] - a[0]))}  Y ${this.fmt(Math.abs(c[1] - a[1]))}  Z ${this.fmt(Math.abs(c[2] - a[2]))}`;
+        `${this.fmt(Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]))} ${cadUnit()}  ·  X ${this.fmt(Math.abs(c[0] - a[0]))}  Y ${this.fmt(Math.abs(c[1] - a[1]))}  Z ${this.fmt(Math.abs(c[2] - a[2]))}`;
     }
   }
-  fmt(v) { return (Math.round(v * 100) / 100).toString(); }
+  fmt(v) { return String(inUnit(v)); }   // the model is in mm; shown in the unit picked beside Longest side
   cutPos() { const i = this.cut.axis; return this.lo[i] + (this.hi[i] - this.lo[i]) * this.cut.at; }
   program(vs, fs) {
     const gl = this.gl, p = gl.createProgram();
@@ -143,7 +143,7 @@ class CadView {
     this.lo = (m.min || [0, 0, 0]).slice(); this.hi = (m.max || [1, 1, 1]).slice();
     this.c = [0, 1, 2].map(i => (this.lo[i] + this.hi[i]) / 2);
     this.r = Math.max(1e-3, Math.hypot(this.hi[0] - this.lo[0], this.hi[1] - this.lo[1], this.hi[2] - this.lo[2]) / 2);
-    this.dims.textContent = `${this.fmt(this.hi[0] - this.lo[0])} × ${this.fmt(this.hi[1] - this.lo[1])} × ${this.fmt(this.hi[2] - this.lo[2])} ${m.unit || 'mm'}`;
+    this.dims.textContent = `${this.fmt(this.hi[0] - this.lo[0])} × ${this.fmt(this.hi[1] - this.lo[1])} × ${this.fmt(this.hi[2] - this.lo[2])} ${cadUnit()}`;
     this.marks = []; this.home(); this.sync(); this.draw();
   }
   home() { this.view('iso', true); }
@@ -263,7 +263,18 @@ function cadViewer(box) {
 
 /* ---------------- facts and downloads for one model ---------------- */
 const CAD_FILES = [['step', 'STEP', 'any CAD app'], ['stl', 'STL', '3D printing'], ['3mf', '3MF', '3D printing'], ['glb', 'GLB', 'Blender, 3D apps'], ['obj', 'OBJ', 'Blender, 3D apps'], ['ply', 'PLY', '3D apps'], ['py', 'Script', 'the CadQuery source']];
-const cadSize = it => Array.isArray(it.bbox) && it.bbox.length === 3 ? it.bbox.map(v => Math.round(v * 100) / 100).join(' × ') + ' mm' : '';
+// Sizes are kept in mm (the files, the gateway and the mesh runner all use mm); the page shows them in the unit picked
+// beside Longest side. A part's Dimensions stay in mm: they are the script's own numbers.
+const CAD_UNITS = [['mm', 'mm'], ['cm', 'cm'], ['in', 'in']];
+const UNIT_MM = { mm: 1, cm: 10, in: 25.4 };
+const cadUnit = () => UNIT_MM[cfg.cad.unit] ? cfg.cad.unit : 'mm';
+const inUnit = mm => Math.round(mm / UNIT_MM[cadUnit()] * 100) / 100;
+const cadSize = it => Array.isArray(it.bbox) && it.bbox.length === 3 ? it.bbox.map(inUnit).join(' × ') + ' ' + cadUnit() : '';
+function cadSizeShow() {   // the Longest side box, in the picked unit
+  const sz = $('#cadSize'), u = cadUnit(), f = UNIT_MM[u];
+  sz.step = u === 'mm' ? '1' : '0.1'; sz.min = String(Math.round(5 / f * 100) / 100); sz.max = String(Math.round(2000 / f * 10) / 10);
+  sz.value = inUnit(cfg.cad.size || 100); sz.setAttribute('aria-label', 'Longest side in ' + u);
+}
 function cadFileName(it, kind) { return `${BRAND.slug}-cad-${String(it.id).replace(/[^\w-]/g, '').slice(-12)}.${kind === 'py' ? 'py' : kind}`; }
 function cadDownloads(it, box) {
   for (const [k, label, note] of CAD_FILES) {
@@ -273,7 +284,7 @@ function cadDownloads(it, box) {
   }
 }
 function cadSpecs(it) {
-  if (it.mode === 'mesh') return [['Size', cadSize(it) || '—'], ['Scale', `Longest side set to ${it.size || '—'} mm`], ['Triangles', it.triangles ? it.triangles.toLocaleString() : '—'],
+  if (it.mode === 'mesh') return [['Size', cadSize(it) || '—'], ['Scale', it.size ? `Longest side set to ${inUnit(it.size)} ${cadUnit()}` : '—'], ['Triangles', it.triangles ? it.triangles.toLocaleString() : '—'],
     ['Made by', `${it.model || 'Your mesh model'}${it.from_image ? ' · from a picture' : ''}`], ['Time', fmtMs(it.ms)], ['Created', fmtDate(it.created)],
     ['Files', CAD_FILES.filter(f => it.files && it.files[f[0]]).map(f => f[1]).join(', ')]];
   const p = it.params && Object.keys(it.params).length ? Object.entries(it.params).map(([k, v]) => `${k} ${v}`).join(', ') : '—';
@@ -303,12 +314,16 @@ function cadStageOff() {
 /* ---------------- composer (the Model panel) ---------------- */
 const CAD_TRIES = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5']];
 const CAD_LIMITS = [['30', '30 s'], ['60', '1 min'], ['120', '2 min'], ['300', '5 min']];
+const CAD_WRITE = [['120', '2 min'], ['300', '5 min'], ['600', '10 min'], ['1200', '20 min']];
 const cadTask = () => [...S.tasks.values()].find(t => t.kind === 'cad') || null;
 const cadFrom = () => (cfg.cad.from && S.gallery.find(g => g.id === cfg.cad.from && kindOf(g) === 'cad')) || null;
 let cadParams = {};   // edited dimension values for the item in cfg.cad.from
 function cadBuild() {
   segButtons('#cadTries', CAD_TRIES, () => cfg.cad.tries, k => { cfg.cad.tries = +k; });
   segButtons('#cadLimits', CAD_LIMITS, () => cfg.cad.limit, k => { cfg.cad.limit = +k; });
+  segButtons('#cadWrite', CAD_WRITE, () => cfg.cad.write, k => { cfg.cad.write = +k; });
+  const think = $('#cadThink'); think.checked = !!cfg.cad.think;
+  think.onchange = () => { cfg.cad.think = think.checked; save(); };
   const chk = $('#cadCheck'); chk.checked = cfg.cad.check !== false;
   chk.onchange = () => {
     if (!chk.checked && !confirm('Run scripts from your Chat model without checking them first?\n\nThey still only get CadQuery and math, but a script could then try things the check would refuse, like reading files. Turn it back on any time.')) { chk.checked = true; return; }
@@ -320,10 +335,13 @@ function cadBuild() {
   $('#cadWriter').onchange = e => { cfg.cad.writer = e.target.value; save(); cadWriterNote(); };
   $('#cadAddModel').onclick = () => $('#railManage').click();   // Manage > Models & files: add a model by link or upload
   segButtons('#cadKind', CAD_KINDS, () => cfg.cad.kind, k => { cfg.cad.kind = k; if (k === 'mesh') cadLoadMesh(); });
-  segButtons('#cadMeshLimits', CAD_MESH_LIMITS, () => cfg.cad.meshLimit, k => { cfg.cad.meshLimit = +k; });
+  segButtons('#cadMeshLimits', CAD_MESH_LIMITS, () => cfg.cad.meshStop, k => { cfg.cad.meshStop = +k; });
+  segButtons('#cadUnits', CAD_UNITS, cadUnit, k => { cfg.cad.unit = k; cadSizeShow(); const it = S.shown; if (it && kindOf(it) === 'cad' && $('#cadStage').classList.contains('on')) showCadStage(it); });
+  const pv = $('#cadPreviewOn'); pv.checked = cfg.cad.preview !== false; pv.onchange = () => { cfg.cad.preview = pv.checked; save(); syncComposer(); };
+  $('#cadPreviewUse').onclick = cadPreviewUse; $('#cadPreviewRetry').onclick = cadPreviewRetry; $('#cadPreviewEdit').onclick = cadPreviewEdit;
   $('#cadMeshModel').onchange = e => { cfg.cad.mesh = e.target.value; save(); syncComposer(); };
-  const sz = $('#cadSize'); sz.value = cfg.cad.size || 100;
-  sz.onchange = () => { const v = Math.max(5, Math.min(2000, Math.round(+sz.value || 100))); sz.value = v; cfg.cad.size = v; save(); };
+  const sz = $('#cadSize'); cadSizeShow();
+  sz.onchange = () => { const mm = (+sz.value || 0) * UNIT_MM[cadUnit()]; cfg.cad.size = Math.max(5, Math.min(2000, Math.round((mm || 100) * 10) / 10)); cadSizeShow(); save(); };
   renderSource('cad');
   $('.panel[data-panel="cad"] details.adv').addEventListener('toggle', e => { if (e.target.open) cadLoadModels(); });
 }
@@ -336,10 +354,10 @@ function cadSync() {   // called by syncComposer
   $('#cadKindSub').textContent = mesh ? 'organic shapes, any size you set' : 'exact sizes, editable';
   $('#cadHeadWhat').textContent = mesh ? 'a mesh' : 'a part';
   $('#cadHeadModel').textContent = mesh ? (mm ? mm.name : 'your mesh model') : 'CadQuery · your Chat model';
-  $('#cadPromptHint').textContent = mesh ? (mm && mm.input === 'image' ? 'Optional with this model: it works from the picture above.' : 'Say what it is and what it looks like. Mesh models make shapes, not exact dimensions.')
+  $('#cadPromptHint').textContent = mesh ? (mm && mm.input === 'image' ? (cfg.cad.preview !== false ? 'This model works from a picture: pick one above, or describe it and a quick picture is made first.' : 'Optional with this model: it works from the picture above.') : 'Say what it is and what it looks like. Mesh models make shapes, not exact dimensions.')
     : 'Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.';
-  $('#cadFootHint').textContent = mesh ? 'Runs on your desktop\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
-    : 'Building runs on your desktop\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
+  $('#cadFootHint').textContent = mesh ? (mm ? cadMeshUsual(mm) + ' ' : '') + 'Runs on your desktop\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
+    : 'Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your desktop\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
   if (mesh) {
     if (!cadMeshAsked) { cadMeshAsked = true; cadLoadMesh(); }
     $('#cadFromField').hidden = true; $('#cadParamsField').hidden = true; $('#cadPromptLabel').textContent = 'Describe it';
@@ -373,14 +391,15 @@ function cadSync() {   // called by syncComposer
 /* ----- the model that writes the parts: your Chat model, or any model you added (Manage > Models & files) ----- */
 // Nothing is bundled: the list is the GGUF files in your models folder. A picked model loads as the Chat model when
 // you press Make 3D model (the same switch as Chat's model picker), and stays the Chat model until you switch back.
-let cadModels = null, cadModelsAsked = false;   // the last /gw/code/models answer
+let cadModels = null, cadModelsAsked = false, cadChatName = '';   // the last /gw/code/models answer, and the Chat model it named
 async function cadLoadModels() {
   const sel = $('#cadWriter');
   try { cadModels = await req('/gw/code/models'); } catch { cadModels = null; }
   const items = ((cadModels && cadModels.models) || []).filter(m => m.complete);
   const cur = items.find(m => m.file === (cadModels && cadModels.chat));
   sel.innerHTML = '';
-  sel.append(new Option(`Your Chat model${cur ? ' (now ' + cur.name + ')' : ''}`, ''));
+  cadChatName = cur ? cur.name : '';
+  sel.append(new Option('Your Chat model', ''));   // the model it is now goes in the note under the box, so the box isn't cut off
   for (const m of items) sel.append(new Option(m.name, m.file));
   if (cfg.cad.writer && !items.some(m => m.file === cfg.cad.writer)) {
     if (cadModels) { cfg.cad.writer = ''; save(); }   // deleted or renamed: back to the Chat model
@@ -392,7 +411,7 @@ async function cadLoadModels() {
 function cadWriterNote() {
   const w = cfg.cad.writer, m = w && cadModels && (cadModels.models || []).find(x => x.file === w);
   $('#cadWriterNote').textContent = w ? `${m ? m.name : 'This model'} loads as your Chat model when you press Make 3D model, and stays your Chat model until you switch back.`
-    : 'Uses whichever Chat model is loaded. To use an AI model made for CAD, add it with Add an AI model, then pick it here.';
+    : `${cadChatName ? `Now ${cadChatName}. ` : ''}Uses whichever Chat model is loaded. To use an AI model made for CAD, add it with Add an AI model, then pick it here.`;
 }
 // Before a prompt runs: load the picked model if it isn't the one running. true = go on (ensure() waits for the load).
 async function cadWriterReady() {
@@ -426,7 +445,15 @@ function cadGo(over) {   // go() for a prompt when a model is picked in Settings
 // None is bundled. A mesh job frees the GPU (your Chat or image model unloads), runs the model, and saves its file
 // with STL and 3MF. No ensure(): the desktop does the unloading, and pages wait while the mesh model runs.
 const CAD_KINDS = [['code', 'CAD code'], ['mesh', 'Mesh model']];
-const CAD_MESH_LIMITS = [['600', '10 min'], ['1800', '30 min'], ['3600', '1 h']];
+const CAD_MESH_LIMITS = [['600', '10 min'], ['1800', '30 min'], ['3600', '1 h']];   // a cap that stops a stuck job, not an estimate
+// How long this mesh model usually takes here: the middle of its past runs in the gallery (it.ms), or '' with none.
+function cadMeshUsual(mm) {
+  const ms = S.gallery.filter(g => kindOf(g) === 'cad' && g.mode === 'mesh' && g.model_id === mm.id && g.ms > 0).map(g => g.ms).sort((a, b) => a - b);
+  if (!ms.length) return `${mm.name} has no past runs here yet, so there is no time estimate.`;
+  const mid = ms[Math.floor(ms.length / 2)];
+  return `${mm.name} usually takes about ${fmtMs(mid)} here (${ms.length === 1 ? 'its one past run' : `the middle of ${ms.length} past runs`}).`
+    + (mid > (cfg.cad.meshStop || 600) * 1000 ? ' That is longer than Stop after in Settings, so raise it.' : '');
+}
 let cadMeshList = null, cadMeshAsked = false;
 const cadMeshPick = () => (cadMeshList || []).find(m => m.id === cfg.cad.mesh) || null;
 async function cadLoadMesh() {
@@ -446,9 +473,72 @@ function cadMeshGo(over) {
   const mm = cadMeshPick(), prompt = ((over && over.prompt) || T.cad.value).trim(), pic = S.src.cad;
   if (!mm) { toast(cadMeshList && cadMeshList.length ? 'Pick a mesh model first.' : 'No mesh model is set up yet. See docs/INSTALL.md, step 6d.', 'info', 6000); return; }
   if (!mm.ready) { toast(`${mm.name} can't run yet: ${mm.problem}.`, 'error', 7000); return; }
-  if (mm.input === 'image' && !pic) { shake($('.src[data-src="cad"]')); toast(`${mm.name} works from a picture. Pick one under Picture.`, 'info', 5000); return; }
-  if (!prompt && !(pic && mm.input !== 'text')) { shake(T.cad.closest('.prompt-wrap')); T.cad.focus(); return; }
-  runMesh({ mesh: mm.id, name: mm.name, prompt: mm.input === 'image' ? '' : prompt, title: prompt, pic: mm.input === 'text' ? null : pic, size: cfg.cad.size || 100, limit: cfg.cad.meshLimit });
+  if (!prompt && !(pic && mm.input !== 'text')) { shake(mm.input === 'image' ? $('.src[data-src="cad"]') : T.cad.closest('.prompt-wrap')); if (mm.input !== 'image') T.cad.focus(); return; }
+  if (prompt && !pic && cfg.cad.preview !== false) {   // a quick picture first, so a vague prompt is caught before the long mesh build
+    const key = cadPreviewModel();
+    if (key) { cadPreviewStart(mm, prompt, key); return; }
+    if (mm.input === 'image') { shake($('.src[data-src="cad"]')); toast(`${mm.name} works from a picture, and no Image model is set up to make one. Pick a picture under Picture.`, 'info', 6000); return; }
+    toast('No Image model is set up, so this goes straight to the mesh model without a picture to check first.', 'info', 5000);
+  } else if (mm.input === 'image' && !pic) { shake($('.src[data-src="cad"]')); toast(`${mm.name} works from a picture. Pick one under Picture.`, 'info', 5000); return; }
+  runMesh({ mesh: mm.id, name: mm.name, prompt: mm.input === 'image' ? '' : prompt, title: prompt, pic: mm.input === 'text' ? null : pic, size: cfg.cad.size || 100, limit: cfg.cad.meshStop || 600 });
+}
+// The preview: a quick picture from the Image model (a Turbo one when there is a choice), shown with Use this, Try
+// again and Edit prompt. The mesh build starts only on Use this, from that picture when the mesh model takes pictures.
+// The picture is an ordinary image job, so it is saved in the gallery like any other.
+let cadPre = null;   // { job, mm, prompt, key, item } while a picture is made or waits for an answer
+function cadPreviewModel() {
+  const i = (S.st && S.st.installed) || {};
+  const ok = IMG_MODELS.filter(m => m[0] === UI.preloadProfile || i[engProfile(m[0])] !== false);
+  const pick = ok.find(m => /turbo/i.test(m[0] + ' ' + m[1])) || ok.find(m => m[0] === cfg.image.model) || ok[0];
+  return pick ? pick[0] : null;
+}
+function cadPreviewStart(mm, prompt, key) {
+  cadPre = { job: null, mm, prompt, key, item: null }; cadPreviewShow();
+  const d = dims('1:1', 'standard', key), steps = stepRange(key)[2];
+  const body = { prompt: prompt + ', a single object, whole and centered, plain white background, soft even light', negative_prompt: '',
+    width: d.w, height: d.h, seed: randSeed(), batch_count: 1, output_format: 'png', output_compression: 100,
+    preview: 'proj', preview_interval: 1, sample_params: Object.assign({ sample_steps: steps }, samplerFor(key, d.w, d.h)) };
+  const pre = cadPre;
+  ensure({ engine: 'image', profile: engProfile(key) }, PROFILE_LABEL[key] || 'the image engine', async () => {
+    if (cadPre !== pre) return;   // Edit prompt was pressed while the image model loaded
+    const id = await submitSd('img_gen', body, { model: PROFILE_LABEL[key], mode: 'create' }, 'image');
+    if (cadPre !== pre) return;
+    if (id) pre.job = id; else { cadPre = null; cadPreviewShow(); }
+  });
+  if (S.pending) S.pending.mode = 'cad';
+  syncGo();
+}
+function cadPreviewDone(job, item) {
+  if (!cadPre || cadPre.job !== job) return;
+  if (!item) { cadPre = null; cadPreviewShow(); return; }
+  cadPre.item = item; cadPreviewShow(); syncGo();
+  if (cfg.mode === 'cad') $('#cadPreview').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function cadPreviewGone(job) { if (cadPre && cadPre.job === job) { cadPre = null; cadPreviewShow(); syncGo(); } }
+function cadPreviewShow() {
+  const box = $('#cadPreview'), p = cadPre;
+  box.hidden = !p;
+  if (!p) return;
+  const img = $('#cadPreviewImg');
+  if (p.item) { img.src = fileUrl(p.item.thumb || p.item.file); img.hidden = false; } else { img.removeAttribute('src'); img.hidden = true; }
+  $('#cadPreviewTitle').textContent = p.item ? 'Is this what you mean?' : 'Making a quick picture first…';
+  $('#cadPreviewSub').textContent = p.item
+    ? (p.mm.input === 'text' ? `Use this sends your words to ${p.mm.name}, which works from words only. The picture is a check of the idea.` : `Use this sends this picture${p.mm.input === 'both' ? ' and your words' : ''} to ${p.mm.name}.`)
+    : `${PROFILE_LABEL[p.key] || 'Your Image model'} draws it so you can check the idea before the mesh build. It is saved in your gallery like any image.`;
+  for (const id of ['#cadPreviewUse', '#cadPreviewRetry']) $(id).disabled = !p.item;
+}
+function cadPreviewUse() {
+  const p = cadPre; if (!p || !p.item) return;
+  if (cadTask()) { toast('A 3D model is already being made.', 'info'); return; }
+  cadPre = null; cadPreviewShow();
+  runMesh({ mesh: p.mm.id, name: p.mm.name, prompt: p.mm.input === 'image' ? '' : p.prompt, title: p.prompt,
+    pic: p.mm.input === 'text' ? null : { item: p.item }, size: cfg.cad.size || 100, limit: cfg.cad.meshStop || 600 });
+}
+function cadPreviewRetry() { const p = cadPre; if (p && p.item) cadPreviewStart(p.mm, p.prompt, p.key); }
+function cadPreviewEdit() {
+  const p = cadPre; cadPre = null; cadPreviewShow(); syncGo();
+  if (p && p.job && S.jobs.has(p.job)) api.cancel(p.job).catch(() => {});
+  T.cad.focus(); T.cad.select();
 }
 function cadFromPicture(it) {   // an image's Make 3D button
   closeLb(); cfg.cad.kind = 'mesh';
@@ -485,7 +575,10 @@ function cadUse(it, focus = true) {
 const cadRebuild = () => !!cadFrom() && !T.cad.value.trim();
 function cadGoLabel() {   // [label, sub, disabled] for syncGo, or null to use the usual
   if (cadTask()) return ['Modeling…', '', true];
-  if (cfg.cad.kind === 'mesh') { const mm = cadMeshPick(); return ['Make 3D model', mm ? '' : 'pick a mesh model', !mm || !mm.ready]; }   // the model's name is in the panel's head
+  if (cfg.cad.kind === 'mesh') {
+    if (cadPre) return [cadPre.item ? 'Make another picture' : 'Making a picture…', cadPre.item ? 'or use the one above' : '', !cadPre.item];
+    const mm = cadMeshPick(); return ['Make 3D model', mm ? '' : 'pick a mesh model', !mm || !mm.ready];
+  }   // the model's name is in the panel's head
   const it = cadFrom();
   if (!it) return null;
   if (!T.cad.value.trim()) return Object.keys(cadParams).length ? ['Rebuild', 'no AI needed', false] : ['Change a dimension or describe a change', '', true];
@@ -493,7 +586,7 @@ function cadGoLabel() {   // [label, sub, disabled] for syncGo, or null to use t
 }
 async function runCad(s) {
   const it = cadFrom();
-  const body = { prompt: (s.prompt || '').trim(), tries: s.tries, limit: s.limit, check: s.check !== false };
+  const body = { prompt: (s.prompt || '').trim(), tries: s.tries, limit: s.limit, write: s.write, think: !!s.think, check: s.check !== false };
   if (it) { body.from = it.id; if (Object.keys(cadParams).length) body.params = Object.assign({}, cadParams); }
   try {
     const r = await api.cad(body);

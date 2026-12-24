@@ -125,7 +125,7 @@ const Setup = (() => {
 
   // Studio's models, searched live for this PC (picker.js, gw\picker.ps1): one section per feature, in Studio's order.
   // A section searches when it opens; a pick or a skip closes it and opens the next. open({feature}) opens that one.
-  const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger']];
+  const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger'], ['video', 'Video', 'makes short clips']];
   function studio(body) {
     title(body, 'Pick your Studio models', 'Each Studio feature runs its own model. These are current models that fit this PC, found when you open a section. Pick one, or skip a feature and add it later.');
     const parts = FEATURES.map(([key, name, what]) => {

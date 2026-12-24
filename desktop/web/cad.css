@@ -27,16 +27,27 @@
 .cad-stage.on { display: block; padding: 18px; }
 .cad-stage .cad-view { height: 100%; }
 /* gallery viewer */
-.lb-cad { width: 100%; height: calc(100dvh - 56px); align-self: stretch; }
+.lb-cad { width: 100%; height: min(78dvh, 760px); align-self: stretch; }
 .lb-cad .cad-view { height: 100%; }
 /* gallery tile: the line drawing on a light card, so dark lines read */
 .tile.cad { aspect-ratio: 1 / 1; background: linear-gradient(160deg, #e9ebf1, #c9cdd8); }
 .tile.cad img { object-fit: contain; padding: 6%; }
 /* the Model panel */
 .cad-open-btn { width: 100%; justify-content: center; height: 42px; }
-.cad-select { width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
+.cad-select { text-overflow: ellipsis; width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
 .cad-size { width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font-family: var(--mono); font-size: 14px; }
 .cad-size:focus { outline: none; border-color: var(--rose); }
+.cad-size-row { display: flex; gap: 8px; align-items: center; }
+.cad-size-row .cad-size { flex: 1; min-width: 0; }
+.cad-size-row .seg { flex: none; }
+.cad-preview { display: flex; gap: 14px; align-items: flex-start; margin-top: 12px; padding: 12px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--panel); }
+.cad-preview img { width: 112px; height: 112px; flex: none; object-fit: cover; border-radius: 10px; background: var(--surface-2); }
+.cad-preview-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cad-preview-body b { font-size: 14.5px; line-height: 1.35; }
+.cad-preview-body small { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.cad-preview-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cad-preview-acts .btn { height: 38px; }
+@media (max-width: 640px) { .cad-preview { flex-direction: column; } .cad-preview img { width: 100%; height: auto; aspect-ratio: 1; } }
 .cad-select:focus { outline: none; border-color: var(--rose); }
 .cad-from-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
 .cad-from-ic svg { width: 20px; height: 20px; color: var(--muted); display: block; }
@@ -50,9 +61,9 @@
   .cad-views { bottom: auto; top: 48px; }   /* a row under the tools, clear of the part */
   .cad-views .cad-tool { height: 28px; padding: 0 7px; font-size: 12px; }
   .cad-cutbar { bottom: 50px; }
+  .lb-cad { height: min(70dvh, 600px); min-height: 240px; }   /* the viewer is one scrolling column here (base.css) */
 }
 @media (max-width: 640px) {
   .cad-stage.on { height: min(68vh, 520px); padding: 10px; }
-  .lb-cad { height: 100%; min-height: 240px; }
 }
 #cadAddModel { white-space: nowrap; flex: none; }

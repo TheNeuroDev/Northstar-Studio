@@ -1,4 +1,4 @@
-# Studio model picks (gw\picker.ps1): the choosing on canned Hugging Face answers (image, edit, upscale), and what a
+# Studio model picks (gw\picker.ps1): the choosing on canned Hugging Face answers (image, edit, upscale, video), and what a
 # pick writes to models.json, read back the way the page gets it (Get-UiConfig). No desktop, no network.   powershell -File tests\picker_test.ps1   (PowerShell 7 works too)
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -12,7 +12,8 @@ $src = [IO.File]::ReadAllText((Join-Path $gw 'picker.ps1'), $Utf8)
 $ast = [Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
 $core = $ast.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$PickerCore' }, $true)
 . ([scriptblock]::Create($core.Extent.Text))
-foreach ($fn in 'Update-ModelsJson', 'Add-ImageProfile', 'Set-Upscaler', 'Upscaler-File', 'Picker-Features', 'Profile-Key', 'Picker-Url') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
+$PickerPending = @{}
+foreach ($fn in 'Update-ModelsJson', 'Add-ImageProfile', 'Set-Upscaler', 'Upscaler-File', 'Picker-Features', 'Profile-Key', 'Picker-Url', 'Picker-FileName') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
 $gwAst = [Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText((Join-Path (Split-Path $gw) 'gateway.ps1'), $Utf8), [ref]$null, [ref]$null)
 . ([scriptblock]::Create($gwAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-UiConfig' }, $true).Extent.Text))
 $Brand = 'Test'
@@ -78,6 +79,7 @@ Check 'only image families are looked at' (-not @($r.families | Where-Object { $
 $fakeCalls.Clear()
 $ro = & $PickerCore $rules 'image' 12 (300 * $GB) $fake @{ family = 'z-image-turbo'; repo = 'nobody/rarely-used' } $now
 Check 'Use my own: just that repo, even little-used, checked against its family' (@($ro.picks).Count -eq 1 -and $ro.picks[0].repo -eq 'nobody/rarely-used' -and -not @($fakeCalls | Where-Object { $_ -like 'search*' }).Count)
+Check 'same-named files from two repos get different local names; one repo''s file keeps one name' ((Picker-FileName 'a/x' 'split_files/vae/ae.safetensors') -ne (Picker-FileName 'b/y' 'vae/ae.safetensors') -and (Picker-FileName 'a/x' 'ae.safetensors') -eq (Picker-FileName 'a/x' 'split_files/ae.safetensors') -and (Picker-FileName 'leejet/Z-Image-Turbo-GGUF' 'z_image_turbo-Q8_0.gguf') -eq 'leejet--Z-Image-Turbo-GGUF--z_image_turbo-Q8_0.gguf')
 Check 'download links are pinned to the searched revision' ((Picker-Url 'huggingface' 'leejet/Z-Image-Turbo-GGUF' 'abc123' 'z_image_turbo-Q8_0.gguf') -eq 'https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/abc123/z_image_turbo-Q8_0.gguf' -and (Picker-Url 'modelscope' 'a/b' '' 'x y.gguf') -eq 'https://modelscope.cn/models/a/b/resolve/master/x%20y.gguf')
 
 # ---- Edit and Upscale: the same search, their own families ----
@@ -91,6 +93,31 @@ Check 'a license named in license_name (license: other) is shown and flagged non
 $ru = & $PickerCore $rules 'upscale' 8 (300 * $GB) $fake $null $now
 Check 'upscale: only 4x files, each named after its file, nothing else to download' (@($ru.picks).Count -eq 1 -and $ru.picks[0].file -eq 'RealESRGAN_x4.pth' -and $ru.picks[0].label -eq 'RealESRGAN_x4' -and $ru.picks[0].feature -eq 'upscale' -and @($ru.picks[0].parts).Count -eq 0 -and $ru.picks[0].folder -eq 'upscale_models' -and $ru.picks[0].fit -eq 'fits')
 Check 'upscale repos that are not there are skipped, not an error' (@($ru.families).Count -eq 1 -and $ru.families[0].ok)
+# ---- video: Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B and the Wan 2.2 A14B pair (low-noise file + its high-noise twin) ----
+$mk = { param($p, $g) @{ type = 'file'; path = $p; lfs = @{ oid = "sha-$p"; size = [long]($g * $GB) } } }
+$fakeRepos['QuantStack/Wan2.2-TI2V-5B-GGUF'] = @{ info = @{ sha = 't1'; cardData = @{ license = 'apache-2.0' }; downloads = 9000 }
+    tree = @((& $mk 'Wan2.2-TI2V-5B-Q8_0.gguf' 5.4), (& $mk 'Wan2.2-TI2V-5B-Q4_K_M.gguf' 3.43), (& $mk 'VAE/Wan2.2_VAE.safetensors' 1.4)) }
+$fakeRepos['city96/umt5-xxl-encoder-gguf'] = @{ info = @{ sha = 'u1' }; tree = @((& $mk 'umt5-xxl-encoder-Q8_0.gguf' 6.04), (& $mk 'umt5-xxl-encoder-Q6_K.gguf' 4.67), (& $mk 'umt5-xxl-encoder-Q4_K_M.gguf' 3.66), (& $mk 'umt5-xxl-encoder-F16.gguf' 11.4)) }
+$fakeRepos['Comfy-Org/Wan_2.2_ComfyUI_Repackaged'] = @{ info = @{ sha = 'c2' }; tree = @((& $mk 'split_files/vae/wan2.2_vae.safetensors' 1.41)) }
+$fakeRepos['Comfy-Org/Wan_2.1_ComfyUI_repackaged'] = @{ info = @{ sha = 'c1'; cardData = @{ license = 'apache-2.0' }; downloads = 9000 }
+    tree = @((& $mk 'split_files/vae/wan_2.1_vae.safetensors' 0.25), (& $mk 'split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors' 2.84), (& $mk 'split_files/diffusion_models/wan2.1_t2v_14B_fp16.safetensors' 28.6)) }
+$fakeRepos['QuantStack/Wan2.2-T2V-A14B-GGUF'] = @{ info = @{ sha = 'a1'; cardData = @{ license = 'apache-2.0' }; downloads = 9000 }
+    tree = @((& $mk 'LowNoise/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf' 9.65), (& $mk 'HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf' 9.65), (& $mk 'LowNoise/Wan2.2-T2V-A14B-LowNoise-Q8_0.gguf' 15.4)) }
+$rv = & $PickerCore $rules 'video' 16 (300 * $GB) $fake $null $now
+Check 'video: only video families are looked at' (@($rv.families).Count -eq 4 -and -not @($rv.families | Where-Object { $_.id -like 'z-image*' -or $_.id -eq 'sdxl' }).Count -and -not @($rv.picks | Where-Object { $_.feature -ne 'video' }).Count)
+$ti = @($rv.picks | Where-Object { $_.family -eq 'wan22-ti2v-5b' })
+$ti4 = $ti | Where-Object { $_.quant -eq 'Q4_K_M' }
+Check 'video: TI2V 5B offers each GGUF, never the VAE inside the repo' ($ti.Count -eq 2 -and -not @($ti | Where-Object { $_.file -like 'VAE/*' }).Count)
+Check 'video: TI2V 5B brings UMT5 and the Wan 2.2 VAE, fits 16 GB with the best UMT5' ($ti4.recipe -eq 'wan22-ti2v-5b' -and $ti4.fit -eq 'fits' -and ($ti4.parts | Where-Object { $_.slot -eq 't5xxl' }).path -eq 'umt5-xxl-encoder-Q8_0.gguf' -and ($ti4.parts | Where-Object { $_.slot -eq 'vae' }).path -eq 'split_files/vae/wan2.2_vae.safetensors')
+Check 'video: a pick carries what the Video tab sends it (24 fps, text or image)' ([int]$ti4.video['fps'] -eq 24 -and [string]$ti4.video['inputs'] -eq 'both' -and $ti4.feature -eq 'video')
+$sm = @($rv.picks | Where-Object { $_.family -eq 'wan21-t2v-1-3b' })
+Check 'video: Wan 2.1 1.3B is the 1.3B file only, with the Wan 2.1 VAE, prompt only at 16 fps' ($sm.Count -eq 1 -and $sm[0].file -like '*1.3B_fp16*' -and ($sm[0].parts | Where-Object { $_.slot -eq 'vae' }).path -like '*wan_2.1_vae*' -and [string]$sm[0].video['inputs'] -eq 'text' -and [int]$sm[0].video['fps'] -eq 16)
+$a14 = @($rv.picks | Where-Object { $_.family -eq 'wan22-t2v-a14b' })
+$hi = if ($a14.Count) { $a14[0].parts | Where-Object { $_.slot -eq 'high_noise_diffusion_model' } } else { $null }
+Check 'video: A14B pairs each low-noise file with its high-noise twin; one with no twin is left out' ($a14.Count -eq 1 -and $a14[0].quant -eq 'Q4_K_M' -and $hi.path -eq 'HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf' -and $hi.repo -eq 'QuantStack/Wan2.2-T2V-A14B-GGUF' -and $hi.sha)
+Check 'video: the two experts take turns, so the download counts both and GPU memory only one' ($a14.Count -and $a14[0].bytes / $GB -gt 22 -and $a14[0].need_gb -lt 19.5 -and $a14[0].fit -eq 'tight')
+$iv = @($rv.families | Where-Object { $_.id -eq 'wan22-i2v-a14b' })[0]
+Check 'video: a family with nothing found says why' (-not $iv.ok -and $iv.why)
 
 # ---- the profile a finished pick adds to models.json ----
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "ns-picker-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
@@ -113,6 +140,9 @@ try {
     Check 'your own profile, picker row and default stay; the new one joins the picker with its steps' ($d['profiles']['mine'] -and $rows.Count -eq 2 -and [string]$rows[0][0] -eq 'mine' -and [string]$rows[0][2] -eq 'my note' -and [string]$rows[1][0] -eq $key -and $d['ui']['defaultModel'] -eq 'mine' -and [int]$d['ui']['steps'][$key][2] -eq 9)
     $Profiles = (Get-ModelsCfg).profiles
     Check 'a second pick of the same name gets its own key' ((Profile-Key 'Z-Image Turbo Q4_K_M') -eq 'z-image-turbo-q4-k-m-2' -and (Profile-Key 'Edit') -eq 'edit-model')
+    $PickerPending['pickA'] = @{ key = 'z-image-turbo-q4-k-m-2' }
+    Check 'two picks of the same name downloading at once get different keys' ((Profile-Key 'Z-Image Turbo Q4_K_M') -eq 'z-image-turbo-q4-k-m-3')
+    $PickerPending.Clear()
     Remove-Item (Join-Path $tmp 'models.json'); $Profiles = @{}
     $err = Add-ImageProfile 'first' 'First' 'chroma' ([ordered]@{ diffusion_model = 'diffusion_models/c.gguf' }) @(10, 50, 20)
     $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
@@ -140,7 +170,12 @@ try {
     [void](Set-Upscaler 'RealESRGAN_x4plus'); $picked = Upscaler-File; [void](Set-Upscaler 'Half_x4'); $half = Upscaler-File
     Check 'Upscale uses the picked upscaler, or the first finished one; none gives empty' ($none -eq '' -and (Split-Path -Leaf $picked) -eq 'RealESRGAN_x4plus.pth' -and (Split-Path -Leaf $half) -eq 'RealESRGAN_x4.pth')
     $Json = if ($jss) { $jss } else { $LlmSer }; $PickerRules = Join-Path $gw 'picker-families.json'
-    Check 'the features setup can search are the ones the rules file has' (((Picker-Features) -join ',') -eq 'image,edit,upscale')
+    Check 'the features setup can search are the ones the rules file has' (((Picker-Features) -join ',') -eq 'image,edit,upscale,video')
+    # A video pick: the profile named video, with what the Video tab sends it, and no image picker row.
+    [IO.File]::WriteAllText((Join-Path $tmp 'models.json'), '{ "profiles": { "mine": { "label": "Mine", "recipe": "sdxl-checkpoint", "models": { "model": "checkpoints/a.safetensors" } }, "video": { "label": "Old video", "recipe": "wan22-ti2v-5b", "models": {} } }, "ui": { "picker": [["mine", "Mine", ""]] } }')
+    $err = Add-ImageProfile 'video' 'Wan 2.1 T2V 1.3B' 'wan21-t2v' ([ordered]@{ diffusion_model = 'diffusion_models/w.safetensors'; t5xxl = 'text_encoders/u.gguf'; vae = 'vae/v.safetensors' }) @() 'video' ([ordered]@{ video = $sm[0].video })
+    $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
+    Check 'a video pick replaces the video profile, keeps its fps and inputs, adds no picker row' (-not $err -and $d['profiles']['video']['recipe'] -eq 'wan21-t2v' -and [int]$d['profiles']['video']['video']['fps'] -eq 16 -and [string]$d['profiles']['video']['video']['inputs'] -eq 'text' -and @($d['ui']['picker']).Count -ge 1 -and -not @($d['ui']['picker'] | Where-Object { $_ -is [array] -and [string]$_[0] -eq 'video' }).Count -and $d['profiles']['mine'])
     [IO.File]::WriteAllText((Join-Path $tmp 'models.json'), '{ broken')
     Check 'an unreadable models.json is left alone and says so' ((Add-ImageProfile 'x' 'X' 'chroma' @{} @()) -match "can't be read" -and [IO.File]::ReadAllText((Join-Path $tmp 'models.json')) -eq '{ broken')
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }

@@ -19,7 +19,6 @@ const ModelStates = (() => {
   function missing(mode, i) {
     const dl = S.st && S.st.downloads;
     const wait = (what) => ({ title: `Your ${what} is downloading`, text: 'Studio can use it once it finishes. The download keeps going if you close this page.', acts: [] });
-    const manage = [['Open Manage', () => Models.open()]];
     if (mode === 'image') {
       if (imgReady(i).length) return null;
       if (dl) return wait('image model');
@@ -27,12 +26,15 @@ const ModelStates = (() => {
         return { title: 'Your image model is ready', text: 'Reload the page to start using it.', acts: [['Reload', () => location.reload()]] };
       return { title: 'No image model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find an image model', toSetup('studio')]] };
     }
-    if (mode === 'edit' && i.edit === false && !dl)
-      return { title: 'No edit model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current editing models and downloads the one you choose.', acts: [['Find an edit model', toSetup('studio', 'edit')]] };
-    if (mode === 'edit' || mode === 'video') {
+    if (mode === 'video') {   // searched live like Image (setup's Your Studio step, picker.js)
+      if (i.video !== false) return UI.labels && !UI.labels.video ? { title: 'Your video model is ready', text: 'Reload the page to start using it.', acts: [['Reload', () => location.reload()]] } : null;
+      if (dl) return wait('video model');
+      return { title: 'No video model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find a video model', toSetup('studio', 'video')]] };
+    }
+    if (mode === 'edit') {
       if (i[mode] !== false) return null;
       if (dl) return wait(mode + ' model');
-      return { title: `No ${mode} model yet`, text: `Add ${mode === 'edit' ? 'an edit' : 'a video'} model in Manage, under Image & video models.`, acts: manage };
+      return { title: 'No edit model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current editing models and downloads the one you choose.', acts: [['Find an edit model', toSetup('studio', 'edit')]] };
     }
     if (mode === 'voice' || mode === 'music') {
       if (i[mode] !== false) return null;

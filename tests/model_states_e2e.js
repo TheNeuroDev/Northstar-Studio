@@ -59,6 +59,12 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   check(/downloading/.test(await q(card('image'), 'e.textContent')) && !(await q(card('image') + ' button', '1')), 'a download running: says so, no buttons');
   await open([['qwen', 'Q', '']], Object.assign({}, all, { video: false, voice: false }));
   check(/No video model/.test(await q(card('video'), 'e.textContent')) && /Voice isn/.test(await q(card('voice'), 'e.textContent')) && !(await q(card('music'), '1')), 'no video model and no voice: a card for each');
+  await page.click(card('video') + ' button.primary');
+  check((await page.evaluate('calls')).includes('setup studio video'), 'Find a video model opens setup at Your Studio, on Video');
+  await open([['qwen', 'Q', '']], all, { ui: { labels: { qwen: 'Q' } } });
+  check(/ready/.test(await q(card('video'), 'e.textContent')), 'a video model that finished before a reload: a Reload card');
+  await open([['qwen', 'Q', '']], all, { ui: { labels: { qwen: 'Q', video: 'Wan 2.2 TI2V 5B Q8_0' } } });
+  check(!(await q(card('video'), '1')), 'a video model the page knows: no card');
   await open([['qwen', 'Q', '']], all, { ui: { skipped: ['music'] } });
   check(!(await q('[data-mode="music"]', 'e.hidden')), 'a skipped mode that has a model keeps its tab');
   await open([['qwen', 'Q', '']], Object.assign({}, all, { music: false }), { ui: { skipped: ['music'] } });

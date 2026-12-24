@@ -87,7 +87,7 @@ const settle = async (g, ms = 400) => { for (let i = 0; i < ms / 10; i++) { awai
   // 1. A whole turn.
   let g = page();
   g.P.answer = ['Mars is cold', '. Days average about ', 'minus 60 degrees Celsius.', ' Here is code:\n```js\nconsole.log("no")\n```\n', 'It is also **very** dry!', '\n[remember: likes space]'];
-  g.el('#talkBtn').onclick();
+  g.el('#voiceChatBtn').onclick();
   await tick(5);
   check(!g.el('#talkView').hidden && g.el('#talkOrb').dataset.state === 'idle', 'Talk opens ready to listen');
   check(g.opts().some(o => o.value === 'Me') && g.opts().some(o => o.value === 'kokoro:af_heart'), 'your cloned voices and the Kokoro voices are offered');
@@ -111,7 +111,7 @@ const settle = async (g, ms = 400) => { for (let i = 0; i < ms / 10; i++) { awai
   g = page();
   g.P.answer = ['First sentence here. ', 'WAIT', 'Second sentence never said. '];
   g.hold.on = true;
-  g.el('#talkBtn').onclick(); await tick(5);
+  g.el('#voiceChatBtn').onclick(); await tick(5);
   await orbHold(g); await tick(30);
   check(g.el('#talkOrb').dataset.state === 'speaking', 'it speaks while the answer is still being written');
   g.hold.on = false;
@@ -123,7 +123,7 @@ const settle = async (g, ms = 400) => { for (let i = 0; i < ms / 10; i++) { awai
   check(!g.said.includes('Second sentence never said.'), 'nothing from the stopped answer is spoken later');
 
   // 3. Too short, nothing heard, Chat busy, voice not loaded.
-  g = page(); g.el('#talkBtn').onclick(); await tick(5);
+  g = page(); g.el('#voiceChatBtn').onclick(); await tick(5);
   g.P.secs = 0.1; await orbHold(g); await settle(g);
   check(!g.calls.some(c => c[0] === '/gw/talk/stt') && /Hold the button/.test(g.el('#talkState').textContent), 'a tap that is too short asks to hold');
   g.P.secs = 1; g.P.stt = '  '; await orbHold(g); await settle(g);
@@ -140,7 +140,7 @@ const settle = async (g, ms = 400) => { for (let i = 0; i < ms / 10; i++) { awai
   check(g.el('#talkView').hidden && g.mic.stopped, 'Close hides Talk and turns the microphone off');
 
   // 5. Kokoro speaks for your voice: a line says why, and goes when your voice answers again.
-  g = page(); g.el('#talkBtn').onclick(); await tick(5);
+  g = page(); g.el('#voiceChatBtn').onclick(); await tick(5);
   g.P.answer = ['One. ', 'WAIT'];
   g.P.sayAnswers = [{ engine: 'kokoro', fallback: 'voice-busy' }];
   await orbHold(g); await tick(30);
@@ -153,10 +153,10 @@ const settle = async (g, ms = 400) => { for (let i = 0; i < ms / 10; i++) { awai
 
   // 6. What Talk loads on the GPU.
   g = page(); g.P.readyFor = ['llm']; g.P.st = { speech: 'ready', busy: 1 };
-  g.el('#talkBtn').onclick(); await tick(5);
+  g.el('#voiceChatBtn').onclick(); await tick(5);
   check(g.P.needs[0] === 'llm', 'your voice while a Studio job runs and Chat is loaded: Talk uses Chat as it is (no switch)');
   g = page(); g.P.readyFor = ['llm']; g.P.st = { speech: 'ready', busy: 0 };
-  g.el('#talkBtn').onclick(); await tick(5);
+  g.el('#voiceChatBtn').onclick(); await tick(5);
   check(g.P.needs[0] === 'talk', 'your voice with the GPU free: loads your voice beside Chat');
   g.el('#talkVoice').onchange({ target: { value: 'kokoro:bm_george' } }); await tick(5);
   check(g.P.needs.length === 1, 'picking a Kokoro voice while Chat is loaded switches nothing');
@@ -164,18 +164,18 @@ const settle = async (g, ms = 400) => { for (let i = 0; i < ms / 10; i++) { awai
   const lastSay = g.calls.filter(c => c[0] === '/gw/talk/say').pop();
   check(lastSay && lastSay[1].voice === 'kokoro:bm_george' && g.el('#talkFb').hidden, 'a Kokoro voice you picked is asked for by name, with no fallback line');
   g = page(); g.P.has.voice = false; g.P.readyFor = ['llm'];
-  g.el('#talkBtn').onclick(); await tick(5);
+  g.el('#voiceChatBtn').onclick(); await tick(5);
   check(g.P.needs[0] === 'llm' && g.el('#talkVoice').value === 'kokoro:af_heart' && !g.opts().some(o => o.value === 'Me'), 'without the GPU voice installed: Chat only, Kokoro\'s fallback voice, no cloned voices');
 
   // 7. The speech server: not installed, starting, failed.
-  g = page(); g.P.has.speech = false; g.el('#talkBtn').onclick(); await tick(5);
+  g = page(); g.P.has.speech = false; g.el('#voiceChatBtn').onclick(); await tick(5);
   check(g.el('#talkView').hidden && /setup-audio/.test(g.toasts.join(' ')), 'speech server not installed: says how to install it, Talk stays closed');
   g = page(); g.P.st = { speech: 'starting', busy: 0 }; let n = 0;
   g.P.onRefresh = () => { if (++n === 3) g.P.st = { speech: 'ready', busy: 0 }; };
-  g.el('#talkBtn').onclick(); await tick(40);
+  g.el('#voiceChatBtn').onclick(); await tick(40);
   check(n >= 3 && g.el('#talkOrb').dataset.state === 'idle' && g.el('#talkState').textContent === 'Hold to talk', 'waits for the speech server to load, then is ready');
   g = page(); g.P.st = { speech: 'error', speech_error: 'not installed', busy: 0 };
-  g.el('#talkBtn').onclick(); await tick(20);
+  g.el('#voiceChatBtn').onclick(); await tick(20);
   check(/could not start: not installed/.test(g.el('#talkState').textContent), 'speech server failed: says why');
   g.P.st = { speech: 'off', busy: 0 }; g.el('#talkOrb').fire('pointerdown'); await tick(5);
   check(/not loaded/.test(g.el('#talkState').textContent) && !g.calls.some(c => c[0] === '/gw/talk/stt'), 'speech server gone: says so instead of recording');

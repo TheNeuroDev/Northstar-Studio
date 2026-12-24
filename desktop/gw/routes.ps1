@@ -321,7 +321,8 @@ function Handle($ctx) {
                                             modified = [long]([DateTimeOffset]$d.LastWriteTimeUtc).ToUnixTimeMilliseconds() })
             }
         }
-        Send-Json $ctx 200 ([ordered]@{ root = $CodeRoot; port = 8443; publicHost = $PublicHost; projects = $list.ToArray() }); return
+        # port: the workspace on the tailnet (tailscale serve); localPort: the sign-in gate itself, which the page at this PC opens.
+        Send-Json $ctx 200 ([ordered]@{ root = $CodeRoot; port = 8443; localPort = $CodeGate; publicHost = $PublicHost; projects = $list.ToArray() }); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/new') {
         $data = Read-Json $ctx

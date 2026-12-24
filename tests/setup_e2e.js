@@ -40,6 +40,9 @@ function gateway(S) {
       picks: [Object.assign(pick('k1', 'FLUX.1 Kontext', 'Q4_K_M', 11, 'fits', true, true), { feature: 'edit', family: 'k' })] });
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'upscale') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'u', label: 'ESRGAN 4x', ok: true }],
       picks: [Object.assign(pick('u1', 'RealESRGAN_x4plus', '', 1.06, 'fits', true), { feature: 'upscale', family: 'u', bytes: 67e6 })] });
+    // Video's picks (feature=video): one that fits, the big A14B pair that doesn't.
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'video') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'v', label: 'Wan 2.2 TI2V 5B', ok: true }],
+      picks: [Object.assign(pick('v1', 'Wan 2.2 TI2V 5B', 'Q8_0', 11, 'fits', true), { feature: 'video' }), Object.assign(pick('v2', 'Wan 2.2 T2V A14B', 'Q4_K_M', 20, 'big', true), { feature: 'video' })] });
     if (p === '/gw/picker') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'f', label: 'Z-Image Turbo', ok: true }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
       picks: [pick('a', 'Z-Image Turbo', 'Q8_0', 10.2, 'fits', true), pick('b', 'Z-Image Turbo', 'Q4_K_M', 6.1, 'fits', true), pick('c', 'FLUX.2 Klein 4B', 'Q4_K_M', 8, 'fits', true), pick('d', 'Huge Model', 'F16', 30, 'big', true), pick('e', 'Fine-tune', 'Q8_0', 9, 'fits', false, true)] });
     if (p === '/gw/picker/install') return json({ group: 'g1', tasks: ['t1', 't2'], label: 'FLUX.2 Klein 4B Q4_K_M' }, 202);
@@ -122,7 +125,7 @@ function gateway(S) {
     ok(/Pick your Studio models/.test(await page.textContent('#wcTitle')), `${sz}: it moves on to Studio's models while the Chat model downloads`);
     await page.waitForSelector('.pk-row');
     const img = page.locator('.pk-feature[data-feature="image"]');
-    ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale', `${sz}: Your Studio has Image, Edit and Upscale, Image open first`);
+    ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video', `${sz}: Your Studio has Image, Edit, Upscale and Video, Image open first`);
     const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
     ok(tops.join('|') === 'Large · Z-Image Turbo Q8_0|Medium · FLUX.2 Klein 4B Q4_K_M|Small · Z-Image Turbo Q4_K_M', `${sz}: three picks that fit, biggest to smallest, from the makers' own uploads (${tops.join('|')})`);
     ok(/Show more \(2\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
@@ -144,6 +147,12 @@ function gateway(S) {
     ok(/one small file/.test(await up.textContent()) && /RealESRGAN_x4plus/.test(await up.textContent()), `${sz}: Upscale lists upscalers by file name`);
     await up.locator('.pk-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install').some(b => b.id === 'u1' && b.feature === 'upscale'), `${sz}: an upscaler installs by its id`);
+    const vid = page.locator('.pk-feature[data-feature="video"]');
+    await vid.locator('.pk-row').first().waitFor();
+    const vtops = await vid.locator(':scope > div > .pk-row b').allTextContents();
+    ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Too big for this GPU/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video opens next: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
+    await vid.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
+    ok(sent('/gw/picker/skip').some(b => b.feature === 'video') && /Skipped/.test(await vid.locator(':scope > summary').textContent()), `${sz}: Skip on Video skips video`);
     await page.click('.wc-foot .btn.primary'); await page.waitForTimeout(200);
     ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: Next moves on while the models download`);
     // Size: three buttons and a live preview of Studio's composer that changes as you pick.
