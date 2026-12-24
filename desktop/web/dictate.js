@@ -35,7 +35,7 @@ const Dictate = (() => {
     catch (e) { D.starting = false; toast('Microphone unavailable: ' + (e.message || e.name), 'error', 6000); return; }
     D.starting = false;
     const chunks = [];
-    D.rec = new MediaRecorder(D.mic);
+    try { D.rec = new MediaRecorder(D.mic); } catch (e) { freeMic(); set('idle'); toast('This browser can\u2019t record audio here.', 'error', 5000); return; }
     D.rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     D.rec.onstop = () => done(new Blob(chunks, { type: D.rec.mimeType || 'audio/webm' }), (performance.now() - D.t0) / 1000);
     D.rec.start(); D.t0 = performance.now(); set('rec');
