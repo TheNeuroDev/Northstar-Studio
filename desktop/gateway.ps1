@@ -94,6 +94,7 @@ $Speech = 'http://127.0.0.1:8003'   # Talk's CPU speech server: hearing + the Ko
 $Music  = 'http://127.0.0.1:8001'
 $Llm    = 'http://127.0.0.1:8099'
 $Code   = 'http://127.0.0.1:4096'
+$CodeGate = 4097   # Code's sign-in gate (mode.ps1 $GatePort); the page at this PC opens the workspace there
 $Chats  = $NorthstarPaths.chats
 $CodeRoot = $NorthstarPaths.code
 $UploadMax = 2GB   # per file, /gw/code/upload

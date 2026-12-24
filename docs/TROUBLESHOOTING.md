@@ -28,7 +28,8 @@ Get-Content C:\Northstar\Engine\logs\gateway.log -Tail 40
 | Chat won't load with Magnitude as the engine | Magnitude not installed or not found, wrong model ID, first load still tuning, or 8099 taken | The switch error says which. `C:\Northstar\Engine\logs\magnitude-bridge.log`, `magnitude-serve.log`, Magnitude's own `%USERPROFILE%\.magnitude\logs\`; check the model is still listed in Manage > Chat & Code models; raise the load time limit in Manage > Chat & Code engine > More. Back to llama.cpp there if needed. |
 | Studio slow or out of GPU memory after Chat on Magnitude | Magnitude still running (it tunes models on the GPU while idle) | Manage > Chat & Code engine > More: "Quit Magnitude when Studio needs the GPU" on; quit the Magnitude app; turn off a self-restarting `magnitude serve` service. |
 | Code workspace blank | GPU not in Code mode, OpenCode down | `/gw/status` engine = `code`; click Code again; `opencode.log`. |
-| "Open from the tailnet address" | Opened via localhost | Use `https://<publicHost>/`; check `northstar.json`. |
+| Code says "opens at this PC or from the tailnet address" | Opened under another address (not `http://127.0.0.1:1240`, `localhost` or `https://<publicHost>/`) | At the PC use `http://127.0.0.1:1240`; elsewhere `https://<publicHost>/` (check `northstar.json`). |
+| Code at the PC: "Couldn't reach the workspace" | The gate isn't running, or the page was opened through an SSH tunnel that only forwards 1240 | `mode.ps1 gate`; `code-gate.log`; for a tunnel, forward 4097 too. |
 
 Reversible fixes (still ask first):
 

@@ -5,7 +5,8 @@
 #     Sync-OpenCodeConfig): only administrators may change it, so a project or the agent can't loosen them
 #   - a random password for your Code sign-in in C:\Northstar\Engine\secrets\opencode-password.txt (if there is none yet)
 #   - the projects folder C:\Northstar\Code
-#   - tailscale serve: https://<desktop>.ts.net:8443 -> Northstar's sign-in gate 127.0.0.1:4097 -> OpenCode 4096
+#   - optional, only when Tailscale is installed: tailscale serve https://<desktop>.ts.net:8443 -> Northstar's sign-in
+#     gate 127.0.0.1:4097 -> OpenCode 4096. Without it Code works at this PC (http://127.0.0.1:1240 opens the gate directly).
 #   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1
 # To move to a newer OpenCode: check its release notes (the settings Northstar writes, plugins and the API it uses),
 # set $Version and $Sha256 from the release page, run this again, then Restart workspace in Code > Settings.
@@ -49,6 +50,12 @@ if (-not (Test-Path $pwFile)) {
     Set-Content -Path $pwFile -Value (-join ($b | ForEach-Object { $chars[$_ % $chars.Length] })) -NoNewline
 }
 
-$ts = 'C:\Program Files\Tailscale\tailscale.exe'
-& $ts serve --bg --https=8443 http://127.0.0.1:4097 | Out-Null   # the gate (mode.ps1 code/gate starts it)
-Write-Output 'ok code workspace set up (https port 8443)'
+# Phones and laptops on your tailnet (optional): serve only, never funnel.
+$ts = "${env:ProgramFiles}\Tailscale\tailscale.exe"
+if (Test-Path -LiteralPath $ts) {
+    $ErrorActionPreference = 'Continue'   # a message from tailscale on stderr must not stop the setup (PowerShell 5.1)
+    & $ts serve --bg --https=8443 http://127.0.0.1:4097 | Out-Null   # the gate (mode.ps1 code/gate starts it)
+    if ($LASTEXITCODE) { Write-Output 'note: tailscale serve for port 8443 failed (Tailscale signed out, or HTTPS certificates off). Code still works at this PC; run this again once Tailscale is set up.' }
+    else { Write-Output 'tailnet: https port 8443' }
+} else { Write-Output 'no Tailscale: Code works at this PC only (http://127.0.0.1:1240). Install Tailscale and run this again to reach it from your phone or laptop.' }
+Write-Output 'ok code workspace set up'

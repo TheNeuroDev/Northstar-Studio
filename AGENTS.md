@@ -116,7 +116,7 @@ A self-hosted, private AI studio that runs on the user's own PC, with whatever t
 Modes (left rail; bottom tab bar on phones):
 - **Studio**: Image, Edit, Video (experimental placeholder), Voice, Music, Clip (a YouTube link or an uploaded video in, captioned short clips out, with a downloads list), 3D Models (a CAD part from a description: the Chat model, or any model the user added and picked in 3D Models > Settings, writes a CadQuery script, the CPU builds it into STEP, STL, 3MF and GLB, with a 3D view and editable dimensions; no model is bundled), plus an archive.
 - **Chat**: private chat with the local LLM (history on the host PC, Think toggle, image attach, "To Studio", long-term memory shared with Code: notes the user saves, or the model saves by itself when "Save automatically" is on, are given to the model in every chat).
-- **Code**: OpenCode embedded in the page, one folder per project. **Limitation:** the page only embeds it over an HTTPS tailnet address (`https://<publicHost>:8443/`), not over plain `http://127.0.0.1`. A one-PC user who wants Code still needs Tailscale installed on that PC and opens the tailnet address in their own browser. Studio and Chat need no Tailscale.
+- **Code**: OpenCode embedded in the page, one folder per project. It works at the host PC with no Tailscale: the page at `http://127.0.0.1:1240` embeds the sign-in gate at `http://127.0.0.1:4097`. From a phone or laptop it needs Tailscale (`https://<publicHost>:8443/`).
 
 Page address: `http://127.0.0.1:1240/` on the host PC. With remote access set up: `https://<publicHost>/` (from `C:\Northstar\Engine\config\northstar.json`). **[UNKNOWN]** the user's actual tailnet name.
 
@@ -127,7 +127,7 @@ Page address: `http://127.0.0.1:1240/` on the host PC. With remote access set up
 **Remote access (optional, bonus).** Tailscale is the only supported way in. Nothing is port-forwarded.
 - `tailscale serve` on the host PC:
   - `https://<publicHost>/` (443) → `127.0.0.1:1240` (gateway)
-  - `https://<publicHost>:8443/` → `127.0.0.1:4097` (Code sign-in gate) → `127.0.0.1:4096` (OpenCode)
+  - `https://<publicHost>:8443/` → `127.0.0.1:4097` (Code sign-in gate) → `127.0.0.1:4096` (OpenCode). At the host PC itself the page opens the gate directly at `http://127.0.0.1:4097`.
 - VPN apps on a client must exclude Tailscale (`100.64.0.0/10`) via split tunneling, or traffic falls back to slow relays.
 - Never use `tailscale funnel` or port forwarding.
 
