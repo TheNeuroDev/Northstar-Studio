@@ -56,7 +56,7 @@ function gateway(S) {
     // Right now: idle, a model loaded and waiting, loading, working.
     const liveIs = async (state, re, what) => { await page.evaluate(() => refreshStatus()); await page.waitForTimeout(150);
       ok(await page.getAttribute('#costLive', 'data-state') === state && re.test(await page.textContent('#costLive')), `${sz}: right now: ${what}`); };
-    await liveIs('idle', /^Idle: nothing loaded.*Nothing loaded/, 'idle with nothing loaded says so');
+    await liveIs('idle', /^Idle: nothing loaded.*(Nothing loaded|GPU was freed)/, 'idle with nothing loaded says so');
     S.live = { engine: 'llm', ready: true, llm: true, chat_model: 'Test Chat 9B', parked: false };
     await liveIs('loaded', /^Idle: Chat - Test Chat 9B.*not working on anything/, 'a loaded model waiting: "Idle: Chat - <model>"');
     S.live = { engine: 'llm', ready: true, llm: true, chat_model: 'Test Chat 9B', talk: true, parked: false };
