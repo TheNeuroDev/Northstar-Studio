@@ -1,0 +1,108 @@
+// Northstar page: model picks for a Studio feature, searched live (gw\picker.ps1 /gw/picker). Used by setup's
+// "Your Studio" step. Picker.mount(box, {feature, onStarted, onSkip}) draws into any box.
+// Three picks that fit this PC (Large, Medium, Small, from the model makers' own uploads), Show more (everything the
+// search found, community fine-tunes included, with why a pick doesn't fit), Use my own (a pasted model page link),
+// and Skip. Non-commercial licenses are shown with a tag, not hidden.
+// One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
+'use strict';
+const Picker = (() => {
+  const GB = b => (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
+  const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope' };
+  const FIT = { fits: '', tight: 'Tight: may need a smaller file or RAM offload', big: 'Too big for this GPU', unknown: 'GPU memory unknown' };
+  const when = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); };
+  // Large, Medium, Small: the biggest, middle and smallest picks that fit, among the model makers' own uploads.
+  function three(picks) {
+    let ok = picks.filter(p => p.fit === 'fits' && p.disk_ok && p.official);
+    if (ok.length < 3) ok = picks.filter(p => p.fit === 'fits' && p.disk_ok);
+    ok = ok.slice().sort((a, b) => b.need_gb - a.need_gb);
+    if (!ok.length) return [];
+    const idx = [...new Set([0, Math.floor((ok.length - 1) / 2), ok.length - 1])];
+    const names = idx.length === 3 ? ['Large', 'Medium', 'Small'] : idx.length === 2 ? ['Large', 'Small'] : ['Fits'];
+    return idx.map((i, n) => ({ size: names[n], p: ok[i] }));
+  }
+  function tags(p) {
+    const t = [];
+    if (p.new) t.push(['New', 'pk-new']);
+    if (p.nc) t.push(['Non-commercial', 'pk-warn']);
+    if (p.gated) t.push(['Needs a Hugging Face token', 'pk-warn']);
+    if (!p.official) t.push(['Community', 'pk-tag']);
+    return t.map(([s, c]) => el('span', 'pk-tag ' + c, s));
+  }
+  function mount(box, opts = {}) {
+    const feature = opts.feature || 'image';
+    let res = null, more = false;
+    async function load(refresh) {
+      box.replaceChildren(el('div', 'ag-empty', 'Looking for current models that fit this PC… This takes about half a minute the first time.'));
+      try { res = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); draw(); }
+      catch (e) { box.replaceChildren(el('div', 'ag-empty', 'The search could not run: ' + e.message), btnEl('Try again', () => load(true))); }
+    }
+    function btnEl(text, fn, cls = 'btn') { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
+    function row(p, size) {
+      const r = el('div', 'md-row fit-row pk-row'), t = el('div', 'md-t'), name = p.label + (p.quant ? ' ' + p.quant : '');
+      const b = btnEl('Download', () => install(b, p, name), size ? 'btn primary' : 'btn');
+      const head = el('b', null, (size ? size + ' · ' : '') + name);
+      const bits = [p.need_gb + ' GB of GPU memory', GB(p.bytes) + ' download', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
+      const meta = el('small', null, bits.join(' · ')), link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      t.append(head, meta); const tg = tags(p); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
+      if (p.fit !== 'fits') t.append(el('small', 'pk-why', FIT[p.fit] || p.fit));
+      if (!p.disk_ok) t.append(el('small', 'pk-why', 'Not enough free disk on the PC for this one.'));
+      t.append(link);
+      b.disabled = !p.disk_ok; b.setAttribute('aria-label', 'Download ' + name);
+      r.append(t, b); return r;
+    }
+    async function install(b, p, name) {
+      b.disabled = true; const was = b.textContent; b.textContent = 'Starting…';
+      try {
+        const r = await post('/gw/picker/install', { id: p.id, feature });
+        UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
+        toast(r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`, 'ok', 5200);
+        if (opts.onStarted) opts.onStarted(name);
+      } catch (e) { toast(e.message, 'error', 6000); }
+      b.disabled = false; b.textContent = was;
+    }
+    function draw() {
+      const out = [], src = SOURCE[res.source];
+      if (res.source === 'none' || res.error) {
+        out.push(el('div', 'ag-empty', res.error || 'The search found nothing.'), btnEl('Try again', () => load(true)));
+        if (res.families && res.families.length) out.push(el('small', 'md-note', 'Model families Northstar can set up: ' + res.families.map(f => f.label).join(', ') + '.'));
+        box.replaceChildren(...out); return;
+      }
+      const top = three(res.picks);
+      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. Sizes include the text encoder and VAE each model needs.`));
+      if (top.length) for (const { size, p } of top) out.push(row(p, size));
+      else out.push(el('div', 'ag-empty', 'None of the models found fits this PC well. Show more lists them all, with what each needs.'));
+      const shown = new Set(top.map(x => x.p.id)), rest = res.picks.filter(p => !shown.has(p.id)).sort((a, b) => (a.fit === 'fits' ? 0 : 1) - (b.fit === 'fits' ? 0 : 1) || b.downloads - a.downloads);
+      if (rest.length) {
+        const d = el('details', 'wc-more pk-more'), s = el('summary', null, `Show more (${rest.length})`); d.open = more; d.ontoggle = () => { more = d.open; };
+        d.append(s); for (const p of rest) d.append(row(p)); out.push(d);
+      }
+      const bad = (res.families || []).filter(f => !f.ok);
+      if (bad.length) out.push(el('small', 'md-note', 'Not found this time: ' + bad.map(f => `${f.label} (${f.why})`).join('; ')));
+      const acts = el('div', 'pk-acts'); acts.append(btnEl('Search again', () => load(true)), btnEl('Skip this feature', skip, 'btn'));
+      out.push(own(), acts);
+      box.replaceChildren(...out);
+    }
+    // Use my own: a model page link, checked against one family's rules (which files its engine can load).
+    function own() {
+      const d = el('details', 'wc-more pk-own'), s = el('summary', null, 'Use my own'), fam = el('select', 'text-input'), url = el('input', 'text-input'), go = btnEl('Check it', check), list = el('div');
+      for (const f of res.families || []) { const o = el('option', null, f.label); o.value = f.id; fam.append(o); }
+      fam.setAttribute('aria-label', 'Kind of model'); url.placeholder = 'https://huggingface.co/owner/model'; url.setAttribute('aria-label', 'Model page link'); url.spellcheck = false; url.autocomplete = 'off';
+      d.append(s, el('small', 'md-note', 'Paste the page of a model of one of these kinds (a fine-tune or another quantization). Northstar checks that its engine can load the files.'), fam, url, go, list);
+      async function check() {
+        go.disabled = true; list.replaceChildren(el('div', 'ag-empty', 'Checking…'));
+        try {
+          const r = await req(`/gw/picker?feature=${feature}&family=${encodeURIComponent(fam.value)}&repo=${encodeURIComponent(url.value.trim())}`);
+          list.replaceChildren(...(r.picks && r.picks.length ? r.picks.map(p => row(p)) : [el('div', 'ag-empty', r.error || 'No file there that this kind of model can load.')]));
+        } catch (e) { list.replaceChildren(el('div', 'ag-empty', e.message)); }
+        go.disabled = false;
+      }
+      return d;
+    }
+    async function skip() {
+      try { const r = await post('/gw/picker/skip', { feature, skip: true }); UI.skipped = r.skipped; toast('Skipped. You can add a model later in Manage.', 'info', 3200); if (opts.onSkip) opts.onSkip(); }
+      catch (e) { toast(e.message, 'error', 5200); }
+    }
+    load(false);
+  }
+  return { mount, three };
+})();
