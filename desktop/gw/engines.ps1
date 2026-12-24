@@ -42,6 +42,8 @@ function Ready-Urls($engine) {
         'music' { return @("$Music/health") }
         'llm'   { return @("$Llm/health") }
         'code'  { return @("$Llm/health", "$Code/") }
+        'talk'  { return @("$Llm/health", "$Voice/health") }   # Talk mode: the Chat model and the voice together
+        'speech' { return @("$Speech/health") }   # Talk's CPU speech server (gw\talk.ps1): 503 while its models load
         'ws'    { return @("$Code/") }   # OpenCode alone (the Code workspace), whatever runs on the GPU
     }
     return @()
@@ -50,6 +52,7 @@ function Ready-From($engine, $codes) {
     switch ($engine) {
         'music' { return ($codes[0] -ge 200 -and $codes[0] -lt 500) }
         'code'  { return ($codes[0] -eq 200 -and $codes[1] -gt 0) }   # 401 = up, behind its password
+        'talk'  { return ($codes[0] -eq 200 -and $codes[1] -eq 200) }
         'ws'    { return ($codes[0] -gt 0) }
     }
     return ($codes[0] -eq 200)
@@ -79,6 +82,8 @@ function Engine-ReadyNow($engine) {
         'music' { $c = Ping "$Music/health"; return ($c -ge 200 -and $c -lt 500) }
         'llm'   { return (Ping "$Llm/health") -eq 200 }
         'code'  { return ((Ping "$Llm/health") -eq 200) -and ((Ping "$Code/") -gt 0) }   # 401 = up, behind its password
+        'talk'  { return ((Ping "$Llm/health") -eq 200) -and ((Ping "$Voice/health") -eq 200) }
+        'speech' { return (Ping "$Speech/health") -eq 200 }
         'ws'    { return (Ping "$Code/") -gt 0 }
     }
     return $false
@@ -130,7 +135,8 @@ $ModelCache = @{ at = [DateTime]::MinValue; value = $null }
 function Model-Names {
     if (((Get-Date) - $ModelCache.at).TotalSeconds -lt 5 -and $ModelCache.value) { return $ModelCache.value }
     $ch = Get-LlmCfg 'chat'; $co = Get-LlmCfg 'code'
-    $ModelCache.value = @{ chat = [string]$ch.name; code = [string]$co.name; same = [bool]((Get-LlmSig $ch) -eq (Get-LlmSig $co)) }
+    $ModelCache.value = @{ chat = [string]$ch.name; code = [string]$co.name; same = [bool]((Get-LlmSig $ch) -eq (Get-LlmSig $co))
+                          code_id = [string]$(if ($co.gguf) { Get-LlmId $co.gguf }); code_sig = [string](Get-LlmSig $co) }
     $ModelCache.at = Get-Date
     return $ModelCache.value
 }
@@ -148,6 +154,7 @@ function Installed {
     $v['edit'] = [bool]$v[$EditProfile]
     $v['upscale'] = [bool](Test-Path "$Root\image-models\upscale_models\RealESRGAN_x4plus.pth.done")
     $v['voice'] = [bool](Test-Path "$Root\audio\voice\.venv\Scripts\python.exe")
+    $v['speech'] = [bool](Test-Path "$Root\audio\speech\.venv\Scripts\python.exe")   # Talk: hearing + the Kokoro voice (CPU)
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
     $v['clip'] = [bool](Clip-Installed)
@@ -163,6 +170,10 @@ function Status {
     $run = Engine-Running
     $engine = 'off'
     foreach ($e in 'image', 'voice', 'music', 'llm') { if ($run[$e]) { $engine = $e; break } }
+    # Talk mode (mode.ps1 talk) runs the Chat model and the voice together: Chat works as usual, and talk says
+    # the voice is loaded beside it.
+    $talk = [bool]($run['llm'] -and $run['voice'])
+    if ($talk) { $engine = 'llm' }
     # llama-server serves Chat or Code: the role mode.ps1 (or an instant hand-off) last gave it.
     $lst = if ($engine -eq 'llm') { Get-LlmState } else { $null }
     if ($lst -and $lst['role'] -eq 'code') { $engine = 'code' }
@@ -179,6 +190,11 @@ function Status {
         profile_label = $(if ($profile -and $Profiles.Contains($profile)) { $Profiles[$profile].label } else { $null })
         image = $(if ($engine -eq 'image') { if ($ready) { 'ready' } else { 'starting' } } else { 'off' })
         llm = [bool]$run['llm']; code = [bool]($run['code'] -and $run['llm'] -and (Engine-Ready 'ws'))
+        talk = $talk; talk_ready = [bool]($talk -and (Engine-Ready 'talk'))
+        speech = (Speech-State); speech_error = [string]$SpeechStart.error   # Talk's CPU speech server (gw\talk.ps1)
+        ws = [bool]($run['code'] -and (Engine-Ready 'ws'))   # OpenCode runs (it needs no GPU): Code can be looked around without its model
+        # Code's model by its OpenCode id, and whether the running llama-server really has it (a pick changes the setting first)
+        code_id = $models.code_id; code_loaded = [bool]($lst -and $lst['sig'] -eq $models.code_sig)
         chat_model = $models.chat; code_model = $models.code; same_model = $models.same
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)

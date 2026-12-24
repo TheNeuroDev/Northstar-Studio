@@ -94,7 +94,6 @@ function gateway(S) {
     ok(!(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'chat', `${sz}: it does not come back, and the start page choice holds`);
 
     // Again from Manage; skip at any step.
-    await page.click('#bootBack'); await page.waitForTimeout(600); // Chat's Load screen covers the page while no model runs
     await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
     ok(!(await page.$eval('#modelsSheet', x => x.open)), `${sz}: Run setup again opens it`);
     await page.click('.wc-steps button:has-text("Your model")'); await page.waitForTimeout(300);

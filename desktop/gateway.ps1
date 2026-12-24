@@ -12,7 +12,7 @@
 #
 # Page-facing API (all JSON):
 #   GET  /gw/status                      engine, profile, readiness, switching progress
-#   POST /gw/use      {engine, profile, force}   switch engine/profile (async; watch /gw/status)
+#   POST /gw/use      {engine, profile, force}   switch engine/profile (async; watch /gw/status); engine 'talk' = Chat + voice
 #   POST /gw/unload   {force}                    stop every GPU engine (async; 409 in-use while work runs, unless force)
 #   GET  /gw/gallery                     archive, newest first
 #   GET  /gw/file/<path>                 archive file (supports Range for video/audio)
@@ -21,6 +21,11 @@
 #   POST /gw/upscale  {id, repeats}      -> {task}
 #   POST /gw/voice/tts {text, voice, temperature} -> {task}
 #   GET  /gw/voice/voices, POST /gw/voice/voices {name, wav}, POST /gw/voice/delete {name}
+#   POST /gw/talk/start -> {speech}                     Talk mode: start the CPU speech server (gw\talk.ps1)
+#   GET  /gw/talk/voices -> {kokoro, cloned, fallback, stt, tts}   Talk's voice list
+#   POST /gw/talk/stt {wav} -> {text, seconds, ms}       Talk mode: speech-to-text (speech server, CPU)
+#   POST /gw/talk/say {text, voice} -> {wav, sr, seconds, ms, engine, fallback}   one sentence of speech, answered at
+#        once: Chatterbox (GPU) for your voices when it is loaded and free, else Kokoro (CPU) stands in
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
 #   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
@@ -40,6 +45,7 @@
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}   the welcome screen (gw\setup.ps1)
+#   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
 #   GET  /gw/code/tree|raw|zip|all, POST /gw/code/delete   Artifacts / Preview / Settings (gw\code.ps1)
@@ -81,6 +87,7 @@ $LogDir = "$Root\logs"
 $Port   = 1240
 $Sd     = 'http://127.0.0.1:1234'
 $Voice  = 'http://127.0.0.1:8002'
+$Speech = 'http://127.0.0.1:8003'   # Talk's CPU speech server: hearing + the Kokoro voice (gw\talk.ps1)
 $Music  = 'http://127.0.0.1:8001'
 $Llm    = 'http://127.0.0.1:8099'
 $Code   = 'http://127.0.0.1:4096'
@@ -95,7 +102,8 @@ $UploadMax = 2GB   # per file, /gw/code/upload
 $ModelsCfg = Get-ModelsCfg
 $Profiles = $ModelsCfg.profiles
 
-# What the page needs to know about your image models (served as /gw/ui.js). Built from the profiles, then overridden by
+# What the page needs to know about your image models (part of /gw/ui.js: Get-PageConfig in gw\setup.ps1). Also called
+# below, before the gw\*.ps1 files are loaded, so it can't use anything from them. Built from the profiles, then overridden by
 # the optional "ui" block of models.json. Profiles named 'edit' and 'video' are not offered in the image picker.
 function Get-UiConfig {
     $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}
@@ -123,12 +131,10 @@ function Get-UiConfig {
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand
-    $r.startView = [string]$NorthstarCfg['startView']   # '' = the view this device had open last
-    $r.setup = [bool](Test-FirstStart)                   # the welcome screen opens by itself (gw\setup.ps1)
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)
-$EngineTimeout = @{ image = 240; voice = 240; music = 600; llm = 300; code = 360 }   # seconds to become ready
+$EngineTimeout = @{ image = 240; voice = 240; music = 600; llm = 300; code = 360; talk = 540 }   # seconds to become ready
 
 foreach ($d in $Web, $Out, $Thumbs, $Trash, $LogDir, $Chats, "$Chats\.trash") { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 Add-Type -AssemblyName System.Drawing
@@ -175,6 +181,7 @@ function JsonBody($obj) {
 . "$Root\gw\http.ps1"
 
 . "$Root\gw\routes.ps1"
+. "$Root\gw\talk.ps1"     # Talk mode: the CPU speech server and which voice speaks (Kokoro fallback)
 
 # ---------------- chats (C:\Northstar\Chats\<id>.json, written by the page) ----------------
 function Chat-Meta($c) {
@@ -315,6 +322,7 @@ $listener.Prefixes.Add("http://+:$Port/")   # any Host header; non-local callers
 $listener.IgnoreWriteExceptions = $true
 $listener.Start()
 Log "gateway listening on $Port ($($Gallery.Count) saved items)"
+try { if ((Installed)['code']) { Update-OcModels } } catch { Log "model list for Code: $_" }   # models copied in or removed while the gateway was off
 $task = $listener.GetContextAsync()
 $nextPoll = Get-Date
 # Every device shares this one loop, so anything that holds it up stalls every page. Log what did, to find it.

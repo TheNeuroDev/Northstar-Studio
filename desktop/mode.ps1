@@ -1,15 +1,20 @@
 # C:\AI\mode.ps1 - switch the desktop's GPU between its engines (one at a time).
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|stop|gate|ocsync
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\mode.ps1 llm|code|image|voice|music|talk|speech|stop|gate|ocsync
 # Prints one line starting with "ok" or "error". Exit code 0 = ok.
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
 #   code   llm + OpenCode web workspace (thread folders: paths.json 'code')                        127.0.0.1:4096
 #   image  sd-server (preloads the model in $ImgArgs; Northstar loads other profiles on demand)       127.0.0.1:1234
 #   voice  voice server (desktop\audio\voice_server.py)  127.0.0.1:8002
 #   music  music engine REST API (setup-audio.ps1)      127.0.0.1:8001
+#   talk   Talk mode: the voice server first, then the Chat model beside it (llama.cpp fits it into the VRAM
+#          that is left). The one exception to one engine at a time.  127.0.0.1:8002 + 127.0.0.1:8099
+#          Also starts the speech server (below).
+#   speech Talk's CPU speech server (desktop\audio\speech_server.py): hearing + the Kokoro voice, no GPU, so it is
+#          not an engine: GPU switches leave it running ('stop' stops it, and it exits by itself when idle). 127.0.0.1:8003
 #   ocsync apply Code settings (code-settings.json) to OpenCode and restart the workspace if it runs (no GPU change)
 #   workspace  (re)start only the OpenCode workspace with the current settings (no GPU change)
 #   rules  rewrite only the agent's rules (after Code > Settings > Your profile; no restart)
-param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'stop', 'gate', 'ocsync', 'workspace', 'rules')][string]$Mode)
+param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'talk', 'speech', 'stop', 'gate', 'ocsync', 'workspace', 'rules')][string]$Mode)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -19,7 +24,7 @@ $logs = "$root\logs"
 
 # Chat and Code models: C:\AI\config\chat-model.json / code-model.json (see llm-config.ps1 and docs/INSTALL-MODELS.md).
 # You choose the model (gguf), context size, KV-cache type and how many MoE expert layers stay on the CPU.
-# Model ids: Chat asks for "northstar-chat", OpenCode for "northstar-code".
+# Model ids: Chat asks for "northstar-chat", OpenCode for the id of the picked file (Get-LlmId).
 . "$root\llm-config.ps1"
 $LlmPort  = 8099   # not 8080: other vendors' services often take that one
 
@@ -55,6 +60,9 @@ $Uv        = "$root\tools\uv\uv.exe"
 $VoiceDir  = "$root\audio\voice"
 $VoicePy   = "$VoiceDir\.venv\Scripts\python.exe"
 $VoicePort = 8002
+$SpeechDir  = "$root\audio\speech"
+$SpeechPy   = "$SpeechDir\.venv\Scripts\python.exe"
+$SpeechPort = 8003
 $AceDir    = "$root\audio\ace-step"
 $AcePort   = 8001
 
@@ -71,6 +79,7 @@ function Get-Engine($name) {
         'image' { return @(Get-Process sd-server -ErrorAction SilentlyContinue) }
         'code'  { return @(Get-Process opencode -ErrorAction SilentlyContinue) }
         'voice' { $dir = $VoiceDir }
+        'speech' { $dir = $SpeechDir }   # not a GPU engine: Stop-Others leaves it alone
         'music' { $dir = $AceDir }
     }
     return @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe'" |
@@ -110,8 +119,11 @@ function Start-Detached($cmdline, $log, $cwd) {
 $GateExe  = "$root\tools\code-gate\northstar-gate.exe"
 $GatePort = 4097
 function Ensure-CodeGate {
-    if (Test-Listening $GatePort) { return 'gate-running' }
+    # Started before the last change to its script (a deploy): start it again, or the old one keeps running until a reboot.
+    $gp = Get-Process northstar-gate -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ((Test-Listening $GatePort) -and -not ($gp -and $gp.StartTime -and $gp.StartTime -lt (Get-Item -LiteralPath "$root\tools\code-gate.js").LastWriteTime)) { return 'gate-running' }
     Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 20 -and (Test-Listening $GatePort); $i++) { Start-Sleep -Milliseconds 250 }
     $src = Get-Item -LiteralPath $CodeExe
     if (-not (Test-Path $GateExe) -or (Get-Item $GateExe).Length -ne $src.Length) {
         New-Item -ItemType Directory -Force -Path (Split-Path $GateExe) | Out-Null
@@ -120,6 +132,18 @@ function Ensure-CodeGate {
     Start-Detached "set BUN_BE_BUN=1&& `"$GateExe`" `"$root\tools\code-gate.js`"" "$logs\code-gate.log"
     for ($i = 0; $i -lt 20 -and -not (Test-Listening $GatePort); $i++) { Start-Sleep -Milliseconds 250 }
     if (Test-Listening $GatePort) { 'gate-started' } else { 'gate-failed' }
+}
+
+# Talk's CPU speech server. It listens at once and loads its models in the background (its /health says when they are
+# in). Returns 'already-running' or 'started'. Exits with an error line if it is not installed or does not start.
+function Start-Speech {
+    if (-not (Test-Path $SpeechPy)) { Fail "Talk's speech server is not installed yet (run $root\tools\setup-audio.ps1)" }
+    if (Test-Listening $SpeechPort) { return 'already-running' }
+    if (Get-Engine 'speech') { Get-Engine 'speech' | Stop-Process -Force; Start-Sleep -Seconds 1 }   # half-started
+    Start-Detached "`"$SpeechPy`" -u `"$root\audio\speech_server.py`"" "$logs\speech-server.log" $SpeechDir
+    for ($i = 0; $i -lt 60 -and -not (Test-Listening $SpeechPort); $i++) { Start-Sleep -Milliseconds 500 }
+    if (-not (Test-Listening $SpeechPort)) { Fail "the speech server did not start (see $logs\speech-server.log)" }
+    return 'started'
 }
 
 # Returns 'already-running' or 'started'. Exits with an error line if the check fails.
@@ -137,15 +161,17 @@ function Ensure($name, $port, [scriptblock]$check, [scriptblock]$start) {
     if ($r -eq 'already-running') { exit 0 }
 }
 # llama-server for Chat ('chat') or Code ('code'). Keeps the running one when its settings already match
-# (then only the active role changes); otherwise stops every engine and starts it with this role's model.
-function Start-Llm($role) {
-    $cfg = Get-LlmCfg $role; $sig = Get-LlmSig $cfg
+# (then only the active role changes); otherwise stops every engine (but $keep) and starts it with this role's model.
+# $cfg: settings to use instead of the role's own (Talk mode passes the Chat model with llama.cpp's own placement).
+function Start-Llm($role, $keep = '', $cfg = $null) {
+    if (-not $cfg) { $cfg = Get-LlmCfg $role }
+    $sig = Get-LlmSig $cfg
     if (-not (Test-Path -LiteralPath $cfg.server)) { Fail "llama-server not found at $($cfg.server)" }
     if (-not $cfg.gguf) { Fail "no model configured: copy desktop\config\$role-model.example.json to $root\config\$role-model.json and set gguf (docs/INSTALL-MODELS.md)" }
     if (-not (Test-Path -LiteralPath $cfg.gguf)) { Fail "model file missing: $($cfg.gguf)" }
     $st = Get-LlmState
     if ($st -and $st['sig'] -eq $sig -and (Test-Listening $LlmPort)) { Set-LlmRole $role; return 'already-running' }
-    Stop-Others ''
+    Stop-Others $keep
     # Wait until the old llama-server is really gone: while it exits it still holds llama-server.log, the new
     # one's log redirect fails, and the dying process would be mistaken for the new one.
     for ($i = 0; $i -lt 30 -and (Get-Process llama-server -ErrorAction SilentlyContinue); $i++) {
@@ -333,6 +359,36 @@ function Get-OcConfigDir {
 }
 # OpenCode's settings from code-model.json and code-settings.json (the page's Code > Settings tab).
 # Returns $true when the settings, the house rules or a Northstar plugin changed.
+# The models OpenCode offers in its chooser: every downloaded one, each under its own id (Get-LlmId). llama-server runs one
+# at a time and answers whatever name it is asked for, so the page loads the picked one before a message goes out
+# (tools\code-gate.js, web\code.js). $cfg = Code's current model: the default for new chats.
+# input: a model can see images only with a vision projector (llama-server --mmproj). Without one, OpenCode is told it takes
+# text only and says so itself, instead of sending the image to llama-server, which fails with a cryptic error.
+function Get-OcModels($cfg) {
+    $chat = Get-LlmCfg 'chat'; $models = [ordered]@{}
+    $add = { param($id, $name, $ctx, $vision)
+        $in = @('text'); if ($vision) { $in = @('text', 'image') }
+        $models[$id] = [ordered]@{ name = $name; limit = [ordered]@{ context = $ctx; output = 16384 }; capabilities = [ordered]@{ input = $in } } }
+    $cur = if ($cfg.gguf) { Get-LlmId $cfg.gguf } else { 'northstar-code' }
+    & $add $cur $cfg.name $cfg.ctx $cfg.mmproj
+    foreach ($m in (Get-LlmModels)) {
+        if (-not $m.complete -or $models.Contains($m.id)) { continue }
+        $isChat = $m.full -eq $chat.gguf   # picking Chat's model copies Chat's settings (gw\models.ps1 Set-LlmModel)
+        & $add $m.id $(if ($isChat) { $chat.name } else { $m.name }) $(if ($isChat) { $chat.ctx } else { $cfg.ctx }) (Find-LlmVision $m.full)
+    }
+    return @{ model = "northstar/$cur"; providers = [ordered]@{ northstar = [ordered]@{
+        name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
+        models = $models } } }
+}
+# Only the models in OpenCode's settings file (one was downloaded, renamed, deleted or picked); everything else stays.
+function Sync-OcModels {
+    $file = Join-Path (Get-OcConfigDir) 'opencode.json'
+    if (-not (Test-Path -LiteralPath $file)) { return }   # written when Code first loads
+    $cur = [IO.File]::ReadAllText($file); $j = $cur | ConvertFrom-Json; $om = Get-OcModels (Get-LlmCfg 'code')
+    $j.model = $om.model; $j.providers = $om.providers
+    $text = $j | ConvertTo-Json -Depth 20
+    if ($text -ne $cur) { [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false)) }
+}
 function Sync-OpenCodeConfig {
     $dir = Get-OcConfigDir
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -361,19 +417,13 @@ function Sync-OpenCodeConfig {
     foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
     if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask
-    # Whether the Code model can see images: only with a vision projector loaded (llama-server --mmproj). Without one,
-    # OpenCode is told it takes text only, so it answers "this model does not support image input" instead of sending the
-    # image to llama-server, which would fail with a cryptic error. With one, images pass through and vision works.
-    $ocInput = @('text'); if ($cfg.mmproj) { $ocInput = @('text', 'image') }
+    $om = Get-OcModels $cfg
     $oc = [ordered]@{
         '$schema' = 'https://opencode.ai/config.json'
         update = 'disable'; share = 'disabled'
         automations = $false   # OpenCode's own timed jobs: off until Northstar's automations step builds them in
-        model = 'northstar/northstar-code'
-        providers = [ordered]@{ northstar = [ordered]@{
-            name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
-            models = [ordered]@{ 'northstar-code' = [ordered]@{ name = $cfg.name; limit = [ordered]@{ context = $cfg.ctx; output = 16384 }; capabilities = [ordered]@{ input = $ocInput } } }
-        } }
+        model = $om.model
+        providers = $om.providers
         instructions = @((Join-Path $dir 'northstar-rules.md'))
         # The chat's summary: written when the context is full, or ahead of time (then it misses the work done since).
         compaction = [ordered]@{ background = (-not $cs.freshsummary) }
@@ -387,10 +437,13 @@ function Sync-OpenCodeConfig {
     $rules = Sync-AgentRules $cs $dir
     $plugin = Sync-OcPlugins $cs $dir
     $cur = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { '' }
-    if ($cur -eq $text) { return ($rules -or $plugin -or $skills.changed) }
+    $more = $rules -or $plugin -or $skills.changed
+    if ($cur -eq $text) { return $more }
     if ($cur) { Copy-Item -LiteralPath $file "$file.bak" -Force }
     [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false))
-    return $true
+    # Only the models differ: OpenCode reads the file again by itself, so no restart (it would close the open chats).
+    $rest = { param($t) try { $j = $t | ConvertFrom-Json; $j.model = ''; $j.providers = ''; $j | ConvertTo-Json -Depth 20 } catch { $t } }
+    return ($more -or (& $rest $cur) -ne (& $rest $text))
 }
 
 # How OpenCode starts: 'agent' = as the NorthstarAgent user (Windows keeps it in the Code folder), 'owner' = as you
@@ -502,9 +555,36 @@ function Start-OpenCode {
 switch ($Mode) {
     'stop' {
         Stop-Others ''
+        $sp = Get-Engine 'speech'   # Talk's CPU helper too: 'stop' frees the PC (its RAM), not only the GPU
+        if ($sp) { $sp | Stop-Process -Force -ErrorAction SilentlyContinue }
         Write-Output 'ok stopped'
     }
+    'speech' { Write-Output "ok speech $(Start-Speech)" }
     'llm' { Write-Output "ok llm $(Start-Llm 'chat')" }
+    'talk' {
+        # Chat with voice in and out (the page's Talk view) in your own voices: the voice server (Chatterbox on the GPU)
+        # and the Chat model on the GPU together, plus the speech server (hearing, Kokoro) on the CPU. The voice loads
+        # first; then llama.cpp places the Chat model in the VRAM that is left (cpu_moe -1, its own --fit), whatever
+        # chat-model.json says for Chat alone. Going back to Chat alone reloads the Chat model with its own settings.
+        # Talk in a Kokoro voice needs none of this: plain Chat (mode.ps1 llm) plus the speech server.
+        if (-not (Test-Path $VoicePy)) { Fail "the voice engine is not installed yet (run $root\tools\setup-audio.ps1)" }
+        $sp = Start-Speech   # hearing (and the Kokoro voice) on the CPU
+        $cfg = Get-LlmCfg 'chat'; $cfg.cpu_moe = -1
+        $st = Get-LlmState
+        $voiceUp = (Get-Engine 'voice') -and (Test-Listening $VoicePort)
+        if ($voiceUp -and $st -and $st['sig'] -eq (Get-LlmSig $cfg) -and (Test-Listening $LlmPort)) { Set-LlmRole 'chat'; Write-Output "ok talk already-running speech-$sp"; exit 0 }
+        $v = 'already-running'
+        if (-not $voiceUp) {
+            Stop-Others ''   # the Chat model too: it has to load after the voice, into the VRAM the voice leaves
+            if (Get-Engine 'voice') { Get-Engine 'voice' | Stop-Process -Force; Start-Sleep -Seconds 2 }   # half-started
+            Start-Detached "`"$VoicePy`" -u `"$root\audio\voice_server.py`"" "$logs\voice-server.log" $VoiceDir
+            # The server listens only once its voice model is loaded.
+            for ($i = 0; $i -lt 240 -and -not (Test-Listening $VoicePort); $i++) { Start-Sleep -Seconds 1 }
+            if (-not (Test-Listening $VoicePort)) { Fail "the voice engine did not start (see $logs\voice-server.log)" }
+            $v = 'started'
+        }
+        Write-Output "ok talk speech-$sp voice-$v llm-$(Start-Llm 'chat' 'voice' $cfg)"
+    }
     'ocsync' {
         # Code settings changed on the page: rewrite opencode.json, and restart OpenCode if it runs so they apply now.
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }
@@ -514,12 +594,15 @@ switch ($Mode) {
     }
     'rules' {
         # Your profile changed (Code > Settings): rewrite the agent's rules only. OpenCode reads them again on the next message.
+        # The same for the models in its chooser.
         $null = Sync-AgentRules (Get-CodeSettings) (Get-OcConfigDir)
+        Sync-OcModels
         Write-Output 'ok rules'
     }
     'workspace' {
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }
         $null = Sync-OpenCodeConfig
+        $null = Ensure-CodeGate
         Start-OpenCode
         Write-Output 'ok workspace started'
     }

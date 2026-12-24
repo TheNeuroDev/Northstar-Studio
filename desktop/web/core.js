@@ -60,7 +60,7 @@ if (BRAND.appName !== 'Northstar') {
   const ci = document.getElementById('chatInput'); if (ci) ci.placeholder = ci.placeholder.replace('Northstar', BRAND.appName);
 }
 const PROFILE_LABEL = Object.assign({}, UI.labels);
-const ENGINE_LABEL = Object.assign({ image: 'Images', voice: 'Voice', music: 'Music', llm: 'Chat', code: 'Code', clip: 'autoclip' }, UI.engines);
+const ENGINE_LABEL = Object.assign({ image: 'Images', voice: 'Voice', music: 'Music', llm: 'Chat', code: 'Code', clip: 'autoclip', talk: 'Chat with voice' }, UI.engines);
 const MODES = [
   { key: 'image', label: 'Image', icon: IC.image, go: 'Generate', verb: 'image' },
   { key: 'edit', label: 'Edit', icon: IC.edit, go: 'Edit image', verb: 'edit' },
