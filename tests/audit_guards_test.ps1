@@ -68,7 +68,7 @@ try {
     Check 'your other tailnet devices still get in' ((Test-Access (& $treq 'me@example.test')) -eq '')
     $NorthstarCfg = @{ allowTailnetFromThisPC = $true }; Check 'allowTailnetFromThisPC lets it in again' ((Test-Access (& $treq 'me@example.test' $mine.ToString())) -eq '')
     $NorthstarCfg = @{}; function Get-AgentSid { $null }; Check 'no agent user: nothing to tell apart, so it gets in (as before)' ((Test-Access (& $treq 'me@example.test' $mine.ToString())) -eq '')
-    function Get-AgentSid { 'S-1-5-21-1-1-1-1002' }
+    function Get-AgentSid { 'S-1-5-21-1-1-1-1002' }; $Caller = $null   # the page checks below send real requests: untraced, as before
     # ---- owner-only switches (gw\code.ps1 Get-RiskyCodeChange; Test-RiskyChangeAllowed in gw\setup.ps1 needs the PC) ----
     $safe = [ordered]@{ fence = $true; admin = $false; bash = 'ask'; webfetch_ask = $true; folders = @(@{ path = 'D:\Docs'; write = $false }) }
     $wide = [ordered]@{ fence = $false; admin = $true; bash = 'allow'; webfetch_ask = $false; folders = @(@{ path = 'D:\Docs'; write = $true }) }

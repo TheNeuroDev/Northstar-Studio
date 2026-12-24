@@ -33,7 +33,7 @@ try {
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
     # Web pages: on, but the agent asks before each one (a page can carry instructions; an address can carry data out).
     $wf = { param($o) @($o.permissions | Where-Object { $_.action -eq 'webfetch' }) }
-    Check 'web pages: on, and it asks first, by default' ($cs.webfetch -and $cs.webfetch_ask -and (& $wf $oc).Count -eq 1 -and (& $wf $oc)[0].effect -eq 'ask')
+    Check 'web pages: on, and it asks first, by default' ($cs.webfetch -and $cs.webfetch_ask -and @(& $wf $oc).Count -eq 1 -and (& $wf $oc)[0].effect -eq 'ask')
     Check 'on: OpenCode writes no summary ahead of time' ($oc.compaction.background -is [bool] -and -not $oc.compaction.background)
     $cs.freshsummary = $false; Save-CodeSettings $cs; $cs = Get-CodeSettings
     Check 'turning it off is kept' ($cs.freshsummary -eq $false)
