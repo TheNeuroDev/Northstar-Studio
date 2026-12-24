@@ -82,7 +82,7 @@ const PRESETS = [
 ];
 const CHAT_IDEAS = [
   'Write a cinematic image prompt for a rainy neon night market',
-  'Explain how mixture-of-experts models run on a 12 GB GPU',
+  'Explain how mixture-of-experts language models work',
   'Draft lyrics for a melancholy synth-pop song about leaving a city',
   'Give me a weekly workout plan with no equipment',
   'What should I look for when buying a used electric car?',

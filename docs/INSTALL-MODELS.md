@@ -113,13 +113,11 @@ Music is more tightly tied to its engine than voice is (lyric writing, tempo and
 | `C:\AI\image-models\diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\` | Image and video components |
 | `C:\AI\audio\...` | Voice and music engines and weights (created by `setup-audio.ps1`) |
 
-If you use the example download scripts, a finished file gets a `<file>.done` marker so reruns skip it.
+A finished download gets a `<file>.done` marker so reruns skip it.
 
-## 5. Example scripts and the author's picks (history, not advice)
+## 5. Download scripts
 
-`desktop\tools\download-chat-model.ps1`, `download-models.ps1` and `prefetch-music-models.ps1` are **examples**. They download the models the original author chose for one 12 GB GPU in late 2026. Read them to see how downloads are scripted (resume, slow-connection retry, `.done` markers), then copy and edit them with the list *you* chose. They are not kept up to date.
-
-For the record, that setup used a Qwen3.6-family mixture-of-experts LLM, Qwen-Image 2.1-family image models, Real-ESRGAN for upscaling, Wan 2.2 for experimental video, Chatterbox-Turbo for voice and ACE-Step 1.5 for music. That was one person's pick at one moment. Research again before copying any of it.
+`desktop\tools\download-gguf.ps1 -Repo owner/Some-Model-GGUF -Files ...` downloads the GGUF files you chose into the models folder: resumable, retries slow connections, and writes a `.done` marker per finished file. The welcome screen and Manage's model picker use the same kind of download. `prefetch-music-models.ps1` fetches the files the music engine (ACE-Step 1.5) needs; it is part of the voice and music install, not a model choice.
 
 ## 6. Hugging Face tokens
 
