@@ -1,11 +1,11 @@
-# One-time setup of the audio engines on the desktop. Re-runnable. Log: C:\AI\logs\audio-setup.log
-#   uv (Python manager)  -> C:\AI\tools\uv\uv.exe
-#   ACE-Step 1.5 (music) -> C:\AI\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001)
-#   Chatterbox-Turbo     -> C:\AI\audio\voice\.venv (served by C:\AI\audio\voice_server.py on 127.0.0.1:8002)
-#   Talk's speech server -> C:\AI\audio\speech\.venv (CPU only: sherpa-onnx, no torch; served by
-#                           C:\AI\audio\speech_server.py on 127.0.0.1:8003) with its two models:
-#     speech-to-text       -> C:\AI\audio\stt\parakeet (Parakeet TDT 0.6B v3 INT8, about 490 MB download)
-#     Kokoro voice         -> C:\AI\audio\tts\kokoro   (Kokoro-82M v1.0, about 335 MB download; Talk's CPU voice and
+# One-time setup of the audio engines on the desktop. Re-runnable. Log: C:\Northstar\Engine\logs\audio-setup.log
+#   uv (Python manager)  -> C:\Northstar\Engine\tools\uv\uv.exe
+#   ACE-Step 1.5 (music) -> C:\Northstar\Engine\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001)
+#   Chatterbox-Turbo     -> C:\Northstar\Engine\audio\voice\.venv (served by C:\Northstar\Engine\audio\voice_server.py on 127.0.0.1:8002)
+#   Talk's speech server -> C:\Northstar\Engine\audio\speech\.venv (CPU only: sherpa-onnx, no torch; served by
+#                           C:\Northstar\Engine\audio\speech_server.py on 127.0.0.1:8003) with its two models:
+#     speech-to-text       -> C:\Northstar\Engine\audio\stt\parakeet (Parakeet TDT 0.6B v3 INT8, about 490 MB download)
+#     Kokoro voice         -> C:\Northstar\Engine\audio\tts\kokoro   (Kokoro-82M v1.0, about 335 MB download; Talk's CPU voice and
 #                             its fallback when Chatterbox is not loaded or is busy)
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 $ErrorActionPreference = 'Continue'

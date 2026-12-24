@@ -24,7 +24,7 @@ $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwr
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { $node = (Get-Command bun -ErrorAction SilentlyContinue).Source }
 if (-not $node) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\AI' }
+    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
     $gateExe = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
     if (Test-Path -LiteralPath $gateExe) { $node = $gateExe; $env:BUN_BE_BUN = '1' }
 }
@@ -58,7 +58,7 @@ if ($Layer -eq 'fast') {
     Step 'Magnitude bridge: paths, model name, streaming, limits (magnitude_bridge_test.ps1)' { & $ps 'magnitude_bridge_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
-    $cadPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\AI' }) 'cad\.venv\Scripts\python.exe'
+    $cadPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe'
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
     else { Write-Host '== skipped cad_test.py: the Model engine is not installed (tools\setup-cad.ps1)' }
     if ($hasNode) {

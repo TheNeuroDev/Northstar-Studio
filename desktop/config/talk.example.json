@@ -1,5 +1,5 @@
 {
-  "_readme": "Optional. Copy to C:\\AI\\config\\talk.json to change how Talk speaks. Missing fields use these defaults. The speech server reads it when it starts (mode.ps1 stop, then open Talk again); the gateway within 10 s.",
+  "_readme": "Optional. Copy to C:\\Northstar\\Engine\\config\\talk.json to change how Talk speaks. Missing fields use these defaults. The speech server reads it when it starts (mode.ps1 stop, then open Talk again); the gateway within 10 s.",
   "fallback": true,
   "fallbackVoice": "af_heart",
   "cpuThreads": 0,

@@ -1,6 +1,6 @@
 # Studio > Clip: a YouTube link or an uploaded video in, captioned short clips out (dot-sourced by gateway.ps1).
 #
-# Runs autoclip (github.com/artbyjazi/autoclip, MIT; installed by tools\setup-clip.ps1 into C:\AI\clip) through
+# Runs autoclip (github.com/artbyjazi/autoclip, MIT; installed by tools\setup-clip.ps1 into C:\Northstar\Engine\clip) through
 # tools\clip_run.py, which writes its progress to a JSON file this script polls. autoclip transcribes with
 # faster-whisper, asks the local chat model (llama-server, northstar-chat) for the best moments, tracks the speaker,
 # burns in captions and exports MP4s. Finished clips are copied into the Studio folder as archive items
@@ -11,8 +11,8 @@
 #   POST /gw/clip         {url | upload, count, style, ratio} -> {task}   needs the chat model loaded (engine llm)
 #                         url: a YouTube link (other videos: upload them)
 #   POST /gw/clip/cancel  {task}                                    stops the job at its next check
-# One clip job at a time. Logs: C:\AI\logs\clip-<task>.log; autoclip's own files: C:\AI\clip\home.
-# Uploads land in C:\AI\clip\uploads\<id>\<name>. The job moves the file into autoclip's media store and deletes
+# One clip job at a time. Logs: C:\Northstar\Engine\logs\clip-<task>.log; autoclip's own files: C:\Northstar\Engine\clip\home.
+# Uploads land in C:\Northstar\Engine\clip\uploads\<id>\<name>. The job moves the file into autoclip's media store and deletes
 # it (and its work files) when it ends; the gateway removes the upload folder too. Uploads never clipped are
 # dropped after 6 hours, and all of them when the gateway starts.
 
