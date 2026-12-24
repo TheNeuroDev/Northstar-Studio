@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to C:\\AI\\config\\models.json and edit for the models YOU chose (docs/INSTALL-MODELS.md). Paths are relative to C:\\AI\\image-models. Profile keys are yours to choose (a profile named 'video' is the video model; 'edit' is the edit model). recipe = the sd-server recipe name for that model family (see stable-diffusion.cpp docs).",
+  "_comment": "Copy to C:\\Northstar\\Engine\\config\\models.json and edit for the models YOU chose (docs/INSTALL-MODELS.md). Paths are relative to C:\\Northstar\\Engine\\image-models. Profile keys are yours to choose (a profile named 'video' is the video model; 'edit' is the edit model). recipe = the sd-server recipe name for that model family (see stable-diffusion.cpp docs).",
   "preload": {
     "diffusion_model": "diffusion_models/YOUR-IMAGE-MODEL.gguf",
     "llm": "text_encoders/YOUR-TEXT-ENCODER.gguf",

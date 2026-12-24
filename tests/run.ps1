@@ -24,7 +24,7 @@ $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwr
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { $node = (Get-Command bun -ErrorAction SilentlyContinue).Source }
 if (-not $node) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\AI' }
+    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
     $gateExe = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
     if (Test-Path -LiteralPath $gateExe) { $node = $gateExe; $env:BUN_BE_BUN = '1' }
 }
@@ -50,14 +50,25 @@ if ($Layer -eq 'fast') {
     Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
+    Step 'electricity price file: one price, old two-price files added up, on/off and what to count (energy_rate_test.ps1)' { & $ps 'energy_rate_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
+    Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
+    Step 'Magnitude bridge: paths, model name, streaming, limits (magnitude_bridge_test.ps1)' { & $ps 'magnitude_bridge_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
-    $cadPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\AI' }) 'cad\.venv\Scripts\python.exe'
+    $cadPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe'
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
     else { Write-Host '== skipped cad_test.py: the Model engine is not installed (tools\setup-cad.ps1)' }
+    # Mesh models: the runner is standard library only, so CadQuery's Python or any Python 3.8+ on PATH runs its test.
+    $meshPy = if (Test-Path -LiteralPath $cadPy) { $cadPy } else { (Get-Command python -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*WindowsApps*' } | Select-Object -First 1).Source }
+    if ($meshPy) {
+        $env:NORTHSTAR_TEST_PY = $meshPy
+        Step '3D Models mesh runner: adapter, convert, Z-up, size, failures, cancel (mesh_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'mesh_test.py') }
+        Step '3D Models mesh models in the gateway: config, refusals, GPU freed first, saved, cancel (mesh_gateway_test.ps1)' { & $ps 'mesh_gateway_test.ps1' }
+    }
+    else { Write-Host '== skipped mesh_test.py and cad_mesh_e2e.js: no Python found (install the 3D Models engine or Python 3.8+)' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
@@ -66,6 +77,7 @@ if ($Layer -eq 'fast') {
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
+        Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
@@ -76,11 +88,14 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone (code_edit_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_edit_e2e.js') } }
         if ($hasPw) { Step 'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
         if ($hasPw) { Step 'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone (setup_e2e.js)' { & node (Join-Path $PSScriptRoot 'setup_e2e.js') } }
+        if ($hasPw) { Step 'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone (cost_e2e.js)' { & node (Join-Path $PSScriptRoot 'cost_e2e.js') } }
         if ($hasPw) { Step 'Studio progress pill stays on screen, desktop + phones (hud_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'hud_fit_e2e.js') } }
         if ($hasPw) { Step 'Code loading screen + gate compression, desktop + phone (code_loading_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_loading_e2e.js') } }
         if ($hasPw) { Step 'Code start page shows its welcome, desktop + phones (code_welcome_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_welcome_e2e.js') } }
         if ($hasPw) { Step 'Chat typing stays fast in long chats, message box + Latest on phones (chat_typing_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_typing_e2e.js') } }
         if ($hasPw) { Step 'Studio Model tab: make, 3D view, dimensions, Rebuild, gallery viewer, desktop + phone (cad_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_e2e.js') } }
+        if ($hasPw -and $meshPy) { Step 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone (cad_mesh_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_mesh_e2e.js') } }
+        if ($hasPw) { Step 'Studio 3D Models viewer: views, measure, section cut, open STL/OBJ/3MF/GLB/STEP, desktop + phone (cad_viewer_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_viewer_e2e.js') } }
         if ($hasPw) { Step 'Chat and Code open before their model, Code''s chooser switches models, desktop + phone (load_bar_e2e.js)' { & node (Join-Path $PSScriptRoot 'load_bar_e2e.js') } }
         if ($hasPw) { Step 'Chat model switcher: list, mid-chat switch, desktop + phone (chat_model_pick_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_model_pick_e2e.js') } }
         else { Write-Host '== skipped page_mock_e2e.js: playwright-core not found (see the top of this file)' }

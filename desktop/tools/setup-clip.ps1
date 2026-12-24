@@ -1,12 +1,12 @@
-# Installs the Clip engine: autoclip (github.com/artbyjazi/autoclip, MIT) into C:\AI\clip.
+# Installs the Clip engine: autoclip (github.com/artbyjazi/autoclip, MIT) into C:\Northstar\Engine\clip.
 # Studio > Clip runs it through tools\clip_run.py: YouTube link in, captioned vertical clips out.
 # Everything runs locally: Whisper (faster-whisper) for the transcript, your own llama-server (northstar-chat)
 # to pick the moments, MediaPipe for speaker tracking, ffmpeg for the export. No API keys, no telemetry.
 #
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-clip.ps1
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\setup-clip.ps1 -Commit <sha>   # a newer autoclip
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-clip.ps1
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-clip.ps1 -Commit <sha>   # a newer autoclip
 #
-# Layout (all under C:\AI\clip, keep it out of any synced folder: it holds a venv and downloaded videos):
+# Layout (all under C:\Northstar\Engine\clip, keep it out of any synced folder: it holds a venv and downloaded videos):
 #   src\      autoclip source at the pinned commit      .venv\   its Python 3.11 environment
 #   home\     AUTOCLIP_HOME: config.json, database, media\, work\, exports\     hf\   Whisper model cache
 # Re-running is safe: it reinstalls the package and rewrites config.json, and keeps home\ and hf\.

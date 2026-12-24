@@ -1,22 +1,24 @@
-﻿# C:\AI\gw\energy.ps1 - dot-sourced by C:\AI\gateway.ps1 at this point (shares its variables and functions).
+﻿# C:\Northstar\Engine\gw\energy.ps1 - dot-sourced by C:\Northstar\Engine\gateway.ps1 at this point (shares its variables and functions).
 # ---------------- electricity cost tracker ----------------
 # Samples the desktop's power draw every 2 s, turns it into watt-hours, and charges each interval to whatever
 # Northstar was doing then: a Studio job (image/video/voice/song/upscale), a Chat thread, the Code workspace, a model
-# load, or nothing ("idle": the PC is on and Northstar is waiting). Cost = energy x the rate in
-# C:\AI\config\electricity.json (editable from the page), so changing the rate re-prices all history.
+# load, or nothing ("idle": the PC is on and Northstar is waiting). Cost = energy x the one price per kWh in
+# C:\Northstar\Engine\config\electricity.json (editable from the page), so changing the price re-prices all history.
+# Both kinds are always measured; the rate file's "count" only picks which one the page shows first
+# ('work' = Northstar's work, 'all' = all the time the gateway runs, idle included). "enabled" = $false stops it all.
 # Power: GPU = nvidia-smi power.draw (measured by the card itself). CPU = estimated from CPU load between the
 # the CPU's idle and full-load package power (defaults in the rate file below). Rest of the PC (board, RAM, drives, fans) = a fixed estimate.
 # The sum is divided by the power supply's efficiency to get watts at the wall. The monitor is not counted.
-# Ledger: C:\AI\energy\ledger.json (only watt-hours are stored; written every minute).
+# Ledger: C:\Northstar\Engine\energy\ledger.json (only watt-hours are stored; written every minute).
 $EnergyDir  = "$Root\energy"
 $EnergyFile = "$EnergyDir\ledger.json"
 $RateFile   = "$Root\config\electricity.json"
 New-Item -ItemType Directory -Force -Path $EnergyDir, "$Root\config" | Out-Null
 $RateDefaults = [ordered]@{
-    # Placeholders: set your own rate from the page (Cost > rate) or in C:\AI\config\electricity.json.
+    # Placeholders: set your own price from the page (setup, or Cost > Rate) or in C:\Northstar\Engine\config\electricity.json.
+    enabled = $true; count = 'work'
     utility = 'Your electric utility'; town = ''
-    supply_c = 15.0; supply_note = 'Supply / generation cents per kWh (from your bill)'
-    delivery_c = 10.0; delivery_note = 'Delivery / distribution cents per kWh (from your bill)'
+    price_c = 25.0; price_note = 'Everything your bill charges per kWh, supply and delivery together'
     customer_charge = 0; customer_note = 'Fixed monthly charge; not counted (you pay it whether Northstar runs or not)'
     sources = @()
     updated = ''
@@ -25,13 +27,24 @@ $RateDefaults = [ordered]@{
 }
 function Load-Rate {
     $r = [ordered]@{}; foreach ($k in $RateDefaults.Keys) { $r[$k] = $RateDefaults[$k] }
-    if (Test-Path $RateFile) {
-        try { $f = $Json.DeserializeObject([IO.File]::ReadAllText($RateFile, $Utf8)); foreach ($k in @($f.Keys)) { $r[$k] = $f[$k] } } catch { Log "bad $RateFile : $_" }
-    } else { try { [IO.File]::WriteAllText($RateFile, $Json.Serialize($r), $Utf8) } catch {} }
+    $save = -not (Test-Path $RateFile)
+    if (-not $save) {
+        try {
+            $f = $Json.DeserializeObject([IO.File]::ReadAllText($RateFile, $Utf8)); foreach ($k in @($f.Keys)) { $r[$k] = $f[$k] }
+            # Older files had two prices (supply + delivery): their sum is the one price.
+            if (-not $f.ContainsKey('price_c') -and ($f.ContainsKey('supply_c') -or $f.ContainsKey('delivery_c'))) {
+                $r['price_c'] = [Math]::Round([double]$f['supply_c'] + [double]$f['delivery_c'], 4); $save = $true
+            }
+        } catch { Log "bad $RateFile : $_" }
+    }
+    foreach ($k in 'supply_c', 'delivery_c', 'supply_note', 'delivery_note') { if ($r.Contains($k)) { $r.Remove($k); $save = $true } }
+    $r['enabled'] = $r['enabled'] -ne $false
+    if ([string]$r['count'] -notin 'work', 'all') { $r['count'] = 'work' }
+    if ($save) { try { [IO.File]::WriteAllText($RateFile, $Json.Serialize($r), $Utf8) } catch {} }
     return $r
 }
 $Rate = Load-Rate
-function Rate-C { return [double]$Rate['supply_c'] + [double]$Rate['delivery_c'] }   # cents per kWh
+function Rate-C { return [double]$Rate['price_c'] }   # cents per kWh
 function Cents($wh) { return [Math]::Round([double]$wh / 1000.0 * (Rate-C), 4) }
 
 $Energy = @{ items = @{}; days = @{}; lastT = 0; now = $null; dirty = $false; saveAt = (Get-Date).AddMinutes(1); state = $null; stateAt = [DateTime]::MinValue }
@@ -60,7 +73,8 @@ try {
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 } catch {}
 $EnergyQ = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
-$EnergySync = [hashtable]::Synchronized(@{ q = $EnergyQ; smi = $Smi; args = $SmiArgs; gpuOk = $false; cpuOk = $false; err = $null })
+# on = cost tracking switched on (POST /gw/energy/rate {on}); off, the sampler stops nvidia-smi and only sleeps.
+$EnergySync = [hashtable]::Synchronized(@{ q = $EnergyQ; smi = $Smi; args = $SmiArgs; gpuOk = $false; cpuOk = $false; err = $null; on = [bool]$Rate['enabled'] })
 $EnergySampler = {
     param($sync)
     $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -68,6 +82,7 @@ $EnergySampler = {
     try { $cpu = New-Object System.Diagnostics.PerformanceCounter('Processor', '% Processor Time', '_Total'); [void]$cpu.NextValue(); $sync.cpuOk = $true } catch { $sync.err = "cpu counter: $_" }
     function CpuNow { if ($cpu) { try { return [double]$cpu.NextValue() } catch {} }; return [double]-1 }
     while ($true) {
+        if (-not $sync.on) { Start-Sleep -Milliseconds 2000; continue }
         if (-not $sync.smi) {
             Start-Sleep -Milliseconds 2000
             $sync.q.Enqueue(@{ t = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); gpu = $null; gu = [double]-1; cpu = (CpuNow) })
@@ -80,7 +95,7 @@ $EnergySampler = {
             $p = [System.Diagnostics.Process]::Start($psi)
             while ($true) {
                 $line = $p.StandardOutput.ReadLine()
-                if ($null -eq $line) { break }
+                if ($null -eq $line -or -not $sync.on) { break }
                 $parts = $line.Split(',')
                 $gw = $null; $gu = [double]-1
                 try { $gw = [double]::Parse($parts[0].Trim(), $inv) } catch {}
@@ -193,6 +208,12 @@ function Energy-Add($keys, $wh, $ms) {
 $RecentChats = @{}   # chat id -> when its last answer ended (ms)
 function Tick-Energy {
     $s = $null
+    if (-not $Rate['enabled']) {
+        while ($EnergyQ.TryDequeue([ref]$s)) {}
+        $Energy.now = $null; $Energy.lastT = 0
+        if ($Energy.dirty) { Save-Energy }
+        return
+    }
     while ($EnergyQ.TryDequeue([ref]$s)) {
         $t = [long]$s.t
         $dt = if ($Energy.lastT) { $t - $Energy.lastT } else { 2000 }
@@ -240,8 +261,9 @@ function Range-Total($range) {
 }
 function Energy-Brief {
     $d = $Energy.days[(Get-Date).ToString('yyyy-MM-dd')]
-    $jobs = if ($d) { [double]$d['jobs'] } else { 0 }; $idle = if ($d) { [double]$d['idle'] } else { 0 }
-    return [ordered]@{ today_c = Cents $jobs; idle_c = Cents $idle; w = $(if ($Energy.now) { $Energy.now.w } else { $null }) }
+    if (-not $Rate['enabled']) { return $null }   # switched off: the page hides the cost button
+    $jobs = if ($d) { [double]$d['jobs'] } else { 0 }; $idle = if ($d) { [double]$d['idle'] } else { 0 }; $all = if ($d) { [double]$d['wh'] } else { 0 }
+    return [ordered]@{ today_c = Cents $jobs; idle_c = Cents $idle; all_c = Cents $all; count = [string]$Rate['count']; w = $(if ($Energy.now) { $Energy.now.w } else { $null }) }
 }
 function Energy-Summary {
     $n = $Energy.now

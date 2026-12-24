@@ -16,9 +16,12 @@ function gateway(S) {
     const body = m === 'POST' ? JSON.parse(r.postData() || '{}') : null;
     if (m === 'POST' && p !== '/gw/debug') S.sent.push({ p, body });
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {} });
+    if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
-        checks: [{ key: 'llm', label: 'Chat and Code engine', ok: true, how: '' }, { key: 'voice', label: 'Voice', ok: false, how: 'Run the voice setup.' }] });
+        checks: [{ key: 'llm', label: 'Chat and Code engine', about: 'Runs your model.', ok: true, need: true, how: '', removable: false },
+                 { key: 'voice', label: 'Voice', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false },
+                 { key: 'music', label: 'Music', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone ? 0 : 6.2 * GB }] });
       if (body.appName === 'bad<') return json({ error: 'Name: not that.' }, 400);
       Object.assign(S.set, body); return json({ ok: true });
     }
@@ -32,7 +35,7 @@ function gateway(S) {
     if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
     if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
     if (p === '/gw/code/settings') return json({ websearch: true, webfetch: true, mcp: [], catalog: [], skills: [], folders: [] });
-    if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 5 } });
+    if (p === '/gw/energy') return json({ rate: { price_c: 15, enabled: true, count: 'work' } });
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/code/projects') return json({ projects: [] });
@@ -45,7 +48,7 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', startView: '' } };
+    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', startView: 'studio' } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
     const load = async () => { await page.goto(ORIGIN + '/'); await page.waitForTimeout(900); };
@@ -59,37 +62,64 @@ function gateway(S) {
     await load();
     ok(await page.isVisible('#wcTitle') && /Welcome to Northstar/.test(await page.textContent('#wcTitle')), `${sz}: the first start opens the welcome screen`);
     ok(await page.$eval('.shell', n => n.inert), `${sz}: the page behind it can't be tabbed into`);
-    await page.fill('.wc-body .text-input', 'bad<'); await page.press('.wc-body .text-input', 'Tab'); await page.waitForTimeout(200);
-    ok(await page.inputValue('.wc-body .text-input') === 'Northstar', `${sz}: a refused name goes back to the old one`);
-    await page.fill('.wc-body .text-input', 'My Studio'); await page.press('.wc-body .text-input', 'Tab'); await page.waitForTimeout(200);
-    ok(/Welcome to My Studio/.test(await page.textContent('#wcTitle')), `${sz}: the app can be renamed`);
+    ok(/Welcome to Northstar/.test(await page.textContent('#wcTitle')) && !(await page.locator('.wc-body input.text-input').count()), `${sz}: the name is Northstar, with no box to change it`);
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     ok(S.set.accent === '#3b9dff' && await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--rose').includes('#3b9dff')), `${sz}: a color applies at once and is saved`);
+    ok(await page.isVisible('#welcome > .starfield') && await page.isVisible('.wc-hello .wc-sky') && await page.$eval('.wc-hello', b => getComputedStyle(b).textAlign) === 'center', `${sz}: the welcome step: star field behind, a constellation, text centered`);
+    ok(await page.$$eval('.wc-colors .wc-color', bs => bs.slice(0, 5).every(b => /gradient/.test(getComputedStyle(b).backgroundImage))) && (await page.locator('.wc-own').count()) === 1, `${sz}: every color is a gradient, and the last one (a rainbow) picks your own`);
+    await page.locator('.wc-own input').evaluate(i => { i.value = '#12ab34'; i.dispatchEvent(new Event('change')); }); await page.waitForTimeout(200);
+    ok(S.set.accent === '#12ab34' && await page.$eval('.wc-own', o => o.classList.contains('on')), `${sz}: your own color is saved and marked`);
+    await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     await shot('1-welcome'); await next();
-    ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-note')) && /Run the voice setup/.test(await page.textContent('.wc-body')), `${sz}: the PC check shows the hardware and how to add what is missing`);
-    await shot('2-pc'); await next(); await page.waitForSelector('.fit-row');
-    ok(/New-35B/.test(await page.locator('.fit-row b').first().textContent()), `${sz}: a strong model that runs well comes before bigger ones that crawl or are squeezed to Q2`);
+    ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-note')) && /Run the voice setup/.test(await page.textContent('.wc-body [data-part="voice"] details')), `${sz}: the PC check shows the hardware and how to add what is missing, folded away`);
+    ok(/Needed for Chat and Code/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
+    ok(/Installed, 6\.2 GB/.test(await page.textContent('[data-part="music"]')), `${sz}: an installed optional part shows its size`);
+    await shot('2-pc');
+    await page.click('[data-part="music"] button:has-text("Remove")'); await page.waitForTimeout(200);
+    ok(!sent('/gw/setup/remove').length && /Free 6\.2 GB\?/.test(await page.textContent('[data-part="music"] .wc-rm')), `${sz}: the first tap on Remove only asks, saying what it frees`);
+    await shot('2-pc-remove');
+    await page.click('[data-part="music"] .wc-rm'); await page.waitForTimeout(400);
+    ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.waitForSelector('.fit-row');
+    ok((await page.locator('.fit-row').count()) === 1 && /Large · Fast/.test(await page.locator('.fit-row b').first().textContent()) && /New-35B Example/.test(await page.locator('.fit-row').first().textContent()), `${sz}: plain picks: a strong model that runs well, not bigger ones that crawl or are squeezed to Q2`);
+    ok(!/tok\/s/.test(await page.textContent('.wc-body')) && !(await page.locator('.wc-body .fit-uses').count()) && !(await page.locator('.wc-body .fit-sort').count()), `${sz}: no guessed speeds, no use filters or sort in setup`);
+    ok(await page.locator('.wc-body button', { hasText: 'Find a model on Hugging Face' }).isVisible(), `${sz}: advanced users can find their own model`);
     await page.click('.wc-more summary'); await page.fill('.wc-more input[type=number] >> nth=0', '65536'); await page.press('.wc-more input[type=number] >> nth=0', 'Tab');
     ok(!(await page.locator('.wc-more .wc-field').nth(1).isVisible()), `${sz}: the layer count hides while fitting is automatic`);
     await page.locator('.wc-more .toggle').click(); await page.waitForTimeout(200);
     ok(sent('/gw/setup', 'ctx')[0].ctx === 65536 && sent('/gw/setup', 'cpu_moe')[0].cpu_moe === 0 && await page.locator('.wc-more .wc-field').nth(1).isVisible(), `${sz}: context and GPU fit can be set by hand`);
-    await page.locator('.fit-row').first().locator('button', { hasText: 'Get' }).click(); await page.waitForSelector('.fit-pick option[value*="Q4_K_M"]', { state: 'attached' });
-    ok(await page.inputValue('.fit-pick input[aria-label="Name to show"]') === 'New-35B Example', `${sz}: a short name is suggested`);
     await shot('3-model');
-    await page.fill('.fit-pick input[aria-label="Name to show"]', 'Helper'); await page.click('.fit-pick .btn.primary'); await page.waitForTimeout(500);
+    ok(!(await page.locator('.fit-pick').count()), `${sz}: no file, source or name boxes`);
+    await page.locator('.fit-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
     const d = sent('/gw/models/download')[0];
-    ok(d.name === 'Helper.gguf' && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: the download carries the name and what to use it for`);
+    ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
     ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the model downloads`);
-    await page.selectOption('.wc-body select', 'chat'); await page.locator('.toggle', { hasText: 'search the web' }).click();
-    await page.locator('.wc-field', { hasText: 'Electricity price' }).locator('input').fill('20'); await page.keyboard.press('Tab'); await page.waitForTimeout(200);
-    ok(S.set.startView === 'chat' && sent('/gw/code/settings')[0].websearch === false && JSON.stringify(sent('/gw/energy/rate')[0]) === '{"supply_c":20,"delivery_c":5}', `${sz}: start page, web search and price are saved, delivery price is kept`);
-    await shot('4-prefs'); await next(); await page.waitForTimeout(300);
-    ok(/Helper\.gguf: downloading 1 GB of 20 GB/.test(await page.textContent('.wc-body')), `${sz}: the last step shows the download`);
+    const openOn = page.locator('.wc-field', { hasText: 'Open on' }).locator('select');
+    ok(await openOn.inputValue() === 'studio' && (await openOn.locator('option').allTextContents()).join() === 'Studio,Chat,Code,Where I left off', `${sz}: Open on starts on Studio, Where I left off is last`);
+    const auto = page.locator('.wc-body .toggle', { hasText: 'Save memories automatically' });
+    ok(await auto.isVisible(), `${sz}: with memory on, saving by itself can be set`);
+    await page.locator('.wc-body .toggle', { hasText: 'Use memory' }).click(); await page.waitForTimeout(200);
+    ok(sent('/gw/memory/enabled')[0].on === false && !(await auto.isVisible()), `${sz}: memory off hides Save memories automatically`);
+    await page.locator('.wc-body .toggle', { hasText: 'Use memory' }).click(); await page.waitForTimeout(200);
+    ok(await auto.isVisible(), `${sz}: and it comes back with memory on`);
+    await openOn.selectOption('chat'); await page.locator('.toggle', { hasText: 'search the web' }).click();
+    const priceBox = page.locator('.wc-field', { hasText: 'Electricity price' }), countBox = page.locator('.wc-field', { hasText: 'What to count' });
+    ok(await priceBox.locator('input').inputValue() === '15' && await countBox.locator('select').inputValue() === 'work', `${sz}: one electricity price box and what to count, from the saved values`);
+    await priceBox.locator('input').fill('20'); await page.keyboard.press('Tab'); await page.waitForTimeout(200);
+    ok(S.set.startView === 'chat' && sent('/gw/code/settings')[0].websearch === false && JSON.stringify(sent('/gw/energy/rate')[0]) === '{"price_c":20}', `${sz}: start page, web search and the one price are saved`);
+    await countBox.locator('select').selectOption('all'); await page.waitForTimeout(200);
+    ok(JSON.stringify(sent('/gw/energy/rate')[1]) === '{"count":"all"}', `${sz}: counting all the time is saved`);
+    await shot('4-prefs');
+    await page.locator('.wc-body .toggle', { hasText: 'Track electricity cost' }).click(); await page.waitForTimeout(200);
+    ok(JSON.stringify(sent('/gw/energy/rate')[2]) === '{"on":false}' && !(await priceBox.isVisible()) && !(await countBox.isVisible()), `${sz}: cost tracking can be switched off, and its boxes hide`);
+    await shot('4-prefs-off');
+    await page.locator('.wc-body .toggle', { hasText: 'Track electricity cost' }).click(); await page.waitForTimeout(200);
+    ok(JSON.stringify(sent('/gw/energy/rate')[3]) === '{"on":true}' && await priceBox.isVisible(), `${sz}: and back on`);
+    await next(); await page.waitForTimeout(300);
+    ok(/New-35B Example\.gguf: downloading 1 GB of 20 GB/.test(await page.textContent('.wc-body')), `${sz}: the last step shows the download`);
     S.downloads = []; S.files = [{ path: 'Helper.gguf', bytes: 20 * GB, vision: false, used: ['Chat', 'Code'] }]; await page.waitForTimeout(2400);
     ok(/Chat modelHelper/.test(await page.textContent('.wc-body')), `${sz}: and the model once it is in`);
     await shot('5-ready'); await page.click('text=Open Chat'); await page.waitForTimeout(1200);
     ok(S.set.done === true && !(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'chat', `${sz}: Open Chat finishes setup and opens Chat`);
-    ok(/My Studio/.test(await page.textContent('[data-brand] >> nth=0')), `${sz}: the new name shows in the app`);
     await page.evaluate(() => { history.replaceState(null, '', '/'); localStorage.setItem('northstar.view', '"studio"'); }); await load();
     ok(!(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'chat', `${sz}: it does not come back, and the start page choice holds`);
 

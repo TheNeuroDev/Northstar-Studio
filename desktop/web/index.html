@@ -30,7 +30,7 @@
 <link rel="stylesheet" href="/cad.css">
 </head>
 <body data-view="studio">
-<div class="ambient" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="vignette"></div><div class="grain"></div></div>
+<div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div><div class="vignette"></div><div class="grain"></div></div>
 
 <div class="shell">
   <nav class="siderail" id="siderail" aria-label="Sections">
@@ -224,7 +224,7 @@
 
       <!-- VIDEO -->
       <div class="panel" data-panel="video" role="tabpanel">
-        <div class="panel-head"><h2>Make <em>a video</em></h2><span class="model"><span class="exp">Experimental</span> <span data-label="video">Video model</span></span></div>
+        <div class="panel-head"><h2>Make <em>a video</em></h2><span class="model"><span data-label="video">Video model</span></span></div>
         <div class="field">
           <label class="label" for="vidPrompt"><span>Prompt</span><span id="vidCount">0</span></label>
           <div class="prompt-wrap">
@@ -399,7 +399,20 @@
 
       <!-- 3D MODELS (CAD, cad.js) -->
       <div class="panel" data-panel="cad" role="tabpanel">
-        <div class="panel-head"><h2>Make <em>a part</em></h2><span class="model">CadQuery · your Chat model</span></div>
+        <div class="panel-head"><h2>Make <em id="cadHeadWhat">a part</em></h2><span class="model" id="cadHeadModel">CadQuery · your Chat model</span></div>
+        <div class="field">
+          <div class="label"><span>Make it with</span><span id="cadKindSub">exact sizes, editable</span></div>
+          <div class="seg" id="cadKind" role="group" aria-label="Make it with"></div>
+        </div>
+        <div class="field" id="cadMeshField" hidden>
+          <div class="label"><span>Mesh AI model</span><span>text-to-3D or picture-to-3D</span></div>
+          <select id="cadMeshModel" class="cad-select" aria-label="Mesh AI model"></select>
+          <p class="hint" id="cadMeshNote"></p>
+        </div>
+        <div class="field" id="cadPicField" hidden>
+          <div class="label"><span>Picture</span><span id="cadPicSub">optional</span></div>
+          <div class="src" data-src="cad"></div>
+        </div>
         <div class="field cad-from" id="cadFromField" hidden>
           <div class="label"><span>Starting from</span><span id="cadFromSize"></span></div>
           <div class="cad-from-row">
@@ -417,7 +430,17 @@
               <button class="tool right" data-clear="cadPrompt" type="button">Clear</button>
             </div>
           </div>
-          <p class="hint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
+          <p class="hint" id="cadPromptHint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
+        </div>
+        <div class="field cad-open">
+          <div class="label"><span>Open a 3D file</span><span>STL, OBJ, 3MF, GLB or STEP</span></div>
+          <button class="tool cad-open-btn" id="cadOpenBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Open a file from this device</button>
+          <input type="file" id="cadFileInput" accept=".stl,.obj,.3mf,.glb,.step,.stp" hidden>
+          <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your desktop, which converts it and saves it to your gallery.</p>
+        </div>
+        <div class="field" id="cadSizeField" hidden>
+          <label class="label" for="cadSize"><span>Longest side</span><span>mm · sets its real size</span></label>
+          <input id="cadSize" class="cad-size" type="number" min="5" max="2000" step="1" inputmode="numeric" aria-label="Longest side in mm">
         </div>
         <div class="field" id="cadParamsField" hidden>
           <div class="label"><span>Dimensions</span><span>mm · change one and press Rebuild</span></div>
@@ -426,6 +449,14 @@
         <details class="adv">
           <summary>Settings <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
           <div class="adv-body">
+          <div id="cadMeshSettings" hidden>
+          <div class="field">
+            <div class="label"><span>Time limit for a mesh</span><span>stops a model that never ends</span></div>
+            <div class="seg" id="cadMeshLimits" role="group" aria-label="Time limit for a mesh"></div>
+          </div>
+          <p class="hint">To add a mesh model, set it up on your desktop and list it in config\mesh-models.json (docs/INSTALL.md, step 6d). None comes with the app.</p>
+          </div>
+          <div id="cadCodeSettings">
           <div class="field">
             <div class="label"><span>AI model that writes the parts</span><button class="tool" id="cadAddModel" type="button">Add an AI model</button></div>
             <select id="cadWriter" class="cad-select" aria-label="AI model that writes the parts"><option value="">Your Chat model</option></select>
@@ -443,8 +474,9 @@
             <label class="toggle"><span><b>Check scripts before they run</b><small>Only CadQuery and math: no files, network or other programs</small></span><input type="checkbox" id="cadCheck"><span class="switch"></span></label>
           </div>
           </div>
+          </div>
         </details>
-        <p class="hint">Building runs on your desktop's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
+        <p class="hint" id="cadFootHint">Building runs on your desktop's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
         <div class="note" id="cadNote" hidden></div>
       </div>
 
@@ -667,6 +699,7 @@
                 </div>
                 <label class="toggle"><span><b>Up-to-date summaries</b><small>When a chat fills the model's memory, it is summarized right then, so it keeps up with the latest work. Pauses the chat for about a minute each time. Off: written early, with no pause, but it can miss recent work.</small></span><input type="checkbox" id="agFresh"><span class="switch"></span></label>
                 <label class="toggle"><span><b>Tell it about this PC</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Search earlier chats</b><small>The agent can look up what was tried and decided in your earlier Code chats, in every project. Off: each chat starts with only its memory notes.</small></span><input type="checkbox" id="agPastChats"><span class="switch"></span></label>
               </div>
               <div id="agMemBox">
                 <div class="toggles">
@@ -954,6 +987,7 @@
   <div class="sheet-body md-body">
     <section><button class="btn" id="mdSetup" type="button">Run setup again</button></section>
     <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
+    <section id="mdLlmEngSec"><h4>Chat &amp; Code engine</h4><div id="mdLlmEngine" class="md-engine"></div></section>
     <section><h4>Chat &amp; Code models</h4><div id="mdLlm" class="md-list"></div></section>
     <section><h4>Image &amp; video models</h4><div id="mdImage" class="md-list"></div></section>
     <section id="mdEngSec" hidden><h4>Voice, music &amp; Clip models</h4><div id="mdEngines" class="md-list"></div></section>
@@ -962,6 +996,7 @@
       <details class="md-fitbox" id="mdFitBox"><summary>Suggested for this PC</summary><div id="mdFit"></div></details>
       <label class="md-field" id="mdFolderRow" hidden>Folder <select id="mdFolder" class="text-input"></select></label>
       <div class="md-field md-url"><input id="mdUrl" class="text-input" type="url" placeholder="https://huggingface.co/…/resolve/main/model.gguf" aria-label="Download link"><button class="btn primary" id="mdGo" type="button" disabled>Download</button></div>
+      <small class="md-note" id="mdHfBrowse"><a href="https://huggingface.co/models?library=gguf&amp;sort=trending" target="_blank" rel="noopener noreferrer">Browse GGUF models on Hugging Face</a>, open one's Files tab and paste a .gguf file's link above.</small>
       <small class="md-note" id="mdHfNote" hidden>Gated Hugging Face models need a token in secrets\huggingface-token.txt on the desktop.</small>
       <div class="md-field"><button class="btn" id="mdUpload" type="button">Upload a file from this device</button><input id="mdFile" type="file" hidden></div>
       <div class="md-row md-dl" id="mdUpRow" hidden><div class="md-t"><small id="mdUpInfo"></small><div class="md-bar"><i id="mdUpBar"></i></div></div><button class="btn" id="mdUpCancel" type="button">Cancel</button></div>
@@ -1005,10 +1040,13 @@
       <summary><span>Rate · <span id="costUtil">Your utility</span></span><b id="costRateVal">–</b></summary>
       <div class="in">
         <div class="grid">
-          <label>Supply ¢/kWh<input id="rateSupply" inputmode="decimal" autocomplete="off"></label>
-          <label>Delivery ¢/kWh<input id="rateDelivery" inputmode="decimal" autocomplete="off"></label>
+          <label>Price ¢/kWh<input id="ratePrice" inputmode="decimal" autocomplete="off"></label>
           <button class="btn" id="rateSave" type="button">Save</button>
         </div>
+        <div class="seg" id="costCount" role="group" aria-label="What to count">
+          <button type="button" data-c="work" aria-pressed="true">Only <span data-brand>Northstar</span>'s work</button><button type="button" data-c="all" aria-pressed="false">All the time it runs</button>
+        </div>
+        <label class="toggle"><span><b>Track electricity cost</b><small>Off stops measuring and hides this button. Turn it back on in Manage &gt; Run setup again.</small></span><input type="checkbox" id="costOn" checked><span class="switch"></span></label>
         <p id="rateNote"></p>
         <p id="powerNote"></p>
       </div>
@@ -1034,6 +1072,7 @@
 <script src="/studio.js"></script>
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>
+<script src="/cad-open.js"></script>
 <script src="/views.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>

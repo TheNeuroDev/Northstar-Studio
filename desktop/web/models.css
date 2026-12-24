@@ -18,6 +18,7 @@
 .md-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .md-url .btn.primary { grid-column: auto; flex-shrink: 0; }
 .md-note { color: var(--faint); font-size: 12px; }
+.md-note a { color: var(--muted); }
 .md-bar { height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .md-bar i { display: block; height: 100%; width: 0; background: var(--grad); transition: width .3s; }
 .md-ren { height: 34px; }
@@ -52,6 +53,23 @@
 .fit-more { align-self: flex-start; }
 @media (max-width: 900px) { .fit-pick select { flex: 1 1 100%; } }
 .fit-row > .btn[hidden] { display: none; }
+/* Chat & Code engine (llama.cpp or Magnitude): the choice, its pros and cons, Magnitude's settings. */
+.md-engine { display: flex; flex-direction: column; gap: 10px; }
+.md-engine .seg button { flex: 1; }
+.md-eng-info { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.md-eng-info p { margin: 0; }
+.md-eng-l b { font-size: 12.5px; font-weight: 600; }
+.md-eng-l.good b { color: var(--ok); }
+.md-eng-l.watch b { color: var(--warn); }
+.md-eng-l ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.md-eng-mag { display: flex; flex-direction: column; gap: 8px; }
+.md-ef { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.md-mag-found.ok { color: var(--ok); }
+.md-mag-found.bad { color: var(--warn); }
+.md-eng-more > summary { cursor: pointer; font-size: 13px; font-weight: 550; padding: 4px 0; }
+.md-eng-more { display: flex; flex-direction: column; gap: 8px; }
+.md-eng-more[open] > *:not(summary) { margin-top: 8px; }
+.md-eng-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* Manage > Uninstall Northstar */
 .md-uninstall { padding-top: 8px; border-top: 1px solid var(--line); }
 .md-uninstall .btn { align-self: flex-start; }

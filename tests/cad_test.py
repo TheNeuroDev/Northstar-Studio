@@ -109,6 +109,12 @@ def test_worker(tmp: Path) -> None:
        f"a script error names its line ({rb.get('error', '')[:80]})")
 
 
+class QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):  # Cancel hangs up mid-answer on purpose; anything else still shows
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 class FakeLlm(BaseHTTPRequestHandler):
     answers: list[str] = []
     seen: list[dict] = []
@@ -148,7 +154,7 @@ def run_job(tmp: Path, name: str, env: dict, args: list[str], cancel_after: floa
 
 
 def test_runner(tmp: Path) -> None:
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLlm)
+    srv = QuietServer(("127.0.0.1", 0), FakeLlm)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     llm = {"NORTHSTAR_CAD_LLM": f"http://127.0.0.1:{srv.server_address[1]}/v1"}
     try:
@@ -200,6 +206,18 @@ def test_runner(tmp: Path) -> None:
         s = run_job(tmp, "rebuild", {"NORTHSTAR_CAD_LLM": "http://127.0.0.1:9/v1", "NORTHSTAR_CAD_SCRIPT": str(src),
                                      "NORTHSTAR_CAD_PARAMS": str(pj)}, [])
         ok(s["status"] == "done" and s["result"]["bbox"][0] == 90.0, "a params rebuild needs no Chat model")
+        # Open a STEP file: the plate's own STEP, no Chat model; the original file is kept as the STEP download.
+        step = tmp / "plate" / "model.step"
+        s = run_job(tmp, "import", {"NORTHSTAR_CAD_LLM": "http://127.0.0.1:9/v1", "NORTHSTAR_CAD_IMPORT": str(step)}, [])
+        res = s.get("result") or {}
+        ok(s["status"] == "done" and res.get("bbox") == [60.0, 40.0, 5.0] and "py" not in res.get("files", {}) and res.get("solid") is True,
+           f"a STEP file opens with its size and no script ({s.get('error', '')})")
+        ok(s["status"] == "done" and Path(res["dir"], "model.step").read_bytes() == step.read_bytes(), "the opened STEP file is kept as it was")
+        ok(s["status"] == "done" and Path(res["dir"], "model.mesh.json").exists() and Path(res["dir"], "model.stl").exists(), "an opened STEP gets a preview and an STL")
+        bad = tmp / "bad.step"
+        bad.write_text("ISO-10303-21; not really a part")
+        s = run_job(tmp, "badimport", {"NORTHSTAR_CAD_IMPORT": str(bad)}, [])
+        ok(s["status"] == "failed" and "STEP" in s["error"], f"a broken STEP file gives a plain error ({s.get('error', '')[:60]})")
     finally:
         srv.shutdown()
 

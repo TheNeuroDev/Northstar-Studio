@@ -28,7 +28,7 @@ function Handle($ctx) {
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
-    if ($path -eq '/gw/setup' -and (Handle-Setup $ctx $m $path)) { return }
+    if (($path -in @('/gw/setup', '/gw/setup/remove')) -and (Handle-Setup $ctx $m $path)) { return }
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/models*' -and ((Handle-Models $ctx $m $path) -or (Handle-Fit $ctx $m $path))) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
@@ -142,6 +142,11 @@ function Handle($ctx) {
             if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
             Stop-AgentJob 'the user needed the GPU for something else'
         }
+        # A 3D Models mesh model holds the whole GPU (gw\mesh.ps1): wait (pages retry a 409), or force = cancel it.
+        if (Mesh-HoldsGpu) {
+            if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'mesh-job'; status = (Status) }; return }
+            $mt = Mesh-Running; [IO.File]::WriteAllText("$($mt.status_file).cancel", 'cancel'); $mt.cancelAt = Get-Date; Log "mesh $($mt.id): cancelled, the GPU was needed"
+        }
         $script:Parked = $false
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
@@ -187,6 +192,9 @@ function Handle($ctx) {
         if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return }
         $st = Status
         $script:Parked = $true
+        $mt = Mesh-Running   # a mesh model is not an engine mode.ps1 knows: the power button cancels it (gw\mesh.ps1)
+        if ($mt -and -not $data['force']) { $script:Parked = $false; Send-Json $ctx 409 @{ error = 'in-use'; status = $st }; return }
+        if ($mt -and -not $mt.cancelAt) { [IO.File]::WriteAllText("$($mt.status_file).cancel", 'cancel'); $mt.cancelAt = Get-Date; Log "mesh $($mt.id): cancelled, the GPU was unloaded" }
         if ($st.engine -eq 'off' -and -not $st.llm) { Send-Json $ctx 200 @{ ok = $true; off = $true }; return }
         if (-not $data['force'] -and ($st.busy -gt 0 -or $st.answering -gt 0 -or $st.clip)) { $script:Parked = $false; Send-Json $ctx 409 @{ error = 'in-use'; status = $st }; return }
         Start-Switch 'stop' $null
@@ -249,14 +257,19 @@ function Handle($ctx) {
         Send-Json $ctx 200 (Energy-Details $range); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/energy/rate') {
+        # Any of: price_c (cents per kWh, the whole bill's price), on (track cost at all), count ('work' or 'all').
         $d = Read-Json $ctx
-        $sup = 0.0; $del = 0.0
-        if (-not [double]::TryParse([string]$d['supply_c'], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$sup) -or
-            -not [double]::TryParse([string]$d['delivery_c'], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$del) -or
-            $sup -lt 0 -or $sup -gt 200 -or $del -lt 0 -or $del -gt 200) { Send-Json $ctx 400 @{ error = 'Rates must be numbers of cents per kWh between 0 and 200.' }; return }
-        $Rate['supply_c'] = $sup; $Rate['delivery_c'] = $del; $Rate['updated'] = (Get-Date).ToString('yyyy-MM-dd'); $Rate['edited'] = $true
+        if ($d -isnot [Collections.IDictionary] -or -not ($d.ContainsKey('price_c') -or $d.ContainsKey('on') -or $d.ContainsKey('count'))) { Send-Json $ctx 400 @{ error = 'Send price_c, on or count.' }; return }
+        $price = 0.0
+        if ($d.ContainsKey('price_c') -and (-not [double]::TryParse([Convert]::ToString($d['price_c'], [Globalization.CultureInfo]::InvariantCulture), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$price) -or
+            $price -lt 0 -or $price -gt 200)) { Send-Json $ctx 400 @{ error = 'The price must be a number of cents per kWh between 0 and 200.' }; return }
+        if ($d.ContainsKey('on') -and $d['on'] -isnot [bool]) { Send-Json $ctx 400 @{ error = 'on must be true or false.' }; return }
+        if ($d.ContainsKey('count') -and [string]$d['count'] -notin 'work', 'all') { Send-Json $ctx 400 @{ error = "count must be 'work' or 'all'." }; return }
+        if ($d.ContainsKey('price_c')) { $Rate['price_c'] = $price; $Rate['updated'] = (Get-Date).ToString('yyyy-MM-dd'); $Rate['edited'] = $true }
+        if ($d.ContainsKey('on')) { $Rate['enabled'] = [bool]$d['on']; $EnergySync.on = [bool]$d['on'] }
+        if ($d.ContainsKey('count')) { $Rate['count'] = [string]$d['count'] }
         [IO.File]::WriteAllText($RateFile, $Json.Serialize($Rate), $Utf8)
-        Log "electricity rate set: supply $sup + delivery $del c/kWh"
+        Log "electricity cost: $(Rate-C) c/kWh, on $($Rate['enabled']), count $($Rate['count'])"
         Send-Json $ctx 200 (Energy-Summary); return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/chats') {

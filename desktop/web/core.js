@@ -44,9 +44,9 @@ const IC = {
 };
 
 /* ---------------- models & modes ---------------- */
-// Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\AI\config\models.json).
+// Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\Northstar\Engine\config\models.json).
 const UI = window.NORTHSTAR_UI || {};
-// The app's name, from the brand block in the desktop config (C:\AI\config\northstar.json).
+// The app's name, from the brand block in the desktop config (C:\Northstar\Engine\config\northstar.json).
 // Your accent color (welcome screen; brand.accent in northstar.json). '' = the built-in colors. Styles: setup.css.
 function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } }
 const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
@@ -73,11 +73,11 @@ const MODES = [
 const HERO = {
   image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.'],
   edit: ['Change anything,<br><em>keep the rest.</em>', 'Pick an image, say what should change, and the model repaints just that part.'],
-  video: ['Set it<br><em>in motion.</em>', 'Experimental. Describe a shot, or start from one of your images, and the model turns it into a short, often wonderfully wrong clip.'],
+  video: ['Set it<br><em>in motion.</em>', 'Describe a shot, or start from one of your images, and the model turns it into a short clip. Video needs the strongest GPU.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
   clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.'],
-  cad: ['Parts you can<br><em>actually make.</em>', 'Describe a part in plain words. Your Chat model writes it as a CadQuery script, your desktop builds it, and you get STEP for CAD and STL or 3MF for printing. Change a dimension and it rebuilds in seconds.']
+  cad: ['3D models you can<br><em>actually make.</em>', 'Describe a part in plain words and your Chat model writes it as CAD code: exact sizes, STEP for CAD, STL or 3MF for printing, and a dimension you change rebuilds in seconds. Or use your own text-to-3D model for organic shapes, as a mesh.']
 };
 const RATIOS = [['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['21:9',21,9]];
 const SIZES = [['draft','Draft',0.5],['standard','Standard',1.0],['high','High',1.6]];
@@ -124,7 +124,7 @@ const CLIP_RATIOS = [['9:16', '9:16'], ['1:1', '1:1'], ['16:9', '16:9']];
 const CLIP_RATIO_NOTE = { '9:16': 'Shorts, Reels, TikTok', '1:1': 'Square feed posts', '16:9': 'Widescreen' };
 const CLIP_STYLES = [['bold_pop', 'Pop'], ['karaoke_fill', 'Karaoke'], ['clean_lower', 'Clean'], ['boxed', 'Boxed']];
 const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fill: 'words fill as they are spoken', clean_lower: 'quiet lower third', boxed: 'text on a solid block' };
-// Suggested clip length: slider stops in seconds (0 = Auto, autoclip's own 20–75 s from C:\AI\clip\home\config.json).
+// Suggested clip length: slider stops in seconds (0 = Auto, autoclip's own 20–75 s from C:\Northstar\Engine\clip\home\config.json).
 // A target becomes a range the Chat model is told to pick within; clips still end on a full sentence.
 const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
 const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;
@@ -224,7 +224,7 @@ const DEFAULTS = {
   voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
   clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 },
-  cad: { prompt: '', tries: 3, limit: 60, check: true, from: null, writer: '' }
+  cad: { prompt: '', tries: 3, limit: 60, check: true, from: null, writer: '', kind: 'code', mesh: '', size: 100, meshLimit: 1800, srcId: null }
 };
 const cfg = (() => {
   const saved = store.get('settings2', null);

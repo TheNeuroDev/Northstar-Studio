@@ -25,11 +25,11 @@ const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
-const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
+const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, pastchats: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
 let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
-// A small, generic image setup (the real one comes from C:\AI\config\models.json).
+// A small, generic image setup (the real one comes from C:\Northstar\Engine\config\models.json).
 const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
   steps: { fast: [4, 12, 8, ''], slow: [10, 40, 20, ''] }, engines: { voice: 'Test Voice', music: 'Test Music' },
   defaultModel: 'fast', editProfile: 'slow', fallbackProfile: 'fast', preloadProfile: 'fast' };
@@ -86,7 +86,7 @@ async function fakeGateway(route, mode) {
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
   if (m === 'POST' && p === '/gw/code/settings') {
     const b = route.request().postDataJSON() || {};
-    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc']) if (k in b) AGENT[k] = b[k];
+    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc', 'pastchats']) if (k in b) AGENT[k] = b[k];
     if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
     if (b.mcp_add && b.mcp_add.name && b.mcp_add.command) { if (b.mcp_add.key) KEYS[b.mcp_add.name] = b.mcp_add.key; AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'local', host: '', builtin: false, asks: true, token: !!b.mcp_add.key, command: b.mcp_add.command, key_env: b.mcp_add.key_env || '' }); }
@@ -101,7 +101,7 @@ async function fakeGateway(route, mode) {
   if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
   if (p === '/gw/code/models') return json({ models: [], current: null });
   if (p === '/gw/code/chats') return json({ chats: [] });
-  if (p === '/gw/energy') return json({ rate: { supply_c: 10, delivery_c: 8 }, today_c: 1.2, month_c: 30 });
+  if (p === '/gw/energy') return json({ rate: { price_c: 18, enabled: true, count: 'work' }, today_c: 1.2, month_c: 30 });
   if (p.startsWith('/gw/energy/details')) return json({ studio: [], chat: [], code: [], days: [] });
   if (p === '/gw/voice/voices') return json({ voices: [] });
   if (p === '/gw/llm/start') { LAST_START = route.request().postDataJSON(); return json({ ok: true }); }
@@ -187,6 +187,10 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agFresh').click());
       for (let i = 0; i < 30 && AGENT.freshsummary !== false; i++) await page.waitForTimeout(100);
       check(AGENT.freshsummary === false, `${name}: up-to-date summaries can be turned off`);
+      check(await page.isChecked('#agPastChats'), `${name}: searching earlier chats is on by default`);
+      await page.evaluate(() => document.querySelector('#agPastChats').click());
+      for (let i = 0; i < 30 && AGENT.pastchats !== false; i++) await page.waitForTimeout(100);
+      check(AGENT.pastchats === false, `${name}: searching earlier chats can be turned off`);
       // Memory shared with Chat: both switches on by default; turning auto-save off reaches the gateway.
       MEMAUTO = true; MEMON = true;
       check(await page.isChecked('#agMem') && await page.isChecked('#agMemAuto') && /Shared with Chat/.test(await page.textContent('#agMemNote')), `${name}: Code shows the shared memory switches, on`);
