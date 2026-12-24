@@ -586,9 +586,9 @@ function Rename-CodeProject($from, $to) {
 }
 
 # ---------------- Code settings: what the agent may do (C:\Northstar\Engine\config\code-settings.json, llm-config.ps1) ----------------
-#   GET  /gw/code/settings   {websearch, webfetch, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
+#   GET  /gw/code/settings   {websearch, webfetch, webfetch_ask, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
 #                             catalog:[{id, title, about, sends, who, added}], skills:[{name, source, editable, overrides, description}], workspace}
-#   POST /gw/code/settings   {websearch?, webfetch?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_remove?:name,
+#   POST /gw/code/settings   {websearch?, webfetch?, webfetch_ask?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_remove?:name,
 #                             mcp_add?:{catalog} | {name, url, key?} | {name, command, key_env?, key?},
 #                             key?:{name: 'github' | add-on name, value: the key, '' removes it},
 #                             skill_save?:{name, text}, skill_delete?:name}   keys are write-only; skills are your own
@@ -614,9 +614,10 @@ function Code-SettingsOut {
     $fo = New-Object System.Collections.ArrayList   # a foreach statement: dictionaries from a pipeline come out PSObject-wrapped
     foreach ($f in @($cs.folders)) { if ($f) { [void]$fo.Add([ordered]@{ path = [string]$f.path; write = [bool]$f.write; exists = [bool](Test-Path -LiteralPath $f.path -PathType Container) }) } }
     return [ordered]@{
-        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; bigjobs = [bool]$cs.bigjobs; loopguard = [bool]$cs.loopguard; loop_reads = [int]$cs.loop_reads; loop_compactions = [int]$cs.loop_compactions; freshsummary = [bool]$cs.freshsummary; aboutpc = [bool]$cs.aboutpc; pastchats = [bool]$cs.pastchats; studio = [bool]$cs.studio; github = [bool]$cs.github
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; webfetch_ask = [bool]$cs.webfetch_ask; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; bigjobs = [bool]$cs.bigjobs; loopguard = [bool]$cs.loopguard; loop_reads = [int]$cs.loop_reads; loop_compactions = [int]$cs.loop_compactions; freshsummary = [bool]$cs.freshsummary; aboutpc = [bool]$cs.aboutpc; pastchats = [bool]$cs.pastchats; studio = [bool]$cs.studio; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
+        gwadmin = [bool]$IsAdmin   # gw\setup.ps1: whether Northstar itself has admin rights (the agent's admin switch needs them)
         sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray(); skills = @(Get-Skills)
         applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
     }
@@ -659,6 +660,7 @@ function Get-RiskyCodeChange($data, $cs) {
     if ($data.ContainsKey('fence') -and -not [bool]$data['fence'] -and $cs.fence) { return 'Turning the fence off' }
     if ($data.ContainsKey('admin') -and [bool]$data['admin'] -and -not $cs.admin) { return 'Admin rights for the agent' }
     if ([string]$data['bash'] -eq 'allow' -and $cs.bash -ne 'allow') { return 'Running commands without asking' }
+    if ($data.ContainsKey('webfetch_ask') -and -not [bool]$data['webfetch_ask'] -and $cs.webfetch_ask) { return 'Opening web pages without asking' }
     if ($data['folders'] -is [array]) {
         $had = @{}; foreach ($f in @($cs.folders)) { $had[([string]$f['path']).Trim().TrimEnd('\').ToLowerInvariant()] = [bool]$f['write'] }
         foreach ($x in $data['folders']) {
@@ -688,7 +690,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
         # anything is saved, keys included.
         $risky = Get-RiskyCodeChange $data $cs
         if ($risky -and -not (Test-RiskyChangeAllowed $ctx.Request)) { Send-OwnerOnly $ctx $risky; return $true }
-        foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
+        foreach ($k in 'websearch', 'webfetch', 'webfetch_ask', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
         foreach ($k in 'loop_reads', 'loop_compactions') {
             if (-not $data.ContainsKey($k)) { continue }
             if ($data[$k] -isnot [int] -or $data[$k] -lt 1 -or $data[$k] -gt 99) { Send-Json $ctx 400 @{ error = 'The loop breaker limits are whole numbers from 1 to 99.' }; return $true }
@@ -762,7 +764,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
             Log "code settings: skill deleted: $sn"
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
-        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) bigjobs=$($cs.bigjobs) loopguard=$($cs.loopguard)/$($cs.loop_reads)/$($cs.loop_compactions) freshsummary=$($cs.freshsummary) aboutpc=$($cs.aboutpc) pastchats=$($cs.pastchats) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch)/ask=$($cs.webfetch_ask) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) bigjobs=$($cs.bigjobs) loopguard=$($cs.loopguard)/$($cs.loop_reads)/$($cs.loop_compactions) freshsummary=$($cs.freshsummary) aboutpc=$($cs.aboutpc) pastchats=$($cs.pastchats) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)

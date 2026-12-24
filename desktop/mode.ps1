@@ -490,7 +490,8 @@ function Sync-OpenCodeConfig {
     $allow = { param($a, $on) [ordered]@{ action = $a; resource = '*'; effect = $(if ($on) { 'allow' } else { 'deny' }) } }
     # Permissions: OpenCode applies the last rule that matches, and this file's come after a project's.
     $perm = New-Object System.Collections.ArrayList
-    [void]$perm.Add((& $allow 'webfetch' $cs.webfetch))     # read links pasted into a chat (also fetch() in Code Mode)
+    # Web pages (also fetch() in Code Mode): off, or on and asking first (setting 'webfetch_ask', on by default), or on.
+    [void]$perm.Add([ordered]@{ action = 'webfetch'; resource = '*'; effect = $(if (-not $cs.webfetch) { 'deny' } elseif ($cs.webfetch_ask) { 'ask' } else { 'allow' }) })
     [void]$perm.Add((& $allow 'websearch' $cs.websearch))
     [void]$perm.Add([ordered]@{ action = 'shell'; resource = '*'; effect = [string]$cs.bash })
     # The fence: the agent's file tools stay inside the chat's own project folder (setting 'fence', on by default).
