@@ -66,6 +66,7 @@ if ($Layer -eq 'fast') {
     if ($meshPy) {
         $env:NORTHSTAR_TEST_PY = $meshPy
         Step '3D Models mesh runner: adapter, convert, Z-up, size, failures, cancel (mesh_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'mesh_test.py') }
+        Step '3D Models CAD progress line: each step with its try and seconds, writing limit, thinking off (cad_progress_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'cad_progress_test.py') }
         Step '3D Models mesh models in the gateway: config, refusals, GPU freed first, saved, cancel (mesh_gateway_test.ps1)' { & $ps 'mesh_gateway_test.ps1' }
     }
     else { Write-Host '== skipped mesh_test.py and cad_mesh_e2e.js: no Python found (install the 3D Models engine or Python 3.8+)' }

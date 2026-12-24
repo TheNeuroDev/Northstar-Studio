@@ -111,17 +111,23 @@ def extract_code(text: str) -> str:
     return text.strip() + "\n"
 
 
-def ask_llm(messages: list[dict], job: Job, timeout: float) -> str:
+def ask_llm(messages: list[dict], job: Job, timeout: float, label: str = "Writing the script", think: bool = True) -> str:
     """One chat completion from the local llama-server (OpenAI-style, no key, nothing leaves the PC).
-    Streams, so a cancel is seen between tokens rather than after the whole answer."""
+    Streams, so a cancel is seen between tokens rather than after the whole answer. label names the step in the
+    progress line, with the seconds spent on it. think False asks the model to skip its thinking phase
+    (chat_template_kwargs, as Chat does; models without a thinking switch ignore it): a reasoning model can
+    otherwise think for several minutes before it writes the first line of the script."""
     base = os.environ.get("NORTHSTAR_CAD_LLM", "http://127.0.0.1:8099/v1").rstrip("/")
     if not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", base):
         raise RuntimeError("the Chat model address must be on this PC (127.0.0.1)")
     body = {"model": os.environ.get("NORTHSTAR_CAD_MODEL", "northstar-chat"), "messages": messages,
             "temperature": 0.2, "max_tokens": 6000, "stream": True}
+    if not think:
+        body["chat_template_kwargs"] = {"enable_thinking": False}
     req = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
-    out, start, last = [], time.time(), 0.0
+    out, start, last, thought = [], time.time(), 0.0, False
+    job.write(message=f"{label} · waiting for the Chat model")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 - local address checked above
             for raw in r:
@@ -136,15 +142,18 @@ def ask_llm(messages: list[dict], job: Job, timeout: float) -> str:
                 except (ValueError, KeyError, IndexError):
                     continue
                 out.append(delta.get("content") or "")
+                thought = thought or bool(delta.get("reasoning_content"))
                 now = time.time()
                 if now - last > 1.0:
                     last = now
                     job.check_cancel()
                     n = sum(len(x) for x in out)
-                    thinking = not n and delta.get("reasoning_content")
-                    job.write(message="Thinking it through" if thinking else f"Writing the script ({n} characters)")
+                    el = int(now - start)
+                    job.write(message=f"{label} · {n} characters · {el} s" if n else
+                              f"{label} · {'thinking it through' if thought else 'waiting for the Chat model'} · {el} s")
                 if now - start > timeout:
-                    raise RuntimeError(f"the Chat model took longer than {int(timeout)} s")
+                    raise RuntimeError(f"writing the script took longer than {int(timeout)} s, the time limit for "
+                                       "writing. Turn thinking off or allow more time in Settings, or ask for a simpler part")
     except urllib.error.URLError as e:
         raise RuntimeError(f"could not reach the Chat model ({e.reason}). Is it loaded?") from None
     text = "".join(out)
@@ -153,8 +162,10 @@ def ask_llm(messages: list[dict], job: Job, timeout: float) -> str:
     return text
 
 
-def build(script: Path, out: Path, params: Path | None, limit: float, check: bool, job: Job, imp: bool = False) -> dict:
-    """One cad_worker.py process, ended after limit seconds or on cancel. imp: script is a STEP file to open."""
+def build(script: Path, out: Path, params: Path | None, limit: float, check: bool, job: Job, imp: bool = False,
+          label: str = "") -> dict:
+    """One cad_worker.py process, ended after limit seconds or on cancel. imp: script is a STEP file to open.
+    label: the progress line's step name; the seconds spent and the limit are added to it each second."""
     args = [sys.executable, "-I", "-u", str(WORKER)] + (["--import"] if imp else []) + [str(script), str(out)]
     if params and not imp:
         args += ["--params", str(params)]
@@ -164,17 +175,22 @@ def build(script: Path, out: Path, params: Path | None, limit: float, check: boo
     env["PYTHONIOENCODING"] = "utf-8"
     p = subprocess.Popen(args, cwd=str(out), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    start = time.time()
+    start = last = time.time()
+    if label:
+        job.write(message=f"{label} · 0 s of {int(limit)} s")
     try:
         while p.poll() is None:
             time.sleep(0.25)
             if job.cancel_path.exists():
                 raise Cancelled()
+            if label and time.time() - last >= 1.0:
+                last = time.time()
+                job.write(message=f"{label} · {int(last - start)} s of {int(limit)} s")
             if time.time() - start > limit:
                 p.kill()
                 p.wait(10)
-                return {"ok": False, "kind": "build", "error": f"building took longer than {int(limit)} s (a loop "
-                        "that never ends, or far too much detail); make it simpler"}
+                return {"ok": False, "kind": "build", "error": f"building took longer than {int(limit)} s, the time limit for "
+                        "building (a loop that never ends, or far too much detail); make it simpler"}
     finally:
         if p.poll() is None:
             p.kill()
@@ -213,7 +229,7 @@ def run(a: argparse.Namespace) -> int:
             out.mkdir(exist_ok=True)
             (out / "input.py").write_text(old, encoding="utf-8")
             job.write(stage="build", message="Building", progress=0.5, **{"try": 1})
-            r = build(out / "input.py", out, Path(params_file) if params_file else None, a.limit, a.check, job)
+            r = build(out / "input.py", out, Path(params_file) if params_file else None, a.limit, a.check, job, label="Building")
             if not r.get("ok"):
                 raise RuntimeError(r.get("error") or "the build failed")
             job.write(status="done", stage="done", message="3D model ready", progress=1.0, result=r | {"dir": str(out)})
@@ -224,16 +240,16 @@ def run(a: argparse.Namespace) -> int:
         for n in range(1, a.tries + 1):
             job.check_cancel()
             frac = (n - 1) / a.tries
-            job.write(stage="write", message="Writing the script" if n == 1 else f"Fixing the script (try {n} of {a.tries})",
-                      progress=0.05 + 0.9 * frac, **{"try": n})
-            answer = ask_llm(msgs, job, a.llm_timeout)
+            of = f"(try {n} of {a.tries})"
+            write_label = f"Writing the script {of}" if n == 1 else f"Fixing an error {of}"
+            job.write(stage="write", message=write_label, progress=0.05 + 0.9 * frac, **{"try": n})
+            answer = ask_llm(msgs, job, a.llm_timeout, write_label, a.think)
             code = extract_code(answer)
             out = root / f"try-{n}"
             out.mkdir(exist_ok=True)
             (out / "input.py").write_text(code, encoding="utf-8")
-            job.write(stage="build", message="Building the part" if n == 1 else f"Building try {n}",
-                      progress=0.05 + 0.9 * (frac + 0.6 / a.tries))
-            r = build(out / "input.py", out, None, a.limit, a.check, job)
+            job.write(stage="build", message=f"Building {of}", progress=0.05 + 0.9 * (frac + 0.6 / a.tries))
+            r = build(out / "input.py", out, None, a.limit, a.check, job, label=f"Building {of}")
             if r.get("ok"):
                 job.write(status="done", stage="done", message="3D model ready", progress=1.0, result=r | {"dir": str(out)})
                 return 0
@@ -256,11 +272,13 @@ def main() -> int:
     ap.add_argument("--job", required=True)
     ap.add_argument("--tries", type=int, default=3)
     ap.add_argument("--limit", type=float, default=60)
-    ap.add_argument("--llm-timeout", type=float, default=600)
+    ap.add_argument("--llm-timeout", type=float, default=600)   # seconds for the Chat model to write one script
+    ap.add_argument("--no-think", dest="think", action="store_false")
     ap.add_argument("--no-check", dest="check", action="store_false")
     a = ap.parse_args()
     a.tries = max(1, min(10, a.tries))
     a.limit = max(5.0, min(1800.0, a.limit))
+    a.llm_timeout = max(30.0, min(3600.0, a.llm_timeout))
     return run(a)
 
 

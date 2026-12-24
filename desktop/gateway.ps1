@@ -29,7 +29,7 @@
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
 #   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
-#   POST /gw/cad      {prompt, from?, params?, tries?, limit?, check?} -> {task}   Studio > 3D Models: CAD part (gw\cad.ps1; a prompt needs engine llm), or {mesh: id, prompt, image?, size?} for a mesh model (gw\mesh.ps1; frees the GPU)
+#   POST /gw/cad      {prompt, from?, params?, tries?, limit?, write?, think?, check?} -> {task}   Studio > 3D Models: CAD part (gw\cad.ps1; a prompt needs engine llm), or {mesh: id, prompt, image?, size?} for a mesh model (gw\mesh.ps1; frees the GPU)
 #   POST /gw/cad/cancel {task}
 #   GET  /gw/health                 is Northstar OK? errors, disk, leftovers (gw\health.ps1)
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing

@@ -233,7 +233,7 @@ const DEFAULTS = {
   voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
   clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 },
-  cad: { prompt: '', tries: 3, limit: 60, check: true, from: null, writer: '', kind: 'code', mesh: '', size: 100, meshLimit: 1800, srcId: null }
+  cad: { prompt: '', tries: 3, limit: 60, write: 600, think: false, check: true, from: null, writer: '', kind: 'code', mesh: '', size: 100, unit: 'mm', meshStop: 600, preview: true, srcId: null }
 };
 const cfg = (() => {
   const saved = store.get('settings2', null);

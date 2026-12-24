@@ -1,6 +1,7 @@
 // Studio > 3D Models (CAD) in the page, with a fake gateway: no desktop, no GPU, no CadQuery. Phone and desktop.
 //   node tests\cad_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\cad-*.png
-// Checks: the 3D Models tab opens with its panel; Make 3D model sends the prompt and settings (tries, time limit, check);
+// Checks: the 3D Models tab opens with its panel; Make 3D model sends the prompt and settings (tries, building and
+// writing time limits, thinking, check);
 // a finished model shows in 3D on the canvas (the part is drawn, with its size in mm) and becomes "Starting from";
 // its dimensions show as boxes, and changing one turns the button into Rebuild, which sends only the new values
 // (no Chat model needed); New part clears it; the gallery has a 3D models filter, the tile opens the viewer in 3D with
@@ -111,12 +112,17 @@ function partPixels(png) {
 
     // Settings go with the request
     await page.evaluate(() => { document.querySelector('.panel[data-panel="cad"] details.adv').open = true; });
-    await page.click('#cadTries [data-key="5"]'); await page.click('#cadLimits [data-key="120"]');
+    s = await page.evaluate(() => ({ think: document.querySelector('#cadThink').checked, write: [...document.querySelectorAll('#cadWrite button')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join(','),
+      foot: document.querySelector('#cadFootHint').textContent }));
+    check(!s.think && s.write === '2 min,5 min,10 min*,20 min' && /can take several minutes/.test(s.foot),
+      `${sz}: writing has its own limit (10 min), thinking starts off, and Make says writing can take minutes (${s.write})`);
+    await page.click('#cadTries [data-key="5"]'); await page.click('#cadLimits [data-key="120"]'); await page.click('#cadWrite [data-key="300"]');
+    await page.evaluate(() => document.querySelector('#cadThink').click());
     await page.fill('#cadPrompt', 'a mounting plate with two holes');
     await page.click('#goBtn');
     await page.waitForTimeout(800);
     const p1 = G.posts[0] || {};
-    check(p1.prompt === 'a mounting plate with two holes' && p1.tries === 5 && p1.limit === 120 && p1.check === true && !p1.from,
+    check(p1.prompt === 'a mounting plate with two holes' && p1.tries === 5 && p1.limit === 120 && p1.write === 300 && p1.think === true && p1.check === true && !p1.from,
       `${sz}: Make 3D model sends the prompt and settings (${JSON.stringify(p1)})`);
     s = await page.evaluate(() => ({ hud: document.querySelector('#hudText').textContent, go: document.querySelector('#goLabel').textContent }));
     check(/Modeling/.test(s.hud) && s.go === 'Modeling…', `${sz}: progress shows while it is made ("${s.hud}")`);
