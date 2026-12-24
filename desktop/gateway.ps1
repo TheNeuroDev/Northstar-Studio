@@ -108,15 +108,18 @@ $Profiles = $ModelsCfg.profiles
 
 # What the page needs to know about your image models (part of /gw/ui.js: Get-PageConfig in gw\setup.ps1). Also called
 # below, before the gw\*.ps1 files are loaded, so it can't use anything from them. Built from the profiles, then overridden by
-# the optional "ui" block of models.json. Profiles named 'edit' and 'video' are not offered in the image picker.
+# the optional "ui" block of models.json. Profiles named 'edit' and 'video', and profiles with a "feature" other than
+# image (setup's edit picks: gw\picker.ps1), are not offered in the image picker. editModels: the edit profiles, for
+# Edit's switch; upscaler: the upscale_models file Upscale uses (ui.upscaler).
 function Get-UiConfig {
-    $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}
+    $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}; $edits = New-Object System.Collections.Generic.List[object]
     foreach ($k in $Profiles.Keys) {
-        $labels[$k] = [string]$Profiles[$k].label
-        if ($k -notin 'edit', 'video') { $picker.Add(@($k, $labels[$k], '')); $steps[$k] = @(4, 60, 20, '') }
+        $labels[$k] = [string]$Profiles[$k].label; $feat = [string]$Profiles[$k].feature
+        if ($k -notin 'edit', 'video' -and (-not $feat -or $feat -eq 'image')) { $picker.Add(@($k, $labels[$k], '')); $steps[$k] = @(4, 60, 20, '') }
+        if ($feat -eq 'edit') { $edits.Add(@($k, $labels[$k])); $steps[$k] = @(4, 60, 20, '') }
     }
     $r = [ordered]@{ labels = $labels; picker = $picker; steps = $steps; alias = [ordered]@{}; sampler = [ordered]@{}; sizeMp = [ordered]@{}
-                     engines = [ordered]@{}; defaultModel = ''; editProfile = ''; fallbackProfile = ''; preloadProfile = '' }
+                     engines = [ordered]@{}; defaultModel = ''; editProfile = ''; fallbackProfile = ''; preloadProfile = ''; editModels = $edits; upscaler = '' }
     $u = $ModelsCfg.ui
     if ($u) {
         foreach ($k in 'labels', 'steps', 'alias', 'sampler', 'sizeMp', 'engines') {
@@ -127,11 +130,11 @@ function Get-UiConfig {
             $rows = @($u['picker']); if ($rows.Count -and $rows[0] -isnot [array]) { $rows = , $rows }
             $picker.Clear(); foreach ($row in $rows) { $picker.Add(@($row)) }
         }
-        foreach ($k in 'defaultModel', 'editProfile', 'fallbackProfile', 'preloadProfile') { if ($u.Contains($k) -and $u[$k]) { $r[$k] = [string]$u[$k] } }
+        foreach ($k in 'defaultModel', 'editProfile', 'fallbackProfile', 'preloadProfile', 'upscaler') { if ($u.Contains($k) -and $u[$k]) { $r[$k] = [string]$u[$k] } }
     }
     $first = if ($picker.Count) { [string]$picker[0][0] } else { '' }
     if (-not $r.defaultModel) { $r.defaultModel = $first }
-    if (-not $r.editProfile) { $r.editProfile = $first }
+    if (-not $r.editProfile) { $r.editProfile = if ($edits.Count) { [string]$edits[$edits.Count - 1][0] } else { $first } }
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand

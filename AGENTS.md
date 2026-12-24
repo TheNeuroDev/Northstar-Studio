@@ -244,8 +244,8 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Code view, workspace, files, settings, add-ons | `code.js` | `code.css` | `code.ps1`, `agentguard.ps1`, `agentjob.ps1`, `..\tools\code-gate.js`, `..\mode.ps1` (OpenCode config) |
 | Phone pings, QR codes | `notify.js`, `qr.js` | `select.css` | `notify.ps1` |
 | Models & files sheet (rail > Manage), llmfit suggestions | `models.js`, `fit.js` | `models.css` | `models.ps1`, `fit.ps1` |
-| Studio model picks searched live (setup's Your Studio: Image, Video; Manage) | `picker.js` | `setup.css` | `picker.ps1`, `picker-families.json` |
-| What each Studio mode shows for your models: Add a model card, one model's name, a switch of names, skipped modes hidden | `modelstates.js` (called from `syncGo` in `studio.js`) | `studio.css` | `engines.ps1` Installed, `setup.ps1` Get-PageConfig (`skipped`) |
+| Studio model picks searched live (setup's Your Studio: Image, Edit, Upscale, Video; Manage) | `picker.js`, `setup.js` (studio) | `setup.css` | `picker.ps1`, `picker-families.json` (one entry per family, `feature` says which) |
+| What each Studio mode shows for your models: Add a model card, one model's name, a switch of names (Image, Edit), skipped modes hidden | `modelstates.js` (called from `syncGo` in `studio.js`) | `studio.css` | `engines.ps1` Installed, `setup.ps1` Get-PageConfig (`skipped`), `gateway.ps1` Get-UiConfig (`editModels`, `upscaler`, `video`) |
 | Welcome screen (first start, Manage > Run setup again), accent color, Size (Spacious / Moderate / Tight) | `setup.js` (`setDensity` in `core.js`) | `setup.css` | `setup.ps1` |
 | Layouts by width: phone (640 px and under), tablet (641 to 900), desktop | `core.js` (`PHONE`) | `base.css` ("responsive"), `studio.css`, `rail.css` | |
 | Manage > Uninstall Northstar | `models.js` | `models.css` | `setup.ps1` (`Handle-Uninstall`), `..\tools\uninstall.ps1` |

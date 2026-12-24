@@ -6,13 +6,13 @@
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
   const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
-  let step = 0, info = null, models = null, name0 = '', poll = null, again = false;
+  let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
   const say = e => toast(e.message, 'error', 5200);
 
   async function open(opts = {}) {
-    again = !!opts.again; step = Math.max(0, STEPS.findIndex(x => x[1].name === opts.step)); name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+    again = !!opts.again; feature = opts.feature || ''; step = Math.max(0, STEPS.findIndex(x => x[1].name === opts.step)); name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this PC…'));
     try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); sizes(); }
     catch (e) {
@@ -123,18 +123,23 @@ const Setup = (() => {
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
-  // Studio's models, searched live for this PC (picker.js, gw\picker.ps1), one picker per feature. Once each has a pick
-  // downloading or is skipped, setup moves on; Next moves on at any time.
-  const FEATURES = [['image', 'Image'], ['video', 'Video']];
+  // Studio's models, searched live for this PC (picker.js, gw\picker.ps1): one section per feature, in Studio's order.
+  // A section searches when it opens; a pick or a skip closes it and opens the next. open({feature}) opens that one.
+  const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger'], ['video', 'Video', 'makes short clips']];
   function studio(body) {
-    title(body, 'Pick your Studio models', 'Studio makes pictures and videos with models on this PC. These are current models that fit it, found just now. Pick one for each, or skip one and add it later in Manage.');
-    const left = new Set(FEATURES.map(f => f[0]));
-    for (const [key, name] of FEATURES) {
-      const box = el('div', 'pk-feature'); box.dataset.feature = key;
-      const done = note => { box.replaceChildren(el('small', 'md-note', note)); left.delete(key); if (!left.size) { step = STEPS.findIndex(x => x[1] === prefs); draw(); } };
-      body.append(el('h3', null, name), box);
-      Picker.mount(box, { feature: key, onStarted: n => done(`Downloading ${n}. It keeps going while you finish setup.`), onSkip: () => done(`${name} skipped. You can add a model later in Manage.`) });
+    title(body, 'Pick your Studio models', 'Each Studio feature runs its own model. These are current models that fit this PC, found when you open a section. Pick one, or skip a feature and add it later.');
+    const parts = FEATURES.map(([key, name, what]) => {
+      const d = el('details', 'wc-more pk-feature'), s = el('summary'), note = el('small', null, what), box = el('div');
+      s.append(name, note); d.append(s, box); d.dataset.feature = key;
+      d.ontoggle = () => { if (d.open && !box.childElementCount) Picker.mount(box, { feature: key, onStarted: n => next(d, 'Downloading ' + n), onSkip: () => next(d, 'Skipped') }); };
+      return d;
+    });
+    function next(d, said) {
+      d.querySelector(':scope > summary small').textContent = said; d.open = false;
+      const n = parts[parts.indexOf(d) + 1]; if (n) { n.open = true; n.scrollIntoView({ block: 'nearest' }); }
     }
+    body.append(...parts);
+    const first = parts.find(d => d.dataset.feature === feature) || parts[0]; feature = ''; first.open = true;
   }
   function model(body) {
     title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');

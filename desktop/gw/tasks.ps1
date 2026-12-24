@@ -82,7 +82,7 @@ function Tick-Upscale($t) {
     $entry = [ordered]@{
         id = (NewId 'up'); job = $null; kind = 'image'; file = $rel; thumb = (Make-Thumb $bytes $rel)
         prompt = [string]$src['prompt']; width = [int]$d['width']; height = [int]$d['height']; seed = [string]$src['seed']
-        steps = $src['steps']; model = "Real-ESRGAN $([int]$d['scale'] * [int]$d['repeats'])x"; mode = 'upscale'
+        steps = $src['steps']; model = "$(if ($t.upscaler) { $t.upscaler } else { 'Real-ESRGAN' }) $([int]$d['scale'] * [int]$d['repeats'])x"; mode = 'upscale'
         parent = [string]$src['id']; format = 'png'; bytes = $bytes.Length
         ms = [int](((Get-Date) - $t.started).TotalMilliseconds); created = NowMs
     }
