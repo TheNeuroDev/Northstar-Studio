@@ -212,9 +212,12 @@ function Handle($ctx) {
         $full = Inside $Out $src['file']
         $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($full))
         $mime = $Mime[[IO.Path]::GetExtension($full).ToLower()]
-        $t = New-Task 'upscale' @{ source = $src }
+        $up = Upscaler-File
+        $t = New-Task 'upscale' @{ source = $src; upscaler = $(if ($up) { [IO.Path]::GetFileNameWithoutExtension($up) } else { '' }) }
         $t.stage = 'upscaling'
-        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }), $t.cts.Token)
+        $body = @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }
+        if ($t.upscaler) { $body['upscaler'] = $t.upscaler }   # the one picked in setup (models.json ui.upscaler)
+        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody $body), $t.cts.Token)
         Send-Json $ctx 202 @{ task = $t.id }; return
     }
     if ($path -eq '/gw/voice/voices') {

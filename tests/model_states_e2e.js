@@ -4,32 +4,35 @@
 // Checks: one image model hides the switch, two show it, four make a dropdown; no model shows an Add a model card (with
 // a Reload card after a download, a "downloading" card while one runs); Skip hides the tab and opens the next mode; a
 // skipped mode with a model keeps its tab; Clip and 3D name a missing Chat model; 3D's CAD code / Mesh switch shows only
-// when both can run.
+// when both can run. Edit: no edit model points at the edit picker; two make a switch of their names.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium } = pw;
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'modelstates.js'), 'utf8');
 const MODES = ['image', 'edit', 'video', 'voice', 'music', 'clip', 'cad'];
 const HTML = `<div id="modes">${MODES.map(m => `<button data-mode="${m}"></button>`).join('')}</div>
-<aside class="composer">${MODES.map(m => `<div class="panel" data-panel="${m}">${m === 'image' ? '<div class="field"><div class="label"><span>Model</span><span id="imgModelNote"></span></div><div class="seg" id="imgModel"><button></button></div></div>' : ''}${m === 'cad' ? '<div class="field" id="kf"><div class="seg" id="cadKind"></div></div>' : ''}<div class="field"><p>form</p></div></div>`).join('')}
+<aside class="composer">${MODES.map(m => `<div class="panel" data-panel="${m}">${m === 'edit' ? '<div class="panel-head"><h2>Edit</h2><span class="model" data-label="edit">Edit model</span></div>' : ''}${m === 'image' ? '<div class="field"><div class="label"><span>Model</span><span id="imgModelNote"></span></div><div class="seg" id="imgModel"><button></button></div></div>' : ''}${m === 'cad' ? '<div class="field" id="kf"><div class="seg" id="cadKind"></div></div>' : ''}<div class="field"><p>form</p></div></div>`).join('')}
 <div class="go-wrap"></div></aside>`;
 let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}`); if (!ok) fails++; };
 (async () => {
-  const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge' });
+  let browser; try { browser = await chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge' }); } catch { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); }
   const page = await browser.newPage();
   const errs = []; page.on('pageerror', e => errs.push(String(e)));
   async function open(picker, installed, extra = {}) {
     await page.setContent(HTML);
     await page.addScriptTag({ content: `var calls = []; var UI = ${JSON.stringify(Object.assign({ picker }, extra.ui || {}))}; var IMG_MODELS = UI.picker;
       var S = { st: ${JSON.stringify(Object.assign({ installed, chat_model: 'Chat model', downloads: 0 }, extra.st || {}))} };
-      var cfg = { mode: 'image', image: { model: (UI.picker[0] || [''])[0] }, cad: { kind: 'code' } };
+      var cfg = { mode: 'image', image: { model: (UI.picker[0] || [''])[0] }, cad: { kind: 'code' }, edit: { model: '', steps: 40 } };
+      var EDIT_MODELS = UI.editModels || []; var EDIT_PROFILE = UI.editProfile || ''; var PROFILE_LABEL = {};
+      var useEditModel = k => { const m = EDIT_MODELS.find(x => x[0] === k); if (!m) return false; EDIT_PROFILE = k; PROFILE_LABEL.edit = m[1]; return true; };
+      var stepRange = k => ({ kontext: [10, 40, 24], klein: [2, 12, 4] })[k] || [4, 60, 20];
       var MODES = ${JSON.stringify(MODES.map(k => ({ key: k })))}; var BRAND = { appName: 'Northstar' };
       var engProfile = m => m; var $ = s => document.querySelector(s); var $$ = s => [...document.querySelectorAll(s)];
       function el(t, c, x) { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
       var post = async (u, b) => { calls.push(u + ' ' + JSON.stringify(b)); return { skipped: [b.feature] }; };
       var toast = () => {}; var save = () => {}; var syncComposer = () => calls.push('compose');
       var setMode = m => { cfg.mode = m; calls.push('mode ' + m); ModelStates.sync(); };
-      var Setup = { open: o => calls.push('setup ' + o.step) }; var Models = { open: () => calls.push('manage') };
+      var Setup = { open: o => calls.push('setup ' + o.step + (o.feature ? ' ' + o.feature : '')) }; var Models = { open: () => calls.push('manage') };
       var cadLoadMesh = () => calls.push('mesh');\n` + SRC.replace(/^const ModelStates/m, 'var ModelStates') + '\nModelStates.sync();' });
   }
   const q = (sel, fn) => page.evaluate(([s, f]) => { const e = document.querySelector(s); return e ? new Function('e', 'return ' + f)(e) : null; }, [sel, fn]);
@@ -66,6 +69,18 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   check(!(await q(card('cad'), '1')) && await page.evaluate('cfg.cad.kind') === 'mesh' && await q('#kf', 'e.hidden'), 'only a mesh model: 3D uses it, no switch');
   await open([['qwen', 'Q', '']], Object.assign({}, all, { mesh: true }));
   check(!(await q('#kf', 'e.hidden')), 'CAD code and a mesh model: the switch shows');
+  await open([['qwen', 'Q', '']], Object.assign({}, all, { edit: false }));
+  check(/No edit model yet/.test(await q(card('edit'), 'e.textContent')), 'no edit model: an Add a model card');
+  await page.click(card('edit') + ' button.primary');
+  check((await page.evaluate('calls')).includes('setup studio edit'), 'Find an edit model opens setup at Your Studio, on Edit');
+  await open([['qwen', 'Q', '']], Object.assign({}, all, { edit: false }), { st: { downloads: 1 } });
+  check(/downloading/.test(await q(card('edit'), 'e.textContent')), 'an edit model downloading: says so');
+  await open([['qwen', 'Q', '']], all, { ui: { editModels: [['kontext', 'FLUX.1 Kontext Q4_K_M']], editProfile: 'kontext' } });
+  check(!(await q('#editModel', '1')) && await q('[data-panel="edit"] .model', 'e.textContent') === 'Edit model', 'one edit model: its name, no switch');
+  await open([['qwen', 'Q', '']], all, { ui: { editModels: [['kontext', 'FLUX.1 Kontext Q4_K_M'], ['klein', 'FLUX.2 Klein 4B']], editProfile: 'klein' } });
+  check(await q('#editModel', 'e.tagName + e.options.length + e.value') === 'SELECT2klein' && !(await q('[data-panel="edit"] .model', '1')), 'two edit models: a switch of their names, on the one in use');
+  await page.selectOption('#editModel', 'kontext');
+  check(await page.evaluate('EDIT_PROFILE + cfg.edit.model + cfg.edit.steps + PROFILE_LABEL.edit') === 'kontextkontext24FLUX.1 Kontext Q4_K_M', 'switching edit model: Edit runs it, with its own step default');
   check(!errs.length, 'no script errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await browser.close();
   console.log(fails ? `${fails} check(s) failed` : 'all ok'); process.exit(fails ? 1 : 0);

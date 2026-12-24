@@ -656,7 +656,10 @@ function fmtLeft(u) {
 }
 function runUpscale(it) {
   if (Math.max(it.width, it.height) * 4 > 8192) { toast('This image is too large to upscale 4× (the limit is 8192 px).', 'info', 4000); return; }
-  if (!(S.st && S.st.installed && S.st.installed.upscale !== false)) { toast('The upscaler is still downloading.', 'info'); return; }
+  if (!(S.st && S.st.installed && S.st.installed.upscale !== false)) {
+    if (S.st && S.st.downloads) { toast('The upscaler is still downloading.', 'info'); return; }
+    closeLb(); toast('No upscaler yet. Pick one that fits your PC.', 'info', 3600); Setup.open({ again: true, step: 'studio', feature: 'upscale' }); return;   // picker.js
+  }
   ensure({ engine: 'image', profile: null }, 'the image engine', async () => {
     try { const r = await api.upscale(it.id, 1); addTask(r.task, 'upscale', 'Upscaling 4×', it.prompt || 'Image', it); }
     catch (e) { toast('Could not upscale: ' + e.message, 'error', 5000); }

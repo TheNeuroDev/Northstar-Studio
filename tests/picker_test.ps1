@@ -1,5 +1,5 @@
-# Studio model picks (gw\picker.ps1): the choosing on canned Hugging Face answers, and the models.json profile a pick
-# adds. No desktop, no network.   powershell -File tests\picker_test.ps1   (PowerShell 7 works too)
+# Studio model picks (gw\picker.ps1): the choosing on canned Hugging Face answers (image, edit, upscale), and what a
+# pick writes to models.json, read back the way the page gets it (Get-UiConfig). No desktop, no network.   powershell -File tests\picker_test.ps1   (PowerShell 7 works too)
 $ErrorActionPreference = 'Stop'
 $fails = 0
 function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
@@ -12,7 +12,10 @@ $src = [IO.File]::ReadAllText((Join-Path $gw 'picker.ps1'), $Utf8)
 $ast = [Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
 $core = $ast.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$PickerCore' }, $true)
 . ([scriptblock]::Create($core.Extent.Text))
-foreach ($fn in 'Add-ImageProfile', 'Profile-Key', 'Picker-Url') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
+foreach ($fn in 'Update-ModelsJson', 'Add-ImageProfile', 'Set-Upscaler', 'Upscaler-File', 'Picker-Features', 'Profile-Key', 'Picker-Url') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
+$gwAst = [Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText((Join-Path (Split-Path $gw) 'gateway.ps1'), $Utf8), [ref]$null, [ref]$null)
+. ([scriptblock]::Create($gwAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-UiConfig' }, $true).Extent.Text))
+$Brand = 'Test'
 $rules = FromJson ([IO.File]::ReadAllText((Join-Path $gw 'picker-families.json'), $Utf8))
 $GB = [long]1073741824
 
@@ -29,6 +32,13 @@ $fakeRepos = @{
     'unsloth/Qwen3-4B-Instruct-2507-GGUF' = @{ info = @{ sha = 'q1' }; tree = @(@{ type = 'file'; path = 'Qwen3-4B-Instruct-2507-Q8_0.gguf'; lfs = @{ oid = 'q8'; size = [long](4.3 * $GB) } },
         @{ type = 'file'; path = 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf'; lfs = @{ oid = 'q4'; size = [long](2.5 * $GB) } }, @{ type = 'file'; path = 'Qwen3-4B-Instruct-2507-Q2_K.gguf'; lfs = @{ oid = 'q2'; size = [long](1.6 * $GB) } }) }
     'black-forest-labs/FLUX.1-schnell' = @{ info = @{ sha = 'v1' }; tree = @(@{ type = 'file'; path = 'ae.safetensors'; lfs = @{ oid = 'vae'; size = [long](0.33 * $GB) } }) }
+    # Edit: FLUX.1 Kontext and its three other files. Upscale: one repo of ESRGAN weights, a 2x among them.
+    'QuantStack/FLUX.1-Kontext-dev-GGUF' = @{ info = @{ sha = 'k1'; cardData = @{ license = 'other'; license_name = 'flux-1-dev-non-commercial-license' }; downloads = 90000; createdAt = '2025-06-27T00:00:00Z' }
+        tree = @(@{ type = 'file'; path = 'flux1-kontext-dev-Q4_K_M.gguf'; lfs = @{ oid = 'k4'; size = [long](6.9 * $GB) } }, @{ type = 'file'; path = 'flux1-kontext-dev-Q8_0.gguf'; lfs = @{ oid = 'k8'; size = [long](12.7 * $GB) } }) }
+    'comfyanonymous/flux_text_encoders' = @{ info = @{ sha = 'te' }; tree = @(@{ type = 'file'; path = 'clip_l.safetensors'; lfs = @{ oid = 'cl'; size = [long](0.25 * $GB) } },
+        @{ type = 'file'; path = 't5xxl_fp16.safetensors'; lfs = @{ oid = 't16'; size = [long](9.8 * $GB) } }, @{ type = 'file'; path = 't5xxl_fp8_e4m3fn.safetensors'; lfs = @{ oid = 't8'; size = [long](4.9 * $GB) } }) }
+    'ai-forever/Real-ESRGAN' = @{ info = @{ sha = 'e1'; cardData = @{ license = 'bsd-3-clause' }; downloads = 20000 }
+        tree = @(@{ type = 'file'; path = 'RealESRGAN_x2.pth'; lfs = @{ oid = 'e2'; size = 67000000 } }, @{ type = 'file'; path = 'RealESRGAN_x4.pth'; lfs = @{ oid = 'e4'; size = 67000000 } }, @{ type = 'file'; path = 'README.md'; size = 300 }) }
 }
 $fakeCalls = New-Object System.Collections.ArrayList
 $fake = {
@@ -64,12 +74,28 @@ $ro = & $PickerCore $rules 'image' 12 (300 * $GB) $fake @{ family = 'z-image-tur
 Check 'Use my own: just that repo, even little-used, checked against its family' (@($ro.picks).Count -eq 1 -and $ro.picks[0].repo -eq 'nobody/rarely-used' -and -not @($fakeCalls | Where-Object { $_ -like 'search*' }).Count)
 Check 'download links are pinned to the searched revision' ((Picker-Url 'huggingface' 'leejet/Z-Image-Turbo-GGUF' 'abc123' 'z_image_turbo-Q8_0.gguf') -eq 'https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/abc123/z_image_turbo-Q8_0.gguf' -and (Picker-Url 'modelscope' 'a/b' '' 'x y.gguf') -eq 'https://modelscope.cn/models/a/b/resolve/master/x%20y.gguf')
 
+# ---- Edit and Upscale: the same search, their own families ----
+$re = & $PickerCore $rules 'edit' 24 (300 * $GB) $fake $null $now
+$editIds = @($rules['families'] | Where-Object { $_['feature'] -eq 'edit' } | ForEach-Object { $_['id'] })
+Check 'edit looks only at edit families, and has several' ($editIds.Count -ge 3 -and -not @($re.families | Where-Object { $_.id -notin $editIds }).Count -and -not @($re.picks | Where-Object { $_.feature -ne 'edit' }).Count)
+$k4 = @($re.picks | Where-Object { $_.file -eq 'flux1-kontext-dev-Q4_K_M.gguf' })[0]
+Check 'a Kontext pick carries all three other files and its recipe' ($k4 -and $k4.recipe -eq 'flux1-kontext' -and (@($k4.parts | ForEach-Object { $_.slot }) -join ',') -eq 'clip_l,t5xxl,vae')
+Check 'on 24 GB the small Kontext keeps the full T5, the big one gets the smaller T5' ((($k4.parts | Where-Object { $_.slot -eq 't5xxl' }).path -eq 't5xxl_fp16.safetensors') -and ((@($re.picks | Where-Object { $_.file -eq 'flux1-kontext-dev-Q8_0.gguf' })[0].parts | Where-Object { $_.slot -eq 't5xxl' }).path -eq 't5xxl_fp8_e4m3fn.safetensors'))
+Check 'a license named in license_name (license: other) is shown and flagged non-commercial' ($k4.nc -and $k4.license -match 'non-commercial')
+$ru = & $PickerCore $rules 'upscale' 8 (300 * $GB) $fake $null $now
+Check 'upscale: only 4x files, each named after its file, nothing else to download' (@($ru.picks).Count -eq 1 -and $ru.picks[0].file -eq 'RealESRGAN_x4.pth' -and $ru.picks[0].label -eq 'RealESRGAN_x4' -and $ru.picks[0].feature -eq 'upscale' -and @($ru.picks[0].parts).Count -eq 0 -and $ru.picks[0].folder -eq 'upscale_models' -and $ru.picks[0].fit -eq 'fits')
+Check 'upscale repos that are not there are skipped, not an error' (@($ru.families).Count -eq 1 -and $ru.families[0].ok)
+
 # ---- the profile a finished pick adds to models.json ----
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "ns-picker-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 New-Item -ItemType Directory $tmp | Out-Null
 $LlmCfgDir = $tmp; $InstalledCache = @{ at = $now }
 $LlmSer = if ($jss) { $jss } else { [pscustomobject]@{} | Add-Member -PassThru ScriptMethod DeserializeObject { param($t) $t | ConvertFrom-Json -AsHashtable } }
-function Get-ModelsCfg { $d = FromJson ([IO.File]::ReadAllText((Join-Path $LlmCfgDir 'models.json'))); return @{ profiles = $d['profiles'] } }
+function Get-ModelsCfg {
+    $d = FromJson ([IO.File]::ReadAllText((Join-Path $LlmCfgDir 'models.json'))); $ui = $null
+    if ($d['ui']) { $ui = [ordered]@{}; foreach ($k in $d['ui'].Keys) { $ui[$k] = $d['ui'][$k] } }   # like ConvertTo-OrderedTable
+    return @{ profiles = $d['profiles']; ui = $ui }
+}
 try {
     [IO.File]::WriteAllText((Join-Path $tmp 'models.json'), '{ "profiles": { "mine": { "label": "Mine", "recipe": "sdxl-checkpoint", "models": { "model": "checkpoints/a.safetensors" } } }, "ui": { "picker": [["mine", "Mine", "my note"]], "defaultModel": "mine" } }')
     $Profiles = (Get-ModelsCfg).profiles
@@ -85,6 +111,30 @@ try {
     $err = Add-ImageProfile 'first' 'First' 'chroma' ([ordered]@{ diffusion_model = 'diffusion_models/c.gguf' }) @(10, 50, 20)
     $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
     Check 'with no models.json yet, one is made with just that profile' (-not $err -and @($d['profiles'].Keys).Count -eq 1 -and $d['profiles']['first']['recipe'] -eq 'chroma' -and -not $d['ui'].Contains('picker'))
+    # An edit pick: its own profile, marked edit, out of the image picker, and the one Edit runs on.
+    $ModelsCfg = Get-ModelsCfg; $Profiles = $ModelsCfg.profiles
+    $err = Add-ImageProfile 'img2' 'Image Two' 'chroma' ([ordered]@{ diffusion_model = 'diffusion_models/i2.gguf' }) @(10, 50, 20)
+    $err2 = Add-ImageProfile 'flux-1-kontext-q4-k-m' 'FLUX.1 Kontext Q4_K_M' 'flux1-kontext' ([ordered]@{ diffusion_model = 'diffusion_models/k.gguf'; clip_l = 'text_encoders/clip_l.safetensors'; t5xxl = 'text_encoders/t5.safetensors'; vae = 'vae/ae.safetensors' }) @(10, 40, 24) 'edit'
+    $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
+    Check 'an edit pick is a profile marked edit and becomes the Edit model' (-not $err -and -not $err2 -and $d['profiles']['flux-1-kontext-q4-k-m']['feature'] -eq 'edit' -and $d['ui']['editProfile'] -eq 'flux-1-kontext-q4-k-m' -and [int]$d['ui']['steps']['flux-1-kontext-q4-k-m'][2] -eq 24 -and -not $d['profiles']['img2'].Contains('feature'))
+    Check 'models.json is reloaded after a pick, so Installed follows the new Edit model' ($EditProfile -eq 'flux-1-kontext-q4-k-m' -and $Profiles.Contains('flux-1-kontext-q4-k-m'))
+    $u = Get-UiConfig
+    Check 'the page: edit models stay out of the image picker and list for Edit' (((& { foreach ($row in $u.picker) { [string]$row[0] } }) -join ',') -eq 'first,img2' -and $u.editModels.Count -eq 1 -and [string]$u.editModels[0][0] -eq 'flux-1-kontext-q4-k-m' -and $u.editProfile -eq 'flux-1-kontext-q4-k-m' -and $u.labels['edit'] -eq 'FLUX.1 Kontext Q4_K_M')
+    [void](Add-ImageProfile 'klein-edit' 'FLUX.2 Klein 4B Q8_0' 'flux2-klein-4b' ([ordered]@{ diffusion_model = 'diffusion_models/kl.gguf' }) @(2, 12, 4) 'edit')
+    $u = Get-UiConfig
+    Check 'a second edit pick: both listed for the switch, the newest is in use' ($u.editModels.Count -eq 2 -and $u.editProfile -eq 'klein-edit' -and $u.picker.Count -eq 2)
+    $err = Set-Upscaler 'RealESRGAN_x4'
+    $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
+    Check 'an upscale pick names the upscaler and keeps the rest' (-not $err -and $d['ui']['upscaler'] -eq 'RealESRGAN_x4' -and (Get-UiConfig).upscaler -eq 'RealESRGAN_x4' -and $d['profiles']['img2'] -and $d['ui']['editProfile'] -eq 'klein-edit')
+    # Which upscaler file Upscale sends: the picked one once it has finished, else the first finished one there.
+    $Root = $tmp; $ud = Join-Path $tmp 'image-models/upscale_models'; New-Item -ItemType Directory -Force $ud | Out-Null
+    $none = Upscaler-File
+    foreach ($n in 'RealESRGAN_x4plus.pth', 'RealESRGAN_x4.pth') { [IO.File]::WriteAllText((Join-Path $ud $n), 'w'); [IO.File]::WriteAllText((Join-Path $ud "$n.done"), '') }
+    [IO.File]::WriteAllText((Join-Path $ud 'Half_x4.pth'), 'w')   # still downloading: no .done
+    [void](Set-Upscaler 'RealESRGAN_x4plus'); $picked = Upscaler-File; [void](Set-Upscaler 'Half_x4'); $half = Upscaler-File
+    Check 'Upscale uses the picked upscaler, or the first finished one; none gives empty' ($none -eq '' -and (Split-Path -Leaf $picked) -eq 'RealESRGAN_x4plus.pth' -and (Split-Path -Leaf $half) -eq 'RealESRGAN_x4.pth')
+    $Json = if ($jss) { $jss } else { $LlmSer }; $PickerRules = Join-Path $gw 'picker-families.json'
+    Check 'the features setup can search are the ones the rules file has' (((Picker-Features) -join ',') -eq 'image,edit,upscale')
     [IO.File]::WriteAllText((Join-Path $tmp 'models.json'), '{ broken')
     Check 'an unreadable models.json is left alone and says so' ((Add-ImageProfile 'x' 'X' 'chroma' @{} @()) -match "can't be read" -and [IO.File]::ReadAllText((Join-Path $tmp 'models.json')) -eq '{ broken')
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
