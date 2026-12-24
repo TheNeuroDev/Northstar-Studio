@@ -229,12 +229,19 @@ function Finish-PickerInstall($group) {
     Log "picker: added $($p.key) ($($p.recipe)) to models.json"
     [void](Notify 'studio' 'Image model ready' "$($p.label) is ready in Studio. Reload the page to use it." 'studio')
 }
+# A new profile's key: free in models.json and among the picks still downloading, so two picks with the same label
+# (the same family and quant from two repos) don't end up writing one profile.
 function Profile-Key($label) {
     $k = (($label.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')); if (-not $k) { $k = 'image' }
     if ($k -in 'edit', 'video') { $k = "$k-model" }
-    $base = $k; $i = 2; while ($Profiles.Contains($k)) { $k = "$base-$i"; $i++ }
+    $taken = @(@($Profiles.Keys) + @($PickerPending.Values | ForEach-Object { $_.key }))
+    $base = $k; $i = 2; while ($taken -contains $k) { $k = "$base-$i"; $i++ }
     return $k
 }
+# The local file name of a pick's file: its repo, then its own name ("owner--repo--file.gguf"). Two repos can ship files
+# with the same name (ae.safetensors, model-Q8_0.gguf); with the plain name the second pick would reuse the first's file,
+# unchecked. Parts from the same repo still share one file.
+function Picker-FileName($repo, $path) { return ((([string]$repo) -replace '/', '--') + '--' + (([string]$path) -replace '^.*/', '')) }
 
 function Handle-Picker($ctx, $m, $path) {
     if ($path -notin '/gw/picker', '/gw/picker/install', '/gw/picker/skip') { return $false }
@@ -274,7 +281,7 @@ function Handle-Picker($ctx, $m, $path) {
     $group = 'pick' + [guid]::NewGuid().ToString('N').Substring(0, 10)
     $models = [ordered]@{}; $jobs = @()
     foreach ($x in $files) {
-        $name = Model-SafeName ([string]$x.path -replace '^.*/', '')
+        $name = Model-SafeName (Picker-FileName $x.repo $x.path)
         $rel = "$($x.folder)/$name"; $full = Model-Full 'image' $rel
         if (-not $full) { Send-Json $ctx 400 @{ error = "Bad file name: $name" }; return $true }
         $models[$x.slot] = $rel

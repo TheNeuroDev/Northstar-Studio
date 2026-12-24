@@ -12,7 +12,8 @@ $src = [IO.File]::ReadAllText((Join-Path $gw 'picker.ps1'), $Utf8)
 $ast = [Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
 $core = $ast.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$PickerCore' }, $true)
 . ([scriptblock]::Create($core.Extent.Text))
-foreach ($fn in 'Add-ImageProfile', 'Profile-Key', 'Picker-Url') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
+$PickerPending = @{}
+foreach ($fn in 'Add-ImageProfile', 'Profile-Key', 'Picker-Url', 'Picker-FileName') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
 $rules = FromJson ([IO.File]::ReadAllText((Join-Path $gw 'picker-families.json'), $Utf8))
 $GB = [long]1073741824
 
@@ -68,6 +69,7 @@ Check 'only image families are looked at' (-not @($r.families | Where-Object { $
 $fakeCalls.Clear()
 $ro = & $PickerCore $rules 'image' 12 (300 * $GB) $fake @{ family = 'z-image-turbo'; repo = 'nobody/rarely-used' } $now
 Check 'Use my own: just that repo, even little-used, checked against its family' (@($ro.picks).Count -eq 1 -and $ro.picks[0].repo -eq 'nobody/rarely-used' -and -not @($fakeCalls | Where-Object { $_ -like 'search*' }).Count)
+Check 'same-named files from two repos get different local names; one repo''s file keeps one name' ((Picker-FileName 'a/x' 'split_files/vae/ae.safetensors') -ne (Picker-FileName 'b/y' 'vae/ae.safetensors') -and (Picker-FileName 'a/x' 'ae.safetensors') -eq (Picker-FileName 'a/x' 'split_files/ae.safetensors') -and (Picker-FileName 'leejet/Z-Image-Turbo-GGUF' 'z_image_turbo-Q8_0.gguf') -eq 'leejet--Z-Image-Turbo-GGUF--z_image_turbo-Q8_0.gguf')
 Check 'download links are pinned to the searched revision' ((Picker-Url 'huggingface' 'leejet/Z-Image-Turbo-GGUF' 'abc123' 'z_image_turbo-Q8_0.gguf') -eq 'https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/abc123/z_image_turbo-Q8_0.gguf' -and (Picker-Url 'modelscope' 'a/b' '' 'x y.gguf') -eq 'https://modelscope.cn/models/a/b/resolve/master/x%20y.gguf')
 
 # ---- the profile a finished pick adds to models.json ----
@@ -87,6 +89,9 @@ try {
     Check 'your own profile, picker row and default stay; the new one joins the picker with its steps' ($d['profiles']['mine'] -and $rows.Count -eq 2 -and [string]$rows[0][0] -eq 'mine' -and [string]$rows[0][2] -eq 'my note' -and [string]$rows[1][0] -eq $key -and $d['ui']['defaultModel'] -eq 'mine' -and [int]$d['ui']['steps'][$key][2] -eq 9)
     $Profiles = (Get-ModelsCfg).profiles
     Check 'a second pick of the same name gets its own key' ((Profile-Key 'Z-Image Turbo Q4_K_M') -eq 'z-image-turbo-q4-k-m-2' -and (Profile-Key 'Edit') -eq 'edit-model')
+    $PickerPending['pickA'] = @{ key = 'z-image-turbo-q4-k-m-2' }
+    Check 'two picks of the same name downloading at once get different keys' ((Profile-Key 'Z-Image Turbo Q4_K_M') -eq 'z-image-turbo-q4-k-m-3')
+    $PickerPending.Clear()
     Remove-Item (Join-Path $tmp 'models.json'); $Profiles = @{}
     $err = Add-ImageProfile 'first' 'First' 'chroma' ([ordered]@{ diffusion_model = 'diffusion_models/c.gguf' }) @(10, 50, 20)
     $d = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
