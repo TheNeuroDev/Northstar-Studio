@@ -18,6 +18,7 @@
 .md-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .md-url .btn.primary { grid-column: auto; flex-shrink: 0; }
 .md-note { color: var(--faint); font-size: 12px; }
+.md-note a { color: var(--muted); }
 .md-bar { height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .md-bar i { display: block; height: 100%; width: 0; background: var(--grad); transition: width .3s; }
 .md-ren { height: 34px; }

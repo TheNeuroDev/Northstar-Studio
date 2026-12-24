@@ -1,6 +1,7 @@
 # First start: the welcome screen (web\setup.js). Everything it saves is an ordinary setting that can be changed later;
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
-#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, ok, need, how}], appName, accent, startView, ctx, cpu_moe}
+#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, about, ok, need, how, removable, bytes}], appName, accent, startView, ctx, cpu_moe}
+#   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
 #   POST /gw/setup   {done?, appName?, accent?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
 # "First start" = setup was never finished or skipped, and no Chat, Code or image model is configured: an install that
@@ -10,10 +11,12 @@ function Test-FirstStart {
     if ($NorthstarCfg['setupDone'] -or $Profiles.Count) { return $false }
     return -not ((Get-LlmCfg 'chat').gguf -or (Get-LlmCfg 'code').gguf)
 }
+# The page to open on: Studio until one is picked; '' = the view this device had open last ("Where I left off").
+function Get-StartView { if (@($NorthstarCfg.Keys) -contains 'startView') { return [string]$NorthstarCfg['startView'] }; return 'studio' }
 # Everything the page gets at load (/gw/ui.js): image models and name, the view to open, and the first start.
 function Get-PageConfig {
     $r = Get-UiConfig
-    $r.startView = [string]$NorthstarCfg['startView']   # '' = the view this device had open last
+    $r.startView = Get-StartView
     $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
     return $r
 }
@@ -34,21 +37,57 @@ function Set-NorthstarCfg($changes) {
     return ''
 }
 # What each part of Northstar needs on this PC. Only the first is needed to start.
+# Parts the page can remove (Your PC step): the folders that hold each one, its program and downloaded models. Voice's
+# models sit in the shared Hugging Face cache and stay (Manage lists them). What you made stays in the Studio folder.
+# Code is not here: it also made a sign-in user and tailnet settings, so it goes only with Uninstall.
+$SetupParts = [ordered]@{ image = @{ label = 'The image engine'; dirs = @("$Root\sd") }; voice = @{ label = 'Voice'; dirs = @("$Root\audio\voice") }
+                          music = @{ label = 'Music'; dirs = @("$Root\audio\ace-step") }; clip = @{ label = 'Clip'; dirs = @("$Root\clip") }; cad = @{ label = 'Model (3D CAD)'; dirs = @("$Root\cad") } }
+# A removal renames the folder to <name>.removing-<id> at once and deletes it in the background; one cut short by a
+# restart is finished here.
+foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Filter '*.removing-*' -ErrorAction SilentlyContinue)) {
+    try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop; Log "setup: finished removing $($d.Name)" } catch {}
+}
 function Setup-Checks {
     $i = Installed; $list = New-Object System.Collections.ArrayList
-    $add = { param($key, $label, $ok, $how) [void]$list.Add([ordered]@{ key = $key; label = $label; ok = [bool]$ok; how = $how }) }
-    & $add 'llm' 'Chat and Code engine (llama.cpp)' (Test-Path -LiteralPath (Get-LlmCfg 'chat').server) 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into llama.cpp in the Northstar folder.'
-    & $add 'image' 'Image engine (stable-diffusion.cpp)' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into sd in the Northstar folder.'
-    & $add 'voice' 'Voice' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
-    & $add 'music' 'Music' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
-    & $add 'clip' 'Clip' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.'
-    & $add 'cad' 'Model (3D CAD)' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
-    & $add 'code' 'Code workspace' $i['code'] 'Install Tailscale and sign in, then run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder).'
+    $add = { param($key, $label, $about, $ok, $how) [void]$list.Add([ordered]@{ key = $key; label = $label; about = $about; ok = [bool]$ok; need = $key -eq 'llm'; how = $how; removable = [bool]($ok -and $SetupParts.Contains($key)); bytes = 0 }) }
+    & $add 'llm' 'Chat and Code engine (llama.cpp)' 'Runs your model for Chat and Code.' (Test-Path -LiteralPath (Get-LlmCfg 'chat').server) 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into llama.cpp in the Northstar folder.'
+    & $add 'image' 'Image engine (stable-diffusion.cpp)' 'Makes pictures and videos in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into sd in the Northstar folder.'
+    & $add 'voice' 'Voice' 'Reads text aloud in your voice.' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
+    & $add 'music' 'Music' 'Makes songs from a description.' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
+    & $add 'clip' 'Clip' 'Cuts short captioned clips from a video.' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.'
+    & $add 'cad' 'Model (3D CAD)' 'Designs 3D parts you can print.' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
+    & $add 'code' 'Code workspace' 'Lets your model write and run code in projects.' $i['code'] 'Install Tailscale and sign in, then run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder).'
     return , $list.ToArray()
+}
+# Deletes a renamed part folder off the main loop, then answers.
+$PartRemoveScript = {
+    param($ctx, [string[]]$dirs, [string]$label)
+    $code = 200; $out = @{ ok = $true }
+    foreach ($d in $dirs) { try { [IO.Directory]::Delete($d, $true) } catch { $code = 500; $out = @{ error = "$label was only partly removed: a file is still in use. Restart the PC and it finishes by itself." } } }
+    Add-Type -AssemblyName System.Web.Extensions
+    $res = $ctx.Response
+    try {
+        $buf = [Text.Encoding]::UTF8.GetBytes((New-Object System.Web.Script.Serialization.JavaScriptSerializer).Serialize($out))
+        $res.StatusCode = $code; $res.ContentType = 'application/json; charset=utf-8'; $res.ContentLength64 = $buf.Length
+        $res.OutputStream.Write($buf, 0, $buf.Length)
+    } catch {} finally { try { $res.Close() } catch {} }
 }
 # The hardware part runs off the main loop: nvidia-smi can take a second.
 $SetupScript = {
-    param($ctx, $out, $smi)
+    param($ctx, $out, $smi, $parts)
+    # What removing each installed optional part would free: the bytes in its folders, without following links (a
+    # junction could point anywhere).
+    foreach ($c in $out['checks']) {
+        if (-not $c['removable']) { continue }
+        $n = [long]0; $stack = New-Object System.Collections.Stack
+        foreach ($d in $parts[$c['key']].dirs) { $stack.Push($d) }
+        while ($stack.Count) {
+            $cur = $stack.Pop()
+            try { foreach ($f in [IO.Directory]::EnumerateFiles($cur)) { try { $n += (New-Object IO.FileInfo $f).Length } catch {} } } catch {}
+            try { foreach ($sd in [IO.Directory]::EnumerateDirectories($cur)) { if (-not ((New-Object IO.DirectoryInfo $sd).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $stack.Push($sd) } } } catch {}
+        }
+        $c['bytes'] = $n
+    }
     try {
         if ($smi) {
             $l = @(& $smi '--query-gpu=name,memory.total' '--format=csv,noheader,nounits' 2>$null)[0]
@@ -66,13 +105,33 @@ $SetupScript = {
 }
 
 function Handle-Setup($ctx, $m, $path) {
+    if ($path -eq '/gw/setup/remove') {
+        if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+        $data = Read-Json $ctx; $key = if ($data -is [System.Collections.IDictionary]) { [string]$data['key'] } else { '' }
+        if (-not $key -or -not $SetupParts.Contains($key)) { Send-Json $ctx 400 @{ error = 'That part can''t be removed here.' }; return $true }
+        $part = $SetupParts[$key]; $run = Engine-Running
+        $busy = (($key -in @('image', 'voice', 'music')) -and $run[$key]) -or (($key -eq 'clip') -and (Clip-Running)) -or (($key -eq 'cad') -and (Cad-Running))
+        if ($busy) { Send-Json $ctx 409 @{ error = "$($part.label) is running right now. Free the GPU (the power button at the top) or wait for its job, then try again." }; return $true }
+        $dirs = @($part.dirs | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
+        if (-not $dirs.Count) { $InstalledCache.at = [DateTime]::MinValue; Send-Json $ctx 200 @{ ok = $true }; return $true }
+        foreach ($d in $dirs) { if ((New-Object IO.DirectoryInfo $d).Attributes -band [IO.FileAttributes]::ReparsePoint) { Send-Json $ctx 409 @{ error = "$d is a link, so it can only be removed outside Northstar." }; return $true } }
+        # Renamed first, so the part is gone at once and a file still in use stops it before anything is deleted.
+        $tag = [guid]::NewGuid().ToString('N').Substring(0, 8); $moved = @()
+        foreach ($d in $dirs) {
+            try { $to = "$d.removing-$tag"; [IO.Directory]::Move($d, $to); $moved += $to }
+            catch { foreach ($x in $moved) { try { [IO.Directory]::Move($x, ($x -replace '\.removing-[0-9a-f]{8}$', '')) } catch {} }; Send-Json $ctx 409 @{ error = "A file of $($part.label) is in use, so nothing was removed. Close what uses it and try again." }; return $true }
+        }
+        $InstalledCache.at = [DateTime]::MinValue
+        Log "setup: removing $key ($($dirs -join ', '))"
+        Start-Work $PartRemoveScript @($ctx, [string[]]$moved, [string]$part.label) | Out-Null; return $true
+    }
     if ($path -ne '/gw/setup') { return $false }
     if ($m -eq 'GET') {
         $c = Get-LlmCfg 'chat'; $own = Read-LlmFile 'chat'
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
-                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = [string]$NorthstarCfg['startView']
+                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = (Get-StartView)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
-        Start-Work $SetupScript @($ctx, $out, $Smi) | Out-Null; return $true
+        Start-Work $SetupScript @($ctx, $out, $Smi, $SetupParts) | Out-Null; return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
     $data = Read-Json $ctx; $set = [ordered]@{}; $look = [ordered]@{}; $llm = [ordered]@{}

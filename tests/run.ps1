@@ -50,6 +50,7 @@ if ($Layer -eq 'fast') {
     Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
+    Step 'electricity price file: one price, old two-price files added up, on/off and what to count (energy_rate_test.ps1)' { & $ps 'energy_rate_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
@@ -68,6 +69,7 @@ if ($Layer -eq 'fast') {
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
+        Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
@@ -78,6 +80,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone (code_edit_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_edit_e2e.js') } }
         if ($hasPw) { Step 'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
         if ($hasPw) { Step 'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone (setup_e2e.js)' { & node (Join-Path $PSScriptRoot 'setup_e2e.js') } }
+        if ($hasPw) { Step 'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone (cost_e2e.js)' { & node (Join-Path $PSScriptRoot 'cost_e2e.js') } }
         if ($hasPw) { Step 'Studio progress pill stays on screen, desktop + phones (hud_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'hud_fit_e2e.js') } }
         if ($hasPw) { Step 'Code loading screen + gate compression, desktop + phone (code_loading_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_loading_e2e.js') } }
         if ($hasPw) { Step 'Code start page shows its welcome, desktop + phones (code_welcome_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_welcome_e2e.js') } }
