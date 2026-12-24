@@ -85,7 +85,7 @@ function Get-Model($what, $url, $dest, $check) {
     & curl.exe -L --fail -s -S -C - --retry 5 -o $arc $url
     if ($LASTEXITCODE) { Log "  download failed (exit $LASTEXITCODE): run this script again to resume" }
     else {
-        & tar.exe -xjf $arc -C $tmp
+        & "$env:SystemRoot\System32\tar.exe" -xjf $arc -C $tmp
         $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
         if ($LASTEXITCODE -or -not $src -or -not (Test-Path "$($src.FullName)\$check")) { Log '  could not unpack the model' }
         else {
