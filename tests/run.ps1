@@ -61,6 +61,14 @@ if ($Layer -eq 'fast') {
     $cadPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe'
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
     else { Write-Host '== skipped cad_test.py: the Model engine is not installed (tools\setup-cad.ps1)' }
+    # Mesh models: the runner is standard library only, so CadQuery's Python or any Python 3.8+ on PATH runs its test.
+    $meshPy = if (Test-Path -LiteralPath $cadPy) { $cadPy } else { (Get-Command python -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*WindowsApps*' } | Select-Object -First 1).Source }
+    if ($meshPy) {
+        $env:NORTHSTAR_TEST_PY = $meshPy
+        Step '3D Models mesh runner: adapter, convert, Z-up, size, failures, cancel (mesh_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'mesh_test.py') }
+        Step '3D Models mesh models in the gateway: config, refusals, GPU freed first, saved, cancel (mesh_gateway_test.ps1)' { & $ps 'mesh_gateway_test.ps1' }
+    }
+    else { Write-Host '== skipped mesh_test.py and cad_mesh_e2e.js: no Python found (install the 3D Models engine or Python 3.8+)' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
@@ -86,6 +94,8 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Code start page shows its welcome, desktop + phones (code_welcome_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_welcome_e2e.js') } }
         if ($hasPw) { Step 'Chat typing stays fast in long chats, message box + Latest on phones (chat_typing_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_typing_e2e.js') } }
         if ($hasPw) { Step 'Studio Model tab: make, 3D view, dimensions, Rebuild, gallery viewer, desktop + phone (cad_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_e2e.js') } }
+        if ($hasPw -and $meshPy) { Step 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone (cad_mesh_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_mesh_e2e.js') } }
+        if ($hasPw) { Step 'Studio 3D Models viewer: views, measure, section cut, open STL/OBJ/3MF/GLB/STEP, desktop + phone (cad_viewer_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_viewer_e2e.js') } }
         if ($hasPw) { Step 'Chat and Code open before their model, Code''s chooser switches models, desktop + phone (load_bar_e2e.js)' { & node (Join-Path $PSScriptRoot 'load_bar_e2e.js') } }
         if ($hasPw) { Step 'Chat model switcher: list, mid-chat switch, desktop + phone (chat_model_pick_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_model_pick_e2e.js') } }
         else { Write-Host '== skipped page_mock_e2e.js: playwright-core not found (see the top of this file)' }

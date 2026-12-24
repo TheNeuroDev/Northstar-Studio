@@ -1,6 +1,7 @@
 """Build one CadQuery script for Studio > 3D Models and export it. Started by cad_run.py, one process per try.
 
     python -I cad_worker.py <script.py> <out folder> [--params <json file>] [--no-check]
+    python -I cad_worker.py --import <file.step> <out folder>      a STEP file from the user: preview and other formats
 
 The script is model-written code, so before it runs it is checked (check_script, unless --no-check) and it runs
 with only CadQuery's public classes, math and a few plain builtins: no files, network, shell or Python internals.
@@ -307,7 +308,37 @@ result = (cq.Workplane("XY").box(params["length"], params["width"], params["thic
 """
 
 
+def import_step(src: Path, out: Path) -> dict:
+    """A STEP file the user opened: the same exports and preview as a built part. The original file is kept as the
+    STEP download (no re-export), and a file of surfaces with no solid still opens, for viewing."""
+    import shutil
+
+    import cadquery as cq
+
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        shape = to_shape(cq.importers.importStep(str(src)))
+    except Exception as e:  # noqa: BLE001 - a broken or unsupported file
+        return {"ok": False, "kind": "import", "error": f"could not read the STEP file: {e}"[:800]}
+    if not shape.Faces():
+        return {"ok": False, "kind": "import", "error": "the STEP file has no faces to show (only points or lines)"}
+    solids = shape.Solids()
+    try:
+        info = export_all(shape, out)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "kind": "export", "error": f"export failed: {e}"[:800]}
+    shutil.copyfile(src, out / "model.step")
+    return {"ok": True, "params": {}, "volume": round(sum(x.Volume() for x in solids), 3), "area": round(shape.Area(), 3),
+            "faces": len(shape.Faces()), "solid": bool(solids), **info}
+
+
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["--import"] and len(argv) == 3:
+        out = Path(argv[2])
+        r = import_step(Path(argv[1]), out)
+        (out / "result.json").write_text(json.dumps(r), encoding="utf-8")
+        print(json.dumps({k: v for k, v in r.items() if k != "files"}))
+        return 0 if r.get("ok") else 1
     if argv[:1] == ["--selftest"] and len(argv) == 2:   # setup-cad.ps1: does this CadQuery build and export?
         r = build(SELFTEST, Path(argv[1]))
         ok = bool(r.get("ok")) and r.get("bbox") == [40.0, 20.0, 4.0] and {"step", "stl"} <= set(r.get("files", {}))

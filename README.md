@@ -41,7 +41,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
   <tr>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-studio.svg" alt="Studio" width="100%">
-      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, 3D CAD parts, video, and captioned clips cut from your videos. Your GPU does the work, and the files never leave home. Video needs the strongest GPU: see [INSTALL-MODELS](docs/INSTALL-MODELS.md#image--video).</p>
+      <p><b>Studio.</b> Images, edits, upscales, voice clones, music, 3D models (CAD parts, or meshes from your own text-to-3D model), video, and captioned clips cut from your videos. Your GPU does the work, and the files never leave home. Video needs the strongest GPU: see [INSTALL-MODELS](docs/INSTALL-MODELS.md#image--video).</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">

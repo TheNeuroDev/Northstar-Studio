@@ -159,6 +159,7 @@ function Installed {
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
     $v['clip'] = [bool](Clip-Installed)
     $v['cad'] = [bool](Cad-Installed)
+    $v['mesh'] = [bool](Mesh-Installed)
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v
 }
