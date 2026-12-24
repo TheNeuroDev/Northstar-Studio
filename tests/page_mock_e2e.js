@@ -340,6 +340,12 @@ async function fakeGateway(route, mode) {
         await page.click('#memList .mem-item .icon-btn'); await page.waitForTimeout(400);
         check(MEM.length === 0 && /Nothing saved yet/.test(await page.textContent('#memList')), `${name}: Forget removes the note`);
         check(await page.isChecked('#memAuto'), `${name}: Save automatically is on by default`);
+        // Memory off: only the switch shows; Save automatically, the notes and the add box hide, and come back with it on.
+        await page.locator('label.toggle', { has: page.locator('#memOn') }).click(); await page.waitForTimeout(400);
+        check(!MEMON && !(await page.isVisible('#memList')) && !(await page.locator('label.toggle', { has: page.locator('#memAuto') }).isVisible()) && !(await page.isVisible('#memNew')),
+          `${name}: with memory off, Save automatically and the saved notes are hidden`);
+        await page.locator('label.toggle', { has: page.locator('#memOn') }).click(); await page.waitForTimeout(400);
+        check(MEMON && await page.isVisible('#memList') && await page.locator('label.toggle', { has: page.locator('#memAuto') }).isVisible(), `${name}: and they come back with memory on`);
         await page.keyboard.press('Escape');
         // Saving by itself: the model ends its reply with [remember: …]; the page saves it and hides the tag.
         const plainAnswer = ANSWER; ANSWER += '\n\n[remember: likes green tea]';
