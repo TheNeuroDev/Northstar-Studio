@@ -535,6 +535,7 @@
         <button class="icon-btn rail-btn" id="railBtn" type="button" aria-label="Show chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
         <div class="chat-title" id="chatTitle">New chat</div>
         <span class="chip" id="chatModel">Local model</span>
+        <button class="icon-btn vc-btn" id="voiceChatBtn" type="button" title="Voice chat: speak and hear the answer" aria-label="Voice chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg><span>Voice chat</span></button>
         <button class="icon-btn" id="chatNewBtn" type="button" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/></svg></button>
         <button class="icon-btn" id="chatSetBtn" type="button" title="Chat settings" aria-label="Chat settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
       </div>
@@ -581,7 +582,7 @@
                   <p id="ctxNote">Counted after each reply.</p>
                 </div>
               </div>
-              <button class="icon-btn" id="talkBtn" type="button" title="Talk: speak and hear the answer" aria-label="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
+              <button class="icon-btn mic-btn" id="micBtn" type="button" title="Speak to type" aria-label="Speak to type" aria-pressed="false" data-state="idle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
               <button class="send" id="sendBtn" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg></button>
             </div>
           </div>
@@ -822,10 +823,10 @@
 </dialog>
 
 <!-- Talk: push-to-talk voice chat in the open Chat (talk.js) -->
-<div class="talk" id="talkView" role="dialog" aria-modal="true" aria-label="Talk" hidden>
+<div class="talk" id="talkView" role="dialog" aria-modal="true" aria-label="Voice chat" hidden>
   <div class="talk-top">
     <select id="talkVoice" aria-label="Voice"><option value="">Built-in voice</option></select>
-    <button class="icon-btn" id="talkClose" type="button" title="Close Talk" aria-label="Close Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button class="icon-btn" id="talkClose" type="button" title="Close Voice chat" aria-label="Close Voice chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div class="talk-cap"><p class="you" id="talkYou"></p><p class="bot" id="talkBot"></p></div>
   <button class="talk-orb" id="talkOrb" type="button" aria-label="Hold to talk" data-state="idle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
@@ -1100,6 +1101,7 @@
 <script src="/views.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>
+<script src="/dictate.js"></script>
 <script src="/code.js"></script>
 <script src="/notify.js"></script>
 <script src="/cost.js"></script>

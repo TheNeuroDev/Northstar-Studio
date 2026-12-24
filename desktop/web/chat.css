@@ -235,3 +235,12 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 .talk-note { color: var(--faint); font-size: 12px; text-align: center; }
 .talk-fb { max-width: 640px; color: var(--amber); font-size: 13px; text-align: center; }   /* Kokoro speaking for your voice */
 .talk-fb[hidden] { display: none; }
+
+/* Voice chat beside New chat (talk.js): a sound wave and its name, the name hidden on phones. */
+.chat-bar .vc-btn { width: auto; padding: 0 11px; display: inline-flex; gap: 6px; font-size: 13px; font-weight: 550; }
+@media (max-width: 640px) { .chat-bar .vc-btn { width: 34px; padding: 0; justify-content: center; } .chat-bar .vc-btn span { display: none; } }
+/* The message box's microphone types what you say (dictate.js): red while recording, dimmed while it's typed. */
+.mic-btn[data-state="rec"] { color: #fff; background: rgba(248,113,113,.22); border-color: rgba(248,113,113,.6); animation: mic-pulse 1.4s ease-in-out infinite; }
+.mic-btn[data-state="hear"] { opacity: .6; cursor: progress; }
+@keyframes mic-pulse { 50% { box-shadow: 0 0 0 5px rgba(248,113,113,.18); } }
+@media (prefers-reduced-motion: reduce) { .mic-btn[data-state="rec"] { animation: none; } }

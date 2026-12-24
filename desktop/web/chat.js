@@ -181,7 +181,7 @@ const Chat = (() => {
     }
   }
   function openMem() { renderMem(); memLoad(); $('#memSheet').showModal(); }
-  function blank() { const p = PRESETS.find(x => x[0] === pref.preset) || PRESETS[0]; return { id: newId(), title: '', created: Date.now(), updated: Date.now(), preset: p[0], system: p[3], temp: pref.temp, messages: [] }; }
+  function blank() { const p = PRESETS.find(x => x[0] === pref.preset) || PRESETS[0]; return { id: newId(), title: '', created: Date.now(), updated: Date.now(), preset: p[0], system: p[0] === 'custom' ? (pref.custom || '') : p[3], temp: pref.temp, messages: [] }; }
   const thread = $('#thread'), msgs = $('#msgs'), input = $('#chatInput');
 
   async function loadList() {
@@ -693,13 +693,19 @@ const Chat = (() => {
     const sync = () => { for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.k === c.preset); $('#presetNote').textContent = (PRESETS.find(p => p[0] === c.preset) || PRESETS[3])[2]; };
     for (const [k, label, , sys] of PRESETS) {
       const b = el('button', null, label); b.type = 'button'; b.dataset.k = k;
-      b.onclick = () => { c.preset = k; if (k !== 'custom') { c.system = sys; $('#sysPrompt').value = sys; } pref.preset = k; store.set('chatPrefs', pref); sync(); save(); };
+      // Custom starts empty (only the box's grey hint shows), or with the custom instructions you wrote last; a
+      // preset's own prompt is never carried over into it.
+      b.onclick = () => {
+        if (k === 'custom' && c.preset !== 'custom') c.system = PRESETS.some(p => p[3] && p[3] === c.system) || !c.system ? (pref.custom || '') : c.system;
+        else if (k !== 'custom') c.system = sys;
+        c.preset = k; $('#sysPrompt').value = c.system || ''; pref.preset = k; store.set('chatPrefs', pref); sync(); save();
+      };
       seg.append(b);
     }
     $('#sysPrompt').value = c.system || ''; const tv = +c.temp || 0.7; $('#tempRange').value = tv; $('#tempVal').textContent = tv.toFixed(2); $('#tempRange').style.setProperty('--p', (tv / 1.5 * 100) + '%');
     sync(); renderMem(); memLoad(); $('#chatSheet').showModal();
   };
-  $('#sysPrompt').oninput = e => { const c = C.cur; c.system = e.target.value; const p = PRESETS.find(x => x[0] === c.preset); if (p && p[0] !== 'custom' && p[3] !== c.system) { c.preset = 'custom'; for (const b of $('#presetSeg').children) b.setAttribute('aria-pressed', b.dataset.k === 'custom'); } save(); };
+  $('#sysPrompt').oninput = e => { const c = C.cur; c.system = e.target.value; if (c.preset === 'custom' || !PRESETS.some(p => p[3] && p[3] === c.system)) { pref.custom = c.system; store.set('chatPrefs', pref); } const p = PRESETS.find(x => x[0] === c.preset); if (p && p[0] !== 'custom' && p[3] !== c.system) { c.preset = 'custom'; for (const b of $('#presetSeg').children) b.setAttribute('aria-pressed', b.dataset.k === 'custom'); } save(); };
   $('#memOn').onchange = e => post('/gw/memory/enabled', { on: e.target.checked }).then(memSet, x => { toast(x.message, 'error'); renderMem(); });
   $('#memAuto').onchange = e => post('/gw/memory/auto', { on: e.target.checked }).then(memSet, x => { toast(x.message, 'error'); renderMem(); });
   for (const [k, label] of MEM_TOPICS) $('#memNewTopic').append(new Option(label, k));
