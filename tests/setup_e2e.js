@@ -21,7 +21,7 @@ function gateway(S) {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
         checks: [{ key: 'llm', label: 'Chat and Code engine', about: 'Runs your model.', ok: true, need: true, how: '', removable: false },
                  { key: 'voice', label: 'Voice', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false },
-                 { key: 'music', label: 'Music', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone ? 0 : 6.2 * GB }] });
+                 { key: 'music', label: 'Music', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB }] });
       if (body.appName === 'bad<') return json({ error: 'Name: not that.' }, 400);
       Object.assign(S.set, body); return json({ ok: true });
     }
