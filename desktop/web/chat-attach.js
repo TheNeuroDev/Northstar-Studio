@@ -10,6 +10,7 @@ const ChatAttach = (() => {
   const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|conf|log|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|ps1|psm1|bat|cmd|sh|bash|zsh|c|h|cc|cpp|hpp|cs|java|kt|go|rs|rb|php|swift|lua|r|m|sql|tex|srt|vtt|gcode|scad|vue|svelte|dart|scala|pl|ex|exs|clj|hs|ml|fs|vb|asm|cmake|gradle|dockerfile|env|gitignore|patch|diff)$/i;
   const kindOf = f => {
     const t = (f.type || '').toLowerCase(), n = f.name || '';
+    if (/\.[cm]?tsx?$/i.test(n)) return 'text';   // TypeScript: browsers often call .ts an MPEG video (video/mp2t)
     if (t.startsWith('image/')) return 'image';
     if (t.startsWith('video/')) return 'video';
     if (t.startsWith('audio/')) return 'audio';
@@ -203,7 +204,7 @@ const ChatAttach = (() => {
       const ch = src[i];
       if (ch === '%') { while (i < src.length && src[i] !== '\n') i++; continue; }
       if (ch === '(') { const [r, j] = lit(i); stack.push({ s: r }); i = j - 1; continue; }
-      if (ch === '<' && src[i + 1] !== '<') { const j = src.indexOf('>', i); const h = src.slice(i + 1, j).replace(/\s+/g, ''); let r = ''; for (let k = 0; k < h.length; k += 2) r += String.fromCharCode(parseInt((h.slice(k, k + 2) + '0').slice(0, 2), 16)); stack.push({ s: r }); i = j; continue; }
+      if (ch === '<' && src[i + 1] !== '<') { const j = src.indexOf('>', i); if (j < 0) break; const h = src.slice(i + 1, j).replace(/\s+/g, ''); let r = ''; for (let k = 0; k < h.length; k += 2) r += String.fromCharCode(parseInt((h.slice(k, k + 2) + '0').slice(0, 2), 16)); stack.push({ s: r }); i = j; continue; }
       if (ch === '[') { stack.push('['); continue; }
       if (ch === ']') { const arr = []; while (stack.length && stack[stack.length - 1] !== '[') arr.unshift(stack.pop()); stack.pop(); stack.push({ a: arr }); continue; }
       if (/[\s<>]/.test(ch)) { if (ch === '<' || ch === '>') i++; continue; }
