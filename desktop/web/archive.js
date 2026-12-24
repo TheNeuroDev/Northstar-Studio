@@ -239,6 +239,7 @@ function nearestRatio(ar) { let best = RATIOS[0], bd = 9; for (const r of RATIOS
 function remix(it) {
   const k = kindOf(it);
   closeLb();
+  if (k === 'cad' && !(it.files && it.files.py)) { toast('This part was opened from a STEP file, so there is no script to change.', 'info', 4000); return; }
   if (k === 'cad') { cadUse(it); $('.composer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); toast('Describe a change, or edit the dimensions and press Rebuild.', 'info', 3200); return; }
   if (k === 'image' && it.mode === 'edit') {
     setMode('edit', false);
@@ -716,7 +717,7 @@ function renderLbActions(it) {
     btn(IC.upscale, 'Upscale 4×', () => runUpscale(it), { disabled: big, title: big ? 'Too large to upscale 4× (limit 8192 px)' : `To ${it.width * 4} × ${it.height * 4}` });
     btn(IC.chat, 'Ask in Chat', () => { closeLb(); Chat.askAboutUrl(fileUrl(it.file)); }, { title: 'Start a chat about this image' });
   }
-  if (k === 'cad') { cadDownloads(it, box); btn(IC.edit, 'Change', () => remix(it), { title: 'Change this part in 3D Models: describe a change or edit its dimensions' }); }
+  if (k === 'cad') { cadDownloads(it, box); if (it.files && it.files.py) btn(IC.edit, 'Change', () => remix(it), { title: 'Change this part in 3D Models: describe a change or edit its dimensions' }); }
   else btn(IC.remix, 'Remix', () => remix(it));
   if (!isAudio(it) && it.mode !== 'upscale' && k !== 'cad') btn(IC.reroll, 'Re-roll', () => reroll(it));
   btn(IC.copy, k === 'voice' ? 'Copy text' : 'Copy prompt', () => copyText(it.prompt || ''));

@@ -419,6 +419,12 @@
           </div>
           <p class="hint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
         </div>
+        <div class="field cad-open">
+          <div class="label"><span>Open a 3D file</span><span>STL, OBJ, 3MF, GLB or STEP</span></div>
+          <button class="tool cad-open-btn" id="cadOpenBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Open a file from this device</button>
+          <input type="file" id="cadFileInput" accept=".stl,.obj,.3mf,.glb,.step,.stp" hidden>
+          <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your desktop, which converts it and saves it to your gallery.</p>
+        </div>
         <div class="field" id="cadParamsField" hidden>
           <div class="label"><span>Dimensions</span><span>mm · change one and press Rebuild</span></div>
           <div class="cad-params" id="cadParams"></div>
@@ -1015,6 +1021,7 @@
 <script src="/studio.js"></script>
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>
+<script src="/cad-open.js"></script>
 <script src="/views.js"></script>
 <script src="/chat.js"></script>
 <script src="/code.js"></script>

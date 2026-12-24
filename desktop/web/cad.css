@@ -6,9 +6,23 @@
 .cad-dims { position: absolute; left: 12px; bottom: 12px; font-family: var(--mono); font-size: 12.5px; color: var(--text); background: rgba(8,8,12,.62);
   border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 9px; pointer-events: none; max-width: calc(100% - 24px); }
 .cad-view.no-gl .cad-dims { position: static; margin: 24px; pointer-events: auto; }
-.cad-tools { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+.cad-tools { position: absolute; right: 10px; top: 10px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100% - 20px); }
+.cad-views { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; }
+.cad-views .cad-tool { padding: 0 8px; }
+.cad-readout { position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 24px); font-family: var(--mono); font-size: 13px; color: var(--text); background: rgba(8,8,12,.72);
+  border: 1px solid rgba(255,140,77,.55); border-radius: 8px; padding: 6px 10px; pointer-events: none; }
+.cad-view.measuring .cad-cv { cursor: crosshair; }
+.cad-view.measuring .cad-dims { display: none; }   /* the readout takes its place; the size is in the chips */
+.cad-cutbar { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: min(440px, calc(100% - 20px));
+  padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(8,8,12,.72); }
+.cad-cutbar[hidden] { display: none; }
+.cad-axes { display: flex; gap: 4px; flex: none; }
+.cad-axes .cad-tool { width: 30px; padding: 0; }
+.cad-cutbar input[type=range] { flex: 1; min-width: 60px; accent-color: var(--rose); }
+.cad-cutat { flex: none; font-family: var(--mono); font-size: 12px; color: var(--text); min-width: 74px; text-align: right; }
 .cad-tool { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: rgba(8,8,12,.62); color: var(--text); font-size: 12.5px; cursor: pointer; }
 .cad-tool:hover { background: rgba(40,40,52,.85); }
+.cad-tool[aria-pressed="true"] { color: var(--text); background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, var(--grad) border-box; border-color: transparent; }
 /* stage: a stage of its own inside the canvas (shares .audio-stage's placement) */
 .cad-stage.on { display: block; padding: 18px; }
 .cad-stage .cad-view { height: 100%; }
@@ -19,8 +33,9 @@
 .tile.cad { aspect-ratio: 1 / 1; background: linear-gradient(160deg, #e9ebf1, #c9cdd8); }
 .tile.cad img { object-fit: contain; padding: 6%; }
 /* the Model panel */
+.cad-open-btn { width: 100%; justify-content: center; height: 42px; }
 .cad-select { width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
-.cad-select:focus { outline: none; border-color: var(--accent); }
+.cad-select:focus { outline: none; border-color: var(--rose); }
 .cad-from-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
 .cad-from-ic svg { width: 20px; height: 20px; color: var(--muted); display: block; }
 .cad-from-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
@@ -28,8 +43,11 @@
 .cad-param { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
 .cad-param input[type=number], .cad-param input[type=text] { width: 100%; height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(0,0,0,.25);
   color: var(--text); font-family: var(--mono); font-size: 14px; }
-.cad-param input:focus { outline: none; border-color: var(--accent); }
+.cad-param input:focus { outline: none; border-color: var(--rose); }
 @media (max-width: 900px) {
+  .cad-views { bottom: auto; top: 48px; }   /* a row under the tools, clear of the part */
+  .cad-views .cad-tool { height: 28px; padding: 0 7px; font-size: 12px; }
+  .cad-cutbar { bottom: 50px; }
   .cad-stage.on { height: min(68vh, 520px); padding: 10px; }
   .lb-cad { height: 100%; min-height: 240px; }
 }

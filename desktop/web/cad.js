@@ -6,6 +6,7 @@
 
 /* ---------------- 3D viewer: plain WebGL, no library (the page loads nothing from outside) ---------------- */
 // Drag to turn, right-drag / Shift-drag / two fingers to move, wheel / pinch to zoom, double-tap to reset.
+// Tools: drawing style, Section (a cutting plane along X, Y or Z), Measure (tap two points), standard views, Flat.
 const CAD_MESH = new Map();   // item id -> the parsed preview (the last few, so flipping through the viewer is quick)
 async function cadMesh(it) {
   if (CAD_MESH.has(it.id)) return CAD_MESH.get(it.id);
@@ -17,47 +18,98 @@ async function cadMesh(it) {
 }
 const M4 = {
   persp(fov, a, n, f) { const t = 1 / Math.tan(fov / 2), d = 1 / (n - f); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * d, -1, 0, 0, 2 * f * n * d, 0]; },
+  ortho(h, a, n, f) { const w = h * a, d = 1 / (n - f); return [1 / w, 0, 0, 0, 0, 1 / h, 0, 0, 0, 0, 2 * d, 0, 0, 0, (f + n) * d, 1]; },
   look(e, c, up) {
     const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const z = norm(sub(e, c)), x = norm(cross(up, z)), y = cross(z, x);
     return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1];
   },
-  mul(a, b) { const o = new Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; }
+  mul(a, b) { const o = new Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; },
+  inv(m) {   // general 4x4 inverse (column-major), for turning a tap into a ray
+    const o = new Array(16), [a, b, c, d, e, f, g, h, i, j, k, l, mm, n, p, q] = m;
+    o[0] = f * k * q - f * l * p - j * g * q + j * h * p + n * g * l - n * h * k; o[4] = -e * k * q + e * l * p + i * g * q - i * h * p - mm * g * l + mm * h * k;
+    o[8] = e * j * q - e * l * n - i * f * q + i * h * n + mm * f * l - mm * h * j; o[12] = -e * j * p + e * k * n + i * f * p - i * g * n - mm * f * k + mm * g * j;
+    o[1] = -b * k * q + b * l * p + j * c * q - j * d * p - n * c * l + n * d * k; o[5] = a * k * q - a * l * p - i * c * q + i * d * p + mm * c * l - mm * d * k;
+    o[9] = -a * j * q + a * l * n + i * b * q - i * d * n - mm * b * l + mm * d * j; o[13] = a * j * p - a * k * n - i * b * p + i * c * n + mm * b * k - mm * c * j;
+    o[2] = b * g * q - b * h * p - f * c * q + f * d * p + n * c * h - n * d * g; o[6] = -a * g * q + a * h * p + e * c * q - e * d * p - mm * c * h + mm * d * g;
+    o[10] = a * f * q - a * h * n - e * b * q + e * d * n + mm * b * h - mm * d * f; o[14] = -a * f * p + a * g * n + e * b * p - e * c * n - mm * b * g + mm * c * f;
+    o[3] = -b * g * l + b * h * k + f * c * l - f * d * k - j * c * h + j * d * g; o[7] = a * g * l - a * h * k - e * c * l + e * d * k + i * c * h - i * d * g;
+    o[11] = -a * f * l + a * h * j + e * b * l - e * d * j - i * b * h + i * d * f; o[15] = a * f * k - a * g * j - e * b * k + e * c * j + i * b * g - i * c * f;
+    const det = a * o[0] + b * o[4] + c * o[8] + d * o[12]; if (!det) return null;
+    return o.map(x => x / det);
+  },
+  apply(m, v) { const w = m[3] * v[0] + m[7] * v[1] + m[11] * v[2] + m[15]; return [0, 1, 2].map(i => (m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i]) / w); }
 };
-const CAD_VS = `attribute vec3 p; attribute vec3 n; uniform mat4 mvp; uniform mat4 mv; varying vec3 vn;
-void main() { vn = (mv * vec4(n, 0.0)).xyz; gl_Position = mvp * vec4(p, 1.0); }`;
-const CAD_FS = `precision mediump float; varying vec3 vn; uniform vec3 col;
-void main() { vec3 nn = normalize(vn); if (!gl_FrontFacing) nn = -nn;
+// wp: the point in the part's own mm coordinates, so the section plane and the cut faces are in mm too.
+const CAD_VS = `attribute vec3 p; attribute vec3 n; uniform mat4 mvp; uniform mat4 mv; varying vec3 vn; varying vec3 wp;
+void main() { vn = (mv * vec4(n, 0.0)).xyz; wp = p; gl_Position = mvp * vec4(p, 1.0); }`;
+const CAD_FS = `precision mediump float; varying vec3 vn; varying vec3 wp; uniform vec3 col; uniform vec4 clip; uniform float clipOn;
+void main() { if (clipOn > 0.5 && dot(wp, clip.xyz) > clip.w) discard;
+  if (!gl_FrontFacing && clipOn > 0.5) { gl_FragColor = vec4(0.86, 0.47, 0.36, 1.0); return; }   // inside of the part, seen through the cut
+  vec3 nn = normalize(vn); if (!gl_FrontFacing) nn = -nn;
   float d = max(dot(nn, normalize(vec3(0.4, 0.6, 1.0))), 0.0) * 0.75 + max(dot(nn, normalize(vec3(-0.6, -0.2, 0.4))), 0.0) * 0.25;
   gl_FragColor = vec4(col * (0.32 + 0.78 * d), 1.0); }`;
-const CAD_LVS = `attribute vec3 p; uniform mat4 mvp; void main() { gl_Position = mvp * vec4(p, 1.0); }`;
-const CAD_LFS = `precision mediump float; uniform vec4 col; void main() { gl_FragColor = col; }`;
+const CAD_LVS = `attribute vec3 p; uniform mat4 mvp; varying vec3 wp; void main() { wp = p; gl_Position = mvp * vec4(p, 1.0); }`;
+const CAD_LFS = `precision mediump float; varying vec3 wp; uniform vec4 col; uniform vec4 clip; uniform float clipOn;
+void main() { if (clipOn > 0.5 && dot(wp, clip.xyz) > clip.w) discard; gl_FragColor = col; }`;
+const CAD_VIEWS = { iso: [-0.7, 0.5], front: [-Math.PI / 2, 0], top: [-Math.PI / 2, Math.PI / 2], right: [0, 0] };
 
 class CadView {
   constructor(box) {
     this.box = box; this.mode = store.get('cad.view', 'edges');   // edges | solid | wire
+    this.flat = !!store.get('cad.flat', false);   // orthographic (no perspective), like a drawing
+    this.cut = null;   // section: { axis: 0|1|2, at: 0..1 } or null
+    this.measuring = false; this.marks = [];   // measure: up to two picked points, in mm
     this.cv = el('canvas', 'cad-cv'); this.cv.setAttribute('aria-label', '3D view: drag to turn, pinch or scroll to zoom');
     this.gl = this.cv.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true });
-    this.tools = el('div', 'cad-tools');
-    this.dims = el('div', 'cad-dims');
-    box.innerHTML = ''; box.classList.add('cad-view'); box.append(this.cv, this.dims, this.tools);
-    const b = (label, title, fn) => { const x = el('button', 'cad-tool', label); x.type = 'button'; x.title = title; x.onclick = fn; this.tools.append(x); return x; };
-    this.modeBtn = b('', 'Change how the part is drawn', () => { this.mode = { edges: 'solid', solid: 'wire', wire: 'edges' }[this.mode]; store.set('cad.view', this.mode); this.syncMode(); this.draw(); });
-    b('Reset', 'Back to the starting view', () => { this.home(); this.draw(); });
-    this.syncMode();
+    this.tools = el('div', 'cad-tools'); this.views = el('div', 'cad-views'); this.cutBar = el('div', 'cad-cutbar'); this.cutBar.hidden = true;
+    this.dims = el('div', 'cad-dims'); this.readout = el('div', 'cad-readout'); this.readout.hidden = true;
+    box.innerHTML = ''; box.classList.add('cad-view'); box.append(this.cv, this.dims, this.readout, this.tools, this.views, this.cutBar);
+    box._cadView = this;   // tests reach the view through its box
+    const b = (where, label, title, fn) => { const x = el('button', 'cad-tool', label); x.type = 'button'; x.title = title; x.onclick = fn; where.append(x); return x; };
+    this.modeBtn = b(this.tools, '', 'Change how the part is drawn', () => { this.mode = { edges: 'solid', solid: 'wire', wire: 'edges' }[this.mode]; store.set('cad.view', this.mode); this.sync(); this.draw(); });
+    this.cutBtn = b(this.tools, 'Section', 'Cut the part with a plane to see inside', () => { this.cut = this.cut ? null : { axis: 0, at: 0.5 }; this.sync(); this.draw(); });
+    this.measBtn = b(this.tools, 'Measure', 'Tap two points on the part to measure between them', () => { this.measuring = !this.measuring; this.marks = []; this.sync(); this.draw(); });
+    for (const [k, label] of [['iso', 'Iso'], ['front', 'Front'], ['top', 'Top'], ['right', 'Right']]) b(this.views, label, label + ' view', () => this.view(k));
+    this.flatBtn = b(this.views, 'Flat', 'Orthographic view: no perspective, sizes stay true across the part', () => { this.flat = !this.flat; store.set('cad.flat', this.flat); this.sync(); this.draw(); });
+    this.axisBox = el('div', 'cad-axes');
+    for (const [i, a] of ['X', 'Y', 'Z'].entries()) b(this.axisBox, a, `Cut across ${a}`, () => { this.cut.axis = i; this.sync(); this.draw(); });
+    this.cutRange = el('input'); this.cutRange.type = 'range'; this.cutRange.min = '0'; this.cutRange.max = '1000'; this.cutRange.setAttribute('aria-label', 'Where the section cuts');
+    this.cutRange.oninput = () => { this.cut.at = +this.cutRange.value / 1000; this.sync(); this.draw(); };
+    this.cutOut = el('span', 'cad-cutat');
+    this.cutBar.append(this.axisBox, this.cutRange, this.cutOut);
+    this.sync();
     if (!this.gl) { this.box.classList.add('no-gl'); this.dims.textContent = 'This browser cannot show 3D here. Download the files to open them.'; return; }
     this.prog = this.program(CAD_VS, CAD_FS); this.lprog = this.program(CAD_LVS, CAD_LFS);
     this.ptrs = new Map();
     this.cv.addEventListener('pointerdown', e => this.down(e));
     this.cv.addEventListener('pointermove', e => this.move(e));
-    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) this.cv.addEventListener(t, e => { this.ptrs.delete(e.pointerId); this.pinch = null; });
+    this.cv.addEventListener('pointerup', e => { const p = this.ptrs.get(e.pointerId); if (p && this.measuring && this.ptrs.size === 1 && p.travel < 6) this.pick(e); this.ptrs.delete(e.pointerId); this.pinch = null; });
+    for (const t of ['pointercancel', 'pointerleave']) this.cv.addEventListener(t, e => { this.ptrs.delete(e.pointerId); this.pinch = null; });
     this.cv.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(e.deltaY * 0.0015)); }, { passive: false });
-    this.cv.addEventListener('dblclick', () => { this.home(); this.draw(); });
+    this.cv.addEventListener('dblclick', () => { if (!this.measuring) { this.home(); this.draw(); } });
     this.cv.addEventListener('contextmenu', e => e.preventDefault());
     this.ro = new ResizeObserver(() => this.draw()); this.ro.observe(this.cv);
   }
-  syncMode() { this.modeBtn.textContent = { edges: 'Solid + edges', solid: 'Solid', wire: 'Wireframe' }[this.mode]; }
+  sync() {
+    this.modeBtn.textContent = { edges: 'Solid + edges', solid: 'Solid', wire: 'Wireframe' }[this.mode];
+    this.cutBtn.setAttribute('aria-pressed', !!this.cut); this.measBtn.setAttribute('aria-pressed', this.measuring); this.flatBtn.setAttribute('aria-pressed', this.flat);
+    this.cutBar.hidden = !this.cut; this.box.classList.toggle('measuring', this.measuring);
+    if (this.cut) {
+      [...this.axisBox.children].forEach((x, i) => x.setAttribute('aria-pressed', i === this.cut.axis));
+      this.cutRange.value = String(Math.round(this.cut.at * 1000));
+      if (this.lo) this.cutOut.textContent = `${'XYZ'[this.cut.axis]} ${this.fmt(this.cutPos())} mm`;
+    }
+    this.readout.hidden = !this.measuring;
+    if (this.measuring) {
+      const [a, c] = this.marks;
+      this.readout.textContent = !a ? 'Tap a point on the part' : !c ? 'Tap a second point' :
+        `${this.fmt(Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]))} mm  ·  X ${this.fmt(Math.abs(c[0] - a[0]))}  Y ${this.fmt(Math.abs(c[1] - a[1]))}  Z ${this.fmt(Math.abs(c[2] - a[2]))}`;
+    }
+  }
+  fmt(v) { return (Math.round(v * 100) / 100).toString(); }
+  cutPos() { const i = this.cut.axis; return this.lo[i] + (this.hi[i] - this.lo[i]) * this.cut.at; }
   program(vs, fs) {
     const gl = this.gl, p = gl.createProgram();
     for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); }
@@ -85,24 +137,25 @@ class CadView {
     for (const e of m.edges || []) for (let i = 0; i + 5 < e.length; i += 3) lines.push(e[i], e[i + 1], e[i + 2], e[i + 3], e[i + 4], e[i + 5]);
     const buf = a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); return b; };
     this.free();
-    this.bp = buf(tp); this.bn = buf(tn); this.bl = buf(new Float32Array(lines));
+    this.tris = tp;   // kept for Measure
+    this.bp = buf(tp); this.bn = buf(tn); this.bl = buf(new Float32Array(lines)); this.bm = gl.createBuffer();
     this.nt = I.length; this.nl = lines.length / 3;
-    const lo = m.min || [0, 0, 0], hi = m.max || [1, 1, 1];
-    this.c = [0, 1, 2].map(i => (lo[i] + hi[i]) / 2);
-    this.r = Math.max(1e-3, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2);
-    const fmt = v => (Math.round(v * 100) / 100).toString();
-    this.dims.textContent = `${fmt(hi[0] - lo[0])} × ${fmt(hi[1] - lo[1])} × ${fmt(hi[2] - lo[2])} mm`;
-    this.home(); this.draw();
+    this.lo = (m.min || [0, 0, 0]).slice(); this.hi = (m.max || [1, 1, 1]).slice();
+    this.c = [0, 1, 2].map(i => (this.lo[i] + this.hi[i]) / 2);
+    this.r = Math.max(1e-3, Math.hypot(this.hi[0] - this.lo[0], this.hi[1] - this.lo[1], this.hi[2] - this.lo[2]) / 2);
+    this.dims.textContent = `${this.fmt(this.hi[0] - this.lo[0])} × ${this.fmt(this.hi[1] - this.lo[1])} × ${this.fmt(this.hi[2] - this.lo[2])} ${m.unit || 'mm'}`;
+    this.marks = []; this.home(); this.sync(); this.draw();
   }
-  home() { this.yaw = -0.7; this.pitch = 0.5; this.dist = this.r / Math.sin(0.4) * 1.08; this.pan = [0, 0, 0]; }
-  free() { const gl = this.gl; if (gl) for (const b of [this.bp, this.bn, this.bl]) if (b) gl.deleteBuffer(b); this.bp = this.bn = this.bl = null; }
+  home() { this.view('iso', true); }
+  view(k, quiet) { [this.yaw, this.pitch] = CAD_VIEWS[k]; this.dist = (this.r || 1) / Math.sin(0.4) * 1.08; this.pan = [0, 0, 0]; if (!quiet) this.draw(); }
+  free() { const gl = this.gl; if (gl) for (const b of [this.bp, this.bn, this.bl, this.bm]) if (b) gl.deleteBuffer(b); this.bp = this.bn = this.bl = this.bm = null; }
   dispose() { this.free(); if (this.ro) this.ro.disconnect(); cancelAnimationFrame(this.raf); const ext = this.gl && this.gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); this.box.innerHTML = ''; }
   eye() { const cp = Math.cos(this.pitch), c = this.center(); return [c[0] + this.dist * cp * Math.cos(this.yaw), c[1] + this.dist * cp * Math.sin(this.yaw), c[2] + this.dist * Math.sin(this.pitch)]; }
   center() { return [this.c[0] + this.pan[0], this.c[1] + this.pan[1], this.c[2] + this.pan[2]]; }
-  down(e) { this.cv.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey }); }
+  down(e) { this.cv.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey, travel: 0 }); }
   move(e) {
     const p = this.ptrs.get(e.pointerId); if (!p || !this.bp) return;
-    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; p.travel += Math.abs(dx) + Math.abs(dy);
     if (this.ptrs.size === 2) {
       const [a, b] = [...this.ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
       if (this.pinch) this.zoom(this.pinch / Math.max(1, d));
@@ -119,44 +172,87 @@ class CadView {
     this.draw();
   }
   zoom(f) { this.dist = Math.max(this.r * 0.15, Math.min(this.r * 40, this.dist * f)); this.draw(); }
+  clipPlane() { if (!this.cut) return null; const n = [0, 0, 0]; n[this.cut.axis] = 1; return [n[0], n[1], n[2], this.cutPos()]; }
+  // The view for the canvas's current size: [mv, mvp].
+  matrices() {
+    const w = Math.max(1, this.cv.width), h = Math.max(1, this.cv.height);
+    const near = Math.max(this.dist - this.r * 3, this.dist / 100), far = this.dist + this.r * 3;
+    const up = Math.abs(this.pitch) > 1.5 ? [Math.cos(this.yaw) * -Math.sign(this.pitch), Math.sin(this.yaw) * -Math.sign(this.pitch), 0] : [0, 0, 1];
+    const mv = M4.look(this.eye(), this.center(), up);
+    const pr = this.flat ? M4.ortho(this.dist * Math.tan(0.4), w / h, near, far) : M4.persp(0.8, w / h, near, far);
+    return [mv, M4.mul(pr, mv)];
+  }
+  // Measure: the nearest triangle under the tap (skipping what the section cut away), Möller–Trumbore.
+  pick(e) {
+    if (!this.tris) return;
+    const r = this.cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * 2 - 1, y = 1 - ((e.clientY - r.top) / r.height) * 2;
+    const inv = M4.inv(this.matrices()[1]); if (!inv) return;
+    const o = M4.apply(inv, [x, y, -1]), f = M4.apply(inv, [x, y, 1]), d = [f[0] - o[0], f[1] - o[1], f[2] - o[2]];
+    const T = this.tris, cp = this.clipPlane(); let best = Infinity;
+    for (let i = 0; i < T.length; i += 9) {
+      const e1 = [T[i + 3] - T[i], T[i + 4] - T[i + 1], T[i + 5] - T[i + 2]], e2 = [T[i + 6] - T[i], T[i + 7] - T[i + 1], T[i + 8] - T[i + 2]];
+      const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+      const det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2]; if (Math.abs(det) < 1e-12) continue;
+      const s = [o[0] - T[i], o[1] - T[i + 1], o[2] - T[i + 2]], u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det; if (u < 0 || u > 1) continue;
+      const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det; if (v < 0 || u + v > 1) continue;
+      const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det; if (t < 0 || t >= best) continue;
+      if (cp) { const hp = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]; if (hp[0] * cp[0] + hp[1] * cp[1] + hp[2] * cp[2] > cp[3]) continue; }
+      best = t;
+    }
+    if (best === Infinity) return;
+    const hit = [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best];
+    this.marks = this.marks.length >= 2 ? [hit] : [...this.marks, hit];
+    this.sync(); this.draw();
+  }
   draw() { cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(() => this.render()); }
   render() {
     const gl = this.gl; if (!gl || !this.bp) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.max(1, Math.round(this.cv.clientWidth * dpr)), h = Math.max(1, Math.round(this.cv.clientHeight * dpr));
     if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
     gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
-    const near = Math.max(this.dist - this.r * 3, this.dist / 100), far = this.dist + this.r * 3;
-    const up = Math.abs(this.pitch) > 1.5 ? [Math.cos(this.yaw) * -Math.sign(this.pitch), Math.sin(this.yaw) * -Math.sign(this.pitch), 0] : [0, 0, 1];
-    const mv = M4.look(this.eye(), this.center(), up), mvp = M4.mul(M4.persp(0.8, w / h, near, far), mv);
+    const [mv, mvp] = this.matrices(), cp = this.clipPlane();
     const attr = (prog, name, b) => { const l = gl.getAttribLocation(prog, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 0, 0); return l; };
+    const clipU = prog => { gl.uniform4f(gl.getUniformLocation(prog, 'clip'), ...(cp || [0, 0, 0, 0])); gl.uniform1f(gl.getUniformLocation(prog, 'clipOn'), cp ? 1 : 0); };
     if (this.mode !== 'wire') {
       gl.useProgram(this.prog);
       const lp = attr(this.prog, 'p', this.bp), ln = attr(this.prog, 'n', this.bn);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.prog, 'mvp'), false, mvp);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.prog, 'mv'), false, mv);
-      gl.uniform3f(gl.getUniformLocation(this.prog, 'col'), 0.74, 0.77, 0.83);
+      gl.uniform3f(gl.getUniformLocation(this.prog, 'col'), 0.74, 0.77, 0.83); clipU(this.prog);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
       gl.drawArrays(gl.TRIANGLES, 0, this.nt);
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.disableVertexAttribArray(lp); gl.disableVertexAttribArray(ln);
     }
+    gl.useProgram(this.lprog);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.lprog, 'mvp'), false, mvp);
+    const col = (r, g, b, a) => gl.uniform4f(gl.getUniformLocation(this.lprog, 'col'), r, g, b, a);
     if (this.mode !== 'solid' && this.nl) {
-      gl.useProgram(this.lprog);
-      const lp = attr(this.lprog, 'p', this.bl);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.lprog, 'mvp'), false, mvp);
-      const c = this.mode === 'wire' ? [0.85, 0.88, 0.95, 1] : [0.08, 0.09, 0.12, 1];
-      gl.uniform4f(gl.getUniformLocation(this.lprog, 'col'), c[0], c[1], c[2], c[3]);
+      const lp = attr(this.lprog, 'p', this.bl); clipU(this.lprog);
+      if (this.mode === 'wire') col(0.85, 0.88, 0.95, 1); else col(0.08, 0.09, 0.12, 1);
       gl.drawArrays(gl.LINES, 0, this.nl);
+      gl.disableVertexAttribArray(lp);
+    }
+    if (this.measuring && this.marks.length) {   // crosses at the picked points and the line between them, always on top
+      const s = this.r * 0.03, v = [];
+      for (const m of this.marks) for (let i = 0; i < 3; i++) { const a = m.slice(), b = m.slice(); a[i] -= s; b[i] += s; v.push(...a, ...b); }
+      if (this.marks.length === 2) v.push(...this.marks[0], ...this.marks[1]);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.bm); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW);
+      const lp = attr(this.lprog, 'p', this.bm);
+      gl.uniform1f(gl.getUniformLocation(this.lprog, 'clipOn'), 0);
+      gl.disable(gl.DEPTH_TEST); col(1.0, 0.55, 0.3, 1); gl.drawArrays(gl.LINES, 0, v.length / 3); gl.enable(gl.DEPTH_TEST);
       gl.disableVertexAttribArray(lp);
     }
   }
 }
-// One viewer per place (stage, gallery viewer); show(it) loads that item's preview into it.
+// One viewer per place (stage, gallery viewer); show(it) loads that item's preview into it. A file opened from this
+// device (cad-open.js) carries its mesh in it.meshData instead of a gallery file.
 function cadViewer(box) {
   let v = null, cur = null;
   return {
     async show(it) {
       cur = it.id;
       if (!v || !box.contains(v.cv)) { if (v) v.dispose(); v = new CadView(box); }
+      if (it.meshData) { v.load(it.meshData); return; }
       if (!it.mesh) { v.dims.textContent = 'No 3D preview for this item. The files still download.'; return; }
       try { const m = await cadMesh(it); if (cur === it.id) v.load(m); }
       catch (e) { if (cur === it.id) v.dims.textContent = 'Could not load the 3D preview (' + e.message + ').'; }
@@ -178,7 +274,7 @@ function cadDownloads(it, box) {
 }
 function cadSpecs(it) {
   const p = it.params && Object.keys(it.params).length ? Object.entries(it.params).map(([k, v]) => `${k} ${v}`).join(', ') : '—';
-  return [['Size', cadSize(it) || '—'], ['Dimensions', p], ['Faces', it.faces || '—'], ['Made by', `${it.model || 'CadQuery'} · your Chat model${it.tries > 1 ? ` · fixed in ${it.tries} tries` : ''}`],
+  return [['Size', cadSize(it) || '—'], ['Dimensions', p], ['Faces', it.faces || '—'], ['Made by', it.mode === 'import' ? 'Opened from a STEP file' : `${it.model || 'CadQuery'} · your Chat model${it.tries > 1 ? ` · fixed in ${it.tries} tries` : ''}`],
     ['Build time', fmtMs(it.ms)], ['Created', fmtDate(it.created)], ['Files', CAD_FILES.filter(f => it.files && it.files[f[0]]).map(f => f[1]).join(', ')]];
 }
 
@@ -191,9 +287,14 @@ function showCadStage(it) {
   $('#cadStage').classList.add('on');
   layoutStage();
   cadStageView.show(it);
+  for (const id of ['#dlBtn', '#remixBtn', '#expandBtn', '#rerollBtn']) $(id).style.display = it.local || id === '#rerollBtn' ? 'none' : '';   // a file opened from this device is not in the gallery
   setChips([cadSize(it), it.faces ? it.faces + ' faces' : '', it.tries > 1 ? `fixed in ${it.tries} tries` : '', fmtMs(it.ms)]);
 }
-function cadStageOff() { if ($('#cadStage').classList.contains('on')) { $('#cadStage').classList.remove('on'); cadStageView.stop(); } }
+function cadStageOff() {
+  if (!$('#cadStage').classList.contains('on')) return;
+  $('#cadStage').classList.remove('on'); cadStageView.stop();
+  for (const id of ['#dlBtn', '#remixBtn', '#expandBtn']) $(id).style.display = '';
+}
 
 /* ---------------- composer (the Model panel) ---------------- */
 const CAD_TRIES = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5']];
@@ -210,6 +311,8 @@ function cadBuild() {
     cfg.cad.check = chk.checked; save();
   };
   $('#cadFromClear').onclick = () => cadUse(null);
+  $('#cadOpenBtn').onclick = () => cadOpenPick();
+  $('#cadFileInput').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) cadOpenFile(f); };
   $('#cadWriter').onchange = e => { cfg.cad.writer = e.target.value; save(); cadWriterNote(); };
   $('#cadAddModel').onclick = () => $('#railManage').click();   // Manage > Models & files: add a model by link or upload
   $('.panel[data-panel="cad"] details.adv').addEventListener('toggle', e => { if (e.target.open) cadLoadModels(); });
@@ -318,6 +421,7 @@ async function runCad(s) {
 }
 // A finished model: the next prompt changes it (clear "Starting from" for a new part).
 function cadAfterDone(it) {
+  if (!it || !it.files || !it.files.py) return;   // an opened STEP file has no script to change
   T.cad.value = ''; cfg.cad.prompt = ''; save(); autosize(T.cad);
-  if (it) cadUse(it, false);
+  cadUse(it, false);
 }
