@@ -184,6 +184,19 @@ function Test-OwnerHere($req) {
     $procId = [NsCaller]::Pid($ep.Port, $req.LocalEndPoint.Port, $ep.AddressFamily -eq 'InterNetworkV6')
     return [bool]($procId -and [NsCaller]::Sid($procId) -eq $OwnSid)
 }
+# Switches that loosen the Code agent's wall (fence off, admin on, shell without asking, a folder it may reach, a program
+# on this PC as an add-on) or change which program the gateway starts with its own rights (Magnitude's .exe). The
+# gateway may run as admin, so from a phone, the laptop or another Windows user these would hand over the PC: only the
+# owner at this PC may turn them on. Turning them back off works from anywhere. To allow them from every device, set
+# "ownerOnlySwitches": false in config\northstar.json.
+function Test-RiskyChangeAllowed($req) {
+    if (@($NorthstarCfg.Keys) -contains 'ownerOnlySwitches' -and $NorthstarCfg['ownerOnlySwitches'] -eq $false) { return $true }
+    return (Test-OwnerHere $req)
+}
+function Send-OwnerOnly($ctx, $what) {
+    Log "refused from another device or user: $what"
+    Send-Json $ctx 403 @{ error = "$what is only allowed at the PC that runs Northstar, by the Windows user it runs as (open http://127.0.0.1:1240 there). It loosens what Northstar may do on that PC, so a phone or another account can't. To allow it from every device, set `"ownerOnlySwitches`": false in config\northstar.json." }
+}
 # The plan runs off the main loop: it reads scheduled tasks, users and tailscale, which takes a few seconds.
 $UninstallPlanScript = {
     param($ctx, $out, $file)
