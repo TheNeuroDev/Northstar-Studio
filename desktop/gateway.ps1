@@ -38,6 +38,7 @@
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}   the welcome screen (gw\setup.ps1)
+#   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
 #   GET  /gw/code/tree|raw|zip|all, POST /gw/code/delete   Artifacts / Preview / Settings (gw\code.ps1)
@@ -93,7 +94,8 @@ $UploadMax = 2GB   # per file, /gw/code/upload
 $ModelsCfg = Get-ModelsCfg
 $Profiles = $ModelsCfg.profiles
 
-# What the page needs to know about your image models (served as /gw/ui.js). Built from the profiles, then overridden by
+# What the page needs to know about your image models (part of /gw/ui.js: Get-PageConfig in gw\setup.ps1). Also called
+# below, before the gw\*.ps1 files are loaded, so it can't use anything from them. Built from the profiles, then overridden by
 # the optional "ui" block of models.json. Profiles named 'edit' and 'video' are not offered in the image picker.
 function Get-UiConfig {
     $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}
@@ -121,8 +123,6 @@ function Get-UiConfig {
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand
-    $r.startView = [string]$NorthstarCfg['startView']   # '' = the view this device had open last
-    $r.setup = [bool](Test-FirstStart)                   # the welcome screen opens by itself (gw\setup.ps1)
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)

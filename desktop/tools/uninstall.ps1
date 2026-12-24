@@ -14,12 +14,15 @@
 # the engine folder first (to <Northstar folder>\models-kept). Not touched: programs Northstar didn't install
 # (Tailscale, Syncthing, NVIDIA driver, Python, Bun), other experiments next to it, and the repo itself.
 # Safe to run again if it stopped half way (it works without the engine folder too). Log: %TEMP%\northstar-uninstall-*.log
-param([switch]$Yes, [switch]$DeleteMyFiles, [switch]$Plan)
+# -Root <engine folder>: where Northstar is, for a copy of this script run from outside it (the Manage sheet's
+# Uninstall button runs one from %TEMP%, so this script is not inside the folder it deletes). Default: this script's.
+# Double-click Uninstall.cmd in the repo to run it as administrator.
+param([switch]$Yes, [switch]$DeleteMyFiles, [switch]$Plan, [string]$Root)
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $env:TEMP   # a shell sitting inside the engine folder would stop it from being deleted
 
 # Where things are. From the engine's own settings when they are still there, otherwise the documented defaults.
-$Root = Split-Path -Parent $PSScriptRoot
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 if (Test-Path -LiteralPath "$Root\llm-config.ps1") { . "$Root\llm-config.ps1"; $paths = Get-NorthstarPaths; $sb = Get-AgentSandbox }
 else {
     $NorthstarRoot = 'C:\AI'; $AgentUser = 'NorthstarAgent'; $sb = $null
@@ -29,7 +32,11 @@ $engItem = Get-Item -LiteralPath $NorthstarRoot -ErrorAction SilentlyContinue
 $eng = $null; $link = $null
 if ($engItem) { $t = $engItem.Target; if ($t) { $eng = @($t)[0]; $link = $engItem.FullName } else { $eng = $engItem.FullName } }
 elseif (Test-Path -LiteralPath 'C:\Northstar\Engine') { $eng = 'C:\Northstar\Engine' }
-$home2 = if ($eng) { Split-Path $eng } else { Split-Path $paths.studio }   # the folder that holds engine, Studio, Chats, Code
+# The folder that holds the engine, Studio, Chats and Code: the engine folder's parent, else Studio's. Never a drive root:
+# a plain C:\AI folder (not a link to C:\Northstar\Engine) has C:\ as its parent, and the steps below reset permissions
+# on this folder's whole tree (and delete it when it is empty). $null when both are at a drive root.
+function Test-DriveRoot($p) { $p = [string]$p; -not $p -or [IO.Path]::GetPathRoot($p).TrimEnd('\', '/') -eq $p.TrimEnd('\', '/') }
+$home2 = @($(if ($eng) { Split-Path $eng }), (Split-Path $paths.studio)) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
 $mine = @($paths.studio, $paths.chats, $paths.code)
 $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Northstar*' })
 $fw = @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyContinue)
@@ -66,14 +73,14 @@ Show 'scheduled tasks' ($tasks.TaskName)
 Show 'agent user' $(if ($agentExists) { "$AgentUser (+ its profile, rights$(if ($sb) { ", $(@($sb['denied']).Count) folder denies, $(@($sb['granted']).Count) extra folders" }))" })
 Show 'tailscale serve' ($serve | ForEach-Object { "https port $_" })
 Show 'firewall rules' ($fw.DisplayName)
-Show 'engine folder' (@($eng | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) + @($link | ForEach-Object { "the link $_" }))
+Show 'engine folder' (@($eng | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) + @($link | Where-Object { $_ } | ForEach-Object { "the link $_" }))
 Show 'OpenCode config' (@($ocCfg | Where-Object { $ocOurs }) + @($ocSys | Where-Object { $ocSysOurs }))
 Show 'test kit' (@($e2e) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'voice model cache' ($hfOurs.FullName)
 Show 'shortcuts' ($lnks.FullName)
 $ocDataShown = if (Test-Path -LiteralPath $ocData) { ", $ocData" } else { '' }
-if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED FOR GOOD: $($mine -join ', '), models, Code chat history$ocDataShown$(if ($home2.Length -gt 3) { ", and then $home2 if empty" })" }
-else { Write-Output "  your files are KEPT: $($mine -join ', '); models move to $home2\models-kept" }
+if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED FOR GOOD: $($mine -join ', '), models, Code chat history$ocDataShown$(if ($home2) { ", and then $home2 if empty" })" }
+else { Write-Output "  your files are KEPT: $($mine -join ', '); $(if ($home2) { "models move to $home2\models-kept" } else { "models stay in $eng (no folder to move them to)" })" }
 
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; exit 0 }
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -120,6 +127,8 @@ foreach ($x in $hfOurs) { Remove-Item -LiteralPath $x.FullName -Recurse -Force; 
 foreach ($x in $lnks) { Remove-Item -LiteralPath $x.FullName -Force; Write-Output "removed shortcut $($x.FullName)" }
 if ($DeleteMyFiles) {
     foreach ($d in $mine + @($ocData)) { if ($d -and (Test-Path -LiteralPath $d)) { cmd /c rmdir /s /q "`"$d`""; Write-Output "deleted $d" } }
+} elseif ($eng -and -not $home2) {
+    Write-Output "no folder outside the engine folder to keep your models in: $eng is left in place so nothing of yours is lost"; $eng = $null
 } elseif ($eng) {
     if (Test-Path -LiteralPath "$eng\models") { Move-Item -LiteralPath "$eng\models" "$home2\models-kept"; Write-Output "models kept in $home2\models-kept" }
     if (Test-Path -LiteralPath "$eng\image-models") { New-Item -ItemType Directory -Force "$home2\models-kept" | Out-Null; Move-Item -LiteralPath "$eng\image-models" "$home2\models-kept\image-models" }
@@ -132,9 +141,9 @@ if ($link) { cmd /c rmdir "`"$link`""; Write-Output "removed link $link" }   # r
 if ($eng -and (Test-Path -LiteralPath $eng)) { cmd /c rmdir /s /q "`"$eng`""; Write-Output "deleted $eng" }
 # What is left gets normal Windows permissions again (setup-agent-user.ps1 had locked it).
 foreach ($d in @($home2) + $mine) {
-    if ($d -and (Test-Path -LiteralPath $d)) { icacls $d /reset /T /C /Q 2>$null | Out-Null; icacls $d /inheritance:e /Q 2>$null | Out-Null }
+    if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { icacls $d /reset /T /C /Q 2>$null | Out-Null; icacls $d /inheritance:e /Q 2>$null | Out-Null }
 }
-if ($DeleteMyFiles -and $home2.Length -gt 3 -and (Test-Path -LiteralPath $home2) -and -not @(Get-ChildItem -LiteralPath $home2 -Force).Count) { Remove-Item -LiteralPath $home2; Write-Output "deleted $home2" }
+if ($DeleteMyFiles -and $home2 -and (Test-Path -LiteralPath $home2) -and -not @(Get-ChildItem -LiteralPath $home2 -Force).Count) { Remove-Item -LiteralPath $home2; Write-Output "deleted $home2" }
 # Shortcuts to your files, now that they are gone.
 if ($DeleteMyFiles) { foreach ($x in Get-NsLinks (@($home2) + $mine)) { if (-not (Test-Path -LiteralPath $sh.CreateShortcut($x.FullName).TargetPath)) { Remove-Item -LiteralPath $x.FullName -Force; Write-Output "removed shortcut $($x.FullName)" } } }
 

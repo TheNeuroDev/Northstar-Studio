@@ -402,10 +402,12 @@ function Handle-Models($ctx, $m, $path) {
         }
         $newFull = $moves[0][1]
         if ($kind -eq 'llm') {
+            # GetFileName, not Split-Path -Leaf: a role with no model or no vision file has "" here, which Split-Path refuses
+            # (it threw after the file was moved, so the other role kept pointing at the old name).
             foreach ($role in 'chat', 'code') {
                 $c = Get-LlmCfg $role
-                if ((Split-Path -Leaf $c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
-                if ((Split-Path -Leaf $c.mmproj) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.mmproj)) { Set-LlmFileSetting $role 'mmproj' $newFull }
+                if ([IO.Path]::GetFileName($c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
+                if ([IO.Path]::GetFileName($c.mmproj) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.mmproj)) { Set-LlmFileSetting $role 'mmproj' $newFull }
             }
         } else {
             $base = $ModelDirs.image
