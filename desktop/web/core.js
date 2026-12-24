@@ -123,11 +123,15 @@ function profileOf(it) {
 }
 const EDIT_SIZES = [['small', 'Small', 0.35], ['draft', 'Medium', 0.6], ['standard', 'Full', 1.0]];
 const VID_SHAPES = [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1']];
-const VID_RES = [['480', '480p'], ['704', '720p']];
+// What the video model wants: models.json profile "video", set by its pick (gw\picker.ps1, /gw/ui.js UI.video): frames a
+// second, the inputs it takes (text, image or both) and its Quality buttons. Without one: 24 fps, both, 480p and 720p.
+const VID = Object.assign({ fps: 24, inputs: 'both', res: ['480', '704'] }, UI.video || {});
+const VID_RES = (r => r.length ? r : [['480', '480p'], ['704', '720p']])([['480', '480p'], ['704', '720p']].filter(r => [].concat(VID.res).map(String).includes(r[0])));
+const vidRes = r => VID_RES.some(x => x[0] === r) ? r : VID_RES[0][0];   // a Quality this model offers
 const VID_DIMS = { '480': { '16:9': [832, 480], '9:16': [480, 832], '1:1': [640, 640] },
                    '704': { '16:9': [1280, 704], '9:16': [704, 1280], '1:1': [960, 960] } };
-const VID_LEN = [['2', '2s', 49], ['3', '3s', 73], ['5', '5s', 121]];
-const VID_FPS = 24;
+const VID_FPS = +VID.fps || 24;
+const VID_LEN = [['2', '2s'], ['3', '3s'], ['5', '5s']].map(([k, l]) => [k, l, +k * VID_FPS + 1]);   // 49/73/121 at 24 fps, 33/49/81 at 16
 const CLIP_COUNTS = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5'], ['8', '8']];
 const CLIP_RATIOS = [['9:16', '9:16'], ['1:1', '1:1'], ['16:9', '16:9']];
 const CLIP_RATIO_NOTE = { '9:16': 'Shorts, Reels, TikTok', '1:1': 'Square feed posts', '16:9': 'Widescreen' };
@@ -339,7 +343,7 @@ function editDims() {
   const ar = s.w / s.h, px = mp * 1048576;
   return { w: r16(Math.sqrt(px * ar)), h: r16(Math.sqrt(px / ar)) };
 }
-function vidDims() { const [w, h] = VID_DIMS[cfg.video.res][cfg.video.shape]; return { w, h }; }
+function vidDims() { const [w, h] = VID_DIMS[vidRes(cfg.video.res)][cfg.video.shape]; return { w, h }; }
 const vidFrames = () => (VID_LEN.find(l => l[0] === cfg.video.len) || VID_LEN[0])[2];
 function fmtMs(ms) { if (!ms) return '—'; const s = ms / 1000; return s < 59.95 ? s.toFixed(1) + 's' : (Math.floor(s / 60) + (Math.round(s % 60) === 60 ? 1 : 0)) + 'm ' + (Math.round(s % 60) % 60) + 's'; }
 function fmtDur(s) { s = Math.max(0, Math.round(+s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }

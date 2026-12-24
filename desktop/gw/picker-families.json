@@ -1,5 +1,5 @@
 {
-  "_readme": "Which image models setup can offer (gw\\picker.ps1). One entry per stable-diffusion.cpp recipe Northstar knows how to fill. Northstar searches Hugging Face (then ModelScope) live for each entry's main file, so new quantizations and fine-tunes show up by themselves; a new model family needs a new entry here once stable-diffusion.cpp supports it. Files and recipes come from stable-diffusion.cpp's docs/models and examples/server/recipes (checked 2026-12-24 at commit c023fcaf). search: a repo id (owner/name) is read as is; anything with a colon is a Hugging Face filter tag. files: a regex on each file's path in the repo. parts: the other files the recipe needs; the first repo in repos that has a matching file is used, and prefer picks the biggest that fits. gb: GPU memory beyond the files themselves (activations, VAE decode), a rough margin.",
+  "_readme": "Which image and video models setup can offer (gw\\picker.ps1). One entry per stable-diffusion.cpp recipe Northstar knows how to fill. Northstar searches Hugging Face (then ModelScope) live for each entry's main file, so new quantizations and fine-tunes show up by themselves; a new model family needs a new entry here once stable-diffusion.cpp supports it. Files and recipes come from stable-diffusion.cpp's docs/models and examples/server/recipes (checked 2026-12-24 at commit c023fcaf). search: a repo id (owner/name) is read as is; anything with a colon is a Hugging Face filter tag. files: a regex on each file's path in the repo. parts: the other files the recipe needs; the first repo in repos that has a matching file is used, and prefer picks the biggest that fits. pair (Wan 2.2 A14B): a second main file from the same repo, found by swapping the words in swap in the main file's path; the two take turns on the GPU (sd-server runs with --offload-to-cpu), so only the bigger one counts toward GPU memory. video: what the Video tab sends this model (fps; inputs text, image or both; res: the Quality buttons it offers), stored on the models.json profile named video. Video recipes and slots are from docs/models/wan.md and examples/server/recipes/wan*.json, checked 2026-12-24 at commit 0a45f1e. gb: GPU memory beyond the files themselves (activations, VAE decode), a rough margin.",
   "updated": "2026-12-24",
   "families": [
     {
@@ -76,6 +76,60 @@
                 "search": ["stabilityai/stable-diffusion-xl-base-1.0", "base_model:finetune:stabilityai/stable-diffusion-xl-base-1.0"],
                 "files": "(?i)^(?!.*(refiner|diffusion_pytorch_model|openvino|onnx))[^/]+\\.safetensors$" },
       "parts": []
+    },
+    {
+      "id": "wan22-ti2v-5b", "feature": "video", "recipe": "wan22-ti2v-5b", "label": "Wan 2.2 TI2V 5B",
+      "about": "Video from a prompt or from one of your images, 24 frames a second, up to 720p. Runs on mid-size GPUs.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/wan.md",
+      "gb": 4, "video": { "fps": 24, "inputs": "both", "res": ["480", "704"] },
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["QuantStack/Wan2.2-TI2V-5B-GGUF", "base_model:quantized:Wan-AI/Wan2.2-TI2V-5B"],
+                "files": "(?i)^[^/]+\\.gguf$" },
+      "parts": [
+        { "slot": "t5xxl", "folder": "text_encoders", "repos": ["city96/umt5-xxl-encoder-gguf"], "files": "(?i)^umt5-xxl-encoder-(Q8_0|Q6_K|Q5_K_M|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/Wan_2.2_ComfyUI_Repackaged"], "files": "^split_files/vae/wan2\\.2_vae\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "wan21-t2v-1-3b", "feature": "video", "recipe": "wan21-t2v", "label": "Wan 2.1 T2V 1.3B",
+      "about": "A small video model for small GPUs: from a prompt only, 16 frames a second, 480p.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/wan.md",
+      "gb": 3, "video": { "fps": 16, "inputs": "text", "res": ["480"] },
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["Comfy-Org/Wan_2.1_ComfyUI_repackaged", "base_model:quantized:Wan-AI/Wan2.1-T2V-1.3B"],
+                "files": "(?i)^(split_files/diffusion_models/wan2\\.1_t2v_1\\.3B_fp16\\.safetensors|[^/]+\\.gguf)$" },
+      "parts": [
+        { "slot": "t5xxl", "folder": "text_encoders", "repos": ["city96/umt5-xxl-encoder-gguf"], "files": "(?i)^umt5-xxl-encoder-(Q8_0|Q6_K|Q5_K_M|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/Wan_2.1_ComfyUI_repackaged"], "files": "^split_files/vae/wan_2\\.1_vae\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "wan22-t2v-a14b", "feature": "video", "recipe": "wan22-t2v", "label": "Wan 2.2 T2V A14B",
+      "about": "The big Wan 2.2: best detail and motion from a prompt, 16 frames a second. Needs a big GPU and plenty of RAM.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/wan.md",
+      "gb": 5, "video": { "fps": 16, "inputs": "text", "res": ["480", "704"] },
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["QuantStack/Wan2.2-T2V-A14B-GGUF", "base_model:quantized:Wan-AI/Wan2.2-T2V-A14B"],
+                "files": "(?i)low_?noise[^/]*\\.gguf$",
+                "pair": { "slot": "high_noise_diffusion_model", "swap": [["LowNoise", "HighNoise"], ["low_noise", "high_noise"], ["lownoise", "highnoise"]] } },
+      "parts": [
+        { "slot": "t5xxl", "folder": "text_encoders", "repos": ["city96/umt5-xxl-encoder-gguf"], "files": "(?i)^umt5-xxl-encoder-(Q8_0|Q6_K|Q5_K_M|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/Wan_2.1_ComfyUI_repackaged"], "files": "^split_files/vae/wan_2\\.1_vae\\.safetensors$" }
+      ]
+    },
+    {
+      "id": "wan22-i2v-a14b", "feature": "video", "recipe": "wan22-i2v", "label": "Wan 2.2 I2V A14B",
+      "about": "The big Wan 2.2 for bringing one of your images to life (it always starts from an image). Needs a big GPU and plenty of RAM.",
+      "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/wan.md",
+      "gb": 5, "video": { "fps": 16, "inputs": "image", "res": ["480", "704"] },
+      "main": { "slot": "diffusion_model", "folder": "diffusion_models",
+                "search": ["QuantStack/Wan2.2-I2V-A14B-GGUF", "base_model:quantized:Wan-AI/Wan2.2-I2V-A14B"],
+                "files": "(?i)low_?noise[^/]*\\.gguf$",
+                "pair": { "slot": "high_noise_diffusion_model", "swap": [["LowNoise", "HighNoise"], ["low_noise", "high_noise"], ["lownoise", "highnoise"]] } },
+      "parts": [
+        { "slot": "t5xxl", "folder": "text_encoders", "repos": ["city96/umt5-xxl-encoder-gguf"], "files": "(?i)^umt5-xxl-encoder-(Q8_0|Q6_K|Q5_K_M|Q4_K_M)\\.gguf$" },
+        { "slot": "vae", "folder": "vae", "repos": ["Comfy-Org/Wan_2.1_ComfyUI_repackaged"], "files": "^split_files/vae/wan_2\\.1_vae\\.safetensors$" }
+      ]
     }
   ]
 }
