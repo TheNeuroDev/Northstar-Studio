@@ -89,6 +89,8 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Studio with no model, one or several, per mode (model_states_e2e.js)' { & node (Join-Path $PSScriptRoot 'model_states_e2e.js') } }
         if ($hasPw) { Step 'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone (voice_script_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_script_e2e.js') } }
         if ($hasPw) { Step 'Studio top bar: mode tabs never run into the pills, phone to wide desktop (topbar_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'topbar_fit_e2e.js') } }
+        if ($hasPw) { Step 'Studio welcome: every mode names its model and its line fits the canvas (studio_hero_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_hero_e2e.js') } }
+        if ($hasPw) { Step 'Gallery viewer: page behind stays still, whole picture with details under it (viewer_scroll_e2e.js)' { & node (Join-Path $PSScriptRoot 'viewer_scroll_e2e.js') } }
         if ($hasPw) { Step 'Studio card titles and labels stay on one line in a narrow composer (studio_titles_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_titles_e2e.js') } }
         if ($hasPw) { Step 'Layouts: phone, tablet (half-screen window), desktop, and the Size setting (tablet_layout_e2e.js)' { & node (Join-Path $PSScriptRoot 'tablet_layout_e2e.js') } }
         if ($hasPw) { Step 'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone (code_edit_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_edit_e2e.js') } }

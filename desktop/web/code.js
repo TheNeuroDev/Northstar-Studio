@@ -908,11 +908,15 @@ const Code = (() => {
   $('#agGithubKey').onclick = () => ag && askKey('github', 'GitHub', ag.github_token);
   async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } loadProfile(); loadMem(); }   // older gateway
   // Memory shared with Chat (/gw/memory): the two switches here; the notes are listed in Chat's settings.
-  const renderMem = r => { $('#agMem').checked = r.enabled !== false; $('#agMemAuto').checked = r.auto !== false; $('#agMemAuto').disabled = r.enabled === false;
-    const n = (r.items || []).length; $('#agMemNote').textContent = (n ? n + (n === 1 ? ' note' : ' notes') + ' saved. ' : 'Nothing saved yet. ') + 'Shared with Chat: see or delete notes in Chat > chat settings > Memory.'; };
+  // Memory off: Save memories automatically hides, and the note no longer counts notes (none are used).
+  const renderMem = r => { const on = r.enabled !== false; $('#agMem').checked = on; $('#agMemAuto').checked = r.auto !== false; $('#agMemAuto').closest('.toggle').hidden = !on;
+    const n = (r.items || []).length; $('#agMemNote').textContent = !on ? 'Off: no notes are given to Chat or Code. Shared with Chat.'
+      : (n ? n + (n === 1 ? ' note' : ' notes') + ' saved. ' : 'Nothing saved yet. ') + 'Shared with Chat: Open memory to see, edit or sort them.'; };
   async function loadMem() { try { renderMem(await req('/gw/memory')); } catch { $('#agMemBox').hidden = true; } }
   const memSet = (k, on) => post('/gw/memory/' + k, { on }).then(renderMem, e => { toast(e.message, 'error'); loadMem(); });
   $('#agMem').onchange = e => memSet('enabled', e.target.checked);
+  $('#agMemOpen').onclick = () => Chat.openMemory();
+  $('#memSheet').addEventListener('close', loadMem);   // switches or notes changed there: show them here too
   $('#agMemAuto').onchange = e => memSet('auto', e.target.checked);
   // Your profile (/gw/code/profile): the user's own words, added to the agent's rules; OpenCode reads them on its next message.
   let profSaved = null;

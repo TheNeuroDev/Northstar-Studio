@@ -667,11 +667,12 @@ function openLb(it) {
   if (S.lbIndex < 0 || !S.lbList[S.lbIndex]) { S.lbList = [it]; S.lbIndex = 0; }
   stopStageMedia();
   renderLb();
-  if (!lb.open) lb.showModal();
+  if (!lb.open) { lb.showModal(); document.documentElement.classList.add('lb-lock'); }
 }
 function stopLbMedia() { lbVid.pause(); for (const a of $$('audio', lbAudio)) a.pause(); cadLbView.stop(); }
 function renderLb() {
   const it = S.lbList[S.lbIndex]; if (!it) return closeLb();
+  lb.scrollTop = 0;   // a new item starts at its picture (the viewer scrolls as one column in narrow windows)
   const k = kindOf(it);
   stopLbMedia();
   lbImg.hidden = k !== 'image'; lbVid.hidden = k !== 'video'; lbAudio.hidden = !isAudio(it); $('#lbCad').hidden = k !== 'cad';
@@ -758,16 +759,16 @@ async function deleteItem(it, b) {
   }
 }
 function closeLb() { stopLbMedia(); if (lb.open) lb.close(); }
-lb.addEventListener('close', stopLbMedia);
+lb.addEventListener('close', () => { stopLbMedia(); document.documentElement.classList.remove('lb-lock'); });
 function step(n) { const i = S.lbIndex + n; if (i >= 0 && i < S.lbList.length) { S.lbIndex = i; renderLb(); } }
 $('#lbPrev').onclick = () => step(-1); $('#lbNext').onclick = () => step(1); $('#lbClose').onclick = closeLb;
 lb.addEventListener('click', e => { if (e.target === lb || e.target === $('#lbView')) closeLb(); });
 lb.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); });
-let tx = null, ty = null;
-$('#lbView').addEventListener('touchstart', e => { if (e.target.closest('.wave, video')) { tx = null; return; } tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+let tx = null, ty = null, top0 = 0;   // top0: the viewer's scroll when the touch began (swipe down closes only from the top)
+$('#lbView').addEventListener('touchstart', e => { if (e.target.closest('.wave, video')) { tx = null; return; } tx = e.touches[0].clientX; ty = e.touches[0].clientY; top0 = lb.scrollTop; }, { passive: true });
 $('#lbView').addEventListener('touchend', e => {
   if (tx == null) return; const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; tx = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1); else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1); else if (dy > 90 && Math.abs(dy) > Math.abs(dx) && top0 <= 0) closeLb();
 }, { passive: true });
 
 /* ---------------- misc ---------------- */
