@@ -410,6 +410,10 @@ function Handle-LlmEngine($ctx, $m) {
         }
         if ($in.ContainsKey('exe')) {
             $v = ([string]$in['exe']).Trim().Trim('"')
+            # The gateway starts this program with its own rights (maybe admin), so pointing it at another .exe is the
+            # owner's, at this PC (gw\setup.ps1 Test-RiskyChangeAllowed).
+            $was = if ($old -is [System.Collections.IDictionary]) { [string]$old['exe'] } else { '' }
+            if ($v -and $v -ne $was -and $v -ne [string]$cur.exe -and -not (Test-RiskyChangeAllowed $ctx.Request)) { Send-OwnerOnly $ctx "Changing Magnitude's program" ; return }
             if ($v -and ($v.Length -gt 260 -or $v -notmatch '^[A-Za-z]:\\[^"<>|?*\x00-\x1f]*\.exe$')) { Send-Json $ctx 400 @{ error = 'magnitude.exe: a full path like C:\...\magnitude.exe, or empty to look in the usual places.' }; return }
             $mag['exe'] = $v
         }
