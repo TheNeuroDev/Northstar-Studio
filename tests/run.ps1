@@ -59,7 +59,8 @@ if ($Layer -eq 'fast') {
     Step 'electricity price file: one price, old two-price files added up, on/off and what to count (energy_rate_test.ps1)' { & $ps 'energy_rate_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
-    Step 'Studio model picks: choosing on canned search answers, models.json profile (picker_test.ps1)' { & $ps 'picker_test.ps1' }
+    Step 'Studio model picks: Image, Edit, Upscale and Video on canned search answers, what a pick writes to models.json (picker_test.ps1)' { & $ps 'picker_test.ps1' }
+    Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
     Step 'Magnitude bridge: paths, model name, streaming, limits (magnitude_bridge_test.ps1)' { & $ps 'magnitude_bridge_test.ps1' }
@@ -75,8 +76,9 @@ if ($Layer -eq 'fast') {
         Step '3D Models mesh runner: adapter, convert, Z-up, size, failures, cancel (mesh_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'mesh_test.py') }
         Step '3D Models CAD progress line: each step with its try and seconds, writing limit, thinking off (cad_progress_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'cad_progress_test.py') }
         Step '3D Models mesh models in the gateway: config, refusals, GPU freed first, saved, cancel (mesh_gateway_test.ps1)' { & $ps 'mesh_gateway_test.ps1' }
+        Step 'Voice server loads the picked Chatterbox model, language, fallbacks (voice_server_pick_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'voice_server_pick_test.py') }
     }
-    else { Write-Host '== skipped mesh_test.py and cad_mesh_e2e.js: no Python found (install the 3D Models engine or Python 3.8+)' }
+    else { Write-Host '== skipped mesh_test.py, voice_server_pick_test.py and cad_mesh_e2e.js: no Python found (install the 3D Models engine or Python 3.8+)' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
@@ -95,7 +97,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
         if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }
-        if ($hasPw) { Step 'Studio with no model, one or several, per mode (model_states_e2e.js)' { & node (Join-Path $PSScriptRoot 'model_states_e2e.js') } }
+        if ($hasPw) { Step 'Studio with no model, one or several, per mode, Edit switch (model_states_e2e.js)' { & node (Join-Path $PSScriptRoot 'model_states_e2e.js') } }
         if ($hasPw) { Step 'Video tab follows its model: fps, frames, Quality, starting image, desktop + phone (video_tab_e2e.js)' { & node (Join-Path $PSScriptRoot 'video_tab_e2e.js') } }
         if ($hasPw) { Step 'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone (voice_script_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_script_e2e.js') } }
         if ($hasPw) { Step 'Studio top bar: mode tabs never run into the pills, phone to wide desktop (topbar_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'topbar_fit_e2e.js') } }

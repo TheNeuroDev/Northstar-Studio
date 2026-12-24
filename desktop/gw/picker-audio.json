@@ -1,0 +1,45 @@
+{
+  "_readme": "Which Music and Voice models setup can offer (gw\\picker-audio.ps1). Each feature runs one engine, so only that engine's own models are offered, never any model. Music: ACE-Step 1.5. Its Hugging Face organization (ACE-Step, now also named ACE-Music) is searched live, so a newer ACE-Step 1.5 checkpoint shows up by itself when its name matches dit or lm; a new major version needs a new engine first. The main repo's folders are the base set ACE-Step checks for at start (dit, song planner, VAE, text encoder), so they always come along; the picked dit and song planner are added. Voice: Chatterbox. Each variant names the Python class voice_server.py loads and the files that class reads; the newest revision of each repo is used. A new Chatterbox model needs an entry here and its class in voice_server.py. Checked 2026-12-24 against ACE-Step 1.5's acestep/model_downloader.py and Chatterbox's tts_turbo.py, tts.py and mtl_tts.py. gb: GPU memory beyond the files themselves, a rough margin.",
+  "updated": "2026-12-24",
+  "music": {
+    "engine": "ACE-Step 1.5",
+    "doc": "https://github.com/ace-step/ACE-Step-1.5",
+    "orgs": ["ACE-Step", "ACE-Music"],
+    "main": "Ace-Step1.5",
+    "dit": "(?i)^acestep-v15-[a-z0-9-]+$",
+    "lm": "(?i)^acestep-5Hz-lm-(\\d+(\\.\\d+)?)B$",
+    "skip": "(?i)diffusers|lora|captioner|transcriber",
+    "shared": ["vae", "Qwen3-Embedding-0.6B"],
+    "known": ["acestep-v15-turbo", "acestep-v15-sft", "acestep-v15-base", "acestep-v15-turbo-shift1", "acestep-v15-turbo-shift3", "acestep-v15-turbo-continuous",
+              "acestep-v15-xl-turbo", "acestep-v15-xl-sft", "acestep-v15-xl-base", "acestep-5Hz-lm-0.6B", "acestep-5Hz-lm-1.7B", "acestep-5Hz-lm-4B"],
+    "files": "(?i)\\.(safetensors|json|txt|model|pt|py|tiktoken)$",
+    "gb": 2,
+    "about": [
+      ["xl-turbo", "XL Turbo", "The big 4B model in 8 steps: the best sound, needs a large GPU."],
+      ["xl-sft", "XL SFT", "The big 4B model, tuned for quality, 50 steps."],
+      ["xl-base", "XL Base", "The big 4B model untuned: most variety, and it can extend, extract and complete tracks."],
+      ["turbo-shift", "Turbo (shift variant)", "The fast model with a different timing schedule: a slightly different sound."],
+      ["turbo-continuous", "Turbo Continuous", "The fast model trained for smooth, continuous timing."],
+      ["turbo", "Turbo", "Fast songs in about 8 steps, very good quality. Runs on small GPUs."],
+      ["sft", "SFT", "Tuned for quality, 50 steps: slower than Turbo."],
+      ["base", "Base", "Untuned: the most variety, 50 steps."]
+    ]
+  },
+  "voice": {
+    "engine": "Chatterbox",
+    "doc": "https://github.com/resemble-ai/chatterbox",
+    "gb": 2,
+    "variants": [
+      { "id": "chatterbox-turbo", "label": "Chatterbox Turbo", "repo": "ResembleAI/chatterbox-turbo", "class": "turbo",
+        "about": "English. Fast, and understands tags like [laugh] and [sigh].",
+        "files": "(?i)^[^/]+\\.(safetensors|json|txt|pt|model)$" },
+      { "id": "chatterbox", "label": "Chatterbox", "repo": "ResembleAI/chatterbox", "class": "original",
+        "about": "English. The first Chatterbox: slower than Turbo, with more control over expression.",
+        "files": "^(ve\\.pt|ve\\.safetensors|t3_cfg\\.safetensors|s3gen\\.pt|s3gen\\.safetensors|tokenizer\\.json|conds\\.pt)$" },
+      { "id": "chatterbox-multilingual", "label": "Chatterbox Multilingual", "repo": "ResembleAI/chatterbox", "class": "multilingual",
+        "about": "23 languages. Pick the language it speaks; you can change it by picking again.",
+        "files": "^(ve\\.pt|t3_mtl23ls_v2\\.safetensors|s3gen\\.pt|grapheme_mtl_merged_expanded_v1\\.json|conds\\.pt|Cangjie5_TC\\.json)$",
+        "languages": ["ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl", "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh"] }
+    ]
+  }
+}

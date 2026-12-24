@@ -31,7 +31,7 @@ function Handle($ctx) {
     if (($path -in @('/gw/setup', '/gw/setup/remove')) -and (Handle-Setup $ctx $m $path)) { return }
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/models*' -and ((Handle-Models $ctx $m $path) -or (Handle-Fit $ctx $m $path))) { return }
-    if ($path -like '/gw/picker*' -and (Handle-Picker $ctx $m $path)) { return }
+    if ($path -like '/gw/picker*' -and ((Handle-AudioPicker $ctx $m $path) -or (Handle-Picker $ctx $m $path))) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-Page $ctx; return }
@@ -211,9 +211,12 @@ function Handle($ctx) {
         $full = Inside $Out $src['file']
         $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($full))
         $mime = $Mime[[IO.Path]::GetExtension($full).ToLower()]
-        $t = New-Task 'upscale' @{ source = $src }
+        $up = Upscaler-File
+        $t = New-Task 'upscale' @{ source = $src; upscaler = $(if ($up) { [IO.Path]::GetFileNameWithoutExtension($up) } else { '' }) }
         $t.stage = 'upscaling'
-        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }), $t.cts.Token)
+        $body = @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }
+        if ($t.upscaler) { $body['upscaler'] = $t.upscaler }   # the one picked in setup (models.json ui.upscaler)
+        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody $body), $t.cts.Token)
         Send-Json $ctx 202 @{ task = $t.id }; return
     }
     if ($path -eq '/gw/voice/voices') {

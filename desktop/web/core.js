@@ -113,7 +113,12 @@ function samplerFor(key, w, h) {
 }
 const SIZE_MP = UI.sizeMp || {};    // key -> { draft, standard, high } megapixels, for models that need their own sizes
 const DEFAULT_MODEL = UI.defaultModel || (IMG_MODELS[0] || [''])[0];
-const EDIT_PROFILE = UI.editProfile || DEFAULT_MODEL;
+const EDIT_MODELS = UI.editModels || [];   // [key, label] per edit model setup added (Edit's switch shows from two)
+let EDIT_PROFILE = UI.editProfile || DEFAULT_MODEL;   // the one Edit runs on: cfg.edit.model when that is still an edit model
+function useEditModel(key) {
+  const m = EDIT_MODELS.find(x => x[0] === key); if (!m) return false;
+  EDIT_PROFILE = key; PROFILE_LABEL.edit = m[1]; return true;
+}
 const FALLBACK_PROFILE = UI.fallbackProfile || DEFAULT_MODEL;
 // Archive label -> image profile: the longest configured label contained in the item's model name wins.
 const LABEL_KEYS = Object.keys(PROFILE_LABEL).filter(k => k !== 'video').sort((x, y) => PROFILE_LABEL[y].length - PROFILE_LABEL[x].length);
@@ -232,7 +237,7 @@ const store = {
 const DEFAULTS = {
   mode: 'image', filter: 'all',
   image: { prompt: '', model: DEFAULT_MODEL, ratio: '1:1', size: 'standard', count: 1, steps: Object.fromEntries(Object.entries(STEP_RANGE).map(([k, v]) => [k, v[2]])), format: 'png', seed: '', seedLock: false },
-  edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true },
+  edit: { prompt: '', size: 'draft', steps: 40, seed: '', seedLock: false, srcId: null, v21: true, model: '' },
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
   voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
@@ -251,6 +256,7 @@ const cfg = (() => {
   if (typeof c.image.steps !== 'object') c.image.steps = Object.assign({}, DEFAULTS.image.steps);
   if (!IMG_MODELS.some(m => m[0] === c.image.model)) c.image.model = DEFAULT_MODEL;
   if (!MODES.some(m => m.key === c.mode)) c.mode = 'image';
+  if (c.edit.model) useEditModel(c.edit.model);   // the edit model you picked last, if it is still there
   { const [lo, hi, def] = stepRange(EDIT_PROFILE);   // a stored step count outside the edit model's range (another model's) resets to its default
     if (!c.edit.v21 || !(+c.edit.steps >= lo && +c.edit.steps <= hi)) { c.edit.v21 = true; c.edit.steps = def; } }
   return c;

@@ -32,6 +32,12 @@ def ok(cond: bool, what: str) -> None:
         FAILS.append(what)
 
 
+class QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):  # the time limit hangs up mid-answer on purpose; anything else still shows
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 class FakeLlm(BaseHTTPRequestHandler):
     seen: list[dict] = []
     think_s = 2.2   # seconds of reasoning_content before the answer
@@ -56,7 +62,7 @@ class FakeLlm(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 time.sleep(0.15)
             self.wfile.write(b"data: [DONE]\n\n")
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:  # Windows also says ConnectionAbortedError
             pass
 
 
@@ -93,7 +99,7 @@ def main() -> int:
     stub = tmp / "stub_worker.py"
     stub.write_text(STUB)
     cad_run.WORKER = stub
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLlm)
+    srv = QuietServer(("127.0.0.1", 0), FakeLlm)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     import os
     os.environ["NORTHSTAR_CAD_LLM"] = f"http://127.0.0.1:{srv.server_address[1]}/v1"

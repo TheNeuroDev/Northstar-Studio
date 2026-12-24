@@ -47,6 +47,7 @@
 #   GET/POST /gw/models/engine       which engine runs Chat and Code: llama.cpp or Magnitude (northstar.json; gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
 #   GET  /gw/picker?feature=image, POST /gw/picker/install {id} | skip {feature, skip}   Studio model picks searched live (gw\picker.ps1)
+#   GET  /gw/picker?feature=music|voice, POST /gw/picker/install-audio {id, language}   Music and Voice picks (gw\picker-audio.ps1)
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, density, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
@@ -108,15 +109,18 @@ $Profiles = $ModelsCfg.profiles
 
 # What the page needs to know about your image models (part of /gw/ui.js: Get-PageConfig in gw\setup.ps1). Also called
 # below, before the gw\*.ps1 files are loaded, so it can't use anything from them. Built from the profiles, then overridden by
-# the optional "ui" block of models.json. Profiles named 'edit' and 'video' are not offered in the image picker.
+# the optional "ui" block of models.json. Profiles named 'edit' and 'video', and profiles with a "feature" other than
+# image (setup's edit picks: gw\picker.ps1), are not offered in the image picker. editModels: the edit profiles, for
+# Edit's switch; upscaler: the upscale_models file Upscale uses (ui.upscaler).
 function Get-UiConfig {
-    $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}
+    $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}; $edits = New-Object System.Collections.Generic.List[object]
     foreach ($k in $Profiles.Keys) {
-        $labels[$k] = [string]$Profiles[$k].label
-        if ($k -notin 'edit', 'video') { $picker.Add(@($k, $labels[$k], '')); $steps[$k] = @(4, 60, 20, '') }
+        $labels[$k] = [string]$Profiles[$k].label; $feat = [string]$Profiles[$k].feature
+        if ($k -notin 'edit', 'video' -and (-not $feat -or $feat -eq 'image')) { $picker.Add(@($k, $labels[$k], '')); $steps[$k] = @(4, 60, 20, '') }
+        if ($feat -eq 'edit') { $edits.Add(@($k, $labels[$k])); $steps[$k] = @(4, 60, 20, '') }
     }
     $r = [ordered]@{ labels = $labels; picker = $picker; steps = $steps; alias = [ordered]@{}; sampler = [ordered]@{}; sizeMp = [ordered]@{}
-                     engines = [ordered]@{}; defaultModel = ''; editProfile = ''; fallbackProfile = ''; preloadProfile = '' }
+                     engines = [ordered]@{}; defaultModel = ''; editProfile = ''; fallbackProfile = ''; preloadProfile = ''; editModels = $edits; upscaler = '' }
     $u = $ModelsCfg.ui
     if ($u) {
         foreach ($k in 'labels', 'steps', 'alias', 'sampler', 'sizeMp', 'engines') {
@@ -127,11 +131,11 @@ function Get-UiConfig {
             $rows = @($u['picker']); if ($rows.Count -and $rows[0] -isnot [array]) { $rows = , $rows }
             $picker.Clear(); foreach ($row in $rows) { $picker.Add(@($row)) }
         }
-        foreach ($k in 'defaultModel', 'editProfile', 'fallbackProfile', 'preloadProfile') { if ($u.Contains($k) -and $u[$k]) { $r[$k] = [string]$u[$k] } }
+        foreach ($k in 'defaultModel', 'editProfile', 'fallbackProfile', 'preloadProfile', 'upscaler') { if ($u.Contains($k) -and $u[$k]) { $r[$k] = [string]$u[$k] } }
     }
     $first = if ($picker.Count) { [string]$picker[0][0] } else { '' }
     if (-not $r.defaultModel) { $r.defaultModel = $first }
-    if (-not $r.editProfile) { $r.editProfile = $first }
+    if (-not $r.editProfile) { $r.editProfile = if ($edits.Count) { [string]$edits[$edits.Count - 1][0] } else { $first } }
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand
@@ -284,6 +288,7 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\models.ps1"   # models + storage: list, download, upload, rename, delete, use (the Manage sheet)
 . "$Root\gw\fit.ps1"      # model picks for this PC's hardware (llmfit) + a Hugging Face repo's GGUF files
 . "$Root\gw\picker.ps1"   # Studio model picks searched live (setup's Your Studio step)
+. "$Root\gw\picker-audio.ps1"   # Music and Voice picks: their engine's own models (after picker.ps1)
 . "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
 . "$Root\gw\agentguard.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
