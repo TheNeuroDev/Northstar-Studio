@@ -280,6 +280,7 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\models.ps1"   # models + storage: list, download, upload, rename, delete, use (the Manage sheet)
 . "$Root\gw\fit.ps1"      # model picks for this PC's hardware (llmfit) + a Hugging Face repo's GGUF files
 . "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
+. "$Root\gw\remote.ps1"   # optional phone and laptop access: the welcome screen's Tailscale card
 . "$Root\gw\agentguard.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
 . "$Root\gw\agentjob.ps1"
