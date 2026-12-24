@@ -556,7 +556,7 @@
             <div class="attach-row" id="attachRow"></div>
             <textarea id="chatInput" rows="1" placeholder="Message Northstar…" aria-label="Message"></textarea>
             <div class="chat-tools">
-              <button class="icon-btn" id="attachBtn" type="button" title="Attach an image" aria-label="Attach an image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
+              <button class="icon-btn" id="attachBtn" type="button" title="Attach a file" aria-label="Attach a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
               <button class="pill" id="thinkBtn" type="button" aria-pressed="false" title="Let the model reason before it answers (slower, better on hard questions)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>Think</button>
               <div class="model-pick" id="modelPick">
                 <button class="pill" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelPop" title="Switch the model Chat runs on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg><span id="modelBtnName">Local model</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -870,6 +870,9 @@
     <div class="field"><div class="label"><span>Persona</span></div><div class="seg" id="presetSeg"></div><p class="preset-note" id="presetNote"></p></div>
     <div class="field"><div class="label"><span>System prompt</span><span>this chat</span></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
     <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"><p class="hint">0.7 is the default. Lower stays close to your prompt; higher is more playful and unpredictable.</p></div>
+    <div class="field"><div class="label"><span>Attachments</span><span>every chat</span></div>
+      <div class="att-set"><label>Video frames sent<input class="text-input" type="number" id="attFrames" min="2" max="16" step="1" inputmode="numeric"></label><label>Longest audio, in seconds<input class="text-input" type="number" id="attAudio" min="10" max="600" step="10" inputmode="numeric"></label></div>
+      <p class="hint">Text, code and PDFs go to any model as text. A video goes as pictures taken across the clip, only to a model that can see; more frames show more and use more of its context. Audio goes only to a model that can hear.</p></div>
     <div class="field mem"><div class="label"><span>Memory</span><span id="memCount">every chat</span></div>
       <label class="toggle"><span><b>Use memory</b><small>Notes below are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
       <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself. Delete any note here.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
@@ -1063,7 +1066,7 @@
 </dialog>
 <input type="file" id="upFiles" multiple hidden>
 <input type="file" id="upDir" multiple webkitdirectory hidden>
-<input type="file" id="chatFile" accept="image/*" multiple hidden>
+<input type="file" id="chatFile" accept="image/*,text/*,application/pdf,.pdf,.md,.csv,.json" multiple hidden>
 <input type="file" id="imgFile" accept="image/*" hidden>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -1077,6 +1080,7 @@
 <script src="/cad.js"></script>
 <script src="/cad-open.js"></script>
 <script src="/views.js"></script>
+<script src="/chat-attach.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>
 <script src="/code.js"></script>
