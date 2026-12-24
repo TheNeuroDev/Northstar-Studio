@@ -19,6 +19,7 @@ function Get-PageConfig {
     $r = Get-UiConfig
     $r.startView = Get-StartView
     $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
+    $r.skipped = @($NorthstarCfg['skipped'] | Where-Object { $_ } | ForEach-Object { [string]$_ })   # Studio hides these modes while they have no model
     return $r
 }
 # Changes keys in northstar.json and keeps the rest. A file that exists but can't be read is left alone (it may hold

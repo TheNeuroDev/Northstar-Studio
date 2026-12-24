@@ -152,6 +152,7 @@ function Installed {
         $v[$k] = [bool]$ok
     }
     $v['edit'] = [bool]$v[$EditProfile]
+    $v['video'] = [bool]$v['video']   # no video profile in models.json: not installed (the page shows Add a model)
     $v['upscale'] = [bool](Test-Path "$Root\image-models\upscale_models\RealESRGAN_x4plus.pth.done")
     $v['voice'] = [bool](Test-Path "$Root\audio\voice\.venv\Scripts\python.exe")
     $v['speech'] = [bool](Test-Path "$Root\audio\speech\.venv\Scripts\python.exe")   # Talk: hearing + the Kokoro voice (CPU)
@@ -200,7 +201,7 @@ function Status {
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)
         answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
-        downloads = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.status -eq 'running' }).Count   # Studio says "downloading" only while one is
+        downloads = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.kind2 -ne 'llm' -and $_.status -eq 'running' }).Count   # Studio says "downloading" only while one is
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
         agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
