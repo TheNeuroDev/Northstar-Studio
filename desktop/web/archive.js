@@ -84,7 +84,7 @@ setInterval(() => {
 $('#cancelBtn').onclick = async () => {
   const id = S.activeId;
   const ct = id && S.tasks.get(id);
-  if (ct && ct.kind === 'cad') { ct.progress = 'Cancelling…'; toast('Cancelling the model…', 'info', 2200); try { await api.cadCancel(id); } catch (e) { toast(e.message, 'error'); } return; }
+  if (ct && ct.kind === 'cad') { ct.progress = 'Cancelling…'; toast('Cancelling the 3D model…', 'info', 2200); try { await api.cadCancel(id); } catch (e) { toast(e.message, 'error'); } return; }
   if (ct && ct.kind === 'clip') { ct.progress = 'Cancelling…'; if ($('#clipJob')) renderClipJob(ct); toast('Cancelling the clip job…', 'info', 2200); try { await api.clipCancel(id); } catch (e) { toast(e.message, 'error'); } return; }
   if (ct) {   // upscale, voice, music: the page stops at once; the gateway drops the result
     S.tasks.delete(id); afterWork(); pickActive(); renderQueue(); syncGo();
@@ -299,7 +299,7 @@ function reroll(it) {
 /* ---------------- archive ---------------- */
 const grid = $('#grid');
 const PAGE = 40;
-const FILTERS = [['all', 'All'], ['image', 'Images'], ['video', 'Video'], ['audio', 'Audio'], ['cad', 'Models']];
+const FILTERS = [['all', 'All'], ['image', 'Images'], ['video', 'Video'], ['audio', 'Audio'], ['cad', '3D models']];
 function buildFilters() {
   const box = $('#filters'); box.innerHTML = '';
   for (const [key, label] of FILTERS) {
@@ -452,7 +452,7 @@ function tile(it) {
       b.addEventListener('mouseleave', () => { if (v) { v.pause(); v.remove(); v = null; } });
     }
   } else if (k === 'cad') {
-    b.classList.add('cad'); const badge = el('span', 'badge'); badge.innerHTML = IC.cad + 'Model'; b.append(badge);
+    b.classList.add('cad'); const badge = el('span', 'badge'); badge.innerHTML = IC.cad + '3D model'; b.append(badge);
   } else if (it.mode === 'edit' || it.mode === 'upscale') {
     const badge = el('span', 'badge'); badge.innerHTML = it.mode === 'edit' ? IC.edit + 'Edited' : IC.upscale + '4×'; b.append(badge);
   }
@@ -716,7 +716,7 @@ function renderLbActions(it) {
     btn(IC.upscale, 'Upscale 4×', () => runUpscale(it), { disabled: big, title: big ? 'Too large to upscale 4× (limit 8192 px)' : `To ${it.width * 4} × ${it.height * 4}` });
     btn(IC.chat, 'Ask in Chat', () => { closeLb(); Chat.askAboutUrl(fileUrl(it.file)); }, { title: 'Start a chat about this image' });
   }
-  if (k === 'cad') { cadDownloads(it, box); btn(IC.edit, 'Change', () => remix(it), { title: 'Change this part in Model: describe a change or edit its dimensions' }); }
+  if (k === 'cad') { cadDownloads(it, box); btn(IC.edit, 'Change', () => remix(it), { title: 'Change this part in 3D Models: describe a change or edit its dimensions' }); }
   else btn(IC.remix, 'Remix', () => remix(it));
   if (!isAudio(it) && it.mode !== 'upscale' && k !== 'cad') btn(IC.reroll, 'Re-roll', () => reroll(it));
   btn(IC.copy, k === 'voice' ? 'Copy text' : 'Copy prompt', () => copyText(it.prompt || ''));

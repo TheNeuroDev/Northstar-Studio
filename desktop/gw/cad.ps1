@@ -1,4 +1,4 @@
-# Studio > Model: 3D CAD parts from a prompt (dot-sourced by gateway.ps1).
+# Studio > 3D Models: CAD parts from a prompt (dot-sourced by gateway.ps1).
 #
 # The Chat model (llama-server, northstar-chat) writes a CadQuery script; tools\cad_run.py builds it with
 # tools\cad_worker.py on the CPU (no GPU memory) and fixes it with the model when it fails. CadQuery lives in its own
@@ -34,7 +34,7 @@ function Cad-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'cad' 
 
 # $scriptPath: full path of an earlier model.py (a change or a rebuild) or $null. $params: a dictionary of new values or $null.
 function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [int]$limit, [bool]$check) {
-    $title = if ($prompt) { $prompt } elseif ($from) { [string]$from['prompt'] } else { 'Model' }
+    $title = if ($prompt) { $prompt } elseif ($from) { [string]$from['prompt'] } else { '3D model' }
     $t = New-Task 'cad' @{ prompt = $title; status_file = ''; dir = ''; pct = 0.0; proc = $null; cancelAt = $null; from = $(if ($from) { [string]$from['id'] } else { $null }) }
     $t.dir = Join-Path $CadJobs $t.id
     New-Item -ItemType Directory -Force -Path $t.dir | Out-Null
@@ -119,7 +119,7 @@ function Tick-Cad($t) {
     if ($s -and $s['status'] -eq 'done') {
         [void]$t.proc.WaitForExit(3000)
         $entry = Cad-Save $t $s
-        $t.progress = 'Model ready'
+        $t.progress = '3D model ready'
         Cad-DropDir $t
         Done-Task $t $entry
         return
@@ -147,7 +147,7 @@ function Tick-Cad($t) {
 function Handle-Cad($ctx, $m, $path) {
     if ($m -eq 'POST' -and $path -eq '/gw/cad') {
         $data = Read-Json $ctx
-        if (-not (Cad-Installed)) { Send-Json $ctx 409 @{ error = "The Model engine is not installed. Run $Root\tools\setup-cad.ps1 on the desktop." }; return $true }
+        if (-not (Cad-Installed)) { Send-Json $ctx 409 @{ error = "The 3D Models engine is not installed. Run $Root\tools\setup-cad.ps1 on the desktop." }; return $true }
         $prompt = ([string]$data['prompt']).Trim()
         if ($prompt.Length -gt 4000) { Send-Json $ctx 400 @{ error = 'Keep the description under 4000 characters.' }; return $true }
         $from = $null; $scriptPath = $null

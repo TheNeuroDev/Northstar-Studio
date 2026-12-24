@@ -489,9 +489,9 @@ function go(over) {
   if (mode === 'clip' && cfg.clip.source === 'file' && !(S.clipUp && S.clipUp.status === 'ready')) { shake($('#clipFile')); return; }
   if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(ta.value.trim())) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'clip' && clipTask()) { toast('A clip job is already running.', 'info'); return; }
-  if (mode === 'cad' && cadTask()) { toast('A model is already being made.', 'info'); return; }
+  if (mode === 'cad' && cadTask()) { toast('A 3D model is already being made.', 'info'); return; }
   if (mode === 'cad' && cadRebuild()) { runCad(snapshot(mode, over)); return; }   // new dimensions only: CadQuery rebuilds the script, no Chat model needed
-  if (mode === 'cad' && cfg.cad.writer && installed(mode)) { cadGo(over); return; }   // a model picked in Model settings loads first
+  if (mode === 'cad' && cfg.cad.writer && installed(mode)) { cadGo(over); return; }   // an AI model picked in 3D Models > Settings loads first
   if (!installed(mode)) { toast('That model is still downloading on your desktop.', 'info'); return; }
   const m = MODES.find(x => x.key === mode), need = needFor(mode);
   const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic, clip: runClip, cad: runCad }[mode];
@@ -665,7 +665,7 @@ function runUpscale(it) {
 
 /* ---------------- background work: sd jobs + gateway tasks ---------------- */
 const TASK_LABEL = { clip: 'Clipping', voice: 'Speaking', music: 'Composing', upscale: 'Upscaling 4×', cad: 'Modeling' };
-const TASK_TITLE = { clip: 'Video link', voice: 'Voice', music: 'Instrumental', upscale: 'Image', cad: 'Model' };
+const TASK_TITLE = { clip: 'Video link', voice: 'Voice', music: 'Instrumental', upscale: 'Image', cad: '3D model' };
 function addTask(id, kind, label, title, source) {
   S.seen.add(id);
   S.tasks.set(id, { id, kind, label, title, source, t0: Date.now(), status: 'running', stage: 'starting', progress: '', errors: 0 });
@@ -712,7 +712,7 @@ async function pump() {
           else if (d.status === 'cancelled') { S.tasks.delete(t.id); toast('Cancelled.', 'info', 2000); afterWork(); }
         } catch (e) {
           // 404: the gateway doesn't know this job, so it restarted (an update or a crash) and the job ended with it.
-          if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale', cad: 'the model' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
+          if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your desktop, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale', cad: 'the 3D model' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
           else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in your gallery.', 'error', 6000); afterWork(); }
         }
       }
@@ -756,6 +756,6 @@ async function onTaskDone(t, entry, d) {
   const it = (entry && S.gallery.find(g => g.id === entry.id)) || entry;
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
   if (t.kind === 'cad') cadAfterDone(it);   // the next prompt changes this part
-  const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: 'Model' }[t.kind] || 'Result';
+  const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: '3D model' }[t.kind] || 'Result';
   toast(`${what} saved to your desktop · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
 }

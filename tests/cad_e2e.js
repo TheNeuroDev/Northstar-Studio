@@ -1,11 +1,11 @@
-// Studio > Model (3D CAD) in the page, with a fake gateway: no desktop, no GPU, no CadQuery. Phone and desktop.
+// Studio > 3D Models (CAD) in the page, with a fake gateway: no desktop, no GPU, no CadQuery. Phone and desktop.
 //   node tests\cad_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\cad-*.png
-// Checks: the Model tab opens with its panel; Make model sends the prompt and settings (tries, time limit, check);
+// Checks: the 3D Models tab opens with its panel; Make 3D model sends the prompt and settings (tries, time limit, check);
 // a finished model shows in 3D on the canvas (the part is drawn, with its size in mm) and becomes "Starting from";
 // its dimensions show as boxes, and changing one turns the button into Rebuild, which sends only the new values
-// (no Chat model needed); New part clears it; the gallery has a Models filter, the tile opens the viewer in 3D with
+// (no Chat model needed); New part clears it; the gallery has a 3D models filter, the tile opens the viewer in 3D with
 // STEP, STL, 3MF and Script downloads; dragging and pinching the view throws nothing; a model you added can be picked
-// in Settings to write the parts, and Make model loads it as the Chat model first; Add a model opens Manage; no script errors.
+// in Settings to write the parts, and Make 3D model loads it as the Chat model first; Add a model opens Manage; no script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
@@ -107,7 +107,7 @@ function partPixels(png) {
     await page.waitForTimeout(300);
     let s = await page.evaluate(() => ({ panel: document.querySelector('.panel[data-panel="cad"]').classList.contains('on'), go: document.querySelector('#goLabel').textContent,
       from: document.querySelector('#cadFromField').hidden, hero: document.querySelector('#heroTitle').textContent }));
-    check(s.panel && s.go === 'Make model' && s.from, `${sz}: the Model tab opens its panel ("${s.hero}", button "${s.go}")`);
+    check(s.panel && s.go === 'Make 3D model' && s.from, `${sz}: the 3D Models tab opens its panel ("${s.hero}", button "${s.go}")`);
 
     // Settings go with the request
     await page.evaluate(() => { document.querySelector('.panel[data-panel="cad"] details.adv').open = true; });
@@ -117,7 +117,7 @@ function partPixels(png) {
     await page.waitForTimeout(800);
     const p1 = G.posts[0] || {};
     check(p1.prompt === 'a mounting plate with two holes' && p1.tries === 5 && p1.limit === 120 && p1.check === true && !p1.from,
-      `${sz}: Make model sends the prompt and settings (${JSON.stringify(p1)})`);
+      `${sz}: Make 3D model sends the prompt and settings (${JSON.stringify(p1)})`);
     s = await page.evaluate(() => ({ hud: document.querySelector('#hudText').textContent, go: document.querySelector('#goLabel').textContent }));
     check(/Modeling/.test(s.hud) && s.go === 'Modeling…', `${sz}: progress shows while it is made ("${s.hud}")`);
 
@@ -160,17 +160,17 @@ function partPixels(png) {
     // A typed change goes with the earlier part
     await page.fill('#cadPrompt', 'make it 8 mm thick');
     s = await page.evaluate(() => document.querySelector('#goLabel').textContent);
-    check(s === 'Change model', `${sz}: a typed change says Change model ("${s}")`);
+    check(s === 'Change 3D model', `${sz}: a typed change says Change 3D model ("${s}")`);
     await page.click('#cadFromClear');
     s = await page.evaluate(() => ({ from: document.querySelector('#cadFromField').hidden, go: document.querySelector('#goLabel').textContent }));
-    check(s.from && s.go === 'Make model', `${sz}: New part clears "Starting from"`);
+    check(s.from && s.go === 'Make 3D model', `${sz}: New part clears "Starting from"`);
 
-    // Gallery: Models filter, tile, viewer
+    // Gallery: 3D models filter, tile, viewer
     await page.evaluate(() => document.querySelector('#filters [data-key="cad"]').click());
     await page.waitForTimeout(300);
     s = await page.evaluate(() => ({ tiles: [...document.querySelectorAll('#grid .tile')].map(t => t.dataset.id), n: document.querySelector('#filters [data-key="cad"] .n').textContent,
       badge: (document.querySelector('#grid .tile.cad .badge') || {}).textContent }));
-    check(s.tiles.join() === PART.id && s.n === '1' && s.badge === 'Model', `${sz}: the Models filter shows only models (${s.tiles.join()}, badge ${s.badge})`);
+    check(s.tiles.join() === PART.id && s.n === '1' && s.badge === '3D model', `${sz}: the 3D models filter shows only models (${s.tiles.join()}, badge ${s.badge})`);
     await page.evaluate(() => document.querySelector('#grid .tile.cad').click());
     await page.waitForTimeout(1500);
     s = await page.evaluate(() => ({ cad: !document.querySelector('#lbCad').hidden, img: !document.querySelector('#lbImg').hidden, dims: (document.querySelector('#lbCad .cad-dims') || {}).textContent,
@@ -188,13 +188,13 @@ function partPixels(png) {
     await page.evaluate(() => [...document.querySelectorAll('#lbActions .btn')].find(b => b.textContent.trim() === 'Change').click());
     await page.waitForTimeout(500);
     s = await page.evaluate(() => ({ mode: document.querySelector('#modes [data-mode="cad"]').getAttribute('aria-selected'), from: !document.querySelector('#cadFromField').hidden, lb: document.querySelector('#lb').open }));
-    check(s.mode === 'true' && s.from && !s.lb, `${sz}: Change in the viewer opens Model starting from the part`);
+    check(s.mode === 'true' && s.from && !s.lb, `${sz}: Change in the viewer opens 3D Models starting from the part`);
     // Another item takes the canvas: the 3D view goes away
     await page.evaluate(() => { showEntry(S.gallery.find(g => g.kind === 'image')); });
     s = await page.evaluate(() => ({ on: document.querySelector('#cadStage').classList.contains('on'), cv: !!document.querySelector('#cadStage canvas') }));
     check(!s.on && !s.cv, `${sz}: showing a picture removes the 3D view`);
 
-    // A model you added writes the parts: pick it in Settings; Make model loads it as the Chat model, then runs
+    // A model you added writes the parts: pick it in Settings; Make 3D model loads it as the Chat model, then runs
     await page.evaluate(() => { cadUse(null); document.querySelector('.panel[data-panel="cad"] details.adv').open = true; });
     await page.waitForTimeout(600);
     s = await page.evaluate(() => [...document.querySelectorAll('#cadWriter option')].map(o => o.textContent));
@@ -207,7 +207,7 @@ function partPixels(png) {
     await page.fill('#cadPrompt', 'a spacer, 12 mm outside, 5.3 mm hole, 15 mm long');
     await page.click('#goBtn'); await page.waitForTimeout(2500);
     check(G.calls.join() === 'use-model:cad-coder.gguf,load:llm,cad' && (G.posts[G.posts.length - 1] || {}).prompt === 'a spacer, 12 mm outside, 5.3 mm hole, 15 mm long',
-      `${sz}: Make model loads the picked model first, then starts (${G.calls.join(', ')})`);
+      `${sz}: Make 3D model loads the picked model first, then starts (${G.calls.join(', ')})`);
     G.tasks['cad_t' + G.posts.length] = { status: 'failed', error: 'test stop' }; G.running = [];
     await page.waitForTimeout(2200);
     // Picked model already running: no switch

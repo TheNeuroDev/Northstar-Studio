@@ -1,4 +1,4 @@
-"""Build one CadQuery script for Studio > Model and export it. Started by cad_run.py, one process per try.
+"""Build one CadQuery script for Studio > 3D Models and export it. Started by cad_run.py, one process per try.
 
     python -I cad_worker.py <script.py> <out folder> [--params <json file>] [--no-check]
 

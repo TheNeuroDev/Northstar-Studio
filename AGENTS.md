@@ -114,7 +114,7 @@ A self-hosted, private AI studio that runs on the user's own PC, with whatever t
 - **A second machine for development**: deploy changes and run backups over SSH.
 
 Modes (left rail; bottom tab bar on phones):
-- **Studio**: Image, Edit, Video (experimental placeholder), Voice, Music, Clip (a YouTube link or an uploaded video in, captioned short clips out, with a downloads list), Model (a 3D CAD part from a description: the Chat model, or any model the user added and picked in Model > Settings, writes a CadQuery script, the CPU builds it into STEP, STL, 3MF and GLB, with a 3D view and editable dimensions; no model is bundled), plus an archive.
+- **Studio**: Image, Edit, Video (experimental placeholder), Voice, Music, Clip (a YouTube link or an uploaded video in, captioned short clips out, with a downloads list), 3D Models (a CAD part from a description: the Chat model, or any model the user added and picked in 3D Models > Settings, writes a CadQuery script, the CPU builds it into STEP, STL, 3MF and GLB, with a 3D view and editable dimensions; no model is bundled), plus an archive.
 - **Chat**: private chat with the local LLM (history on the host PC, Think toggle, image attach, "To Studio", long-term memory shared with Code: notes the user saves, or the model saves by itself when "Save automatically" is on, are given to the model in every chat).
 - **Code**: OpenCode embedded in the page, one folder per project. **Limitation:** the page only embeds it over an HTTPS tailnet address (`https://<publicHost>:8443/`), not over plain `http://127.0.0.1`. A one-PC user who wants Code still needs Tailscale installed on that PC and opens the tailnet address in their own browser. Studio and Chat need no Tailscale.
 
@@ -150,7 +150,7 @@ If the host PC is remote or unattended, breaking Tailscale or SSH can lock every
 | `C:\AI\models\`, `C:\AI\image-models\` | Model files. |
 | `C:\AI\archive\deploy-<stamp>\` | Live files saved before each deploy (rollback source). |
 | `C:\AI\clip\` | Clip engine (optional, `tools\setup-clip.ps1`): autoclip source, its venv, Whisper model (`hf\`), `uploads\` (videos uploaded from the page, deleted when their job ends, after 6 hours unused, or on gateway start) and `home\` (config.json, downloaded videos, work files, exports; every job's copies there are deleted when it ends, and leftovers when the gateway starts). Keep it out of any synced folder. Finished clips are copied to the Studio folder. |
-| `C:\AI\cad\` | Model engine (optional, `tools\setup-cad.ps1`): CadQuery's venv (`.venv\`) and `jobs\` (one work folder per running job, deleted when it ends and on gateway start). Finished parts are copied to the Studio folder. |
+| `C:\AI\cad\` | 3D Models engine (optional, `tools\setup-cad.ps1`): CadQuery's venv (`.venv\`) and `jobs\` (one work folder per running job, deleted when it ends and on gateway start). Finished parts are copied to the Studio folder. |
 | `C:\AI\code-home\` | Empty on purpose: OpenCode starts here so a session without a project sees nothing. |
 | `%ProgramData%\opencode\` | OpenCode 2's system config: `opencode.json`, `northstar-rules.md` (house rules), `plugins\`. Locked to administrators (and the Northstar user after `tools\setup-no-admin.ps1`; the agent user only reads it), and it outranks every user and project config. **Rewritten by `mode.ps1 code` / `ocsync`** from `code-settings.json`: change that, not these files. |
 
@@ -168,7 +168,7 @@ Data folders can be moved with `C:\AI\config\paths.json` (see `desktop\config\pa
 | Voice (Chatterbox-Turbo) | `mode.ps1 voice` | 8002 |
 | Music (ACE-Step 1.5) | `mode.ps1 music` | 8001 |
 | Clip (autoclip via `tools\clip_run.py`) | started per job by the gateway (`gw\clip.ps1`) | none |
-| Model (CadQuery via `tools\cad_run.py`, `tools\cad_worker.py`) | started per job by the gateway (`gw\cad.ps1`) | none |
+| 3D Models (CadQuery via `tools\cad_run.py`, `tools\cad_worker.py`) | started per job by the gateway (`gw\cad.ps1`) | none |
 
 Avoid port 8080 (often taken by other vendors' services). Models don't start at boot; the page starts them on demand.
 
@@ -184,7 +184,7 @@ One GPU engine at a time; switching stops the others. Chat and Code share one ll
 | Voice | the voice engine integrated in `desktop\audio\voice_server.py` | Chatterbox-Turbo |
 | Music | the music engine installed by `setup-audio.ps1` | ACE-Step 1.5 |
 | Clip | autoclip (github.com/artbyjazi/autoclip, MIT), faster-whisper, and the Chat model through llama-server (OpenAI-compatible, `northstar-chat`) | Whisper large-v3-turbo on the GPU beside the chat model (~11.7 GB of 12 GB used) |
-| Model (3D CAD) | CadQuery (Apache-2.0) on the CPU, and a GGUF through llama-server (`northstar-chat`) to write each script: the Chat model, or one picked in Model > Settings (it loads as the Chat model, through `/gw/models/use`) | no GPU memory of its own: it uses the Chat model that is already loaded |
+| 3D Models (CAD) | CadQuery (Apache-2.0) on the CPU, and a GGUF through llama-server (`northstar-chat`) to write each script: the Chat model, or one picked in 3D Models > Settings (it loads as the Chat model, through `/gw/models/use`) | no GPU memory of its own: it uses the Chat model that is already loaded |
 | Chat / Code | a llama.cpp GGUF (+ optional vision projector) | a Qwen3.6-family MoE, 128K ctx, ~35-45 tok/s on a 12 GB card |
 
 **Do not copy the right-hand column.** It is one person's picks for one GPU at one moment. Choose models by researching current options for *this* user's hardware (`docs/INSTALL-MODELS.md`). Be aware how much of this is functional code rather than configuration: the LLM is fully configurable (`chat-model.json` / `code-model.json`), and so are the image profiles and the preloaded image model (`models.json`, see `desktop\config\models.example.json`). The page's image picker, labels, step ranges, sampler settings and sizes come from the same file through `/gw/ui.js` (the optional `ui` block; without it the picker is built from your profiles). Only voice and music are wired to specific engines (`voice_server.py`, `setup-audio.ps1`): other audio engines mean code changes, though the names the page shows can be set under `ui.engines`.
@@ -228,7 +228,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Studio composer, sources, voices, Run, Clip upload, background jobs | `studio.js` | `base.css`, `studio.css` | `tasks.ps1` (upscale/voice/music), `gallery.ps1` (image jobs) |
 | Stage, audio cards, remix, Archive grid + select, clip library, viewer | `archive.js` | `studio.css`, `select.css`, `clip.css` | `gallery.ps1`, `routes.ps1` (`/gw/delete`, `/gw/restore`, trash) |
 | Clip mode | `studio.js`, `archive.js`, `clip-ai.js` | `clip.css`, `clip-ai.css` | `clip.ps1`, `..\tools\clip_run.py` |
-| Model mode (3D CAD): panel, 3D viewer (plain WebGL), stage + viewer views | `cad.js` (hooks in `studio.js`, `archive.js`) | `cad.css` | `cad.ps1`, `..\tools\cad_run.py` (Chat model loop), `..\tools\cad_worker.py` (script check, build, export) |
+| 3D Models mode (CAD): panel, 3D viewer (plain WebGL), stage + viewer views | `cad.js` (hooks in `studio.js`, `archive.js`) | `cad.css` | `cad.ps1`, `..\tools\cad_run.py` (Chat model loop), `..\tools\cad_worker.py` (script check, build, export) |
 | View switching (Studio / Chat / Code), boot screen, rail | `views.js` | `views.css`, `rail.css` | `engines.ps1` (`/gw/use`) |
 | Chat + markdown `md()` | `chat.js` | `chat.css` | `routes.ps1` (`/gw/chats*`), `llmstream.ps1` (`/llm/*`), `memory.ps1` |
 | Code view, workspace, files, settings, add-ons | `code.js` | `code.css` | `code.ps1`, `agentguard.ps1`, `agentjob.ps1`, `..\tools\code-gate.js`, `..\mode.ps1` (OpenCode config) |

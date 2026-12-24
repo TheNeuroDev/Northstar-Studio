@@ -1,4 +1,4 @@
-# Installs the Model engine for Studio > Model: CadQuery (github.com/CadQuery/cadquery, Apache-2.0) in its own Python
+# Installs the 3D Models engine for Studio > 3D Models: CadQuery (github.com/CadQuery/cadquery, Apache-2.0) in its own Python
 # environment in C:\AI\cad. It builds 3D CAD parts on the CPU with the OpenCascade kernel (the one FreeCAD uses), so
 # it needs no GPU memory. The scripts it builds are written by your own Chat model (llama-server, northstar-chat):
 # nothing leaves this PC and nothing else is downloaded at run time.
@@ -29,4 +29,4 @@ Write-Host "2/3 CadQuery $Version (a few hundred MB to download the first time)"
 Write-Host '3/3 test: build a sample part and export STEP, STL and 3MF'
 & $Py -I "$Root\tools\cad_worker.py" --selftest "$Dir\jobs\selftest"; if ($LASTEXITCODE) { throw 'the sample part did not build: see the lines above' }
 Remove-Item -Recurse -Force "$Dir\jobs\selftest" -ErrorAction SilentlyContinue
-Write-Host 'Done. Studio > Model is ready (it uses the Chat model to write each part).'
+Write-Host 'Done. Studio > 3D Models is ready (it uses the Chat model to write each part).'

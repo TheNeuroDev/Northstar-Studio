@@ -1,6 +1,6 @@
-"""Run one Studio > Model job: the local Chat model writes a CadQuery script, cad_worker.py builds it.
+"""Run one Studio > 3D Models job: the local Chat model writes a CadQuery script, cad_worker.py builds it.
 
-Started by the gateway (gw\\model.ps1) with the Model engine's own Python (<Northstar>\\cad\\.venv, made by
+Started by the gateway (gw\\cad.ps1) with the 3D Models engine's own Python (<Northstar>\\cad\\.venv, made by
 tools\\setup-cad.ps1):
 
     python -I -u cad_run.py --status <status.json> --job <job folder> [--tries 3] [--limit 60] [--no-check]
@@ -197,7 +197,7 @@ def run(a: argparse.Namespace) -> int:
             r = build(out / "input.py", out, Path(params_file) if params_file else None, a.limit, a.check, job)
             if not r.get("ok"):
                 raise RuntimeError(r.get("error") or "the build failed")
-            job.write(status="done", stage="done", message="Model ready", progress=1.0, result=r | {"dir": str(out)})
+            job.write(status="done", stage="done", message="3D model ready", progress=1.0, result=r | {"dir": str(out)})
             return 0
         msgs = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": CHANGE.format(script=old.strip(), prompt=prompt) if old else prompt}]
@@ -216,7 +216,7 @@ def run(a: argparse.Namespace) -> int:
                       progress=0.05 + 0.9 * (frac + 0.6 / a.tries))
             r = build(out / "input.py", out, None, a.limit, a.check, job)
             if r.get("ok"):
-                job.write(status="done", stage="done", message="Model ready", progress=1.0, result=r | {"dir": str(out)})
+                job.write(status="done", stage="done", message="3D model ready", progress=1.0, result=r | {"dir": str(out)})
                 return 0
             last_err = r.get("error") or "unknown error"
             (out / "error.txt").write_text(last_err, encoding="utf-8")

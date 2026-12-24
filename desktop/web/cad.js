@@ -1,4 +1,4 @@
-// Northstar page: Studio > Model (3D CAD): the composer panel, the 3D viewer, the stage and viewer views of a model.
+// Northstar page: Studio > 3D Models (CAD): the composer panel, the 3D viewer, the stage and viewer views of a model.
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 // Gateway: gw\cad.ps1 (POST /gw/cad). A model item (kind 'cad') has file (STEP), files {step, stl, 3mf, glb, py},
 // mesh (the preview, from tools\cad_worker.py: {pos, idx, edges, min, max} in mm), thumb (a line drawing), params, bbox.
@@ -235,11 +235,11 @@ function cadSync() {   // called by syncComposer
     }
   }
   if (cfg.mode === 'cad' && !cadModelsAsked) { cadModelsAsked = true; cadLoadModels(); }
-  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? 'The Model engine is not installed on your desktop yet (run tools\\setup-cad.ps1 in the Northstar folder).' : '');
+  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? 'The 3D Models engine is not installed on your desktop yet (run tools\\setup-cad.ps1 in the Northstar folder).' : '');
 }
 /* ----- the model that writes the parts: your Chat model, or any model you added (Manage > Models & files) ----- */
 // Nothing is bundled: the list is the GGUF files in your models folder. A picked model loads as the Chat model when
-// you press Make model (the same switch as Chat's model picker), and stays the Chat model until you switch back.
+// you press Make 3D model (the same switch as Chat's model picker), and stays the Chat model until you switch back.
 let cadModels = null, cadModelsAsked = false;   // the last /gw/code/models answer
 async function cadLoadModels() {
   const sel = $('#cadWriter');
@@ -258,19 +258,19 @@ async function cadLoadModels() {
 }
 function cadWriterNote() {
   const w = cfg.cad.writer, m = w && cadModels && (cadModels.models || []).find(x => x.file === w);
-  $('#cadWriterNote').textContent = w ? `${m ? m.name : 'This model'} loads as your Chat model when you press Make model, and stays your Chat model until you switch back.`
-    : 'Uses whichever Chat model is loaded. To use a model made for CAD, add it with Add a model, then pick it here.';
+  $('#cadWriterNote').textContent = w ? `${m ? m.name : 'This model'} loads as your Chat model when you press Make 3D model, and stays your Chat model until you switch back.`
+    : 'Uses whichever Chat model is loaded. To use an AI model made for CAD, add it with Add an AI model, then pick it here.';
 }
 // Before a prompt runs: load the picked model if it isn't the one running. true = go on (ensure() waits for the load).
 async function cadWriterReady() {
   const w = cfg.cad.writer; if (!w) return true;
   let d; try { d = await req('/gw/code/models'); } catch (e) { toast('Could not read your models: ' + e.message, 'error', 6000); return false; }
   const m = (d.models || []).find(x => x.file === w && x.complete);
-  if (!m) { cfg.cad.writer = ''; save(); cadLoadModels(); toast('The model picked in Model settings is gone, so it is back to your Chat model. Press Make model again.', 'error', 7000); return false; }
+  if (!m) { cfg.cad.writer = ''; save(); cadLoadModels(); toast('The AI model picked in 3D Models settings is gone, so it is back to your Chat model. Press Make 3D model again.', 'error', 7000); return false; }
   await refreshStatus();
   const st = S.st || {}, running = st.engine === 'llm' || st.engine === 'code';
   if (d.chat === w && (!running || st.chat_model === m.name)) return true;   // set already: ensure() loads it if needed
-  if (st.answering) { toast('A Chat answer is still being written. Let it finish, then press Make model.', 'error', 6000); return false; }
+  if (st.answering) { toast('A Chat answer is still being written. Let it finish, then press Make 3D model.', 'error', 6000); return false; }
   try {
     if (d.chat !== w) await post('/gw/models/use', { role: 'chat', path: w });
     await api.use('llm', '', false);
@@ -302,7 +302,7 @@ function cadGoLabel() {   // [label, sub, disabled] for syncGo, or null to use t
   const it = cadFrom();
   if (!it) return null;
   if (!T.cad.value.trim()) return Object.keys(cadParams).length ? ['Rebuild', 'no AI needed', false] : ['Change a dimension or describe a change', '', true];
-  return ['Change model', '', false];
+  return ['Change 3D model', '', false];
 }
 async function runCad(s) {
   const it = cadFrom();
@@ -310,9 +310,9 @@ async function runCad(s) {
   if (it) { body.from = it.id; if (Object.keys(cadParams).length) body.params = Object.assign({}, cadParams); }
   try {
     const r = await api.cad(body);
-    addTask(r.task, 'cad', 'Modeling', body.prompt || (it ? 'Rebuild: ' + itemTitle(it) : 'Model'));
+    addTask(r.task, 'cad', 'Modeling', body.prompt || (it ? 'Rebuild: ' + itemTitle(it) : '3D model'));
   } catch (e) {
-    if (e.status === 409 && e.message === 'needs-llm') { toast('The Chat model stopped before the job started. Press Make model again.', 'error', 6000); pollStatusSoon(); return; }
+    if (e.status === 409 && e.message === 'needs-llm') { toast('The Chat model stopped before the job started. Press Make 3D model again.', 'error', 6000); pollStatusSoon(); return; }
     toast('Could not start: ' + e.message, 'error', 6000); pollStatusSoon();
   }
 }

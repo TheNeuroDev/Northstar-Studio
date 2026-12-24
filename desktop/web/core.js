@@ -68,7 +68,7 @@ const MODES = [
   { key: 'voice', label: 'Voice', icon: IC.voice, go: 'Speak', verb: 'clip' },
   { key: 'music', label: 'Music', icon: IC.music, go: 'Compose', verb: 'song' },
   { key: 'clip', label: 'Clip', icon: IC.clip, go: 'Make clips', verb: 'clip job' },
-  { key: 'cad', label: 'Model', icon: IC.cad, go: 'Make model', verb: 'model' }
+  { key: 'cad', label: '3D Models', icon: IC.cad, go: 'Make 3D model', verb: '3D model' }
 ];
 const HERO = {
   image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.'],

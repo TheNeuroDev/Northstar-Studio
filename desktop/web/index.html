@@ -397,7 +397,7 @@
         </div>
       </div>
 
-      <!-- MODEL (3D CAD, cad.js) -->
+      <!-- 3D MODELS (CAD, cad.js) -->
       <div class="panel" data-panel="cad" role="tabpanel">
         <div class="panel-head"><h2>Make <em>a part</em></h2><span class="model">CadQuery · your Chat model</span></div>
         <div class="field cad-from" id="cadFromField" hidden>
@@ -417,7 +417,7 @@
               <button class="tool right" data-clear="cadPrompt" type="button">Clear</button>
             </div>
           </div>
-          <p class="hint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the model picked in Settings.</p>
+          <p class="hint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
         </div>
         <div class="field" id="cadParamsField" hidden>
           <div class="label"><span>Dimensions</span><span>mm · change one and press Rebuild</span></div>
@@ -427,8 +427,8 @@
           <summary>Settings <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
           <div class="adv-body">
           <div class="field">
-            <div class="label"><span>Model that writes the parts</span><button class="tool" id="cadAddModel" type="button">Add a model</button></div>
-            <select id="cadWriter" class="cad-select" aria-label="Model that writes the parts"><option value="">Your Chat model</option></select>
+            <div class="label"><span>AI model that writes the parts</span><button class="tool" id="cadAddModel" type="button">Add an AI model</button></div>
+            <select id="cadWriter" class="cad-select" aria-label="AI model that writes the parts"><option value="">Your Chat model</option></select>
             <p class="hint" id="cadWriterNote"></p>
           </div>
           <div class="field">
