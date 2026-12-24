@@ -37,7 +37,7 @@ and paste back, one at a time, and say what each does. Useful ones:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:1240/gw/status | ConvertTo-Json -Depth 4   # what runs on the GPU, errors
-Get-Content C:\AI\logs\gateway.log -Tail 40                                    # the gateway's last events
+Get-Content C:\Northstar\Engine\logs\gateway.log -Tail 40                                    # the gateway's last events
 nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv   # GPU memory in use
 ```
 

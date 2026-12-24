@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\rollback.ps1 latest       # the newest backup
 #   powershell -ExecutionPolicy Bypass -File scripts\rollback.ps1 deploy-20261206-101500 [-Yes]
 #
-# A backup holds the live files from just before that deploy (C:\AI\archive\deploy-<stamp>\):
+# A backup holds the live files from just before that deploy (C:\Northstar\Engine\archive\deploy-<stamp>\):
 # *.ps1, web\, gw\, tools\ scripts, audio\ scripts. Files a later deploy added are left in place.
 # The current live files are saved first as deploy-<stamp>-before-rollback, so a rollback can be undone.
 param([string]$Backup, [switch]$Yes)
@@ -12,7 +12,7 @@ param([string]$Backup, [switch]$Yes)
 $ErrorActionPreference = 'Stop'
 $Northstar = . (Join-Path $PSScriptRoot 'northstar-config.ps1')
 $DesktopHost = $Northstar.desktopSsh
-$DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (default C:\AI)
+$DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (default C:\Northstar\Engine)
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $Local = [bool]$Northstar.desktopLocal   # running on the desktop itself: no SSH
 function Remote($script) {

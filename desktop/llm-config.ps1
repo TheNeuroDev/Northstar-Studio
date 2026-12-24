@@ -1,6 +1,6 @@
-# C:\AI\llm-config.ps1 - which model llama-server runs for Chat and for Code. Dot-sourced by mode.ps1 and gateway.ps1.
+# C:\Northstar\Engine\llm-config.ps1 - which model llama-server runs for Chat and for Code. Dot-sourced by mode.ps1 and gateway.ps1.
 #
-# C:\AI\config\chat-model.json and C:\AI\config\code-model.json (copy desktop\config\*-model.example.json; only
+# C:\Northstar\Engine\config\chat-model.json and C:\Northstar\Engine\config\code-model.json (copy desktop\config\*-model.example.json; only
 # 'gguf' is required: Northstar ships no model and prefers none. Missing fields fall back to neutral values below):
 #   name        label shown in Northstar and OpenCode
 #   gguf        model file;  mmproj  vision projector ("" = none; defaults to none when gguf is set)
@@ -183,7 +183,7 @@ function Save-LlmState($s) {
 }
 function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; Save-LlmState $s } }
 
-# Where Northstar keeps its files: C:\AI\config\paths.json {code, studio, chats} (every field optional).
+# Where Northstar keeps its files: C:\Northstar\Engine\config\paths.json {code, studio, chats} (every field optional).
 #   code    Northstar Code thread folders (one folder per thread; OpenCode is fenced to the open one)
 #   studio  Studio outputs: images, video, voice, music, thumbnails, gallery.jsonl
 #   chats   Chat history (c_*.json)
@@ -200,7 +200,7 @@ function Get-NorthstarPaths {
     return $p
 }
 
-# Your own settings: C:\AI\config\northstar.json (copy config\northstar.example.json). Not in git.
+# Your own settings: C:\Northstar\Engine\config\northstar.json (copy config\northstar.example.json). Not in git.
 #   publicHost  the desktop's tailnet name (https://<publicHost>/ is the page)
 function Get-NorthstarCfg {
     $f = "$LlmCfgDir\northstar.json"
@@ -226,7 +226,7 @@ function Get-NorthstarLimits($cfg) {
     return $l
 }
 
-# C:\AI\config\models.json: your image/video model profiles and the model sd-server preloads
+# C:\Northstar\Engine\config\models.json: your image/video model profiles and the model sd-server preloads
 # (see config\models.example.json and docs/INSTALL-MODELS.md). Returns @{ profiles; preload; ui; error }.
 # Missing file or bad JSON gives empty profiles/preload and a warning in 'error'; callers decide what that means.
 function ConvertTo-OrderedTable($o) {
@@ -250,7 +250,7 @@ function Get-ModelsCfg {
     return $r
 }
 
-# C:\AI\config\code-settings.json: what the Code agent (OpenCode) may do. The page's Code > Settings tab writes it;
+# C:\Northstar\Engine\config\code-settings.json: what the Code agent (OpenCode) may do. The page's Code > Settings tab writes it;
 # mode.ps1 (Sync-OpenCodeConfig) turns it into OpenCode's permissions and MCP add-ons. Not in git.
 #   websearch  true|false      web search tool (OpenCode's built-in web search)                      default true
 #   webfetch   true|false      read web pages and links the user pastes                             default true
@@ -275,7 +275,7 @@ function Get-ModelsCfg {
 #   studio     true|false      the agent may run Studio jobs (image, voice, music; gw\agentjob.ps1): its code model
 #                              is unloaded while the job runs, then it gets the result and carries on    default true
 #   github     true|false      GitHub add-on (GitHub's MCP server, read-only): browse repos without cloning.
-#                              Needs a token in C:\AI\secrets\github-token.txt (docs/SECRETS.md)   default false
+#                              Needs a token in C:\Northstar\Engine\secrets\github-token.txt (docs/SECRETS.md)   default false
 #   mcp        { name: {...} } MCP add-ons, passed to OpenCode's "mcp" config (Build-OcMcp below):
 #                              type 'remote' + url, or 'local' + command (a program on this PC, run with the
 #                              agent's rights); both can be added from the page (Code > Settings > Add).

@@ -1,4 +1,4 @@
-# C:\AI\gw\llmstream.ps1 - dot-sourced by C:\AI\gateway.ps1 (shares its variables and functions).
+# C:\Northstar\Engine\gw\llmstream.ps1 - dot-sourced by C:\Northstar\Engine\gateway.ps1 (shares its variables and functions).
 # ---------------- Chat answers that survive a dropped connection ----------------
 # A phone that locks, switches apps or changes network drops its connection mid-answer. So the answer is read
 # from llama-server by a background "pump" that keeps every SSE line in memory, and the page reads it from here,

@@ -11,7 +11,7 @@
 #                        tries 1-5 (default 3), limit 10-600 s per build (default 60), check false = skip the
 #                        script check (the script still runs with only CadQuery and math).
 #   POST /gw/cad/cancel  {task}
-# One Model job at a time. Logs: C:\AI\logs\cad-<task>.log. Work folders: <Northstar>\cad\jobs\<task> (removed when
+# One Model job at a time. Logs: C:\Northstar\Engine\logs\cad-<task>.log. Work folders: <Northstar>\cad\jobs\<task> (removed when
 # the job ends; all of them when the gateway starts).
 
 $CadDir = "$Root\cad"

@@ -1,5 +1,5 @@
 {
-  "_readme": "Copy to C:\\AI\\config\\northstar.json on the desktop (not deployed by deploy.ps1, not in git). Restart the gateway after changing it.",
+  "_readme": "Copy to C:\\Northstar\\Engine\\config\\northstar.json on the desktop (not deployed by deploy.ps1, not in git). Restart the gateway after changing it.",
   "publicHost": "YOUR-DESKTOP.YOUR-TAILNET.ts.net",
   "brand": { "appName": "Northstar", "shortName": "Northstar", "slug": "northstar", "accent": "" },
   "_look_readme": "brand.accent: your own color as #rrggbb, empty = the built-in colors. startView: studio, chat, code, or empty = where you left off. setupDone: true = the welcome screen does not open by itself. The welcome screen sets these.",

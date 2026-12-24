@@ -1,5 +1,5 @@
 # Break-out test for the agent user (tools\setup-agent-user.ps1). Run in an administrator PowerShell:
-#   powershell -ExecutionPolicy Bypass -File C:\AI\tools\agent-sandbox-test.ps1
+#   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\agent-sandbox-test.ps1
 # Runs agent-sandbox-probe.ps1 as NorthstarAgent through its own scheduled task (Code's workspace stops for about
 # 20 seconds and starts again). Exit code 0 = every wall held. The gateway probes count only while the gateway runs.
 $ErrorActionPreference = 'Stop'
