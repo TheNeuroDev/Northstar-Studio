@@ -1,4 +1,4 @@
-# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, body limit, path guard, model
+# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, allowed host names, body limit, path guard, model
 # download targets, junction-safe project listing and zip, import size limit, hashed script/style links.
 # No desktop, no engines.   powershell -File tests\audit_guards_test.ps1 [-Net]
 # -Net also imports a tiny public GitHub repository with a 100-byte limit (needs the internet).
@@ -31,6 +31,11 @@ try {
     Check 'the Code workspace (port 8443) is refused' (-not (Same-Origin 'https://desk.example.ts.net:8443' 'desk.example.ts.net'))
     Check 'a rebound host name is refused' (-not (Same-Origin 'http://evil.example' 'evil.example'))
     Check 'a sandboxed page (null origin) is refused' (-not (Same-Origin 'null' 'null'))
+    # ---- host names (DNS rebinding) ----
+    Check 'this PC and the tailnet name are answered' ((Host-Allowed '127.0.0.1:1240') -and (Host-Allowed 'localhost:1240') -and (Host-Allowed 'desk.example.ts.net') -and (Host-Allowed 'localhost'))
+    Check 'a rebound host name is not answered' (-not (Host-Allowed 'evil.example') -and -not (Host-Allowed 'evil.example:1240') -and -not (Host-Allowed 'localhost.evil.example'))
+    Check 'a look-alike tailnet name is not answered' (-not (Host-Allowed 'desk.example.ts.net.evil.example') -and -not (Host-Allowed 'xdesk.example.ts.net'))
+    Check 'no Host header is not answered' (-not (Host-Allowed '') -and -not (Host-Allowed $null))
 
     # ---- path guard ----
     [IO.File]::WriteAllText("$tmp\outside\secret.txt", 'secret'); [IO.File]::WriteAllText("$CodeRoot\demo\sub\a.txt", 'a')
