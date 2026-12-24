@@ -2,7 +2,8 @@
 // Fake gateway, no desktop, no GPU.   node tests\studio_titles_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
 // Checks, at phone, narrow desktop (the 360 px composer) and wide desktop, for every Studio card: there is a bold title,
 // it stays on one line (no "Edit / an / image" one word per line), the model name beside or under it stays inside the
-// card, and every field label's two parts stay on one line each and inside the card. No script errors.
+// card, every field label's parts stay inside the card, a label's description sits on its own line under it, and no text
+// is smaller than 11 px. No script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium } = pw;
 const fs = require('fs'), path = require('path');
@@ -57,7 +58,14 @@ const gateway = async route => {
             const b = s.getBoundingClientRect();
             if (b.right > box.right + 1) bad.push(`label "${l.textContent.trim().slice(0, 30)}" sticks out`);
             if (s === l.firstElementChild && lines(s) > 1) bad.push(`label "${s.textContent.trim()}" wraps`);
+            // A description (<small>) sits on its own line under the label, never squeezed beside it.
+            if (s.tagName === 'SMALL' && s.textContent.trim() && b.top < l.firstElementChild.getBoundingClientRect().bottom - 1) bad.push(`"${s.textContent.trim().slice(0, 30)}" not under its label`);
           }
+        }
+        // Readable sizes: no text in a card smaller than 11 px.
+        for (const e of p.querySelectorAll('*')) {
+          if (!e.offsetParent || ![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+          const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 11) { bad.push(`"${e.textContent.trim().slice(0, 24)}" is ${fs}px`); break; }
         }
         if (!was) p.classList.remove('on');
         out.push({ name, bad });

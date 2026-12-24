@@ -55,7 +55,7 @@
 .clip-play:hover i { background: rgba(0,0,0,.12); }
 .clip-info { display: grid; gap: 3px; min-width: 0; }
 .clip-info b { font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.clip-info small { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+.clip-info small { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .clip-hook { font-size: 12px; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .clip-dl { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; transition: background .2s, border-color .2s; }
 .clip-dl:hover, .clip-dl:focus-visible { background: var(--surface-3); border-color: color-mix(in srgb, var(--rose) 45%, transparent); }

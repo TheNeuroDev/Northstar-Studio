@@ -1,9 +1,9 @@
 /* Northstar page: Code view and its tabs, then phone/desktop rules for all views. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
 /* ---------- code ---------- */
 .codev { grid-template-columns: minmax(0, 1fr); padding: 10px clamp(16px, 3vw, 36px) 40px; max-width: 1180px; margin: 0 auto; min-height: calc(100dvh - var(--top-h, 64px) - var(--tab-h)); align-content: start; gap: 26px; }
-.code-hero { position: relative; overflow: hidden; text-align: center; padding: clamp(34px, 6vw, 64px) clamp(22px, 5vw, 56px); border-radius: var(--r-lg); border: 1px solid var(--line);
+.code-hero { container-type: inline-size; position: relative; overflow: hidden; text-align: center; padding: clamp(34px, 6vw, 64px) clamp(22px, 5vw, 56px); border-radius: var(--r-lg); border: 1px solid var(--line);
   background: radial-gradient(90% 120% at 100% 0%, rgba(141,107,255,.16), transparent 60%), radial-gradient(70% 90% at 0% 100%, rgba(255,140,80,.10), transparent 60%), linear-gradient(180deg, rgba(20,20,28,.72), rgba(12,12,17,.72)); }
-.code-hero h1 { margin: 20px 0 12px; font-weight: 600; font-size: clamp(36px, 5vw, 64px); line-height: .98; letter-spacing: -.045em; }
+.code-hero h1 { margin: 20px 0 12px; font-weight: 600; font-size: clamp(30px, 7cqi, 64px); overflow-wrap: break-word; line-height: .98; letter-spacing: -.045em; }
 .code-hero h1 em { font-family: var(--serif); font-weight: 400; font-style: italic; letter-spacing: -.02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
 .code-hero p { margin: 0 auto 26px; max-width: 520px; color: var(--muted); font-size: 15.5px; }
 .code-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
@@ -115,7 +115,7 @@
 .ws-menu .occ-row button.occ-open { flex: 1; min-width: 0; height: auto; padding: 8px 10px; }
 .occ-open b, .occ-open small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .occ-open b { font-weight: 550; font-size: 13.5px; }
-.occ-open small { margin-top: 2px; font-size: 11.5px; color: var(--faint); }
+.occ-open small { margin-top: 2px; font-size: 12px; color: var(--faint); }
 .ws-menu .occ-row .icon-btn { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
 .ws-menu .occ-row .icon-btn svg { width: 14px; height: 14px; }
 .ws-menu .occ-row .icon-btn.del:hover { color: #ffb4b4; }
@@ -150,7 +150,7 @@
 .ws-tabs button:hover { color: var(--text); }
 .ws-tabs button[aria-selected="true"] { color: var(--text); }
 .ws-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--grad); }
-.ws-tabs .ct { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+.ws-tabs .ct { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .ws-tabs .ct:empty { display: none; }
 .code-ws[data-tab]:not([data-tab="ws"]) .ws-stage > iframe { visibility: hidden; }
 .ws-pane { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; min-height: 0; background: #0b0b0f; }
@@ -176,8 +176,8 @@
 .art-row.dir.shut .ic svg { transform: rotate(-90deg); }
 .art-row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .art-row.dir .nm { color: var(--muted); font-weight: 550; }
-.art-row .new { flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #c9b8ff; }
-.art-row .mt { flex: none; font-family: var(--mono); font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.art-row .new { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #c9b8ff; }
+.art-row .mt { flex: none; font-family: var(--mono); font-size: 12px; color: var(--faint); white-space: nowrap; }
 .art-row .dl { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: var(--faint); text-decoration: none; }
 .art-row .dl:hover { color: var(--text); background: var(--surface-3); }
 .art-row .dl svg { width: 15px; height: 15px; }
