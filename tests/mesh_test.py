@@ -165,5 +165,22 @@ with tempfile.TemporaryDirectory() as d:
     pv, pt = mesh_run.cluster(sv, st, 20000)
     check(len(pt) <= 20000 and len(pt) > 5000, f"merging keeps the shape's detail near the limit ({len(pt)} triangles for 20000)")
 
+# Windows refuses to replace a file the gateway is reading: a job must wait a moment, not die.
+import cad_run  # noqa: E402
+for name, make in (("mesh_run", lambda p: mesh_run.Job(p)), ("cad_run", lambda p: cad_run.Job(p, 1))):
+    with tempfile.TemporaryDirectory() as d:
+        st = Path(d) / "status.json"
+        st.write_text("{}", encoding="utf-8")
+        held = open(st, "rb")
+        threading.Timer(0.4, held.close).start()
+        try:
+            j = make(st)
+            j.write()
+            ok = json.loads(st.read_text(encoding="utf-8")).get("status") == "running"
+        except PermissionError:
+            ok = False
+        held.close()
+        check(ok, f"{name}: a status file that is being read delays the update, it doesn't end the job")
+
 print("all mesh checks ok" if not fails else f"{fails} mesh checks failed")
 sys.exit(1 if fails else 0)
