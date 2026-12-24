@@ -145,7 +145,7 @@
 .tile.audio .bars i { width: 3px; border-radius: 2px; background: #fff; }
 
 /* lightbox v2 */
-.lb-view video { max-width: 100%; max-height: calc(100dvh - 56px); border-radius: 12px; background: #000; box-shadow: 0 40px 120px -30px rgba(0,0,0,.95); animation: pop .45s var(--ease); }
+.lb-view video { max-width: 100%; max-height: calc(100dvh - 96px); border-radius: 12px; background: #000; box-shadow: 0 40px 120px -30px rgba(0,0,0,.95); animation: pop .45s var(--ease); }
 .lb-view .acard { animation: pop .45s var(--ease); }
 #lbAudio { width: min(560px, calc(100% - 150px)); }   /* clear of the prev/next arrows */
 #lbAudio .acard { width: 100%; }
@@ -198,7 +198,7 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
 }
 @media (max-width: 900px) {
   .arch-link { display: none; }
-  .lb-view video { max-height: 58dvh; }
+  .lb-view video { max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px)); }
   .lb-view .acard { width: 100%; }
   #lbAudio { width: 100%; }
   .arch-tools { flex-wrap: wrap; width: 100%; }
