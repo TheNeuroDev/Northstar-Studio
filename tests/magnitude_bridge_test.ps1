@@ -120,6 +120,30 @@ try {
     $Log.stop = $true; for ($i = 0; $i -lt 100 -and -not $fakeRun.IsCompleted; $i++) { Start-Sleep -Milliseconds 100 }
     $r = $null; try { $r = Post '/v1/chat/completions' '{"model":"northstar-chat","messages":[]}' } catch { "  (send failed: $($_.Exception.InnerException.InnerException.Message))" }; $t = if ($r) { $r.Content.ReadAsStringAsync().Result } else { '' }
     Check "Magnitude not running: a plain 502 ($([int]$r.StatusCode))" ([int]$r.StatusCode -eq 502 -and $t -match 'not answering')
+
+    # Magnitude just started: its port is open but the API says 404 for a while (Wait-MagnitudeApi in mode.ps1).
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '..\desktop\mode.ps1')), [ref]$null, [ref]$null)
+    foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Wait-MagnitudeApi' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+    $cold = Free-Port; $Cs = [hashtable]::Synchronized(@{ n = 0; okFrom = 4; stop = $false })
+    $slow = [PowerShell]::Create()
+    [void]$slow.AddScript({
+        param($port, $Cs)
+        $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port); $l.Start()
+        while (-not $Cs.stop) {
+            if (-not $l.Pending()) { Start-Sleep -Milliseconds 20; continue }
+            $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $s.ReadTimeout = 5000
+            try { [void]$s.Read((New-Object byte[] 8192), 0, 8192); $Cs.n++
+                $code = if ($Cs.n -ge $Cs.okFrom) { 200 } else { 404 }
+                $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code X`r`nContent-Type: application/json`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}"); $s.Write($b, 0, $b.Length)
+            } catch {} finally { $c.Close() }
+        }
+        $l.Stop()
+    }).AddArgument($cold).AddArgument($Cs)
+    $slowRun = $slow.BeginInvoke()
+    try {
+        $w = Wait-MagnitudeApi $cold 30; Check "waits while Magnitude's API still says 404 ($($Cs.n) requests)" ($w -eq $true -and $Cs.n -eq 4)
+        $Cs.okFrom = 1000000; $w = Wait-MagnitudeApi $cold 2; Check 'gives up when the API never comes' ($w -eq $false)
+    } finally { $Cs.stop = $true; try { [void]$slow.EndInvoke($slowRun) } catch {}; $slow.Dispose() }
 } finally {
     $Log.stop = $true
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
