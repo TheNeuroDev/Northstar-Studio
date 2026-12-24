@@ -179,6 +179,7 @@ const Models = (() => {
     for (const b of $$('#mdKind button')) b.setAttribute('aria-pressed', b.dataset.kind === kind);
     $('#mdFolderRow').hidden = kind !== 'image';
     $('#mdFitBox').hidden = kind !== 'llm';   // llmfit rates Chat/Code (LLM) models only
+    $('#mdHfBrowse').hidden = kind !== 'llm';
     $('#mdGo').disabled = !$('#mdUrl').value.trim();
   }
   for (const b of $$('#mdKind button')) b.onclick = () => { kind = b.dataset.kind; syncAdd(); };

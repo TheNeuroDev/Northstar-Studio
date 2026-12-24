@@ -75,7 +75,7 @@ const Setup = (() => {
   }
 
   function model(body) {
-    title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one that fits this PC, give it a short name, and it is used as soon as it has downloaded.');
+    title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');
     const have = models.llm.files.filter(f => !f.vision), now = el('div', 'md-list');
     if (have.length) {
       body.append(el('h3', null, 'Already on this PC'), now);
@@ -90,8 +90,9 @@ const Setup = (() => {
     }
     const fit = el('div');
     body.append(el('h3', null, 'Suggested for this PC'), fit,
-      btn('Add by link or upload', () => { const s = $('#modelsSheet'); s.addEventListener('close', async () => { try { models = await req('/gw/models'); } catch {} if (!box.hidden && step === 2) draw(); }, { once: true }); Models.open(); }));
-    Fit.mount(fit, { use: 'chat,code', onStarted: () => { step = 3; draw(); } });
+      // Advanced: Manage's Add a model, with every model llmfit rates, a file picker, a download link and upload.
+      btn('Find a model on Hugging Face', () => { const s = $('#modelsSheet'); s.addEventListener('close', async () => { try { models = await req('/gw/models'); } catch {} if (!box.hidden && step === 2) draw(); }, { once: true }); Models.open(); const f = $('#mdFitBox'); if (f && !f.open) f.open = true; }));
+    Fit.mount(fit, { use: 'chat,code', simple: true, onStarted: () => { step = 3; draw(); } });
     const more = el('details', 'wc-more'), auto = info.cpu_moe < 0;
     more.append(el('summary', null, 'Memory settings'),
       field('Context', 'Tokens the model can see at once. Bigger remembers more and needs more memory. 32768 is a good start.', number(info.ctx, 1024, v => put({ ctx: v }))),
