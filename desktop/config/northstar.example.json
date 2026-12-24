@@ -12,5 +12,7 @@
   "bodyMaxMb": 64,
   "importMaxMb": 2048,
   "downloadStallSec": 120,
-  "downloadAllowLan": false
+  "downloadAllowLan": false,
+  "_owner_readme": "ownerOnlySwitches: true = switches that loosen the Code agent's wall (fence off, admin, shell without asking, more folders, a program add-on) and Magnitude's program can only be turned on at this PC, by the Windows user Northstar runs as. false = from every device.",
+  "ownerOnlySwitches": true
 }

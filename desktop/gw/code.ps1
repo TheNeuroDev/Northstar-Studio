@@ -653,6 +653,22 @@ function Handle-CodeProfile($ctx, $m) {
     $t = if (Test-Path -LiteralPath $AgentProfileFile) { [IO.File]::ReadAllText($AgentProfileFile).TrimEnd() } else { '' }
     Send-Json $ctx 200 @{ text = $t }
 }
+# Which change in a Code settings request loosens the agent's wall: '' for none, else what it is (for the message).
+# Turning a switch back to the safe side is never one.
+function Get-RiskyCodeChange($data, $cs) {
+    if ($data.ContainsKey('fence') -and -not [bool]$data['fence'] -and $cs.fence) { return 'Turning the fence off' }
+    if ($data.ContainsKey('admin') -and [bool]$data['admin'] -and -not $cs.admin) { return 'Admin rights for the agent' }
+    if ([string]$data['bash'] -eq 'allow' -and $cs.bash -ne 'allow') { return 'Running commands without asking' }
+    if ($data['folders'] -is [array]) {
+        $had = @{}; foreach ($f in @($cs.folders)) { $had[([string]$f['path']).Trim().TrimEnd('\').ToLowerInvariant()] = [bool]$f['write'] }
+        foreach ($x in $data['folders']) {
+            $fp = ([string]$x['path']).Trim().TrimEnd('\').ToLowerInvariant()
+            if ($fp -and (-not $had.ContainsKey($fp) -or ([bool]$x['write'] -and -not $had[$fp]))) { return 'Giving the agent another folder' }
+        }
+    }
+    if ($data['mcp_add'] -is [System.Collections.IDictionary] -and $data['mcp_add']['command']) { return 'An add-on that runs a program on this PC' }
+    return ''
+}
 function Handle-CodeSettings($ctx, $m, $path) {
     if ($path -eq '/gw/code/profile') { Handle-CodeProfile $ctx $m; return $true }
     if ($path -eq '/gw/code/skill') {   # read one of your own skills to edit it (GET ?name=)
@@ -668,6 +684,10 @@ function Handle-CodeSettings($ctx, $m, $path) {
     if ($path -eq '/gw/code/settings') {
         $data = Read-Json $ctx
         $cs = Get-CodeSettings
+        # Loosening the agent's wall is the owner's, at this PC (gw\setup.ps1 Test-RiskyChangeAllowed). Checked before
+        # anything is saved, keys included.
+        $risky = Get-RiskyCodeChange $data $cs
+        if ($risky -and -not (Test-RiskyChangeAllowed $ctx.Request)) { Send-OwnerOnly $ctx $risky; return $true }
         foreach ($k in 'websearch', 'webfetch', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($data.ContainsKey($k)) { $cs[$k] = [bool]$data[$k] } }
         foreach ($k in 'loop_reads', 'loop_compactions') {
             if (-not $data.ContainsKey($k)) { continue }

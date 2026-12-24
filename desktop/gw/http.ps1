@@ -184,8 +184,23 @@ $NoReadAhead = '^/gw/(clip/upload|code/upload|models/upload|llm/start)$|^/llm/'
 # Bodies being read ahead, watched so one that grows past $BodyMax (a lying Content-Length, or a chunked stream)
 # is cancelled instead of filling memory. The main loop calls Tick-BodyWatches (gateway.ps1).
 $BodyWatches = New-Object System.Collections.ArrayList
+# The host names the gateway answers to: this PC (127.0.0.1, localhost: the laptop's SSH tunnel arrives as one of
+# these) and the tailnet name (publicHost in config\northstar.json). Any other Host is refused before routing, so a web
+# page whose own name was made to point at this PC (DNS rebinding) can't read chats, files or settings: its requests
+# carry its own name. Uses the same list as $OriginOk, so changing publicHost changes both.
+function Host-Allowed($hostHeader) { return [bool]($hostHeader -and ("http://$hostHeader" -match $OriginOk)) }
 function Begin-Request($ctx) {
     $req = $ctx.Request
+    # On every answer: no other site may show these pages in a frame (clickjacking of Delete or Uninstall), and links
+    # out send no address of this PC.
+    $ctx.Response.Headers['X-Frame-Options'] = 'SAMEORIGIN'
+    $ctx.Response.Headers['Referrer-Policy'] = 'same-origin'
+    # Checked before a request body is read, so a refused caller can't make the gateway hold up to $BodyMax for it.
+    if (-not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { Send-Json $ctx 403 @{ error = 'local only' }; return }
+    if (-not (Host-Allowed $req.UserHostName)) {
+        Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): unknown host name '$(([string]$req.UserHostName) -replace '[^\w.:\[\]-]', '?')'"
+        Send-Json $ctx 403 @{ error = "Northstar only answers to this PC's own address and the tailnet name in config\northstar.json (publicHost). Open it at http://127.0.0.1:1240 or set publicHost." }; return
+    }
     if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
         if ($req.ContentLength64 -gt $BodyMax) { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." }; return }
         $ms = New-Object IO.MemoryStream
