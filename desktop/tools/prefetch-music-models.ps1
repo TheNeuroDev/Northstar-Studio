@@ -1,5 +1,5 @@
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
-﻿# Pre-downloads ACE-Step 1.5's model weights into C:\AI\audio\ace-step\checkpoints with curl, because
+# Pre-downloads ACE-Step 1.5's model weights into C:\AI\audio\ace-step\checkpoints with curl, because
 # huggingface_hub's own first-run download can crawl at ~1 MB/s. Re-runnable/resumable.
 # Stop the music engine first (mode.ps1 stop). Log: C:\AI\logs\model-download.log
 $ErrorActionPreference = 'Continue'

@@ -1,4 +1,4 @@
-# Vision projector files (desktop\gw\models.ps1): Test-VisionFile recognises a projector by name (*mmproj*) or by a
+# Vision projector files (desktop\llm-config.ps1, gw\models.ps1): Test-VisionFile recognises a projector by name (*mmproj*) or by a
 # GGUF header architecture of 'clip' (so a "(Vision)"-named file counts), Model-List flags them, and Set-LlmModel
 # attaches the projector that belongs to a model - and never borrows another model's projector.
 # No desktop, no GPU: fake GGUF headers in a temp folder.   powershell -File tests\models_vision_test.ps1
@@ -38,6 +38,7 @@ $LlmCfgDir = $cfgDir; $LlmModels = $models; $Root = $tmp; $NorthstarRoot = $tmp
 $Utf8 = New-Object Text.UTF8Encoding($false); $ModelCache = @{ at = [DateTime]::MinValue; value = $null }
 function Log($m) {}
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop\gw\models.ps1')
+function Update-OcModels {}   # would start mode.ps1
 
 try {
     # Test-VisionFile: the two ways a file is recognised, and what is never a projector.

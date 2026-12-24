@@ -6,7 +6,7 @@ Read-only checks to give the user (PowerShell on the host PC):
 
 ```powershell
 Get-ScheduledTask 'Northstar Gateway' | Select-Object TaskName, State
-Get-NetTCPConnection -State Listen -LocalPort 1240,1234,8099,4096,4097,8001,8002 -ErrorAction SilentlyContinue |
+Get-NetTCPConnection -State Listen -LocalPort 1240,1234,8099,4096,4097,8001,8002,8003 -ErrorAction SilentlyContinue |
   Select-Object LocalPort, @{n='Process';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}}
 Invoke-RestMethod http://127.0.0.1:1240/gw/status | ConvertTo-Json -Depth 4
 & 'C:\Program Files\Tailscale\tailscale.exe' status
@@ -25,6 +25,8 @@ Get-Content C:\AI\logs\gateway.log -Tail 40
 | 409 `media-busy` | A Studio job is running | Wait, or force (the job is lost). |
 | Task result missing after a restart | Gateway restart forgets running tasks | Re-run. |
 | Code sign-in fails | Wrong login, gate down | Reset with `set-opencode-login.ps1`; `mode.ps1 gate`; `code-gate.log`. |
+| Chat won't load with Magnitude as the engine | Magnitude not installed or not found, wrong model ID, first load still tuning, or 8099 taken | The switch error says which. `C:\AI\logs\magnitude-bridge.log`, `magnitude-serve.log`, Magnitude's own `%USERPROFILE%\.magnitude\logs\`; `magnitude models list` for the ID; raise the load time limit in Manage > Chat & Code engine > More. Back to llama.cpp there if needed. |
+| Studio slow or out of GPU memory after Chat on Magnitude | Magnitude still running (it tunes models on the GPU while idle) | Manage > Chat & Code engine > More: "Quit Magnitude when Studio needs the GPU" on; quit the Magnitude app; turn off a self-restarting `magnitude serve` service. |
 | Code workspace blank | GPU not in Code mode, OpenCode down | `/gw/status` engine = `code`; click Code again; `opencode.log`. |
 | "Open from the tailnet address" | Opened via localhost | Use `https://<publicHost>/`; check `northstar.json`. |
 

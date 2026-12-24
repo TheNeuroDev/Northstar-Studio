@@ -1,0 +1,275 @@
+# Installs Northstar on this PC in one go: double-click Install.cmd in the repo (it asks for administrator rights), or
+# in an administrator PowerShell, from the repo folder:
+#   powershell -ExecutionPolicy Bypass -File scripts\install.ps1                  everything (shows the plan, asks first)
+#   ... -Skip clip,code                                                             leave parts out: engines, audio, clip, code
+#   ... -Plan                                                                       only shows what it would do (no admin needed)
+#   ... -Yes                                                                        no question (for scripts)
+# Safe to run again: parts already installed are kept, parts that failed are tried again, and the code is updated.
+# In order (each part uses the repo's own setup script where there is one, so there is one way to install each thing):
+#   0. checks     Windows, administrator, NVIDIA driver, free disk, curl.exe and tar.exe
+#   1. core       C:\Northstar\Engine linked as C:\AI (scripts use C:\AI paths), this repo's desktop\ copied into it,
+#                 its logs, secrets, models and image-models folders, and the Studio, Chats and Code folders
+#   2. engines    the newest Windows CUDA 12 builds of llama.cpp (Chat, Code) and stable-diffusion.cpp (Image), with
+#                 their CUDA runtime, checked against the SHA-256 GitHub lists for each file
+#   3. tools      uv (Python manager) and ffmpeg (tools\install-ffmpeg.ps1), used by voice, music and Clip
+#   4. audio      voice and music engines and their model weights (tools\setup-audio.ps1, prefetch-music-models.ps1)
+#   5. clip       Studio > Clip (tools\setup-clip.ps1)
+#   6. gateway    the "Northstar Gateway" task (starts at boot, as you, with admin rights), started and checked
+#   7. code       only with Tailscale installed and signed in: publicHost in config\northstar.json, the page on the
+#                 tailnet (tailscale serve, port 443), OpenCode (tools\setup-code.ps1, port 8443) and the agent user
+#                 (tools\setup-agent-user.ps1). Without Tailscale it is skipped, and the rest works on this PC.
+# No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
+# To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
+param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$Repo = Split-Path -Parent $PSScriptRoot
+$Parts = 'engines', 'audio', 'clip', 'code'
+$Ts = "${env:ProgramFiles}\Tailscale\tailscale.exe"
+$Port = 1240
+$Utf8 = New-Object Text.UTF8Encoding($false)
+
+# The newest release's asset whose name matches $pattern, or $null. $assets: GitHub's release JSON 'assets'.
+function Select-ReleaseAsset($assets, [string]$pattern) {
+    @($assets | Where-Object { $_.name -match $pattern } | Sort-Object { $_.name.Length }) | Select-Object -First 1
+}
+# Engines Northstar downloads: the newest release of each, Windows x64, CUDA 12 (CUDA 13 builds need a newer driver).
+$Engines = @(
+    [ordered]@{ name = 'llama.cpp'; repo = 'ggml-org/llama.cpp'; dir = 'llama.cpp'; exe = 'llama-server.exe'; check = '--version'
+                main = '^llama-.*-bin-win-cuda-?12[\d.]*-x64\.zip$'; runtime = '^cudart-llama-bin-win-cuda-?12[\d.]*-x64\.zip$' },
+    [ordered]@{ name = 'stable-diffusion.cpp'; repo = 'leejet/stable-diffusion.cpp'; dir = 'sd'; exe = 'sd-server.exe'; check = '--help'
+                main = '^sd-.*-bin-win-cuda-?12[\d.]*-x64\.zip$'; runtime = '^cudart-sd-bin-win-cu(da-?)?12[\d.]*-x64\.zip$' }
+)
+# Skip names: "clip,code" arrives as one string from Install.cmd, several from PowerShell.
+$Skip = @($Skip | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ } | ForEach-Object { $_.ToLower() })
+$bad = @($Skip | Where-Object { $_ -notin $Parts })
+if ($bad) { Write-Output "Unknown part to skip: $($bad -join ', '). Parts: $($Parts -join ', ')."; exit 2 }
+function Wanted($part) { $part -notin $Skip }
+
+if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by tests\install_test.ps1: functions only
+
+$Results = New-Object System.Collections.ArrayList
+function Result($part, $state, $note) { [void]$Results.Add([ordered]@{ part = $part; state = $state; note = $note }); Write-Output "  $state $part$(if ($note) { ": $note" })" }
+function Done {
+    if ($Pause) { Read-Host 'Press Enter to close' | Out-Null }
+}
+function Step($t) { Write-Output ''; Write-Output "== $t" }
+# Runs a program. Windows PowerShell turns a program's error output into an error, which 'Stop' would end this script
+# on (llama-server prints its version there): inside here it is plain text, and $LASTEXITCODE says how it went.
+function Native([scriptblock]$run) { $ErrorActionPreference = 'Continue'; & $run }
+# Runs one of the repo's setup scripts in its own PowerShell, so its errors and exits stay its own. Exit code.
+function Run-Script($file, [string[]]$a = @()) {
+    Native { & powershell -NoProfile -ExecutionPolicy Bypass -File $file @a 2>&1 | ForEach-Object { Write-Host "    $_" } }
+    return $LASTEXITCODE
+}
+function Restart-Gateway {
+    Stop-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+    Start-ScheduledTask -TaskName 'Northstar Gateway'
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; return $true } catch {} }
+    return $false
+}
+function Get-Json($url) {
+    $t = Native { & curl.exe -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: northstar-install' $url 2>&1 }
+    if ($LASTEXITCODE) { throw "could not read $url (curl exit $LASTEXITCODE)" }
+    return (($t -join "`n") | ConvertFrom-Json)
+}
+# Downloads one release asset to $dest and checks it against the SHA-256 GitHub lists for it (newer releases list one).
+function Get-Asset($asset, $dest) {
+    Native { & curl.exe -L --fail -s -S --retry 3 -o $dest $asset.browser_download_url 2>&1 } | Out-Null
+    if ($LASTEXITCODE) { throw "$($asset.name): download failed (curl exit $LASTEXITCODE)" }
+    $want = [string]$asset.digest
+    if ($want -match '^sha256:([0-9a-fA-F]{64})$') {
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $dest).Hash -ne $Matches[1]) { Remove-Item -LiteralPath $dest -Force; throw "$($asset.name) does not match its SHA-256: nothing was installed" }
+        return 'checksum ok'
+    }
+    return 'no checksum listed for this release'
+}
+
+# ---- What is here now ----
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$aiItem = Get-Item -LiteralPath 'C:\AI' -ErrorAction SilentlyContinue
+# C:\AI is a link to C:\Northstar\Engine; an older setup may have a plain C:\AI folder: that is used as it is.
+$Ai = 'C:\AI'
+$Eng = if ($aiItem -and $aiItem.Target) { @($aiItem.Target)[0] } elseif ($aiItem) { $aiItem.FullName } else { 'C:\Northstar\Engine' }
+$smi = @("$env:SystemRoot\System32\nvidia-smi.exe", "${env:ProgramFiles}\NVIDIA Corporation\NVSMI\nvidia-smi.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$free = [long](Get-PSDrive -Name ($env:SystemDrive.TrimEnd(':')) -ErrorAction SilentlyContinue).Free
+$tsHost = ''
+if (Test-Path -LiteralPath $Ts) {
+    try { $st = (Native { & $Ts status --json 2>$null } | Out-String) | ConvertFrom-Json; if ($st.BackendState -eq 'Running') { $tsHost = ([string]$st.Self.DNSName).TrimEnd('.') } } catch {}
+}
+$have = [ordered]@{
+    core = Test-Path -LiteralPath "$Ai\gateway.ps1"
+    engines = @($Engines | Where-Object { Test-Path -LiteralPath "$Ai\$($_.dir)\$($_.exe)" }).Count -eq $Engines.Count
+    tools = (Test-Path -LiteralPath "$Ai\tools\uv\uv.exe") -and (Test-Path -LiteralPath "$Ai\tools\ffmpeg\bin\ffmpeg.exe")
+    audio = (Test-Path -LiteralPath "$Ai\audio\voice\.venv\Scripts\python.exe") -and (Test-Path -LiteralPath "$Ai\audio\ace-step\.venv")
+    clip = Test-Path -LiteralPath "$Ai\clip\.venv\Scripts\autoclip.exe"
+    gateway = [bool](Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue)
+    code = Test-Path -LiteralPath "$Ai\tools\opencode\opencode.exe"
+}
+
+Write-Output 'Northstar install: plan'
+function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
+$state = { param($k) if ($have[$k]) { 'already here: checked and kept' } else { 'install' } }
+Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $env:SystemDrive $([math]::Round($free / 1GB)) GB"
+Show 'core' "$(if ($have.core) { 'update the code in' } else { 'make' }) $Ai$(if (-not $aiItem) { " (link to $Eng)" }); your settings and files are kept"
+Show 'engines' $(if (-not (Wanted 'engines')) { 'skipped' } else { & $state 'engines' })
+Show 'tools' $(if (-not ((Wanted 'audio') -or (Wanted 'clip'))) { 'skipped (audio and clip are skipped)' } else { & $state 'tools' })
+Show 'audio' $(if (-not (Wanted 'audio')) { 'skipped' } else { & $state 'audio' })
+Show 'clip' $(if (-not (Wanted 'clip')) { 'skipped' } else { & $state 'clip' })
+Show 'gateway' $(if ($have.gateway) { 'task exists: restarted' } else { 'register the "Northstar Gateway" task and start it' })
+Show 'code' $(if (-not (Wanted 'code')) { 'skipped' } elseif (-not $tsHost) { 'skipped: Tailscale is not installed or not signed in' } else { "$(& $state 'code'), on https://$tsHost (port 443 and 8443), with the agent user" })
+Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
+if ($Plan) { Write-Output 'Nothing changed (plan only).'; Done; exit 0 }
+
+# ---- 0. Checks ----
+$stop = @()
+if ($env:OS -ne 'Windows_NT') { $stop += 'Northstar runs on Windows 10 or 11 only.' }
+if (-not $isAdmin) { $stop += 'Run this as administrator: double-click Install.cmd, or use an administrator PowerShell.' }
+if (-not $smi) { $stop += 'No NVIDIA driver found (nvidia-smi). Northstar''s engines need an NVIDIA GPU with its driver installed.' }
+# A fresh install needs room for the engines (a rough figure: about 50 GB with voice, music and Clip; models need more).
+if ($free -and $free -lt 50GB -and -not $have.core) { $stop += "Only $([math]::Round($free / 1GB)) GB free on $env:SystemDrive. The engines alone need about 50 GB; models need more." }
+foreach ($x in 'curl.exe', 'tar.exe') { if (-not (Get-Command $x -ErrorAction SilentlyContinue)) { $stop += "$x is missing (it comes with Windows 10 and 11)." } }
+if (-not (Test-Path -LiteralPath "$Repo\desktop\gateway.ps1")) { $stop += "Run this from the Northstar repo folder: $Repo\desktop is missing." }
+if ($stop) { Write-Output ''; Write-Output 'Nothing changed:'; $stop | ForEach-Object { Write-Output "  - $_" }; Done; exit 1 }
+if (-not $Yes) {
+    if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) { Write-Output 'Nothing changed. Run again with -Yes to install.'; exit 0 }
+    if ((Read-Host 'Press Enter to install (type N to cancel)') -match '^\s*n') { Write-Output 'Cancelled. Nothing changed.'; Done; exit 0 }
+}
+$log = Join-Path $env:TEMP "northstar-install-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+Start-Transcript -LiteralPath $log | Out-Null
+$t0 = Get-Date
+
+# ---- 1. Core ----
+Step 'core'
+try {
+    if (-not $aiItem) {
+        New-Item -ItemType Directory -Force -Path $Eng | Out-Null
+        Native { & cmd /c mklink /J $Ai $Eng 2>&1 } | Out-Null
+        if (-not (Get-Item -LiteralPath $Ai -ErrorAction SilentlyContinue).Target) { throw "could not make the link $Ai -> $Eng" }
+    }
+    # Copy-Item -Force replaces only the files the repo has: your config, secrets, models and logs stay.
+    Copy-Item -Path "$Repo\desktop\*" -Destination $Ai -Recurse -Force
+    New-Item -ItemType Directory -Force -Path "$Ai\logs", "$Ai\secrets", "$Ai\models", "$Ai\image-models" | Out-Null
+    . "$Ai\llm-config.ps1"; $p = Get-NorthstarPaths   # Studio, Chats and Code: where config\paths.json says, else C:\Northstar
+    New-Item -ItemType Directory -Force -Path $p.studio, $p.chats, $p.code | Out-Null
+    Result 'core' 'ok' "$Ai -> $Eng"
+} catch { Result 'core' 'FAILED' $_.Exception.Message; Stop-Transcript | Out-Null; Write-Output "log: $log"; Done; exit 1 }
+
+# ---- 2. Engines ----
+Step 'engines'
+if (-not (Wanted 'engines')) { Result 'engines' 'skipped' '' }
+else {
+    foreach ($e in $Engines) {
+        $dir = "$Ai\$($e.dir)"
+        if (Test-Path -LiteralPath "$dir\$($e.exe)") { Result $e.name 'ok' 'already installed (kept)'; continue }
+        $tmp = Join-Path $env:TEMP "northstar-$($e.dir)-$(Get-Random)"
+        try {
+            $rel = Get-Json "https://api.github.com/repos/$($e.repo)/releases/latest"
+            $main = Select-ReleaseAsset $rel.assets $e.main
+            if (-not $main) { throw "release $($rel.tag_name) has no Windows CUDA 12 build. docs\INSTALL.md step 4 says how to add one by hand." }
+            $rt = Select-ReleaseAsset $rel.assets $e.runtime
+            New-Item -ItemType Directory -Force -Path "$tmp\main", "$tmp\rt", $dir | Out-Null
+            Write-Output "  $($e.name) $($rel.tag_name): $($main.name)$(if ($rt) { " + $($rt.name)" })"
+            $sum = Get-Asset $main "$tmp\main.zip"; Expand-Archive -LiteralPath "$tmp\main.zip" -DestinationPath "$tmp\main" -Force
+            $exe = Get-ChildItem -LiteralPath "$tmp\main" -Recurse -Filter $e.exe | Select-Object -First 1
+            if (-not $exe) { throw "$($main.name) has no $($e.exe). docs\INSTALL.md step 4 says what to do." }
+            if ($rt) { $null = Get-Asset $rt "$tmp\rt.zip"; Expand-Archive -LiteralPath "$tmp\rt.zip" -DestinationPath "$tmp\rt" -Force }
+            # Every file of the build next to the exe (it needs its DLLs beside it), then the CUDA runtime DLLs.
+            Copy-Item -Path "$($exe.DirectoryName)\*" -Destination $dir -Recurse -Force
+            Get-ChildItem -LiteralPath "$tmp\rt" -Recurse -Filter *.dll | Copy-Item -Destination $dir -Force
+            $out = Native { & "$dir\$($e.exe)" $e.check 2>&1 } | Select-Object -First 3
+            if ($LASTEXITCODE -eq -1073741515) { throw "$($e.exe) is missing a DLL (CUDA runtime?): $out" }   # 0xC0000135
+            Result $e.name 'ok' "$($rel.tag_name), $sum"
+        } catch { Result $e.name 'FAILED' $_.Exception.Message }
+        finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# ---- 3. Tools: uv and ffmpeg (voice, music and Clip need them) ----
+if ((Wanted 'audio') -or (Wanted 'clip')) {
+    Step 'tools'
+    try {
+        if (-not (Test-Path -LiteralPath "$Ai\tools\uv\uv.exe")) {   # the same download as tools\setup-audio.ps1
+            $zip = Join-Path $env:TEMP 'northstar-uv.zip'
+            Native { & curl.exe -L --fail -s -S --retry 3 -o $zip 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' 2>&1 } | Out-Null
+            if ($LASTEXITCODE) { throw "uv download failed (curl exit $LASTEXITCODE)" }
+            Expand-Archive -LiteralPath $zip -DestinationPath "$Ai\tools\uv" -Force; Remove-Item -LiteralPath $zip -Force
+        }
+        if (Run-Script "$Ai\tools\install-ffmpeg.ps1") { throw 'tools\install-ffmpeg.ps1 failed (see above)' }
+        Result 'tools' 'ok' "uv $((Native { & "$Ai\tools\uv\uv.exe" --version 2>&1 }) -replace '^uv ', ''), ffmpeg"
+    } catch { Result 'tools' 'FAILED' $_.Exception.Message }
+}
+
+# ---- 4. Voice and music ----
+Step 'audio'
+if (-not (Wanted 'audio')) { Result 'audio' 'skipped' '' }
+else {
+    Write-Output '  a few GB of downloads; details in C:\AI\logs\audio-setup.log'
+    $null = Run-Script "$Ai\tools\setup-audio.ps1"   # logs to a file and goes on after a failed step: the check below decides
+    $null = Run-Script "$Ai\tools\prefetch-music-models.ps1"
+    $miss = @("$Ai\audio\voice\.venv\Scripts\python.exe", "$Ai\audio\ace-step\.venv") | Where-Object { -not (Test-Path -LiteralPath $_) }
+    if ($miss) { Result 'audio' 'FAILED' "missing $($miss -join ', '): read $Ai\logs\audio-setup.log" } else { Result 'audio' 'ok' 'voice and music' }
+}
+
+# ---- 5. Clip ----
+Step 'clip'
+if (-not (Wanted 'clip')) { Result 'clip' 'skipped' '' }
+elseif (-not (Test-Path -LiteralPath "$Ai\tools\ffmpeg\bin\ffmpeg.exe")) { Result 'clip' 'FAILED' 'needs uv and ffmpeg, which did not install (see tools above)' }
+else {
+    if (Run-Script "$Ai\tools\setup-clip.ps1") { Result 'clip' 'FAILED' 'tools\setup-clip.ps1 stopped (see above)' } else { Result 'clip' 'ok' '' }
+}
+
+# ---- 6. Gateway ----
+Step 'gateway'
+try {
+    $task = 'Northstar Gateway'
+    if (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) {   # as in docs\INSTALL.md step 7
+        $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $Ai\gateway.ps1"
+        $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+        $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+        Register-ScheduledTask $task -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings $s | Out-Null
+    }
+    # Restart, so the gateway runs the code just copied.
+    if (Restart-Gateway) { Result 'gateway' 'ok' "http://127.0.0.1:$Port/" } else { Result 'gateway' 'FAILED' "no answer on port $Port after a minute: read $Ai\logs\gateway.log" }
+} catch { Result 'gateway' 'FAILED' $_.Exception.Message }
+
+# ---- 7. Code (needs Tailscale) ----
+Step 'code'
+if (-not (Wanted 'code')) { Result 'code' 'skipped' '' }
+elseif (-not $tsHost) { Result 'code' 'skipped' 'install Tailscale, sign in, turn on MagicDNS and HTTPS certificates, then run Install.cmd again' }
+else {
+    try {
+        # publicHost: the page's tailnet name. Other settings in northstar.json are kept.
+        $f = "$Ai\config\northstar.json"; $cfg = [ordered]@{}
+        if (Test-Path -LiteralPath $f) {
+            $d = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($f))
+            if ($d -isnot [System.Collections.IDictionary]) { throw "$f can't be read; fix or rename it, then run this again" }
+            foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] }
+        }
+        if ($cfg['publicHost'] -ne $tsHost) { $cfg['publicHost'] = $tsHost; [IO.File]::WriteAllText($f, ($cfg | ConvertTo-Json -Depth 10), $Utf8) }
+        Native { & $Ts serve --bg --https=443 "http://127.0.0.1:$Port" 2>&1 } | Out-Null
+        if ($LASTEXITCODE) { throw 'tailscale serve failed: turn on HTTPS certificates in the Tailscale admin console' }
+        if (Run-Script "$Ai\tools\setup-code.ps1") { throw 'tools\setup-code.ps1 stopped (see above)' }
+        if (Run-Script "$Ai\tools\setup-agent-user.ps1") { throw 'tools\setup-agent-user.ps1 stopped (see above)' }
+        # The gateway reads publicHost when it starts.
+        if (-not (Restart-Gateway)) { throw "the gateway did not come back after setting publicHost: read $Ai\logs\gateway.log" }
+        Result 'code' 'ok' "https://$tsHost (your Code sign-in password: $Ai\secrets\opencode-password.txt)"
+    } catch { Result 'code' 'FAILED' $_.Exception.Message }
+}
+
+# ---- Summary ----
+$failed = @($Results | Where-Object { $_.state -eq 'FAILED' })
+Write-Output ''
+Write-Output "Northstar install finished in $([int]((Get-Date) - $t0).TotalMinutes) min$(if ($failed) { " with $($failed.Count) problem(s)" }):"
+$Results | ForEach-Object { Write-Output ("  {0,-7} {1}{2}" -f $_.state, $_.part, $(if ($_.note) { ": $($_.note)" })) }
+if ($failed) { Write-Output 'Fix what it says and run Install.cmd again: parts that are already installed are kept.' }
+Stop-Transcript | Out-Null
+Write-Output "log: $log"
+if (@($Results | Where-Object { $_.part -eq 'gateway' -and $_.state -eq 'ok' }).Count) {
+    Write-Output "Open http://127.0.0.1:$Port/ in your browser. The welcome screen helps you pick a model."
+    if (-not $Yes) { Start-Process explorer.exe "http://127.0.0.1:$Port/" }   # through Explorer, so the browser doesn't run as admin
+}
+Done
+exit [int][bool]$failed
