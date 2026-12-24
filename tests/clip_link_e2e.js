@@ -49,9 +49,9 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
     const deadline = Date.now() + 40 * 60000;
     while (Date.now() < deadline) {
       await page.waitForTimeout(5000);
-      const bootTxt = await page.evaluate(() => { const b = document.getElementById('boot'), go = document.getElementById('bootGo');
-        if (go && !go.hidden && b.classList.contains('on')) go.click();
-        return b.classList.contains('on') ? b.innerText.replace(/\s+/g, ' ').slice(0, 120) : ''; });
+      const bootTxt = await page.evaluate(() => { const b = [...document.querySelectorAll('.loadbar')].find(e => e.offsetParent);
+        if (b && ['idle', 'ask'].includes(b.dataset.state)) b.querySelector('.lb-go').click();
+        return b ? b.innerText.replace(/\s+/g, ' ').slice(0, 120) : ''; });
       const st = await page.evaluate(() => { const j = document.getElementById('clipJob'); return j ? j.innerText.replace(/\s+/g, ' ') : ''; });
       const show = st || bootTxt;
       if (show && show !== last) { last = show; log(`  ${st ? 'job' : 'loading'}: ${show}`); }

@@ -13,7 +13,7 @@ function Running-Work {
     }
     foreach ($t in @($Tasks.Values)) {
         if ($t.status -ne 'running' -or $t.kind -in 'import', 'model') { continue }
-        $title = switch ($t.kind) { 'voice' { $t.text } 'music' { $t.prompt } 'clip' { $t.prompt } 'upscale' { if ($t.source) { $t.source['prompt'] } } }
+        $title = switch ($t.kind) { 'voice' { $t.text } 'music' { $t.prompt } 'clip' { $t.prompt } 'cad' { $t.prompt } 'upscale' { if ($t.source) { $t.source['prompt'] } } }
         $title = [string]$title; if ($title.Length -gt 140) { $title = $title.Substring(0, 140) }
         [void]$out.Add(@{ id = [string]$t.id; kind = [string]$t.kind; mode = ''; title = $title })
     }
@@ -64,6 +64,7 @@ function Tick-Tasks {
                 'music'   { Tick-Music $t }
                 'import'  { Tick-Import $t }
                 'clip'    { Tick-Clip $t }
+                'cad'     { Tick-Cad $t }
                 'model'   { Tick-ModelDownload $t }
             }
         } catch { Fail-Task $t "$($_.Exception.Message)" }

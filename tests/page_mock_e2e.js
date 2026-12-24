@@ -156,8 +156,8 @@ async function fakeGateway(route, mode) {
       // Code > Settings: anything that reaches the internet asks "Leave private mode?" first; add-ons add and remove.
       AGENT = mkAgent();
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(700);
-      // The fake desktop has no Code model loaded: hide the loading screen and show the workspace so the Settings tab is on screen.
-      await page.evaluate(() => { const b = document.querySelector('#boot'); if (b) b.style.display = 'none'; document.querySelector('.codev').dataset.state = 'workspace'; document.querySelector('[data-tab="set"]').click(); });
+      // The fake desktop has no Code model loaded: show the workspace so the Settings tab is on screen.
+      await page.evaluate(() => { document.querySelector('.codev').dataset.state = 'workspace'; document.querySelector('[data-tab="set"]').click(); });
       await page.waitForFunction(() => document.querySelector('#agAdd') && document.querySelector('#agMcp .ag-empty'), null, { timeout: 5000 }).catch(() => {});
       await page.evaluate(() => document.querySelector('#agWebsearch').click());
       check(await page.isVisible('#privSheet'), `${name}: turning on web search asks "Leave private mode?" first`);
@@ -314,7 +314,6 @@ async function fakeGateway(route, mode) {
       await page.click('#selCancel');
       check(!(await page.isVisible('#selBar')) && !(await page.locator('#grid .tile.sel').count()), `${name}: Cancel clears the selection`);
       await page.goto(ORIGIN + '/#chat', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200);
-      for (let k = 0; k < 5 && await page.isVisible('#bootGo').catch(() => false); k++) { await page.click('#bootGo'); await page.waitForTimeout(600); }
       const hasInput = await page.isVisible('#chatInput').catch(() => false);
       check(hasInput, `${name}: chat box visible`);
       if (hasInput) {

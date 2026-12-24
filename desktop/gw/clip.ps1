@@ -92,6 +92,13 @@ Get-ChildItem -LiteralPath "$ClipDir\home" -Filter 'status-*.json' -File -ErrorA
     Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
 
 function Clip-Installed { return [bool]((Test-Path $ClipPy) -and (Test-Path $ClipRun) -and (Test-Path "$ClipDir\home\config.json")) }
+# A Whisper model in Clip's Hugging Face cache (faster-whisper's models are all named *whisper*), with its files.
+function Clip-HasWhisper {
+    foreach ($d in @(Get-ChildItem -LiteralPath "$ClipDir\hf\hub" -Directory -Filter 'models--*whisper*' -ErrorAction SilentlyContinue)) {
+        if (@(Get-ChildItem -LiteralPath (Join-Path $d.FullName 'snapshots') -Recurse -File -ErrorAction SilentlyContinue).Count) { return $true }
+    }
+    return $false
+}
 function Clip-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'clip' -and $t.status -eq 'running') { return $t } }; return $null }
 
 # $file: an uploaded video (its upload folder is $upload), or $null for a YouTube link in $url.
@@ -111,7 +118,9 @@ function Start-Clip($url, $count, $style, $ratio, $file, $upload, [int]$lenMin =
     $psi.EnvironmentVariables['AUTOCLIP_HOME'] = "$ClipDir\home"
     $psi.EnvironmentVariables['HF_HOME'] = "$ClipDir\hf"
     $psi.EnvironmentVariables['HF_HUB_DISABLE_TELEMETRY'] = '1'
-    $psi.EnvironmentVariables['HF_HUB_OFFLINE'] = '1'          # the Whisper model was fetched by setup-clip.ps1: no hub calls at run time
+    # The Whisper model was fetched by setup-clip.ps1, so a job makes no hub calls. If it was deleted (Manage > Clip
+    # speech-to-text models), this job may download it again, as Manage says; offline it could never come back.
+    if (Clip-HasWhisper) { $psi.EnvironmentVariables['HF_HUB_OFFLINE'] = '1' }
     $psi.EnvironmentVariables['AUTOCLIP_OPENAI_KEY'] = 'local'  # llama-server needs no key; skips the keyring (no logon session under the gateway task)
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $psi.EnvironmentVariables['PATH'] = "$ClipFf;$ClipDir\.venv\Scripts;" + $psi.EnvironmentVariables['PATH']
