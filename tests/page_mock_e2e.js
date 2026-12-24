@@ -6,7 +6,8 @@
 // renders (including a U+2028 line separator inside a list, which once froze phones: tests\md_fuzz.js covers md()
 // itself) with Regenerate, To Studio and its speed under it; the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
 // a reload picks a running job back up, and a job lost to a desktop restart says so; a gateway that answers 503 shows no script errors either;
-// Chat memory: "Remember that…" saves a note that the next request carries, Chat settings lists it, Forget removes it; Code has no workspace button;
+// Chat memory: "Remember that…" saves a note that the next request carries, the memory sheet lists it by topic, moves, edits,
+// searches, forgets with Undo and clears all; Code has no workspace button;
 // Code Settings: web search and add-ons ask "Leave private mode?" before turning on, add-ons add and remove;
 // Archive select mode: tick 3 tiles, delete (two taps), Undo brings them back; Select all covers every match, not only the tiles on screen.
 const { chromium, devices } = require('playwright-core');
@@ -77,7 +78,9 @@ async function fakeGateway(route, mode) {
   }
   const memOut = x => json(Object.assign({ enabled: MEMON, auto: MEMAUTO, items: MEM }, x));
   if (p === '/gw/memory') return memOut();
-  if (m === 'POST' && p === '/gw/memory/add') { const b = route.request().postDataJSON(); const it = { id: 'm_' + MEM.length, text: b.text.trim(), at: Date.now(), from: b.from }; MEM.push(it); return memOut({ item: it }); }
+  if (m === 'POST' && p === '/gw/memory/add') { const b = route.request().postDataJSON(); const it = { id: 'm_' + String(MEM.length).padStart(12, '0'), text: b.text.trim(), at: Date.now(), from: b.from, topic: b.topic || 'other' }; MEM.push(it); return memOut({ item: it }); }
+  if (m === 'POST' && p === '/gw/memory/edit') { const b = route.request().postDataJSON(), it = MEM.find(x => x.id === b.id); if ('text' in b) it.text = b.text; if ('topic' in b) it.topic = b.topic; return memOut({ item: it }); }
+  if (m === 'POST' && p === '/gw/memory/restore') { for (const it of route.request().postDataJSON().items) if (!MEM.some(x => x.id === it.id)) MEM.push(it); return memOut(); }
   if (m === 'POST' && p === '/gw/memory/delete') { const ids = route.request().postDataJSON().ids; MEM = MEM.filter(x => !ids.includes(x.id)); return memOut(); }
   if (m === 'POST' && p === '/gw/memory/auto') { MEMAUTO = !!route.request().postDataJSON().on; return memOut(); }
   if (m === 'POST' && p === '/gw/memory/enabled') { MEMON = !!route.request().postDataJSON().on; return memOut(); }
@@ -335,23 +338,49 @@ async function fakeGateway(route, mode) {
         check(/my test cat is called Tom/.test(sys), `${name}: the answer's request carries the memory note`);
         check(await page.locator('.mem-chip').count() === 1, `${name}: the message shows "Saved to memory"`);
         await page.click('#chatSetBtn'); await page.waitForTimeout(400);
-        check(/my test cat is called Tom/.test(await page.textContent('#memList')), `${name}: Chat settings lists the note`);
+        check(/1 note/.test(await page.textContent('#memSummary')), `${name}: Chat settings shows how many notes are saved`);
+        await page.click('#memOpen'); await page.waitForSelector('#memSheet[open]'); await page.waitForTimeout(300);
+        check(/my test cat is called Tom/.test(await page.textContent('#memList')) && /^Other/.test(await page.textContent('#memList .mem-group h4')), `${name}: the memory sheet lists the note under Other`);
         await shot('memory');
+        // Move it to another topic in one pick, and edit its text in place.
+        await page.selectOption('#memList .mem-topic', 'projects'); await page.waitForTimeout(400);
+        check(MEM[0].topic === 'projects' && /^Projects/.test(await page.textContent('#memList .mem-group h4')), `${name}: picking a topic moves the note there`);
+        await page.click('#memList .mem-b .t'); await page.fill('#memList .mem-edit', 'my test cat is called Tom, he is grey'); await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+        check(MEM[0].text === 'my test cat is called Tom, he is grey' && /he is grey/.test(await page.textContent('#memList')), `${name}: tapping a note edits it in place`);
+        await page.fill('#memSearch', 'nothing like this'); await page.waitForTimeout(200);
+        check(/No note matches/.test(await page.textContent('#memList')) && /0 of 1 note/.test(await page.textContent('#memCount')), `${name}: search filters the notes`);
+        await page.fill('#memSearch', ''); await page.waitForTimeout(200);
         await page.click('#memList .mem-item .icon-btn'); await page.waitForTimeout(400);
         check(MEM.length === 0 && /Nothing saved yet/.test(await page.textContent('#memList')), `${name}: Forget removes the note`);
+        await page.click('#memSheet .toast .t-act'); await page.waitForTimeout(400);
+        check(MEM.length === 1 && MEM[0].topic === 'projects' && /he is grey/.test(await page.textContent('#memList')), `${name}: Undo brings it back, in its topic`);
+        await page.click('#memClear'); await page.waitForTimeout(200);
+        check(MEM.length === 1 && /Forget your 1 note\?/.test(await page.textContent('#memClear')), `${name}: the first tap on Clear all only asks`);
+        await page.click('#memClear'); await page.waitForTimeout(400);
+        check(MEM.length === 0 && await page.isHidden('#memClear'), `${name}: the second tap forgets every note`);
         check(await page.isChecked('#memAuto'), `${name}: Save automatically is on by default`);
-        await page.keyboard.press('Escape');
+        // Memory off: only the switch shows; Save automatically, the notes and the add box hide, and come back with it on.
+        await page.locator('label.toggle', { has: page.locator('#memOn') }).click(); await page.waitForTimeout(400);
+        check(!MEMON && !(await page.isVisible('#memList')) && !(await page.locator('label.toggle', { has: page.locator('#memAuto') }).isVisible()) && !(await page.isVisible('#memNew')),
+          `${name}: with memory off, Save automatically and the saved notes are hidden`);
+        await page.locator('label.toggle', { has: page.locator('#memOn') }).click(); await page.waitForTimeout(400);
+        check(MEMON && await page.isVisible('#memList') && await page.locator('label.toggle', { has: page.locator('#memAuto') }).isVisible(), `${name}: and they come back with memory on`);
+        await page.keyboard.press('Escape'); await page.waitForTimeout(200); await page.keyboard.press('Escape');
         // Saving by itself: the model ends its reply with [remember: …]; the page saves it and hides the tag.
-        const plainAnswer = ANSWER; ANSWER += '\n\n[remember: likes green tea]';
+        const plainAnswer = ANSWER; ANSWER += '\n\n[remember prefs: likes green tea]';
         LAST_START = null;
         await page.fill('#chatInput', 'I always drink green tea while coding'); await page.click('#sendBtn');
         for (let i = 0; i < 60 && !MEM.length; i++) await page.waitForTimeout(100);
         await page.waitForTimeout(300);
         const lastA = await page.evaluate(() => ([...document.querySelectorAll('.msg.assistant')].pop() || {}).innerText || '');
-        check(MEM.length === 1 && MEM[0].text === 'likes green tea' && MEM[0].from === 'chat', `${name}: auto-save stored the tagged note (${JSON.stringify(MEM)})`);
+        check(MEM.length === 1 && MEM[0].text === 'likes green tea' && MEM[0].from === 'auto' && MEM[0].topic === 'prefs', `${name}: auto-save stored the tagged note under its topic (${JSON.stringify(MEM)})`);
         check(!/\[remember/i.test(lastA) && /Saved to memory/.test(lastA), `${name}: the tag is hidden and the answer shows "Saved to memory"`);
-        check(/\[remember: one short sentence\]/.test(JSON.stringify(LAST_START || {})), `${name}: the request tells the model how to save`);
+        check(/\[remember TOPIC: one short sentence\]/.test(JSON.stringify(LAST_START || {})), `${name}: the request tells the model how to save, with a topic`);
         ANSWER = plainAnswer; MEM = [];
+        // Chat always opens on a new chat; the one just used is in the list.
+        await page.evaluate(() => document.querySelector('#views button[data-view="code"]').click()); await page.waitForTimeout(300);
+        await page.evaluate(() => document.querySelector('#views button[data-view="chat"]').click()); await page.waitForTimeout(400);
+        check(await page.locator('#thread .msg').count() === 0 && await page.locator('.chat-item').count() >= 1, `${name}: back to Chat opens a new chat, the last one is in the list`);
       }
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800);
       check(!(await page.locator('#codeOpen').count()) && await page.isVisible('#codeNew'), `${name}: Code shows New project and no workspace button`);

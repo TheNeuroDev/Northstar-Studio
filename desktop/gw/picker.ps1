@@ -294,5 +294,8 @@ function Handle-Picker($ctx, $m, $path) {
     $ids = @(foreach ($j in $jobs) { (Start-ModelDownload 'image' $j.url $j.rel $j.name $j.sha @{ picker = $group }).id })
     Log "picker: $label from $($p.source) $($p.repo), $($jobs.Count) file(s) to download"
     if (-not $jobs.Count) { Finish-PickerInstall $group }
+    # A pick brings a skipped feature back (its Studio tab shows again).
+    $feat = if ([string]$data['feature'] -match '^[a-z]{2,12}$') { [string]$data['feature'] } else { 'image' }
+    if (@($NorthstarCfg['skipped']) -contains $feat) { [void](Set-NorthstarCfg ([ordered]@{ skipped = @(@($NorthstarCfg['skipped']) | Where-Object { $_ -and [string]$_ -ne $feat }) })) }
     Send-Json $ctx 202 ([ordered]@{ group = $group; tasks = $ids; label = $label }); return $true
 }

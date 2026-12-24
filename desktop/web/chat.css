@@ -33,8 +33,8 @@
 .chat-bar .icon-btn { width: 34px; height: 34px; border-radius: 10px; }
 .thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .msgs { max-width: 780px; margin: 0 auto; padding: 26px 22px 30px; display: flex; flex-direction: column; gap: 26px; }
-.chat-hero { max-width: 640px; margin: 0 auto; padding: clamp(40px, 9vh, 110px) 22px 20px; text-align: center; }
-.chat-hero h1 { margin: 22px 0 12px; font-weight: 600; font-size: clamp(36px, 4.6vw, 60px); line-height: .98; letter-spacing: -.045em; }
+.chat-hero { container-type: inline-size; max-width: 640px; margin: 0 auto; padding: clamp(40px, 9vh, 110px) 22px 20px; text-align: center; }
+.chat-hero h1 { margin: 22px 0 12px; font-weight: 600; font-size: clamp(30px, 9cqi, 60px); overflow-wrap: break-word; line-height: .98; letter-spacing: -.045em; }
 .chat-hero h1 em { font-family: var(--serif); font-weight: 400; font-style: italic; letter-spacing: -.02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
 .chat-hero p { margin: 0 auto; max-width: 440px; color: var(--muted); }
 .chat-hero[hidden] { display: none; }
@@ -144,14 +144,14 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
   background: var(--panel-2); box-shadow: 0 18px 40px -12px rgba(0,0,0,.6); }
 .model-pop[hidden] { display: none; }
 .model-pop-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 8px 8px; color: var(--text); font-weight: 600; font-size: 13px; }
-.model-pop-note { color: var(--faint); font-weight: 400; font-size: 11.5px; white-space: nowrap; }
+.model-pop-note { color: var(--faint); font-weight: 400; font-size: 12px; white-space: nowrap; }
 .model-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .model-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 13px; text-align: left; cursor: pointer; }
 .model-item:disabled { opacity: .5; cursor: default; }
 .model-item:hover:enabled { background: var(--surface-2); color: var(--text); }
 .model-item.cur { color: var(--text); background: rgba(141,107,255,.14); }
 .model-item .m-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-item .m-meta { flex: none; font-family: var(--mono); font-size: 11px; color: var(--faint); }
+.model-item .m-meta { flex: none; font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .model-item svg { width: 14px; height: 14px; flex: none; color: #b9a6ff; }
 .model-empty { padding: 10px; font-size: 12.5px; color: var(--faint); line-height: 1.45; }
 .send { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--grad); background-size: 160% 100%; color: #fff;
@@ -166,7 +166,7 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .jump svg { width: 14px; height: 14px; }
 .rail-scrim { display: none; }
 
-dialog.sheet .preset-note { font-size: 12.5px; color: var(--faint); margin: -2px 0 0; }
+dialog.sheet .preset-note { font-size: 12.5px; line-height: 1.45; color: var(--faint); margin: -2px 0 0; }
 /* Chat memory (settings sheet + "Saved to memory" chip) */
 dialog.sheet .field.mem { display: flex; flex-direction: column; gap: 10px; }
 .mem-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
@@ -174,10 +174,39 @@ dialog.sheet .field.mem { display: flex; flex-direction: column; gap: 10px; }
 .mem-item .t { flex: 1; min-width: 0; overflow-wrap: anywhere; padding-top: 3px; }
 .mem-item .icon-btn { width: 32px; height: 32px; flex: none; color: var(--faint); }
 .mem-item .icon-btn:hover { color: var(--text); }
+.mem-list[hidden], .mem-add[hidden] { display: none; }
 .mem-empty { font-size: 12.5px; color: var(--faint); padding: 2px 2px; }
 .mem-add { display: flex; gap: 8px; }
 .mem-add .text-input { flex: 1; min-width: 0; }
-.mem-chip { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 11.5px; color: var(--faint); }
+/* The memory sheet (chat.js openMem): switches, search and add, then the notes grouped by topic, Clear all last. */
+.mem-body { display: flex; flex-direction: column; gap: 16px; }
+.mem-main { display: flex; flex-direction: column; gap: 14px; }
+.mem-main[hidden], .mem-off[hidden], .mem-clear[hidden] { display: none; }
+.mem-off { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.mem-tools { display: flex; align-items: center; gap: 10px; }
+.mem-tools .text-input { flex: 1; min-width: 0; }
+.mem-count { flex: none; font-family: var(--mono); font-size: 12.5px; color: var(--faint); }
+.mem-add select.text-input { flex: none; width: auto; }
+.mem-sheet .mem-list { max-height: none; overflow: visible; gap: 18px; }
+.mem-group { display: flex; flex-direction: column; gap: 6px; }
+.mem-group h4 { margin: 0 0 2px; display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.mem-group h4 span { font-family: var(--mono); letter-spacing: 0; }
+.mem-sheet .mem-item { align-items: center; padding: 10px 8px 10px 12px; }
+.mem-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mem-b .t { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.45; text-align: left; overflow-wrap: anywhere; cursor: text; }
+.mem-b .t:hover { color: #fff; }
+.mem-meta { font-size: 12px; color: var(--faint); }
+.mem-edit { width: 100%; resize: vertical; font-size: 14px; line-height: 1.45; padding: 8px 10px; }
+.mem-acts { flex: none; display: flex; align-items: center; gap: 4px; }
+.mem-topic { height: 32px; max-width: 132px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px; }
+.mem-clear { align-self: flex-start; }
+.mem-open { align-self: flex-start; }
+@media (max-width: 640px) {
+  .mem-sheet .mem-item { flex-wrap: wrap; }
+  .mem-acts { margin-left: auto; }
+  .mem-edit, .mem-tools .text-input, .mem-add .text-input { font-size: 16px; }   /* phones zoom into smaller fields */
+}
+.mem-chip { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 12px; color: var(--faint); }
 .mem-chip svg { width: 12px; height: 12px; }
 dialog.sheet textarea.sys { width: 100%; min-height: 130px; resize: vertical; border-radius: 14px; border: 1px solid var(--line); background: rgba(0,0,0,.25); padding: 12px 14px; font-size: 14px; line-height: 1.55; color: var(--text); outline: 0; }
 dialog.sheet textarea.sys:focus { border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
@@ -206,3 +235,24 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 .talk-note { color: var(--faint); font-size: 12px; text-align: center; }
 .talk-fb { max-width: 640px; color: var(--amber); font-size: 13px; text-align: center; }   /* Kokoro speaking for your voice */
 .talk-fb[hidden] { display: none; }
+
+/* Voice chat beside New chat (talk.js): a sound wave and its name, the name hidden on phones. */
+.chat-bar .vc-btn { width: auto; padding: 0 11px; display: inline-flex; gap: 6px; font-size: 13px; font-weight: 550; }
+@media (max-width: 640px) { .chat-bar .vc-btn { width: 34px; padding: 0; justify-content: center; } .chat-bar .vc-btn span { display: none; } }
+/* The message box's microphone types what you say (dictate.js): red while recording, dimmed while it's typed. */
+.mic-btn[data-state="rec"] { color: #fff; background: rgba(248,113,113,.22); border-color: rgba(248,113,113,.6); animation: mic-pulse 1.4s ease-in-out infinite; }
+.mic-btn[data-state="hear"] { opacity: .6; cursor: progress; }
+@keyframes mic-pulse { 50% { box-shadow: 0 0 0 5px rgba(248,113,113,.18); } }
+@media (prefers-reduced-motion: reduce) { .mic-btn[data-state="rec"] { animation: none; } }
+
+/* Attachments that aren't pictures (chat-attach.js): a chip with the file's name, in the box and on the message. */
+.file-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 260px; height: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); font-size: 12.5px; position: relative; }
+.file-chip svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.file-chip .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.file-chip .fm { flex: none; color: var(--faint); font-family: var(--mono); font-size: 11px; }
+.file-chip.att-file { padding-right: 30px; }
+.file-chip.att-file button { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 20px; height: 20px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; }
+.file-chip.att-file button svg { width: 10px; height: 10px; color: #fff; }
+.msg.user .files { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+.att-set { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.att-set label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
