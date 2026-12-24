@@ -29,6 +29,9 @@ if ($env:OS -eq 'Windows_NT') {
     $r = & $ps @($inst, '-Plan', '-Skip', 'clip,code')
     Check 'plan mode lists every part, marks the skipped ones and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+skipped' -and $r.out -match 'code\s+skipped' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
+    Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+Desktop and Start menu')
+    $r = & $ps @($inst, '-Plan', '-NoShortcuts')
+    Check '-NoShortcuts skips them' ($r.code -eq 0 -and $r.out -match 'shortcuts\s+skipped')
     # The uninstaller run from a copy (what Manage > Uninstall Northstar does) still finds Northstar through -Root.
     $tmp = Join-Path $env:TEMP "ns-uninst-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force $tmp | Out-Null
