@@ -31,11 +31,13 @@ $PickerCore = {
         $files = @(foreach ($f in @($tree)) {
             if ([string]$f['type'] -ne 'file') { continue }
             $l = $f['lfs']; $size = if ($l) { [long]$l['size'] } else { [long]$f['size'] }
-            @{ path = [string]$f['path']; bytes = $size; sha = $(if ($l) { [string]$l['oid'] } else { '' }) }
+            @{ path = [string]$f['path']; bytes = $size; sha = $(if ($l -and "$($l['oid'])" -notmatch '\*') { [string]$l['oid'] } else { '' }) }   # a gated repo shows its SHA-256 as ****
         })
         $repoCache[$r] = @{ info = $info; files = $files }
         return $repoCache[$r]
     }
+    # Files that sit beside a model but aren't one: add-ons (LoRA, ControlNet) and text encoders, by file or repo name.
+    $notMain = '(?i)(?<![a-z])lora(?![a-z])|control-?net|text[-_ ]?encoder|qwen|t5xxl|(^|/)(vae|ae)\b'
     $quantOf = { param($p) if ($p -match '(?i)(I?Q\d(_[0-9KMSLXO]+)*|BF16|F16|F32|FP16|FP8[_A-Z0-9]*)(?=\.\w+$)') { $Matches[1].ToUpperInvariant() } else { '' } }
     foreach ($fam in @($rules['families'])) {
         if ([string]$fam['feature'] -ne $feature) { continue }
@@ -49,7 +51,7 @@ $PickerCore = {
             foreach ($r in @($p['repos'])) {
                 try { $rr = & $readRepo ([string]$r) } catch { continue }
                 $m = @($rr.files | Where-Object { $_.path -match [string]$p['files'] } | Sort-Object { $_.bytes } -Descending)
-                if ($m.Count) { $found = @{ slot = [string]$p['slot']; folder = [string]$p['folder']; repo = [string]$r; rev = [string]$rr.info['sha']; files = $m }; break }
+                if ($m.Count) { $found = @{ slot = [string]$p['slot']; folder = [string]$p['folder']; repo = [string]$r; rev = [string]$rr.info['sha']; files = $m; gated = [bool]($rr.info['gated'] -and "$($rr.info['gated'])" -ne 'False') }; break }
             }
             if (-not $found) { $famOut.ok = $false; $famOut.why = "Couldn't find its $([string]$p['slot']) file."; break }
             [void]$parts.Add($found)
@@ -78,7 +80,7 @@ $PickerCore = {
             if (++$n -gt 8) { break }
             try { $rr = & $readRepo $r } catch { continue }
             $info = $rr.info
-            $mains = @($rr.files | Where-Object { $_.path -match [string]$fam['main']['files'] -and $_.path -notmatch '-\d{5}-of-\d{5}' })
+            $mains = @($rr.files | Where-Object { $_.path -match [string]$fam['main']['files'] -and $_.path -notmatch '-\d{5}-of-\d{5}' -and "$r/$($_.path)" -notmatch $notMain })
             $lic = [string]$(if ($info['cardData'] -and $info['cardData']['license']) { $info['cardData']['license'] } else { (@($info['tags']) | Where-Object { "$_" -like 'license:*' } | Select-Object -First 1) -replace '^license:', '' })
             $created = [DateTime]::MinValue; [void][DateTime]::TryParse([string]$info['createdAt'], [ref]$created)
             foreach ($f in $mains) {
@@ -96,7 +98,7 @@ $PickerCore = {
                 [void]$picks.Add([ordered]@{ id = $id; family = [string]$fam['id']; label = [string]$fam['label']; recipe = [string]$fam['recipe']
                     repo = $r; rev = [string]$info['sha']; file = $f.path; sha = $f.sha; slot = [string]$fam['main']['slot']; folder = [string]$fam['main']['folder']
                     quant = (& $quantOf $f.path); bytes = [long]$total; need_gb = $need; fit = $fit; disk_ok = [bool]($freeBytes -le 0 -or $total + 5GB -le $freeBytes)
-                    license = $lic; nc = [bool]($lic -match '(?i)\bnc\b|non-?commercial|flux-1-dev|research'); gated = [bool]($info['gated'] -and "$($info['gated'])" -ne 'False')
+                    license = $lic; nc = [bool]($lic -match '(?i)\bnc\b|non-?commercial|flux-1-dev|research'); gated = [bool](($info['gated'] -and "$($info['gated'])" -ne 'False') -or @($parts | Where-Object { $_.gated }).Count)
                     downloads = [long]$info['downloads']; updated = [string]$info['lastModified']; new = [bool]($created -gt $now.AddDays(-30))
                     uploader = ($r -split '/')[0]; official = [bool]$exact[$r]; parts = $chosen; steps = @($fam['steps']) })
             }
