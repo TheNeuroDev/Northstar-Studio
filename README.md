@@ -98,86 +98,25 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 
 ## Quick start
 
-About an hour, mostly downloads. You need Windows 10 or 11, an NVIDIA GPU with its driver, and about 50 GB free for the engines (models need more). The installer shows its plan and asks before it changes anything, keeps what is already installed, and can be run again any time to update.
+Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
 
-Pick one way:
+**Download the ZIP**
 
-**A. Download the ZIP (no tools needed)**
+1. Download the newest ZIP from [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases), or **Code > Download ZIP** at the top of this page.
+2. Right-click the ZIP > **Properties** > tick **Unblock** > **OK**.
+3. Extract it to a folder you'll keep.
+4. Double-click **`Install.cmd`** and click **Yes** when Windows asks for administrator rights.
+5. Open `http://127.0.0.1:1240` and follow the welcome screen.
 
-1. Download the newest ZIP from [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases) (before the first release: **Code > Download ZIP** at the top of this page).
-2. **Unblock it before you extract it:** right-click the ZIP > **Properties**, tick **Unblock** at the bottom, then **OK**. This stops the "downloaded from the internet" warning for every file inside. No Unblock box? Windows didn't mark the file, so skip this.
-3. Extract it to a folder you keep, such as `Downloads\Northstar-Studio`. You run the installer from it again to update.
-4. Double-click **`Install.cmd`** in that folder.
+**Or use git, in a terminal**
 
-**B. With git, from a terminal**
+1. `git clone https://github.com/TheNeuroDev/Northstar-Studio.git`
+2. `cd Northstar-Studio`
+3. `.\Install.cmd`
+4. Open `http://127.0.0.1:1240` and follow the welcome screen.
 
-```powershell
-git clone https://github.com/TheNeuroDev/Northstar-Studio.git
-cd Northstar-Studio
-.\Install.cmd -Plan    # shows what it would do, changes nothing
-.\Install.cmd          # installs
-```
+Run `Install.cmd` again any time to update. Windows warns "Unknown publisher"? See [the install guide](docs/INSTALL.md#if-windows-warns) for why and what to click. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
 
-Both ask for administrator rights first. A git clone isn't marked as downloaded, so Windows shows no file warning, only the administrator prompt. To update later: `git pull`, then `.\Install.cmd` again.
-
-**What you'll see**
-
-- **"Open File - Security Warning" or "Windows protected your PC"** (ZIP only, if you skipped Unblock): `Install.cmd` is a plain script, and scripts can't carry a publisher's signature, so Windows says "Unknown publisher". Click **Run** (or **More info**, then **Run anyway**). You can read [`Install.cmd`](Install.cmd) and [`scripts/install.ps1`](scripts/install.ps1) first: they are the whole installer, and they download the engines from their official GitHub releases.
-- **"Do you want to allow this app to make changes to your device?"**: the installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**.
-- The installer window shows its plan; press Enter to go on. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`.
-
-Want it on your phone, or the Code workspace? Install [Tailscale](https://tailscale.com/download) and sign in before you run the installer (optional; without it everything else works on this PC).
-
-Then open `http://127.0.0.1:1240`. The welcome screen checks your PC and helps you pick a model that fits. Options: `Install.cmd -Folder D:\Northstar` (somewhere other than `C:\Northstar`), `-Skip clip,code` (leave parts out). To remove it all: `Uninstall.cmd`.
-
-> [!TIP]
-> Prefer to let an AI assistant do it? Point it at [docs/INSTALL.md](docs/INSTALL.md), a step-by-step runbook with a check after each step.
-
-<details>
-<summary><b>By hand, step by step (what the installer does)</b></summary>
-
-**What you need**
-
-- **One PC**: Windows 10/11, NVIDIA GPU, free disk for models (size depends on the models you pick).
-- **Optional, for remote access and the Code workspace:** Tailscale (free personal plan is fine) with MagicDNS and HTTPS certificates turned on. The Code workspace needs the HTTPS address even on one PC.
-- **Optional, for a second machine:** OpenSSH Server on the host PC for deploying, and on the laptop Windows + Python 3.11 for the launcher app.
-
-Do these in order. Each step is one thing.
-
-### 1. Desktop folders
-1. Make `C:\Northstar\Engine` (the engine folder; any plain path works, everything follows the folder it's in).
-2. Copy this repo's `desktop\` contents into `C:\Northstar\Engine` (or use `scripts\deploy.ps1` from a laptop, step 6).
-3. Copy `desktop\config\northstar.example.json` to `C:\Northstar\Engine\config\northstar.json` and set `publicHost` to your desktop's tailnet name.
-
-### 2. Engines
-Download the release builds into these folders:
-- llama.cpp (CUDA build) → `C:\Northstar\Engine\llama.cpp\` (needs `llama-server.exe`)
-- stable-diffusion.cpp (CUDA build) → `C:\Northstar\Engine\sd\` (needs `sd-server.exe`)
-
-### 3. Models
-Northstar ships no models and recommends none. Pick the ones that suit your hardware: see **[docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md)** (how to research, filter and wire them in). Then point `C:\Northstar\Engine\config\chat-model.json` / `code-model.json` at your chosen GGUF (copy the `*.example.json` files).
-Optional: `C:\Northstar\Engine\tools\setup-audio.ps1` and `install-ffmpeg.ps1` install the voice and music engines, and Talk's CPU speech server (hearing and the Kokoro voice). Pick your models on the welcome screen, or download a GGUF with `tools\download-gguf.ps1`.
-
-### 4. Secrets and logins
-See **[docs/SECRETS.md](docs/SECRETS.md)**. Secrets live in `C:\Northstar\Engine\secrets\` on the desktop. They are never in this repo.
-
-### 5. Start the gateway and publish it
-1. Register a scheduled task **"Northstar Gateway"** that runs at startup:
-   `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1`
-2. Publish it to your tailnet: `tailscale serve --bg --https=443 http://127.0.0.1:1240`
-3. Code workspace (optional): `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1`
-4. Open `https://<your-desktop>.<your-tailnet>.ts.net/` from any device on your tailnet.
-
-### 6. Laptop (optional)
-1. Copy `northstar.config.example.json` to `northstar.config.json` and fill it in. (It's in `.gitignore`.)
-2. Deploy changes: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1` (`-WebOnly` for page-only).
-   It refuses PowerShell that doesn't parse and backs up the live files to `C:\Northstar\Engine\archive\deploy-<time>\` first.
-3. Check it: `powershell -ExecutionPolicy Bypass -File tests\smoke.ps1`
-4. App window: run `NorthstarLauncher.pyw` with pythonw. Put a portable ungoogled-chromium in `app\engine\` for a private app window (Firefox is the fallback).
-
-Optional extras for a second PC, in `scripts\extras\`: `setup-syncthing.ps1` + `setup-mirror.ps1` (two-way mirror of the Northstar folder over Tailscale), `backup-host.ps1` + `register-backup-task.ps1` (pull-only versioned backup of the host PC to the second PC).
-
-</details>
 
 <p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
 

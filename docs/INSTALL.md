@@ -8,6 +8,11 @@ Do the steps in order. Each ends with a **Check**: don't move on until it passes
 
 **The one-step way.** `Install.cmd` in the repo (double-click; it asks for admin) runs steps 2, 4, 6, 6b, 7, 8 and 9 below for the user: `scripts\install.ps1`. It shows its plan first, keeps what is already installed, checks each part and ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%\northstar-install-*.log`. Options: `-Skip engines,audio,clip,code`, `-Plan` (changes nothing), `-Yes` (no question). It downloads no Chat, Code or image model (step 5 is the welcome screen's, or the user's), and it sets up Code only when Tailscale is installed and signed in (it then also sets `publicHost` and publishes port 443). For an AI helping: run `-Plan` first and show it, and run the real install only with the user's OK (**[STOP]**). The steps below stay the reference for what it does and for fixing a part that failed.
 
+### If Windows warns
+- **"Open File - Security Warning" / "Windows protected your PC", "Unknown publisher":** shown for a downloaded ZIP that wasn't unblocked. `Install.cmd` is a plain script, and scripts can't carry a publisher's signature. Click **Run** (or **More info**, then **Run anyway**). Unblocking the ZIP before extracting (right-click > Properties > Unblock) prevents it; a `git clone` never gets it. `Install.cmd` and `scripts\install.ps1` are the whole installer: read them first if you like. They download the engines from their official GitHub releases.
+- **"Do you want to allow this app to make changes to your device?":** the installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**.
+- The installer then shows its plan; press Enter to go on. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`. Options: `-Plan` (only show the plan), `-Folder D:\Northstar` (another place than `C:\Northstar`), `-Skip clip,code` (leave parts out). For phone access and the Code workspace, install Tailscale and sign in before running it.
+
 ### Step 0. Ask the user first
 1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)
 2. NVIDIA GPU model and VRAM (`nvidia-smi`), RAM, free disk (need ~150 GB: models alone ~90 GB). Northstar runs whatever this machine can: weaker hardware means smaller models and slower results.
@@ -93,6 +98,7 @@ Only for users who deploy or back up from another Windows PC.
 2. `scripts\deploy.ps1` pushes later changes (SSH from step 1).
 3. `tests\smoke.ps1` is the post-deploy check. Playwright tests need `NORTHSTAR_URL`.
 4. `NorthstarLauncher.pyw` (run with pythonw) opens the page as an app window; put a portable ungoogled-chromium in `app\engine\` for a private window, else it uses Firefox.
+5. Optional extras in `scripts\extras\`: `setup-syncthing.ps1` + `setup-mirror.ps1` (two-way mirror of the Northstar folder over Tailscale), `backup-host.ps1` + `register-backup-task.ps1` (pull-only versioned backup of the host PC to the second PC).
 
 ### Step 11. Final verification
 | Test | Expected |
