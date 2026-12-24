@@ -47,6 +47,7 @@ if ($Layer -eq 'fast') {
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
+    Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
@@ -62,6 +63,7 @@ if ($Layer -eq 'fast') {
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
+        Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
@@ -84,6 +86,10 @@ if ($Layer -eq 'smoke') {
     Step 'smoke (read-only endpoints)' { & $ps 'smoke.ps1' }
     $cfg = . (Join-Path $Repo 'scripts\northstar-config.ps1')
     if ($cfg.desktopLocal) { Step 'gateway freeze test (on this PC, the host)' { & $ps 'gateway_freeze_test.ps1' } }
+    if ($cfg.desktopLocal) {
+        $spy = Join-Path $cfg.desktopRoot 'audio\speech\.venv\Scripts\python.exe'
+        if (Test-Path $spy) { Step "Talk's speech server with the real models: Kokoro speaks, Parakeet hears it, CPU only (speech_server_test.py)" { & $spy (Join-Path $PSScriptRoot 'speech_server_test.py') $cfg.desktopRoot } }
+    }
     else { Step 'gateway freeze test (on the host, over ssh)' {
         $h = $cfg.desktopSsh
         & C:\Windows\System32\OpenSSH\scp.exe -q -o BatchMode=yes (Join-Path $PSScriptRoot 'gateway_freeze_test.ps1') "${h}:$($cfg.desktopRoot -replace '\\', '/')/archive/gateway_freeze_test.ps1"
@@ -93,6 +99,7 @@ if ($Layer -eq 'smoke') {
 if ($Layer -eq 'live') {
     Step 'image job through the proxy (image_job_api_test.ps1)' { & $ps 'image_job_api_test.ps1' }
     Step 'cancel voice + music (task_cancel_test.ps1)' { & $ps 'task_cancel_test.ps1' }
+    Step 'Talk fits and how fast it is: VRAM, speech, speech-to-text, Chat beside the voice (talk_measure.ps1)' { & $ps 'talk_measure.ps1' }
     Step 'Code import + delete for good (code_import_delete_test.ps1)' { & $ps 'code_import_delete_test.ps1' }
     if ($hasPw) {
         if (-not $env:NORTHSTAR_URL) { $env:NORTHSTAR_URL = (. (Join-Path $Repo 'scripts\northstar-config.ps1')).publicUrl.TrimEnd('/') + '/' }

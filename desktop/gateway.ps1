@@ -12,7 +12,7 @@
 #
 # Page-facing API (all JSON):
 #   GET  /gw/status                      engine, profile, readiness, switching progress
-#   POST /gw/use      {engine, profile, force}   switch engine/profile (async; watch /gw/status)
+#   POST /gw/use      {engine, profile, force}   switch engine/profile (async; watch /gw/status); engine 'talk' = Chat + voice
 #   POST /gw/unload   {force}                    stop every GPU engine (async; 409 in-use while work runs, unless force)
 #   GET  /gw/gallery                     archive, newest first
 #   GET  /gw/file/<path>                 archive file (supports Range for video/audio)
@@ -21,6 +21,11 @@
 #   POST /gw/upscale  {id, repeats}      -> {task}
 #   POST /gw/voice/tts {text, voice, temperature} -> {task}
 #   GET  /gw/voice/voices, POST /gw/voice/voices {name, wav}, POST /gw/voice/delete {name}
+#   POST /gw/talk/start -> {speech}                     Talk mode: start the CPU speech server (gw\talk.ps1)
+#   GET  /gw/talk/voices -> {kokoro, cloned, fallback, stt, tts}   Talk's voice list
+#   POST /gw/talk/stt {wav} -> {text, seconds, ms}       Talk mode: speech-to-text (speech server, CPU)
+#   POST /gw/talk/say {text, voice} -> {wav, sr, seconds, ms, engine, fallback}   one sentence of speech, answered at
+#        once: Chatterbox (GPU) for your voices when it is loaded and free, else Kokoro (CPU) stands in
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
 #   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
@@ -80,6 +85,7 @@ $LogDir = "$Root\logs"
 $Port   = 1240
 $Sd     = 'http://127.0.0.1:1234'
 $Voice  = 'http://127.0.0.1:8002'
+$Speech = 'http://127.0.0.1:8003'   # Talk's CPU speech server: hearing + the Kokoro voice (gw\talk.ps1)
 $Music  = 'http://127.0.0.1:8001'
 $Llm    = 'http://127.0.0.1:8099'
 $Code   = 'http://127.0.0.1:4096'
@@ -126,7 +132,7 @@ function Get-UiConfig {
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)
-$EngineTimeout = @{ image = 240; voice = 240; music = 600; llm = 300; code = 360 }   # seconds to become ready
+$EngineTimeout = @{ image = 240; voice = 240; music = 600; llm = 300; code = 360; talk = 540 }   # seconds to become ready
 
 foreach ($d in $Web, $Out, $Thumbs, $Trash, $LogDir, $Chats, "$Chats\.trash") { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 Add-Type -AssemblyName System.Drawing
@@ -173,6 +179,7 @@ function JsonBody($obj) {
 . "$Root\gw\http.ps1"
 
 . "$Root\gw\routes.ps1"
+. "$Root\gw\talk.ps1"     # Talk mode: the CPU speech server and which voice speaks (Kokoro fallback)
 
 # ---------------- chats (C:\Northstar\Chats\<id>.json, written by the page) ----------------
 function Chat-Meta($c) {

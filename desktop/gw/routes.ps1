@@ -134,7 +134,7 @@ function Handle($ctx) {
         $data = Read-Json $ctx
         $engine = [string]$data['engine']; $profile = [string]$data['profile']
         Chat-Log (Caller $ctx) "gpu request: $engine $profile force=$([bool]$data['force'])"
-        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code', 'talk') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
         # The Code agent's Studio job holds the GPU (gw\agentjob.ps1): wait, or force = stop that job.
         if (AgentJob-HoldsGpu) {
             if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
@@ -144,13 +144,15 @@ function Handle($ctx) {
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
         $st = Status
-        $toLlm = $engine -in 'llm', 'code'
+        $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
+        # Talk already runs (Chat model + voice): Talk and Chat need nothing more.
+        if (-not $busySwitch -and $engine -in 'talk', 'llm' -and $st.talk_ready -and $st.engine -eq 'llm') { Send-Json $ctx 200 @{ ok = $true; ready = $true }; return }
+        $toLlm = $engine -in 'llm', 'code', 'talk'   # Talk reloads the Chat model, so it needs no "switch away from Chat?" ask
         if ($st.llm -and -not $toLlm -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'llm-busy'; status = $st }; return }
         if ($toLlm -and $st.busy -gt 0 -and $st.engine -notin 'llm', 'code' -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
-        $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
         # OpenCode is (re)starting on its own right now: both would start it. The page asks again in a moment.
         if ($engine -eq 'code' -and (Test-CodeApplying)) { Send-Json $ctx 409 @{ error = 'Still switching: the workspace is starting. Try again in a moment.' }; return }
-        if ($toLlm -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
+        if ($toLlm -and $engine -ne 'talk' -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
             # Chat <-> Code on the same llama-server settings: just hand it over (no reload).
             $role = if ($engine -eq 'code') { 'code' } else { 'chat' }
             $cfg = Get-LlmCfg $role; $sig = Get-LlmSig $cfg; $lst = Get-LlmState
@@ -212,6 +214,22 @@ function Handle($ctx) {
         if (-not (Engine-Ready 'voice')) { Send-Json $ctx 409 @{ error = 'needs-voice-engine' }; return }
         Send-Json $ctx 202 @{ task = (Start-Voice (Read-Json $ctx)).id }; return
     }
+    # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on the desktop.' }; return }
+        Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
+    }
+    if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {
+        if (-not (Engine-Ready 'speech')) { Send-Json $ctx 409 @{ error = 'needs-speech' }; return }
+        Talk-Speech $ctx "$Speech/voices" $null; return
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/stt') {
+        if (-not (Engine-Ready 'speech')) { Send-Json $ctx 409 @{ error = 'needs-speech' }; return }
+        $wav = (Read-Json $ctx)['wav']
+        if ($wav -isnot [string] -or -not $wav) { Send-Json $ctx 400 @{ error = 'no audio' }; return }
+        Talk-Speech $ctx "$Speech/stt" @{ wav = $wav }; return
+    }
+    if ($m -eq 'POST' -and $path -eq '/gw/talk/say') { Talk-Say $ctx (Read-Json $ctx); return }
     if ($m -eq 'POST' -and $path -eq '/gw/music') {
         if (-not (Engine-Ready 'music')) { Send-Json $ctx 409 @{ error = 'needs-music-engine' }; return }
         Send-Json $ctx 202 @{ task = (Start-Music (Read-Json $ctx)).id }; return
