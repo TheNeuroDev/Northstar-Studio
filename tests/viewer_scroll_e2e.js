@@ -1,5 +1,5 @@
-// Gallery viewer (archive.js openLb): the page behind it never scrolls, and in a narrow window (900 px and under) the
-// whole picture shows with its details right under it, scrolling up together as one column.
+// Gallery viewer (archive.js openLb): the page behind it never scrolls, and at every width the whole picture shows with
+// its details right under it, scrolling up together as one column. Close stays on screen.
 // Fake gateway with a tall (9:16) picture, no desktop.   node tests\viewer_scroll_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium } = pw;
@@ -45,24 +45,25 @@ const gateway = async route => {
     await page.evaluate(() => scrollTo(0, 300)); await page.waitForTimeout(200);
     const before = await page.evaluate(() => scrollY);
     await page.click('.tile'); await page.waitForSelector('#lb[open]'); await page.waitForTimeout(800);
-    const bad = [], narrow = width <= 900;
+    const bad = [];
     const at = () => page.evaluate(() => { const r = e => e.getBoundingClientRect(); const img = r(document.querySelector('#lbImg')), side = r(document.querySelector('.lb-side'));
       return { y: scrollY, lock: document.documentElement.classList.contains('lb-lock'), imgTop: Math.round(img.top), imgBottom: Math.round(img.bottom), imgH: Math.round(img.height),
-        sideTop: Math.round(side.top), lbTop: document.querySelector('#lb').scrollTop, H: innerHeight }; });
+        sideTop: Math.round(side.top), lbTop: document.querySelector('#lb').scrollTop, H: innerHeight, close: r(document.querySelector('#lbClose')).bottom }; });
     const a = await at();
     if (!a.lock) bad.push('page behind not locked');
-    if (narrow && !(a.imgTop >= 0 && a.imgBottom <= a.H + 1 && a.imgH > 200)) bad.push(`picture not fully on screen (${a.imgTop}..${a.imgBottom} of ${a.H})`);
-    if (narrow && !(a.sideTop >= a.imgBottom - 1 && a.sideTop - a.imgBottom < 40)) bad.push(`details not right under the picture (${a.imgBottom} -> ${a.sideTop})`);
+    if (!(a.imgTop >= 0 && a.imgBottom <= a.H + 1 && a.imgH > 200)) bad.push(`picture not fully on screen (${a.imgTop}..${a.imgBottom} of ${a.H})`);
+    if (!(a.sideTop >= a.imgBottom - 1 && a.sideTop - a.imgBottom < 40)) bad.push(`details not right under the picture (${a.imgBottom} -> ${a.sideTop})`);
     await page.mouse.move(width / 2, Math.min(a.imgBottom - 20, height / 2)); await page.mouse.wheel(0, 500); await page.waitForTimeout(500);
     const b = await at();
     if (b.y !== before) bad.push(`Studio behind scrolled (${before} -> ${b.y})`);
-    if (narrow && !(b.lbTop > 100 && Math.abs((a.sideTop - b.sideTop) - (a.imgTop - b.imgTop)) <= 1 && b.imgTop < a.imgTop)) bad.push(`picture and details didn't scroll up together (viewer scrollTop ${b.lbTop})`);
+    if (!(b.close > 0 && b.close < 120)) bad.push('Close scrolled off the screen');
+    if (!(b.lbTop > 100 && Math.abs((a.sideTop - b.sideTop) - (a.imgTop - b.imgTop)) <= 1 && b.imgTop < a.imgTop)) bad.push(`picture and details didn't scroll up together (viewer scrollTop ${b.lbTop})`);
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     const c = await page.evaluate(() => ({ lock: document.documentElement.classList.contains('lb-lock'), y: scrollY }));
     if (c.lock) bad.push('page still locked after closing');
     if (c.y !== before) bad.push(`page moved after closing (${before} -> ${c.y})`);
     if (errs.length) bad.push('script errors: ' + errs.join(' | '));
-    report(`${width}px viewer: ${narrow ? 'one column, ' : ''}picture ${a.imgTop}..${a.imgBottom}, details at ${a.sideTop}, after a scroll ${b.lbTop}px`, bad);
+    report(`${width}px viewer: one column, picture ${a.imgTop}..${a.imgBottom}, details at ${a.sideTop}, after a scroll ${b.lbTop}px`, bad);
     await ctx.close();
   }
   await browser.close();

@@ -27,7 +27,7 @@
 .cad-stage.on { display: block; padding: 18px; }
 .cad-stage .cad-view { height: 100%; }
 /* gallery viewer */
-.lb-cad { width: 100%; height: calc(100dvh - 56px); align-self: stretch; }
+.lb-cad { width: 100%; height: min(78dvh, 760px); align-self: stretch; }
 .lb-cad .cad-view { height: 100%; }
 /* gallery tile: the line drawing on a light card, so dark lines read */
 .tile.cad { aspect-ratio: 1 / 1; background: linear-gradient(160deg, #e9ebf1, #c9cdd8); }
