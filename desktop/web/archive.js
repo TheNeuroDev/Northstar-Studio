@@ -239,6 +239,11 @@ function nearestRatio(ar) { let best = RATIOS[0], bd = 9; for (const r of RATIOS
 function remix(it) {
   const k = kindOf(it);
   closeLb();
+  if (k === 'cad' && it.mode === 'mesh') {   // the same mesh model, prompt and size again
+    cfg.cad.kind = 'mesh'; if (it.model_id) cfg.cad.mesh = it.model_id; if (it.size) cfg.cad.size = it.size; $('#cadSize').value = cfg.cad.size; save();
+    setMode('cad', false); T.cad.value = it.from_image && it.prompt === 'From a picture' ? '' : it.prompt || ''; T.cad.dispatchEvent(new Event('input'));
+    $('.composer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return;
+  }
   if (k === 'cad' && !(it.files && it.files.py)) { toast('This part was opened from a STEP file, so there is no script to change.', 'info', 4000); return; }
   if (k === 'cad') { cadUse(it); $('.composer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); toast('Describe a change, or edit the dimensions and press Rebuild.', 'info', 3200); return; }
   if (k === 'image' && it.mode === 'edit') {
@@ -716,8 +721,10 @@ function renderLbActions(it) {
     const big = Math.max(it.width, it.height) * 4 > 8192;
     btn(IC.upscale, 'Upscale 4×', () => runUpscale(it), { disabled: big, title: big ? 'Too large to upscale 4× (limit 8192 px)' : `To ${it.width * 4} × ${it.height * 4}` });
     btn(IC.chat, 'Ask in Chat', () => { closeLb(); Chat.askAboutUrl(fileUrl(it.file)); }, { title: 'Start a chat about this image' });
+    if (cadMeshList && cadMeshList.some(m => m.ready && m.input !== 'text')) btn(IC.cad, 'Make 3D', () => cadFromPicture(it), { title: 'Make a 3D model from this image with your mesh model' });
   }
-  if (k === 'cad') { cadDownloads(it, box); if (it.files && it.files.py) btn(IC.edit, 'Change', () => remix(it), { title: 'Change this part in 3D Models: describe a change or edit its dimensions' }); }
+  if (k === 'cad' && it.mode === 'mesh') { cadDownloads(it, box); btn(IC.reroll, 'Make again', () => remix(it), { title: 'The same description and size again in 3D Models' }); }
+  else if (k === 'cad') { cadDownloads(it, box); if (it.files && it.files.py) btn(IC.edit, 'Change', () => remix(it), { title: 'Change this part in 3D Models: describe a change or edit its dimensions' }); }
   else btn(IC.remix, 'Remix', () => remix(it));
   if (!isAudio(it) && it.mode !== 'upscale' && k !== 'cad') btn(IC.reroll, 'Re-roll', () => reroll(it));
   btn(IC.copy, k === 'voice' ? 'Copy text' : 'Copy prompt', () => copyText(it.prompt || ''));

@@ -262,17 +262,20 @@ function cadViewer(box) {
 }
 
 /* ---------------- facts and downloads for one model ---------------- */
-const CAD_FILES = [['step', 'STEP', 'any CAD app'], ['stl', 'STL', '3D printing'], ['3mf', '3MF', '3D printing'], ['glb', 'GLB', 'Blender, 3D apps'], ['py', 'Script', 'the CadQuery source']];
+const CAD_FILES = [['step', 'STEP', 'any CAD app'], ['stl', 'STL', '3D printing'], ['3mf', '3MF', '3D printing'], ['glb', 'GLB', 'Blender, 3D apps'], ['obj', 'OBJ', 'Blender, 3D apps'], ['ply', 'PLY', '3D apps'], ['py', 'Script', 'the CadQuery source']];
 const cadSize = it => Array.isArray(it.bbox) && it.bbox.length === 3 ? it.bbox.map(v => Math.round(v * 100) / 100).join(' × ') + ' mm' : '';
 function cadFileName(it, kind) { return `${BRAND.slug}-cad-${String(it.id).replace(/[^\w-]/g, '').slice(-12)}.${kind === 'py' ? 'py' : kind}`; }
 function cadDownloads(it, box) {
   for (const [k, label, note] of CAD_FILES) {
-    const rel = it.files && it.files[k]; if (!rel || k === 'step') continue;   // STEP is the main Download button
+    const rel = it.files && it.files[k]; if (!rel || rel === it.file) continue;   // the main file (STEP, or a mesh model's own file) is the Download button
     const a = el('a', 'btn'); a.href = fileUrl(rel); a.setAttribute('download', cadFileName(it, k)); a.title = 'For ' + note;
     a.innerHTML = IC.download; a.append(el('span', null, label)); box.append(a);
   }
 }
 function cadSpecs(it) {
+  if (it.mode === 'mesh') return [['Size', cadSize(it) || '—'], ['Scale', `Longest side set to ${it.size || '—'} mm`], ['Triangles', it.triangles ? it.triangles.toLocaleString() : '—'],
+    ['Made by', `${it.model || 'Your mesh model'}${it.from_image ? ' · from a picture' : ''}`], ['Time', fmtMs(it.ms)], ['Created', fmtDate(it.created)],
+    ['Files', CAD_FILES.filter(f => it.files && it.files[f[0]]).map(f => f[1]).join(', ')]];
   const p = it.params && Object.keys(it.params).length ? Object.entries(it.params).map(([k, v]) => `${k} ${v}`).join(', ') : '—';
   return [['Size', cadSize(it) || '—'], ['Dimensions', p], ['Faces', it.faces || '—'], ['Made by', it.mode === 'import' ? 'Opened from a STEP file' : `${it.model || 'CadQuery'} · your Chat model${it.tries > 1 ? ` · fixed in ${it.tries} tries` : ''}`],
     ['Build time', fmtMs(it.ms)], ['Created', fmtDate(it.created)], ['Files', CAD_FILES.filter(f => it.files && it.files[f[0]]).map(f => f[1]).join(', ')]];
@@ -288,7 +291,8 @@ function showCadStage(it) {
   layoutStage();
   cadStageView.show(it);
   for (const id of ['#dlBtn', '#remixBtn', '#expandBtn', '#rerollBtn']) $(id).style.display = it.local || id === '#rerollBtn' ? 'none' : '';   // a file opened from this device is not in the gallery
-  setChips([cadSize(it), it.faces ? it.faces + ' faces' : '', it.tries > 1 ? `fixed in ${it.tries} tries` : '', fmtMs(it.ms)]);
+  setChips(it.mode === 'mesh' ? [cadSize(it), it.triangles ? it.triangles.toLocaleString() + ' triangles' : '', it.model || '', fmtMs(it.ms)]
+    : [cadSize(it), it.faces ? it.faces + ' faces' : '', it.tries > 1 ? `fixed in ${it.tries} tries` : '', fmtMs(it.ms)]);
 }
 function cadStageOff() {
   if (!$('#cadStage').classList.contains('on')) return;
@@ -315,9 +319,35 @@ function cadBuild() {
   $('#cadFileInput').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) cadOpenFile(f); };
   $('#cadWriter').onchange = e => { cfg.cad.writer = e.target.value; save(); cadWriterNote(); };
   $('#cadAddModel').onclick = () => $('#railManage').click();   // Manage > Models & files: add a model by link or upload
+  segButtons('#cadKind', CAD_KINDS, () => cfg.cad.kind, k => { cfg.cad.kind = k; if (k === 'mesh') cadLoadMesh(); });
+  segButtons('#cadMeshLimits', CAD_MESH_LIMITS, () => cfg.cad.meshLimit, k => { cfg.cad.meshLimit = +k; });
+  $('#cadMeshModel').onchange = e => { cfg.cad.mesh = e.target.value; save(); syncComposer(); };
+  const sz = $('#cadSize'); sz.value = cfg.cad.size || 100;
+  sz.onchange = () => { const v = Math.max(5, Math.min(2000, Math.round(+sz.value || 100))); sz.value = v; cfg.cad.size = v; save(); };
+  renderSource('cad');
   $('.panel[data-panel="cad"] details.adv').addEventListener('toggle', e => { if (e.target.open) cadLoadModels(); });
 }
 function cadSync() {   // called by syncComposer
+  const mesh = cfg.cad.kind === 'mesh', mm = mesh ? cadMeshPick() : null;
+  if (mesh && cfg.cad.from) { cfg.cad.from = null; save(); }   // Change and Rebuild are for CAD code
+  $('#cadMeshField').hidden = !mesh; $('#cadSizeField').hidden = !mesh; $('#cadMeshSettings').hidden = !mesh; $('#cadCodeSettings').hidden = mesh;
+  $('#cadPicField').hidden = !mesh || (mm && mm.input === 'text');
+  $('#cadPicSub').textContent = mm && mm.input === 'image' ? 'needed: this model works from a picture' : 'optional';
+  $('#cadKindSub').textContent = mesh ? 'organic shapes, any size you set' : 'exact sizes, editable';
+  $('#cadHeadWhat').textContent = mesh ? 'a mesh' : 'a part';
+  $('#cadHeadModel').textContent = mesh ? (mm ? mm.name : 'your mesh model') : 'CadQuery · your Chat model';
+  $('#cadPromptHint').textContent = mesh ? (mm && mm.input === 'image' ? 'Optional with this model: it works from the picture above.' : 'Say what it is and what it looks like. Mesh models make shapes, not exact dimensions.')
+    : 'Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.';
+  $('#cadFootHint').textContent = mesh ? 'Runs on your desktop\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
+    : 'Building runs on your desktop\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
+  if (mesh) {
+    if (!cadMeshAsked) { cadMeshAsked = true; cadLoadMesh(); }
+    $('#cadFromField').hidden = true; $('#cadParamsField').hidden = true; $('#cadPromptLabel').textContent = 'Describe it';
+    T.cad.placeholder = 'A small dragon figurine sitting on a rock, wings folded';
+    setNote('#cadNote', cadMeshList && !cadMeshList.length ? 'No mesh model is set up on your desktop yet. None comes with the app: set one up and list it in config\\mesh-models.json (docs/INSTALL.md, step 6d).'
+      : mm && !mm.ready ? `${mm.name} can't run yet: ${mm.problem}.` : '');
+    return;
+  }
   const it = cadFrom();
   if (!it && cfg.cad.from) { cfg.cad.from = null; save(); }
   $('#cadFromField').hidden = !it; $('#cadParamsField').hidden = !it || !it.params || !Object.keys(it.params).length;
@@ -392,6 +422,59 @@ function cadGo(over) {   // go() for a prompt when a model is picked in Settings
   });
 }
 
+/* ----- mesh models: your own text-to-3D or picture-to-3D model (config\mesh-models.json on the desktop) ----- */
+// None is bundled. A mesh job frees the GPU (your Chat or image model unloads), runs the model, and saves its file
+// with STL and 3MF. No ensure(): the desktop does the unloading, and pages wait while the mesh model runs.
+const CAD_KINDS = [['code', 'CAD code'], ['mesh', 'Mesh model']];
+const CAD_MESH_LIMITS = [['600', '10 min'], ['1800', '30 min'], ['3600', '1 h']];
+let cadMeshList = null, cadMeshAsked = false;
+const cadMeshPick = () => (cadMeshList || []).find(m => m.id === cfg.cad.mesh) || null;
+async function cadLoadMesh() {
+  const sel = $('#cadMeshModel');
+  let d = null; try { d = await req('/gw/cad/mesh'); } catch {}
+  cadMeshList = d ? (d.models || []) : cadMeshList;
+  sel.innerHTML = '';
+  if (!cadMeshList || !cadMeshList.length) sel.append(new Option(d ? 'None set up yet' : 'Could not read the list', ''));
+  for (const m of cadMeshList || []) sel.append(new Option(m.name + (m.ready ? '' : ' (not ready)'), m.id));
+  if (cadMeshList && cadMeshList.length && !cadMeshPick()) { cfg.cad.mesh = (cadMeshList.find(m => m.ready) || cadMeshList[0]).id; save(); }
+  sel.value = cfg.cad.mesh || '';
+  const mm = cadMeshPick();
+  $('#cadMeshNote').textContent = mm ? (mm.note || (mm.input === 'image' ? 'Works from a picture.' : mm.input === 'both' ? 'Works from a description, a picture or both.' : 'Works from a description.')) : '';
+  if (cfg.mode === 'cad') syncComposer();
+}
+function cadMeshGo(over) {
+  const mm = cadMeshPick(), prompt = ((over && over.prompt) || T.cad.value).trim(), pic = S.src.cad;
+  if (!mm) { toast(cadMeshList && cadMeshList.length ? 'Pick a mesh model first.' : 'No mesh model is set up yet. See docs/INSTALL.md, step 6d.', 'info', 6000); return; }
+  if (!mm.ready) { toast(`${mm.name} can't run yet: ${mm.problem}.`, 'error', 7000); return; }
+  if (mm.input === 'image' && !pic) { shake($('.src[data-src="cad"]')); toast(`${mm.name} works from a picture. Pick one under Picture.`, 'info', 5000); return; }
+  if (!prompt && !(pic && mm.input !== 'text')) { shake(T.cad.closest('.prompt-wrap')); T.cad.focus(); return; }
+  runMesh({ mesh: mm.id, name: mm.name, prompt: mm.input === 'image' ? '' : prompt, title: prompt, pic: mm.input === 'text' ? null : pic, size: cfg.cad.size || 100, limit: cfg.cad.meshLimit });
+}
+function cadFromPicture(it) {   // an image's Make 3D button
+  closeLb(); cfg.cad.kind = 'mesh';
+  const mm = cadMeshPick(); if (!mm || mm.input === 'text') { const m = cadMeshList.find(x => x.ready && x.input !== 'text'); if (m) cfg.cad.mesh = m.id; }
+  save(); setMode('cad', true); setSourceItem('cad', it);
+  $('.composer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+async function runMesh(s, force = false) {
+  const body = { mesh: s.mesh, prompt: s.prompt, size: s.size, limit: s.limit };
+  if (force) body.force = true;
+  try {
+    if (s.pic && s.pic.item) body.image = s.pic.item.id;
+    else if (s.pic) body.image_data = await sourceDataUrl(s.pic, Math.min(1024, s.pic.w), Math.min(1024, s.pic.h));
+    const r = await api.cad(body);
+    addTask(r.task, 'cad', 'Modeling', s.title || (s.pic ? 'From a picture' : '3D model'));
+    toast(`${s.name} is starting. Your Chat or image model unloads while it runs.`, 'info', 4000);
+  } catch (e) {
+    if (e.status === 409 && e.data && e.data.error === 'gpu-busy') {
+      if (confirm((e.data.message || 'The GPU is busy.') + '\n\nStart the mesh model anyway? What is running now will stop.')) return runMesh(s, true);
+      return;
+    }
+    toast('Could not start: ' + e.message, 'error', 7000);
+  }
+  pollStatusSoon();
+}
+
 // Start from a model (Change / Remix / a finished job), or null for a new part.
 function cadUse(it, focus = true) {
   cfg.cad.from = it ? it.id : null; save();
@@ -402,6 +485,7 @@ function cadUse(it, focus = true) {
 const cadRebuild = () => !!cadFrom() && !T.cad.value.trim();
 function cadGoLabel() {   // [label, sub, disabled] for syncGo, or null to use the usual
   if (cadTask()) return ['Modeling…', '', true];
+  if (cfg.cad.kind === 'mesh') { const mm = cadMeshPick(); return ['Make 3D model', mm ? '' : 'pick a mesh model', !mm || !mm.ready]; }   // the model's name is in the panel's head
   const it = cadFrom();
   if (!it) return null;
   if (!T.cad.value.trim()) return Object.keys(cadParams).length ? ['Rebuild', 'no AI needed', false] : ['Change a dimension or describe a change', '', true];

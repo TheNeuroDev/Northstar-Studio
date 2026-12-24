@@ -244,7 +244,7 @@ function renderSource(which) {
   if (s) { const im = el('img'); im.src = s.thumb || s.url; im.alt = ''; th.append(im); } else th.innerHTML = IC.image;
   const body = el('div', 'src-body');
   body.append(el('div', 'src-title', s ? (s.title || 'Image') : which === 'edit' ? 'No image chosen' : 'None, start from text'),
-              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from your gallery or upload' : 'Optional: animate one of your images'));
+              el('div', 'src-sub', s ? `${s.w} × ${s.h}` : which === 'edit' ? 'Pick one from your gallery or upload' : which === 'cad' ? 'Make the 3D model from one of your images' : 'Optional: animate one of your images'));
   const btns = el('div', 'src-btns');
   const mk = (html, fn, title) => { const b = el('button', 'tool'); b.type = 'button'; b.innerHTML = html; if (title) b.title = title; b.onclick = fn; btns.append(b); };
   mk(IC.archive + 'Gallery', () => openPicker(which), 'Choose from your gallery');
@@ -275,7 +275,7 @@ function setSourceFile(which, file) {
 }
 $('#imgFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f && S.pickFor) setSourceFile(S.pickFor, f); });
 function restoreSources() {
-  for (const which of ['edit', 'video']) {
+  for (const which of ['edit', 'video', 'cad']) {
     if (S.src[which] || !cfg[which].srcId) continue;
     const it = S.gallery.find(g => g.id === cfg[which].srcId);
     if (it) setSourceItem(which, it);
@@ -483,6 +483,7 @@ $('#vSave').onclick = async () => {
 function go(over) {
   const mode = cfg.mode;
   const ta = T[mode];
+  if (mode === 'cad' && cfg.cad.kind === 'mesh') { if (cadTask()) toast('A 3D model is already being made.', 'info'); else cadMeshGo(over); return; }   // a mesh model: the desktop frees the GPU itself
   const needsText = (mode !== 'music' || !cfg.music.instrumental) && !(mode === 'clip' && cfg.clip.source === 'file') && !(mode === 'cad' && cadFrom());
   if (needsText && !ta.value.trim() && !(over && over.prompt)) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'edit' && !S.src.edit) { shake($('.src[data-src="edit"]')); return; }

@@ -60,6 +60,14 @@ Only add `extra_args` your chosen model's card recommends. **Check:** every file
 ### Step 6c. 3D Models, CAD (optional)
 `C:\AI\tools\setup-cad.ps1` (needs `uv` from step 6). It makes a Python 3.11 environment in `C:\AI\cad` with CadQuery (about 1-2 GB) and builds a sample part. Studio > 3D Models then uses your Chat model to write each part's script and builds it on the CPU, so it needs no GPU memory of its own. No AI model comes with it: to use a model made for writing CAD code, add its GGUF under Manage > Models & files and pick it in 3D Models > Settings. Check: it ends with `ok:` and `Done.` The viewer can also open a 3D file from your phone or PC: STL, OBJ, 3MF and GLB show in the browser without this step; a STEP file needs it, since the desktop converts it.
 
+### Step 6d. 3D Models, mesh models (optional)
+Studio > 3D Models > Make it with > **Mesh model** runs a text-to-3D or picture-to-3D model that **you** set up (for example Hunyuan3D or TRELLIS). None comes with Northstar, and none is downloaded for you: pick one with the user (research its GPU memory needs, license and Windows support first, as for any model in `docs/INSTALL-MODELS.md`).
+1. Install the model in its own folder and Python environment, following its own README (for example `C:\AI\mesh\<model>\.venv`). **[STOP]** before any large download or driver/CUDA install until the user agrees.
+2. Copy `C:\AI\tools\mesh_adapter_example.py` into that folder as `northstar_mesh.py` and change `make_mesh()` to call the model. The contract is at the top of the file and of `tools\mesh_run.py`: read the prompt and picture from environment variables, save one `.glb`, `.obj`, `.stl` or `.ply` file into `NORTHSTAR_MESH_OUT`, optionally print `progress 0.4 message` lines.
+3. Copy `desktop\config\mesh-models.example.json` to `C:\AI\config\mesh-models.json` and list the model: its Python, adapter, folder, `input` (`text`, `image` or `both`) and a time limit. The example's first entry is a test adapter that makes a box with no AI (any Python 3.8+ can run it); use it to check the setup, then delete it.
+
+A mesh job frees the GPU first (the Chat, image, voice and music engines unload; Chat and Studio load again on their next use) and pages wait while it runs. The result is scaled so its longest side is the size set in the panel (100 mm by default), turned Z-up and set on Z = 0. You get the model's own file (colors and textures kept), STL and 3MF. Check: pick the test adapter, press Make 3D model, and a 100 × 50 × 25 mm box appears. Logs: `C:\AI\logs\mesh-<task>.log`.
+
 ### Step 7. Start the gateway
 Quick test first (works anywhere, stops when the window closes): `powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\gateway.ps1`.
 To start it automatically at boot (admin PowerShell, **[STOP]** until the user agrees):

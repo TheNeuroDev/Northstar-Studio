@@ -114,6 +114,11 @@ function Cad-DropDir($t) {
 }
 
 function Tick-Cad($t) {
+    if ($t.mode -eq 'mesh') { Tick-Mesh $t; return }   # gw\mesh.ps1
+    Tick-CadStatus $t 'Cad-Save' 'The Model builder stopped unexpectedly.'
+}
+# Follow a job's status file (cad_run.py and mesh_run.py write the same shape); $save copies the files into the gallery.
+function Tick-CadStatus($t, [string]$save, [string]$stopped) {
     if ((Get-Date) -lt $t.nextPoll) { return }
     $t.nextPoll = (Get-Date).AddMilliseconds(600)
     $s = $null
@@ -124,7 +129,7 @@ function Tick-Cad($t) {
     if ($t.cancelAt) { $t.progress = 'Cancelling…' }
     if ($s -and $s['status'] -eq 'done') {
         [void]$t.proc.WaitForExit(3000)
-        $entry = Cad-Save $t $s
+        $entry = & $save $t $s
         $t.progress = '3D model ready'
         Cad-DropDir $t
         Done-Task $t $entry
@@ -136,7 +141,7 @@ function Tick-Cad($t) {
     }
     # cad_run.py stops itself within a second of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
-        Log "cad $($t.id): did not stop on its own, ending it"
+        Log "$($t.kind) $($t.id): did not stop on its own, ending it"
         & taskkill.exe /PID $t.proc.Id /T /F 2>$null | Out-Null
     }
     if ($t.proc.HasExited) {
@@ -146,13 +151,18 @@ function Tick-Cad($t) {
         Cad-DropDir $t
         if ($t.cancelAt) { Fail-Task $t 'Cancelled.'; return }
         $tail = (Get-Content -LiteralPath $t.log -Tail 4 -ErrorAction SilentlyContinue) -join ' '
-        Fail-Task $t "The Model builder stopped unexpectedly. $tail"
+        Fail-Task $t "$stopped $tail"
     }
 }
 
 function Handle-Cad($ctx, $m, $path) {
+    if ($m -eq 'GET' -and $path -eq '/gw/cad/mesh') {   # the mesh models set up in config\mesh-models.json (gw\mesh.ps1)
+        $list = @(foreach ($x in @(Mesh-Models)) { [ordered]@{ id = $x.id; name = $x.name; input = $x.input; note = $x.note; ready = $x.ready; problem = $x.problem } })
+        Send-Json $ctx 200 @{ models = $list; config = $MeshCfgFile; cad = (Cad-Installed) }; return $true
+    }
     if ($m -eq 'POST' -and $path -eq '/gw/cad') {
         $data = Read-Json $ctx
+        if ($data['mesh']) { Handle-Mesh $ctx $data; return $true }   # a mesh model: no CadQuery needed
         if (-not (Cad-Installed)) { Send-Json $ctx 409 @{ error = "The 3D Models engine is not installed. Run $Root\tools\setup-cad.ps1 on the desktop." }; return $true }
         if ($data['import'] -is [Collections.IDictionary]) {   # a STEP file opened from the user's device
             $name = (([string]$data['import']['name'] -replace '\\', '/') -replace '^.*/', '') -replace '[<>:"|?*\x00-\x1f]', '' -replace '\s+', ' '

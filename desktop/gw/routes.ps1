@@ -141,6 +141,11 @@ function Handle($ctx) {
             if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
             Stop-AgentJob 'the user needed the GPU for something else'
         }
+        # A 3D Models mesh model holds the whole GPU (gw\mesh.ps1): wait (pages retry a 409), or force = cancel it.
+        if (Mesh-HoldsGpu) {
+            if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'mesh-job'; status = (Status) }; return }
+            $mt = Mesh-Running; [IO.File]::WriteAllText("$($mt.status_file).cancel", 'cancel'); $mt.cancelAt = Get-Date; Log "mesh $($mt.id): cancelled, the GPU was needed"
+        }
         $script:Parked = $false
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
@@ -182,6 +187,9 @@ function Handle($ctx) {
         if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return }
         $st = Status
         $script:Parked = $true
+        $mt = Mesh-Running   # a mesh model is not an engine mode.ps1 knows: the power button cancels it (gw\mesh.ps1)
+        if ($mt -and -not $data['force']) { $script:Parked = $false; Send-Json $ctx 409 @{ error = 'in-use'; status = $st }; return }
+        if ($mt -and -not $mt.cancelAt) { [IO.File]::WriteAllText("$($mt.status_file).cancel", 'cancel'); $mt.cancelAt = Get-Date; Log "mesh $($mt.id): cancelled, the GPU was unloaded" }
         if ($st.engine -eq 'off' -and -not $st.llm) { Send-Json $ctx 200 @{ ok = $true; off = $true }; return }
         if (-not $data['force'] -and ($st.busy -gt 0 -or $st.answering -gt 0 -or $st.clip)) { $script:Parked = $false; Send-Json $ctx 409 @{ error = 'in-use'; status = $st }; return }
         Start-Switch 'stop' $null

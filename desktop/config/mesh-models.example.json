@@ -1,0 +1,27 @@
+{
+  "_comment": "Copy to C:\\AI\\config\\mesh-models.json and list the mesh models (text-to-3D or picture-to-3D) YOU set up, each in its own folder and Python environment. No mesh model comes with Northstar. adapter = a small script that follows the contract in tools\\mesh_run.py (start from tools\\mesh_adapter_example.py). input: text, image or both (what the model takes). up: y if the files it saves are Y-up (glTF always is; most models), z if Z-up. limit: seconds before a job is stopped. note: one line shown under the picker (for example how long a job takes on your GPU). The first entry is the test adapter: it makes a box with no AI, to check the setup; delete it once a real model works.",
+  "models": [
+    {
+      "id": "test-box",
+      "name": "Test adapter (a box, no AI)",
+      "python": "C:\\AI\\cad\\.venv\\Scripts\\python.exe",
+      "adapter": "C:\\AI\\tools\\mesh_adapter_example.py",
+      "cwd": "C:\\AI\\tools",
+      "input": "both",
+      "up": "y",
+      "limit": 120,
+      "note": "Checks the setup: makes a box with no AI. The GPU is still freed first, as for a real model."
+    },
+    {
+      "id": "my-mesh-model",
+      "name": "My mesh model",
+      "python": "C:\\AI\\mesh\\MY-MODEL\\.venv\\Scripts\\python.exe",
+      "adapter": "C:\\AI\\mesh\\MY-MODEL\\northstar_mesh.py",
+      "cwd": "C:\\AI\\mesh\\MY-MODEL",
+      "input": "image",
+      "up": "y",
+      "limit": 1800,
+      "note": "About N minutes per model on my GPU."
+    }
+  ]
+}
