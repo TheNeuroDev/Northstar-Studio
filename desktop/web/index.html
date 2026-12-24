@@ -909,6 +909,21 @@
       <div class="md-row md-dl" id="mdUpRow" hidden><div class="md-t"><small id="mdUpInfo"></small><div class="md-bar"><i id="mdUpBar"></i></div></div><button class="btn" id="mdUpCancel" type="button">Cancel</button></div>
       <div id="mdDownloads" class="md-list"></div>
     </section>
+    <section class="md-uninstall"><h4>Uninstall</h4><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></section>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="uninstallSheet" aria-labelledby="unTitle">
+  <div class="sheet-head"><h3 id="unTitle">Uninstall <em>Northstar</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body md-body">
+    <p class="priv-lead" id="unLead">Checking what would be removed…</p>
+    <pre class="un-plan" id="unPlan" hidden></pre>
+    <div class="un-cmd" id="unCmdRow" hidden><code id="unCmd"></code><button class="btn inline" id="unCopy" type="button">Copy</button></div>
+    <div class="un-do" id="unDo" hidden>
+      <label class="toggle"><span><b>Also delete my files</b><small>Your Studio creations, chats, Code projects and models, for good. Off keeps them.</small></span><input type="checkbox" id="unDelete"><span class="switch"></span></label>
+      <input class="text-input" id="unConfirm" type="text" placeholder="Type REMOVE to confirm" autocomplete="off" spellcheck="false" aria-label="Type REMOVE to confirm">
+      <div class="sheet-actions"><button class="btn" id="unNo" type="button">Keep Northstar</button><button class="btn danger solid" id="unYes" type="button" disabled>Uninstall</button></div>
+    </div>
   </div>
 </dialog>
 <dialog class="sheet" id="costSheet" aria-label="Power and cost">
