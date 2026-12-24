@@ -1,4 +1,4 @@
-# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, body limit, path guard, model
+# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, owner-only switches, body limit, path guard, model
 # download targets, junction-safe project listing and zip, import size limit, hashed script/style links.
 # No desktop, no engines.   powershell -File tests\audit_guards_test.ps1 [-Net]
 # -Net also imports a tiny public GitHub repository with a 100-byte limit (needs the internet).
@@ -31,6 +31,14 @@ try {
     Check 'the Code workspace (port 8443) is refused' (-not (Same-Origin 'https://desk.example.ts.net:8443' 'desk.example.ts.net'))
     Check 'a rebound host name is refused' (-not (Same-Origin 'http://evil.example' 'evil.example'))
     Check 'a sandboxed page (null origin) is refused' (-not (Same-Origin 'null' 'null'))
+
+    # ---- owner-only switches (gw\code.ps1 Get-RiskyCodeChange; Test-RiskyChangeAllowed in gw\setup.ps1 needs the PC) ----
+    $safe = [ordered]@{ fence = $true; admin = $false; bash = 'ask'; folders = @(@{ path = 'D:\Docs'; write = $false }) }
+    $wide = [ordered]@{ fence = $false; admin = $true; bash = 'allow'; folders = @(@{ path = 'D:\Docs'; write = $true }) }
+    Check 'loosening the wall is owner-only' (((Get-RiskyCodeChange @{ fence = $false } $safe) -ne '') -and ((Get-RiskyCodeChange @{ admin = $true } $safe) -ne '') -and ((Get-RiskyCodeChange @{ bash = 'allow' } $safe) -ne ''))
+    Check 'a new folder or write access is owner-only' (((Get-RiskyCodeChange @{ folders = @(@{ path = 'C:\Windows'; write = $true }) } $safe) -ne '') -and ((Get-RiskyCodeChange @{ folders = @(@{ path = 'd:\docs\'; write = $true }) } $safe) -ne ''))
+    Check 'a program add-on is owner-only, a remote one is not' (((Get-RiskyCodeChange @{ mcp_add = @{ name = 'x'; command = 'x.exe' } } $safe) -ne '') -and ((Get-RiskyCodeChange @{ mcp_add = @{ name = 'x'; url = 'https://x.example' } } $safe) -eq ''))
+    Check 'tightening and unchanged settings work from anywhere' (((Get-RiskyCodeChange @{ fence = $true; admin = $false; bash = 'ask'; folders = @() } $wide) -eq '') -and ((Get-RiskyCodeChange @{ fence = $true; folders = @(@{ path = 'D:\Docs'; write = $false }) } $safe) -eq '') -and ((Get-RiskyCodeChange @{ websearch = $true } $safe) -eq ''))
 
     # ---- path guard ----
     [IO.File]::WriteAllText("$tmp\outside\secret.txt", 'secret'); [IO.File]::WriteAllText("$CodeRoot\demo\sub\a.txt", 'a')
