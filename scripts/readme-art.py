@@ -164,7 +164,7 @@ def footer():
              f'<ellipse cx="{w / 2}" cy="{h + 300}" rx="820" ry="330" fill="none" stroke="url(#hz)" stroke-width="2" opacity=".85"/>'
              + f'<g class="br">{star(w / 2, 62, 34, "#fff")}</g>'
              + text('serif-i', 'Built for people who’d rather own their tools.', 40, w / 2, 140, TOKENS['text'], 'middle')
-             + text('mono', 'MIT LICENSE · YOUR MODELS · YOUR PC', 14, w / 2, 182, TOKENS['muted'], 'middle', track=3) + '</g>')
+             + text('mono', 'FREE FOR NONCOMMERCIAL USE · YOUR MODELS · YOUR PC', 14, w / 2, 182, TOKENS['muted'], 'middle', track=3) + '</g>')
     css += MOTION + '.br{animation:br 5s ease-in-out infinite alternate}@keyframes br{from{opacity:.55}to{opacity:1}}'
     save('footer.svg', svg(w, h, body, css, 'Built for people who would rather own their tools.'))
 
@@ -178,7 +178,7 @@ def divider():
     save('divider.svg', svg(w, 28, body, title=''))
 
 BADGES = [('local', '100% local AI'), ('no-cloud-ai', 'No cloud AI'), ('windows', 'Windows 10 / 11'),
-          ('nvidia', 'NVIDIA GPU'), ('mit', 'MIT license')]
+          ('nvidia', 'NVIDIA GPU'), ('noncommercial', 'Free, noncommercial')]
 def badges():
     for key, label in BADGES:
         size, pad, h = 13, 14, 30
