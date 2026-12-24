@@ -8,6 +8,7 @@ const Setup = (() => {
   const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your way', prefs], ['Ready', ready]];
   let step = 0, info = null, models = null, name0 = '', poll = null;
   const GB = b => Math.round(b / 1073741824) + ' GB';
+  const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
   const say = e => toast(e.message, 'error', 5200);
 
   async function open() {
@@ -63,14 +64,30 @@ const Setup = (() => {
     const f = el('div', 'wc-field'), t = el('span'); t.append(el('b', null, 'Color'), el('small', null, 'Or pick your own with the last one.')); f.append(t, row); body.append(f);
   }
 
+  // Each part: what it does and whether it is here. The Chat and Code engine is needed. An optional part that is installed
+  // can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't shows how to add it, folded away.
   function pc(body) {
     title(body, 'Your PC', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · '));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
-      const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'); r.dataset.ok = c.ok;
-      t.append(el('b', null, c.label), el('small', null, c.ok ? 'Installed' : 'Not installed. ' + c.how)); r.append(t); list.append(r);
+      const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), acts = el('div', 'md-acts'); r.dataset.ok = c.ok; r.dataset.part = c.key;
+      const state = c.need ? (c.ok ? 'Installed. Needed for Chat and Code.' : 'Not installed. Needed for Chat and Code.') : c.ok ? `Installed${c.bytes ? ', ' + size(c.bytes) : ''}.` : 'Not installed.';
+      t.append(el('b', null, c.label), el('small', null, [c.about, state].filter(Boolean).join(' ')));
+      if (!c.ok) { const how = el('details', 'wc-how'); how.append(el('summary', null, 'How to add it'), el('small', null, c.how)); t.append(how); }
+      if (c.removable) {
+        const rm = btn('Remove', async () => {
+          if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = c.bytes ? `Free ${size(c.bytes)}?` : 'Sure?'; return; }
+          rm.disabled = true; rm.textContent = 'Removing…';
+          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Run Install.cmd again to add it back.`, 'ok', 4200); } catch (e) { say(e); }
+          try { info = await req('/gw/setup'); } catch {}
+          draw();
+        }, 'btn wc-rm');
+        rm.setAttribute('aria-label', 'Remove ' + c.label); rm.title = 'Deletes its program and downloaded models. What you made, and your saved voices, stay.';
+        acts.append(rm);
+      }
+      r.append(t, acts); list.append(r);
     }
-    body.append(list, el('small', 'md-note', 'You only need the parts you want to use. Chat needs the first one.'),
+    body.append(list, el('small', 'md-note', 'Chat only needs the first part. Remove the ones you won\'t use to free space; what you made with them stays. Run Install.cmd again to add one back.'),
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); } catch (x) { say(x); } draw(); }));
   }
 

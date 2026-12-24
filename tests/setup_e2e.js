@@ -16,9 +16,12 @@ function gateway(S) {
     const body = m === 'POST' ? JSON.parse(r.postData() || '{}') : null;
     if (m === 'POST' && p !== '/gw/debug') S.sent.push({ p, body });
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {} });
+    if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
-        checks: [{ key: 'llm', label: 'Chat and Code engine', ok: true, how: '' }, { key: 'voice', label: 'Voice', ok: false, how: 'Run the voice setup.' }] });
+        checks: [{ key: 'llm', label: 'Chat and Code engine', about: 'Runs your model.', ok: true, need: true, how: '', removable: false },
+                 { key: 'voice', label: 'Voice', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false },
+                 { key: 'music', label: 'Music', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone ? 0 : 6.2 * GB }] });
       if (body.appName === 'bad<') return json({ error: 'Name: not that.' }, 400);
       Object.assign(S.set, body); return json({ ok: true });
     }
@@ -66,8 +69,15 @@ function gateway(S) {
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     ok(S.set.accent === '#3b9dff' && await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--rose').includes('#3b9dff')), `${sz}: a color applies at once and is saved`);
     await shot('1-welcome'); await next();
-    ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-note')) && /Run the voice setup/.test(await page.textContent('.wc-body')), `${sz}: the PC check shows the hardware and how to add what is missing`);
-    await shot('2-pc'); await next(); await page.waitForSelector('.fit-row');
+    ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-note')) && /Run the voice setup/.test(await page.textContent('.wc-body [data-part="voice"] details')), `${sz}: the PC check shows the hardware and how to add what is missing, folded away`);
+    ok(/Needed for Chat and Code/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
+    ok(/Installed, 6\.2 GB/.test(await page.textContent('[data-part="music"]')), `${sz}: an installed optional part shows its size`);
+    await shot('2-pc');
+    await page.click('[data-part="music"] button:has-text("Remove")'); await page.waitForTimeout(200);
+    ok(!sent('/gw/setup/remove').length && /Free 6\.2 GB\?/.test(await page.textContent('[data-part="music"] .wc-rm')), `${sz}: the first tap on Remove only asks, saying what it frees`);
+    await shot('2-pc-remove');
+    await page.click('[data-part="music"] .wc-rm'); await page.waitForTimeout(400);
+    ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.waitForSelector('.fit-row');
     ok((await page.locator('.fit-row').count()) === 1 && /Large · Fast/.test(await page.locator('.fit-row b').first().textContent()) && /New-35B Example/.test(await page.locator('.fit-row').first().textContent()), `${sz}: plain picks: a strong model that runs well, not bigger ones that crawl or are squeezed to Q2`);
     ok(!/tok\/s/.test(await page.textContent('.wc-body')) && !(await page.locator('.wc-body .fit-uses').count()) && !(await page.locator('.wc-body .fit-sort').count()), `${sz}: no guessed speeds, no use filters or sort in setup`);
     ok(await page.locator('.wc-body button', { hasText: 'Find a model on Hugging Face' }).isVisible(), `${sz}: advanced users can find their own model`);
