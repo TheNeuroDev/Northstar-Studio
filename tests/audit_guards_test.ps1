@@ -1,5 +1,5 @@
-# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, allowed host names, who may use Northstar, body limit, path guard, model
-# download targets, junction-safe project listing and zip, import size limit, hashed script/style links.
+# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, allowed host names, owner-only switches,
+# who may use Northstar, body limit, path guard, model download targets, junction-safe project listing and zip, import size limit, hashed script/style links.
 # No desktop, no engines.   powershell -File tests\audit_guards_test.ps1 [-Net]
 # -Net also imports a tiny public GitHub repository with a 100-byte limit (needs the internet).
 param([switch]$Net)
@@ -56,6 +56,13 @@ try {
     Check 'allowOtherWindowsUsers lets other users in' ((Test-Access (& $treq '')) -eq '')
     $NorthstarCfg = @{}; $Caller = @{ sid = 'S-1-5-21-1-1-1-1002'; name = 'opencode' }; Check "the Code agent's user is left to Test-AgentCaller" ((Test-Access (& $treq '')) -eq '')
     $Caller = $null; $AccessUntraced = $true; Check 'a caller that cannot be traced is let in (no lock-out)' ((Test-Access (& $treq '')) -eq '')
+    # ---- owner-only switches (gw\code.ps1 Get-RiskyCodeChange; Test-RiskyChangeAllowed in gw\setup.ps1 needs the PC) ----
+    $safe = [ordered]@{ fence = $true; admin = $false; bash = 'ask'; folders = @(@{ path = 'D:\Docs'; write = $false }) }
+    $wide = [ordered]@{ fence = $false; admin = $true; bash = 'allow'; folders = @(@{ path = 'D:\Docs'; write = $true }) }
+    Check 'loosening the wall is owner-only' (((Get-RiskyCodeChange @{ fence = $false } $safe) -ne '') -and ((Get-RiskyCodeChange @{ admin = $true } $safe) -ne '') -and ((Get-RiskyCodeChange @{ bash = 'allow' } $safe) -ne ''))
+    Check 'a new folder or write access is owner-only' (((Get-RiskyCodeChange @{ folders = @(@{ path = 'C:\Windows'; write = $true }) } $safe) -ne '') -and ((Get-RiskyCodeChange @{ folders = @(@{ path = 'd:\docs\'; write = $true }) } $safe) -ne ''))
+    Check 'a program add-on is owner-only, a remote one is not' (((Get-RiskyCodeChange @{ mcp_add = @{ name = 'x'; command = 'x.exe' } } $safe) -ne '') -and ((Get-RiskyCodeChange @{ mcp_add = @{ name = 'x'; url = 'https://x.example' } } $safe) -eq ''))
+    Check 'tightening and unchanged settings work from anywhere' (((Get-RiskyCodeChange @{ fence = $true; admin = $false; bash = 'ask'; folders = @() } $wide) -eq '') -and ((Get-RiskyCodeChange @{ fence = $true; folders = @(@{ path = 'D:\Docs'; write = $false }) } $safe) -eq '') -and ((Get-RiskyCodeChange @{ websearch = $true } $safe) -eq ''))
 
     # ---- path guard ----
     [IO.File]::WriteAllText("$tmp\outside\secret.txt", 'secret'); [IO.File]::WriteAllText("$CodeRoot\demo\sub\a.txt", 'a')
