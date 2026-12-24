@@ -81,3 +81,57 @@ function Test-AgentCaller($req) {
     if ($who -eq $sid) { return 'Northstar Code agent' }
     return ''
 }
+
+# Who may use Northstar at all (the Code agent's user is handled by Test-AgentCaller above, with its exceptions):
+#   - you, at this PC: the Windows user Northstar runs as (your browser, the laptop's SSH tunnel, Northstar's own tools)
+#   - devices on your tailnet through tailscale serve: it runs as SYSTEM, adds Tailscale-User-Login and removes any copy
+#     a client sent. allowedTailnetUsers in config\northstar.json (["you@example.test"]) lets only those accounts in;
+#     empty = every account and device your tailnet's access rules let reach this PC (as before)
+#   - another Windows user, or another program running as SYSTEM: refused, unless allowOtherWindowsUsers is true
+# A caller that can't be traced is let in, as before, so a Windows change can't lock you out; it is logged.
+$AccessPids = @{}
+function Get-CallerInfo($req) {
+    $ep = $req.RemoteEndPoint
+    $procId = [NsCaller]::Pid($ep.Port, $req.LocalEndPoint.Port, $ep.AddressFamily -eq 'InterNetworkV6')
+    if (-not $procId) { return $null }
+    $c = $script:AccessPids[$procId]
+    if ($c -and ((Get-Date) - $c.at).TotalSeconds -lt 15) { return $c }
+    $name = ''; try { $name = [Diagnostics.Process]::GetProcessById($procId).ProcessName } catch {}
+    $c = @{ pid = $procId; sid = [NsCaller]::Sid($procId); name = [string]$name; at = Get-Date }
+    if ($script:AccessPids.Count -gt 200) { $script:AccessPids.Clear() }
+    $script:AccessPids[$procId] = $c
+    return $c
+}
+function Get-TailnetAllowList {
+    $l = $NorthstarCfg['allowedTailnetUsers']
+    return @(foreach ($x in @($l)) { $v = ([string]$x).Trim().ToLowerInvariant(); if ($v) { $v } })
+}
+$SystemSid = 'S-1-5-18'
+# '' = this caller may use Northstar; otherwise why not (for the log).
+function Test-Access($req) {
+    $c = Get-CallerInfo $req
+    if (-not $c -or -not $c.sid) {
+        if (-not $script:AccessUntraced) { $script:AccessUntraced = $true; Log 'access: a caller could not be traced to a Windows user; let in (logged once)' }
+        return ''
+    }
+    if ($c.sid -eq $OwnSid) { return '' }
+    if ($c.sid -eq $SystemSid -and $c.name -eq 'tailscaled') {
+        $allow = Get-TailnetAllowList
+        if (-not $allow.Count) { return '' }
+        $login = ([string]$req.Headers['Tailscale-User-Login']).Trim().ToLowerInvariant()
+        if ($login -and $allow -contains $login) { return '' }
+        return $(if ($login) { "tailnet account $login is not in allowedTailnetUsers" } else { 'a tailnet device with no account (a tagged device)' })
+    }
+    $agent = Get-AgentSid
+    if ($agent -and $c.sid -eq $agent) { return '' }
+    if ($c.sid -eq $SystemSid -and $c.name -eq 'sshd') { return '' }   # an SSH tunnel whose forwarding runs as SYSTEM
+    if ($NorthstarCfg['allowOtherWindowsUsers'] -eq $true) { return '' }
+    return "another Windows user or program ($($c.name), $($c.sid))"
+}
+# GET /gw/whoami: who this device is to Northstar, so the page (and you) can see what to put in allowedTailnetUsers.
+function Who-Am-I($req) {
+    $c = Get-CallerInfo $req
+    $who = if (-not $c -or -not $c.sid) { 'unknown' } elseif ($c.sid -eq $OwnSid) { 'owner' } elseif ($c.sid -eq $SystemSid -and $c.name -eq 'tailscaled') { 'tailnet' } else { 'other' }
+    $login = if ($who -eq 'tailnet') { [string]$req.Headers['Tailscale-User-Login'] } else { '' }
+    return [ordered]@{ who = $who; login = $login; limited = [bool](Get-TailnetAllowList).Count }
+}
