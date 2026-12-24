@@ -1,6 +1,7 @@
 # First start: the welcome screen (web\setup.js). Everything it saves is an ordinary setting that can be changed later;
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
 #   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, about, ok, need, how, removable, bytes}], appName, accent, startView, ctx, cpu_moe}
+#                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
 #   POST /gw/setup   {done?, appName?, accent?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
@@ -78,7 +79,7 @@ $SetupScript = {
     # What removing each installed optional part would free: the bytes in its folders, without following links (a
     # junction could point anywhere).
     foreach ($c in $out['checks']) {
-        if (-not $c['removable']) { continue }
+        if (-not $parts -or -not $c['removable']) { continue }
         $n = [long]0; $stack = New-Object System.Collections.Stack
         foreach ($d in $parts[$c['key']].dirs) { $stack.Push($d) }
         while ($stack.Count) {
@@ -131,7 +132,7 @@ function Handle-Setup($ctx, $m, $path) {
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
                            appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = (Get-StartView)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
-        Start-Work $SetupScript @($ctx, $out, $Smi, $SetupParts) | Out-Null; return $true
+        Start-Work $SetupScript @($ctx, $out, $Smi, $(if ([string]$ctx.Request.Url.Query -match '[?&]sizes=1') { $SetupParts })) | Out-Null; return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
     $data = Read-Json $ctx; $set = [ordered]@{}; $look = [ordered]@{}; $llm = [ordered]@{}
