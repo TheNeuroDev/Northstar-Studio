@@ -764,11 +764,11 @@ function step(n) { const i = S.lbIndex + n; if (i >= 0 && i < S.lbList.length) {
 $('#lbPrev').onclick = () => step(-1); $('#lbNext').onclick = () => step(1); $('#lbClose').onclick = closeLb;
 lb.addEventListener('click', e => { if (e.target === lb || e.target === $('#lbView')) closeLb(); });
 lb.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); });
-let tx = null, ty = null;
-$('#lbView').addEventListener('touchstart', e => { if (e.target.closest('.wave, video')) { tx = null; return; } tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+let tx = null, ty = null, top0 = 0;   // top0: the viewer's scroll when the touch began (swipe down closes only from the top)
+$('#lbView').addEventListener('touchstart', e => { if (e.target.closest('.wave, video')) { tx = null; return; } tx = e.touches[0].clientX; ty = e.touches[0].clientY; top0 = lb.scrollTop; }, { passive: true });
 $('#lbView').addEventListener('touchend', e => {
   if (tx == null) return; const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; tx = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1); else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeLb();
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1); else if (dy > 90 && Math.abs(dy) > Math.abs(dx) && top0 <= 0) closeLb();
 }, { passive: true });
 
 /* ---------------- misc ---------------- */

@@ -42,7 +42,8 @@ const gateway = async route => {
     const page = await ctx.newPage(), errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
-    await page.evaluate(() => scrollTo(0, 300)); await page.waitForTimeout(200);
+    // Bring the first tile into view first, so the click itself doesn't scroll the page (and 'instant': the page scrolls smoothly).
+    await page.evaluate(() => document.querySelector('.tile').scrollIntoView({ block: 'center', behavior: 'instant' })); await page.waitForTimeout(200);
     const before = await page.evaluate(() => scrollY);
     await page.click('.tile'); await page.waitForSelector('#lb[open]'); await page.waitForTimeout(800);
     const bad = [];
