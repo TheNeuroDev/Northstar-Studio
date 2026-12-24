@@ -116,7 +116,7 @@ $('#clipLen').addEventListener('input', e => { cfg.clip.len = CLIP_LENS[+e.targe
   buildSource('edit'); buildSource('video');
   // A video model that takes only a prompt has no image to start from; one that always starts from an image needs one.
   const vsf = $('.src[data-src="video"]').closest('.field');
-  vsf.hidden = VID.inputs === 'text'; vsf.querySelector('.label span:last-child').textContent = VID.inputs === 'image' ? 'needed' : 'optional';
+  vsf.hidden = VID.inputs === 'text'; vsf.querySelector('.label > :last-child').textContent = VID.inputs === 'image' ? 'needed' : 'optional';
   renderVoices();
   $('#goBtn').onclick = () => go();
   for (const ta of [...Object.values(T), lyr]) autosize(ta);
