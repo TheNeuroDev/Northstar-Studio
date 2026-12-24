@@ -4,7 +4,7 @@
 //   node "<repo>\tests\page_mock_e2e.js" [--shots]      (NODE_PATH=%TEMP%\northstar-e2e\node_modules if run from elsewhere)
 // Checks: the page loads with no script errors; Studio, Chat, Code and Archive open; a chat answer streams in and
 // renders (including a U+2028 line separator inside a list, which once froze phones: tests\md_fuzz.js covers md()
-// itself); the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
+// itself) with Regenerate, To Studio and its speed under it; the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
 // a reload picks a running job back up, and a job lost to a desktop restart says so; a gateway that answers 503 shows no script errors either;
 // Chat memory: "Remember that…" saves a note that the next request carries, Chat settings lists it, Forget removes it; Code has no workspace button;
 // Code Settings: web search and add-ons ask "Leave private mode?" before turning on, add-ons add and remove;
@@ -322,6 +322,9 @@ async function fakeGateway(route, mode) {
         check(got, `${name}: streamed answer rendered (list with U+2028)`);
         const t0 = Date.now(); const ok = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise(r => setTimeout(() => r(false), 3000))]);
         check(ok, `${name}: page still responsive after the answer (${Date.now() - t0} ms)`);
+        // A good reply gets its own actions (once only errored or empty replies did: the else sat on Remember's if).
+        const acts = await page.waitForFunction(() => { const a = ([...document.querySelectorAll('.msg.assistant')].pop() || document).querySelector('.acts'); return a && /tok\/s/.test(a.innerText) ? a.innerText : ''; }, null, { timeout: 5000 }).then(h => h.jsonValue(), () => page.evaluate(() => { const a = ([...document.querySelectorAll('.msg.assistant')].pop() || document).querySelector('.acts'); return a ? a.innerText : '(no actions)'; }));
+        check(/Remember/.test(acts) && /Regenerate/.test(acts) && /To Studio/.test(acts) && /tok\/s/.test(acts), `${name}: a good reply shows Remember, Regenerate, To Studio and its speed (${acts.replace(/\s+/g, ' ').trim()})`);
         await shot('chat-answer');
         // Memory: "Remember that ..." saves a note, and that answer's system prompt already carries it.
         MEM = []; LAST_START = null;

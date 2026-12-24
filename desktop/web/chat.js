@@ -249,9 +249,9 @@ const Chat = (() => {
     b(IC.copy, 'Copy', () => copyText(m.text));
     if (m.role === 'user') b(IC.edit, 'Edit', () => editAt(i));
     if (m.text && !m.error) b(IC.memory, 'Remember', async () => { const it = await memAdd(m.text); if (it) toast('Saved to memory. Every chat will know it from now on.', 'info', 2600); }).title = 'Save this to long-term memory';
-    else {
+    if (m.role !== 'user') {
       if (last) b(IC.reroll, 'Regenerate', () => regenerate());
-      if (m.text) b(IC.image, 'To Studio', () => useInStudio(m.text)).title = 'Use this as the image prompt in Studio';
+      if (m.text && !m.error) b(IC.image, 'To Studio', () => useInStudio(m.text)).title = 'Use this as the image prompt in Studio';
       if (m.stats) a.append(el('span', 'stats', m.stats));
     }
     return a;
