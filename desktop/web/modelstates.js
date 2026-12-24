@@ -73,6 +73,8 @@ const ModelStates = (() => {
   function imageSwitch() {
     const seg = $('#imgModel'), n = IMG_MODELS.length;
     seg.hidden = n < 2;
+    // With one model and no name beside Model (the name sits in the card title), hide the whole field, not just the switch.
+    const fld = seg.closest('.field'); if (fld && !fld.contains($('#imgModelNote'))) fld.hidden = n < 2;
     if (n === 1 && !$('#imgModelNote').textContent) $('#imgModelNote').textContent = IMG_MODELS[0][1];
     if (n >= 4 && !seg._select) {
       const sel = el('select', 'cad-select'); sel.setAttribute('aria-label', 'Image model');
