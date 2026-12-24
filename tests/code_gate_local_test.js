@@ -4,7 +4,8 @@
 //   node tests\code_gate_local_test.js   (needs Bun: on PATH, set BUN, npm i bun in NODE_PATH, or run this on Bun)
 // Checks: at this PC only Northstar's own page may sign in, the cookie works over plain http (not Secure), no other
 // page on this PC can use the workspace with that cookie (fetch, form or WebSocket), only Northstar's page may frame
-// it, and frame.js talks to the right page; on the tailnet everything stays as it was (Secure cookie, publicHost check).
+// it, and frame.js talks to the right page; on the tailnet everything stays as it was (Secure cookie, publicHost check),
+// and allowedTailnetUsers (the gateway's list) is checked by the gate too.
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), vm = require('vm');
 const { spawn, execFileSync } = require('child_process');
 const GATE = path.join(__dirname, '..', 'desktop', 'tools', 'code-gate.js');
@@ -27,6 +28,8 @@ const listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address(
 const freePort = () => new Promise(r => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const hreq = (port, p, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, bad) => {
   const r = http.request({ host: '127.0.0.1', port, path: p, method, headers }, res => { const c = []; res.on('data', d => c.push(d)); res.on('end', () => ok({ status: res.statusCode, headers: res.headers, body: Buffer.concat(c).toString() })); });
+  r.on('upgrade', (res, sock) => { sock.destroy(); ok({ status: res.statusCode, headers: res.headers, body: '' }); });   // a live connection let through
+  r.setTimeout(10000, () => r.destroy(new Error('no answer in 10 s: ' + method + ' ' + p)));   // a request let through by mistake must fail, not hang
   r.on('error', bad); if (body) r.write(body); r.end();
 });
 
@@ -103,6 +106,34 @@ const hreq = (port, p, { method = 'GET', headers = {}, body } = {}) => new Promi
     // A request on this PC's address that says it came through tailscale serve is not treated as "at this PC".
     const via = await signin({ host: HOST, 'x-forwarded-proto': 'https', origin: PAGE });
     check(via.status === 403, `tailnet: a request marked https is never taken for the PC's own page (${via.status})`);
+
+    // ---- tailnet account allow-list (allowedTailnetUsers, PR 90's list): the gate checks it too ----
+    const cfgFile = path.join(root, 'config', 'northstar.json');
+    fs.writeFileSync(cfgFile, '\uFEFF' + JSON.stringify({ publicHost: TAILNET, allowedTailnetUsers: ['you@example.test'] }));   // with a BOM, as PowerShell may save it
+    const as = login => ({ ...TS, ...(login ? { 'tailscale-user-login': login } : {}) });
+    const okUser = await signin({ ...as('You@Example.test'), origin: `https://${TAILNET}` });
+    const ucookie = String(okUser.headers['set-cookie'] || '').split(';')[0];
+    check(okUser.status === 204 && ucookie, `allow-list: a listed account signs in through the tailnet (any letter case) (${okUser.status})`);
+    const other = await signin({ ...as('someone@example.test'), origin: `https://${TAILNET}` });
+    let oerr = ''; try { oerr = JSON.parse(other.body).error; } catch {}
+    check(other.status === 403 && !other.headers['set-cookie'] && /allowedTailnetUsers/.test(oerr) && other.headers['access-control-allow-origin'] === `https://${TAILNET}`,
+      `allow-list: another account can't sign in, and the page can show why (${other.status}: ${oerr})`);
+    const tagged = await signin({ ...as(''), origin: `https://${TAILNET}` });
+    check(tagged.status === 403 && !tagged.headers['set-cookie'], `allow-list: a tagged device (no account) can't sign in (${tagged.status})`);
+    hits = [];
+    const stolen = await hreq(gatePort, '/api/session/ses_1/prompt', { method: 'POST', headers: { ...json, ...as('someone@example.test'), origin: `https://${TAILNET}:8443`, cookie: ucookie }, body: '{}' });
+    const stolenPage = await hreq(gatePort, '/server/x/session/ses_1', { headers: { ...as('someone@example.test'), cookie: ucookie } });
+    const stolenWs = await hreq(gatePort, '/api/event', { headers: { ...as('someone@example.test'), origin: `https://${TAILNET}:8443`, cookie: ucookie, connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': crypto.randomBytes(16).toString('base64') } });
+    const stolenChk = await hreq(gatePort, '/__northstar/check', { headers: { ...as('someone@example.test'), origin: `https://${TAILNET}`, cookie: ucookie } });
+    check(stolen.status === 403 && stolenPage.status === 403 && stolenWs.status === 403 && stolenChk.status === 403 && !hits.length,
+      `allow-list: another account gets nothing even with a valid cookie: page, API, live connection, check (${stolenPage.status}/${stolen.status}/${stolenWs.status}/${stolenChk.status}; reached: ${hits.join(', ') || 'none'})`);
+    const listed = await hreq(gatePort, '/api/session/ses_1/prompt', { method: 'POST', headers: { ...json, ...as('you@example.test'), origin: `https://${TAILNET}:8443`, cookie: ucookie }, body: '{}' });
+    check(listed.status === 200, `allow-list: the listed account's workspace works (${listed.status})`);
+    const atPc = await signin({ host: HOST, origin: PAGE });
+    check(atPc.status === 204, `allow-list: at this PC (no tailnet account) Code still signs in (${atPc.status})`);
+    fs.writeFileSync(cfgFile, JSON.stringify({ publicHost: TAILNET, allowedTailnetUsers: [] }));
+    const open = await signin({ ...as('someone@example.test'), origin: `https://${TAILNET}` });
+    check(open.status === 204, `allow-list: an empty list lets every tailnet account in, as before (${open.status})`);
 
     // ---- frame.js: it talks to the page around it ----
     const fj = await hreq(gatePort, '/__northstar/frame.js', { headers: { host: HOST } });

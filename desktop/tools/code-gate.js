@@ -169,14 +169,32 @@ const secureFor = req => local(req) ? '' : SECURE;
 // (publicHost in config\northstar.json), not the request's own Host header: a local process or a DNS-rebinding
 // page can set Host to match its own Origin and would pass a Host comparison. Without publicHost in the
 // config there is no configured host to compare against, so the old same-host check applies.
-function expectedHost() {
+// config\northstar.json, read on each request (small), so a change needs no restart. {} if missing or unreadable.
+function config() {
   try {
     // Strip a UTF-8 BOM if present: PowerShell's ReadAllText (how the gateway reads this file) drops it silently,
     // but JSON.parse does not, and a config saved with a BOM must still work.
-    const v = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'northstar.json'), 'utf8').replace(/^\uFEFF/, '')).publicHost;
-    return String(v || '').trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
-  } catch { return ''; }
+    const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'northstar.json'), 'utf8').replace(/^\uFEFF/, ''));
+    return c && typeof c === 'object' ? c : {};
+  } catch { return {}; }
 }
+function expectedHost() {
+  return String(config().publicHost || '').trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
+}
+// Who may use Code through the tailnet: allowedTailnetUsers in config\northstar.json, the same list and rule as the
+// gateway's (gw\agentguard.ps1 Test-Access). tailscale serve adds Tailscale-User-Login and removes any copy a client
+// sent; a tagged device has none. Empty list = every account your tailnet lets reach this PC (as before). At this PC
+// (local) nobody comes through tailscale serve, so the list doesn't apply there, as in the gateway.
+function tailnetRefused(req) {
+  if (local(req)) return '';
+  const l = config().allowedTailnetUsers;
+  const allow = (Array.isArray(l) ? l : l ? [l] : []).map(x => String(x).trim().toLowerCase()).filter(Boolean);
+  if (!allow.length) return '';
+  const login = (req.headers.get('tailscale-user-login') || '').trim().toLowerCase();
+  if (login && allow.includes(login)) return '';
+  return login ? `tailnet account ${login} is not in allowedTailnetUsers` : 'a tailnet device with no account (a tagged device)';
+}
+const REFUSED = 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\\northstar.json.';
 function allowedOrigin(req) {
   const o = req.headers.get('origin'); if (!o) return null;
   if (local(req)) return o === pageOrigin(req) ? o : null;
@@ -260,6 +278,11 @@ Bun.serve({
   async fetch(req, server) {
     const url = new URL(req.url);
     if (url.pathname === '/__northstar/frame.js') return new Response(frameJs(), { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
+    const no = tailnetRefused(req);
+    if (no) {
+      console.log(`refused ${req.method} ${url.pathname}: ${no.replace(/[^\w@.:() -]/g, '?')}`);
+      return Response.json({ error: REFUSED }, { status: 403, headers: { ...cors(allowedOrigin(req)), 'Cache-Control': 'no-store' } });
+    }
     if (url.pathname.startsWith('/__northstar/')) return api(req, url);
     if (foreign(req)) return new Response('Only the Northstar page can use the workspace.', { status: 403, headers: { 'Cache-Control': 'no-store' } });
     const frameH = local(req) ? { 'Content-Security-Policy': FRAMING(req) } : {};
