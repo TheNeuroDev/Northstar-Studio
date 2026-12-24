@@ -20,7 +20,8 @@ $script:body = @{}; $script:code = 0; $script:answer = $null; $script:llmUp = $f
 function Read-Json($ctx) { return $script:body }
 function Send-Json($ctx, [int]$code, $obj) { $script:code = $code; $script:answer = $obj }
 function Engine-Running { return @{ llm = $script:llmUp } }
-function Post($o) { $script:body = $o; [void](Handle-Models $null 'POST' '/gw/models/engine'); return $script:code }
+$script:here = $true; function Test-OwnerHere($req) { return $script:here }   # who is asking: you at this PC, or another device
+function Post($o) { $script:body = $o; [void](Handle-Models @{ Request = $null } 'POST' '/gw/models/engine'); return $script:code }
 function Cfg { return $LlmSer.DeserializeObject([IO.File]::ReadAllText("$cfgDir\northstar.json")) }
 $ID = 'hf:example/Test-Model-GGUF/Test-Model-Q4_K_M.gguf'
 
@@ -39,6 +40,9 @@ try {
         Check "refused: $($bad | ConvertTo-Json -Compress)" ((Post $bad) -eq 400)
     }
 
+    $script:here = $false
+    Check "another device can't point Magnitude at another program, but can change the rest" ((Post @{ magnitude = @{ exe = 'C:\x\magnitude.exe' } }) -eq 403 -and (Post @{ magnitude = @{ loadTimeoutSec = 900 } }) -eq 200)
+    $script:here = $true
     $script:llmUp = $true
     Check 'Magnitude with a model ID is saved' ((Post @{ engine = 'magnitude'; magnitude = @{ chat = " $ID "; code = ''; quitForGpu = $false; loadTimeoutSec = 1200 } }) -eq 200)
     $n = Cfg
