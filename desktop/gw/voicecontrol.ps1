@@ -42,7 +42,6 @@ function Vc-New-Key {
     return $key
 }
 function Vc-Setting($k, $default) { $v = $NorthstarCfg['voiceControl']; if ($v -is [Collections.IDictionary] -and $v[$k] -is [bool]) { return $v[$k] }; return $default }
-function Vc-OwnModel { $d = Read-LlmFile 'freefall'; return [bool]($d -and $d['gguf']) }
 function Vc-State {
     $now = Get-Date
     $list = @(foreach ($c in @($VcComputers.Values | Sort-Object { $_.at } -Descending)) {

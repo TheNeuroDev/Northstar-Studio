@@ -42,8 +42,9 @@ function Read-LlmFile($role) {
     if (-not (Test-Path -LiteralPath $f)) { return $null }
     try { return $LlmSer.DeserializeObject([IO.File]::ReadAllText($f)) } catch { return $null }
 }
+function Vc-OwnModel { $d = Read-LlmFile 'freefall'; return [bool]($d -and $d['gguf']) }   # has Voice Control a model of its own?
 function Get-LlmCfg($role) {   # 'chat' | 'code' | 'freefall' (Code > Voice Control: its own model if one is picked, else Chat's)
-    if ($role -eq 'freefall') { $d = Read-LlmFile $role; if (-not $d -or -not $d['gguf']) { $role = 'chat' } }
+    if ($role -eq 'freefall' -and -not (Vc-OwnModel)) { $role = 'chat' }
     $c = Get-LlmDefault
     $d = Read-LlmFile $role
     if ($d) {
