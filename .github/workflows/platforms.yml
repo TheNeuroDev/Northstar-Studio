@@ -1,0 +1,29 @@
+# Scratch: tries the AMD and Mac work on GitHub's own Windows and Mac machines. Not meant for main.
+name: Platforms
+on:
+  push:
+    branches: ['ci/amd-mac']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Graphics card, installer and setup tests
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $bad = 0
+          foreach ($t in 'gpu_test', 'install_test', 'setup_test', 'llm_engine_test', 'energy_rate_test', 'picker_test', 'picker_audio_test', 'gateway_start_test') {
+            Write-Host "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File tests\$t.ps1; if ($LASTEXITCODE) { $bad++ } }
+          exit $bad
+      - name: The Vulkan builds download, start and refuse a computer with no card
+        if: always()
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\vulkan_check.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\vulkan_check.ps1 -Run
+          Write-Host "exit $LASTEXITCODE (1 expected here: no graphics card)"; exit 0
