@@ -188,8 +188,15 @@ function gateway(S) {
     const sizeSeg = page.locator('.wc-size > .seg'), pvH = () => page.$eval('.wc-preview .ratio', r => Math.round(r.getBoundingClientRect().height));
     ok((await sizeSeg.locator('button').allTextContents()).join() === 'Spacious,Moderate,Tight' && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Spacious'
       && await page.isVisible('.wc-preview .go') && (await page.locator('.wc-preview .ratio').count()) === 9, `${sz}: Size offers Spacious, Moderate and Tight (Spacious picked) over a preview of Studio's composer`);
-    const h0 = await pvH();
-    await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250); const h2 = await pvH();
+    // Generate sits under the last row of boxes at every size (on phones it once rose by the tab bar's height and covered them).
+    const pvGap = () => page.evaluate(() => { const rs = [...document.querySelectorAll('.wc-preview .ratio')].map(r => r.getBoundingClientRect().bottom);
+      const g = document.querySelector('.wc-preview .go').getBoundingClientRect(), c = document.querySelector('.wc-preview .composer').getBoundingClientRect();
+      return { over: Math.round(Math.max(...rs) - g.top), under: Math.round(c.bottom - g.bottom) }; });
+    const h0 = await pvH(), g0 = await pvGap();
+    await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250); const h2 = await pvH(), g2 = await pvGap();
+    await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const g1 = await pvGap();
+    await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250);
+    ok([g0, g1, g2].every(g => g.over <= 0 && g.under <= 24), `${sz}: the preview's Generate sits under the boxes with no empty space below it (Spacious ${JSON.stringify(g0)}, Moderate ${JSON.stringify(g1)}, Tight ${JSON.stringify(g2)})`);
     ok(S.set.density === 'tight' && await page.evaluate(() => document.documentElement.dataset.density) === 'tight' && h2 < h0 - 15, `${sz}: Tight applies at once, the preview shrinks (${h0} -> ${h2} px), and it is saved`);
     await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const h1 = await pvH();
     ok(S.set.density === 'moderate' && h1 > h2 && h1 < h0 && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Moderate', `${sz}: Moderate sits between (${h1} px)`);
