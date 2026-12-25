@@ -11,6 +11,7 @@ const Picker = (() => {
   const GB = b => (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
   const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope' };
   const FIT = { fits: '', tight: 'Tight: may need a smaller file or RAM offload', big: 'Too big for this GPU', unknown: 'GPU memory unknown' };
+  const NOUN = { image: 'image', edit: 'picture editing', upscale: 'upscaling', video: 'video', music: 'music', voice: 'voice' };
   const when = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); };
   // Large, Medium, Small: the biggest, middle and smallest picks that fit, among the model makers' own uploads.
   function three(picks) {
@@ -34,9 +35,22 @@ const Picker = (() => {
     const feature = opts.feature || 'image';
     let res = null, more = false;
     async function load(refresh) {
-      box.replaceChildren(el('div', 'ag-empty', 'Looking for current models that fit this PC… This takes about half a minute the first time.'));
+      box.replaceChildren(searching());
       try { res = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); draw(); }
-      catch (e) { box.replaceChildren(el('div', 'ag-empty', 'The search could not run: ' + e.message), btnEl('Try again', () => load(true))); }
+      catch (e) { box.replaceChildren(el('div', 'ag-empty pk-fail', `The model search didn't finish: ${e.message}`), btnEl('Try again', () => load(true))); }
+    }
+    // While it searches: a small star with a planet in orbit, a row of stars lighting up one after another, and the
+    // seconds so far, so a slow first search reads as working, not stuck. Reduced motion: the star only pulses.
+    function searching() {
+      const w = el('div', 'pk-scan'), orbit = el('div', 'pk-orbit'), t = el('div', 'pk-scan-t'), trail = el('div', 'pk-trail'), secs = el('span', 'pk-secs');
+      w.setAttribute('role', 'status'); orbit.setAttribute('aria-hidden', 'true'); trail.setAttribute('aria-hidden', 'true');
+      orbit.append(el('i', 'pk-ring'), el('b', 'pk-star'), el('i', 'pk-moon'));
+      for (let i = 0; i < 14; i++) { const s = el('i'); s.style.animationDelay = (i * 0.12).toFixed(2) + 's'; s.style.backgroundPosition = Math.round(i / 13 * 100) + '% 0'; trail.append(s); }
+      const hint = el('small', null, 'It searches the model sites and checks each file against your GPU memory and free space. About half a minute the first time. ');
+      hint.append(secs); t.append(el('b', null, `Finding ${NOUN[feature] || ''} models that fit your PC`.replace('  ', ' ')), hint, trail);
+      w.append(orbit, t);
+      const t0 = Date.now(), tick = setInterval(() => { if (!w.isConnected) { clearInterval(tick); return; } secs.textContent = Math.round((Date.now() - t0) / 1000) + ' s so far'; }, 1000);
+      return w;
     }
     function btnEl(text, fn, cls = 'btn') { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
     function row(p, size) {

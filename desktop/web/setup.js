@@ -5,7 +5,7 @@
 'use strict';
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
-  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
+  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Chat model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
   let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
@@ -90,17 +90,30 @@ const Setup = (() => {
     body.append(row, el('small', 'md-note', 'Pick a color, or the rainbow one to choose your own. It tints the whole app, stars included.'));
   }
 
-  // Each part: what it does and whether it is here, as a tag. The Chat and Code engine is needed. An optional part that
-  // is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't has Add,
-  // which opens the steps to add it (the page can't install: that needs Install.cmd or a script on the PC).
+  // Each part is a feature's engine (a program), not its models: the tag says whether the engine is here, and a line of
+  // its own says where the feature's model comes from and whether one is here yet (gw\setup.ps1 Setup-Checks: model,
+  // model_ok), so "Engine installed" never reads as "its models are downloaded". The Chat engine is needed. An optional
+  // engine that is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that
+  // isn't has Add, which opens the steps to add it (the page can't install: that needs Install.cmd or a script on the PC).
+  const MODEL = {
+    chat: ok => ok ? 'Model: downloaded.' : 'Model: none yet. You pick it in the next step.',
+    studio: (ok, c) => c.key === 'image' ? (ok ? 'Models: some downloaded. Add more in Your Studio.' : 'Models: none yet. You pick them in Your Studio.')
+      : ok ? 'Model: downloaded.' : 'Model: none yet. You pick one in Your Studio.',
+    clip: ok => ok ? 'Model: Whisper (speech to text), downloaded.' : 'Model: Whisper (speech to text), downloaded when you add Clip.',
+    'uses-chat': () => 'Model: none of its own. Your Chat model writes the parts.',
+    'uses-code': () => 'Model: none of its own. It uses your Code model.',
+  };
   function pc(body) {
-    title(body, 'Your PC', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · '));
+    title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this PC. Nothing downloads on this page: Add shows how to install an engine, Remove deletes one. Models come in the next two steps.');
+    body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
       const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = c.ok; r.dataset.part = c.key;
-      name.append(c.label, el('span', 'wc-tag', c.ok ? 'Installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : 'Not installed'));
+      name.append(c.label, el('span', 'wc-tag', c.ok ? 'Engine installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : 'Not installed'));
       head.append(name, acts);   // the button sits on the name's line
-      t.append(head, el('small', null, [c.about, c.need ? 'Needed for Chat and Code.' : ''].filter(Boolean).join(' ')));
+      t.append(head, el('small', null, [c.about, c.engine ? `Engine: ${c.engine}.` : ''].filter(Boolean).join(' ')));
+      const m = MODEL[c.model];
+      if (m) { const line = el('small', 'wc-model', m(c.model_ok, c)); if (c.model_ok != null) line.dataset.ok = c.model_ok; t.append(line); }
       if (!c.ok) {
         const how = el('small', 'wc-how', c.how); how.hidden = true; t.append(how);
         const add = btn('Add', () => { how.hidden = !how.hidden; add.textContent = how.hidden ? 'Add' : 'Hide steps'; add.setAttribute('aria-expanded', !how.hidden); }, 'btn wc-add');
@@ -119,16 +132,16 @@ const Setup = (() => {
       }
       r.append(t); list.append(r);
     }
-    body.append(list, el('small', 'md-note', 'Chat only needs the first part. Remove the ones you won\'t use to free space; what you made with them stays.'),
+    body.append(list, el('small', 'md-note', 'Only Chat is needed. Removing a feature deletes its engine and its downloaded models; what you made with it stays.'),
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
   // Studio's models, searched live for this PC (picker.js, gw\picker.ps1; Music and Voice: gw\picker-audio.ps1): one section per feature, in Studio's order.
   // A section searches when it opens; a pick or a skip closes it and opens the next. open({feature}) opens that one.
-  const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger'], ['video', 'Video', 'makes short clips'],
+  const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger'], ['video', 'Video', 'makes videos of up to 5 seconds'],
     ['music', 'Music', 'makes songs'], ['voice', 'Voice', 'reads text aloud']];
   function studio(body) {
-    title(body, 'Pick your Studio models', 'Each Studio feature runs its own model. These are current models that fit this PC, found when you open a section. Pick one, or skip a feature and add it later.');
+    title(body, 'Pick your Studio models', 'These are for Studio, not Chat: pictures, video, music and voice each run a model of their own. Each section finds current models that fit this PC when you open it. Pick one, or skip a feature and add it later.');
     const parts = FEATURES.map(([key, name, what]) => {
       const d = el('details', 'wc-more pk-feature'), s = el('summary'), note = el('small', null, what), box = el('div');
       s.append(name, note); d.append(s, box); d.dataset.feature = key;
@@ -143,7 +156,7 @@ const Setup = (() => {
     const first = parts.find(d => d.dataset.feature === feature) || parts[0]; feature = ''; first.open = true;
   }
   function model(body) {
-    title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');
+    title(body, 'Pick your Chat and Code model', 'This one model answers you in Chat and writes code in Code. Studio\'s pictures, video, music and voice get their own models in the next step. Pick one that fits this PC: it is used as soon as it has downloaded.');
     const have = models.llm.files.filter(f => !f.vision), now = el('div', 'md-list');
     if (have.length) {
       body.append(el('h3', null, 'Already on this PC'), now);
@@ -201,6 +214,7 @@ const Setup = (() => {
   }
   // Size: Spacious, Moderate or Tight. Each tap changes the whole app at once (core.js setDensity), and the preview under
   // the buttons is a small copy of Studio's composer drawn with Studio's own classes, so it shows exactly what you get.
+  // It sits in a dashed sample window with a "Preview" bar, dimmed and striped, so it can't be taken for Studio itself.
   function sizePicker() {
     const box = el('div', 'wc-size'), seg = el('div', 'seg'), pv = preview();
     seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Size');
@@ -215,6 +229,7 @@ const Setup = (() => {
   function preview() {
     const wrap = el('div', 'wc-preview'), comp = el('div', 'composer'), panel = el('div', 'panel on'), go = el('div', 'go-wrap'), g = el('button', 'go');
     wrap.inert = true; wrap.setAttribute('aria-hidden', 'true');
+    const bar = el('div', 'wc-pv-bar'); bar.append(el('i', 'wc-pv-dots'), el('span', null, 'Preview of Studio at this size'), el('b', 'wc-pv-tag', 'Sample'));
     const fieldOf = (label, note, child) => { const f = el('div', 'field'), l = el('div', 'label'); l.append(el('span', null, label), el('span', null, note)); f.append(l, child); return f; };
     const models = el('div', 'seg'), names = IMG_MODELS.length >= 2 ? IMG_MODELS.slice(0, 3).map(m => m[1]) : ['Fast', 'Standard', 'Detailed'];
     names.forEach((n, i) => { const b = el('button', null, n); b.type = 'button'; b.setAttribute('aria-pressed', i === 0); models.append(b); });
@@ -228,7 +243,8 @@ const Setup = (() => {
     }
     panel.append(fieldOf('Model', '', models), fieldOf('Prompt', '58', pw), fieldOf('Aspect ratio', '1024 × 1024', ratios));
     g.type = 'button'; g.append(el('span', null, 'Generate')); go.append(g);
-    comp.append(panel, go); wrap.append(comp); return wrap;
+    comp.append(panel, go); wrap.append(bar, comp);
+    const out = el('div', 'wc-pv-box'); out.append(wrap, el('small', 'wc-pv-note', 'Just a sample, nothing here makes pictures. Studio opens after setup.')); return out;
   }
   // Phone pings: on, then a QR code the phone scans to subscribe in the free ntfy app. Everything else is in the
   // full sheet (More settings). The ntfy:// link subscribes the Android app; the topic is shown too, to type in by hand.
