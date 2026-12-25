@@ -20,4 +20,7 @@ $sshHost = ("$($c.desktopSsh)" -split '@')[-1]
 $isLocal = ($c.desktopSsh -eq 'local') -or ($sshHost -in @('localhost', '127.0.0.1', '::1', $env:COMPUTERNAME)) -or
     (@(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object IPAddress) -contains $sshHost)
 $c | Add-Member -NotePropertyName desktopLocal -NotePropertyValue ([bool]$isLocal) -Force
+# On the desktop itself the scripts use its own address: with Code's agent user set up, the gateway refuses programs on
+# this PC that come in through the tailnet name (gw\agentguard.ps1), and deploy.ps1's checks would all fail.
+if ($isLocal) { $c.publicUrl = 'http://127.0.0.1:1240' }
 return $c
