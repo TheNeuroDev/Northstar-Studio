@@ -57,12 +57,12 @@ function applyView(v) {
   V.view = v; document.body.dataset.view = v;
   $('#viewName').textContent = v === 'studio' ? 'Studio' : v === 'chat' ? 'Chat' : 'Code';
   for (const b of $$('#views button')) b.setAttribute('aria-selected', b.dataset.view === v);
-  const hash = v === 'studio' ? '' : '#' + v;
+  const hash = v === 'studio' ? '' : v === 'code' ? VoiceControl.hash() : '#' + v;
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
   requestAnimationFrame(setTopH);
   if (v === 'chat') { Chat.show(); }
-  if (v === 'code') { Code.load(); }
+  if (v === 'code') { Code.load(); VoiceControl.tick(); }
   if (v === 'studio') { layoutStage(); window.scrollTo({ top: 0 }); }
 }
 // A click on Studio / Chat / Code. Every view opens right away: Generate, a chat message or a Code prompt loads the model
@@ -111,7 +111,7 @@ async function startLoad(v, force) {
 function askLoad(v, text, run) { V.load = { view: v, state: 'ask', text, run }; renderLoad(); }
 function cancelLoad() { V.load = null; Chat.unqueue(); Code.unqueue(); renderLoad(); }
 const VIEW_COPY = { studio: { name: 'Studio' }, chat: { name: 'Chat', model: chatModelName }, code: { name: 'Code', model: codeModelName } };
-const runName = st => st.engine === 'code' ? 'Code' : st.engine === 'llm' ? 'Chat' : 'Studio';
+const runName = st => st.engine === 'code' ? 'Code' : st.engine === 'llm' ? 'Chat' : st.engine === 'freefall' ? 'Voice Control' : 'Studio';
 // The load bar: one in Chat above the message box, one on Code's Projects page, one over its workspace.
 function renderLoad() {
   const st = S.st, v = V.view;

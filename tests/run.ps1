@@ -68,6 +68,11 @@ if ($Layer -eq 'fast') {
     Step 'Magnitude bridge: paths, model name, streaming, limits (magnitude_bridge_test.ps1)' { & $ps 'magnitude_bridge_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
+    # Voice Control's bridge is standard library only (3.11+ for its test); the Microsoft Store's Python will do if it really runs.
+    $vcPy = foreach ($c in @(Get-Command python -All -ErrorAction SilentlyContinue)) { if ((& $c.Source -c 'import tomllib; print(1)' 2>$null) -eq '1') { $c.Source; break } }
+    Step 'Voice Control: the key, what it opens, computers checking in, on the real gateway (voice_control_test.ps1)' { & $ps 'voice_control_test.ps1' @("$vcPy" | Where-Object { $_ }) }
+    if ($vcPy) { Step 'Voice Control bridge: settings, dry runs, stops on a locked screen (voice_bridge_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'voice_bridge_test.py') } }
+    else { Write-Host '== skipped voice_bridge_test.py: no Python 3.11+ found' }
     $cadPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe'
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
     else { Write-Host '== skipped cad_test.py: the Model engine is not installed (tools\setup-cad.ps1)' }
@@ -116,6 +121,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Code loading screen + gate compression, desktop + phone (code_loading_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_loading_e2e.js') } }
         if ($hasPw) { Step 'Code opens at http://127.0.0.1 without Tailscale, real ports and cookies; other local pages refused (code_local_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_local_e2e.js') } }
         if ($hasPw) { Step 'Code start page shows its welcome, desktop + phones (code_welcome_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_welcome_e2e.js') } }
+        if ($hasPw) { Step 'Code > Voice Control: chips, key, setup, pop-up on phones and tablets (voice_control_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_control_e2e.js') } }
         if ($hasPw) { Step 'Chat typing stays fast in long chats, message box + Latest on phones (chat_typing_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_typing_e2e.js') } }
         if ($hasPw) { Step 'Studio Model tab: make, 3D view, dimensions, Rebuild, gallery viewer, desktop + phone (cad_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_e2e.js') } }
         if ($hasPw -and $meshPy) { Step 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone (cad_mesh_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_mesh_e2e.js') } }

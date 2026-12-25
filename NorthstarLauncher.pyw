@@ -8,7 +8,8 @@ Double-click the "Northstar" Desktop shortcut (named after brand.appName in nort
      it falls back to a separate Firefox profile in browser-profile\\.
      The page (#launch) lands on whatever model the desktop already runs, or loads the
      Studio image model when nothing is running.
-  3. Waits in the background. When you close the last Northstar window it wipes the session's
+  3. Starts the Voice Control bridge if you set it up (laptop\\voice_bridge.py); it ends with this launcher.
+  4. Waits in the background. When you close the last Northstar window it wipes the session's
      history, cache and logs (settings and permissions stay), then disconnects this laptop
      from Tailscale (DISCONNECT_ON_CLOSE = False keeps it connected).
 Clicking the shortcut again while Northstar is open opens another Northstar window.
@@ -43,6 +44,7 @@ CHROMIUM_PROFILE = os.path.join(HERE, "app", "profile")
 FIREFOX = r"C:\Program Files\Mozilla Firefox\firefox.exe"
 FIREFOX_PROFILE = os.path.join(HERE, "browser-profile")
 LOG = os.path.join(HERE, "app", "launcher.log")
+BRIDGE = os.path.join(HERE, "laptop", "voice_bridge.py")  # Code > Voice Control (docs/VOICE-CONTROL.md)
 LOCK_PORT = 47113  # same port as the old tunnel app, so the two can never run together
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 USE_CHROMIUM = os.path.isfile(CHROMIUM)
@@ -362,6 +364,13 @@ def open_page(first):
     subprocess.Popen(args, creationflags=NO_WINDOW, close_fds=True)
 
 
+def start_bridge():
+    """Voice Control's bridge, only once it is set up. It watches this process and ends with it."""
+    if (_CFG.get("voiceControl") or {}).get("key") and os.path.isfile(BRIDGE):
+        subprocess.Popen([PYTHONW, BRIDGE, "--parent", str(os.getpid())], creationflags=NO_WINDOW, close_fds=True)
+        log("voice control bridge started")
+
+
 def main():
     os.makedirs(PROFILE, exist_ok=True)
     lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -397,6 +406,11 @@ def main():
     if not took_over:
         open_page(not browser_open())
         log(("chromium" if USE_CHROMIUM else "firefox") + " opened " + PAGE_URL)
+
+    try:
+        start_bridge()
+    except OSError as e:  # the window matters more
+        log(f"voice control bridge not started: {e}")
 
     # Give the browser time to take the profile lock, then wait for the last Northstar window to close.
     # Stamp the new window as soon as it appears (polled fast for the first 15 s).

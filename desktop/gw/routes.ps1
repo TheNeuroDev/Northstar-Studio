@@ -14,6 +14,8 @@ function Handle($ctx) {
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
     $m = $req.HttpMethod
+    # Voice Control's bridge and Freefall are programs, not the page: three exact paths, each checked for its key there.
+    if ((Test-VcCall $m $path) -and (Handle-VoiceControl $ctx $m $path)) { return }
     # Changes only from Northstar's own page: every state-changing request must carry the page's Origin, and it must
     # be the page's (Same-Origin). A request with no Origin (a script, another app) is refused too. The page's own fetch
     # POSTs always send Origin, so it keeps working. The three agent routes are exempt while their switch is on: the
@@ -27,6 +29,7 @@ function Handle($ctx) {
     if ($path -like '/gw/cad*' -and (Handle-Cad $ctx $m $path)) { return }
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
+    if ($path -like '/gw/voice-control*' -and (Handle-VoiceControl $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if (($path -in @('/gw/setup', '/gw/setup/remove')) -and (Handle-Setup $ctx $m $path)) { return }
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
@@ -138,7 +141,8 @@ function Handle($ctx) {
         $data = Read-Json $ctx
         $engine = [string]$data['engine']; $profile = [string]$data['profile']
         Chat-Log (Caller $ctx) "gpu request: $engine $profile force=$([bool]$data['force'])"
-        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code', 'talk') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        if ($engine -notin 'image', 'voice', 'music', 'llm', 'code', 'talk', 'freefall') { Send-Json $ctx 400 @{ error = 'unknown engine' }; return }
+        if ($engine -eq 'freefall' -and -not (Vc-OwnModel)) { $engine = 'llm' }   # no model of its own: Chat's
         # The Code agent's Studio job holds the GPU (gw\agentjob.ps1): wait, or force = stop that job.
         if (AgentJob-HoldsGpu) {
             if (-not $data['force']) { Send-Json $ctx 409 @{ error = 'agent-job'; status = (Status) }; return }
@@ -156,12 +160,12 @@ function Handle($ctx) {
         $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
         # Talk already runs (Chat model + voice): Talk and Chat need nothing more.
         if (-not $busySwitch -and $engine -in 'talk', 'llm' -and $st.talk_ready -and $st.engine -eq 'llm') { Send-Json $ctx 200 @{ ok = $true; ready = $true }; return }
-        $toLlm = $engine -in 'llm', 'code', 'talk'   # Talk reloads the Chat model, so it needs no "switch away from Chat?" ask
+        $toLlm = $engine -in 'llm', 'code', 'talk', 'freefall'   # Talk reloads the Chat model, so it needs no "switch away from Chat?" ask
         if ($st.llm -and -not $toLlm -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'llm-busy'; status = $st }; return }
-        if ($toLlm -and $st.busy -gt 0 -and $st.engine -notin 'llm', 'code' -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
+        if ($toLlm -and $st.busy -gt 0 -and $st.engine -notin 'llm', 'code', 'freefall' -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
         # OpenCode is (re)starting on its own right now: both would start it. The page asks again in a moment.
         if ($engine -eq 'code' -and (Test-CodeApplying)) { Send-Json $ctx 409 @{ error = 'Still switching: the workspace is starting. Try again in a moment.' }; return }
-        if ($toLlm -and $engine -ne 'talk' -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
+        if ($engine -in 'llm', 'code' -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
             # Chat <-> Code on the same llama-server settings: just hand it over (no reload).
             $role = if ($engine -eq 'code') { 'code' } else { 'chat' }
             $cfg = Get-LlmCfg $role; $sig = Get-LlmSig $cfg; $lst = Get-LlmState

@@ -52,6 +52,8 @@
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
+#   GET  /gw/voice-control, POST /gw/voice-control/key {remove?}, /settings {phoneCheck?, thinking?, model?}, GET /gw/voice-control/models   Code > Voice Control (gw\voicecontrol.ps1)
+#   POST /gw/voice-control/hello, GET /gw/voice-control/v1/models, POST /gw/voice-control/v1/chat/completions   its bridge and Freefall, with their key
 #   GET  /gw/code/tree|raw|zip|all, POST /gw/code/delete   Artifacts / Preview / Settings (gw\code.ps1)
 #   POST /gw/code/save {project, path, text, m}   Preview > Edit: change an existing text file (409 if it changed since m)
 #   GET  /gw/energy                     electricity: power now, rate, cost today/week/month/all time
@@ -159,7 +161,7 @@ function Get-UiConfig {
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)
-$EngineTimeout = @{ image = 240; voice = 240; music = 600; llm = 300; code = 360; talk = 540 }   # seconds to become ready
+$EngineTimeout = @{ image = 240; voice = 240; music = 600; llm = 300; freefall = 300; code = 360; talk = 540 }   # seconds to become ready
 
 foreach ($d in $Web, $Out, $Thumbs, $Trash, $LogDir, $Chats, "$Chats\.trash") { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 Add-Type -AssemblyName System.Drawing
@@ -230,7 +232,7 @@ $LlmPool = [RunspaceFactory]::CreateRunspacePool(1, 6)
 $LlmPool.Open()
 $LlmJobs = New-Object System.Collections.ArrayList
 $LlmScript = {
-    param($ctx, $target, $max)   # $max: biggest request body (northstar.json bodyMaxMb); a runspace sees only its arguments
+    param($ctx, $target, $max, $extra)   # $extra: JSON put at the start of the body ('"key":value,'), or empty; $max: biggest request body (northstar.json bodyMaxMb); a runspace sees only its arguments
     $res = $ctx.Response; $client = $null; $up = $null
     try {
         $req = $ctx.Request
@@ -250,7 +252,12 @@ $LlmScript = {
                 if ($total -gt $max) { throw 'That request is too big.' }   # a lying Content-Length is cut off here
                 $ms.Write($cbuf, 0, $n)
             }
-            $msg.Content = New-Object System.Net.Http.ByteArrayContent(, $ms.ToArray())
+            $body = $ms.ToArray()
+            if ($extra -and $body.Length -gt 2 -and $body[0] -eq 123 -and $body[1] -ne 125) {
+                $pre = [Text.Encoding]::UTF8.GetBytes('{' + $extra); $b2 = New-Object byte[] ($pre.Length + $body.Length - 1)
+                [Array]::Copy($pre, $b2, $pre.Length); [Array]::Copy($body, 1, $b2, $pre.Length, $body.Length - 1); $body = $b2
+            }
+            $msg.Content = New-Object System.Net.Http.ByteArrayContent(, $body)
             $ct = if ($req.ContentType) { $req.ContentType } else { 'application/json' }
             $msg.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse($ct)
         }
@@ -279,10 +286,10 @@ $LlmScript = {
         try { $res.Close() } catch {}
     }
 }
-function Start-LlmProxy($ctx, $target, $chat) {
+function Start-LlmProxy($ctx, $target, $chat, $extra = '') {
     $ps = [PowerShell]::Create()
     $ps.RunspacePool = $LlmPool
-    [void]$ps.AddScript($LlmScript).AddArgument($ctx).AddArgument($target).AddArgument($BodyMax)
+    [void]$ps.AddScript($LlmScript).AddArgument($ctx).AddArgument($target).AddArgument($BodyMax).AddArgument($extra)
     [void]$LlmJobs.Add(@{ ps = $ps; handle = $ps.BeginInvoke(); chat = $chat })
 }
 # Chat: answers that survive a dropped connection.
@@ -308,6 +315,8 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
 . "$Root\gw\remote.ps1"   # optional phone and laptop access: the welcome screen's Tailscale card
 . "$Root\gw\agentguard.ps1"
+# Code > Voice Control: Freefall on your laptop, thinking with this PC's model.
+. "$Root\gw\voicecontrol.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
 . "$Root\gw\agentjob.ps1"
 

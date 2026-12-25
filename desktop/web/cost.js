@@ -27,7 +27,7 @@ const Cost = (() => {
   // loaded and waiting, loading one, or idle with nothing loaded. Shown at the top of the sheet.
   const WORK = { img_gen: 'Making an image', vid_gen: 'Making a video', voice: 'Reading text aloud', music: 'Making a song', clip: 'Cutting clips',
     cad: 'Designing a 3D part', upscale: 'Upscaling an image' };
-  const ENGINE = { image: 'Studio image model', llm: 'Chat model', code: 'Code model', voice: 'Voice model', music: 'Music model' };
+  const ENGINE = { image: 'Studio image model', llm: 'Chat model', code: 'Code model', freefall: 'Voice Control model', voice: 'Voice model', music: 'Music model' };
   // The title puts the state first: "Idle: Chat and Voice - <model>", "Loading Model: <model>", "Running: <job> - <model>".
   const USE = { image: 'Studio images', llm: 'Chat', code: 'Code', voice: 'Voice', music: 'Music' };
   const engName = e => (UI.engines || {})[e] || ENGINE[e] || e;   // the voice and music engines' own names, when the desktop gives them
