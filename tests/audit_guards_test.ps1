@@ -154,7 +154,7 @@ try {
     Check 'a tiny file is not compressed' (-not "$($r.Content.Headers.ContentEncoding)" -and $r.Content.ReadAsStringAsync().Result -eq 'two')
     [IO.File]::WriteAllText("$Web\b.js", $bigJs.Replace('northstar', 'northstaR'))
     $r = & $ask 'GET' '/b.js' $null $null $false $true
-    Check 'a changed script is compressed again (never an old copy)' ((& $unzip $r) -match 'northstaR' -and (& $unzip $r) -notmatch 'northstar ')
+    Check 'a changed script is compressed again (never an old copy)' ((& $unzip $r) -cmatch 'northstaR' -and (& $unzip $r) -cnotmatch 'northstar ')
 
     # ---- project zip: neither folder nor file links (a file link needs admin or Developer Mode to make) ----
     cmd /c "mklink `"$CodeRoot\demo\file-link.txt`" `"$tmp\outside\secret.txt`" 2>nul" | Out-Null
