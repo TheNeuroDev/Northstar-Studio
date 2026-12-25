@@ -57,7 +57,10 @@ if ($LASTEXITCODE) { throw "SearXNG download failed (curl exit $LASTEXITCODE)" }
 if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $SxSha256) { Remove-Item $zip -Force; throw 'The SearXNG download does not match its expected SHA-256: nothing was installed.' }
 foreach ($old in @(Get-ChildItem -LiteralPath $Dir -Directory -Filter 'searxng-*')) { Remove-Item -LiteralPath $old.FullName -Recurse -Force }
 $tmp = "$Dir\unpack"; if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
-Expand-Archive -Path $zip -DestinationPath $tmp -Force
+New-Item -ItemType Directory -Force $tmp | Out-Null
+# Without utils\templates: Linux web server templates (not used here) whose names have a ':', which Windows refuses, so
+# Expand-Archive gave up on the whole zip. Windows' own tar.exe by full path: another tar on the path may not read zips.
+& "$env:SystemRoot\System32\tar.exe" -xf $zip -C $tmp --exclude '*/utils/templates'; if ($LASTEXITCODE) { throw 'unpacking SearXNG failed (tar.exe)' }
 $src = Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1
 if (-not $src -or -not (Test-Path -LiteralPath "$($src.FullName)\searx\webapp.py")) { throw 'SearXNG not found in the download' }
 Move-Item -LiteralPath $src.FullName "$Dir\searxng-$($SxCommit.Substring(0, 12))"
