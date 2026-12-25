@@ -152,7 +152,7 @@ function Handle-LlmStream($ctx, $m, $path) {
     }
     if ($m -eq 'GET' -and $path -match '^/gw/llm/stream/(s_[A-Za-z0-9]{8,40})$') {
         $sid = $Matches[1]; $st = $Streams[$sid]
-        if (-not $st) { Chat-Log (Caller $ctx) "read of unknown $sid"; Send-Json $ctx 404 @{ error = 'That answer is no longer on the desktop. Press Regenerate.' }; return $true }
+        if (-not $st) { Chat-Log (Caller $ctx) "read of unknown $sid"; Send-Json $ctx 404 @{ error = 'That answer is no longer on your PC. Press Regenerate.' }; return $true }
         $from = 0; [void][int]::TryParse([string]$req.QueryString['from'], [ref]$from); if ($from -lt 0) { $from = 0 }
         $client = [string]$req.QueryString['c']; if ($client -notmatch '^[A-Za-z0-9]{1,24}$') { $client = 'x' }
         $turn = [int]$st.readers[$client] + 1; $st.readers[$client] = $turn

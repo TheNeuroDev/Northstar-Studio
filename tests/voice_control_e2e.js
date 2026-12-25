@@ -143,7 +143,7 @@ const gateway = w => async route => {
     const w = fresh(), page = await open(w, dev, '#code', { pointers: TOUCH });
     check((await look(page)).sw, `${name}: the switch is there`);
     await page.tap('#codePane [data-pane=voice]'); await page.waitForTimeout(400); let s = await look(page);
-    check(s.popup && !s.voice && s.wide <= 0 && /isn't supported on mobile\. Open Northstar on your laptop or desktop/.test(await page.textContent('#vcPhone')), `${name}: Voice Control shows the pop-up instead`);
+    check(s.popup && !s.voice && s.wide <= 0 && /isn't supported on mobile\. Open Northstar on a computer to use it/.test(await page.textContent('#vcPhone')), `${name}: Voice Control shows the pop-up instead`);
     await page.waitForTimeout(500); await shot(page, name); await page.tap('#vcPhoneOk'); await page.waitForTimeout(200); s = await look(page);
     check(!s.popup && s.projects && s.pressed === 'Projects' && s.hash === '#code', `${name}: OK goes back to Projects`); await page.context().close();
     const direct = await open(w, dev, '#code/voice', { pointers: TOUCH }); s = await look(direct); check(s.popup && !s.voice && s.projects, `${name}: the direct address too`); await direct.context().close();

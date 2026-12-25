@@ -1,7 +1,7 @@
 {
   "name": "Northstar Studio",
   "short_name": "Northstar",
-  "description": "Image generation on your desktop, from anywhere on your tailnet.",
+  "description": "Image generation on your PC, from anywhere on your tailnet.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

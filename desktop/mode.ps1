@@ -341,12 +341,12 @@ function Sync-AgentRules($cs, $dir) {
     $rules = @"
 # Northstar Code rules
 
-You run on the user's desktop PC, but the user is usually on another device (laptop or phone) looking at
+You run on the user's host PC (the computer that runs Northstar), but the user is usually on another device (laptop or phone) looking at
 the Northstar page. Everything you make must be reachable from there.
 
 $fenceRule
 - Never try to open a browser, a file viewer or any GUI program (no ``start``, ``explorer``, ``Invoke-Item``,
-  ``open``, ``xdg-open``). Nobody is looking at the desktop's screen.
+  ``open``, ``xdg-open``). Nobody is looking at the host PC's screen.
 - When you make something viewable (an HTML page, an image, a PDF, a Markdown file), tell the user its path
   relative to the project folder and that they can open it from Northstar's **Artifacts** or **Preview** tab.
 - Prefer self-contained static files for previews (an index.html with its CSS/JS next to it, relative paths),
@@ -469,7 +469,7 @@ function Get-OcModels($cfg) {
         & $add $m.id $(if ($isChat) { $chat.name } else { $m.name }) $(if ($isChat) { $chat.ctx } else { $cfg.ctx }) (Find-LlmVision $m.full)
     }
     return @{ model = "northstar/$cur"; providers = [ordered]@{ northstar = [ordered]@{
-        name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
+        name = 'Northstar'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
         models = $models } } }
 }
 # Only the models in OpenCode's settings file (one was downloaded, renamed, deleted or picked); everything else stays.

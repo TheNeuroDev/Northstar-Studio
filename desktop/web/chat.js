@@ -625,7 +625,7 @@ const Chat = (() => {
             if (ctrl.signal.aborted) throw e;
             continue;
           }
-          if (!r.ok) { let d = null; try { d = await r.json(); } catch {} throw final((d && d.error) || `The desktop answered HTTP ${r.status}`); }
+          if (!r.ok) { let d = null; try { d = await r.json(); } catch {} throw final((d && d.error) || `Your PC answered HTTP ${r.status}`); }
           break;
         }
         bad = 0; if (C.cur === c) save();
@@ -636,7 +636,7 @@ const Chat = (() => {
         try {
           kick();
           const res = await fetch(`/gw/llm/stream/${m.stream}?from=${n}&c=${pageId}`, { signal: one.signal, cache: 'no-store' });
-          if (res.status === 404) throw final('That answer is no longer on the desktop. Press Regenerate.');
+          if (res.status === 404) throw final('That answer is no longer on your PC. Press Regenerate.');
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           dbg(`connected from=${n}`);
           const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '';
@@ -658,7 +658,7 @@ const Chat = (() => {
         if (ended) break;
         const away = document.hidden;
         badSince = badSince || Date.now(); bad++;
-        if (!away && bad > 8 && Date.now() - badSince > 120000) { keep = true; throw final('Lost the connection to the desktop. Reopen this chat to pick the answer up again.'); }
+        if (!away && bad > 8 && Date.now() - badSince > 120000) { keep = true; throw final('Lost the connection to your PC. Reopen this chat to pick the answer up again.'); }
         m.reconn = true; if (C.cur === c) renderSoon();
         await visibleSoon(Math.min(4000, 250 * bad));
         if (away) { bad = 0; badSince = 0; }
@@ -666,7 +666,7 @@ const Chat = (() => {
       }
     } catch (e) {
       if (ctrl.signal.aborted) { if (!m.text && !m.reasoning) m.error = 'Stopped.'; }
-      else m.error = e.final ? e.message : 'Lost the connection to the desktop.';
+      else m.error = e.final ? e.message : 'Lost the connection to your PC.';
     }
     if (m.thinking) { m.thinking = false; if (!resumed) m.thinkMs = performance.now() - t0; }
     m.text = m.text.replace(/^\s+/, '');

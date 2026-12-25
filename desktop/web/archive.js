@@ -333,7 +333,7 @@ async function loadGallery(force) {
   $('#navCount').textContent = items.length;
   renderClips();
   const n = items.length;
-  $('#archSub').textContent = n ? `${n} creation${n === 1 ? '' : 's'} · kept on your desktop` : 'Everything you make is kept on your desktop.';
+  $('#archSub').textContent = n ? `${n} creation${n === 1 ? '' : 's'} · kept on your PC` : 'Everything you make is kept on your PC.';
   syncFilters();
   if (onlyPrepend && S.rendered) {
     const fresh = added.filter(matches);
@@ -410,7 +410,7 @@ selDel.onclick = async () => {
 };
 function undoToast(ids, n) {
   n = n || ids.length; if (!n) { toast('Nothing was deleted (already gone).', 'info'); return; }
-  toast(`Deleted ${n} item${n === 1 ? '' : 's'}. They stay in the desktop trash for 30 days.`, 'ok', 10000, ids.length ? { label: 'Undo', fn: () => restoreItems(ids) } : null);
+  toast(`Deleted ${n} item${n === 1 ? '' : 's'}. They stay in the trash on your PC for 30 days.`, 'ok', 10000, ids.length ? { label: 'Undo', fn: () => restoreItems(ids) } : null);
 }
 async function restoreItems(ids) {
   try {
@@ -747,7 +747,7 @@ async function deleteItem(it, b) {
     stopLbMedia();
     const r = await api.remove([it.id]);
     if (!r || !r.removed) throw new Error('it was already gone');
-    toast('Deleted. It stays in the desktop trash for 30 days.', 'ok', 8000, { label: 'Undo', fn: () => restoreItems([it.id]) });
+    toast('Deleted. It stays in the trash on your PC for 30 days.', 'ok', 8000, { label: 'Undo', fn: () => restoreItems([it.id]) });
     if (S.shown && S.shown.id === it.id) { S.shown = null; resetStage(); }
     await loadGallery('reset');
     S.lbList = S.filtered;

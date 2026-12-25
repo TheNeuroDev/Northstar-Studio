@@ -24,7 +24,7 @@ function Gpu {
 
 $st = Get '/gw/status'
 if ($st.busy -gt 0 -or $st.answering -gt 0 -or ($st.switching -and $st.switching.stage -notin 'done', 'error')) { Write-Host 'Northstar is busy (a job, an answer or a switch). Try again when it is idle.'; exit 1 }
-if ($st.installed -and ($st.installed.voice -eq $false -or $st.installed.speech -eq $false)) { Write-Host 'Talk is not fully installed: run tools\setup-audio.ps1 on the desktop.'; exit 1 }
+if ($st.installed -and ($st.installed.voice -eq $false -or $st.installed.speech -eq $false)) { Write-Host 'Talk is not fully installed: run tools\setup-audio.ps1 on your PC.'; exit 1 }
 $before = @{ engine = $st.engine; profile = $st.profile }
 Write-Host "Loaded before: $($st.engine)$(if ($st.profile) { " ($($st.profile))" })"
 

@@ -16,7 +16,7 @@ const Models = (() => {
   async function load() {
     Engine.load();
     try { data = await req('/gw/models'); render(); }
-    catch (e) { $('#mdStorage').replaceChildren(el('div', 'ag-empty', 'Could not reach the desktop: ' + e.message)); }
+    catch (e) { $('#mdStorage').replaceChildren(el('div', 'ag-empty', 'Could not reach your PC: ' + e.message)); }
     const busy = data && data.downloads.some(d => d.status === 'running');
     clearTimeout(poll); if (busy && sheet.open) poll = setTimeout(load, 2000);
   }
@@ -30,7 +30,7 @@ const Models = (() => {
       if (OPEN[p.key]) { const b = el('button', 'btn', OPEN[p.key][0]); b.type = 'button'; b.onclick = OPEN[p.key][1]; row.append(b); }
       st.append(row);
     }
-    if (data.free != null) st.append(el('div', 'md-free', `${GB(data.free)} free on the desktop`));
+    if (data.free != null) st.append(el('div', 'md-free', `${GB(data.free)} free on your PC`));
     // Downloads in progress.
     const dl = $('#mdDownloads'); dl.innerHTML = '';
     for (const d of data.downloads || []) {
@@ -262,7 +262,7 @@ const Models = (() => {
       if (pick === 'magnitude') {
         const mag = el('div', 'md-eng-mag');
         mag.append(
-          el('small', 'md-note md-mag-found ' + (m.found ? 'ok' : 'bad'), m.found ? 'Magnitude found: ' + m.found : 'Magnitude is not installed on the desktop yet (magnitude.dev), or not where Northstar looks. Set its path under More.'));
+          el('small', 'md-note md-mag-found ' + (m.found ? 'ok' : 'bad'), m.found ? 'Magnitude found: ' + m.found : 'Magnitude is not installed on your PC yet (magnitude.dev), or not where Northstar looks. Set its path under More.'));
         const more = el('details', 'md-eng-more'), sum = el('summary', null, 'More');
         const quit = el('label', 'toggle'), qs = el('span'), qi = el('input'), sw = el('span', 'switch');
         qs.append(el('b', null, 'Quit Magnitude when Studio needs the GPU'), el('small', null, 'On: Studio gets the whole GPU, and Chat loads again afterwards. Off: only the model is unloaded, and Magnitude may keep tuning models on the GPU.'));
@@ -351,7 +351,7 @@ const Models = (() => {
     $('#unDelete').checked = false; $('#unConfirm').value = ''; $('#unYes').disabled = true;
     un.showModal();
     let d;
-    try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'Could not reach the desktop: ' + e.message; return; }
+    try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'Could not reach your PC: ' + e.message; return; }
     $('#unPlan').textContent = d.plan || ''; $('#unPlan').hidden = !d.plan;
     if (!d.here) { $('#unLead').textContent = 'Northstar can only be removed on the PC that runs it. On that PC, open Northstar and use this button, or run this in an administrator PowerShell:'; unCommand(d.command); return; }
     if (!d.admin) { $('#unLead').textContent = 'Northstar runs without administrator rights, so it can\'t remove itself from here. Run this in an administrator PowerShell on this PC, or double-click Uninstall.cmd in the repo:'; unCommand(d.command); return; }

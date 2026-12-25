@@ -344,7 +344,7 @@ $MagListScript = {
     $up = { @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $port }).Count -gt 0 }
     try {
         if (-not (& $up)) {
-            if ($busy) { throw 'The desktop is busy (a job is running or a model is loading). Try again when it is done.' }
+            if ($busy) { throw 'Your PC is busy (a job is running or a model is loading). Try again when it is done.' }
             $si = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', "/c `"`"$exe`" serve > `"$(Split-Path $flag)\magnitude-serve.log`" 2>&1 < nul`""   # a console program: give it real output, as mode.ps1 does
             $si.UseShellExecute = $false; $si.CreateNoWindow = $true
             $proc = [System.Diagnostics.Process]::Start($si); $mine = $true
@@ -383,7 +383,7 @@ $MagListScript = {
 }
 function Handle-MagnitudeModels($ctx) {
     $e = Get-LlmEngine; $exe = [string](Find-MagnitudeExe $e.exe)
-    if (-not $exe) { Send-Json $ctx 404 @{ error = 'Magnitude is not installed on the desktop yet (magnitude.dev), or not where Northstar looks. Set its path under More.' }; return }
+    if (-not $exe) { Send-Json $ctx 404 @{ error = 'Magnitude is not installed on your PC yet (magnitude.dev), or not where Northstar looks. Set its path under More.' }; return }
     if ($null -ne $MagList.models -and -not $ctx.Request.QueryString['refresh']) { Send-Json $ctx 200 @{ models = $MagList.models }; return }
     if ($MagList.busy) { Send-Json $ctx 409 @{ error = 'Already reading the list. Try again in a moment.' }; return }
     $MagList.busy = $true
@@ -493,9 +493,9 @@ function Handle-Models($ctx, $m, $path) {
         if (Test-Path -LiteralPath $full) { Send-Json $ctx 409 @{ error = "There is already a model called $rel. Rename or delete it first." }; return $true }
         $free = Get-FreeBytes $ModelDirs[$kind]
         # Free space unknown (the drive check failed): refuse, never fall back to "unlimited".
-        if ($free -eq $null -or $free -le $DiskReserve) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file (or the free space could not be checked).' }; return $true }
+        if ($free -eq $null -or $free -le $DiskReserve) { Send-Json $ctx 507 @{ error = 'Not enough free space on your PC for this file (or the free space could not be checked).' }; return $true }
         $limit = $free - $DiskReserve
-        if ($req.ContentLength64 -gt $limit) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file.' }; return $true }
+        if ($req.ContentLength64 -gt $limit) { Send-Json $ctx 507 @{ error = 'Not enough free space on your PC for this file.' }; return $true }
         Log "model upload: $kind $rel ($([Math]::Round([Math]::Max($req.ContentLength64, 0) / 1MB)) MB)"
         Start-Work $UploadScript @($ctx, $full, [long]$limit, "$full.done") | Out-Null; return $true
     }

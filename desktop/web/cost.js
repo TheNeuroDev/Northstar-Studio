@@ -32,7 +32,7 @@ const Cost = (() => {
   const USE = { image: 'Studio images', llm: 'Chat', code: 'Code', voice: 'Voice', music: 'Music' };
   const engName = e => (UI.engines || {})[e] || ENGINE[e] || e;   // the voice and music engines' own names, when the desktop gives them
   function now(st) {
-    if (!st) return { state: 'off', head: "Can't reach the desktop", sub: 'Nothing is known about what it is doing.' };
+    if (!st) return { state: 'off', head: "Can't reach your PC", sub: 'Nothing is known about what it is doing.' };
     const model = st.engine === 'image' ? st.profile_label || ENGINE.image : st.engine === 'llm' ? st.chat_model || ENGINE.llm
       : st.engine === 'code' ? st.code_model || ENGINE.code : st.engine && st.engine !== 'off' ? engName(st.engine) : '';
     const use = st.engine === 'llm' && st.talk ? 'Chat and Voice' : USE[st.engine] || '';
@@ -66,16 +66,16 @@ const Cost = (() => {
   }
   function render() {
     for (const b of $$('#costRange button')) b.setAttribute('aria-pressed', b.dataset.r === range);
-    if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach the desktop."; return; }
+    if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach your PC."; return; }
     const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {}, all = r.count === 'all';
     for (const b of $$('#costCount button')) b.setAttribute('aria-pressed', b.dataset.c === (all ? 'all' : 'work'));
     $('#costOn').checked = r.enabled !== false;
     if (all) {
       $('#costBig').innerHTML = esc(money(t.cents)) + '<small>while ' + esc(BRAND.appName) + ' runs</small>';
-      $('#costSub').innerHTML = `<b>${esc(money(t.jobs_c))}</b> of it was ${esc(BRAND.appName)} work and <b>${esc(money(t.idle_c))}</b> was the desktop on with ${esc(BRAND.appName)} idle, ${esc(energy(t.wh))} in all.`;
+      $('#costSub').innerHTML = `<b>${esc(money(t.jobs_c))}</b> of it was ${esc(BRAND.appName)} work and <b>${esc(money(t.idle_c))}</b> was your PC on with ${esc(BRAND.appName)} idle, ${esc(energy(t.wh))} in all.`;
     } else {
       $('#costBig').innerHTML = esc(money(t.jobs_c)) + '<small>' + esc(BRAND.appName) + ' work</small>';
-      $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while the desktop sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
+      $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while your PC sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
     }
     $('#costWatts').textContent = p.w ? Math.round(p.w) + ' W' : '– W';
     const by = t.by_kind || {}, total = Object.values(by).reduce((a, b) => a + b, 0);
@@ -118,7 +118,7 @@ const Cost = (() => {
     else {
       rows = det.other.map(x => `<li><span class="th">${svg(x.kind)}</span><div class="t"><p>${esc((KIND[x.kind] || [x.label])[0] === 'Code' ? 'Code workspace' : (KIND[x.kind] || [x.label])[0])}</p><span>${esc(x.days + (x.days === 1 ? ' day' : ' days'))} · last ${esc(when(x.at))}</span></div><div class="c">${esc(money(x.cents))}<small>${esc(energy(x.wh))}</small></div></li>`);
       const t = det.total;
-      rows.push(`<li><span class="th">${svg('idle')}</span><div class="t"><p>Desktop on, ${esc(BRAND.appName)} idle</p><span>Not counted as ${esc(BRAND.appName)} work. Includes anything else the PC does.</span></div><div class="c">${esc(money(t.idle_c))}<small>${esc(energy(t.idle_wh))}</small></div></li>`);
+      rows.push(`<li><span class="th">${svg('idle')}</span><div class="t"><p>PC on, ${esc(BRAND.appName)} idle</p><span>Not counted as ${esc(BRAND.appName)} work. Includes anything else the PC does.</span></div><div class="c">${esc(money(t.idle_c))}<small>${esc(energy(t.idle_wh))}</small></div></li>`);
     }
     const label = { today: 'today', week: 'in the last 7 days', month: 'this month', all: 'yet' }[detRange] || '';
     box.innerHTML = rows.length ? rows.join('') : `<li class="cost-empty" style="display:block">Nothing here ${esc(label)}.</li>`;

@@ -235,7 +235,7 @@ function Handle($ctx) {
     }
     # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
     if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
-        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on the desktop.' }; return }
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on your PC.' }; return }
         Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {
@@ -368,7 +368,7 @@ function Handle($ctx) {
         if (-not $full) { Send-Json $ctx 400 @{ error = "Bad file path: $rel" }; return }
         if ($req.ContentLength64 -gt $UploadMax) { Send-Json $ctx 413 @{ error = 'Files up to 2 GB.' }; return }
         $free = Get-FreeBytes $dir
-        if ($free -ne $null -and $free -lt ([Math]::Max($req.ContentLength64, 0) + $DiskReserve)) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file.' }; return }
+        if ($free -ne $null -and $free -lt ([Math]::Max($req.ContentLength64, 0) + $DiskReserve)) { Send-Json $ctx 507 @{ error = 'Not enough free space on your PC for this file.' }; return }
         Start-Work $UploadScript @($ctx, $full, [long]$UploadMax); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/import') {

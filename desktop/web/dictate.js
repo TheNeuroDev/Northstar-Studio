@@ -27,7 +27,7 @@ const Dictate = (() => {
     return false;
   }
   async function start() {
-    if (!installed('speech')) { toast('Speaking to type needs the speech server. Install it with tools\\setup-audio.ps1 on your desktop.', 'error', 6000); return; }
+    if (!installed('speech')) { toast('Speaking to type needs the speech server. Install it with tools\\setup-audio.ps1 on your PC.', 'error', 6000); return; }
     if (!navigator.mediaDevices || !window.MediaRecorder) { toast('This browser can\u2019t record audio here.', 'error', 5000); return; }
     D.starting = true;
     post('/gw/talk/start', {}).catch(() => {});
@@ -47,7 +47,7 @@ const Dictate = (() => {
     if (secs < MIN_SECS) { set('idle'); toast('Tap the microphone, speak, then tap it again.', 'info', 3600); return; }
     set('hear');
     try {
-      if (!await speechReady()) throw new Error((S.st && S.st.speech_error) || 'the speech server didn\u2019t start (see logs\\speech-server.log on the desktop)');
+      if (!await speechReady()) throw new Error((S.st && S.st.speech_error) || 'the speech server didn\u2019t start (see logs\\speech-server.log on your PC)');
       const { b64 } = wavBase64(await decode(await blob.arrayBuffer()), MAX_SECS);
       const text = ((await post('/gw/talk/stt', { wav: b64 })).text || '').trim();
       if (text) insert(text); else toast('I didn\u2019t catch that. Try again.', 'info', 3600);

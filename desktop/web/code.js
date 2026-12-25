@@ -107,7 +107,7 @@ const Code = (() => {
   let wsStarting = null;
   function startWs() {
     return wsStarting || (wsStarting = (async () => {
-      toast('Starting the workspace on your desktop…', 'info', 3200);
+      toast('Starting the workspace on your PC…', 'info', 3200);
       try {
         await post('/gw/code/settings/start', {});
         for (let i = 0; i < 40 && !wsUp(); i++) { await sleep(1000); await refreshStatus(); }
@@ -139,7 +139,7 @@ const Code = (() => {
         if (id && id !== S.st.code_id) {
           if (!models.some(m => m.id === id)) await loadModels();
           const m = models.find(x => x.id === id);
-          if (!m) throw new Error('That model is not on the desktop any more. Pick another one.');
+          if (!m) throw new Error('That model is not on your PC any more. Pick another one.');
           await post('/gw/code/model', { gguf: m.file }); loadModels(); await refreshStatus();
         }
       } catch (e) { unqueue(); renderLoad(); return toast(e.message, 'error'); }
@@ -201,8 +201,8 @@ const Code = (() => {
     Object.assign(LD, { on: true, pct: 0, heard: false });
     const box = $('#wsLoad'); box.hidden = false; box.classList.remove('out');
     $('#wsLoadTitle').textContent = 'Opening ' + nameOf();
-    wsLoadSet(2, 'Connecting to your desktop'); Sky.start();
-    LD.slowT = setTimeout(() => { if (LD.on && !LD.heard) $('#wsLoadText').textContent = 'Still connecting. Your desktop is slow to answer.'; }, 20000);
+    wsLoadSet(2, 'Connecting to your PC'); Sky.start();
+    LD.slowT = setTimeout(() => { if (LD.on && !LD.heard) $('#wsLoadText').textContent = 'Still connecting. Your PC is slow to answer.'; }, 20000);
   }
   function wsLoadHide() {
     if (!LD.on) return;
@@ -368,7 +368,7 @@ const Code = (() => {
     const u = wsUrl(), note = $('#codeNote');
     const installed = isInstalled();
     note.hidden = true;
-    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on the desktop yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
+    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on your PC yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
     else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace opens at this PC (http://127.0.0.1:1240) or from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
@@ -798,7 +798,7 @@ const Code = (() => {
     $('#agAdminNote').textContent = ag.gwadmin === false ? 'Northstar itself runs without administrator rights, so this switch gives the agent none. To change that, run Install.cmd -GatewayAsAdmin.'
       : open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
       : 'Turn on the switch above first. Then this gives the agent your administrator rights too.';
-    $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on the desktop as administrator.'
+    $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on your PC as administrator.'
       : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
     $('#agFoldersBox').hidden = !wall;
@@ -807,7 +807,7 @@ const Code = (() => {
     if (!folders.length) fl.append(el('div', 'ag-empty', 'None. The agent can only use the Code folder.'));
     folders.forEach((f, i) => {
       const row = el('div', 'ag-row'), l = el('label', 'toggle'), sp = el('span');
-      sp.append(el('b', null, f.path), el('small', null, (f.exists ? '' : 'Not found on the desktop · ') + (f.write ? 'Can change files here' : 'Read only (switch on to let it change files)')));
+      sp.append(el('b', null, f.path), el('small', null, (f.exists ? '' : 'Not found on your PC · ') + (f.write ? 'Can change files here' : 'Read only (switch on to let it change files)')));
       const w = el('input'); w.type = 'checkbox'; w.checked = !!f.write;
       w.onchange = () => agSave({ folders: folders.map((x, j) => ({ path: x.path, write: j === i ? w.checked : x.write })) });
       const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + f.path); rm.innerHTML = IC.x;
@@ -1049,7 +1049,7 @@ const Code = (() => {
     const list = $('#setList');
     if (!all) return;
     const ps = all.projects.slice().sort((a, b) => b.modified - a.modified);
-    $('#setMeta').textContent = `${ps.length} project${ps.length === 1 ? '' : 's'} · ${fmtBytes(all.bytes)} used${all.free != null ? ' · ' + fmtBytes(all.free) + ' free on the desktop' : ''}`;
+    $('#setMeta').textContent = `${ps.length} project${ps.length === 1 ? '' : 's'} · ${fmtBytes(all.bytes)} used${all.free != null ? ' · ' + fmtBytes(all.free) + ' free on your PC' : ''}`;
     if (!ps.length) list.innerHTML = '<div class="pane-empty"><b>No projects yet</b>New project makes the first one.</div>';
     else {
       const frag = document.createDocumentFragment();
@@ -1140,7 +1140,7 @@ const Code = (() => {
     const n = picked2.size; if (!n) return;
     const names = [...picked2];
     const list = n === 1 ? names[0] : n <= 4 ? `${n} projects (${names.join(', ')})` : `${n} projects (${names.slice(0, 3).join(', ')} and ${n - 3} more)`;
-    $('#setConfirmText').textContent = `Delete ${list} from the desktop for good? There's no trash, so download first if you want a copy.`;
+    $('#setConfirmText').textContent = `Delete ${list} from your PC for good? There's no trash, so download first if you want a copy.`;
     $('#setConfirm').hidden = false; $('#setYes').focus();
   };
   $('#setNo').onclick = () => { $('#setConfirm').hidden = true; };
