@@ -106,6 +106,19 @@ function Set-Setting([string]$key, $value) {
     $cfg[$key] = $value
     [IO.File]::WriteAllText($f, ($cfg | ConvertTo-Json -Depth 10), $Utf8)
 }
+# The newest release of $repo with an asset that matches $pattern: @{ rel; main }, or $null. GitHub's "latest" alone is
+# not enough: llama.cpp's is a version number (v1.2.0) without Windows builds, which are on its numbered builds (b12939).
+function Find-Release([string]$repo, [string]$pattern) {
+    $rel = Get-Json "https://api.github.com/repos/$repo/releases/latest"
+    $main = Select-ReleaseAsset $rel.assets $pattern
+    if ($main) { return @{ rel = $rel; main = $main } }
+    foreach ($r in @(Get-Json "https://api.github.com/repos/$repo/releases?per_page=30" | ForEach-Object { $_ })) {
+        if ($r.draft) { continue }
+        $main = Select-ReleaseAsset $r.assets $pattern
+        if ($main) { return @{ rel = $r; main = $main } }
+    }
+    return $null
+}
 # Downloads one release asset to $dest and checks it against the SHA-256 GitHub lists for it (newer releases list one).
 function Get-Asset($asset, $dest) {
     Native { & curl.exe -L --fail -s -S --retry 3 -o $dest $asset.browser_download_url 2>&1 } | Out-Null
@@ -211,9 +224,9 @@ else {
         if (Test-Path -LiteralPath "$dir\$($e.exe)") { try { & $see; Result $e.name 'ok' 'already installed (kept)' } catch { Result $e.name 'FAILED' $_.Exception.Message }; continue }
         $tmp = Join-Path $env:TEMP "northstar-$($e.dir)-$(Get-Random)"
         try {
-            $rel = Get-Json "https://api.github.com/repos/$($e.repo)/releases/latest"
-            $main = Select-ReleaseAsset $rel.assets $e.main
-            if (-not $main) { throw "release $($rel.tag_name) has no Windows $($e.label) build. docs\INSTALL.md step 4 says how to add one by hand." }
+            $found = Find-Release $e.repo $e.main
+            if (-not $found) { throw "$($e.name)'s last releases have no Windows $($e.label) build. docs\INSTALL.md step 4 says how to add one by hand." }
+            $rel = $found.rel; $main = $found.main
             $rt = if ($e.runtime) { Select-ReleaseAsset $rel.assets $e.runtime }
             New-Item -ItemType Directory -Force -Path "$tmp\main", "$tmp\rt", $dir | Out-Null
             Write-Output "  $($e.name) $($rel.tag_name): $($main.name)$(if ($rt) { " + $($rt.name)" })"
