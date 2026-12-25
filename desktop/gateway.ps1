@@ -68,6 +68,22 @@ $ProgressPreference = 'SilentlyContinue'
 # The Northstar folder is wherever this file lives (C:\Northstar\Engine unless you deploy elsewhere: desktopRoot in northstar.config.json).
 $Root   = $PSScriptRoot
 if (-not $Root) { throw 'Start gateway.ps1 with -File so it knows its own folder.' }
+# Without admin rights, whatever Windows gave the task (tools\drop-admin.ps1), unless the task itself says administrator
+# (Install.cmd -GatewayAsAdmin). If that fails Northstar runs on as it was started, says so in the log, and
+# Code > Settings shows it: better than a page nobody can open.
+. "$Root\tools\drop-admin.ps1"
+$DropAdminNote = ''
+if ($env:NORTHSTAR_WHO) { Connect-WhoPipe }
+elseif (Test-IsElevated) {
+    $gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
+    if ($gt -and $gt.Principal.RunLevel -ne 'Highest') {
+        $rl = @($Root) + @((Get-Item -LiteralPath $Root).Target | Where-Object { $_ })   # C:\AI may be a link to it
+        if (Stop-ElevatedLeftovers $rl) { $env:NORTHSTAR_OPEN_CODE = '1' }
+        do { $code = Invoke-WithoutAdmin $PSCommandPath; Remove-Item Env:NORTHSTAR_OPEN_CODE -ErrorAction SilentlyContinue } while ($code -eq 3)   # 3 = start me again
+        if ($null -ne $code) { exit $code }
+        $DropAdminNote = "could not give up administrator rights ($DropAdminError): running with them"
+    }
+}
 $env:NORTHSTAR_ROOT = $Root   # passed down to mode.ps1, the sign-in gate, the clip and voice engines
 $Web    = "$Root\web"
 # A file still streaming in.
@@ -332,6 +348,12 @@ $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://+:$Port/")   # any Host header; non-local callers are refused in Handle
 $listener.IgnoreWriteExceptions = $true
 $listener.Start()
+if ($DropAdminNote) { Log $DropAdminNote }
+# Code's workspace ran with admin rights and was stopped for that (tools\drop-admin.ps1): open it again, without a model.
+if ($env:NORTHSTAR_OPEN_CODE) {
+    Remove-Item Env:NORTHSTAR_OPEN_CODE
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'workspace') | Out-Null
+}
 Log "gateway listening on $Port ($($Gallery.Count) saved items)"
 try { if ((Installed)['code']) { Update-OcModels } } catch { Log "model list for Code: $_" }   # models copied in or removed while the gateway was off
 $task = $listener.GetContextAsync()

@@ -73,4 +73,7 @@ for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
     try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; $ok = $true } catch {}
 }
 if (-not $ok) { Write-Output "The gateway did not answer on port $Port. Read $Root\logs\gateway.log; run this again with -Undo to go back."; exit 1 }
+# What it really runs with, not what the task says (Windows gives a "Limited" boot task full rights: tools\drop-admin.ps1).
+$adm = $null; try { $adm = [bool](Invoke-RestMethod "http://127.0.0.1:$Port/gw/code/settings" -TimeoutSec 15).gwadmin } catch {}
+if (-not $Undo -and $adm) { Write-Output "The gateway answers on port $Port but still has administrator rights. Read $Root\logs\gateway.log."; exit 1 }
 Write-Output "ok: the gateway answers on port $Port, running $(if ($Undo) { 'as admin' } else { 'without admin rights' })"
