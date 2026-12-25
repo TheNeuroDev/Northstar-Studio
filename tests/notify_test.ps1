@@ -15,7 +15,7 @@ function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 . (Join-Path $PSScriptRoot '..\desktop\gw\notify.ps1')
 try {
     $n = Get-Notify
-    Check 'off by default, every ping type on, details on' (-not $n.on -and $n.details -and @($n.types.Values | Where-Object { -not $_ }).Count -eq 0)
+    Check 'off by default, every ping type on, details off' (-not $n.on -and -not $n.details -and @($n.types.Values | Where-Object { -not $_ }).Count -eq 0)
     Check 'a long random topic is made and kept' ($n.topic -match '^northstar-[0-9a-f]{20}$' -and (Get-Notify).topic -eq $n.topic)
     Check 'off: no ping is sent' ($null -eq (Notify 'studio' 'Image finished' 'a cat' 'archive'))
     $q = @{ on = $true; from = '22:00'; to = '07:00' }
@@ -29,6 +29,18 @@ try {
         $body = (New-Object IO.StreamReader($x.Request.InputStream, $Utf8)).ReadToEnd()
         $r = @{ path = $x.Request.Url.AbsolutePath; body = $body; title = $x.Request.Headers['Title']; click = $x.Request.Headers['Click']; prio = $x.Request.Headers['Priority'] }
         $x.Response.StatusCode = 200; $x.Response.Close(); return $r }
+    $t = Notify 'studio' 'Image finished' 'a secret prompt' 'archive'; $r = & $recv; [void]$t.Wait(5000)
+    Check 'details off by default: only what happened is sent' ($r.body -eq 'Image finished')
+    $n.details = $true; Save-Notify $n
+    Check 'details on in a file without detailsSet (the old default) reads as off' (-not (Get-Notify).details)
+    # The page's switch (POST /gw/notify {details}) is the user's choice, so it is kept.
+    $script:Body = $null; $script:Sent = $null
+    function Read-Json($ctx) { $script:Body }
+    function Send-Json($ctx, $code, $obj) { $script:Sent = @{ code = $code; obj = $obj } }
+    $n.detailsSet = $false; Save-Notify $n
+    $script:Body = @{ details = $true }; [void](Handle-Notify $null 'POST' '/gw/notify')
+    Check 'details the user turned on in the page stay on' ((Get-Notify).details -and (Get-Notify).detailsSet)
+    $n = Get-Notify
     $t = Notify 'studio' 'Image finished' 'a cat   on a hat' 'archive'; $r = & $recv; [void]$t.Wait(5000)
     Check 'a ping goes to the topic, titled Northstar, with details' ($r.path -eq "/$($n.topic)" -and $r.title -eq 'Northstar' -and $r.body -eq 'Image finished: a cat on a hat' -and -not $r.prio)
     Check 'tapping it opens the page' ($r.click -eq 'https://desk.example.ts.net/#archive')

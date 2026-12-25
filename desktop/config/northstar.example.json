@@ -13,9 +13,10 @@
   "importMaxMb": 2048,
   "downloadStallSec": 120,
   "downloadAllowLan": false,
-  "_access_readme": "Who may use Northstar besides you at this PC. allowedTailnetUsers: tailnet accounts (logins as Tailscale shows them, e.g. you@example.test) that may open it through tailscale serve; empty = every account and device your tailnet lets reach this PC. Open /gw/whoami from a device to see its login. allowOtherWindowsUsers: true = other Windows users on this PC may use it too. Restart the gateway after changing.",
+  "_access_readme": "Who may use Northstar besides you at this PC. allowedTailnetUsers: tailnet accounts (logins as Tailscale shows them, e.g. you@example.test) that may open it through tailscale serve; empty = every account and device your tailnet lets reach this PC. Open /gw/whoami from a device to see its login. allowOtherWindowsUsers: true = other Windows users on this PC may use it too. allowTailnetFromThisPC: true = programs on this PC may come in through the tailnet name while Code's agent user is set up (by default they are refused, because the agent could hide behind it; at this PC use http://127.0.0.1:1240). Restart the gateway after changing.",
   "allowedTailnetUsers": [],
   "allowOtherWindowsUsers": false,
+  "allowTailnetFromThisPC": false,
   "_owner_readme": "ownerOnlySwitches: true = switches that loosen the Code agent's wall (fence off, admin, shell without asking, more folders, a program add-on) and Magnitude's program can only be turned on at this PC, by the Windows user Northstar runs as. false = from every device.",
   "ownerOnlySwitches": true
 }

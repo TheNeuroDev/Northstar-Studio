@@ -1,6 +1,7 @@
 {
   "websearch": true,
   "webfetch": true,
+  "webfetch_ask": true,
   "bash": "ask",
   "github": false,
   "mcp": {
