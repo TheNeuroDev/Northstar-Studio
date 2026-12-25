@@ -69,6 +69,10 @@ try {
     $NorthstarCfg = @{ allowTailnetFromThisPC = $true }; Check 'allowTailnetFromThisPC lets it in again' ((Test-Access (& $treq 'me@example.test' $mine.ToString())) -eq '')
     $NorthstarCfg = @{}; function Get-AgentSid { $null }; Check 'no agent user: nothing to tell apart, so it gets in (as before)' ((Test-Access (& $treq 'me@example.test' $mine.ToString())) -eq '')
     function Get-AgentSid { 'S-1-5-21-1-1-1-1002' }; $Caller = $null   # the page checks below send real requests: untraced, as before
+    # The deploy scripts on the desktop itself must not use the tailnet name either (scripts\northstar-config.ps1).
+    New-Item -ItemType Directory "$tmp\repo\scripts" | Out-Null; Copy-Item (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1') "$tmp\repo\scripts\"
+    $urlFor = { param($ssh) [IO.File]::WriteAllText("$tmp\repo\northstar.config.json", (@{ desktopSsh = $ssh; publicUrl = 'https://desk.example.ts.net' } | ConvertTo-Json)); (. "$tmp\repo\scripts\northstar-config.ps1").publicUrl }
+    Check 'deploy scripts: this PC by its own address, another PC by its tailnet name' ((& $urlFor 'local') -eq 'http://127.0.0.1:1240' -and (& $urlFor 'me@desk.example.test') -eq 'https://desk.example.ts.net')
     # ---- owner-only switches (gw\code.ps1 Get-RiskyCodeChange; Test-RiskyChangeAllowed in gw\setup.ps1 needs the PC) ----
     $safe = [ordered]@{ fence = $true; admin = $false; bash = 'ask'; webfetch_ask = $true; folders = @(@{ path = 'D:\Docs'; write = $false }) }
     $wide = [ordered]@{ fence = $false; admin = $true; bash = 'allow'; webfetch_ask = $false; folders = @(@{ path = 'D:\Docs'; write = $true }) }
