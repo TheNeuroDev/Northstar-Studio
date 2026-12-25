@@ -99,7 +99,7 @@ const Fit = (() => {
     uses.setAttribute('role', 'group'); uses.setAttribute('aria-label', 'What for');
     for (const [v, label] of USES) { const b = el('button', null, label); b.type = 'button'; b.dataset.use = v; b.onclick = () => { use = v; shown = 12; mark(); if (res && res.installed) draw(); }; uses.append(b); }
     for (const [v, [label]] of Object.entries(SORTS)) { const o = el('option', null, label); o.value = v; sel.append(o); }
-    sel.setAttribute('aria-label', 'Sort'); sel.onchange = () => { sort = sel.value; draw(); };
+    sel.setAttribute('aria-label', 'Sort'); sel.onchange = () => { sort = sel.value; if (res && res.installed) draw(); };
     q.type = 'search'; q.placeholder = 'Search by name'; q.setAttribute('aria-label', 'Search models'); q.oninput = () => { find = q.value.trim().toLowerCase(); shown = 12; if (res && res.installed) draw(); };
     head.append(uses, sel, q); box.replaceChildren(...(opts.simple ? [] : [head]), body);
 
@@ -114,8 +114,24 @@ const Fit = (() => {
     async function load() {
       mark();
       body.replaceChildren(opts.simple ? scanning() : el('div', 'ag-empty', 'Checking what fits this PC…'));
-      try { res = await req('/gw/models/fit'); draw(); }
-      catch (e) { body.replaceChildren(el('div', 'ag-empty', 'llmfit could not run: ' + e.message)); }
+      res = null;
+      let r;
+      try { r = await req('/gw/models/fit'); }
+      catch (e) { failed(e.message); return; }
+      // req() gives null when the answer is empty or cut off (a dropped connection, a phone that slept, an older desktop):
+      // never draw from that, say so and offer Try again.
+      if (!r || typeof r !== 'object' || (r.installed && !Array.isArray(r.models))) { failed(''); return; }
+      res = r;
+      try { draw(); } catch (e) { res = null; failed(e.message); }
+    }
+    // The check didn't finish: why, Try again, and in setup the way to pick a model yourself (the button under this box).
+    function failed(why) {
+      const row = el('div', 'md-row fit-fail'), t = el('div', 'md-t'), b = el('button', 'btn', 'Try again');
+      row.setAttribute('role', 'status');
+      t.append(el('b', null, 'Couldn\'t check what fits this PC'), el('small', null, [why || 'The desktop\'s answer was empty or cut off.',
+        opts.simple ? 'Try again, or pick a model yourself with Find a model on Hugging Face below.' : 'Try again, or add a model by its link.'].join(' ')));
+      b.type = 'button'; b.onclick = load;
+      row.append(t, b); body.replaceChildren(row);
     }
     function draw() {
       body.innerHTML = '';

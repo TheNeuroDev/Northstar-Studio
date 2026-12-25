@@ -63,8 +63,11 @@ $FitScript = {
             [void]$p.Start(); $errTask = $p.StandardError.ReadToEndAsync(); $txt = $p.StandardOutput.ReadToEnd()
             if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch {}; throw 'llmfit took over a minute.' }
             if ($p.ExitCode -ne 0) { throw "llmfit failed: $(([string]$errTask.Result).Trim())" }
-            $d = $ser.DeserializeObject($txt); $s = $d['system']; $list = New-Object System.Collections.ArrayList
-            foreach ($m in $d['models']) {
+            # Always answer {installed, system, models}: an empty or odd llmfit answer is a clear error, never a null page.
+            $d = $null; try { $d = $ser.DeserializeObject($txt) } catch {}
+            if ($d -isnot [Collections.IDictionary] -or $d['system'] -isnot [Collections.IDictionary]) { throw "llmfit answered without a hardware report, so nothing could be rated. Try again." }
+            $s = $d['system']; $list = New-Object System.Collections.ArrayList
+            foreach ($m in @($d['models'] | Where-Object { $_ -is [Collections.IDictionary] })) {
                 $src = @($m['gguf_sources'] | ForEach-Object { [string]$_['repo'] } | Where-Object { $_ })
                 if (-not $src.Count -or -not $m['runnable']) { continue }
                 [void]$list.Add([ordered]@{ name = [string]$m['name']; params = [string]$m['parameter_count']; params_b = $m['params_b']; moe = [bool]$m['is_moe']
