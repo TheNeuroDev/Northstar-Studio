@@ -53,9 +53,13 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-before-push.ps1
 
+      # TEMP on the runner is a short 8.3 path (C:\Users\RUNNER~1\...), and tests that compare model paths in a temp
+      # folder then see the long name come back. A real install lives in C:\Northstar, so use a plain long path here.
       - name: Fast tests
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\run.ps1 fast
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run.ps1 fast
 
       - name: Keep screenshots and logs from a failed run
         if: failure()
