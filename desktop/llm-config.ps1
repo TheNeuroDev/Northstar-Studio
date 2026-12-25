@@ -484,8 +484,8 @@ function Merge-SearchSettings($s, $d) {
         if ($v -is [int] -and $v -ge $r[1] -and $v -le $r[2]) { $s[$r[0]] = $v }
     }
     if ($d['engines'] -is [array]) {
-        $e = @(@(foreach ($x in $d['engines']) { if ($x -is [string] -and $SearchEngines -contains $x) { $x } }) | Select-Object -Unique)
-        if ($e.Count) { $s.engines = $e }
+        $e = [string[]]@(@(foreach ($x in $d['engines']) { if ($x -is [string] -and $SearchEngines -contains $x) { $x } }) | Select-Object -Unique)
+        if ($e.Count) { $s.engines = $e }   # plain strings: Select-Object wraps them, and the JSON writer then fails
     }
     if ($s.route -eq 'proxy' -and -not $s.proxy) { $s.route = 'tor' }
     return $s
