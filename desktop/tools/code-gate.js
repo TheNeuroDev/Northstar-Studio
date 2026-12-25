@@ -194,7 +194,7 @@ function tailnetRefused(req) {
   if (login && allow.includes(login)) return '';
   return login ? `tailnet account ${login} is not in allowedTailnetUsers` : 'a tailnet device with no account (a tagged device)';
 }
-const REFUSED = 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\\northstar.json.';
+const REFUSED = 'This account is not allowed to use Northstar on this computer. Its owner can add it to allowedTailnetUsers in config\\northstar.json.';
 function allowedOrigin(req) {
   const o = req.headers.get('origin'); if (!o) return null;
   if (local(req)) return o === pageOrigin(req) ? o : null;

@@ -34,7 +34,7 @@ const Picker = (() => {
     const feature = opts.feature || 'image';
     let res = null, more = false;
     async function load(refresh) {
-      box.replaceChildren(el('div', 'ag-empty', 'Looking for current models that fit this PC… This takes about half a minute the first time.'));
+      box.replaceChildren(el('div', 'ag-empty', 'Looking for current models that fit this computer… This takes about half a minute the first time.'));
       try { res = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); draw(); }
       catch (e) { box.replaceChildren(el('div', 'ag-empty', 'The search could not run: ' + e.message), btnEl('Try again', () => load(true))); }
     }
@@ -44,11 +44,11 @@ const Picker = (() => {
       const lang = p.languages && p.languages.length ? langSelect(p.languages) : null;
       const b = btnEl('Download', () => install(b, p, name, lang && lang.value), size ? 'btn primary' : 'btn');
       const head = el('b', null, (size ? size + ' · ' : '') + name);
-      const bits = [p.need_gb + ' GB of GPU memory', p.bytes ? GB(p.bytes) + ' download' : 'already on this PC', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
+      const bits = [p.need_gb + ' GB of GPU memory', p.bytes ? GB(p.bytes) + ' download' : 'already on this computer', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
       const meta = el('small', null, bits.join(' · ')), link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
       t.append(head); if (p.about) t.append(el('small', null, p.about)); t.append(meta); const tg = tags(p); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
       if (p.fit !== 'fits') t.append(el('small', 'pk-why', FIT[p.fit] || p.fit));
-      if (!p.disk_ok) t.append(el('small', 'pk-why', 'Not enough free disk on the PC for this one.'));
+      if (!p.disk_ok) t.append(el('small', 'pk-why', 'Not enough free disk on the computer for this one.'));
       t.append(link); if (lang) t.append(lang);
       b.disabled = !p.disk_ok; b.setAttribute('aria-label', 'Download ' + name);
       r.append(t, b); return r;
@@ -63,7 +63,7 @@ const Picker = (() => {
       try {
         const r = await post(res.install || '/gw/picker/install', language ? { id: p.id, feature, language } : { id: p.id, feature });
         UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
-        const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the PC.` : '';   // one video profile (gw\picker.ps1)
+        const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the computer.` : '';   // one video profile (gw\picker.ps1)
         toast((r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
         if (opts.onStarted) opts.onStarted(name);
       } catch (e) { toast(e.message, 'error', 6000); }
@@ -78,14 +78,14 @@ const Picker = (() => {
       }
       const acts = el('div', 'pk-acts');
       if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
-        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this PC yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
+        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
         acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
         box.replaceChildren(...out); return;
       }
       const top = three(res.picks);
       out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file.' : 'Sizes include the text encoder and VAE each model needs.'))));
       if (top.length) for (const { size, p } of top) out.push(row(p, size));
-      else out.push(el('div', 'ag-empty', 'None of the models found fits this PC well. Show more lists them all, with what each needs.'));
+      else out.push(el('div', 'ag-empty', 'None of the models found fits this computer well. Show more lists them all, with what each needs.'));
       const shown = new Set(top.map(x => x.p.id)), rest = res.picks.filter(p => !shown.has(p.id)).sort((a, b) => (a.fit === 'fits' ? 0 : 1) - (b.fit === 'fits' ? 0 : 1) || b.downloads - a.downloads);
       if (rest.length) {
         const d = el('details', 'wc-more pk-more'), s = el('summary', null, `Show more (${rest.length})`); d.open = more; d.ontoggle = () => { more = d.open; };

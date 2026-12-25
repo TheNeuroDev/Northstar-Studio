@@ -145,7 +145,7 @@ function surprise(mode) {
 function heroEyebrow() {
   const mode = cfg.mode, n = needFor(mode);
   const name = n.profile ? PROFILE_LABEL[n.profile] : mode === 'cad' ? chatModelName() : ENGINE_LABEL[mode] || (n.engine === 'llm' ? chatModelName() : '');
-  $('#heroEyebrow').textContent = name ? name + ' · running on your PC' : 'Running on your PC';
+  $('#heroEyebrow').textContent = name ? name + ' · running on your computer' : 'Running on your computer';
 }
 function setMode(mode, user) {
   cfg.mode = mode; save();
@@ -209,9 +209,9 @@ function syncComposer() {
   for (const box of $$('.seg, .seed')) if (box._sync) box._sync();
   // notes
   const i = (S.st && S.st.installed) || {};
-  setNote('#editNote', i.edit === false ? 'The editing model is still downloading on your PC.' : '');
-  setNote('#clipNote', i.clip === false ? 'The clip engine is not installed on your PC yet (run tools\\setup-clip.ps1 in the Northstar folder).' : '');
-  setNote('#vidNote', i.video === false ? 'The video model is still downloading on your PC. It will appear here when it finishes.' : '');
+  setNote('#editNote', i.edit === false ? 'The editing model is still downloading on your computer.' : '');
+  setNote('#clipNote', i.clip === false ? 'The clip engine is not installed on your computer yet (run tools\\setup-clip.ps1 in the Northstar folder).' : '');
+  setNote('#vidNote', i.video === false ? 'The video model is still downloading on your computer. It will appear here when it finishes.' : '');
   syncGo();
 }
 function setNote(sel, msg) { const n = $(sel); n.hidden = !msg; n.innerHTML = msg ? IC.info + '<span>' + esc(msg) + '</span>' : ''; }
@@ -222,7 +222,7 @@ function syncGo() {
   const go = $('#goBtn');
   let label = m.go, sub = '', disabled = false;
   if (mode === 'image' && cfg.image.count > 1) label = `Generate ${cfg.image.count}`;
-  if (!S.reachable) { label = 'PC unreachable'; disabled = true; }
+  if (!S.reachable) { label = 'Computer unreachable'; disabled = true; }
   else if (!installed(mode)) { const dl = S.st && S.st.downloads; label = dl ? 'Model still downloading' : 'No model yet'; sub = dl ? '' : 'add one in Manage'; disabled = true; }
   else if (mode === 'edit' && !S.src.edit) { label = 'Choose an image to edit'; disabled = true; }
   else if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { label = 'Choose an image to start from'; disabled = true; }
@@ -507,7 +507,7 @@ function go(over) {
   if (mode === 'cad' && cadTask()) { toast('A 3D model is already being made.', 'info'); return; }
   if (mode === 'cad' && cadRebuild()) { runCad(snapshot(mode, over)); return; }   // new dimensions only: CadQuery rebuilds the script, no Chat model needed
   if (mode === 'cad' && cfg.cad.writer && installed(mode)) { cadGo(over); return; }   // an AI model picked in 3D Models > Settings loads first
-  if (!installed(mode)) { toast('That model is still downloading on your PC.', 'info'); return; }
+  if (!installed(mode)) { toast('That model is still downloading on your computer.', 'info'); return; }
   const m = MODES.find(x => x.key === mode), need = needFor(mode);
   const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic, clip: runClip, cad: runCad }[mode];
   const snap = snapshot(mode, over);
@@ -673,7 +673,7 @@ function runUpscale(it) {
   if (Math.max(it.width, it.height) * 4 > 8192) { toast('This image is too large to upscale 4× (the limit is 8192 px).', 'info', 4000); return; }
   if (!(S.st && S.st.installed && S.st.installed.upscale !== false)) {
     if (S.st && S.st.downloads) { toast('The upscaler is still downloading.', 'info'); return; }
-    closeLb(); toast('No upscaler yet. Pick one that fits your PC.', 'info', 3600); Setup.open({ again: true, step: 'studio', feature: 'upscale' }); return;   // picker.js
+    closeLb(); toast('No upscaler yet. Pick one that fits your computer.', 'info', 3600); Setup.open({ again: true, step: 'studio', feature: 'upscale' }); return;   // picker.js
   }
   ensure({ engine: 'image', profile: null }, 'the image engine', async () => {
     try { const r = await api.upscale(it.id, 1); addTask(r.task, 'upscale', 'Upscaling 4×', it.prompt || 'Image', it); }
@@ -732,7 +732,7 @@ async function pump() {
           else if (d.status === 'cancelled') { S.tasks.delete(t.id); toast('Cancelled.', 'info', 2000); afterWork(); }
         } catch (e) {
           // 404: the gateway doesn't know this job, so it restarted (an update or a crash) and the job ended with it.
-          if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your PC, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale', cad: 'the 3D model' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
+          if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your computer, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale', cad: 'the 3D model' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
           else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in your gallery.', 'error', 6000); afterWork(); }
         }
       }
@@ -752,14 +752,14 @@ async function onJobDone(job, data) {
   if (items.length) {
     if (!S.jobs.size || !S.jobs.has(S.activeId)) { showEntry(items[0], { animate: true }); showBatch(items); }
     const what = job.kind === 'vid_gen' ? 'Video' : items.length > 1 ? items.length + ' images' : job.mode === 'edit' ? 'Edit' : 'Image';
-    toast(`${what} saved to your PC · ${fmtMs(secs * 1000)}`, 'ok', 2600);
+    toast(`${what} saved to your computer · ${fmtMs(secs * 1000)}`, 'ok', 2600);
     flashTiles(items.map(i => i.id));
   } else {
     const r = data.result || {};
     if (job.kind === 'img_gen' && r.images && r.images[0]) {
       $('#ph').style.display = 'none'; const f = $('#final'); f.src = `data:image/${r.output_format || 'png'};base64,${r.images[0].b64_json}`; f.classList.add('instant');
     }
-    toast('Finished, but your PC could not save it. Check logs\\gateway.log in the Northstar folder on your PC.', 'error', 7000);
+    toast('Finished, but your computer could not save it. Check logs\\gateway.log in the Northstar folder on your computer.', 'error', 7000);
   }
 }
 async function onTaskDone(t, entry, d) {
@@ -770,7 +770,7 @@ async function onTaskDone(t, entry, d) {
     const it = (entry && S.gallery.find(g => g.id === entry.id)) || entry;
     if (it) { showEntry(it, { animate: true }); flashTiles(S.gallery.filter(g => g.job === t.id).map(g => g.id)); }
     renderClips(t.id);
-    toast(`${n} clip${n > 1 ? 's' : ''} saved to your PC · ${fmtMs(Date.now() - t.t0)}`, 'ok', 3200);
+    toast(`${n} clip${n > 1 ? 's' : ''} saved to your computer · ${fmtMs(Date.now() - t.t0)}`, 'ok', 3200);
     return;
   }
   if (!S.jobs.size && !S.tasks.size) hideProgress();
@@ -778,5 +778,5 @@ async function onTaskDone(t, entry, d) {
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
   if (t.kind === 'cad') cadAfterDone(it);   // the next prompt changes this part
   const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: '3D model' }[t.kind] || 'Result';
-  toast(`${what} saved to your PC · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
+  toast(`${what} saved to your computer · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
 }

@@ -1,12 +1,12 @@
 # Voice Control (Code > Voice Control)
 
-[Freefall](https://github.com/walidboulanouar/freefall) looks at a computer's screen and works out the clicks and typing for a task. Northstar lets it think with your own host PC's Chat model instead of a cloud one. It is off until you make a key.
+[Freefall](https://github.com/walidboulanouar/freefall) looks at a computer's screen and works out the clicks and typing for a task. Northstar lets it think with your own host computer's Chat model instead of a cloud one. It is off until you make a key.
 
 **What works now:** the tab shows if everything is ready, and `dry-run` on the laptop prints Freefall's plan for a task. Nothing is clicked or typed, and nothing can be started from the tab. Windows only.
 
 ## Set it up
 
-You need Python 3.11 or newer and this repo's folder on the computer Freefall should use (the laptop, or the host PC itself), and a Chat model that can see images: a (vision) model in Manage > Models & files.
+You need Python 3.11 or newer and this repo's folder on the computer Freefall should use (the laptop, or the host computer itself), and a Chat model that can see images: a (vision) model in Manage > Models & files.
 
 1. Get Freefall's Windows installer from its [releases page](https://github.com/walidboulanouar/freefall/releases). It is not signed, so compare its checksum with the one on that page before you run it:
    ```powershell
@@ -16,7 +16,7 @@ You need Python 3.11 or newer and this repo's folder on the computer Freefall sh
    ```powershell
    python laptop\voice_bridge.py setup
    ```
-   Paste the key when it asks. It is saved in `northstar.config.json` (gitignored). No tailnet yet? On the host PC itself, `publicUrl` can be `http://127.0.0.1:1240`.
+   Paste the key when it asks. It is saved in `northstar.config.json` (gitignored). No tailnet yet? On the host computer itself, `publicUrl` can be `http://127.0.0.1:1240`.
 3. Open Northstar with `NorthstarLauncher.pyw`: it starts the bridge, which ends with it. Without the launcher: `python laptop\voice_bridge.py`.
 
 Try it (the task is shown as a plan only):
@@ -46,8 +46,8 @@ Not solved yet: some models point on a 0 to 1000 scale instead of in pixels, and
 ## What it opens, and what it doesn't
 
 - **The key** lets a program call three gateway paths: `POST /gw/voice-control/hello`, `GET /gw/voice-control/v1/models` and `POST /gw/voice-control/v1/chat/completions`. Everywhere else the gateway treats a request with the key like any other. These checks still come first: this PC or your tailnet only, `allowedTailnetUsers`, and the wall around the Code agent. A web page is refused on these paths even with the key.
-- The host PC keeps only the key's SHA-256. Whoever has the key and is on your tailnet can use your Chat model. **Make a new key** or **Remove the key** shuts the old one out at once.
-- **Screenshots** go from the laptop to your host PC's model, over your tailnet or inside the PC. `publicUrl` must be https, except on the PC itself. The bridge gives Freefall its own settings for each run, so it can't pick a cloud model, and leaves out cloud API keys.
+- The host computer keeps only the key's SHA-256. Whoever has the key and is on your tailnet can use your Chat model. **Make a new key** or **Remove the key** shuts the old one out at once.
+- **Screenshots** go from the laptop to your host computer's model, over your tailnet or inside the computer. `publicUrl` must be https, except on the computer itself. The bridge gives Freefall its own settings for each run, so it can't pick a cloud model, and leaves out cloud API keys.
 - **A locked screen**: a run does not start, and a running one is stopped within about a second. When Windows can't say if the screen is locked, that counts as locked.
 - **Each run** gets a new, empty folder for Freefall's to-do list, deleted afterwards, so an old task can't slip into a new one.
 - The bridge opens no port. It calls out every 5 seconds with this computer's name, whether Freefall is installed and its version, and whether the screen is locked.

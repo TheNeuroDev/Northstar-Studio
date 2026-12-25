@@ -3,7 +3,7 @@
   "provider": {
     "northstar": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Northstar host PC",
+      "name": "Northstar host computer",
       "options": { "baseURL": "https://YOUR-DESKTOP.YOUR-TAILNET.ts.net/llm/v1" },
       "models": {
         "northstar-code": { "name": "Your code model", "limit": { "context": 131072, "output": 16384 } }

@@ -45,7 +45,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-chat.svg" alt="Chat" width="100%">
-      <p><b>Chat.</b> A private chat with the model you picked. Hold the mic to talk, and it answers out loud. Switch models mid-conversation, and keep your history on your PC.</p>
+      <p><b>Chat.</b> A private chat with the model you picked. Hold the mic to talk, and it answers out loud. Switch models mid-conversation, and keep your history on your computer.</p>
     </td>
     <td width="33%" valign="top">
       <img src="docs/assets/readme/mode-code.svg" alt="Code" width="100%">
@@ -79,7 +79,7 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 <summary><b>Ports and engines</b></summary>
 
 ```
- laptop / phone  ──(Tailscale, private)──►  host PC
+ laptop / phone  ──(Tailscale, private)──►  host computer
    browser or                                 gateway.ps1  :1240  (serves the page, switches engines)
    NorthstarLauncher.pyw                       ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
                                                ├─ llama-server:8099  chat + code LLM (llama.cpp, or Magnitude)
@@ -168,7 +168,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 
 | Path | What |
 |---|---|
-| `desktop/` | Everything that runs on the host PC. Mirrors `C:\Northstar\Engine`. |
+| `desktop/` | Everything that runs on the host computer. Mirrors `C:\Northstar\Engine`. |
 | `desktop/gateway.ps1`, `desktop/gw/*.ps1` | The web server + API (PowerShell 5.1). |
 | `desktop/mode.ps1`, `desktop/llm-config.ps1` | Engine switching and LLM settings. |
 | `desktop/web/` | The page: `index.html` plus small scripts and styles split by area (map in `AGENTS.md` section 9). |
@@ -176,9 +176,9 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 | `desktop/config/` | Model settings + `*.example.json` templates. |
 | `Install.cmd`, `Uninstall.cmd` | Install or update Northstar, and remove it (`scripts/install.ps1`, `desktop/tools/uninstall.ps1`). |
 | `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Second-PC mirror and backup: `scripts/extras/`. |
-| `tests/` | `tests\run.ps1 fast` runs the checks that need no running host PC; `smoke` and `live` run against your host PC. |
+| `tests/` | `tests\run.ps1 fast` runs the checks that need no running host computer; `smoke` and `live` run against your host computer. |
 | `NorthstarLauncher.pyw` | Laptop launcher (private app window). |
-| `laptop/code/opencode.json` | Example OpenCode client config pointing at your host PC's model. |
+| `laptop/code/opencode.json` | Example OpenCode client config pointing at your host computer's model. |
 | `AGENTS.md` | Guide for AI assistants working on or supporting Northstar. |
 
 </details>

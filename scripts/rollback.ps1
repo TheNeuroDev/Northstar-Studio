@@ -23,7 +23,7 @@ function Remote($script) {
 }
 
 $list = @(Remote "Get-ChildItem $DR\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -notlike '*-before-rollback' } | Sort-Object Name -Descending | ForEach-Object Name")
-if (-not $Backup) { Write-Host 'Deploy backups on the host PC (newest first):'; $list | ForEach-Object { Write-Host "  $_" }; return }
+if (-not $Backup) { Write-Host 'Deploy backups on the host computer (newest first):'; $list | ForEach-Object { Write-Host "  $_" }; return }
 if ($Backup -eq 'latest') { $Backup = $list | Select-Object -First 1 }
 if ($Backup -notmatch '^deploy-[\w\-]+$' -or $Backup -notin $list) { throw "no backup named '$Backup' (run without arguments to list them)" }
 if (-not $Yes) {

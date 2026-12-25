@@ -197,7 +197,7 @@ def test_runner(tmp: Path) -> None:
         ok(s["status"] == "failed" and "Chat model" in s["error"], "no Chat model gives a plain error")
         # Only a local address.
         s = run_job(tmp, "remote", {"NORTHSTAR_CAD_LLM": "http://example.com/v1", "NORTHSTAR_CAD_PROMPT": "x"}, [])
-        ok(s["status"] == "failed" and "this PC" in s["error"], "the Chat model address must be local")
+        ok(s["status"] == "failed" and "this computer" in s["error"], "the Chat model address must be local")
         # Rebuild with new params: no Chat model at all.
         src = tmp / "plate.py"
         src.write_text(PLATE)

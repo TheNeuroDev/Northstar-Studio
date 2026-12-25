@@ -572,7 +572,7 @@ function Rename-CodeProject($from, $to) {
     if (-not $moved) {
         if ($caseOnly -and (Test-Path -LiteralPath "$old.northstar-rename")) { try { [IO.Directory]::Move("$old.northstar-rename", $old) } catch {} }
         Log "code project rename failed: $old -> $new : $err"
-        return & $fail 409 'A program on your PC has a file in this project open, so it could not be renamed. Close it and try again.'
+        return & $fail 409 'A program on your computer has a file in this project open, so it could not be renamed. Close it and try again.'
     }
     # Move the chats. One that won't move stays filed under the old folder name: say so rather than hide it.
     $n = 0; $lost = 0
@@ -668,7 +668,7 @@ function Get-RiskyCodeChange($data, $cs) {
             if ($fp -and (-not $had.ContainsKey($fp) -or ([bool]$x['write'] -and -not $had[$fp]))) { return 'Giving the agent another folder' }
         }
     }
-    if ($data['mcp_add'] -is [System.Collections.IDictionary] -and $data['mcp_add']['command']) { return 'An add-on that runs a program on this PC' }
+    if ($data['mcp_add'] -is [System.Collections.IDictionary] -and $data['mcp_add']['command']) { return 'An add-on that runs a program on this computer' }
     return ''
 }
 function Handle-CodeSettings($ctx, $m, $path) {
@@ -701,7 +701,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
             foreach ($x in $data['folders']) {
                 $fp = ([string]$x['path']).Trim().TrimEnd('\')
                 if (-not $fp) { continue }
-                if (-not [IO.Path]::IsPathRooted($fp) -or -not (Test-Path -LiteralPath $fp -PathType Container)) { Send-Json $ctx 400 @{ error = "Not a folder on your PC: $fp" }; return $true }
+                if (-not [IO.Path]::IsPathRooted($fp) -or -not (Test-Path -LiteralPath $fp -PathType Container)) { Send-Json $ctx 400 @{ error = "Not a folder on your computer: $fp" }; return $true }
                 [void]$fl.Add([ordered]@{ path = [IO.Path]::GetFullPath($fp); write = [bool]$x['write'] })
             }
             $cs.folders = $fl.ToArray()
@@ -735,7 +735,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
             }
             if ([string]$a['key']) { $bad = Set-McpKey $name ([string]$a['key']); if ($bad) { Send-Json $ctx 400 @{ error = $bad }; return $true } }
             $cs.mcp[$name] = $entry
-            Log "code settings: add-on added: $name ($(if ($entry.type -eq 'local') { 'program on this PC: ' + @($entry.command)[0] } else { ([Uri]$entry.url).Host }))$(if ([string]$a['key']) { ', key saved' })"
+            Log "code settings: add-on added: $name ($(if ($entry.type -eq 'local') { 'program on this computer: ' + @($entry.command)[0] } else { ([Uri]$entry.url).Host }))$(if ([string]$a['key']) { ', key saved' })"
         }
         # An add-on's key (or the GitHub token): saved to secrets\, never sent back; '' removes it.
         if ($data['key'] -is [System.Collections.IDictionary]) {
@@ -768,7 +768,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)
-    if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'Your PC is switching models. Try again in a moment.' }; return $true }
+    if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'Your computer is switching models. Try again in a moment.' }; return $true }
     # start: OpenCode alone, no model and no GPU change, so Code can be looked around (it is off after a reboot).
     if ($path -eq '/gw/code/settings/start') {
         if (-not (Engine-Ready 'ws') -and -not (Test-CodeApplying)) { Start-CodeApply 'workspace' }

@@ -93,7 +93,7 @@ const JOBS = {
   },
   async voice(page) {
     await tab(page, 'Voice');
-    await page.fill('#voiceText', 'Welcome to Northstar Studio. Everything you make here stays on your own PC. [chuckle] Pretty neat, right?');
+    await page.fill('#voiceText', 'Welcome to Northstar Studio. Everything you make here stays on your own computer. [chuckle] Pretty neat, right?');
     await page.click('#voices button:has-text("Default")').catch(() => {});
     return go(page, 'voice', 400);
   },

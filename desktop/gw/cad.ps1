@@ -166,7 +166,7 @@ function Handle-Cad($ctx, $m, $path) {
     if ($m -eq 'POST' -and $path -eq '/gw/cad') {
         $data = Read-Json $ctx
         if ($data['mesh']) { Handle-Mesh $ctx $data; return $true }   # a mesh model: no CadQuery needed
-        if (-not (Cad-Installed)) { Send-Json $ctx 409 @{ error = "The 3D Models engine is not installed. Run $Root\tools\setup-cad.ps1 on your PC." }; return $true }
+        if (-not (Cad-Installed)) { Send-Json $ctx 409 @{ error = "The 3D Models engine is not installed. Run $Root\tools\setup-cad.ps1 on your computer." }; return $true }
         if ($data['import'] -is [Collections.IDictionary]) {   # a STEP file opened from the user's device
             $name = (([string]$data['import']['name'] -replace '\\', '/') -replace '^.*/', '') -replace '[<>:"|?*\x00-\x1f]', '' -replace '\s+', ' '
             $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()

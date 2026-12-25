@@ -232,7 +232,7 @@ function Tick-Clip($t) {
 function Handle-Clip($ctx, $m, $path) {
     if ($m -eq 'POST' -and $path -eq '/gw/clip/upload') {
         $req = $ctx.Request
-        if (-not (Clip-Installed)) { Send-Json $ctx 409 @{ error = "The clip engine is not installed. Run $Root\tools\setup-clip.ps1 on your PC." }; return $true }
+        if (-not (Clip-Installed)) { Send-Json $ctx 409 @{ error = "The clip engine is not installed. Run $Root\tools\setup-clip.ps1 on your computer." }; return $true }
         $q = [Web.HttpUtility]::ParseQueryString($req.Url.Query)
         $name = (([string]$q['name'] -replace '\\', '/') -replace '^.*/', '') -replace '[<>:"|?*\x00-\x1f]', '' -replace '\s+', ' '
         $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
@@ -246,7 +246,7 @@ function Handle-Clip($ctx, $m, $path) {
         Clip-PruneUploads 6
         New-Item -ItemType Directory -Force -Path $ClipUploads | Out-Null
         $free = $null; try { $free = [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $ClipUploads).ProviderPath))).AvailableFreeSpace } catch {}
-        if ($free -ne $null -and $free -lt ($len * 3 + 5GB)) { Send-Json $ctx 507 @{ error = 'Not enough free space on your PC for this video and its clips.' }; return $true }
+        if ($free -ne $null -and $free -lt ($len * 3 + 5GB)) { Send-Json $ctx 507 @{ error = 'Not enough free space on your computer for this video and its clips.' }; return $true }
         $id = 'up' + [Guid]::NewGuid().ToString('N').Substring(0, 16)
         $dir = Join-Path $ClipUploads $id
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -262,7 +262,7 @@ function Handle-Clip($ctx, $m, $path) {
     }
     if ($m -eq 'POST' -and $path -eq '/gw/clip') {
         $data = Read-Json $ctx
-        if (-not (Clip-Installed)) { Send-Json $ctx 409 @{ error = "The clip engine is not installed. Run $Root\tools\setup-clip.ps1 on your PC." }; return $true }
+        if (-not (Clip-Installed)) { Send-Json $ctx 409 @{ error = "The clip engine is not installed. Run $Root\tools\setup-clip.ps1 on your computer." }; return $true }
         $file = $null; $upDir = $null
         if ($data['upload']) {
             $upDir = Clip-UploadDir ([string]$data['upload'])

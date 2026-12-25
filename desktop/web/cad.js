@@ -362,7 +362,7 @@ function cadSync() {   // called by syncComposer
     if (!cadMeshAsked) { cadMeshAsked = true; cadLoadMesh(); }
     $('#cadFromField').hidden = true; $('#cadParamsField').hidden = true; $('#cadPromptLabel').textContent = 'Describe it';
     T.cad.placeholder = 'A small dragon figurine sitting on a rock, wings folded';
-    setNote('#cadNote', cadMeshList && !cadMeshList.length ? 'No mesh model is set up on your PC yet. None comes with the app: set one up and list it in config\\mesh-models.json (docs/INSTALL.md, step 6d).'
+    setNote('#cadNote', cadMeshList && !cadMeshList.length ? 'No mesh model is set up on your computer yet. None comes with the app: set one up and list it in config\\mesh-models.json (docs/INSTALL.md, step 6d).'
       : mm && !mm.ready ? `${mm.name} can't run yet: ${mm.problem}.` : '');
     return;
   }
@@ -386,7 +386,7 @@ function cadSync() {   // called by syncComposer
     }
   }
   if (cfg.mode === 'cad' && !cadModelsAsked) { cadModelsAsked = true; cadLoadModels(); }
-  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? 'The 3D Models engine is not installed on your PC yet (run tools\\setup-cad.ps1 in the Northstar folder).' : '');
+  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? 'The 3D Models engine is not installed on your computer yet (run tools\\setup-cad.ps1 in the Northstar folder).' : '');
 }
 /* ----- the model that writes the parts: your Chat model, or any model you added (Manage > Models & files) ----- */
 // Nothing is bundled: the list is the GGUF files in your models folder. A picked model loads as the Chat model when

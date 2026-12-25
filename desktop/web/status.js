@@ -130,8 +130,8 @@ function launchPick(st) {
 
 function renderEngine() {
   const st = S.st, e = $('#engine'), txt = $('#engineText');
-  let state = 'unknown', a = 'Connecting', b = ' to your PC…';
-  if (!S.reachable) { state = 'unreachable'; a = 'Offline'; b = ' · PC unreachable'; }
+  let state = 'unknown', a = 'Connecting', b = ' to your computer…';
+  if (!S.reachable) { state = 'unreachable'; a = 'Offline'; b = ' · computer unreachable'; }
   else if (st) {
     const sw = st.switching;
     if (switching() && sw.engine === 'stop') { state = 'switching'; a = 'Unloading'; b = ' model…'; }
@@ -198,8 +198,8 @@ function renderOverlay() {
   bar.style.display = 'none'; time.textContent = ''; row.style.display = ''; go.style.display = ''; cancel.style.display = '';
   if (!S.reachable && S.st) {
     show = true;
-    title.innerHTML = "Can't reach <em>your PC.</em>";
-    text.textContent = 'Check that your PC is on and that Tailscale is connected on this device.';
+    title.innerHTML = "Can't reach <em>your computer.</em>";
+    text.textContent = 'Check that your computer is on and that Tailscale is connected on this device.';
     row.style.display = 'none';
   } else if (st && st.agent_job && ['switching', 'returning'].concat(p ? ['running'] : []).includes(st.agent_job.stage) && (p || S.dismissed !== 'agent')) {
     // The Code agent's Studio job holds the GPU (gw\agentjob.ps1). Anything asked for here waits for it, unless stopped.
@@ -220,7 +220,7 @@ function renderOverlay() {
   } else if (p && p.llm) {
     show = true;
     title.innerHTML = 'The GPU is busy with <em>Chat.</em>';
-    text.textContent = `Your PC runs one model at a time. Switching stops Chat (and Code) so ${p.label} can load.`;
+    text.textContent = `Your computer runs one model at a time. Switching stops Chat (and Code) so ${p.label} can load.`;
     $('#wakeLabel').textContent = 'Stop Chat and switch'; go.disabled = false;
     go.onclick = () => requestSwitch(true).then(pollStatusSoon);
   } else if (p && p.error) {
@@ -236,7 +236,7 @@ function renderOverlay() {
     const lbl = p ? p.label : needLabel(sw);
     title.innerHTML = `Loading <em>${esc(lbl)}…</em>`;
     text.textContent = p ? `Your ${MODES.find(m => m.key === p.mode)?.verb || 'request'} starts by itself as soon as it's ready. The first load of a model can take a minute.`
-                         : 'Your PC is switching models. This usually takes under a minute.';
+                         : 'Your computer is switching models. This usually takes under a minute.';
     bar.style.display = '';
     const secs = sw && switching() ? sw.elapsed : p ? Math.round((Date.now() - p.t0) / 1000) : 0;
     time.textContent = secs ? secs + 's' : '';

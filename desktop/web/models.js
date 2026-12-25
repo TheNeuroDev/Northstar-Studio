@@ -16,7 +16,7 @@ const Models = (() => {
   async function load() {
     Engine.load();
     try { data = await req('/gw/models'); render(); }
-    catch (e) { $('#mdStorage').replaceChildren(el('div', 'ag-empty', 'Could not reach your PC: ' + e.message)); }
+    catch (e) { $('#mdStorage').replaceChildren(el('div', 'ag-empty', 'Could not reach your computer: ' + e.message)); }
     const busy = data && data.downloads.some(d => d.status === 'running');
     clearTimeout(poll); if (busy && sheet.open) poll = setTimeout(load, 2000);
   }
@@ -30,7 +30,7 @@ const Models = (() => {
       if (OPEN[p.key]) { const b = el('button', 'btn', OPEN[p.key][0]); b.type = 'button'; b.onclick = OPEN[p.key][1]; row.append(b); }
       st.append(row);
     }
-    if (data.free != null) st.append(el('div', 'md-free', `${GB(data.free)} free on your PC`));
+    if (data.free != null) st.append(el('div', 'md-free', `${GB(data.free)} free on your computer`));
     // Downloads in progress.
     const dl = $('#mdDownloads'); dl.innerHTML = '';
     for (const d of data.downloads || []) {
@@ -218,23 +218,23 @@ const Models = (() => {
   // Chat & Code engine: llama.cpp or Magnitude (gw\models.ps1 /gw/models/engine, northstar.json). The pros and cons
   // are plain text below: edit them when new measurements come in. Numbers are from one test PC, so they say so.
   const ENGINE_INFO = {
-    llama: { name: 'llama.cpp', about: 'Runs the model files in your list below. The engine Northstar is built and tested on.',
-      good: ['Loads fast: about 11 s to a first answer when the model loads again.',
-             'Runs any model file in your list, including vision files (images in Chat and Code).',
-             'Frees the GPU at once when Studio needs it.'],
-      watch: ['Slower answers: about 34 tokens (word pieces) a second on the test model.',
-              'Long prompts start slowly: about 57 s before the first word of an answer to a 24,000-token prompt.'] },
-    magnitude: { name: 'Magnitude', about: 'Runs models from its own list (magnitude.dev), streaming parts of big models from RAM and the SSD.',
-      good: ['About twice as fast to answer: 60 to 71 tokens a second on the same test model.',
+    llama: { name: 'llama.cpp', about: 'Pick this for the steadiest setup. It runs the model files in your list below, and it is the engine Northstar is built and tested on.',
+      good: ['Loads fast: a first answer in about 11 s after a reload.',
+             'Runs every model file in your list, including vision models (images in Chat and Code).',
+             'Hands the GPU to Studio right away.'],
+      watch: ['Answers more slowly: about 34 tokens (word pieces) a second.',
+              'Long prompts start slowly: about 57 s before the first word at 24,000 tokens.'] },
+    magnitude: { name: 'Magnitude', about: 'Pick this for faster answers and models bigger than your GPU. It runs models from its own list (magnitude.dev), streaming parts of big models from RAM and the SSD.',
+      good: ['Answers about twice as fast: 60 to 71 tokens a second.',
              'Long prompts start quickly: about 6 s before the first word at 24,000 tokens.',
              'Runs models bigger than your GPU and RAM: a 74B model still gave 26 to 34 tokens a second.',
-             'Tool calls for Code were right 20 times out of 20 (llama.cpp: 19).'],
-      watch: ['Slow to load: about 42 s when the model loads again, longer the first time (it tunes the model for your GPU).',
-              'Tunes models on the GPU while it waits, so Northstar quits it before Studio runs, and Chat loads again afterwards.',
-              'Runs only the models Magnitude has: the list below shows them. No vision files.',
-              'Unloads a model after an hour without use (a Magnitude setting), so the next message waits for a load.',
-              'Not yet tested in a long run: stability is unconfirmed.'] },
-    note: 'Measured Dec 23, 2026 on one PC with a 12 GB GPU and a 35B mixture-of-experts model, 3 runs each. Your PC will differ.'
+             "Code's tool calls were right 20 times out of 20 (llama.cpp: 19)."],
+      watch: ['Loads slowly: about 42 s after a reload, and longer the first time while it tunes the model for your GPU.',
+              'Tunes models on the GPU while idle, so Northstar closes it before Studio runs and reloads Chat afterwards.',
+              "Runs only the models in Magnitude's own list, shown below. No vision models.",
+              'Unloads a model after an hour unused (a Magnitude setting), so the next message waits for a load.',
+              'Not yet tested over long runs, so stability is unconfirmed.'] },
+    note: 'Measured Dec 23, 2026 on one computer with a 12 GB GPU and a 35B mixture-of-experts model, 3 runs each. Your computer will differ.'
   };
   const Engine = (() => {
     const box = $('#mdLlmEngine'); let cur = null, pick = '', mag = null, reading = false, magErr = '';   // pick: the engine being looked at; '' = the one in use
@@ -255,14 +255,14 @@ const Models = (() => {
       }
       // One card: the choice, what the picked engine does, then its pros and cons (folded), its settings and Save, so the
       // description reads as part of the choice and not as a separate box.
-      const card = el('div', 'md-eng-card'), facts = el('details', 'md-eng-info'), sum = el('summary', null, `Good for and watch out with ${info.name}`);
-      facts.append(sum, list('Good for', info.good, 'good'), list('Watch out', info.watch, 'watch'), el('small', 'md-note', ENGINE_INFO.note));
+      const card = el('div', 'md-eng-card'), facts = el('details', 'md-eng-info'), sum = el('summary', null, `Strengths and trade-offs of ${info.name}`);
+      facts.append(sum, list('Strengths', info.good, 'good'), list('Trade-offs', info.watch, 'watch'), el('small', 'md-note', ENGINE_INFO.note));
       card.append(el('b', 'md-eng-title', 'Engine'), seg, el('p', 'md-eng-about', info.about), facts);
       box.append(card);
       if (pick === 'magnitude') {
         const mag = el('div', 'md-eng-mag');
         mag.append(
-          el('small', 'md-note md-mag-found ' + (m.found ? 'ok' : 'bad'), m.found ? 'Magnitude found: ' + m.found : 'Magnitude is not installed on your PC yet (magnitude.dev), or not where Northstar looks. Set its path under More.'));
+          el('small', 'md-note md-mag-found ' + (m.found ? 'ok' : 'bad'), m.found ? 'Magnitude found: ' + m.found : 'Magnitude is not installed on your computer yet (magnitude.dev), or not where Northstar looks. Set its path under More.'));
         const more = el('details', 'md-eng-more'), sum = el('summary', null, 'More');
         const quit = el('label', 'toggle'), qs = el('span'), qi = el('input'), sw = el('span', 'switch');
         qs.append(el('b', null, 'Quit Magnitude when Studio needs the GPU'), el('small', null, 'On: Studio gets the whole GPU, and Chat loads again afterwards. Off: only the model is unloaded, and Magnitude may keep tuning models on the GPU.'));
@@ -351,11 +351,11 @@ const Models = (() => {
     $('#unDelete').checked = false; $('#unConfirm').value = ''; $('#unYes').disabled = true;
     un.showModal();
     let d;
-    try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'Could not reach your PC: ' + e.message; return; }
+    try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'Could not reach your computer: ' + e.message; return; }
     $('#unPlan').textContent = d.plan || ''; $('#unPlan').hidden = !d.plan;
-    if (!d.here) { $('#unLead').textContent = 'Northstar can only be removed on the PC that runs it. On that PC, open Northstar and use this button, or run this in an administrator PowerShell:'; unCommand(d.command); return; }
-    if (!d.admin) { $('#unLead').textContent = 'Northstar runs without administrator rights, so it can\'t remove itself from here. Run this in an administrator PowerShell on this PC, or double-click Uninstall.cmd in the repo:'; unCommand(d.command); return; }
-    $('#unLead').textContent = 'This removes Northstar from this PC: everything listed below. Your files are kept unless you turn on the switch. This page stops working once it starts.';
+    if (!d.here) { $('#unLead').textContent = 'Northstar can only be removed on the computer that runs it. On that computer, open Northstar and use this button, or run this in an administrator PowerShell:'; unCommand(d.command); return; }
+    if (!d.admin) { $('#unLead').textContent = 'Northstar runs without administrator rights, so it can\'t remove itself from here. Run this in an administrator PowerShell on this computer, or double-click Uninstall.cmd in the repo:'; unCommand(d.command); return; }
+    $('#unLead').textContent = 'This removes Northstar from this computer: everything listed below. Your files are kept unless you turn on the switch. This page stops working once it starts.';
     $('#unDo').hidden = false; $('#unConfirm').focus();
   }
   $('#unConfirm').oninput = () => { $('#unYes').disabled = $('#unConfirm').value !== 'REMOVE'; };

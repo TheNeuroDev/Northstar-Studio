@@ -39,7 +39,7 @@ const VoiceControl = (() => {
 
   // Each chip: [state, words, the one thing to do about it]
   function laptop() {
-    if (err) return ['bad', 'Not known', `The host PC didn't answer: ${err}`];
+    if (err) return ['bad', 'Not known', `The host computer didn't answer: ${err}`];
     if (!data) return ['wait', 'Checking', ''];
     if (!data.key) return ['bad', 'Not connected', 'Make a key in step 2 below and paste it on the computer Freefall should use.'];
     const c = data.computers.find(x => x.online) || data.computers[0];
@@ -51,14 +51,14 @@ const VoiceControl = (() => {
   }
   function brain() {
     const st = S.st;
-    if (!st || !S.reachable) return ['bad', 'Host PC offline', 'Check that the host PC is on and reachable.'];
+    if (!st || !S.reachable) return ['bad', 'Host computer offline', 'Check that the host computer is on and reachable.'];
     if (switching()) return ['warn', 'Loading a model', 'This takes up to a few minutes.'];
     if (up(st)) {
       if (seen.vision === true) return ['ok', 'Model loaded and can see images', `${data && data.model || (st.engine === 'code' ? codeModelName() : chatModelName())} is ready.`];
       if (seen.vision === false) return ['bad', 'This model can\'t see images', 'Freefall works from screenshots. In Manage > Models & files, pick a model marked (vision), or add its vision file.'];
       return ['wait', 'Checking if the model can see images', ''];
     }
-    if (st.busy) return ['warn', `Host PC is busy: ${ENGINE_LABEL[st.engine] || 'Studio'}`, 'Wait for it to finish, then load the model.'];
+    if (st.busy) return ['warn', `Host computer is busy: ${ENGINE_LABEL[st.engine] || 'Studio'}`, 'Wait for it to finish, then load the model.'];
     if (data && data.model) return ['warn', `${data.model} isn't loaded`, 'Press Load now below. Chat and Code load their own model again when you go back to them.'];
     return ['warn', 'No model loaded', 'Press Load now below.'];
   }
