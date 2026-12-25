@@ -9,6 +9,9 @@
 #     Kokoro voice         -> C:\Northstar\Engine\audio\tts\kokoro   (Kokoro-82M v1.0, about 335 MB download; Talk's CPU voice and
 #                             its fallback when Chatterbox is not loaded or is busy)
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
+. "$Root\llm-config.ps1"   # Get-GpuVendor and the "gpu" setting (gw\gpu.ps1)
+$Vendor = Get-GpuVendor (Get-GpuSetting)
+$Music = (Get-GpuSupport $Vendor 'music') -ne 'no'
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $Log = "$Root\logs\audio-setup.log"
@@ -42,7 +45,9 @@ if (-not (Test-Path $Uv)) {
 }
 Log ("uv: " + (& $Uv --version))
 
-# 2. ACE-Step 1.5
+# 2. ACE-Step 1.5 (left out on a graphics card it can't run on yet)
+if (-not $Music) { Log "music: skipped, it needs an NVIDIA graphics card for now ($Vendor)" }
+else {
 if (-not (Test-Path "$Ace\pyproject.toml")) {
     Log 'downloading ACE-Step 1.5 source'
     $zip = "$env:TEMP\acestep.zip"
@@ -63,12 +68,13 @@ if ($pick -and "$($pick.dit)" -match '^[\w.-]{1,80}$' -and "$($pick.lm)" -match 
     Log "music model: $($pick.dit) $($pick.lm) (config\music.json)"
 }
 Run $Uv @('sync') $Ace | Out-Null
+}
 
-# 3. Chatterbox (Python 3.11, torch 2.6 + CUDA 12.4). setuptools<81: resemble-perth (watermarker)
+# 3. Chatterbox (Python 3.11, torch 2.6 + CUDA 12.4; the processor-only torch where it can't use the GPU). setuptools<81: resemble-perth (watermarker)
 #    imports pkg_resources; without it the model fails to load with "NoneType is not callable".
 if (-not (Test-Path "$VoiceVenv\Scripts\python.exe")) { Run $Uv @('venv', $VoiceVenv, '--python', '3.11') "$Root\audio\voice" | Out-Null }
 $py = "$VoiceVenv\Scripts\python.exe"
-Run $Uv @('pip', 'install', '--python', $py, 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cu124') "$Root\audio\voice" | Out-Null
+Run $Uv @('pip', 'install', '--python', $py, 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', "https://download.pytorch.org/whl/$(if ((Get-GpuSupport $Vendor 'voice') -eq 'gpu') { 'cu124' } else { 'cpu' })") "$Root\audio\voice" | Out-Null
 Run $Uv @('pip', 'install', '--python', $py, 'chatterbox-tts', 'soundfile', '"setuptools<81"') "$Root\audio\voice" | Out-Null
 
 # 4. No voice model is fetched here: you pick one (Chatterbox Turbo, the original or Multilingual) in setup's Your Studio

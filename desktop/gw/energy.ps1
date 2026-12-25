@@ -24,6 +24,8 @@ $RateDefaults = [ordered]@{
     updated = ''
     # Power model for the rest of the PC (watts). The GPU is measured; these are rough estimates for an 8-core desktop.
     cpu_idle_w = 22; cpu_max_w = 88; rest_w = 30; psu_eff = 0.88; gpu_fallback_w = 30
+    # Only for a card that can't report its own draw (AMD): set it to your card's rated power for a better guess.
+    gpu_busy_w = 200
 }
 function Load-Rate {
     $r = [ordered]@{}; foreach ($k in $RateDefaults.Keys) { $r[$k] = $RateDefaults[$k] }
@@ -65,7 +67,9 @@ function Save-Energy {
 
 # Sampler: one long-lived "nvidia-smi -lms 2000" (cheaper than starting it every 2 s) + the CPU load counter,
 # on its own runspace so a slow read never blocks the gateway. Leftover samplers from a previous gateway are stopped.
-$Smi = @("$env:SystemRoot\System32\nvidia-smi.exe", 'C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+# Only NVIDIA's tool reports what the card draws, so without it the GPU is an estimate: gpu_busy_w while Northstar works
+# (gu stays -1, so what other apps do on the card can't be told apart), gpu_fallback_w while it waits.
+$Smi = [string](Get-GpuCard (Get-GpuSetting)).smi
 $SmiArgs = '--query-gpu=power.draw,utilization.gpu --format=csv,noheader,nounits -lms 2000'
 try {
     Get-CimInstance Win32_Process -Filter "Name='nvidia-smi.exe'" -ErrorAction SilentlyContinue |
@@ -113,8 +117,8 @@ $EnergyPs = [PowerShell]::Create()
 [void]$EnergyPs.AddScript($EnergySampler).AddArgument($EnergySync)
 $EnergyHandle = $EnergyPs.BeginInvoke()
 
-function Wall-Watts($s) {
-    $gpu = if ($null -ne $s.gpu) { [double]$s.gpu } else { [double]$Rate['gpu_fallback_w'] }
+function Wall-Watts($s, $busy) {
+    $gpu = if ($null -ne $s.gpu) { [double]$s.gpu } elseif ($busy -and -not $EnergySync.smi) { [double]$Rate['gpu_busy_w'] } else { [double]$Rate['gpu_fallback_w'] }
     $load = [double]$s.cpu; if ($load -lt 0) { $load = 10 }; if ($load -gt 100) { $load = 100 }
     $cpu = [double]$Rate['cpu_idle_w'] + ([double]$Rate['cpu_max_w'] - [double]$Rate['cpu_idle_w']) * $load / 100.0
     $eff = [double]$Rate['psu_eff']; if ($eff -le 0.3 -or $eff -gt 1) { $eff = 0.88 }
@@ -220,9 +224,9 @@ function Tick-Energy {
         $Energy.lastT = $t
         if ($dt -le 0) { continue }
         if ($dt -gt 10000) { $dt = 2000 }   # a gap (gateway restart, PC asleep): count one normal interval only
-        $w = Wall-Watts $s
-        $Energy.now = @{ w = [Math]::Round($w.wall, 1); gpu = [Math]::Round($w.gpu, 1); cpu = [Math]::Round($w.cpu, 1); gu = $s.gu; cpuLoad = [Math]::Round([double]$s.cpu, 1); at = $t; gpuMeasured = $w.gpuMeasured }
         $keys = @(Energy-Keys $s)
+        $w = Wall-Watts $s ($keys[0] -ne 'idle')
+        $Energy.now = @{ w = [Math]::Round($w.wall, 1); gpu = [Math]::Round($w.gpu, 1); cpu = [Math]::Round($w.cpu, 1); gu = $s.gu; cpuLoad = [Math]::Round([double]$s.cpu, 1); at = $t; gpuMeasured = $w.gpuMeasured }
         Energy-Add $keys ($w.wall * $dt / 3600000.0) $t
         $Energy.now.doing = $keys[0]
     }
@@ -274,7 +278,7 @@ function Energy-Summary {
         rate = $rv
         power = [ordered]@{ w = $(if ($n) { $n.w } else { $null }); gpu_w = $(if ($n) { $n.gpu } else { $null }); cpu_w = $(if ($n) { $n.cpu } else { $null })
                             gpu_util = $(if ($n) { $n.gu } else { $null }); cpu_load = $(if ($n) { $n.cpuLoad } else { $null })
-                            gpu_measured = [bool]$EnergySync.gpuOk; cpu_counter = [bool]$EnergySync.cpuOk; doing = $(if ($n) { [string]$n.doing } else { '' }); error = $EnergySync.err }
+                            gpu_measured = [bool]$EnergySync.gpuOk; gpu_reports = [bool]$EnergySync.smi; cpu_counter = [bool]$EnergySync.cpuOk; doing = $(if ($n) { [string]$n.doing } else { '' }); error = $EnergySync.err }
         today = Range-Total 'today'; week = Range-Total 'week'; month = Range-Total 'month'; all = Range-Total 'all'
         since = $(if ($Energy.days.Count) { [string](@($Energy.days.Keys | Sort-Object)[0]) } else { (Get-Date).ToString('yyyy-MM-dd') })
     }

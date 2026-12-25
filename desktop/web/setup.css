@@ -43,6 +43,16 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-steps button:hover, .wc-skip:hover { color: var(--text); }
 .wc-steps button[aria-current] { background: var(--surface-3); color: var(--text); }
 .wc-skip { flex-shrink: 0; }
+/* Phones: one row. The step you're on keeps its name; the others become short bars you can still tap (named for screen readers). */
+@media (max-width: 600px) {
+  .wc-steps { flex-wrap: nowrap; align-items: center; gap: 5px; min-width: 0; }
+  .wc-steps li { display: flex; }
+  .wc-steps button:not([aria-current]) { width: 18px; min-height: 28px; padding: 0; font-size: 0; position: relative; }
+  .wc-steps button:not([aria-current])::after { content: ''; position: absolute; left: 2px; right: 2px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--surface-3); }
+  .wc-steps li:has(~ li [aria-current]) button::after { background: color-mix(in srgb, var(--rose) 65%, transparent); }   /* steps already passed */
+  .wc-steps button[aria-current] { white-space: nowrap; }
+  .wc-skip { padding: 0 8px; }
+}
 .wc-body { display: flex; flex-direction: column; gap: 12px; }
 .wc-body > .btn { align-self: flex-start; }
 .wc-body h2 { margin: 0; font-size: clamp(26px, 5vw, 36px); line-height: 1.1; letter-spacing: -.03em; font-weight: 600; outline: 0; }
@@ -117,6 +127,12 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-check[data-ok="true"] .wc-tag { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .wc-how { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.3); color: var(--muted); }
 .wc-how[hidden] { display: none; }
+/* Your computer step: its hardware under the title, and each feature's model line (whether one is here, apart from its engine). */
+.wc-hw { margin: -2px 0 4px; font-size: 13px; color: var(--faint); }
+.wc-model { color: var(--faint); }
+.wc-model::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px 0; border-radius: 50%; border: 1px solid var(--faint); vertical-align: middle; }
+.wc-model[data-ok="true"]::before { background: var(--ok); border-color: var(--ok); }
+.wc-model:not([data-ok])::before { visibility: hidden; }
 .wc-rm.armed { color: var(--bad); border-color: rgba(248,113,113,.5); }
 .wc-more { display: flex; flex-direction: column; }
 .wc-more > summary { cursor: pointer; font-size: 13.5px; font-weight: 550; padding: 4px 0; }
@@ -131,6 +147,22 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
   --tab-h: 0px; --safe-b: 0px; }   /* a copy inside a card: no room for the phone tab bar or the home bar, or Generate rises over the boxes above it */
 .wc-preview .composer { position: relative; top: 0; max-height: none; overflow: visible; box-shadow: none; }
 .wc-preview .go-wrap { position: relative; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.wc-pv-box { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.wc-preview { position: relative; overflow: hidden; border-radius: calc(var(--r-lg) + 4px); border: 1px dashed color-mix(in srgb, var(--rose) 50%, transparent); background: rgba(0,0,0,.3); }
+.wc-preview .composer { border: 0; border-radius: 0; opacity: .78; filter: saturate(.55); }
+.wc-preview .go { filter: grayscale(.75); }
+/* Faint diagonal stripes over the sample, like a mock-up, so it reads as a picture of the panel. */
+.wc-preview::after { content: ''; position: absolute; inset: 33px 0 0; pointer-events: none;
+  background: repeating-linear-gradient(135deg, transparent 0 14px, rgba(255,255,255,.035) 14px 28px); }
+.wc-pv-bar { display: flex; align-items: center; gap: 10px; height: 33px; padding: 0 12px; font-size: 12px; color: var(--muted);
+  border-bottom: 1px dashed color-mix(in srgb, var(--rose) 35%, transparent); background: rgba(255,255,255,.03); }
+.wc-pv-bar span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wc-pv-dots, .wc-pv-dots::before, .wc-pv-dots::after { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); opacity: .6; }
+.wc-pv-dots { position: relative; flex: none; margin-right: 18px; }
+.wc-pv-dots::before, .wc-pv-dots::after { content: ''; position: absolute; top: 0; }
+.wc-pv-dots::before { left: 11px; } .wc-pv-dots::after { left: 22px; }
+.wc-pv-tag { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: #fff; background: var(--grad); }
+.wc-pv-note { font-size: 12px; color: var(--faint); text-align: center; }
 .wc-foot .btn { min-width: 110px; }
 .fit-scan { display: flex; align-items: center; gap: 18px; padding: 18px; border-radius: 14px; border: 1px solid var(--line);
   background: radial-gradient(120% 140% at 0% 50%, color-mix(in srgb, var(--rose) 14%, transparent), transparent 60%), rgba(0,0,0,.25); }
@@ -143,6 +175,38 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .fit-north { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; background: var(--grad);
   clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); animation: blink 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .fit-sweep, .fit-north { animation: none; } }
+/* Studio model search (picker.js searching()): a star with a planet in orbit and a row of stars that light up in turn. */
+.pk-scan { display: flex; align-items: center; gap: 18px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--line);
+  background: radial-gradient(120% 160% at 0% 50%, color-mix(in srgb, var(--violet) 16%, transparent), transparent 62%), rgba(0,0,0,.25); }
+.pk-scan-t { flex: 1; min-width: 0; }
+.pk-scan-t b { display: block; font-size: 15.5px; font-weight: 600; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pk-scan-t small { display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.pk-secs { color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-orbit { position: relative; flex: none; width: 60px; height: 60px; }
+.pk-ring { position: absolute; inset: 4px; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--rose) 45%, transparent); animation: spin 18s linear infinite reverse; }
+.pk-star { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; background: var(--grad);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--rose) 80%, transparent)); animation: pk-breathe 2.4s ease-in-out infinite; }
+.pk-moon { position: absolute; inset: 0; animation: spin 2.6s linear infinite; }
+.pk-moon::before { content: ''; position: absolute; left: 50%; top: 1px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%;
+  background: var(--amber); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--amber) 70%, transparent); }
+.pk-moon::after { content: ''; position: absolute; inset: 4px; border-radius: 50%;   /* the planet's fading tail along its orbit */
+  background: conic-gradient(from -70deg, transparent 0 72%, color-mix(in srgb, var(--amber) 55%, transparent) 100%);
+  -webkit-mask: radial-gradient(circle, transparent 0 calc(50% - 2px), #000 calc(50% - 1.5px) 50%, transparent 50.5%); mask: radial-gradient(circle, transparent 0 calc(50% - 2px), #000 calc(50% - 1.5px) 50%, transparent 50.5%); }
+.pk-trail { display: flex; justify-content: space-between; gap: 4px; margin-top: 10px; max-width: 280px; }
+.pk-trail i { width: 6px; height: 6px; background: var(--grad); background-size: 1400% 100%; opacity: .18;
+  clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%); animation: pk-twinkle 1.7s ease-in-out infinite; }
+.pk-trail i:nth-child(odd) { margin-top: 3px; }
+@keyframes pk-twinkle { 0%, 100% { opacity: .18; transform: scale(.8); } 30% { opacity: 1; transform: scale(1.5); } 60% { opacity: .45; transform: scale(1); } }
+@keyframes pk-breathe { 0%, 100% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.18) rotate(45deg); } }
+@keyframes pk-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .pk-ring, .pk-moon, .pk-trail i { animation: none; }
+  .pk-moon { display: none; }
+  .pk-trail i { opacity: .5; }
+  .pk-star { animation: pk-pulse 2s ease-in-out infinite; }
+}
+.pk-fail { color: var(--bad); }
 .fit-find { flex: 1 1 140px; width: auto; height: 34px; }
 @media (max-width: 600px) {
   .wc-card { padding: 18px 14px; }

@@ -26,6 +26,8 @@ $LlmModels = "$NorthstarRoot\models"
 $LlmStateFile = "$NorthstarRoot\logs\llm-state.json"   # {sig, aliases, role, pid, oc, engine} of the llama-server (or Magnitude bridge) mode.ps1 started
 $LlmSer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $LlmSer.MaxJsonLength = [int]::MaxValue
+. "$PSScriptRoot\gw\gpu.ps1"   # which graphics card this is, and which engine builds go with it
+function Get-GpuSetting { return [string](Get-NorthstarCfg)['gpu'] }   # northstar.json "gpu": auto | nvidia | amd
 
 # Fallback values for fields your config leaves out. gguf is empty on purpose: you choose the model
 # (docs/INSTALL-MODELS.md). mode.ps1 stops with a clear message until chat-model.json / code-model.json names one.
@@ -34,7 +36,7 @@ function Get-LlmDefault {
         name = 'Local model'
         gguf = ''
         mmproj = ''
-        ctx = 32768; cpu_moe = 0; kv_type = 'q8_0'; extra_args = ''; server = "$NorthstarRoot\llama.cpp\llama-server.exe"
+        ctx = 32768; cpu_moe = 0; kv_type = 'q8_0'; extra_args = ''; server = "$(Get-GpuEngineDir $NorthstarRoot 'llama.cpp' (Get-GpuVendor (Get-GpuSetting)))\llama-server.exe"
     }
 }
 function Read-LlmFile($role) {
@@ -53,6 +55,8 @@ function Get-LlmCfg($role) {   # 'chat' | 'code' | 'freefall' (Code > Voice Cont
         if ($d.ContainsKey('gguf') -and $d['gguf'] -and -not $d['name']) { $c.name = [IO.Path]::GetFileNameWithoutExtension([string]$c.gguf) }
     }
     foreach ($k in 'name', 'gguf', 'mmproj', 'kv_type', 'extra_args', 'server') { $c[$k] = [string]$c[$k] }
+    # The examples name the usual CUDA server: that means "the default one", so it follows the graphics card.
+    if ($c.server -eq "$NorthstarRoot\llama.cpp\llama-server.exe") { $c.server = (Get-LlmDefault).server }
     $c.ctx = [int]$c.ctx; $c.cpu_moe = [int]$c.cpu_moe
     # Magnitude: the model is its Magnitude ID (the llama.cpp settings above stay as they are for when you switch back).
     $e = Get-LlmEngine; $c.mag_model = ''

@@ -14,12 +14,15 @@ Do the steps in order. Each ends with a **Check**: don't move on until it passes
 - The installer then shows its plan; press Enter to go on, then answer whether to add a Northstar shortcut to your Desktop and Start menu (it opens the page in your browser; `-NoShortcuts` skips the question). When it's done it opens Northstar in your browser. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`. Options: `-Plan` (only show the plan), `-NoShortcuts`, `-Folder D:\Northstar` (another place than `C:\Northstar`), `-Skip clip,code` (leave parts out). For phone and laptop access, install Tailscale and sign in before running it.
 
 ### Step 0. Ask the user first
-1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)
-2. NVIDIA GPU model and VRAM (`nvidia-smi`), RAM, free disk (need ~150 GB: models alone ~90 GB). Northstar runs whatever this machine can: weaker hardware means smaller models and slower results.
+1. Windows 10/11? (Linux and macOS are not supported: the scripts are Windows PowerShell 5.1.)
+2. NVIDIA GPU model and VRAM (`nvidia-smi`; an AMD Radeon card is experimental, see below), RAM, free disk (need ~150 GB: models alone ~90 GB). Northstar runs whatever this machine can: weaker hardware means smaller models and slower results.
 3. Do they want only this PC, or also remote access from a laptop/phone *(bonus)*, or a second machine to deploy from *(bonus)*? If remote access: do they use Tailscale, and are MagicDNS and HTTPS certificates enabled in its admin console?
 4. Which Windows user will run Northstar? (It owns `C:\Northstar\Engine\secrets`.)
 5. Do they want voice, music and the Code workspace? (All optional. Code works at the host PC; from a phone or laptop it needs Tailscale, see section 3.)
 6. Do they keep personal notes in a local `Northstar` folder? Read it for anything already decided (section 0).
+
+**AMD cards (experimental).** **[UNKNOWN]** Nobody has confirmed this on a real AMD card yet: say so before anyone relies on it. `Install.cmd` finds the card by itself and gets the engines' Vulkan builds, which need only AMD's normal driver, into `llama.cpp-vulkan` and `sd-vulkan`. Chat, Code, pictures and video use the card. Voice and Clip's speech-to-text run on the processor (slower). Music is left out: ACE-Step's AMD setup (ROCm) is a separate one that Northstar doesn't do yet. The power tracker can't measure an AMD card, so its share is a guess (`gpu_busy_w` in `config\electricity.json`). All of these choices are in one file, `desktop\gw\gpu.ps1`.
+To test it without an AMD card: `tests\vulkan_check.ps1 -Run` (changes nothing in Northstar), or the whole app with `Install.cmd -Gpu amd`, which adds the Vulkan builds beside the CUDA ones and sets `"gpu": "amd"` in `config\northstar.json`. `"gpu": "auto"` and a gateway restart go back.
 
 ### Step 1. Prerequisites
 - **NVIDIA driver** with CUDA 12 support. Check: `nvidia-smi` prints the GPU.

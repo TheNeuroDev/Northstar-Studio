@@ -17,6 +17,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $PSScriptRoot; $Dir = "$Root\clip"
+. "$Root\llm-config.ps1"   # Get-GpuVendor and the "gpu" setting (gw\gpu.ps1)
+$OnGpu = (Get-GpuSupport (Get-GpuVendor (Get-GpuSetting)) 'clip') -eq 'gpu'   # Whisper uses NVIDIA cards only; else the processor
 $Uv = "$Root\tools\uv\uv.exe"
 if (-not (Test-Path $Uv)) { throw "uv not found at $Uv (setup-audio.ps1 installs it)" }
 $env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"; $env:UV_CACHE_DIR = "$Root\tools\uv-cache"
@@ -39,8 +41,8 @@ Write-Host '2/5 Python 3.11 environment'
 if (-not (Test-Path "$Dir\.venv\Scripts\python.exe")) { & $Uv venv --python 3.11 "$Dir\.venv"; if ($LASTEXITCODE) { throw 'uv venv failed' } }
 $Py = "$Dir\.venv\Scripts\python.exe"
 
-Write-Host '3/5 autoclip + CUDA libraries for Whisper (a few GB the first time)'
-& $Uv pip install --python $Py "$Dir\src[gpu]"; if ($LASTEXITCODE) { throw 'pip install failed' }
+Write-Host "3/5 autoclip$(if ($OnGpu) { ' + CUDA libraries for Whisper' }) (a few GB the first time)"
+& $Uv pip install --python $Py "$Dir\src$(if ($OnGpu) { '[gpu]' })"; if ($LASTEXITCODE) { throw 'pip install failed' }
 
 Write-Host '4/5 face-tracking models and the Whisper model'
 & "$Dir\.venv\Scripts\autoclip.exe" fetch-models; if ($LASTEXITCODE) { throw 'fetch-models failed' }

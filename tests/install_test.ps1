@@ -15,12 +15,23 @@ $llama = & $a 'llama-b12939-bin-win-cpu-x64.zip', 'llama-b12939-bin-win-cuda-13.
     'llama-b12939-bin-win-vulkan-x64.zip', 'llama-b12939-bin-ubuntu-x64.zip'
 $sd = & $a 'cudart-sd-bin-win-cu12-x64.zip', 'sd-master-2f88688-bin-win-cpu-x64.zip', 'sd-master-2f88688-bin-win-cuda12-x64.zip',
     'sd-master-2f88688-bin-win-rocm-7.14.0-x64.zip', 'sd-master-2f88688-bin-Linux-Ubuntu-24.04-x86_64.zip'
-$L = $Engines | Where-Object { $_.dir -eq 'llama.cpp' }; $S = $Engines | Where-Object { $_.dir -eq 'sd' }
+$nvidia = Get-Engines 'nvidia'; $L = $nvidia | Where-Object { $_.dir -eq 'llama.cpp' }; $S = $nvidia | Where-Object { $_.dir -eq 'sd' }
 Check 'llama.cpp: the CUDA 12 x64 build, not CUDA 13 or arm64' ((Select-ReleaseAsset $llama $L.main).name -eq 'llama-b12939-bin-win-cuda-12.4-x64.zip')
 Check 'llama.cpp: its CUDA 12 runtime' ((Select-ReleaseAsset $llama $L.runtime).name -eq 'cudart-llama-bin-win-cuda-12.4-x64.zip')
 Check 'stable-diffusion.cpp: the CUDA 12 build' ((Select-ReleaseAsset $sd $S.main).name -eq 'sd-master-2f88688-bin-win-cuda12-x64.zip')
 Check 'stable-diffusion.cpp: its CUDA 12 runtime' ((Select-ReleaseAsset $sd $S.runtime).name -eq 'cudart-sd-bin-win-cu12-x64.zip')
 Check 'a release without a CUDA 12 build gives nothing (it says so instead of installing another build)' (-not (Select-ReleaseAsset (& $a 'llama-b1-bin-win-cuda-13.5-x64.zip', 'llama-b1-bin-win-cpu-x64.zip') $L.main))
+
+# GitHub's "latest" can be a release without Windows builds (llama.cpp v1.2.0): the newest one that has them is used.
+$pages = @{ latest = [pscustomobject]@{ tag_name = 'v1.2.0'; assets = @(& $a 'llama-ui.tar.gz') }
+    list = @([pscustomobject]@{ tag_name = 'v1.2.0'; assets = @(& $a 'llama-ui.tar.gz') }, [pscustomobject]@{ tag_name = 'b3'; draft = $true; assets = @(& $a 'llama-b3-bin-win-cuda-12.4-x64.zip') },
+        [pscustomobject]@{ tag_name = 'b2'; assets = @($llama) }, [pscustomobject]@{ tag_name = 'b1'; assets = @($llama) }) }
+function Get-Json($url) { if ($url -like '*/releases/latest') { return $pages.latest }; return , $pages.list }
+$f = Find-Release 'x/y' $L.main
+Check 'no Windows build in the latest release: the newest release that has one, no drafts' ($f.rel.tag_name -eq 'b2' -and $f.main.name -eq 'llama-b12939-bin-win-cuda-12.4-x64.zip')
+$pages.latest = [pscustomobject]@{ tag_name = 'b9'; assets = @($llama) }
+Check 'the latest release has it: that one' ((Find-Release 'x/y' $L.main).rel.tag_name -eq 'b9')
+Check 'no release has it: nothing' (-not (Find-Release 'x/y' '^nope$'))
 
 # The gateway runs without admin rights by default: the last step runs tools\setup-no-admin.ps1, after Code (so the
 # agent's tasks exist and your account gets to start them); -GatewayAsAdmin keeps admin (or puts it back with -Undo).
@@ -42,6 +53,10 @@ if ($env:OS -eq 'Windows_NT') {
     if ($r.code) { $r.out }
     Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+Desktop and Start menu')
     Check 'plan mode says the gateway runs without admin rights' ($r.out -match 'rights\s+the gateway runs without administrator rights')
+    $r = & $ps @($inst, '-Plan', '-Gpu', 'amd')
+    Check '-Gpu amd: the plan says AMD, experimental, and leaves music out' ($r.code -eq 0 -and $r.out -match 'graphics card AMD \(experimental\)' -and $r.out -match 'audio .*voice only')
+    $r = & $ps @($inst, '-Plan', '-Gpu', 'nvidia')
+    Check '-Gpu nvidia: music is in' ($r.code -eq 0 -and $r.out -match 'graphics card NVIDIA' -and $r.out -notmatch 'voice only')
     $r = & $ps @($inst, '-Plan', '-GatewayAsAdmin')
     Check '-GatewayAsAdmin: the plan says it stays administrator' ($r.code -eq 0 -and $r.out -match 'rights\s+the gateway runs as administrator')
     $r = & $ps @($inst, '-Plan', '-NoShortcuts')

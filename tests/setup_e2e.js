@@ -18,10 +18,18 @@ function gateway(S) {
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {} });
     if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
+      if (m === 'GET' && S.amd) return json({ first: true, gpu: 'AMD Radeon RX Test', gpu_vendor: 'amd', vram_gb: 16, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
+        checks: [['llm', 'Chat', 'llama.cpp', true, 'gpu', 'chat'], ['image', 'Image and video', 'stable-diffusion.cpp', true, 'gpu', 'studio'], ['voice', 'Voice', 'Chatterbox', true, 'cpu', 'studio'],
+          ['music', 'Music', 'ACE-Step', false, 'no', 'studio'], ['clip', 'Clip', 'autoclip', false, 'cpu', 'clip'], ['cad', '3D CAD', 'CadQuery', false, 'gpu', 'uses-chat'], ['code', 'Code', 'OpenCode', true, 'gpu', 'uses-code']]
+          .map(([key, label, engine, isIn, support, model]) => ({ key, label, engine, about: 'What it does.', ok: isIn, need: key === 'llm', how: 'Run its setup.', removable: false, bytes: 0, model, model_ok: false, support })) });
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
-        checks: [{ key: 'llm', label: 'Chat and Code engine', about: 'Runs your model.', ok: true, need: true, how: '', removable: false },
-                 { key: 'voice', label: 'Voice', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false },
-                 { key: 'music', label: 'Music', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB }] });
+        checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, how: '', removable: false, model: 'chat', model_ok: false },
+                 { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
+                 { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false, model: 'studio', model_ok: false },
+                 { key: 'music', label: 'Music', engine: 'ACE-Step', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB, model: 'studio', model_ok: !S.musicGone },
+                 { key: 'clip', label: 'Clip', engine: 'autoclip', about: 'Cuts clips.', ok: false, how: 'Run the clip setup.', removable: false, model: 'clip', model_ok: false },
+                 { key: 'cad', label: '3D CAD', engine: 'CadQuery', about: 'Designs parts.', ok: false, how: 'Run the CAD setup.', removable: false, model: 'uses-chat', model_ok: null },
+                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: true, how: '', removable: false, model: 'uses-code', model_ok: null }] });
       if (body.appName === 'bad<') return json({ error: 'Name: not that.' }, 400);
       Object.assign(S.set, body); return json({ ok: true });
     }
@@ -41,6 +49,9 @@ function gateway(S) {
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'upscale') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'u', label: 'ESRGAN 4x', ok: true }],
       picks: [Object.assign(pick('u1', 'RealESRGAN_x4plus', '', 1.06, 'fits', true), { feature: 'upscale', family: 'u', bytes: 67e6 })] });
     // Video's picks (feature=video): one that fits, the big A14B pair that doesn't.
+    if (p === '/gw/picker' && !route.__counted) { route.__counted = true; S.searches = (S.searches || 0) + 1; }   // how many Studio searches ran
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'video' && !S.videoFailed) { S.videoFailed = true; return json({ error: 'test failure' }, 500); }   // the first video search fails
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'image' && !S.imageWaited) { S.imageWaited = true; return new Promise(res => setTimeout(res, 2500)).then(() => gateway(S)(route)); }   // the first image search is slow
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'video') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'v', label: 'Wan 2.2 TI2V 5B', ok: true }],
       picks: [Object.assign(pick('v1', 'Wan 2.2 TI2V 5B', 'Q8_0', 11, 'fits', true), { feature: 'video' }), Object.assign(pick('v2', 'Wan 2.2 T2V A14B', 'Q4_K_M', 20, 'big', true), { feature: 'video' })] });
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'image') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'f', label: 'Z-Image Turbo', ok: true }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
@@ -60,7 +71,7 @@ function gateway(S) {
     if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
     if (p === '/gw/code/settings') return json({ websearch: true, webfetch: true, mcp: [], catalog: [], skills: [], folders: [] });
     if (p === '/gw/energy') return json({ rate: { price_c: 15, enabled: true, count: 'work' } });
-    if (p === '/gw/notify') { if (m === 'POST') Object.assign(S.notify, body); return json(S.notify); }
+    if (p === '/gw/notify') { if (m === 'POST') { const q = body.quiet; Object.assign(S.notify, body); if (q) S.notify.quiet = Object.assign(S.quietWas || {}, q); S.quietWas = S.notify.quiet; } return json(S.notify); }
     if (p === '/gw/notify/test') return json(S.notify);
     // Phone and laptop access (gw\remote.ps1): each POST starts a step; the test moves Tailscale on by changing S.ts.
     if (p === '/gw/remote') return json(S.ts);
@@ -90,6 +101,10 @@ function gateway(S) {
     const shot = async n => {
       const o = await page.evaluate(() => { const w = document.querySelector('#welcome'); return w.scrollWidth - w.clientWidth; });
       ok(o <= 1, `${sz}: ${n}: nothing sticks out sideways (${o}px)`);
+      const stack = await page.$$eval('.toasts', hs => Math.max(0, ...hs.map(h => h.querySelectorAll(':scope > .toast:not(.out)').length)));
+      ok(stack <= 2, `${sz}: ${n}: at most two notices at once (${stack})`);
+      const rows = await page.$$eval('.wc-head .wc-steps button, .wc-head .wc-skip', bs => new Set(bs.filter(b => b.offsetParent).map(b => Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2))).size);
+      ok(rows <= 1, `${sz}: ${n}: the step names and Skip setup sit on one row (${rows})`);
       if (process.env.SHOTS) {
         await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-${n}.png`) });
         // A long step: also a picture of its end.
@@ -111,24 +126,40 @@ function gateway(S) {
     ok(await page.$$eval('.wc-colors .wc-color', bs => bs.every(b => { const c = getComputedStyle(b); return c.borderTopWidth === '0px' && c.borderRadius === '50%' && c.width === c.height; })), `${sz}: every color is a true circle, the rainbow too: no border that shows a square edge`);
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     await shot('1-welcome'); await next();
-    ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-note')), `${sz}: the PC check shows the hardware`);
+    ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-hw')), `${sz}: the PC check shows the hardware`);
+    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Nothing downloads on this page/.test(await page.textContent('.wc-note')), `${sz}: the step reads as features to pick, and says nothing downloads there`);
+    const modelLine = k => page.textContent(`[data-part="${k}"] .wc-model`);
+    ok(/none yet\. You pick it in the next step/.test(await modelLine('llm')) && /none yet\. You pick them in Your Studio/.test(await modelLine('image')) && /Engine installed/.test(await page.textContent('[data-part="image"] .wc-tag')),
+      `${sz}: an installed engine with no model says its model is not here yet, and where it comes from`);
+    ok(/Model: downloaded/.test(await modelLine('music')) && /uses your Code model/.test(await modelLine('code')) && /Your Chat model writes the parts/.test(await modelLine('cad')) && /downloaded when you add Clip/.test(await modelLine('clip')),
+      `${sz}: a model that is here says so; parts with no model of their own say which they use`);
+    ok(/Engine: Chatterbox/.test(await page.textContent('[data-part="voice"]')), `${sz}: each feature names its engine`);
     const voice = page.locator('[data-part="voice"]');
     ok(/Not installed/.test(await voice.locator('.wc-tag').textContent()) && await voice.locator('button', { hasText: 'Add' }).isVisible() && !(await voice.locator('.wc-rm').count()) && !(await voice.locator('.wc-how').isVisible()), `${sz}: a missing part says Not installed and offers Add, not Remove`);
     await voice.locator('button', { hasText: 'Add' }).click();
     ok(await voice.locator('.wc-how').isVisible() && /Run the voice setup/.test(await voice.locator('.wc-how').textContent()), `${sz}: Add shows how to add it`);
-    ok(/Needed for Chat and Code/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
-    ok(/Installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-add').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not Add`);
+    ok(/Chat and Code both need it/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
+    ok(/Engine installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-add').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not Add`);
     await shot('2-pc');
     await page.click('[data-part="music"] button:has-text("Remove")'); await page.waitForTimeout(200);
     ok(!sent('/gw/setup/remove').length && /Free 6\.2 GB\?/.test(await page.textContent('[data-part="music"] .wc-rm')), `${sz}: the first tap on Remove only asks, saying what it frees`);
     await shot('2-pc-remove');
     await page.click('[data-part="music"] .wc-rm'); await page.waitForTimeout(400);
     ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.waitForTimeout(150);
+    ok(/Pick your Chat and Code model/.test(await page.textContent('#wcTitle')) && /Studio's pictures, video, music and voice get their own models in the next step/.test(await page.textContent('.wc-note')), `${sz}: the model step says it is the Chat and Code model, apart from Studio's`);
     ok(await page.isVisible('.fit-scan .fit-dial') && /Checking what fits this PC/.test(await page.textContent('.fit-scan')), `${sz}: while it checks, a moving dial and a large line say so`);
     await shot('3-model-checking'); await page.waitForSelector('.fit-row');
     ok((await page.locator('.fit-row').count()) === 1 && /Large · Fast/.test(await page.locator('.fit-row b').first().textContent()) && /New-35B Example/.test(await page.locator('.fit-row').first().textContent()), `${sz}: plain picks: a strong model that runs well, not bigger ones that crawl or are squeezed to Q2`);
     ok(!/tok\/s/.test(await page.textContent('.wc-body')) && !(await page.locator('.wc-body .fit-uses').count()) && !(await page.locator('.wc-body .fit-sort').count()), `${sz}: no guessed speeds, no use filters or sort in setup`);
-    ok(await page.locator('.wc-body button', { hasText: 'Find a model on Hugging Face' }).isVisible(), `${sz}: advanced users can find their own model`);
+    ok(await page.locator('.wc-body button', { hasText: 'More ways to add a model' }).isVisible(), `${sz}: advanced users can find their own model`);
+    await page.click('.wc-body button:has-text("More ways to add a model")'); await page.waitForTimeout(500);
+    ok(await page.$eval('#modelsSheet', d => d.open) && await page.$eval('#mdFitBox', d => d.open) && await page.getAttribute('#mdKind button[data-kind="llm"]', 'aria-pressed') === 'true'
+      && await page.$eval('#modelsSheet .md-add', s => { const r = s.getBoundingClientRect(), b = s.closest('.sheet-body').getBoundingClientRect(); return r.top >= b.top - 2 && r.top < b.top + 80; }),
+      `${sz}: More ways to add a model opens Add a model for Chat & Code, scrolled to it, suggestions open`);
+    const addOrder = await page.$$eval('#modelsSheet .md-add > *:not([hidden])', es => es.map(e => e.id || e.className).join('|'));
+    ok(/^\|mdKind\|mdDownloads\|mdFitBox\|md-sub\|md-field md-url\|mdHfBrowse\|(mdHfNote\|)?md-field$/.test(addOrder), `${sz}: Add a model reads: what for, downloads, suggestions, a link, then a file (${addOrder})`);
+    await page.$eval('#modelsSheet .md-add', s => s.scrollIntoView({ block: 'start' })); await shot('3-model-more-ways');
+    await page.click('#modelsSheet [data-close]'); await page.waitForTimeout(300);
     await page.click('.wc-more summary'); await page.fill('.wc-more input[type=number] >> nth=0', '65536'); await page.press('.wc-more input[type=number] >> nth=0', 'Tab');
     ok(!(await page.locator('.wc-more .wc-field').nth(1).isVisible()), `${sz}: the layer count hides while fitting is automatic`);
     await page.locator('.wc-more .toggle').click(); await page.waitForTimeout(200);
@@ -139,9 +170,23 @@ function gateway(S) {
     const d = sent('/gw/models/download')[0];
     ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
     ok(/Pick your Studio models/.test(await page.textContent('#wcTitle')), `${sz}: it moves on to Studio's models while the Chat model downloads`);
+    ok(/for Studio, not Chat/.test(await page.textContent('.wc-note')) && !/clip/i.test(await page.textContent('[data-feature="video"] > summary')), `${sz}: Studio's step says its models are not Chat's, and Video's line doesn't say clips`);
+    await page.waitForTimeout(600);
+    ok((await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image,edit,upscale,video,music,voice' && !S.searches
+      && await page.evaluate(() => document.activeElement && document.activeElement.id === 'wcTitle'), `${sz}: Your Studio opens with every section closed, no search started, focus on the heading`);
+    await shot('3b-studio-closed');
+    const openSec = f => page.click(`.pk-feature[data-feature="${f}"] > summary`);
+    await openSec('image');
+    await page.waitForSelector('.pk-scan');
+    ok(await page.isVisible('.pk-scan .pk-orbit .pk-star') && (await page.locator('.pk-scan .pk-trail i').count()) === 14 && /Finding image models that fit your computer/.test(await page.textContent('.pk-scan'))
+      && await page.getAttribute('.pk-scan', 'role') === 'status', `${sz}: while a Studio search runs, an orbiting star, a row of twinkling stars and a line say it's working`);
+    await page.waitForTimeout(1300);
+    ok(/\d+ s so far/.test(await page.textContent('.pk-secs')), `${sz}: and it counts the seconds`);
+    await shot('3b-studio-searching');
     await page.waitForSelector('.pk-row');
+    ok(!(await page.locator('.pk-scan').count()), `${sz}: the loader goes once the picks are in`);
     const img = page.locator('.pk-feature[data-feature="image"]');
-    ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature, Image open first`);
+    ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature; only the one you opened is open`);
     const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
     ok(tops.join('|') === 'Large · Z-Image Turbo Q8_0|Medium · FLUX.2 Klein 4B Q4_K_M|Small · Z-Image Turbo Q4_K_M', `${sz}: three picks that fit, biggest to smallest, from the makers' own uploads (${tops.join('|')})`);
     ok(/Show more \(2\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
@@ -153,31 +198,36 @@ function gateway(S) {
     await img.locator('.pk-row', { hasText: 'Medium' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
     ok(sent('/gw/picker/install')[0].id === 'c', `${sz}: Download installs that pick by its id`);
     const edit = page.locator('.pk-feature[data-feature="edit"]'), up = page.locator('.pk-feature[data-feature="upscale"]');
-    await edit.locator('.pk-row').first().waitFor();
-    ok(!(await img.evaluate(d => d.open)) && /Downloading FLUX\.2 Klein 4B Q4_K_M/.test(await img.locator(':scope > summary').textContent()) && await edit.evaluate(d => d.open), `${sz}: the image pick downloads, its section says so and Edit opens next`);
+    await page.waitForTimeout(300);
+    ok(!(await img.evaluate(d => d.open)) && /Downloading FLUX\.2 Klein 4B Q4_K_M/.test(await img.locator(':scope > summary').textContent()) && !(await edit.evaluate(d => d.open)), `${sz}: the image pick downloads, its section says so and closes, and nothing else opens by itself`);
+    await openSec('edit'); await edit.locator('.pk-row').first().waitFor();
     ok(/Fits · FLUX\.1 Kontext Q4_K_M/.test(await edit.textContent()) && /Non-commercial/.test(await edit.textContent()), `${sz}: Edit searches edit models, with the license tag`);
     await shot('3c-studio-edit');
     await edit.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
-    ok(sent('/gw/picker/skip').some(b => b.feature === 'edit') && /Skipped/.test(await edit.locator(':scope > summary').textContent()) && await up.evaluate(d => d.open), `${sz}: Skip on Edit remembers it and opens Upscale`);
-    await up.locator('.pk-row').first().waitFor();
+    ok(sent('/gw/picker/skip').some(b => b.feature === 'edit') && /Skipped/.test(await edit.locator(':scope > summary').textContent()) && !(await up.evaluate(d => d.open)), `${sz}: Skip on Edit remembers it and opens nothing else`);
+    await openSec('upscale'); await up.locator('.pk-row').first().waitFor();
     ok(/one small file/.test(await up.textContent()) && /RealESRGAN_x4plus/.test(await up.textContent()), `${sz}: Upscale lists upscalers by file name`);
     await up.locator('.pk-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install').some(b => b.id === 'u1' && b.feature === 'upscale'), `${sz}: an upscaler installs by its id`);
     const vid = page.locator('.pk-feature[data-feature="video"]');
+    await openSec('video'); await vid.locator('.pk-fail').waitFor();
+    ok(/The model search didn't finish: test failure/.test(await vid.locator('.pk-fail').textContent()) && !(await vid.locator('.pk-scan').count()), `${sz}: a failed search says so plainly, with no loader left spinning`);
+    await shot('3c-studio-failed');
+    await vid.locator('button', { hasText: 'Try again' }).click();
     await vid.locator('.pk-row').first().waitFor();
     const vtops = await vid.locator(':scope > div > .pk-row b').allTextContents();
-    ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Too big for this GPU/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video opens next: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
+    ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Too big for this GPU/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
     await vid.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
     ok(sent('/gw/picker/skip').some(b => b.feature === 'video') && /Skipped/.test(await vid.locator(':scope > summary').textContent()), `${sz}: Skip on Video skips video`);
     const mus = '.pk-feature[data-feature="music"]', voi = '.pk-feature[data-feature="voice"]';
     // Music: ACE-Step's own models, each with its song planner; no Use my own; one already on the PC says so.
-    await page.waitForSelector(mus + ' .pk-row');
-    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this PC/.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
+    await openSec('music'); await page.waitForSelector(mus + ' .pk-row');
+    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this computer/.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
     await page.locator(mus + ' .pk-row', { hasText: 'Turbo' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install-audio')[0].id === 'music|turbo|lm' && !('language' in sent('/gw/picker/install-audio')[0]) && /Downloading/.test(await page.textContent(mus + ' > summary')), `${sz}: a Music pick goes to its own install route`);
-    await page.locator(voi + ' .pk-acts').waitFor();
+    await openSec('voice'); await page.locator(voi + ' .pk-acts').waitFor();
     if (sz === 'phone') {   // Voice's engine not installed here: it says how, and Skip moves on
-      ok(/Voice runs Chatterbox, which isn't installed on this PC yet/.test(await page.textContent(voi)) && !(await page.locator(voi + ' .pk-row').count()), `${sz}: with no voice engine, Voice says how to install it and offers no download`);
+      ok(/Voice runs Chatterbox, which isn't installed on this computer yet/.test(await page.textContent(voi)) && !(await page.locator(voi + ' .pk-row').count()), `${sz}: with no voice engine, Voice says how to install it and offers no download`);
       await page.locator(voi + ' button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(400);
       ok(sent('/gw/picker/skip').some(b => b.feature === 'voice'), `${sz}: Voice can be skipped`);
     } else {
@@ -199,14 +249,18 @@ function gateway(S) {
       const g = document.querySelector('.wc-preview .go').getBoundingClientRect(), c = document.querySelector('.wc-preview .composer').getBoundingClientRect();
       return { over: Math.round(Math.max(...rs) - g.top), under: Math.round(c.bottom - g.bottom) }; });
     const h0 = await pvH(), g0 = await pvGap();
+    await page.$eval('.wc-pv-box', b => b.scrollIntoView({ block: 'center' })); await shot('4-prefs-size-spacious');
     await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250); const h2 = await pvH(), g2 = await pvGap();
+    await page.$eval('.wc-pv-box', b => b.scrollIntoView({ block: 'center' })); await shot('4-prefs-size-tight');
     await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const g1 = await pvGap();
     await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250);
     ok([g0, g1, g2].every(g => g.over <= 0 && g.under <= 24), `${sz}: the preview's Generate sits under the boxes with no empty space below it (Spacious ${JSON.stringify(g0)}, Moderate ${JSON.stringify(g1)}, Tight ${JSON.stringify(g2)})`);
     ok(S.set.density === 'tight' && await page.evaluate(() => document.documentElement.dataset.density) === 'tight' && h2 < h0 - 15, `${sz}: Tight applies at once, the preview shrinks (${h0} -> ${h2} px), and it is saved`);
     await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const h1 = await pvH();
     ok(S.set.density === 'moderate' && h1 > h2 && h1 < h0 && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Moderate', `${sz}: Moderate sits between (${h1} px)`);
-    await shot('4-prefs-size');
+    ok(/Preview of Studio at this size/.test(await page.textContent('.wc-pv-bar')) && /Sample/.test(await page.textContent('.wc-pv-tag')) && /nothing here makes pictures/.test(await page.textContent('.wc-pv-note'))
+      && await page.$eval('.wc-preview', w => w.inert && getComputedStyle(w).borderTopStyle === 'dashed'), `${sz}: the preview is framed as a sample: a Preview bar, a Sample tag, a dashed frame, a note, and nothing can be pressed`);
+    await page.$eval('.wc-pv-box', b => b.scrollIntoView({ block: 'center' })); await shot('4-prefs-size');
     await sizeSeg.locator('button', { hasText: 'Spacious' }).click(); await page.waitForTimeout(250);
     ok(S.set.density === '' && !(await page.evaluate(() => 'density' in document.documentElement.dataset)) && await pvH() === h0, `${sz}: Spacious brings the original sizes back`);
     const openOn = page.locator('.wc-field', { hasText: 'Open on' }).locator('select');
@@ -239,6 +293,20 @@ function gateway(S) {
     await shot('4-prefs');
     await pings.locator('button', { hasText: 'More settings' }).click(); await page.waitForTimeout(300);
     ok(await page.$eval('#notifySheet', d => d.open), `${sz}: More settings opens all the phone ping settings`);
+    const times = page.locator('#ntQuietTimes');
+    ok(!(await page.$eval('#ntQuiet', i => i.checked)) && !(await times.isVisible()), `${sz}: with Quiet hours off, no From and To boxes`);
+    await page.$eval('#ntQuiet', i => i.closest('.field').scrollIntoView({ block: 'center' })); await shot('4-pings-quiet-off');
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    await shot('4-pings-quiet-on');
+    ok(S.notify.quiet.on === true && await times.isVisible() && await page.inputValue('#ntFrom') === '22:00' && await page.inputValue('#ntTo') === '07:00', `${sz}: Quiet hours on shows From and To, with the saved hours`);
+    await page.fill('#ntFrom', '21:30'); await page.locator('#ntFrom').dispatchEvent('change'); await page.waitForTimeout(300);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    ok(S.notify.quiet.on === false && !(await times.isVisible()), `${sz}: off again hides them`);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    ok(await times.isVisible() && await page.inputValue('#ntFrom') === '21:30', `${sz}: and on again brings back the hours you set`);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    const shown = await page.$$eval('#notifySheet [hidden], #welcome [hidden]', es => es.filter(e => getComputedStyle(e).display !== 'none').map(e => e.id || e.className));
+    ok(!shown.length, `${sz}: nothing marked hidden shows anyway, in phone pings or setup (${shown.join(', ') || 'none'})`);
     await shot('4-pings-sheet'); await page.click('#notifySheet [data-close]'); await page.waitForTimeout(200);
     // Phone and laptop access: off until asked for, then one step at a time, the sign-in and HTTPS links as QR codes.
     const tn = page.locator('.wc-group', { hasText: 'Phone and laptop access' }), tnBody = tn.locator('.wc-group-body');
@@ -276,7 +344,7 @@ function gateway(S) {
     await page.evaluate(() => goView('code', { user: true })); await page.waitForTimeout(300);
     await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
     ok(!(await page.$eval('#modelsSheet', x => x.open)), `${sz}: Run setup again opens it`);
-    await page.click('.wc-steps button:has-text("Your model")'); await page.waitForTimeout(300);
+    await page.click('.wc-steps button:has-text("Chat model")'); await page.waitForTimeout(300);
     ok(/Helper/.test(await page.textContent('.wc-body')) && /In use: Chat, Code/.test(await page.textContent('.wc-body')), `${sz}: models already here are listed`);
     await page.click('.wc-steps button:has-text("Ready")'); await page.waitForTimeout(300); await page.click('.wc-go'); await page.waitForTimeout(600);
     ok(!(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'code', `${sz}: run again, Get started leaves you where you were`);
@@ -287,6 +355,15 @@ function gateway(S) {
     await page.click('#welcome button:has-text("Close")'); ok(!(await page.isVisible('#welcome')), `${sz}: and can be closed`);
     // A PC that is already set up never sees it.
     S.broken = false; S.first = false; S.set.done = false; await load(); ok(!(await page.isVisible('#welcome')), `${sz}: a configured install starts as before`);
+    // An AMD card (gw/gpu.ps1): experimental, voice on the processor, music needs NVIDIA and is not offered further on.
+    S.amd = true; S.first = true; await load(); await next(); await page.waitForTimeout(300);
+    ok(/AMD Radeon RX Test \(16 GB\)/.test(await page.textContent('.wc-hw')) && /AMD support is experimental/.test(await page.textContent('.wc-gpu')), `${sz}: AMD: the card and that support is experimental`);
+    const amdMusic = page.locator('[data-part="music"]');
+    ok(/NVIDIA only/.test(await amdMusic.locator('.wc-tag').textContent()) && !(await amdMusic.locator('button').count()) && !/Your Studio/.test(await amdMusic.textContent()), `${sz}: AMD: Music says NVIDIA only, with nothing to press`);
+    ok(/Runs on the processor/.test(await page.textContent('[data-part="voice"]')) && !/processor/.test(await page.textContent('[data-part="image"]')), `${sz}: AMD: Voice says it runs on the processor, pictures use the card`);
+    ok(await page.locator('[data-part="clip"] .wc-add').count() === 1, `${sz}: AMD: a part that works, slower, can still be added`);
+    await shot('6-amd-features'); await next(); await page.waitForTimeout(300); await next(); await page.waitForTimeout(300);
+    ok((await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature).join())) === 'image,edit,upscale,video,voice', `${sz}: AMD: Your Studio offers no Music models`);
     ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }

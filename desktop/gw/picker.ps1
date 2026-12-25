@@ -129,7 +129,7 @@ $PickerCore = {
 }
 
 $PickerScript = {
-    param($ctx, $coreText, $rulesTxt, $feature, $smi, $freeBytes, $token, $cache, $only)
+    param($ctx, $coreText, $rulesTxt, $feature, $gpuCard, $freeBytes, $token, $cache, $only)
     Add-Type -AssemblyName System.Web.Extensions, System.Net.Http
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $ser.MaxJsonLength = [int]::MaxValue
@@ -137,7 +137,7 @@ $PickerScript = {
     try {
         $rules = $ser.DeserializeObject($rulesTxt)
         $vram = 0
-        try { if ($smi) { $l = @(& $smi '--query-gpu=memory.total' '--format=csv,noheader,nounits' 2>$null)[0]; if ($l -match '^\s*(\d+)\s*$') { $vram = [Math]::Round([int]$Matches[1] / 1024.0, 1) } } } catch {}
+        try { if (-not $gpuCard.smi) { $vram = $gpuCard.vram_gb } else { $l = @(& $gpuCard.smi '--query-gpu=memory.total' '--format=csv,noheader,nounits' 2>$null)[0]; if ($l -match '^\s*(\d+)\s*$') { $vram = [Math]::Round([int]$Matches[1] / 1024.0, 1) } } } catch {}
         $c = New-Object System.Net.Http.HttpClient; $c.Timeout = [TimeSpan]::FromSeconds(30)
         $c.DefaultRequestHeaders.UserAgent.ParseAdd('Northstar-Studio/1.0')
         $fetch = {
@@ -325,7 +325,7 @@ function Handle-Picker($ctx, $m, $path) {
             Send-Json $ctx 200 $r; return $true
         }
         $token = $null; if (Test-Path -LiteralPath $HfTokenFile) { $token = ([IO.File]::ReadAllText($HfTokenFile)).Trim() }
-        Start-Work $PickerScript @($ctx, $PickerCore.ToString(), $rulesTxt, $feature, $Smi, [long](Get-FreeBytes $ModelDirs.image), $token, $PickerCache, $only) | Out-Null
+        Start-Work $PickerScript @($ctx, $PickerCore.ToString(), $rulesTxt, $feature, (Get-GpuCard (Get-GpuSetting)), [long](Get-FreeBytes $ModelDirs.image), $token, $PickerCache, $only) | Out-Null
         return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
