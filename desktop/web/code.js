@@ -336,11 +336,12 @@ const Code = (() => {
   }
   function checkAuth() { probe(ok => { if (ok) { showAuth(false); ensureFrame(); } else showAuth(true); }); }
   // A load that ends on the gate's locked page (sign-in ran out) brings the card back.
-  // The loading screen leaves when frame.js says ready; a page without it (the locked page, an error) ends it here,
+  // The loading screen leaves when frame.js says ready; a page without it (the locked page, an error) ends it here
+  // (after a moment: on a busy PC the frame's load can arrive before frame.js's first message),
   // and so does a page that never says ready.
   function frameLoaded() {
     if (!frameUrl || frameUrl === wsUrl()) return;
-    if (!LD.heard) wsLoadHide(); else LD.stuckT = setTimeout(wsLoadHide, 12000);
+    if (!LD.heard) LD.stuckT = setTimeout(() => { if (!LD.heard) wsLoadHide(); }, 1500); else LD.stuckT = setTimeout(wsLoadHide, 12000);
     probe(ok => { if (!ok) { frameUrl = null; frame.src = 'about:blank'; wsLoadHide(); showAuth(true); } });
   }
   async function signIn(e) {
