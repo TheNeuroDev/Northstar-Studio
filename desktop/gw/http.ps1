@@ -233,7 +233,7 @@ function Inside($base, $rel) {
     # Resolve $base first: a short (8.3) name (what Windows makes of a long folder or user name) would otherwise
     # never match the long name GetFullPath returns below, and every path would be refused.
     $root = [IO.Path]::GetFullPath($base).TrimEnd('\')
-    $full = [IO.Path]::GetFullPath((Join-Path $root ($rel -replace '/', '\')))
+    try { $full = [IO.Path]::GetFullPath((Join-Path $root ($rel -replace '/', '\'))) } catch { return $null }   # not a path at all, like C:\x inside a folder
     if (-not $full.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
     # A junction or symlink inside $base could point anywhere on the PC: walk every component below $root and
     # refuse the path if any existing one is a reparse point.
