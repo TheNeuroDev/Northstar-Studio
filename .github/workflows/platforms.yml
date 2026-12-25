@@ -20,6 +20,12 @@ jobs:
           foreach ($t in 'gpu_test', 'install_test', 'setup_test', 'llm_engine_test', 'energy_rate_test', 'picker_test', 'picker_audio_test', 'gateway_start_test') {
             Write-Host "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File tests\$t.ps1; if ($LASTEXITCODE) { $bad++ } }
           exit $bad
+      - name: The contract test on the real gateway
+        if: always()
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\contract_test.ps1
       - name: What llama.cpp's latest release holds, and which release the installer picks for NVIDIA and AMD
         if: always()
         shell: powershell
@@ -35,7 +41,7 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File tests\vulkan_check.ps1 -Run
           Write-Host "exit $LASTEXITCODE (1 expected here: no graphics card)"; exit 0
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
