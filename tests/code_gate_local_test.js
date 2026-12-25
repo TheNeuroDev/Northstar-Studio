@@ -40,6 +40,7 @@ const hreq = (port, p, { method = 'GET', headers = {}, body } = {}) => new Promi
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ns-gate-local-')); fs.mkdirSync(path.join(root, 'secrets')); fs.mkdirSync(path.join(root, 'config'));
   for (const [f, v] of [['opencode-username.txt', USER], ['opencode-password.txt', PASS], ['opencode-server-key.txt', KEY]]) fs.writeFileSync(path.join(root, 'secrets', f), v);
   fs.writeFileSync(path.join(root, 'config', 'northstar.json'), JSON.stringify({ publicHost: TAILNET }));
+  fs.writeFileSync(path.join(root, 'config', 'tailnet-owner.txt'), 'you@example.test');   // this PC's own tailnet account (the gateway writes it)
   const gate = spawn(BUN, [GATE], { env: { ...process.env, BUN_BE_BUN: '1', NORTHSTAR_ROOT: root, NORTHSTAR_GATE_PORT: String(gatePort), NORTHSTAR_GATEWAY_PORT: String(gwPort), NORTHSTAR_GATE_UPSTREAM: `http://127.0.0.1:${upPort}` }, stdio: ['ignore', 'pipe', 'pipe'] });
   let gateErr = ''; gate.stderr.on('data', d => { gateErr += d; });
   const HOST = `127.0.0.1:${gatePort}`, PAGE = `http://127.0.0.1:${gwPort}`, SELF = `http://${HOST}`, OTHER = `http://127.0.0.1:${gwPort + 1 > 65535 ? gwPort - 1 : gwPort + 1}`;
@@ -91,7 +92,7 @@ const hreq = (port, p, { method = 'GET', headers = {}, body } = {}) => new Promi
     check(locked.status === 401 && !locked.body.includes('frame.js'), `at this PC: signed out still gets nothing (${locked.status})`);
 
     // ---- on the tailnet: tailscale serve keeps the Host (the tailnet name) and says it came over https ----
-    const TS = { host: `${TAILNET}:8443`, 'x-forwarded-proto': 'https' };
+    const TS = { host: `${TAILNET}:8443`, 'x-forwarded-proto': 'https', 'tailscale-user-login': 'you@example.test' };
     const ts = await signin({ ...TS, origin: `https://${TAILNET}` });
     const tset = String(ts.headers['set-cookie'] || ''), tcookie = tset.split(';')[0];
     check(ts.status === 204 && /;\s*Secure/i.test(tset), `tailnet: sign-in works and the cookie stays Secure (${ts.status})`);
@@ -107,13 +108,15 @@ const hreq = (port, p, { method = 'GET', headers = {}, body } = {}) => new Promi
     const via = await signin({ host: HOST, 'x-forwarded-proto': 'https', origin: PAGE });
     check(via.status === 403, `tailnet: a request marked https is never taken for the PC's own page (${via.status})`);
 
-    // ---- tailnet account allow-list (allowedTailnetUsers, PR 90's list): the gate checks it too ----
-    const cfgFile = path.join(root, 'config', 'northstar.json');
-    fs.writeFileSync(cfgFile, '\uFEFF' + JSON.stringify({ publicHost: TAILNET, allowedTailnetUsers: ['you@example.test'] }));   // with a BOM, as PowerShell may save it
-    const as = login => ({ ...TS, ...(login ? { 'tailscale-user-login': login } : {}) });
+    // ---- who may come through the tailnet: this PC's own account by default, plus allowedTailnetUsers; ["*"] = everyone ----
+    const cfgFile = path.join(root, 'config', 'northstar.json'), ownerFile = path.join(root, 'config', 'tailnet-owner.txt');
+    fs.writeFileSync(cfgFile, '\uFEFF' + JSON.stringify({ publicHost: TAILNET, allowedTailnetUsers: ['friend@example.test'] }));   // with a BOM, as PowerShell may save it
+    const as = login => ({ host: `${TAILNET}:8443`, 'x-forwarded-proto': 'https', ...(login ? { 'tailscale-user-login': login } : {}) });
     const okUser = await signin({ ...as('You@Example.test'), origin: `https://${TAILNET}` });
     const ucookie = String(okUser.headers['set-cookie'] || '').split(';')[0];
-    check(okUser.status === 204 && ucookie, `allow-list: a listed account signs in through the tailnet (any letter case) (${okUser.status})`);
+    check(okUser.status === 204 && ucookie, `owner: this PC's own tailnet account signs in (any letter case) (${okUser.status})`);
+    const friend = await signin({ ...as('Friend@example.test'), origin: `https://${TAILNET}` });
+    check(friend.status === 204, `allow-list: a listed account signs in too (${friend.status})`);
     const other = await signin({ ...as('someone@example.test'), origin: `https://${TAILNET}` });
     let oerr = ''; try { oerr = JSON.parse(other.body).error; } catch {}
     check(other.status === 403 && !other.headers['set-cookie'] && /allowedTailnetUsers/.test(oerr) && other.headers['access-control-allow-origin'] === `https://${TAILNET}`,
@@ -128,12 +131,21 @@ const hreq = (port, p, { method = 'GET', headers = {}, body } = {}) => new Promi
     check(stolen.status === 403 && stolenPage.status === 403 && stolenWs.status === 403 && stolenChk.status === 403 && !hits.length,
       `allow-list: another account gets nothing even with a valid cookie: page, API, live connection, check (${stolenPage.status}/${stolen.status}/${stolenWs.status}/${stolenChk.status}; reached: ${hits.join(', ') || 'none'})`);
     const listed = await hreq(gatePort, '/api/session/ses_1/prompt', { method: 'POST', headers: { ...json, ...as('you@example.test'), origin: `https://${TAILNET}:8443`, cookie: ucookie }, body: '{}' });
-    check(listed.status === 200, `allow-list: the listed account's workspace works (${listed.status})`);
+    check(listed.status === 200, `owner: your workspace works (${listed.status})`);
     const atPc = await signin({ host: HOST, origin: PAGE });
-    check(atPc.status === 204, `allow-list: at this PC (no tailnet account) Code still signs in (${atPc.status})`);
+    check(atPc.status === 204, `at this PC (no tailnet account) Code still signs in (${atPc.status})`);
     fs.writeFileSync(cfgFile, JSON.stringify({ publicHost: TAILNET, allowedTailnetUsers: [] }));
+    const shut = await signin({ ...as('someone@example.test'), origin: `https://${TAILNET}` });
+    const mine = await signin({ ...as('you@example.test'), origin: `https://${TAILNET}` });
+    check(shut.status === 403 && mine.status === 204, `default (empty list): only this PC's own account gets in (${shut.status}/${mine.status})`);
+    fs.writeFileSync(cfgFile, JSON.stringify({ publicHost: TAILNET, allowedTailnetUsers: ['*'] }));
     const open = await signin({ ...as('someone@example.test'), origin: `https://${TAILNET}` });
-    check(open.status === 204, `allow-list: an empty list lets every tailnet account in, as before (${open.status})`);
+    check(open.status === 204, `["*"] lets every tailnet account in, as before (${open.status})`);
+    fs.writeFileSync(cfgFile, JSON.stringify({ publicHost: TAILNET }));
+    fs.rmSync(ownerFile);
+    const unknown = await signin({ ...as('you@example.test'), origin: `https://${TAILNET}` });
+    check(unknown.status === 403, `with this PC's account unknown (signed out, tagged) and no list, the tailnet is refused (${unknown.status})`);
+    fs.writeFileSync(ownerFile, 'you@example.test');
 
     // ---- frame.js: it talks to the page around it ----
     const fj = await hreq(gatePort, '/__northstar/frame.js', { headers: { host: HOST } });

@@ -20,6 +20,13 @@ $st = Read-TsStatus '{ "BackendState": "NeedsLogin", "Self": null, "Peer": null 
 Check 'status: not signed in, no devices' ($st.state -eq 'NeedsLogin' -and $st.host -eq '' -and @($st.devices).Count -eq 0)
 Check 'status: text that is not Tailscale JSON gives nothing' ($null -eq (Read-TsStatus 'failed to connect to local tailscaled') -and $null -eq (Read-TsStatus '{"x":1}'))
 
+# ---- this PC's own tailnet account (who gets in through the tailnet by default: gw\agentguard.ps1) ----
+$own = '{ "BackendState": "Running", "Self": { "HostName": "DESKTOP-TEST", "UserID": 12345 }, "User": { "12345": { "ID": 12345, "LoginName": "You@Example.test" }, "678": { "ID": 678, "LoginName": "friend@example.test" } } }'
+Check "owner: the account this PC is signed in with, in lower case" ((Read-TsOwner $own) -eq 'you@example.test')
+Check 'owner: a tagged PC belongs to no account' ((Read-TsOwner '{ "BackendState": "Running", "Self": { "UserID": 9, "Tags": ["tag:server"] }, "User": { "9": { "LoginName": "tagged-devices" } } }') -eq '')
+Check "owner: the tagged-devices placeholder account is nobody's" ((Read-TsOwner '{ "BackendState": "Running", "Self": { "UserID": 9 }, "User": { "9": { "LoginName": "tagged-devices" } } }') -eq '')
+Check 'owner: signed out, unknown user or not JSON gives nothing' (((Read-TsOwner '{ "BackendState": "NeedsLogin", "Self": { "UserID": 12345 }, "User": { "12345": { "LoginName": "you@example.test" } } }') -eq '') -and ((Read-TsOwner '{ "BackendState": "Running", "Self": { "UserID": 1 }, "User": { "2": { "LoginName": "x@example.test" } } }') -eq '') -and ((Read-TsOwner 'not json') -eq ''))
+
 # ---- serve ----
 $sv = Read-TsServe '{ "TCP": { "443": { "HTTPS": true } }, "Web": { "desktop-test.example-tailnet.ts.net:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:1240" } } } } }' 1240
 Check 'serve: 443 to this gateway counts as shared, no funnel' ($sv.shared -and -not $sv.funnel)

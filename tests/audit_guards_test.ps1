@@ -45,12 +45,23 @@ try {
     $FromThisPCWhy = 'a program on this PC through the tailnet name'; $LocalAddrs = @{ set = $null; at = [datetime]::MinValue }
     $Far = '192.0.2.7'   # another device (a documentation address: no NIC of the test machine has it)
     $treq = { param($login, $from = $Far) [pscustomobject]@{ Headers = @{ 'Tailscale-User-Login' = $login; 'X-Forwarded-For' = $from } } }
+    # This PC's own tailnet account (Get-TailnetOwner reads it from tailscale status; stubbed here).
+    $Owner = 'me@example.test'; function Get-TailnetOwner { $script:Owner }
+    $OwnerKicks = 0; function Update-TailnetOwner { $script:OwnerKicks++ }; $TailnetOwner = @{ checked = [datetime]::MinValue }
     $NorthstarCfg = @{}
     $Caller = @{ sid = $OwnSid; name = 'msedge' }; Check 'you at this PC are let in' ((Test-Access (& $treq '')) -eq '')
-    $Caller = @{ sid = $SystemSid; name = 'tailscaled' }; Check 'any tailnet account while the list is empty (as before)' ((Test-Access (& $treq 'friend@example.test')) -eq '')
-    $NorthstarCfg = @{ allowedTailnetUsers = @('Me@Example.test') }
-    Check 'a listed tailnet account is let in (any case)' ((Test-Access (& $treq 'me@example.test')) -eq '')
-    Check 'an unlisted account or a tagged device is refused' (((Test-Access (& $treq 'friend@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    $Caller = @{ sid = $SystemSid; name = 'tailscaled' }
+    Check "empty list: this PC's own tailnet account is let in (any case)" ((Test-Access (& $treq 'Me@Example.test')) -eq '')
+    Check 'empty list: another tailnet account or a tagged device is refused (owner only by default)' (((Test-Access (& $treq 'friend@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    Check 'a refused account makes Northstar read its own tailnet account again (signed in with another one?)' ($OwnerKicks -ge 1)
+    $NorthstarCfg = @{ allowedTailnetUsers = @('Friend@Example.test') }
+    Check 'a listed tailnet account is let in (any case), and the owner still is' (((Test-Access (& $treq 'friend@example.test')) -eq '') -and ((Test-Access (& $treq 'me@example.test')) -eq ''))
+    Check 'an unlisted account or a tagged device is refused' (((Test-Access (& $treq 'stranger@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    $NorthstarCfg = @{ allowedTailnetUsers = @('*') }
+    Check '["*"]: every tailnet account is let in (as before 2026-12-25)' ((Test-Access (& $treq 'stranger@example.test')) -eq '')
+    $NorthstarCfg = @{}; $Owner = ''
+    Check "owner unknown (signed out or a tagged PC) and no list: the tailnet is refused (fails closed)" ((Test-Access (& $treq 'me@example.test')) -ne '')
+    $Owner = 'me@example.test'; $NorthstarCfg = @{ allowedTailnetUsers = @('Me@Example.test') }
     $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }; Check 'another Windows user is refused' ((Test-Access (& $treq 'me@example.test')) -ne '')
     $Caller = @{ sid = $SystemSid; name = 'svchost' }; Check 'another SYSTEM program is refused, even with a forged login' ((Test-Access (& $treq 'me@example.test')) -ne '')
     $NorthstarCfg = @{ allowOtherWindowsUsers = $true }; $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }
