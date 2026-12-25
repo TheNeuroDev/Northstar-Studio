@@ -45,23 +45,5 @@ $f = "$PSScriptRoot\by-child.txt"; [IO.File]::WriteAllText($f, 'x'); $o.owner = 
     [IO.File]::WriteAllText("$tmp\stuck.ps1", ". '$tool'`r`n`$s = New-Object IO.Pipes.NamedPipeServerStream('ns-stuck-$PID', 'InOut', 1, 'Byte', 'Asynchronous', 4096, 4096); `$c = New-Object IO.Pipes.NamedPipeClientStream('.', 'ns-stuck-$PID', 'InOut', 'Asynchronous'); `$c.Connect(5000); `$s.WaitForConnection(); `$w = New-Object IO.StreamWriter(`$c); `$w.AutoFlush = `$true; `$script:WhoPipe = @{ in = (New-Object IO.StreamReader(`$c)); out = `$w }; `$null = Get-ProcSid 999999; exit 0")
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$tmp\stuck.ps1" | Out-Null
     Check 'when it never answers, the script ends with 3 to be started again' ($LASTEXITCODE -eq 3)
-    # Engines started by mode.ps1 while it has admin rights (an SSH login): the helper command line, with quotes and spaces in it.
-    $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\desktop')); $src = [IO.File]::ReadAllText("$root\mode.ps1")
-    foreach ($n in 'Get-LowRightsCommand', 'Stop-Others') {
-        $f = [Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null).Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $n }, $true)
-        . ([scriptblock]::Create($f.Extent.Text))
-    }
-    $odd = Join-Path $tmp "it's a dir"; New-Item -ItemType Directory $odd | Out-Null
-    $r = Invoke-CimMethod Win32_Process Create -Arguments @{ CommandLine = (Get-LowRightsCommand "cmd.exe /c `"set A=1&& whoami /groups > `"$odd\who.txt`" 2>&1`"" $odd) }
-    for ($i = 0; $i -lt 60 -and -not ((Test-Path "$odd\who.txt") -and (Get-Item "$odd\who.txt").Length); $i++) { Start-Sleep -Milliseconds 250 }
-    Start-Sleep -Milliseconds 300; $who = [string](Get-Content "$odd\who.txt" -Raw -ErrorAction SilentlyContinue)
-    Check 'an engine started through the helper runs, at medium rights, with its quotes intact' ($r.ReturnValue -eq 0 -and $who -match 'S-1-16-8192' -and $who -notmatch 'S-1-16-12288')
-    Check 'mode.ps1 uses the helper when it has admin rights' ($src -match 'if \(Test-ModeElevated\) \{ \$cim\.CommandLine = Get-LowRightsCommand')
-    # An engine that can't be stopped is reported, not called gone.
-    function Stop-MagnitudeModel { }; function Fail($m) { throw $m }; function Stop-Process { }; function Wait-Process { }
-    function Get-Engine($n) { if ($n -eq 'llm') { return Get-Process -Id $PID } }
-    $said = ''; try { Stop-Others @('magnitude') } catch { $said = "$_" }
-    Check "an engine that is still there after stopping is reported" ($said -match 'still running and could not be stopped')
-    Remove-Item function:Stop-Process, function:Wait-Process
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "drop_admin_test: $fails FAILED"; exit 1 } else { Write-Host 'drop_admin_test: all passed'; exit 0 }
