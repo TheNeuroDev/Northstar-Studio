@@ -7,9 +7,15 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 public static class NsCaller {
     [DllImport("iphlpapi.dll", SetLastError = true)]
     static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int af, int tableClass, uint reserved);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, int len, out int retLen);
     const int AF_INET = 2, AF_INET6 = 23, TCP_TABLE_OWNER_PID_CONNECTIONS = 4;
     static int Port(uint raw) { return (int)(((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF)); }
     // The process that owns the client end of a loopback connection to serverPort from clientPort; 0 if not found.
@@ -33,6 +39,21 @@ public static class NsCaller {
             return 0;
         } finally { Marshal.FreeHGlobal(buf); }
     }
+    // The SID of the user a process runs as; null if it can't be read.
+    public static string Sid(int pid) {
+        IntPtr p = OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, pid);
+        if (p == IntPtr.Zero) return null;
+        IntPtr tok = IntPtr.Zero;
+        try {
+            if (!OpenProcessToken(p, 0x0008 /* TOKEN_QUERY */, out tok)) return null;
+            int len; GetTokenInformation(tok, 1 /* TokenUser */, IntPtr.Zero, 0, out len);
+            IntPtr info = Marshal.AllocHGlobal(len);
+            try {
+                if (!GetTokenInformation(tok, 1, info, len, out len)) return null;
+                return new SecurityIdentifier(Marshal.ReadIntPtr(info)).Value;
+            } finally { Marshal.FreeHGlobal(info); }
+        } finally { if (tok != IntPtr.Zero) CloseHandle(tok); CloseHandle(p); }
+    }
 }
 '@
 $AgentSandboxFile = "$LlmCfgDir\agent-sandbox.json"
@@ -48,14 +69,14 @@ function Get-AgentSid {
     return $script:AgentGuard.sid
 }
 # '' = fine; otherwise why the request is refused. Fails closed: with the agent user set up, a loopback caller whose
-# user can't be read is refused too (Get-ProcSid, tools\drop-admin.ps1, reads them all, also without admin rights).
+# user can't be read is refused too (the page's own callers, the browser and tailscale serve, are always readable).
 function Test-AgentCaller($req) {
     $sid = Get-AgentSid
     if (-not $sid) { return '' }
     $ep = $req.RemoteEndPoint
     $procId = [NsCaller]::Pid($ep.Port, $req.LocalEndPoint.Port, $ep.AddressFamily -eq 'InterNetworkV6')
     if (-not $procId) { return 'caller not found' }
-    $who = Get-ProcSid $procId
+    $who = [NsCaller]::Sid($procId)
     if (-not $who) { return "caller's user unreadable (process $procId)" }
     if ($who -eq $sid) { return 'Northstar Code agent' }
     return ''
@@ -77,7 +98,7 @@ function Get-CallerInfo($req) {
     $c = $script:AccessPids[$procId]
     if ($c -and ((Get-Date) - $c.at).TotalSeconds -lt 15) { return $c }
     $name = ''; try { $name = [Diagnostics.Process]::GetProcessById($procId).ProcessName } catch {}
-    $c = @{ pid = $procId; sid = Get-ProcSid $procId; name = [string]$name; at = Get-Date }
+    $c = @{ pid = $procId; sid = [NsCaller]::Sid($procId); name = [string]$name; at = Get-Date }
     if ($script:AccessPids.Count -gt 200) { $script:AccessPids.Clear() }
     $script:AccessPids[$procId] = $c
     return $c
@@ -124,7 +145,6 @@ function Test-FromThisPC($req) {
 function Test-Access($req) {
     $c = Get-CallerInfo $req
     if (-not $c -or -not $c.sid) {
-        if ($script:WhoLost) { return 'the part that knows callers is gone (tools\drop-admin.ps1): restart the "Northstar Gateway" task' }
         if (-not $script:AccessUntraced) { $script:AccessUntraced = $true; Log 'access: a caller could not be traced to a Windows user; let in (logged once)' }
         return ''
     }

@@ -134,6 +134,7 @@ A promise is only worth something if it's exact, so here is everything that can 
 | Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your PC |
 | Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and only say what happened unless you turn on details |
 | Your phone and laptop | Off by default. Turned on in the welcome screen (Your way > Phone and laptop access), they reach the page over Tailscale, between your own devices; setting it up signs you in to Tailscale and, if asked, downloads its installer from tailscale.com |
+| Private web search | Off by default. When on, Chat and Code search through SearXNG on your PC, sent out through Tor (or your proxy). Search engines and sites see the words you search for and the pages that are opened, but not your home IP, accounts or cookies. Approved shell commands, add-ons and downloads don't go through it ([docs/SEARCH.md](docs/SEARCH.md)) |
 | The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your PC (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
 
 Your settings, secrets, models and creations live in `C:\Northstar` (or the folder you chose) and never go in git.
@@ -205,6 +206,8 @@ Northstar is glue around other people's open-source work. The template downloads
 | [OpenCode](https://github.com/anomalyco/opencode) | The Code workspace, and Bun inside it runs the sign-in gate | MIT |
 | [llmfit](https://github.com/AlexsJones/llmfit) | Checks your PC and suggests models that fit | MIT |
 | [uv](https://github.com/astral-sh/uv) | Installs Python and each engine's packages | MIT or Apache-2.0 |
+| [SearXNG](https://github.com/searxng/searxng) | Private web search: a search engine on your PC (optional, off by default) | AGPL-3.0 |
+| [Tor](https://www.torproject.org) | Private web search: sends searches and pages out without your home IP (optional) | BSD-3-Clause |
 | [PyTorch](https://github.com/pytorch/pytorch) | Runs the voice and music models on the GPU | BSD-3-Clause |
 | [FFmpeg](https://ffmpeg.org) ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/) Windows build) | Reads and writes audio and video | GPLv3 (this build) |
 
