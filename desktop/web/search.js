@@ -35,15 +35,15 @@ const PrivateSearch = (() => {
     if (field) field.hidden = !cfg;
     if (!cfg) { box.hidden = true; return; }
     box.hidden = false;
-    const main = toggle('Private web search', 'Search the web through a search engine on your desktop, sent out through Tor. Off: Chat doesn\'t search, and Code uses its usual web search.', cfg.enabled && cfg.installed, async (on, i) => {
-      if (on && !cfg.installed) { i.checked = false; toast('Install it on the desktop first (the command is below).', 'info', 4200); return; }
+    const main = toggle('Private web search', 'Search the web through a search engine on your computer, sent out through Tor. Off: Chat doesn\'t search, and Code uses its usual web search.', cfg.enabled && cfg.installed, async (on, i) => {
+      if (on && !cfg.installed) { i.checked = false; toast('Install it on your computer first (the command is below).', 'info', 4200); return; }
       if (on && !await askOutside('Private web search', 'search engines and the sites it opens, through Tor or the route you pick. They see the words you search for, not who sent them')) { i.checked = false; return; }
       save({ enabled: on });
     });
     box.append(main);
     if (!cfg.installed) {
       const n = el('div', 'ps-setup');
-      n.append(el('p', 'preset-note', 'Not installed on the desktop yet. Run this there in PowerShell (about 200 MB: SearXNG and Tor):'));
+      n.append(el('p', 'preset-note', 'Not installed on your computer yet. Run this there in PowerShell (about 200 MB: SearXNG and Tor):'));
       const pre = el('pre', 'ps-cmd'), code = el('code', null, cfg.setup || 'tools\\setup-search.ps1'); pre.append(code);
       const cp = el('button', 'btn sm', 'Copy'); cp.type = 'button';
       cp.onclick = () => navigator.clipboard?.writeText(code.textContent).then(() => toast('Copied.', 'ok', 1600), () => toast('Could not copy', 'error'));

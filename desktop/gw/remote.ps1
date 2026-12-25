@@ -135,7 +135,7 @@ $TsSignInScript = {
         $p.WaitForExit()
         if ($p.ExitCode) {
             $e = Get-TsError ($err.Result + "`n" + $all)
-            if ($e -match 'non-default flags') { $e = 'Tailscale already has its own settings on this PC. Sign in from its icon by the clock, then press Check again.' }
+            if ($e -match 'non-default flags') { $e = 'Tailscale already has its own settings on this computer. Sign in from its icon by the clock, then press Check again.' }
             throw $(if ($e) { $e } else { "Tailscale stopped (code $($p.ExitCode))." })
         }
     } catch { $R.error = $_.Exception.Message }
@@ -168,7 +168,7 @@ $TsShareScript = {
         $p.WaitForExit()
         if ($p.ExitCode) { $e = Get-TsError ($err.Result + "`n" + $all); throw $(if ($e) { $e } else { "Tailscale stopped (code $($p.ExitCode))." }) }
         $st = Read-TsStatus (Invoke-Ts $exe @('status', '--json') 8000).out
-        if (-not $st -or -not $st.host) { throw 'Shared, but this PC''s tailnet name could not be read. Press Check again.' }
+        if (-not $st -or -not $st.host) { throw 'Shared, but this computer''s tailnet name could not be read. Press Check again.' }
         $R.newHost = $st.host
     } catch { $R.error = [string]$_.Exception.Message }
     finally { $R.consentUrl = ''; $R.busy = '' }
@@ -198,7 +198,7 @@ function Handle-Remote($ctx, $m, $path) {
         Start-Work $TsStatusScript @($ctx, $out, $TsExe, $TsLib, [int]$Port, $Remote) | Out-Null; return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
-    if (-not $here) { Send-Json $ctx 403 @{ error = 'Set this up on the PC that runs Northstar, as the Windows user it runs as.' }; return $true }
+    if (-not $here) { Send-Json $ctx 403 @{ error = 'Set this up on the computer that runs Northstar, as the Windows user it runs as.' }; return $true }
     if ($Remote.busy) { Send-Json $ctx 409 @{ error = 'Tailscale is still busy with the last step. Wait for it, then try again.' }; return $true }
     $data = Read-Json $ctx; if ($data -isnot [System.Collections.IDictionary]) { Send-Json $ctx 400 @{ error = 'JSON object expected.' }; return $true }
     $Remote.error = ''

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Northstar Studio</title>
-<meta name="description" content="Images, edits, video, voice, music, chat and code, made on your desktop and reachable anywhere on your tailnet.">
+<meta name="description" content="Images, edits, video, voice, music, chat and code, made on your computer and reachable anywhere on your tailnet.">
 <meta name="theme-color" content="#07070a">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -60,7 +60,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/></svg>
       </button>
       <div class="engine" id="engine" data-state="unknown" role="status" aria-live="polite">
-        <span class="dot"></span><span id="engineText">Connecting<span class="long"> to desktop</span>…</span>
+        <span class="dot"></span><span id="engineText">Connecting<span class="long"> to your computer</span>…</span>
       </div>
       <button class="gpu-btn" id="gpuBtn" type="button" hidden aria-label="Unload the model to free the GPU" title="Unload the model to free the GPU">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/></svg>
@@ -73,9 +73,9 @@
       <div class="canvas is-empty" id="canvas">
         <div class="hero" id="hero">
           <div class="hero-inner">
-            <span class="eyebrow"><i></i><span id="heroEyebrow">Running on your desktop</span></span>
+            <span class="eyebrow"><i></i><span id="heroEyebrow">Running on your computer</span></span>
             <h1 id="heroTitle">Make light<br><em>out of words.</em></h1>
-            <p id="heroText">Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.</p>
+            <p id="heroText">Describe a scene and press Generate. Every image is saved to your computer and waits for you in your gallery.</p>
             <div class="ideas" id="ideas"></div>
           </div>
         </div>
@@ -290,7 +290,7 @@
         <div class="field">
           <div class="label"><span>Voice</span><span id="voiceNote"></span></div>
           <div class="voices" id="voices"></div>
-          <p class="hint">Add your own voice from a clean recording of about 15 seconds. It's stored only on your desktop.</p>
+          <p class="hint">Add your own voice from a clean recording of about 15 seconds. It's stored only on your computer.</p>
         </div>
         <details class="adv">
           <summary>Fine-tuning <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
@@ -376,7 +376,7 @@
           <div class="label"><span>Captions</span><span id="clipStyleNote"></span></div>
           <div class="seg" id="clipStyles" role="group" aria-label="Caption style"></div>
         </div>
-        <p class="hint">Whisper writes the captions, your Chat model picks the moments, and the speaker stays in frame. It all runs on your desktop. A 15-minute video takes a few minutes.</p>
+        <p class="hint">Whisper writes the captions, your Chat model picks the moments, and the speaker stays in frame. It all runs on your computer. A 15-minute video takes a few minutes.</p>
         <div class="note" id="clipNote" hidden></div>
         <div class="field clip-ask">
           <label class="label" for="clipAsk"><span>Instructions for AI</span><small>saved separately for each</small></label>
@@ -439,7 +439,7 @@
           <div class="label"><span>Open a 3D file</span><small>STL, OBJ, 3MF, GLB or STEP</small></div>
           <button class="tool cad-open-btn" id="cadOpenBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Open a file from this device</button>
           <input type="file" id="cadFileInput" accept=".stl,.obj,.3mf,.glb,.step,.stp" hidden>
-          <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your desktop, which converts it and saves it to your gallery.</p>
+          <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your computer, which converts it and saves it to your gallery.</p>
         </div>
         <div class="field" id="cadSizeField" hidden>
           <label class="label" for="cadSize"><span>Longest side</span><small>sets its real size</small></label>
@@ -460,7 +460,7 @@
           <div class="toggles">
             <label class="toggle"><span><b>Show a picture first</b><small>Your Image model makes a quick picture of the prompt, and the mesh build starts only when you press Use this</small></span><input type="checkbox" id="cadPreviewOn"><span class="switch"></span></label>
           </div>
-          <p class="hint">To add a mesh model, set it up on your desktop and list it in config\mesh-models.json (docs/INSTALL.md, step 6d). None comes with the app.</p>
+          <p class="hint">To add a mesh model, set it up on your computer and list it in config\mesh-models.json (docs/INSTALL.md, step 6d). None comes with the app.</p>
           </div>
           <div id="cadCodeSettings">
           <div class="field">
@@ -487,7 +487,7 @@
           </div>
           </div>
         </details>
-        <p class="hint" id="cadFootHint">Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your desktop's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
+        <p class="hint" id="cadFootHint">Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your computer's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
         <div class="note" id="cadNote" hidden></div>
         <div class="cad-preview" id="cadPreview" hidden>
           <img id="cadPreviewImg" alt="Quick picture of your prompt" hidden>
@@ -513,7 +513,7 @@
     <div class="arch-head">
       <div>
         <h2>The <em>gallery</em></h2>
-        <p id="archSub">Everything you make is kept on your desktop.</p>
+        <p id="archSub">Everything you make is kept on your computer.</p>
       </div>
       <div class="arch-tools">
         <div class="filters" id="filters" role="group" aria-label="Show"></div>
@@ -559,9 +559,9 @@
       </div>
       <div class="thread" id="thread">
         <div class="chat-hero" id="chatHero">
-          <span class="eyebrow"><i></i><span id="chatEyebrow">Running on your desktop</span></span>
+          <span class="eyebrow"><i></i><span id="chatEyebrow">Running on your computer</span></span>
           <h1>Think it<br><em>through, privately.</em></h1>
-          <p>Ask anything. The model runs on your own GPU, with nothing sent anywhere. Northstar adds no filter; what it will answer depends on the model you pick. Chats are saved on your desktop.</p>
+          <p>Ask anything. The model runs on your own GPU, with nothing sent anywhere. Northstar adds no filter; what it will answer depends on the model you pick. Chats are saved on your computer.</p>
           <div class="ideas" id="chatIdeas"></div>
           <div class="chat-recent" id="chatRecent"></div>
         </div>
@@ -578,7 +578,7 @@
             <div class="chat-tools">
               <button class="icon-btn" id="attachBtn" type="button" title="Attach a file" aria-label="Attach a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
               <button class="pill" id="thinkBtn" type="button" aria-pressed="false" title="Let the model reason before it answers (slower, better on hard questions)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>Think</button>
-              <button class="pill" id="searchBtn" type="button" aria-pressed="false" hidden title="Search the web privately before answering (through your desktop and Tor)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg><span id="searchBtnText">Search</span></button>
+              <button class="pill" id="searchBtn" type="button" aria-pressed="false" hidden title="Search the web privately before answering (through your computer and Tor)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg><span id="searchBtnText">Search</span></button>
               <div class="model-pick" id="modelPick">
                 <button class="pill" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelPop" title="Switch the model Chat runs on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg><span id="modelBtnName">Local model</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
                 <div class="model-pop" id="modelPop" hidden>
@@ -605,7 +605,7 @@
               <button class="send" id="sendBtn" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg></button>
             </div>
           </div>
-          <div class="chat-foot">Runs on your desktop's GPU · Enter to send, Shift+Enter for a new line</div>
+          <div class="chat-foot">Runs on your computer's GPU · Enter to send, Shift+Enter for a new line</div>
         </div>
       </div>
     </section>
@@ -614,7 +614,7 @@
   <main class="view codev" id="codeView" aria-label="Code">
     <div class="seg code-pane" id="codePane" role="group" aria-label="Projects or Voice Control"><button type="button" data-pane="projects" aria-pressed="true">Projects</button><button type="button" data-pane="voice" aria-pressed="false">Voice Control</button></div>
     <section class="vc" id="voiceControl" aria-label="Voice Control">
-      <div class="vc-head"><div><h2>Voice Control</h2><p>Freefall looks at your computer's screen and plans the clicks and typing for a task. Your desktop's model does the thinking. For now this tab shows whether everything is ready; running tasks from it comes later.</p></div><button class="icon-btn" id="vcGear" type="button" aria-label="Voice Control settings" title="Settings" aria-expanded="false" aria-controls="vcSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button></div>
+      <div class="vc-head"><div><h2>Voice Control</h2><p>Freefall looks at your computer's screen and plans the clicks and typing for a task. The host computer's model does the thinking. For now this tab shows whether everything is ready; running tasks from it comes later.</p></div><button class="icon-btn" id="vcGear" type="button" aria-label="Voice Control settings" title="Settings" aria-expanded="false" aria-controls="vcSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button></div>
       <div class="vc-settings" id="vcSettings" hidden>
         <label class="toggle"><span><b>Keep phones and tablets out</b><small>They get a pop-up instead, so nobody starts a run on a screen they can't see</small></span><input type="checkbox" id="vcPhoneCheck" checked><span class="switch"></span></label>
         <label class="toggle"><span><b>Freefall's model</b><small>A small one that fits on the graphics card answers in about a second. It takes turns with Chat and Code's model</small></span><span class="sel"><select id="vcModel" aria-label="Freefall's model"><option value="">Same as Chat</option></select></span></label>
@@ -627,9 +627,9 @@
       <details class="vc-setup" id="vcSetup"><summary>Setup</summary><ol class="vc-steps" id="vcSteps"></ol></details>
     </section>
     <section class="code-hero">
-      <span class="eyebrow"><i></i><span id="codeEyebrow">OpenCode · on your desktop</span></span>
+      <span class="eyebrow"><i></i><span id="codeEyebrow">OpenCode · on your computer</span></span>
       <h1>Build it<br><em>with an agent.</em></h1>
-      <p>A coding agent that reads, edits and runs your projects on the desktop. Plan, build and hand work to sub-agents, all on your own GPU.</p>
+      <p>A coding agent that reads, edits and runs your projects on your computer. Plan, build and hand work to sub-agents, all on your own GPU.</p>
       <div class="code-cta">
         <button class="go" id="codeNew" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New project</button>
         <div class="note info" id="codeNote" hidden></div>
@@ -645,7 +645,7 @@
     <div class="proj-grid" id="projGrid"></div>
     <details class="tips-wrap" id="codeTips"><summary>How it works</summary>
     <div class="tips">
-      <div class="tip"><b>One folder per project</b>Each project is its own folder in <code id="tipRoot">C:\Northstar\Code</code> on the desktop, and the agent can only touch that folder. Start each new piece of work with New project. Its files show up in Artifacts and Preview.</div>
+      <div class="tip"><b>One folder per project</b>Each project is its own folder in <code id="tipRoot">C:\Northstar\Code</code> on your computer, and the agent can only touch that folder. Start each new piece of work with New project. Its files show up in Artifacts and Preview.</div>
       <div class="tip"><b>Sign in once</b>The workspace asks you to sign in the first time on each device.</div>
       <div class="tip"><b>Files and GitHub</b>Drop files or folders on the workspace bar to upload them into the open project, or start a project from a folder or a public GitHub repo. Paste a GitHub link into a chat and the agent can read it too.</div>
     </div>
@@ -688,7 +688,7 @@
             <span class="mark ws-load-mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span>
             <b class="ws-load-title" id="wsLoadTitle">Opening your workspace</b>
             <div class="ws-load-bar" id="wsLoadBar" role="progressbar" aria-label="Loading the workspace" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
-            <small class="ws-load-text" id="wsLoadText">Connecting to your desktop</small>
+            <small class="ws-load-text" id="wsLoadText">Connecting to your computer</small>
           </div>
         </div>
         <section class="ws-pane art" id="wsArt" role="tabpanel" aria-label="Artifacts" hidden>
@@ -724,7 +724,7 @@
               <div class="ps-box" id="agSearchBox" hidden></div>
             </div>
             <div class="ag-addons">
-              <div class="ag-addons-head"><span><b>What the agent knows</b><small>Added to every chat and stays on this PC. Longer text makes replies start a little slower.</small></span></div>
+              <div class="ag-addons-head"><span><b>What the agent knows</b><small>Added to every chat and stays on this computer. Longer text makes replies start a little slower.</small></span></div>
               <div class="toggles">
                 <label class="toggle"><span><b>Work habits</b><small>Read before changing, check its work, say plainly what it didn't check.</small></span><input type="checkbox" id="agHabits"><span class="switch"></span></label>
                 <label class="toggle"><span><b>Split big jobs</b><small>A job with several parts gets a plan file, and each part its own helper chat with a fresh memory. Slower to start, but long jobs don't lose their place.</small></span><input type="checkbox" id="agBigJobs"><span class="switch"></span></label>
@@ -734,7 +734,7 @@
                   <label><span>Chat compactions without a change before it stops the run</span><input class="text-input" type="number" id="agLoopCompactions" inputmode="numeric" min="1" max="99" step="1"></label>
                 </div>
                 <label class="toggle"><span><b>Up-to-date summaries</b><small>When a chat fills the model's memory, it is summarized right then, so it keeps up with the latest work. Pauses the chat for about a minute each time. Off: written early, with no pause, but it can miss recent work.</small></span><input type="checkbox" id="agFresh"><span class="switch"></span></label>
-                <label class="toggle"><span><b>Tell it about this PC</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Tell it about this computer</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
                 <label class="toggle"><span><b>Search earlier chats</b><small>The agent can look up what was tried and decided in your earlier Code chats, in every project. Off: each chat starts with only its memory notes.</small></span><input type="checkbox" id="agPastChats"><span class="switch"></span></label>
               </div>
               <div id="agMemBox">
@@ -753,7 +753,7 @@
               <div class="toggles" id="agMcp"></div>
             </div>
             <div class="ag-addons">
-              <div class="ag-addons-head"><span><b>Skills</b><small>Instructions the agent loads only when a task needs them. Built-ins come with Northstar; yours stay on this PC and are never in git.</small></span><button class="btn" id="agSkillNew" type="button">New</button></div>
+              <div class="ag-addons-head"><span><b>Skills</b><small>Instructions the agent loads only when a task needs them. Built-ins come with Northstar; yours stay on this computer and are never in git.</small></span><button class="btn" id="agSkillNew" type="button">New</button></div>
               <div class="toggles" id="agSkills"></div>
               <div class="skill-edit" id="agSkillEdit" hidden>
                 <input class="text-input" id="agSkillName" type="text" placeholder="Skill name, e.g. my-deploy" autocomplete="off" spellcheck="false" maxlength="60" aria-label="Skill name">
@@ -765,16 +765,16 @@
               <div class="ag-addons-head"><span><b>Advanced</b><small>Safety switches. The red ones are dangerous: read what they do first.</small></span></div>
               <div class="toggles">
                 <label class="toggle"><span><b>Explain every shell command</b><small>The agent says in plain words what a command does before you approve it. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
-                <label class="toggle danger"><span><b id="agNoFenceTitle">Let file tools work outside the project</b><small id="agNoFenceNote">Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b id="agNoFenceTitle">Let file tools work outside the project</b><small id="agNoFenceNote">Dangerous. The agent's file tools can read and edit files anywhere on this computer. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
                 <label class="toggle danger" id="agAdminRow" hidden><span><b>Give the agent administrator rights</b><small id="agAdminNote">Most dangerous. With the switch above on, the agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.</small></span><input type="checkbox" id="agAdmin"><span class="switch"></span></label>
                 <label class="toggle danger" id="agFetchFreeRow"><span><b>Open web pages without asking</b><small>Dangerous. The agent opens pages and links without your OK. A page can carry instructions that trick it, and the address it opens can carry what it read to that site.</small></span><input type="checkbox" id="agFetchFree"><span class="switch"></span></label>
-                <label class="toggle danger"><span><b>Approve all shell commands automatically</b><small>Dangerous. Commands run without your OK and can read, change or delete files anywhere on this PC, not only in the project.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b>Approve all shell commands automatically</b><small>Dangerous. Commands run without your OK and can read, change or delete files anywhere on this computer, not only in the project.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
               </div>
               <p class="ag-wall" id="agWall"></p>
               <div class="ag-folders" id="agFoldersBox" hidden>
                 <div class="ag-addons-head"><span><b>Extra folders</b><small>Folders outside Code the agent may use. Windows enforces this list.</small></span></div>
                 <div class="toggles" id="agFolders"></div>
-                <div class="mem-add"><input class="text-input" id="agFolderNew" type="text" placeholder="Folder on the desktop, e.g. D:\Photos" autocomplete="off" spellcheck="false"><button class="btn inline" id="agFolderAdd" type="button">Add</button></div>
+                <div class="mem-add"><input class="text-input" id="agFolderNew" type="text" placeholder="Folder on your computer, e.g. D:\Photos" autocomplete="off" spellcheck="false"><button class="btn inline" id="agFolderAdd" type="button">Add</button></div>
               </div>
             </div>
             <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
@@ -816,15 +816,15 @@
   <div class="boot-card">
     <div class="orb"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></div>
     <span class="eyebrow"><i></i><span>Offline</span></span>
-    <h2 id="bootTitle">Can't reach <em>your desktop.</em></h2>
-    <p>Check that the desktop is on and that Tailscale is connected on this device.</p>
+    <h2 id="bootTitle">Can't reach <em>your computer.</em></h2>
+    <p>Check that your computer is on and that Tailscale is connected on this device.</p>
     <div class="row"><button class="btn" id="bootBack" type="button">Back to Studio</button></div>
   </div>
 </div>
 
   <footer class="foot">
-    <span><span data-brand>Northstar</span> Studio · everything runs on your own desktop</span>
-    <span>Saved on the desktop in <code>C:\Northstar\Studio</code></span>
+    <span><span data-brand>Northstar</span> Studio · everything runs on your own computer</span>
+    <span>Saved on your computer in <code>C:\Northstar\Studio</code></span>
   </footer>
 </div>
 
@@ -944,14 +944,14 @@
     <div class="field mcp-own"><div class="label"><span>Your own add-on</span><small>any MCP server</small></div>
       <div class="seg" id="mcpKind" role="group" aria-label="Where it runs">
         <button type="button" data-kind="remote" aria-pressed="true">Server address</button>
-        <button type="button" data-kind="local" aria-pressed="false">Program on this PC</button>
+        <button type="button" data-kind="local" aria-pressed="false">Program on this computer</button>
       </div>
       <input class="text-input" id="mcpName" type="text" maxlength="40" placeholder="Name, e.g. my-docs" autocomplete="off" spellcheck="false" autocapitalize="none">
       <input class="text-input" id="mcpUrl" type="url" placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="url">
       <input class="text-input" id="mcpCmd" type="text" placeholder="Command, e.g. npx -y some-mcp-server" autocomplete="off" spellcheck="false" autocapitalize="none" hidden>
       <input class="text-input" id="mcpKeyEnv" type="text" maxlength="64" placeholder="Key variable it reads (optional), e.g. MY_API_KEY" autocomplete="off" spellcheck="false" autocapitalize="characters" hidden>
       <input class="text-input" id="mcpKey" type="password" placeholder="Key or token (optional)" autocomplete="off" spellcheck="false">
-      <p class="preset-note" id="mcpNote">Its tools ask you before each use. A key is saved on the desktop (secrets folder) and never shown again. Servers that need a browser sign-in aren't supported yet.</p></div>
+      <p class="preset-note" id="mcpNote">Its tools ask you before each use. A key is saved on your computer (secrets folder) and never shown again. Servers that need a browser sign-in aren't supported yet.</p></div>
     <div class="note" id="mcpErr" hidden></div>
     <button class="btn primary inline" id="mcpAddOwn" type="button" disabled>Add this add-on</button>
   </div>
@@ -962,7 +962,7 @@
   <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px">
     <p class="preset-note" id="keyHow"></p>
     <input class="text-input" id="keyVal" type="password" placeholder="Paste the key or token" autocomplete="off" spellcheck="false" autocapitalize="none">
-    <p class="preset-note">Saved on the desktop in the secrets folder, readable only by you. Northstar never shows it again or puts it in a settings file.</p>
+    <p class="preset-note">Saved on your computer in the secrets folder, readable only by you. Northstar never shows it again or puts it in a settings file.</p>
     <div class="note" id="keyErr" hidden></div>
     <div class="sheet-actions"><button class="btn" id="keyRemove" type="button" hidden>Remove key</button><button class="btn primary inline" id="keySave" type="button" disabled>Save key</button></div>
   </div>
@@ -971,7 +971,7 @@
 <dialog class="sheet" id="searchSheet" aria-labelledby="searchTitle">
   <div class="sheet-head"><h3 id="searchTitle">Search <em>privately?</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px">
-    <p class="preset-note">These words go to search engines through your desktop and Tor (or the route you picked). They see the words, not who sent them, so leave out names and personal details.</p>
+    <p class="preset-note">These words go to search engines through your computer and Tor (or the route you picked). They see the words, not who sent them, so leave out names and personal details.</p>
     <input class="text-input" id="searchQ" type="text" maxlength="400" autocomplete="off" aria-label="Search words">
     <p class="preset-note" id="searchPagesNote"></p>
     <div class="sheet-actions"><button class="btn" id="searchSkip" type="button">Don't search</button><button class="btn primary inline" id="searchGo" type="button">Search</button></div>
@@ -995,7 +995,7 @@
 <dialog class="sheet priv-sheet" id="vcPhone" aria-labelledby="vcPhoneTitle">
   <div class="sheet-head"><h3 id="vcPhoneTitle">Voice Control</h3></div>
   <div class="sheet-body">
-    <p class="priv-lead">Voice Control isn't supported on mobile. Open <span data-brand>Northstar</span> on your laptop or desktop to use it.</p>
+    <p class="priv-lead">Voice Control isn't supported on mobile. Open <span data-brand>Northstar</span> on a computer to use it.</p>
     <div class="sheet-actions"><button class="btn primary inline" id="vcPhoneOk" type="button">OK</button></div>
   </div>
 </dialog>
@@ -1045,15 +1045,15 @@
     <!-- Order: what you use most first (the models in use and how to change them), adding models, then what's on the
          disk, then the rare and risky things (setup, uninstall). models.js fills each list. -->
     <section id="mdLlmEngSec"><h4>Chat &amp; Code</h4><div id="mdLlmEngine" class="md-engine"></div><b class="md-sub">Models</b><div id="mdLlm" class="md-list"></div></section>
-    <section><h4>Image &amp; video models</h4><button type="button" class="btn" id="mdFindImage">Find an image or video model for this PC</button><div id="mdImage" class="md-list"></div></section>
+    <section><h4>Image &amp; video models</h4><button type="button" class="btn" id="mdFindImage">Find an image or video model for this computer</button><div id="mdImage" class="md-list"></div></section>
     <section id="mdEngSec" hidden><h4>Voice, music &amp; Clip models</h4><div id="mdEngines" class="md-list"></div></section>
     <section class="md-add"><h4>Add a model</h4>
       <div class="seg" id="mdKind" role="group" aria-label="Model type"><button type="button" data-kind="llm" aria-pressed="true">Chat / Code</button><button type="button" data-kind="image" aria-pressed="false">Image</button></div>
-      <details class="md-fitbox" id="mdFitBox"><summary>Suggested for this PC</summary><div id="mdFit"></div></details>
+      <details class="md-fitbox" id="mdFitBox"><summary>Suggested for this computer</summary><div id="mdFit"></div></details>
       <label class="md-field" id="mdFolderRow" hidden>Folder <select id="mdFolder" class="text-input"></select></label>
       <div class="md-field md-url"><input id="mdUrl" class="text-input" type="url" placeholder="https://huggingface.co/…/resolve/main/model.gguf" aria-label="Download link"><button class="btn primary" id="mdGo" type="button" disabled>Download</button></div>
       <small class="md-note" id="mdHfBrowse"><a href="https://huggingface.co/models?library=gguf&amp;sort=trending" target="_blank" rel="noopener noreferrer">Browse GGUF models on Hugging Face</a>, open one's Files tab and paste a .gguf file's link above.</small>
-      <small class="md-note" id="mdHfNote" hidden>Gated Hugging Face models need a token in secrets\huggingface-token.txt on the desktop.</small>
+      <small class="md-note" id="mdHfNote" hidden>Gated Hugging Face models need a token in secrets\huggingface-token.txt on your computer.</small>
       <div class="md-field"><button class="btn" id="mdUpload" type="button">Upload a file from this device</button><input id="mdFile" type="file" hidden></div>
       <div class="md-row md-dl" id="mdUpRow" hidden><div class="md-t"><small id="mdUpInfo"></small><div class="md-bar"><i id="mdUpBar"></i></div></div><button class="btn" id="mdUpCancel" type="button">Cancel</button></div>
       <div id="mdDownloads" class="md-list"></div>
@@ -1061,7 +1061,7 @@
     <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
     <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
       <div class="md-end"><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button></div>
-      <small class="md-note">Setup shows this PC's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
+      <small class="md-note">Setup shows this computer's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
     </section>
   </div>
 </dialog>
@@ -1127,7 +1127,7 @@
   <div class="sheet-head"><h3>Your <em>memory</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body mem-body">
     <div class="toggles">
-      <label class="toggle"><span><b>Use memory</b><small>Notes here are given to the model in every chat, and to Northstar Code. Kept on your PC.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
+      <label class="toggle"><span><b>Use memory</b><small>Notes here are given to the model in every chat, and to Northstar Code. Kept on your computer.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
       <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself, and files each under a topic.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
     </div>
     <p class="mem-off" id="memOff" hidden></p>

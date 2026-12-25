@@ -6,22 +6,22 @@
 
 | What | Where | Made by |
 |---|---|---|
-| Northstar Code (OpenCode) password | `C:\Northstar\Engine\secrets\opencode-password.txt` (desktop) | `setup-code.ps1` makes a random one |
+| Northstar Code (OpenCode) password | `C:\Northstar\Engine\secrets\opencode-password.txt` (host computer) | `setup-code.ps1` makes a random one |
 | Northstar Code username (optional, default `opencode`) | `C:\Northstar\Engine\secrets\opencode-username.txt` | you, or `scripts\set-opencode-login.ps1` |
 | OpenCode's own server key (new random one at every start; only the gate uses it) | `C:\Northstar\Engine\secrets\opencode-server-key.txt` | `mode.ps1`, automatically |
 | Code sign-in sessions (hashes only) | `C:\Northstar\Engine\secrets\code-gate-sessions.txt` | the gate, automatically |
-| Desktop tailnet name | `C:\Northstar\Engine\config\northstar.json` → `publicHost` | you (copy `desktop\config\northstar.example.json`) |
+| Host computer tailnet name | `C:\Northstar\Engine\config\northstar.json` → `publicHost` | you (copy `desktop\config\northstar.example.json`) |
 | Laptop settings: page URL, SSH target, laptop folder | `northstar.config.json` in the repo root (gitignored) | you (copy `northstar.config.example.json`) |
-| SSH key (laptop → desktop) | your Windows user's `.ssh` + ssh-agent | `ssh-keygen`, then add the public key to the desktop's `authorized_keys` |
+| SSH key (laptop → host computer) | your Windows user's `.ssh` + ssh-agent | `ssh-keygen`, then add the public key to the host computer's `authorized_keys` |
 | Electricity rate (cost tracker) | `C:\Northstar\Engine\config\electricity.json` | the page (Cost panel) |
-| GitHub token for the Code GitHub add-on (optional) | `C:\Northstar\Engine\secrets\github-token.txt` (desktop), one line | you (see below) |
-| Voice Control key (optional): lets Freefall on your laptop use the Chat model, nothing else | desktop: only its SHA-256, `C:\Northstar\Engine\secrets\voice-control-key.txt`; laptop: `northstar.config.json` → `voiceControl.key` (gitignored) | Code > Voice Control > Make a key |
-| Key for a Code add-on (optional, one per add-on) | `C:\Northstar\Engine\secrets\mcp-<name>-token.txt` (desktop), one line | you (see below) |
+| GitHub token for the Code GitHub add-on (optional) | `C:\Northstar\Engine\secrets\github-token.txt` (host computer), one line | you (see below) |
+| Voice Control key (optional): lets Freefall on your laptop use the Chat model, nothing else | host computer: only its SHA-256, `C:\Northstar\Engine\secrets\voice-control-key.txt`; laptop: `northstar.config.json` → `voiceControl.key` (gitignored) | Code > Voice Control > Make a key |
+| Key for a Code add-on (optional, one per add-on) | `C:\Northstar\Engine\secrets\mcp-<name>-token.txt` (host computer), one line | you (see below) |
 | Hugging Face / other API tokens | your user profile (for example `huggingface-cli login`) | you |
 
 ## Set up the Code login
 
-1. On the desktop: `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1` (makes a random password).
+1. On the host computer: `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-code.ps1` (makes a random password).
 2. To pick your own login from the laptop: `powershell -ExecutionPolicy Bypass -File scripts\set-opencode-login.ps1`.
    It asks for the username and password, sends them over SSH on stdin (never on a command line or in a laptop file), and restarts OpenCode.
 

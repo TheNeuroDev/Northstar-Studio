@@ -114,7 +114,7 @@ $SystemSid = 'S-1-5-18'
 # a client sent): when that is one of this PC's own addresses, the request came from a program here. With the agent
 # user set up, those are refused (at this PC the page is http://127.0.0.1:1240). "allowTailnetFromThisPC": true in
 # config\northstar.json lets them in again.
-$FromThisPCWhy = 'a program on this PC through the tailnet name'
+$FromThisPCWhy = 'a program on this computer through the tailnet name'
 $LocalAddrs = @{ set = $null; at = [datetime]::MinValue }
 function Addr-Key([Net.IPAddress]$a) {
     if ($a.IsIPv4MappedToIPv6) { $a = $a.MapToIPv4() }
@@ -128,7 +128,7 @@ function Get-LocalAddrs {
         foreach ($ni in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
             foreach ($u in $ni.GetIPProperties().UnicastAddresses) { [void]$s.Add((Addr-Key $u.Address)) }
         }
-    } catch { Log "access: could not list this PC's addresses ($($_.Exception.Message))" }
+    } catch { Log "access: could not list this computer's addresses ($($_.Exception.Message))" }
     $script:LocalAddrs.set = $s; $script:LocalAddrs.at = Get-Date
     return $s
 }

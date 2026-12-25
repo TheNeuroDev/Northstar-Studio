@@ -258,7 +258,7 @@ function gateway(S) {
     await page.click('#uninstallSheet [data-close]');
     S.un.here = false; S.sent.length = 0;
     await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');
-    ok(await page.locator('#unDo').isHidden() && /PC that runs it/.test(await page.textContent('#unLead')) && /uninstall\.ps1/.test(await page.textContent('#unCmd')) && !S.sent.length, `${sz}: away from the PC it shows only the command, and sends nothing`);
+    ok(await page.locator('#unDo').isHidden() && /computer that runs it/.test(await page.textContent('#unLead')) && /uninstall\.ps1/.test(await page.textContent('#unCmd')) && !S.sent.length, `${sz}: away from the PC it shows only the command, and sends nothing`);
     await page.click('#uninstallSheet [data-close]');
     S.un.here = true; S.un.admin = false;
     await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');

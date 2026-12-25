@@ -5,7 +5,7 @@
 'use strict';
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
-  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
+  const STEPS = [['Welcome', hello], ['Your computer', pc], ['Your model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
   let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
@@ -13,7 +13,7 @@ const Setup = (() => {
 
   async function open(opts = {}) {
     again = !!opts.again; feature = opts.feature || ''; step = Math.max(0, STEPS.findIndex(x => x[1].name === opts.step)); name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
-    box.replaceChildren(el('p', 'wc-wait', 'Checking this PC…'));
+    box.replaceChildren(el('p', 'wc-wait', 'Checking this computer…'));
     try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); sizes(); }
     catch (e) {
       const retry = btn('Try again', () => open({ again })), later = btn('Close', hide);
@@ -79,7 +79,7 @@ const Setup = (() => {
     body.classList.add('wc-hello');
     const art = el('div'); art.innerHTML = SKY; body.append(art.firstChild);
     const h = el('h2'); h.id = 'wcTitle'; h.append('Welcome to ', el('em', null, 'Northstar'));
-    body.append(h, el('p', 'wc-note', 'Images, voice, music, chat and code, all on your own PC. This takes a few minutes. Skip anything: you can change it all later.'));
+    body.append(h, el('p', 'wc-note', 'Images, voice, music, chat and code, all on your own computer. This takes a few minutes. Skip anything: you can change it all later.'));
     const row = el('div', 'wc-colors'), own = el('label', 'wc-color wc-own'), pickOwn = el('input'), mid = el('span', null, '+');
     const preset = hex => COLORS.some(([h]) => h === hex);
     const mark = () => { for (const b of $$('button', row)) b.setAttribute('aria-pressed', b.dataset.hex === info.accent); own.classList.toggle('on', !preset(info.accent)); pickOwn.value = info.accent || '#ff5d8f'; };
@@ -94,7 +94,7 @@ const Setup = (() => {
   // is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't has Add,
   // which opens the steps to add it (the page can't install: that needs Install.cmd or a script on the PC).
   function pc(body) {
-    title(body, 'Your PC', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · '));
+    title(body, 'Your computer', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · '));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
       const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = c.ok; r.dataset.part = c.key;
@@ -128,7 +128,7 @@ const Setup = (() => {
   const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger'], ['video', 'Video', 'makes short clips'],
     ['music', 'Music', 'makes songs'], ['voice', 'Voice', 'reads text aloud']];
   function studio(body) {
-    title(body, 'Pick your Studio models', 'Each Studio feature runs its own model. These are current models that fit this PC, found when you open a section. Pick one, or skip a feature and add it later.');
+    title(body, 'Pick your Studio models', 'Each Studio feature runs its own model. These are current models that fit this computer, found when you open a section. Pick one, or skip a feature and add it later.');
     const parts = FEATURES.map(([key, name, what]) => {
       const d = el('details', 'wc-more pk-feature'), s = el('summary'), note = el('small', null, what), box = el('div');
       s.append(name, note); d.append(s, box); d.dataset.feature = key;
@@ -143,10 +143,10 @@ const Setup = (() => {
     const first = parts.find(d => d.dataset.feature === feature) || parts[0]; feature = ''; first.open = true;
   }
   function model(body) {
-    title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');
+    title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this computer. It is used as soon as it has downloaded.');
     const have = models.llm.files.filter(f => !f.vision), now = el('div', 'md-list');
     if (have.length) {
-      body.append(el('h3', null, 'Already on this PC'), now);
+      body.append(el('h3', null, 'Already on this computer'), now);
       for (const f of have) {
         const r = el('div', 'md-row'), t = el('div', 'md-t'), acts = el('div', 'md-acts');
         t.append(el('b', null, f.path.replace(/(-00001-of-\d{5})?\.gguf$/i, '')), el('small', null, [GB(f.bytes), f.used.length ? 'In use: ' + f.used.join(', ') : ''].filter(Boolean).join(' · ')));
@@ -157,7 +157,7 @@ const Setup = (() => {
       }
     }
     const fit = el('div');
-    body.append(el('h3', null, 'Suggested for this PC'), fit,
+    body.append(el('h3', null, 'Suggested for this computer'), fit,
       // Advanced: Manage's Add a model, with every model llmfit rates, a file picker, a download link and upload.
       btn('Find a model on Hugging Face', () => { const s = $('#modelsSheet'); s.addEventListener('close', async () => { try { models = await req('/gw/models'); } catch {} if (!box.hidden && step === 2) draw(); }, { once: true }); Models.open(); const f = $('#mdFitBox'); if (f && !f.open) f.open = true; }));
     Fit.mount(fit, { use: 'chat,code', simple: true, onStarted: () => { step = 3; draw(); } });
@@ -179,9 +179,9 @@ const Setup = (() => {
     if (mem) {
       const auto = toggle('Save memories automatically', 'The model saves things worth keeping by itself.', mem.auto, on => post('/gw/memory/auto', { on }));
       auto.hidden = !mem.enabled;
-      body.append(toggle('Use memory', 'Notes the model is given in every chat. Kept on your PC.', mem.enabled, async on => { await post('/gw/memory/enabled', { on }); auto.hidden = !on; }), auto);
+      body.append(toggle('Use memory', 'Notes the model is given in every chat. Kept on your computer.', mem.enabled, async on => { await post('/gw/memory/enabled', { on }); auto.hidden = !on; }), auto);
     }
-    if (code) body.append(toggle('Code may search the web', 'Search terms leave your PC.', code.websearch, on => post('/gw/code/settings', { websearch: on })),
+    if (code) body.append(toggle('Code may search the web', 'Search terms leave your computer.', code.websearch, on => post('/gw/code/settings', { websearch: on })),
       toggle('Code may open web pages', 'It reads links you paste and pages it finds.', code.webfetch, on => post('/gw/code/settings', { webfetch: on })));
     // Electricity: one box, so the price and what to count read as part of the cost, not as settings of their own.
     if (cost && cost.rate) {
@@ -273,28 +273,28 @@ const Setup = (() => {
     function fill() {
       const parts = [], again = btn('Check again', refresh);
       if (r.error) parts.push(el('p', 'wc-tn bad', r.error));
-      if (r.funnel) parts.push(el('p', 'wc-tn bad', 'Tailscale Funnel is on for this PC, so something on it may be open to the whole internet. Northstar never needs that: run "tailscale funnel reset" on this PC.'));
+      if (r.funnel) parts.push(el('p', 'wc-tn bad', 'Tailscale Funnel is on for this computer, so something on it may be open to the whole internet. Northstar never needs that: run "tailscale funnel reset" on this computer.'));
       if (r.state === 'none') {
         if (r.busy === 'install') parts.push(line('Installing Tailscale. This takes a minute or two…'));
-        else if (r.here && r.admin) parts.push(line('Step 1 of 3: install Tailscale on this PC. It is free for personal use.'), acts(btn('Install Tailscale', () => act('/gw/remote/install'), 'btn primary'), again));
-        else parts.push(line('Step 1 of 3: install Tailscale on this PC from ', link('tailscale.com/download', 'https://tailscale.com/download'), '. It asks for administrator rights once.'), acts(again));
-      } else if (!r.here && !r.shared) parts.push(line('Set this up on the PC that runs Northstar.'), acts(again));
+        else if (r.here && r.admin) parts.push(line('Step 1 of 3: install Tailscale on this computer. It is free for personal use.'), acts(btn('Install Tailscale', () => act('/gw/remote/install'), 'btn primary'), again));
+        else parts.push(line('Step 1 of 3: install Tailscale on this computer from ', link('tailscale.com/download', 'https://tailscale.com/download'), '. It asks for administrator rights once.'), acts(again));
+      } else if (!r.here && !r.shared) parts.push(line('Set this up on the computer that runs Northstar.'), acts(again));
       else if (r.state === 'NeedsLogin' || r.state === 'NoState') {
         if (r.busy === 'signin' && r.authUrl) parts.push(qrRow(r.authUrl, ol(['Scan this code with your phone\'s camera to sign in there, or ', link('open the sign-in page here', r.authUrl), '.'],
           ['Sign in with Google, Apple, Microsoft or GitHub. The first sign-in makes your free personal Tailscale network.']), acts(again)));
         else if (r.busy === 'signin') parts.push(line('Starting the sign-in…'));
-        else parts.push(line('Step 2 of 3: sign this PC in to Tailscale.'), acts(btn('Sign in', () => act('/gw/remote/signin'), 'btn primary'), again));
-      } else if (r.state === 'NeedsMachineAuth') parts.push(line('Your Tailscale account has to approve this PC first: open ', link('Machines in the Tailscale admin console', 'https://login.tailscale.com/admin/machines'), '.'), acts(again));
-      else if (r.state === 'Stopped') parts.push(line('Tailscale is turned off on this PC. Turn it on from its icon by the clock, then check again.'), acts(again));
-      else if (r.state !== 'Running') parts.push(line(r.state === 'unknown' ? 'Tailscale could not be read on this PC.' : 'Tailscale is starting…'), acts(again));
+        else parts.push(line('Step 2 of 3: sign this computer in to Tailscale.'), acts(btn('Sign in', () => act('/gw/remote/signin'), 'btn primary'), again));
+      } else if (r.state === 'NeedsMachineAuth') parts.push(line('Your Tailscale account has to approve this computer first: open ', link('Machines in the Tailscale admin console', 'https://login.tailscale.com/admin/machines'), '.'), acts(again));
+      else if (r.state === 'Stopped') parts.push(line('Tailscale is turned off on this computer. Turn it on from its icon by the clock, then check again.'), acts(again));
+      else if (r.state !== 'Running') parts.push(line(r.state === 'unknown' ? 'Tailscale could not be read on this computer.' : 'Tailscale is starting…'), acts(again));
       else if (!r.shared) {
         if (r.busy === 'share' && r.consentUrl) parts.push(qrRow(r.consentUrl, ol(['Tailscale needs HTTPS turned on once for your network: ', link('open this page', r.consentUrl), ' and press Enable. Or scan the code to do it on your phone.'],
           ['This step finishes by itself once it is on.'])));
         else if (r.busy === 'share') parts.push(line('Sharing…'));
         else parts.push(line('Step 3 of 3: share Northstar with the devices on your Tailscale account. Nothing is opened to the internet.'),
-          el('small', 'md-note', `Its address uses this PC's name${r.name ? ` (${r.name})` : ''}, which Tailscale lists in a public log of web certificates. Rename the PC first if that name is private.`),
+          el('small', 'md-note', `Its address uses this computer's name${r.name ? ` (${r.name})` : ''}, which Tailscale lists in a public log of web certificates. Rename the computer first if that name is private.`),
           acts(btn('Share with my devices', () => act('/gw/remote/share', { on: true }), 'btn primary'), again));
-      } else if (!r.address) parts.push(line('Shared, but this PC\'s tailnet name could not be read yet.'), acts(again));
+      } else if (!r.address) parts.push(line('Shared, but this computer\'s tailnet name could not be read yet.'), acts(again));
       else {
         const names = (r.devices || []).map(d => d.name + (d.online ? '' : ' (offline)'));
         parts.push(qrRow(r.address, ol(['On your phone or laptop, install Tailscale: ', link('tailscale.com/download', 'https://tailscale.com/download'), '.'], ['Sign in with the same account.'],
@@ -304,7 +304,7 @@ const Setup = (() => {
       inner.replaceChildren(...parts);
       if (r.busy) timer = setTimeout(refresh, 2000);
     }
-    group.append(toggle('Phone and laptop access', 'Open Northstar on your other devices, privately, through the free Tailscale app. Optional: nothing on this PC needs it.', !!r.shared, async on => {
+    group.append(toggle('Phone and laptop access', 'Open Northstar on your other devices, privately, through the free Tailscale app. Optional: nothing on this computer needs it.', !!r.shared, async on => {
       if (on && !r.shared && !await askOutside('Phone and laptop access', 'Tailscale (tailscale.com), which signs you in and connects your devices')) throw new Error('Phone and laptop access stays off.');
       if (!on && r.shared) { await post('/gw/remote/share', { on: false }); toast('Northstar is no longer shared with your devices.', 'ok', 3200); }
       clearTimeout(timer); inner.hidden = !on; if (on) refresh();

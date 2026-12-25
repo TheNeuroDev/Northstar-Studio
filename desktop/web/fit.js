@@ -48,7 +48,7 @@ const Fit = (() => {
     const list = [...best.values()].sort((a, b) => b.params_b - a.params_b || (b.date || '').localeCompare(a.date || ''));
     const first = (max, min = 0) => { const fit = list.filter(m => m.params_b <= max && m.params_b >= min); return fit.find(m => speed(m) !== 'Slow') || fit[0]; };
     const large = first(Infinity), medium = large && first(large.params_b * 0.6, 1), small = first((medium || large || {}).params_b * 0.6, 1);
-    return [['Large', 'The smartest that runs well on this PC. Takes the most space.', large],
+    return [['Large', 'The smartest that runs well on this computer. Takes the most space.', large],
             ['Medium', 'A good balance of smart and quick.', medium],
             ['Small', 'Quickest to download and answer. Fine for everyday tasks.', small]].filter(p => p[2]).map(([size, about, m]) => ({ size, about, m }));
   }
@@ -108,29 +108,29 @@ const Fit = (() => {
     function scanning() {
       const w = el('div', 'fit-scan'), dial = el('div', 'fit-dial'), t = el('div', 'fit-scan-t'); w.setAttribute('role', 'status');
       dial.append(el('i', 'fit-sweep'), el('b', 'fit-north'));
-      t.append(el('b', null, 'Checking what fits this PC'), el('small', null, 'Matching models to your graphics card, memory and free space.'));
+      t.append(el('b', null, 'Checking what fits this computer'), el('small', null, 'Matching models to your graphics card, memory and free space.'));
       w.append(dial, t); return w;
     }
     async function load() {
       mark();
-      body.replaceChildren(opts.simple ? scanning() : el('div', 'ag-empty', 'Checking what fits this PC…'));
+      body.replaceChildren(opts.simple ? scanning() : el('div', 'ag-empty', 'Checking what fits this computer…'));
       try { res = await req('/gw/models/fit'); draw(); }
       catch (e) { body.replaceChildren(el('div', 'ag-empty', 'llmfit could not run: ' + e.message)); }
     }
     function draw() {
       body.innerHTML = '';
       if (!res.installed) {
-        const row = el('div', 'md-row'), t = el('div', 'md-t'), b = el('button', 'btn primary', opts.simple ? 'Check this PC' : 'Get llmfit');
-        t.append(el('b', null, opts.simple ? 'Find models that fit this PC' : 'Suggestions need llmfit'), el('small', null, 'llmfit is a free tool (MIT) that checks your GPU and RAM and rates open models for them. About 10 MB from its GitHub releases. It reads your hardware only and sends nothing.'));
+        const row = el('div', 'md-row'), t = el('div', 'md-t'), b = el('button', 'btn primary', opts.simple ? 'Check this computer' : 'Get llmfit');
+        t.append(el('b', null, opts.simple ? 'Find models that fit this computer' : 'Suggestions need llmfit'), el('small', null, 'llmfit is a free tool (MIT) that checks your GPU and RAM and rates open models for them. About 10 MB from its GitHub releases. It reads your hardware only and sends nothing.'));
         b.type = 'button';
-        b.onclick = async () => { b.disabled = true; b.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/install', {}); toast('llmfit ' + r.version + ' installed.', 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); b.disabled = false; b.textContent = opts.simple ? 'Check this PC' : 'Get llmfit'; } };
+        b.onclick = async () => { b.disabled = true; b.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/install', {}); toast('llmfit ' + r.version + ' installed.', 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); b.disabled = false; b.textContent = opts.simple ? 'Check this computer' : 'Get llmfit'; } };
         row.append(t, b); body.append(row); return;
       }
-      const s = res.system || {}, pc = `${s.gpu || 'this PC'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${Math.round(s.ram_gb)} GB RAM`;
+      const s = res.system || {}, pc = `${s.gpu || 'this computer'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${Math.round(s.ram_gb)} GB RAM`;
       if (opts.simple) {
         const top = picks(res.models);
         body.append(el('small', 'md-note', `Picked for ${pc}. Speed is a rough guide from where the model runs.`));
-        if (!top.length) { body.append(el('div', 'ag-empty', 'No model in llmfit\'s list runs well on this PC. Find a model on Hugging Face instead.')); return; }
+        if (!top.length) { body.append(el('div', 'ag-empty', 'No model in llmfit\'s list runs well on this computer. Find a model on Hugging Face instead.')); return; }
         for (const p of top) body.append(simpleRow(p));
         return;
       }

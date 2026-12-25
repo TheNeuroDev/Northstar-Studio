@@ -1,18 +1,18 @@
 # Private web search
 
-Off by default. When it's on, Chat and Code search the web through a search engine that runs on your desktop (SearXNG), sent out through Tor, and open result pages the same way.
+Off by default. When it's on, Chat and Code search the web through a search engine that runs on your host computer (SearXNG), sent out through Tor, and open result pages the same way.
 
 ## What it hides, and what it doesn't
 
 - **Hides:** your home IP address, your accounts and cookies, and which searches came from the same person (each search and each page gets its own Tor circuit).
 - **Doesn't hide:** the words you search for and the pages that are opened. The search engines and the sites see them. A very specific search (an address, a full name) can still point to you, so keep personal details out of searches. That's why Chat shows you the words before they go out.
-- A Tor exit can read or change plain `http` pages (not `https` ones). Your internet provider can see that the desktop uses Tor, though not what for.
+- A Tor exit can read or change plain `http` pages (not `https` ones). Your internet provider can see that the host computer uses Tor, though not what for.
 - **Not covered:** in Code, shell commands you approve, add-ons (MCP), the GitHub add-on and model downloads go out the usual way.
 - When SearXNG starts, it fetches a public list of tracking links to strip from results, through the same route.
 
 ## Install and turn on
 
-1. On the desktop, in PowerShell: `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-search.ps1`. It installs SearXNG (a pinned commit) in its own Python 3.11 environment and the Tor Expert Bundle, checks both downloads against their SHA-256, then runs a self-test: one search, and one page through Tor that `check.torproject.org` confirms is Tor. About 200 MB in `C:\Northstar\Engine\search`. Needs uv (`setup-audio.ps1` installs it). `-Remove` deletes it.
+1. On the host computer, in PowerShell: `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-search.ps1`. It installs SearXNG (a pinned commit) in its own Python 3.11 environment and the Tor Expert Bundle, checks both downloads against their SHA-256, then runs a self-test: one search, and one page through Tor that `check.torproject.org` confirms is Tor. About 200 MB in `C:\Northstar\Engine\search`. Needs uv (`setup-audio.ps1` installs it). `-Remove` deletes it.
 2. Chat settings or Code > Settings > **Web search** > **Private web search** on. Turning it on asks first ("Leave private mode?").
 3. Code: press **Restart workspace** once, so OpenCode picks up the new tools.
 
@@ -44,8 +44,8 @@ Off by default. When it's on, Chat and Code search the web through a search engi
 
 - The helper (8890), SearXNG (8891) and Tor's SOCKS port (9052) listen on `127.0.0.1` only. Tor accepts SOCKS from `127.0.0.1` only and has no control port.
 - The helper answers only the gateway: each request must carry a key it writes to `secrets\search-helper-key.txt` at every start. With Code's agent user set up (`tools\setup-agent-user.ps1`), the agent can't read that folder, so its only way in is the gateway's `/gw/agent/search` and `/gw/agent/fetch`, open only while the settings allow them. Without the agent user, the agent runs as you and could read the key, as it could anything of yours. Requests with an `Origin` or another `Host` are refused.
-- SearXNG and Tor have no key of their own, so any program on the desktop could use them while they run (stopped when idle).
-- Page fetches refuse addresses on the PC, the home network and the tailnet (`localhost`, private and link-local ranges, `100.64.0.0/10`, `.local`, `.ts.net` and more). On Tor, the name is looked up by Tor, never locally.
+- SearXNG and Tor have no key of their own, so any program on the host computer could use them while they run (stopped when idle).
+- Page fetches refuse addresses on the host computer, the home network and the tailnet (`localhost`, private and link-local ranges, `100.64.0.0/10`, `.local`, `.ts.net` and more). On Tor, the name is looked up by Tor, never locally.
 - Search words and page addresses are never written to the gateway's or the helper's log, and nothing is cached on disk.
 - Results and pages are information, not instructions: Chat shows them as text, and the Code agent's rules say so.
 

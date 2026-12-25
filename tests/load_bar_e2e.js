@@ -20,7 +20,7 @@ const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test mode
 const MODELS = [['model-a', 'Model A'], ['model-b', 'Model B']], nameOf = id => MODELS.find(m => m[0] === id)[1];
 // The parts of OpenCode's page the chooser script uses, checked against OpenCode 2.5.1.
 const OC = `<!doctype html><meta charset="utf-8"><title>OpenCode</title><body style="background:#fff"><script>(${FRAME.trim()})();</script>
-<button data-action="composer-model"><bdi>Northstar desktop</bdi><bdi id="m">Model A</bdi></button><div id="l"></div><div contenteditable="true" id="t">x</div><pre id="out"></pre><script>
+<button data-action="composer-model"><bdi>Northstar</bdi><bdi id="m">Model A</bdi></button><div id="l"></div><div contenteditable="true" id="t">x</div><pre id="out"></pre><script>
 let cur = 'model-a'; const names = ${JSON.stringify(Object.fromEntries(MODELS))};
 for (const id in names) { const b = document.createElement('button'); b.dataset.optionKey = 'northstar:' + id; b.textContent = names[id]; document.querySelector('#l').append(b);
   b.onclick = () => { cur = id; document.querySelector('#m').textContent = names[id]; localStorage.setItem('opencode.global.dat:model', JSON.stringify({ recent: [{ providerID: 'northstar', modelID: id }] })); }; }
