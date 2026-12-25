@@ -43,6 +43,16 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-steps button:hover, .wc-skip:hover { color: var(--text); }
 .wc-steps button[aria-current] { background: var(--surface-3); color: var(--text); }
 .wc-skip { flex-shrink: 0; }
+/* Phones: one row. The step you're on keeps its name; the others become short bars you can still tap (named for screen readers). */
+@media (max-width: 600px) {
+  .wc-steps { flex-wrap: nowrap; align-items: center; gap: 5px; min-width: 0; }
+  .wc-steps li { display: flex; }
+  .wc-steps button:not([aria-current]) { width: 18px; min-height: 28px; padding: 0; font-size: 0; position: relative; }
+  .wc-steps button:not([aria-current])::after { content: ''; position: absolute; left: 2px; right: 2px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--surface-3); }
+  .wc-steps li:has(~ li [aria-current]) button::after { background: color-mix(in srgb, var(--rose) 65%, transparent); }   /* steps already passed */
+  .wc-steps button[aria-current] { white-space: nowrap; }
+  .wc-skip { padding: 0 8px; }
+}
 .wc-body { display: flex; flex-direction: column; gap: 12px; }
 .wc-body > .btn { align-self: flex-start; }
 .wc-body h2 { margin: 0; font-size: clamp(26px, 5vw, 36px); line-height: 1.1; letter-spacing: -.03em; font-weight: 600; outline: 0; }

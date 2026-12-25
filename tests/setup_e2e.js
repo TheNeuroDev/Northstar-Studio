@@ -20,7 +20,7 @@ function gateway(S) {
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, how: '', removable: false, model: 'chat', model_ok: false },
-                 { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes pictures.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
+                 { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
                  { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false, model: 'studio', model_ok: false },
                  { key: 'music', label: 'Music', engine: 'ACE-Step', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB, model: 'studio', model_ok: !S.musicGone },
                  { key: 'clip', label: 'Clip', engine: 'autoclip', about: 'Cuts clips.', ok: false, how: 'Run the clip setup.', removable: false, model: 'clip', model_ok: false },
@@ -67,7 +67,7 @@ function gateway(S) {
     if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
     if (p === '/gw/code/settings') return json({ websearch: true, webfetch: true, mcp: [], catalog: [], skills: [], folders: [] });
     if (p === '/gw/energy') return json({ rate: { price_c: 15, enabled: true, count: 'work' } });
-    if (p === '/gw/notify') { if (m === 'POST') Object.assign(S.notify, body); return json(S.notify); }
+    if (p === '/gw/notify') { if (m === 'POST') { const q = body.quiet; Object.assign(S.notify, body); if (q) S.notify.quiet = Object.assign(S.quietWas || {}, q); S.quietWas = S.notify.quiet; } return json(S.notify); }
     if (p === '/gw/notify/test') return json(S.notify);
     // Phone and laptop access (gw\remote.ps1): each POST starts a step; the test moves Tailscale on by changing S.ts.
     if (p === '/gw/remote') return json(S.ts);
@@ -97,6 +97,10 @@ function gateway(S) {
     const shot = async n => {
       const o = await page.evaluate(() => { const w = document.querySelector('#welcome'); return w.scrollWidth - w.clientWidth; });
       ok(o <= 1, `${sz}: ${n}: nothing sticks out sideways (${o}px)`);
+      const stack = await page.$$eval('.toasts', hs => Math.max(0, ...hs.map(h => h.querySelectorAll(':scope > .toast:not(.out)').length)));
+      ok(stack <= 2, `${sz}: ${n}: at most two notices at once (${stack})`);
+      const rows = await page.$$eval('.wc-head .wc-steps button, .wc-head .wc-skip', bs => new Set(bs.filter(b => b.offsetParent).map(b => Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2))).size);
+      ok(rows <= 1, `${sz}: ${n}: the step names and Skip setup sit on one row (${rows})`);
       if (process.env.SHOTS) {
         await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-${n}.png`) });
         // A long step: also a picture of its end.
@@ -285,6 +289,20 @@ function gateway(S) {
     await shot('4-prefs');
     await pings.locator('button', { hasText: 'More settings' }).click(); await page.waitForTimeout(300);
     ok(await page.$eval('#notifySheet', d => d.open), `${sz}: More settings opens all the phone ping settings`);
+    const times = page.locator('#ntQuietTimes');
+    ok(!(await page.$eval('#ntQuiet', i => i.checked)) && !(await times.isVisible()), `${sz}: with Quiet hours off, no From and To boxes`);
+    await page.$eval('#ntQuiet', i => i.closest('.field').scrollIntoView({ block: 'center' })); await shot('4-pings-quiet-off');
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    await shot('4-pings-quiet-on');
+    ok(S.notify.quiet.on === true && await times.isVisible() && await page.inputValue('#ntFrom') === '22:00' && await page.inputValue('#ntTo') === '07:00', `${sz}: Quiet hours on shows From and To, with the saved hours`);
+    await page.fill('#ntFrom', '21:30'); await page.locator('#ntFrom').dispatchEvent('change'); await page.waitForTimeout(300);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    ok(S.notify.quiet.on === false && !(await times.isVisible()), `${sz}: off again hides them`);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    ok(await times.isVisible() && await page.inputValue('#ntFrom') === '21:30', `${sz}: and on again brings back the hours you set`);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    const shown = await page.$$eval('#notifySheet [hidden], #welcome [hidden]', es => es.filter(e => getComputedStyle(e).display !== 'none').map(e => e.id || e.className));
+    ok(!shown.length, `${sz}: nothing marked hidden shows anyway, in phone pings or setup (${shown.join(', ') || 'none'})`);
     await shot('4-pings-sheet'); await page.click('#notifySheet [data-close]'); await page.waitForTimeout(200);
     // Phone and laptop access: off until asked for, then one step at a time, the sign-in and HTTPS links as QR codes.
     const tn = page.locator('.wc-group', { hasText: 'Phone and laptop access' }), tnBody = tn.locator('.wc-group-body');

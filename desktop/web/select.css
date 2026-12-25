@@ -83,6 +83,7 @@ dialog.priv-sheet { width: min(520px, calc(100vw - 32px)); }
 .nt-err { color: var(--bad); }
 .nt-err:empty { display: none; }
 .nt-times { display: flex; gap: 12px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.nt-times[hidden] { display: none; }   /* the times show only while Quiet hours is on (display: flex would beat hidden) */
 .nt-times label { display: flex; align-items: center; gap: 6px; }
 .nt-times .text-input { width: auto; }
 .nt-server { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }

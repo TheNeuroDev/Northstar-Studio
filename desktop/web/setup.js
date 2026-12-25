@@ -48,7 +48,7 @@ const Setup = (() => {
   function draw() {
     clearTimeout(poll);
     const card = el('div', 'wc-card'), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body'), foot = el('div', 'wc-foot');
-    STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => { step = i; draw(); }, ''); if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
+    STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => { step = i; draw(); }, ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
     head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
     const sky = el('div', 'starfield'); sky.append(el('i'));
