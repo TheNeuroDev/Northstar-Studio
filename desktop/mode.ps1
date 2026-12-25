@@ -472,9 +472,32 @@ function Get-OcModels($cfg) {
         name = 'Northstar desktop'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
         models = $models } } }
 }
+# Northstar's models live in one OpenCode settings file (Get-OcConfigDir). OpenCode reads its system folder AND the
+# user-level one and merges a provider's models from both, so a Northstar entry left in the other file lists a model a
+# second time under an old id: OpenCode 1 Northstar wrote the user-level file (every model as northstar-code), and a
+# gateway that can't write the system folder writes there too. Takes only Northstar's provider and default model out of
+# the other file (a .bak keeps the old one); everything else in it (yours, or another app's) stays.
+function Remove-OcOtherModels($dir) {
+    foreach ($d in @($OcSys, (Join-Path $OcDirs.config 'opencode'))) {
+        if ($d.TrimEnd('\') -eq ([string]$dir).TrimEnd('\')) { continue }
+        foreach ($n in 'opencode.json', 'opencode.jsonc') {
+            $f = Join-Path $d $n
+            if (-not (Test-Path -LiteralPath $f)) { continue }
+            try {
+                $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; $hit = $false
+                foreach ($k in 'providers', 'provider') { if ($j.$k -and $j.$k.PSObject.Properties['northstar']) { $j.$k.PSObject.Properties.Remove('northstar'); $hit = $true } }
+                foreach ($k in 'model', 'small_model') { if ([string]$j.$k -like 'northstar/*') { $j.PSObject.Properties.Remove($k); $hit = $true } }
+                if (-not $hit) { continue }
+                Copy-Item -LiteralPath $f "$f.bak" -Force
+                [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding $false))
+            } catch { Write-Warning "could not take Northstar's old model list out of ${f}: $($_.Exception.Message)" }
+        }
+    }
+}
 # Only the models in OpenCode's settings file (one was downloaded, renamed, deleted or picked); everything else stays.
 function Sync-OcModels {
-    $file = Join-Path (Get-OcConfigDir) 'opencode.json'
+    $dir = Get-OcConfigDir; Remove-OcOtherModels $dir
+    $file = Join-Path $dir 'opencode.json'
     if (-not (Test-Path -LiteralPath $file)) { return }   # written when Code first loads
     $cur = [IO.File]::ReadAllText($file); $j = $cur | ConvertFrom-Json; $om = Get-OcModels (Get-LlmCfg 'code')
     $j.model = $om.model; $j.providers = $om.providers
@@ -484,6 +507,7 @@ function Sync-OcModels {
 function Sync-OpenCodeConfig {
     $dir = Get-OcConfigDir
     New-Item -ItemType Directory -Force $dir | Out-Null
+    Remove-OcOtherModels $dir
     $file = Join-Path $dir 'opencode.json'
     $cfg = Get-LlmCfg 'code'
     $cs = Get-CodeSettings
