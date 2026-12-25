@@ -912,7 +912,7 @@ const Code = (() => {
     });
   }
   $('#agGithubKey').onclick = () => ag && askKey('github', 'GitHub', ag.github_token);
-  async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } loadProfile(); loadMem(); }   // older gateway
+  async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } loadProfile(); loadMem(); PrivateSearch.load(); }   // older gateway
   // Memory shared with Chat (/gw/memory): the two switches here; the notes are listed in Chat's settings.
   // Memory off: Save memories automatically hides, and the note no longer counts notes (none are used).
   const renderMem = r => { const on = r.enabled !== false; $('#agMem').checked = on; $('#agMemAuto').checked = r.auto !== false; $('#agMemAuto').closest('.toggle').hidden = !on;
@@ -973,8 +973,9 @@ const Code = (() => {
     if (on && !await askOutside(what, who)) { e.target.checked = false; return; }
     agSave({ [key]: on });
   };
-  $('#agWebsearch').onchange = outside('websearch', 'Web search', "OpenCode's search service (Exa)");
-  $('#agWebfetch').onchange = outside('webfetch', 'Read web pages', 'the websites the agent opens');
+  // With Private web search on (search.js) both go through SearXNG and Tor instead.
+  $('#agWebsearch').onchange = e => outside('websearch', 'Web search', PrivateSearch.on() ? 'search engines, through your private search (Tor or the route you picked)' : "OpenCode's search service (Exa)")(e);
+  $('#agWebfetch').onchange = e => outside('webfetch', 'Read web pages', PrivateSearch.on() ? 'the websites the agent opens, through your private search' : 'the websites the agent opens')(e);
   $('#agExplain').onchange = e => agSave({ explain: e.target.checked });
   $('#agHabits').onchange = e => agSave({ habits: e.target.checked });
   $('#agBigJobs').onchange = e => agSave({ bigjobs: e.target.checked });
@@ -1170,5 +1171,7 @@ const Code = (() => {
   $('#wsRename').onclick = () => { const p = wsProject(); if (!p) return; renaming = p; setTab('set'); };
   $('#wsReload').onclick = reload;
   $('#wsAuthForm').addEventListener('submit', signIn);
-  return { load, sync, unqueue, get queued() { return !!(want && want.held); } };
+  // Private web search changed (search.js): Code's tools change at the workspace's next start.
+  function markDirty() { if (!ag) return; agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; renderAgent(); }
+  return { load, sync, unqueue, markDirty, get queued() { return !!(want && want.held); } };
 })();

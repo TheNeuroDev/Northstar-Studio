@@ -2,7 +2,7 @@
 # "Split big jobs" and "Loop breaker", and the loop breaker's limits are saved and checked. "Up-to-date summaries" sets
 # OpenCode's background compaction in opencode.json (Sync-OpenCodeConfig). "Search earlier chats" sets OpenCode's
 # session search flag (experimental.sqlite_fts) and the house rule that names its tools.
-# Its chooser gets every downloaded model.
+# Its chooser gets every downloaded model. Private web search (config\search.json) swaps in its own two tools while on.
 # No desktop, no GPU:   powershell -File tests\code_rules_test.ps1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\desktop\llm-config.ps1')
@@ -88,5 +88,22 @@ try {
     [IO.File]::WriteAllText("$LlmCfgDir\northstar.json", '{"llmEngine":"magnitude","magnitude":{"chat":"hf:a/b/Mag-Q4.gguf"}}')
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
     Check 'Magnitude: its model is the only one in the chooser, text only' ($oc.model -eq 'northstar/northstar-code' -and (@($ms.PSObject.Properties.Name) -join '|') -eq 'northstar-code' -and $ms.'northstar-code'.name -eq 'Mag-Q4' -and ($ms.'northstar-code'.capabilities.input -join ',') -eq 'text')
+    # Private web search (config\search.json): off, nothing above changed. On, OpenCode's own search and page reads are
+    # off and Northstar's private tools take their place, asking first while the preview is on.
+    $cs = Get-CodeSettings; $cs.websearch = $true; $cs.webfetch = $true; $cs.webfetch_ask = $true; Save-CodeSettings $cs
+    [IO.File]::WriteAllText("$LlmCfgDir\search.json", '{"enabled":true}')
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    $eff = { param($a) @($oc.permissions | Where-Object { $_.action -eq $a })[0].effect }
+    Check 'private search on: OpenCode''s own search and page reads are off' ($oc.websearch -eq $false -and (& $eff 'websearch') -eq 'deny' -and (& $eff 'webfetch') -eq 'deny')
+    Check 'private search on: web_search and web_fetch ask first' ((& $eff 'web_search') -eq 'ask' -and (& $eff 'web_fetch') -eq 'ask')
+    Check 'private search on: its plugin is installed and allowed' ((Test-Path "$tmp\plugins\northstar-search.js") -and @($oc.policies | Where-Object { $_.resource -like '*northstar-search.js' -and $_.effect -eq 'allow' }).Count -eq 1)
+    $r = [IO.File]::ReadAllText("$tmp\northstar-rules.md")
+    Check 'private search on: the rules name the tools and warn about personal details' ($r.Contains('web_search and web_fetch') -and $r -match 'never put the user''s name')
+    [IO.File]::WriteAllText("$LlmCfgDir\search.json", '{"enabled":true,"preview":false}'); $cs.webfetch_ask = $false; $cs.websearch = $false; Save-CodeSettings $cs
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'preview off: pages open freely; Code''s web search switch off: web_search refused' ((& $eff 'web_fetch') -eq 'allow' -and (& $eff 'web_search') -eq 'deny')
+    [IO.File]::WriteAllText("$LlmCfgDir\search.json", '{"enabled":false}')
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'private search off again: no private tools, the plugin is removed' (@($oc.permissions | Where-Object { $_.action -in 'web_search', 'web_fetch' }).Count -eq 0 -and -not (Test-Path "$tmp\plugins\northstar-search.js"))
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "code_rules_test: $fails failed"; exit 1 } else { Write-Host 'code_rules_test: all passed'; exit 0 }
