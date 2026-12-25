@@ -13,9 +13,14 @@ const Picker = (() => {
   const FIT = { fits: '', tight: 'Tight: may need a smaller file or RAM offload', big: 'Too big for this GPU', unknown: 'GPU memory unknown' };
   const when = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); };
   // Large, Medium, Small: the biggest, middle and smallest picks that fit, among the model makers' own uploads.
-  function three(picks) {
+  function three(picks, vram, families) {
     let ok = picks.filter(p => p.fit === 'fits' && p.disk_ok && p.official);
     if (ok.length < 3) ok = picks.filter(p => p.fit === 'fits' && p.disk_ok);
+    // Rated families (web\rank.js) instead: the best for this computer, a lighter one and a stronger but slower one (or
+    // another good one), by quality and speed, with a plain line on what it's good at and why it suits this computer in place of the about line. Music, Voice, upscalers and
+    // families not rated yet keep size order.
+    const ranked = Rank.studio(ok, vram, families);
+    if (ranked) return ranked.map(r => ({ size: r.label, p: Object.assign({}, r.m, { about: r.reason }) }));
     ok = ok.slice().sort((a, b) => b.need_gb - a.need_gb);
     if (!ok.length) return [];
     const idx = [...new Set([0, Math.floor((ok.length - 1) / 2), ok.length - 1])];
@@ -82,7 +87,7 @@ const Picker = (() => {
         acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
         box.replaceChildren(...out); return;
       }
-      const top = three(res.picks);
+      const top = three(res.picks, res.vram_gb, res.families);
       out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file.' : 'Sizes include the text encoder and VAE each model needs.'))));
       if (top.length) for (const { size, p } of top) out.push(row(p, size));
       else out.push(el('div', 'ag-empty', 'None of the models found fits this PC well. Show more lists them all, with what each needs.'));

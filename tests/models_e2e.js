@@ -38,10 +38,11 @@ function gateway(S) {
     if (p === '/gw/status') return json(STATUS);
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     // llmfit picks (gw\fit.ps1): not installed until "Get llmfit" is pressed.
-    if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
+    if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, weekly: S.weekly !== false, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
       models: [{ name: 'org/Small-4B', params: '4B', params_b: 4, moe: false, category: 'Chat', fit: 'perfect', run: 'gpu', score: 90, tps: 50, mem: 5, quant: 'Q8_0', ctx: 32768, date: '2026-01-01', license: 'mit', caps: [], repos: ['a/Small-4B-GGUF'] },
                { name: 'org/Big-35B-A3B', params: '35B', params_b: 35, moe: true, category: 'Multimodal', fit: 'good', run: 'moe_offload', score: 80, tps: 38, mem: 9, quant: 'Q6_K', ctx: 262144, date: '2026-06-01', license: 'apache-2.0', caps: ['vision', 'tool_use'], repos: ['b/Big-35B-A3B-GGUF', 'c/Big-35B-A3B-GGUF'] }] });
     if (p === '/gw/models/fit/catalog') { S.sent.push({ p }); return json({ ok: true, models: 24702 }); }
+    if (p === '/gw/models/fit/weekly') { const body = JSON.parse(r.postData() || '{}'); S.sent.push({ p, body }); S.weekly = body.on; return json({ ok: true, weekly: body.on }); }
     if (p === '/gw/models/fit/install') { S.sent.push({ p }); S.fit = true; return json({ ok: true, version: 'v1.1.26' }); }
     if (p === '/gw/models/hf') { S.sent.push({ p, q: Object.fromEntries(u.searchParams) }); return json({ repo: u.searchParams.get('repo'), files: [
       { path: 'Big-35B-A3B-Q4_K_M.gguf', bytes: 20 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf', bytes: 15 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00002-of-00002.gguf', bytes: 13 * GB },
@@ -205,6 +206,12 @@ function gateway(S) {
     ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
     ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · fast replies · good fit · Q6_K · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed in words and fit`);
     await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: the newest model list can be fetched`);
+    const wk = page.locator('#mdFit .fit-weekly');
+    ok(await wk.isVisible() && /Update the model list every week/.test(await wk.textContent()) && await wk.locator('input').isChecked(), `${sz}: the weekly model list update is a switch, on by default`);
+    await wk.locator('.switch').click(); await page.waitForTimeout(300);
+    ok(last().p === '/gw/models/fit/weekly' && last().body.on === false && !(await wk.locator('input').isChecked()), `${sz}: turning it off is saved`);
+    await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && !(await page.locator('#mdFit .fit-weekly input').isChecked()), `${sz}: with it off, the button still gets the newest list, and the switch stays off`);
+    await page.locator('#mdFit .fit-weekly .switch').click(); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/weekly' && last().body.on === true, `${sz}: and it can be turned back on`);
     ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
     const names = async use => { await page.click(`#mdFit [data-use="${use}"]`); return (await page.locator('#mdFit .fit-row b').allTextContents()).join(); };
     ok(await names('coding') === 'org/Big-35B-A3B' && await names('multimodal') === 'org/Big-35B-A3B' && (await names('chat')).includes('Small-4B') && (await names('chat')).includes('Big-35B') && (await names('')).includes('Small-4B'), `${sz}: an all-rounder shows under Chat, Coding and Vision; a chat model only under Chat`);

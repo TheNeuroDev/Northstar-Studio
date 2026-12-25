@@ -9,34 +9,23 @@ const Fit = (() => {
   // llmfit files each model under one category, so an all-rounder that also sees images is only "Multimodal". It chats,
   // codes and reasons too, so it shows under those as well.
   const fits = (m, use) => { const c = (m.category || '').toLowerCase(); return !use || c === use || (use === 'multimodal' ? m.caps.includes('vision') : c === 'multimodal' || c === 'general'); };
-  // Speed in plain words, from where the model runs, not from llmfit's tok/s number: that is a formula guess, and it said
-  // 8 tok/s for a 35B MoE model that a 12 GB card really ran at over 30. A MoE model reads only its active part (the "A3B"
-  // in its name) for each word, so a small active part stays quick even with the rest in RAM. A dense model that spills into
-  // RAM, or a big one on the CPU alone, is slow. No tok/s number is shown anywhere: we can't measure it without running it.
-  const active = m => { const a = /[-_ ]A(\d+(?:\.\d+)?)B(?![a-z])/i.exec(m.name || ''); return a ? +a[1] : null; };
-  function speed(m) {
-    if (m.run === 'gpu' || m.run === 'tensor_parallel') return 'Fast';
-    if (m.run === 'moe_offload') { const a = active(m); return a !== null && a <= 5 ? 'Fast' : 'Moderate'; }
-    if (m.run === 'cpu_only') return (active(m) || m.params_b) <= 4 ? 'Moderate' : 'Slow';
-    return 'Slow';
-  }
-  // "Strongest recent": the biggest models of the last year that this PC still runs at a comfortable speed come first.
-  // llmfit's own score favors small models, which hid what a PC can really run. Q1/Q2 files are squeezed so hard that a
-  // bigger model is no longer a better one, so they don't count as strong. All of them stay in the list.
+  // Speed words and the ranking: web\rank.js (quality first, then speed on this computer and fit; size only breaks a tie).
+  const speed = Rank.speed;
+  // "Best for this computer" ranks by quality, speed here and fit (web\rank.js). Q1/Q2 files are squeezed so hard that a bigger
+  // model is no longer a better one. All of them stay in the list.
   const year = () => new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
   const squeezed = m => /^I?Q[12]/i.test(m.quant || '');
-  const recent = m => (m.date || '') > year() && speed(m) !== 'Slow' && m.fit !== 'marginal' && !squeezed(m);
-  const SORTS = { strong: ['Strongest recent', (a, b) => recent(b) - recent(a) || b.params_b - a.params_b || b.repos.length - a.repos.length],
+  const SORTS = { best: ['Best for this computer', Rank.compare],
                   score: ['llmfit score', (a, b) => b.score - a.score],
                   params: ['Biggest', (a, b) => b.params_b - a.params_b], date: ['Newest', (a, b) => (b.date || '').localeCompare(a.date || '')] };
 
-  // Setup's three picks: the biggest all-rounder this PC runs well (Large), one about half its size (Medium) and a small,
-  // quick one (Small). Rules only, no model names, so the list follows llmfit's catalogue. Left out: tight fits, Q1/Q2
-  // files, embedding models and (when there are enough others) code-only or reasoning-only ones. Re-uploads and fine-tunes
-  // of one model count once, and the original wins over uncensored remixes.
+  // Setup's picks: the best for this computer, a lighter one and a stronger but slower one (or another good one), ranked by
+  // web\rank.js with a reason each. Rules only, no model names, so the list follows llmfit's catalogue. Left out: tight
+  // fits, Q1/Q2 files, embedding models and (when there are enough others) code-only or reasoning-only ones. Re-uploads
+  // and fine-tunes of one model count once, and the original wins over uncensored remixes.
   const ALLROUND = /^(general|chat|multimodal)$/i, REMIX = /abliterat|uncensor|heretic|obliterat|nsfw|roleplay/i;
   const family = m => { const n = (m.name || '').split('/').pop().toLowerCase(); return n.split(/[-_\s.]/)[0] + ':' + ((/(\d+(?:\.\d+)?)b(?![a-z])/.exec(n) || [])[1] || Math.round(m.params_b)); };
-  function picks(models) {
+  function picks(models, system) {
     const ok = m => m.fit !== 'marginal' && !squeezed(m) && !/embed|rerank/i.test((m.category || '') + ' ' + m.name);
     const round = m => ALLROUND.test(m.category || 'general');
     let pool = models.filter(m => ok(m) && round(m) && (m.date || '') > year());
@@ -45,12 +34,8 @@ const Fit = (() => {
     const best = new Map();
     for (const m of [...pool].sort((a, b) => REMIX.test(a.name) - REMIX.test(b.name) || b.repos.length - a.repos.length || (b.date || '').localeCompare(a.date || '') || b.score - a.score))
       if (!best.has(family(m))) best.set(family(m), m);
-    const list = [...best.values()].sort((a, b) => b.params_b - a.params_b || (b.date || '').localeCompare(a.date || ''));
-    const first = (max, min = 0) => { const fit = list.filter(m => m.params_b <= max && m.params_b >= min); return fit.find(m => speed(m) !== 'Slow') || fit[0]; };
-    const large = first(Infinity), medium = large && first(large.params_b * 0.6, 1), small = first((medium || large || {}).params_b * 0.6, 1);
-    return [['Large', 'The smartest that runs well on this PC. Takes the most space.', large],
-            ['Medium', 'A good balance of smart and quick.', medium],
-            ['Small', 'Quickest to download and answer. Fine for everyday tasks.', small]].filter(p => p[2]).map(([size, about, m]) => ({ size, about, m }));
+    // A family for "Also good": the model's maker line (qwen3.5, gemma-4…), not its size.
+    return Rank.llm([...best.values()].map(m => Object.assign({}, m, { _family: family(m).split(':')[0] })), system);
   }
 
   // Files in a model's repo that are not the model: vision files (offered on their own), draft heads that only speed up
@@ -93,7 +78,7 @@ const Fit = (() => {
   // opts.simple (setup): only the three picks above, each one Download press; the file, source, name and vision file are
   // chosen for you. Otherwise (Manage > Add a model): every model llmfit rates, with filters, and a file picker.
   function mount(box, opts = {}) {
-    let use = '', sort = 'strong', shown = 12, res = null, find = '';
+    let use = '', sort = 'best', shown = 12, res = null, find = '';
     box.classList.add('llmfit');
     const head = el('div', 'fit-head'), uses = el('div', 'seg fit-uses'), sel = el('select', 'text-input fit-sort'), body = el('div', 'md-list'), q = el('input', 'text-input fit-find');
     uses.setAttribute('role', 'group'); uses.setAttribute('aria-label', 'What for');
@@ -128,7 +113,7 @@ const Fit = (() => {
       }
       const s = res.system || {}, pc = `${s.gpu || 'this PC'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${Math.round(s.ram_gb)} GB RAM`;
       if (opts.simple) {
-        const top = picks(res.models);
+        const top = picks(res.models, res.system);
         body.append(el('small', 'md-note', `Picked for ${pc}. Speed is a rough guide from where the model runs.`));
         if (!top.length) { body.append(el('div', 'ag-empty', 'No model in llmfit\'s list runs well on this PC. Find a model on Hugging Face instead.')); return; }
         for (const p of top) body.append(simpleRow(p));
@@ -138,16 +123,23 @@ const Fit = (() => {
       const up = el('button', 'btn fit-more', 'Get the newest model list'); up.type = 'button'; up.title = 'About 23 MB from llmfit\'s GitHub';
       up.onclick = async () => { up.disabled = true; up.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Get the newest model list'; } };
       body.append(up);
+      // The weekly update of that list (gw\fit.ps1): on by default; off, only the button above gets a new one.
+      const wk = el('label', 'toggle fit-weekly'), ws = el('span'), wi = el('input'), wsw = el('span', 'switch');
+      ws.append(el('b', null, 'Update the model list every week'), el('small', null, 'When the computer is online, so new models show up here and in setup. Off: only the button above updates it.'));
+      wi.type = 'checkbox'; wi.checked = res.weekly !== false; wk.append(ws, wi, wsw);
+      wi.onchange = async () => { wi.disabled = true; try { await post('/gw/models/fit/weekly', { on: wi.checked }); toast(wi.checked ? 'The model list updates every week.' : 'The model list updates only when you ask.', 'ok', 2400); } catch (e) { wi.checked = !wi.checked; toast(e.message, 'error', 6000); } wi.disabled = false; };
+      body.append(wk);
       const list = res.models.filter(m => fits(m, use) && (!find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w)))).sort(SORTS[sort][1]);
       if (!list.length) { body.append(el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));
       if (list.length > shown) { const more = el('button', 'btn fit-more', `Show more (${list.length - shown})`); more.type = 'button'; more.onclick = () => { shown += 12; draw(); }; body.append(more); }
     }
-    // One pick in setup: its size and speed in words, then Download. Nothing about files, quants or sources.
-    function simpleRow({ size, about, m }) {
+    // One pick in setup: what it's for and its speed in words, why it's suggested, then Download. Nothing about files,
+    // quants or sources.
+    function simpleRow({ role, label, reason, m }) {
       const r = el('div', 'md-row fit-row fit-simple'), t = el('div', 'md-t'), b = el('button', 'btn primary', 'Download'), name = friendly(m.name);
-      r.dataset.size = size.toLowerCase();
-      t.append(el('b', null, `${size} · ${speed(m)}`), el('small', null, [name, about, m.caps.includes('vision') ? 'Can see images.' : ''].filter(Boolean).join(' ')));
+      r.dataset.role = role;
+      t.append(el('b', null, `${label} · ${speed(m)}`), el('small', null, [name, m.caps.includes('vision') ? 'Can see images.' : ''].filter(Boolean).join(' · ')), el('small', 'fit-reason', reason));
       b.type = 'button'; b.setAttribute('aria-label', `Download ${name}`);
       b.onclick = async () => {
         b.disabled = true; b.textContent = 'Starting…';
