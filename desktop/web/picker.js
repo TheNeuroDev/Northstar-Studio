@@ -16,6 +16,11 @@ const Picker = (() => {
   function three(picks) {
     let ok = picks.filter(p => p.fit === 'fits' && p.disk_ok && p.official);
     if (ok.length < 3) ok = picks.filter(p => p.fit === 'fits' && p.disk_ok);
+    // Rated families (web\rank.js) instead: the best for this computer, a lighter one and a stronger but slower one (or
+    // another good one), by quality and speed, with why in place of the pick's about line. Music, Voice, upscalers and
+    // families not rated yet keep size order.
+    const ranked = Rank.studio(ok);
+    if (ranked) return ranked.map(r => ({ size: r.label, p: Object.assign({}, r.m, { about: r.reason }) }));
     ok = ok.slice().sort((a, b) => b.need_gb - a.need_gb);
     if (!ok.length) return [];
     const idx = [...new Set([0, Math.floor((ok.length - 1) / 2), ok.length - 1])];

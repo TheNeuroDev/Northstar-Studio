@@ -54,6 +54,8 @@
 .fit-more { align-self: flex-start; }
 @media (max-width: 900px) { .fit-pick select { flex: 1 1 100%; } }
 .fit-row > .btn[hidden] { display: none; }
+/* Why a pick is suggested (web\rank.js): one plain line, a little brighter than the details under it. */
+.md-t small.fit-reason { color: var(--muted); }
 /* Chat & Code engine (llama.cpp or Magnitude): the choice, its pros and cons, Magnitude's settings. */
 .md-engine { display: flex; flex-direction: column; gap: 10px; }
 .md-engine .seg button { flex: 1; }

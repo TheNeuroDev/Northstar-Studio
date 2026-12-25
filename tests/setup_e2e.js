@@ -29,8 +29,11 @@ function gateway(S) {
     if (p === '/gw/models/use') { const l = body.role === 'chat' ? 'Chat' : 'Code'; for (const f of S.files) { f.used = f.used.filter(x => x !== l); if (f.path === body.path) f.used.push(l); } return json({ ok: true, name: body.path }); }
     if (p === '/gw/models/fit') return new Promise(res => setTimeout(res, 700)).then(() => json({ installed: true, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 }, models: [
       { name: 'org/Old-70B', params: '70B', params_b: 70, fit: 'marginal', run: 'cpu_offload', score: 50, tps: 2, date: '2020-01-01', caps: [], repos: ['a/Old-70B-GGUF'], quant: 'Q2_K' },
-      { name: 'org/New-35B-A3B-Example', params: '35B', params_b: 35, moe: true, fit: 'good', run: 'moe_offload', score: 70, tps: 8, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/New-35B-GGUF'], quant: 'Q4_K_M' },
-      { name: 'org/Squeezed-80B', params: '80B', params_b: 80, moe: true, fit: 'good', run: 'moe_offload', score: 60, tps: 24, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/Squeezed-80B-GGUF'], quant: 'Q2_K' }] }));
+      { name: 'org/New-35B-A3B-Example', params: '35B', params_b: 35, moe: true, fit: 'good', run: 'moe_offload', score: 70, quality: 62, tps: 8, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/New-35B-GGUF'], quant: 'Q4_K_M' },
+      { name: 'org/Squeezed-80B', params: '80B', params_b: 80, moe: true, fit: 'good', run: 'moe_offload', score: 60, tps: 24, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/Squeezed-80B-GGUF'], quant: 'Q2_K' },
+      // Bigger isn't better by itself (web/rank.js): a dense 32B that spills into RAM, and a newer 9B that fits on the GPU and scores higher.
+      { name: 'other/Dense-32B', params: '32B', params_b: 32, fit: 'good', run: 'cpu_offload', score: 55, quality: 92, tps: 3, date: '2026-03-01', caps: [], repos: ['a/Dense-32B-GGUF'], quant: 'Q4_K_M' },
+      { name: 'fresh/Fresh-9B', params: '9B', params_b: 9, fit: 'perfect', run: 'gpu', score: 80, quality: 86, tps: 40, date: new Date().toISOString().slice(0, 10), caps: ['vision'], repos: ['a/Fresh-9B-GGUF'], quant: 'Q4_K_M' }] }));
     if (p === '/gw/models/hf') return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] });
     if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
     // Studio's live picks (web/picker.js, gw/picker.ps1): 3 official fits, one too big, one community fine-tune.
@@ -44,7 +47,8 @@ function gateway(S) {
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'video') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'v', label: 'Wan 2.2 TI2V 5B', ok: true }],
       picks: [Object.assign(pick('v1', 'Wan 2.2 TI2V 5B', 'Q8_0', 11, 'fits', true), { feature: 'video' }), Object.assign(pick('v2', 'Wan 2.2 T2V A14B', 'Q4_K_M', 20, 'big', true), { feature: 'video' })] });
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'image') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'f', label: 'Z-Image Turbo', ok: true }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
-      picks: [pick('a', 'Z-Image Turbo', 'Q8_0', 10.2, 'fits', true), pick('b', 'Z-Image Turbo', 'Q4_K_M', 6.1, 'fits', true), pick('c', 'FLUX.2 Klein 4B', 'Q4_K_M', 8, 'fits', true), pick('d', 'Huge Model', 'F16', 30, 'big', true), pick('e', 'Fine-tune', 'Q8_0', 9, 'fits', false, true)] });
+      picks: [pick('a', 'Z-Image Turbo', 'Q8_0', 10.2, 'fits', true), pick('b', 'Z-Image Turbo', 'Q4_K_M', 6.1, 'fits', true), pick('c', 'FLUX.2 Klein 4B', 'Q4_K_M', 8, 'fits', true), pick('d', 'Huge Model', 'F16', 30, 'big', true), pick('e', 'Fine-tune', 'Q8_0', 9, 'fits', false, true), pick('s', 'SDXL', 'F16', 11, 'fits', true)]
+        .map(x => Object.assign(x, { family: { a: 'z-image-turbo', b: 'z-image-turbo', c: 'flux2-klein-4b', s: 'sdxl' }[x.id] || 'f', steps: { c: [2, 12, 4], s: [10, 50, 25] }[x.id] || [4, 20, 9] })) });
     // Music and Voice (gw/picker-audio.ps1): their engine's own models, no Use my own, their own install route.
     const apick = (id, label, quant, need, extra) => Object.assign({ id, family: 'f', label, quant, bytes: (need - 2) * GB, need_gb: need, fit: 'fits', disk_ok: true, official: true, nc: false, gated: false, new: false,
       license: 'mit', downloads: 1000, updated: '2026-12-01', uploader: 'maker', link: 'https://huggingface.co/maker/' + id, parts: [] }, extra);
@@ -126,7 +130,10 @@ function gateway(S) {
     ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.waitForTimeout(150);
     ok(await page.isVisible('.fit-scan .fit-dial') && /Checking what fits this PC/.test(await page.textContent('.fit-scan')), `${sz}: while it checks, a moving dial and a large line say so`);
     await shot('3-model-checking'); await page.waitForSelector('.fit-row');
-    ok((await page.locator('.fit-row').count()) === 1 && /Large · Fast/.test(await page.locator('.fit-row b').first().textContent()) && /New-35B Example/.test(await page.locator('.fit-row').first().textContent()), `${sz}: plain picks: a strong model that runs well, not bigger ones that crawl or are squeezed to Q2`);
+    const fitHeads = await page.locator('.fit-row b').allTextContents(), fitRows = await page.locator('.fit-row').allTextContents();
+    ok(fitHeads.join('|') === 'Best for this computer · Fast|Stronger, slower · Slow|Also good · Fast' && /Fresh-9B/.test(fitRows[0]) && /Dense-32B/.test(fitRows[1]) && /New-35B Example/.test(fitRows[2]) && !/Old-70B|Squeezed/.test(fitRows.join()),
+      `${sz}: plain picks: a newer 9B that fits beats bigger ones that spill into RAM or are squeezed to Q2, and the stronger, slower one is still offered (${fitHeads.join('|')})`);
+    ok(/Scores higher than the 35B, and it's smaller/.test(await page.locator('.fit-row .fit-reason').first().textContent()) && /spills into RAM/.test(fitRows[1]), `${sz}: each pick says why in plain words (${await page.locator('.fit-row .fit-reason').first().textContent()})`);
     ok(!/tok\/s/.test(await page.textContent('.wc-body')) && !(await page.locator('.wc-body .fit-uses').count()) && !(await page.locator('.wc-body .fit-sort').count()), `${sz}: no guessed speeds, no use filters or sort in setup`);
     ok(await page.locator('.wc-body button', { hasText: 'Find a model on Hugging Face' }).isVisible(), `${sz}: advanced users can find their own model`);
     await page.click('.wc-more summary'); await page.fill('.wc-more input[type=number] >> nth=0', '65536'); await page.press('.wc-more input[type=number] >> nth=0', 'Tab');
@@ -137,20 +144,21 @@ function gateway(S) {
     ok(!(await page.locator('.fit-pick').count()), `${sz}: no file, source or name boxes`);
     await page.locator('.fit-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
     const d = sent('/gw/models/download')[0];
-    ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
+    ok(d.name === 'Fresh-9B.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
     ok(/Pick your Studio models/.test(await page.textContent('#wcTitle')), `${sz}: it moves on to Studio's models while the Chat model downloads`);
     await page.waitForSelector('.pk-row');
     const img = page.locator('.pk-feature[data-feature="image"]');
     ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature, Image open first`);
     const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
-    ok(tops.join('|') === 'Large · Z-Image Turbo Q8_0|Medium · FLUX.2 Klein 4B Q4_K_M|Small · Z-Image Turbo Q4_K_M', `${sz}: three picks that fit, biggest to smallest, from the makers' own uploads (${tops.join('|')})`);
-    ok(/Show more \(2\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
+    ok(tops.join('|') === 'Best for this computer · Z-Image Turbo Q8_0|Lighter · Z-Image Turbo Q4_K_M|Also good · FLUX.2 Klein 4B Q4_K_M', `${sz}: three picks that fit, ranked by quality and speed (not by GPU memory, so the bigger SDXL isn't first), from the makers' own uploads (${tops.join('|')})`);
+    ok(/Newer and faster here than the SDXL F16, and it scores higher/.test(await img.locator('.pk-row').first().textContent()), `${sz}: the best pick says why it beats the bigger one`);
+    ok(/Show more \(3\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
     await img.locator('.pk-more summary').click();
     const more = await img.locator('.pk-more').textContent();
     ok(/Too big for this GPU/.test(more) && /Non-commercial/.test(more) && /Community/.test(more), `${sz}: Show more says what doesn't fit, and tags non-commercial and community models`);
     ok(/New/.test(await page.locator('.pk-row', { hasText: 'FLUX.2 Klein 4B' }).first().textContent()), `${sz}: a model from the last 30 days is tagged New`);
     await shot('3b-studio');
-    await img.locator('.pk-row', { hasText: 'Medium' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
+    await img.locator('.pk-row', { hasText: 'Also good' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
     ok(sent('/gw/picker/install')[0].id === 'c', `${sz}: Download installs that pick by its id`);
     const edit = page.locator('.pk-feature[data-feature="edit"]'), up = page.locator('.pk-feature[data-feature="upscale"]');
     await edit.locator('.pk-row').first().waitFor();
@@ -264,7 +272,7 @@ function gateway(S) {
     ok(sent('/gw/remote/share')[1].on === false && !(await tnBody.isVisible()), `${sz}: off stops sharing`);
     await next(); await page.waitForTimeout(300);
     ok(/You're ready/.test(await page.textContent('#wcTitle')) && /Run setup again/.test(await page.textContent('.wc-body')) && !/Chat model/.test(await page.textContent('.wc-body')), `${sz}: the last step: You're ready, how to open it again, no model list`);
-    ok(/New-35B Example\.gguf is still downloading/.test(await page.textContent('.wc-body')), `${sz}: one line says a model is still downloading`);
+    ok(/Fresh-9B\.gguf is still downloading/.test(await page.textContent('.wc-body')), `${sz}: one line says a model is still downloading`);
     S.downloads = []; S.files = [{ path: 'Helper.gguf', bytes: 20 * GB, vision: false, used: ['Chat', 'Code'] }]; await page.waitForTimeout(2400);
     ok(!/downloading/.test(await page.textContent('.wc-body')), `${sz}: and it goes once the model is in`);
     await shot('5-ready'); await page.click('.wc-go'); await page.waitForTimeout(1200);

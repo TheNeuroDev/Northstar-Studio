@@ -1,12 +1,12 @@
 // Model picks (desktop/web/fit.js) without a browser: setup's three picks, the speed words and which file is downloaded.
 //   node tests\fit_picks_test.js
-// Checks: Large/Medium/Small come from size rules, not names; tight fits, Q1/Q2 files, code-only models and remixes of
-// one model are left out; speed words follow where the model runs; the file chosen is the real model at llmfit's
+// Checks: the picks come from rules (web/rank.js: quality, speed here, fit), not names; tight fits, Q1/Q2 files, code-only
+// models and remixes of one model are left out; speed words follow where the model runs; the file chosen is the real model at llmfit's
 // quality, never a helper file (draft heads such as dflash-*/mtp-*, vision files) or a full-size BF16 copy.
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'fit.js'), 'utf8');
-const ctx = {}; vm.createContext(ctx); vm.runInContext(SRC + '\nthis.Fit = Fit;', ctx);
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'fit.js'), 'utf8'), RANK = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'rank.js'), 'utf8');
+const ctx = {}; vm.createContext(ctx); vm.runInContext(RANK + '\n' + SRC + '\nthis.Fit = Fit;', ctx);
 const { picks, speed, choose, mains } = ctx.Fit;
 let fails = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
@@ -24,10 +24,14 @@ const models = [
   M('org/Old-8B', 8, { date: '2020-01-01' }),
   M('org/Embed-1B', 1, { category: 'Embedding' })];
 const top = picks(models);
-check(top.map(p => p.size).join() === 'Large,Medium,Small', `three picks named Large, Medium, Small (${top.map(p => p.size)})`);
-check(top[0].m.name === 'org/Big-35B-A3B', `Large is the biggest all-rounder that runs well, the original not the remix (${top[0].m.name})`);
-check(top[1].m.name === 'org/Mid-14B', `Medium is about half its size, a code-only model is left out (${top[1] && top[1].m.name})`);
-check(top[2].m.name === 'org/Little-4B', `Small is the small one (${top[2] && top[2].m.name})`);
+check(top.map(p => p.role).join() === 'best,lighter,also', `picks: best for this PC, a lighter one, another good one (${top.map(p => p.role)})`);
+check(top[0].m.name === 'org/Big-35B-A3B' && top[0].label === 'Best for this computer', `best is the strongest all-rounder that runs well, the original not the remix (${top[0].m.name})`);
+check(top[1].m.name === 'org/Mid-14B', `lighter is at most 60% of its size, a code-only model is left out (${top[1] && top[1].m.name})`);
+check(top[2].m.name === 'org/Little-4B', `the small one is next (${top[2] && top[2].m.name})`);
+check(top.every(p => p.reason && /\.$/.test(p.reason)), 'every pick says why, in a sentence');
+// Bigger is not better by itself: a newer 9B on the GPU beats an older dense 32B that spills into RAM.
+const by = picks([M('org/Old-32B', 32, { run: 'cpu_offload', quality: 90, date: new Date(Date.now() - 200 * 864e5).toISOString().slice(0, 10) }), M('org/Fresh-9B', 9, { quality: 84 })]);
+check(by[0].m.name === 'org/Fresh-9B' && /faster/.test(by[0].reason), `a newer 9B that fits comes before an older 32B that doesn't (${by[0].m.name}: ${by[0].reason})`);
 check(!top.some(p => /Huge|Dense|Embed/.test(p.m.name)), 'a Q2 file, a tight fit and an embedding model are never picked');
 check(picks([M('org/Only-7B', 7)]).length === 1, 'a PC with one choice gets one pick');
 check(picks([]).length === 0, 'nothing that fits means no picks');

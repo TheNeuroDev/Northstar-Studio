@@ -2,7 +2,8 @@
 # CPU and scores its catalogue of open models for fit and speed. Used by the Manage sheet's "Add a model" (web\fit.js);
 # kept apart so a first-start screen can use it too. Dot-sourced by gateway.ps1 after gw\models.ps1.
 #   GET  /gw/models/fit?use=coding|chat|reasoning|multimodal|general   {installed, system, models:[...]}  llama.cpp
-#                                       models that have a GGUF download, best first (llmfit's own order)
+#                                       models that have a GGUF download, best first (llmfit's own order); quality is
+#                                       llmfit's quality score and measured a tok/s you measured, both used by web\rank.js
 #   POST /gw/models/fit/install         downloads llmfit's newest signed Windows build into <engine>\tools\llmfit
 #   POST /gw/models/fit/catalog         gets llmfit's newest model list (its releases lag behind it) from its GitHub
 #                                       repo into <engine>\tools\llmfit\catalog.json; install does it too
@@ -70,7 +71,8 @@ $FitScript = {
                 [void]$list.Add([ordered]@{ name = [string]$m['name']; params = [string]$m['parameter_count']; params_b = $m['params_b']; moe = [bool]$m['is_moe']
                     category = [string]$m['category']; fit = [string]$m['fit_level']; run = [string]$m['run_mode']; score = $m['score']; tps = $m['estimated_tps']
                     mem = $m['memory_required_gb']; quant = [string]$m['best_quant']; ctx = $m['context_length']; date = [string]$m['release_date']
-                    license = [string]$m['license']; caps = [string[]]@($m['capability_ids']); repos = [string[]]$src })
+                    license = [string]$m['license']; caps = [string[]]@($m['capability_ids']); repos = [string[]]$src
+                    quality = $(if ($m['score_components']) { $m['score_components']['quality'] }); measured = $m['measured_tps'] })
             }
             $out = [ordered]@{ installed = $true; listed = $listed; system = [ordered]@{ gpu = [string]$s['gpu_name']; vram_gb = $s['gpu_vram_gb']; ram_gb = $s['total_ram_gb']; backend = [string]$s['backend'] }
                                models = $list.ToArray() }
