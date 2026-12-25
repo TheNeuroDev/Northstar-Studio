@@ -1,4 +1,4 @@
-# Scratch: the engines' Vulkan builds on a graphics card made of software (Mesa). Not meant for main.
+# Scratch: is a garbled picture the Vulkan engine's fault or the test's? Same prompt and seed, processor against software Vulkan.
 name: Vulkan
 on:
   push:
@@ -6,42 +6,27 @@ on:
 permissions:
   contents: read
 jobs:
-  chat:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Northstar's Chat settings on llama.cpp's Vulkan build
-        shell: bash {0}
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          (sudo apt-get update -q; sudo apt-get install -yq mesa-vulkan-drivers libvulkan1) >/dev/null 2>&1 & 
-          mkdir -p $RUNNER_TEMP/v && cd $RUNNER_TEMP/v
-          curl -sSfL -o m.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf &
-          gh release download b13710 -R ggml-org/llama.cpp -p '*ubuntu-vulkan-x64.tar.gz' && tar xzf *.tar.gz; wait
-          L=$(find . -name llama-server | head -1); export GGML_VK_VISIBLE_DEVICES=0; $L --list-devices; bad=0
-          go() { echo "== $1"; $L -m m.gguf -a northstar-chat -c 4096 $1 --jinja --parallel 1 --host 127.0.0.1 --port 8099 > llama.log 2>&1 & 
-            for i in $(seq 60); do curl -sf http://127.0.0.1:8099/health && break; sleep 1; done
-            curl -s -m 120 http://127.0.0.1:8099/v1/chat/completions -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":30,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}' > a.json
-            python3 -c "import json;d=json.load(open('a.json'));print('ANSWER:',d['choices'][0]['message']['content'],d.get('timings',{}).get('predicted_per_second'))" || bad=1
-            grep -q Paris a.json || bad=1; grep -iE 'offloaded|flash_attn|vulkan0|error|fail' llama.log | head -12; pkill llama-server; sleep 2; }
-          go "-ngl 99 -ctk q8_0 -ctv q8_0 -fa on"; go "-ngl 99"; exit $bad
   picture:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: cpu-8, dev: cpu, a: '-W 256 -H 256 --steps 8' }
+          - { n: cpu-2, dev: cpu, a: '-W 256 -H 256 --steps 2' }
+          - { n: vk-2, dev: vulkan0, a: '-W 256 -H 256 --steps 2' }
+          - { n: vk-2-vaecpu, dev: 'vulkan0,vae=cpu', a: '-W 256 -H 256 --steps 2' }
+          - { n: vk-2-nofp16, dev: vulkan0, a: '-W 256 -H 256 --steps 2', nofp16: '1' }
+    name: ${{ matrix.n }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
-      - name: A small picture on stable-diffusion.cpp's Vulkan build
-        shell: bash {0}
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - shell: bash {0}
+        env: { GH_TOKEN: '${{ github.token }}', DEV: '${{ matrix.dev }}', A: '${{ matrix.a }}', N16: '${{ matrix.nofp16 }}' }
         run: |
           (sudo apt-get update -q; sudo apt-get install -yq mesa-vulkan-drivers libvulkan1) >/dev/null 2>&1 &
           mkdir -p $RUNNER_TEMP/s && cd $RUNNER_TEMP/s
           curl -sSfL -o sd15.gguf https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF/resolve/main/stable-diffusion-v1-5-pruned-emaonly-Q8_0.gguf &
-          gh api repos/leejet/stable-diffusion.cpp/releases/latest --jq '.tag_name, .assets[].name'
-          gh release download -R leejet/stable-diffusion.cpp -p '*Linux*vulkan*.zip'; ls; unzip -q *.zip -d sd; wait; ls -la sd15.gguf
-          C=$(find sd -name sd-cli | head -1); chmod +x $C; export GGML_VK_VISIBLE_DEVICES=0 LD_LIBRARY_PATH=$(dirname $C); $C --list-devices
-          time timeout 900 $C -m sd15.gguf -p 'a lighthouse at night, photo' -W 256 -H 256 --steps 8 --cfg-scale 5 --seed 7 -o out.png 2>&1 | tr '\r' '\n' | grep -viE '^ *\|' | tail -30
-          python3 - <<'P'
-          import base64,os,sys
-          d=open('out.png','rb').read() if os.path.exists('out.png') else b''
-          print('PNG bytes', len(d)); print('B64:'+base64.b64encode(d).decode()+':END'); sys.exit(0 if len(d)>20000 else 1)
-          P
+          gh release download master-1307-0a45f1e -R leejet/stable-diffusion.cpp -p '*Linux*vulkan*.zip'; unzip -q *.zip -d sd; wait
+          C=$(find sd -name sd-cli | head -1); chmod +x $C; export GGML_VK_VISIBLE_DEVICES=0 LD_LIBRARY_PATH=$(dirname $C); [ -n "$N16" ] && export GGML_VK_DISABLE_F16=1
+          $C -m sd15.gguf --backend "$DEV" -p 'a lighthouse at night, photo' $A --cfg-scale 5 --seed 7 -o out.png 2>&1 | tr '\r' '\n' | grep -E '^\[|rror' | tail -25
+          echo "B64:$(base64 -w0 out.png):END"
