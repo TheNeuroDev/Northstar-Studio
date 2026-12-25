@@ -782,7 +782,7 @@ const Code = (() => {
   let ag = null, agDirty = false;
   function renderAgent() {
     if (!ag) return;
-    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
+    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agFetchFree').checked = ag.webfetch_ask === false; $('#agFetchFreeRow').hidden = !ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
     $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false; $('#agFresh').checked = ag.freshsummary !== false;
     $('#agLoopReads').value = ag.loop_reads || 3; $('#agLoopCompactions').value = ag.loop_compactions || 3; $('#agLoopLimits').hidden = ag.loopguard === false;
     $('#agAboutPc').checked = ag.aboutpc !== false; $('#agPastChats').checked = ag.pastchats !== false; $('#agStudio').checked = ag.studio !== false;
@@ -793,10 +793,12 @@ const Code = (() => {
       ? 'Dangerous. The agent runs as you instead of its own walled-off Windows user, so it can read, change or delete anything you can.'
       : "Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.";
     $('#agAdminRow').hidden = !wall; $('#agAdmin').checked = !!ag.admin; $('#agAdmin').disabled = !open;
-    $('#agAdminNote').textContent = open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
+    // Northstar itself without admin rights (the default install, tools\setup-no-admin.ps1): it has none to hand on.
+    $('#agAdminNote').textContent = ag.gwadmin === false ? 'Northstar itself runs without administrator rights, so this switch gives the agent none. To change that, run Install.cmd -GatewayAsAdmin.'
+      : open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
       : 'Turn on the switch above first. Then this gives the agent your administrator rights too.';
     $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on the desktop as administrator.'
-      : open ? (ag.admin ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
+      : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
     $('#agFoldersBox').hidden = !wall;
     const fl = $('#agFolders'); fl.innerHTML = '';
@@ -1002,6 +1004,8 @@ const Code = (() => {
     if (on && !await askDanger(title, lead, items)) { e.target.checked = false; return; }
     agSave(save(on));
   };
+  $('#agFetchFree').onchange = danger(on => ({ webfetch_ask: !on }), 'Open web pages without asking?', 'The agent will open pages and links without waiting for you.',
+    ['A web page can carry hidden instructions that try to trick the agent.', 'The address of a page can carry what the agent read (your code, files or notes) to that site, and nobody will see it first.']);
   $('#agBash').onchange = danger(on => ({ bash: on ? 'allow' : 'ask' }), 'Approve every shell command?', 'The agent will run shell commands without waiting for you.',
     ["The project-folder fence only covers the agent's file tools. A shell command can read, change or delete files anywhere on this PC, including your settings and keys.",
      'A web page, file or add-on can try to trick the agent into running a harmful command, and nobody will stop it.']);

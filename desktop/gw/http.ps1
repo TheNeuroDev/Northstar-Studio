@@ -172,7 +172,11 @@ function Begin-Request($ctx) {
     }
     # Who: you at this PC, your tailnet (allowedTailnetUsers), not other Windows users (gw\agentguard.ps1 Test-Access).
     $no = Test-Access $req
-    if ($no) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $no"; Send-Json $ctx 403 @{ error = 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\northstar.json.' }; return }
+    if ($no) {
+        Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $no"
+        $msg = if ($no -eq $FromThisPCWhy) { "At this PC, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this PC while Code's agent user is set up, because Northstar can't tell which program is asking. allowTailnetFromThisPC in config\northstar.json lifts this." } else { 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\northstar.json.' }
+        Send-Json $ctx 403 @{ error = $msg }; return
+    }
     if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
         if ($req.ContentLength64 -gt $BodyMax) { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." }; return }
         $ms = New-Object IO.MemoryStream
