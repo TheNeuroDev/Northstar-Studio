@@ -306,6 +306,7 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\picker.ps1"   # Studio model picks searched live (setup's Your Studio step)
 . "$Root\gw\picker-audio.ps1"   # Music and Voice picks: their engine's own models (after picker.ps1)
 . "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
+. "$Root\gw\remote.ps1"   # optional phone and laptop access: the welcome screen's Tailscale card
 . "$Root\gw\agentguard.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
 . "$Root\gw\agentjob.ps1"

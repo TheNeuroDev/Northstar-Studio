@@ -67,6 +67,12 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-qr-t a { color: var(--text); }
 .wc-qr-t code { overflow-wrap: anywhere; font-size: 11.5px; color: var(--text); }
 .wc-qr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* Phone and laptop access (Tailscale): one line per step, a red one for what went wrong. */
+.wc-tn { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.wc-tn a { color: var(--text); }
+.wc-tn.bad { color: var(--bad); }
+.wc-tn + .wc-qr-acts { margin-top: 0; }
+.wc-tn-qr { display: flex; }
 .wc-colors { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; }
 .wc-color { position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; overflow: hidden; cursor: pointer; background-origin: border-box; }
 .wc-color, .wc-color:focus-visible { border-radius: 50%; }

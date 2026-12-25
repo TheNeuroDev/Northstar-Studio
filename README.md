@@ -133,7 +133,7 @@ A promise is only worth something if it's exact, so here is everything that can 
 | Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your PC and never sent |
 | Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your PC |
 | Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and only say what happened unless you turn on details |
-| Your phone and laptop | Reach the page over Tailscale, between your own devices |
+| Your phone and laptop | Off by default. Turned on in the welcome screen (Your way > Phone and laptop access), they reach the page over Tailscale, between your own devices; setting it up signs you in to Tailscale and, if asked, downloads its installer from tailscale.com |
 | The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your PC (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
 
 Your settings, secrets, models and creations live in `C:\Northstar` (or the folder you chose) and never go in git.

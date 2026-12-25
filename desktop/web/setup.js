@@ -173,7 +173,7 @@ const Setup = (() => {
     title(body, 'Make it yours', 'Sensible defaults are already on. Change what you like.');
     body.append(sizePicker());
     body.append(field('Open on', 'The first thing you see.', select([['studio', 'Studio'], ['chat', 'Chat'], ['code', 'Code'], ['', 'Where I left off']], info.startView ?? 'studio', v => put({ startView: v }))));
-    const [mem, code, cost, pings] = await Promise.all(['/gw/memory', '/gw/code/settings', '/gw/energy', '/gw/notify'].map(u => req(u).catch(() => null)));
+    const [mem, code, cost, pings, remote] = await Promise.all(['/gw/memory', '/gw/code/settings', '/gw/energy', '/gw/notify', '/gw/remote'].map(u => req(u).catch(() => null)));
     if (!body.isConnected) return;   // moved on while it loaded
     // Saving memories by itself only means something while memory is on, so it hides when memory is off.
     if (mem) {
@@ -196,6 +196,7 @@ const Setup = (() => {
       inner.hidden = r.enabled === false; body.append(group);
     }
     if (pings) body.append(phone(pings));
+    if (remote) body.append(tailnet(remote));
     body.append(el('small', 'md-note', 'More for Code (shell commands, folders, add-ons, your profile): Code > Settings.'));
   }
   // Size: Spacious, Moderate or Tight. Each tap changes the whole app at once (core.js setDensity), and the preview under
@@ -255,6 +256,60 @@ const Setup = (() => {
       n = await post('/gw/notify', { on }); inner.hidden = !on; if (on) fill(); if (typeof Notify !== 'undefined') Notify.load();
     }), inner);
     inner.append(qr, how); inner.hidden = !n.on; if (n.on) fill();
+    return group;
+  }
+  // Phone and laptop access (optional, gw\remote.ps1): on shows the next of three steps on this PC (install Tailscale,
+  // sign in, share), each one button; the sign-in and HTTPS consent links come as QR codes so a phone can do them.
+  // Once shared: a QR code that opens Northstar on the phone, and the devices on the tailnet. Off stops sharing.
+  function tailnet(r) {
+    const group = el('div', 'wc-group'), inner = el('div', 'wc-group-body'); let timer = 0;
+    const link = (text, href) => { const a = el('a', null, text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; };
+    const line = (...bits) => { const p = el('p', 'wc-tn'); p.append(...bits); return p; };
+    const acts = (...b) => { const d = el('div', 'wc-qr-acts'); d.append(...b); return d; };
+    const qrRow = (url, ...how) => { const row = el('div', 'wc-ping wc-tn-qr'), qr = el('div', 'wc-qr'), t = el('div', 'wc-qr-t'); qr.append(QR.svg(url)); t.append(...how); row.append(qr, t); return row; };
+    const ol = (...items) => { const o = el('ol'); for (const bits of items) { const li = el('li'); li.append(...bits); o.append(li); } return o; };
+    async function refresh() { clearTimeout(timer); try { r = await req('/gw/remote'); } catch (e) { say(e); } if (group.isConnected && !inner.hidden) fill(); }
+    const act = async (url, body) => { try { await post(url, body); } catch (e) { say(e); } refresh(); };
+    function fill() {
+      const parts = [], again = btn('Check again', refresh);
+      if (r.error) parts.push(el('p', 'wc-tn bad', r.error));
+      if (r.funnel) parts.push(el('p', 'wc-tn bad', 'Tailscale Funnel is on for this PC, so something on it may be open to the whole internet. Northstar never needs that: run "tailscale funnel reset" on this PC.'));
+      if (r.state === 'none') {
+        if (r.busy === 'install') parts.push(line('Installing Tailscale. This takes a minute or two…'));
+        else if (r.here && r.admin) parts.push(line('Step 1 of 3: install Tailscale on this PC. It is free for personal use.'), acts(btn('Install Tailscale', () => act('/gw/remote/install'), 'btn primary'), again));
+        else parts.push(line('Step 1 of 3: install Tailscale on this PC from ', link('tailscale.com/download', 'https://tailscale.com/download'), '. It asks for administrator rights once.'), acts(again));
+      } else if (!r.here && !r.shared) parts.push(line('Set this up on the PC that runs Northstar.'), acts(again));
+      else if (r.state === 'NeedsLogin' || r.state === 'NoState') {
+        if (r.busy === 'signin' && r.authUrl) parts.push(qrRow(r.authUrl, ol(['Scan this code with your phone\'s camera to sign in there, or ', link('open the sign-in page here', r.authUrl), '.'],
+          ['Sign in with Google, Apple, Microsoft or GitHub. The first sign-in makes your free personal Tailscale network.']), acts(again)));
+        else if (r.busy === 'signin') parts.push(line('Starting the sign-in…'));
+        else parts.push(line('Step 2 of 3: sign this PC in to Tailscale.'), acts(btn('Sign in', () => act('/gw/remote/signin'), 'btn primary'), again));
+      } else if (r.state === 'NeedsMachineAuth') parts.push(line('Your Tailscale account has to approve this PC first: open ', link('Machines in the Tailscale admin console', 'https://login.tailscale.com/admin/machines'), '.'), acts(again));
+      else if (r.state === 'Stopped') parts.push(line('Tailscale is turned off on this PC. Turn it on from its icon by the clock, then check again.'), acts(again));
+      else if (r.state !== 'Running') parts.push(line(r.state === 'unknown' ? 'Tailscale could not be read on this PC.' : 'Tailscale is starting…'), acts(again));
+      else if (!r.shared) {
+        if (r.busy === 'share' && r.consentUrl) parts.push(qrRow(r.consentUrl, ol(['Tailscale needs HTTPS turned on once for your network: ', link('open this page', r.consentUrl), ' and press Enable. Or scan the code to do it on your phone.'],
+          ['This step finishes by itself once it is on.'])));
+        else if (r.busy === 'share') parts.push(line('Sharing…'));
+        else parts.push(line('Step 3 of 3: share Northstar with the devices on your Tailscale account. Nothing is opened to the internet.'),
+          el('small', 'md-note', `Its address uses this PC's name${r.name ? ` (${r.name})` : ''}, which Tailscale lists in a public log of web certificates. Rename the PC first if that name is private.`),
+          acts(btn('Share with my devices', () => act('/gw/remote/share', { on: true }), 'btn primary'), again));
+      } else if (!r.address) parts.push(line('Shared, but this PC\'s tailnet name could not be read yet.'), acts(again));
+      else {
+        const names = (r.devices || []).map(d => d.name + (d.online ? '' : ' (offline)'));
+        parts.push(qrRow(r.address, ol(['On your phone or laptop, install Tailscale: ', link('tailscale.com/download', 'https://tailscale.com/download'), '.'], ['Sign in with the same account.'],
+          ['Scan this code, or open ', el('code', null, r.address), ' there. Add it to the Home Screen for an app icon.']), acts(again)),
+          el('small', 'md-note', names.length ? 'On your Tailscale network: ' + names.join(', ') + '.' : 'No other device has joined yet.'));
+      }
+      inner.replaceChildren(...parts);
+      if (r.busy) timer = setTimeout(refresh, 2000);
+    }
+    group.append(toggle('Phone and laptop access', 'Open Northstar on your other devices, privately, through the free Tailscale app. Optional: nothing on this PC needs it.', !!r.shared, async on => {
+      if (on && !r.shared && !await askOutside('Phone and laptop access', 'Tailscale (tailscale.com), which signs you in and connects your devices')) throw new Error('Phone and laptop access stays off.');
+      if (!on && r.shared) { await post('/gw/remote/share', { on: false }); toast('Northstar is no longer shared with your devices.', 'ok', 3200); }
+      clearTimeout(timer); inner.hidden = !on; if (on) refresh();
+    }), inner);
+    inner.hidden = !r.shared; if (r.shared) fill();
     return group;
   }
 

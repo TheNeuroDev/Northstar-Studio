@@ -24,7 +24,7 @@ Do the steps in order. Each ends with a **Check**: don't move on until it passes
 ### Step 1. Prerequisites
 - **NVIDIA driver** with CUDA 12 support. Check: `nvidia-smi` prints the GPU.
 - `curl.exe` is built into Windows 10+. Nothing else is needed (no Python, Node or git): Northstar's scripts download what they need.
-- *(bonus, remote access)* **Tailscale**: install, sign in, turn on **MagicDNS** and **HTTPS Certificates** in the admin console. Check: `tailscale status` lists this PC.
+- *(bonus, remote access)* **Tailscale**: install, sign in, turn on **MagicDNS** and **HTTPS Certificates** in the admin console. Check: `tailscale status` lists this PC. The welcome screen's **Your way > Phone and laptop access** does this from the page instead (install, sign-in by QR code, step 8's `tailscale serve`, and `publicHost`), on the host PC only.
 - *(bonus, second machine)* **OpenSSH Server**. Admin PowerShell: `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd`. Put the other machine's public key in `C:\Users\<user>\.ssh\authorized_keys` (admin accounts: `C:\ProgramData\ssh\administrators_authorized_keys`). Check: from that machine, `ssh -o BatchMode=yes <user>@<host-pc> hostname` works.
 - *(bonus, unattended PC)* **Power**: Balanced plan with sleep and hibernate off.
 

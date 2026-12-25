@@ -62,6 +62,11 @@ function gateway(S) {
     if (p === '/gw/energy') return json({ rate: { price_c: 15, enabled: true, count: 'work' } });
     if (p === '/gw/notify') { if (m === 'POST') Object.assign(S.notify, body); return json(S.notify); }
     if (p === '/gw/notify/test') return json(S.notify);
+    // Phone and laptop access (gw\remote.ps1): each POST starts a step; the test moves Tailscale on by changing S.ts.
+    if (p === '/gw/remote') return json(S.ts);
+    if (p === '/gw/remote/install') { S.ts.busy = 'install'; return json({ ok: true }, 202); }
+    if (p === '/gw/remote/signin') { Object.assign(S.ts, { busy: 'signin', authUrl: 'https://login.tailscale.com/a/0123456789ab' }); return json({ ok: true }, 202); }
+    if (p === '/gw/remote/share') { if (body.on) Object.assign(S.ts, { busy: 'share', consentUrl: 'https://login.tailscale.com/f/serve?node=n0123' }); else Object.assign(S.ts, { shared: false, address: '' }); return json({ ok: true }, 202); }
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/code/projects') return json({ projects: [] });
@@ -75,6 +80,7 @@ function gateway(S) {
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
     const S = { first: true, noVoiceEngine: sz === 'phone', sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
+      ts: { here: true, admin: false, state: 'none', name: 'DESKTOP-TEST', host: 'desktop-test.example-tailnet.ts.net', shared: false, funnel: false, address: '', devices: [], busy: '', authUrl: '', consentUrl: '', error: '' },
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
@@ -234,6 +240,28 @@ function gateway(S) {
     await pings.locator('button', { hasText: 'More settings' }).click(); await page.waitForTimeout(300);
     ok(await page.$eval('#notifySheet', d => d.open), `${sz}: More settings opens all the phone ping settings`);
     await shot('4-pings-sheet'); await page.click('#notifySheet [data-close]'); await page.waitForTimeout(200);
+    // Phone and laptop access: off until asked for, then one step at a time, the sign-in and HTTPS links as QR codes.
+    const tn = page.locator('.wc-group', { hasText: 'Phone and laptop access' }), tnBody = tn.locator('.wc-group-body');
+    ok(await tn.isVisible() && !(await tnBody.isVisible()) && !sent('/gw/remote/install').length, `${sz}: phone and laptop access is there, off, and asks nothing until turned on`);
+    await tn.locator('.toggle').click(); await page.waitForSelector('#privSheet[open]'); await page.click('#privYes'); await page.waitForTimeout(400);
+    ok(await tn.locator('a[href="https://tailscale.com/download"]').isVisible() && !(await tn.locator('button', { hasText: 'Install Tailscale' }).count()), `${sz}: without admin rights it links Tailscale's download page instead of installing`);
+    S.ts.admin = true; await tn.locator('button', { hasText: 'Check again' }).click(); await page.waitForTimeout(300);
+    await tn.locator('button', { hasText: 'Install Tailscale' }).click(); await page.waitForTimeout(300);
+    ok(sent('/gw/remote/install').length === 1 && /Installing Tailscale/.test(await tn.textContent()), `${sz}: Install Tailscale starts the install and says so`);
+    Object.assign(S.ts, { busy: '', state: 'NeedsLogin' }); await page.waitForTimeout(2400);
+    ok(await tn.locator('button', { hasText: 'Sign in' }).isVisible() && /Step 2 of 3/.test(await tn.textContent()), `${sz}: when it is installed, the next step is Sign in, by itself`);
+    await tn.locator('button', { hasText: 'Sign in' }).click(); await page.waitForTimeout(300);
+    ok(await tn.locator('.wc-qr svg path').count() === 1 && await tn.locator('a', { hasText: 'open the sign-in page here' }).getAttribute('href') === S.ts.authUrl, `${sz}: the sign-in link shows as a QR code and a link`);
+    await shot('4-tailscale-signin');
+    Object.assign(S.ts, { busy: '', authUrl: '', state: 'Running' }); await page.waitForTimeout(2400);
+    ok(await tn.locator('button', { hasText: 'Share with my devices' }).isVisible() && /DESKTOP-TEST/.test(await tn.textContent()) && /public log/.test(await tn.textContent()), `${sz}: signed in, Share names the PC and says its name is public`);
+    await tn.locator('button', { hasText: 'Share with my devices' }).click(); await page.waitForTimeout(300);
+    ok(sent('/gw/remote/share')[0].on === true && await tn.locator('a', { hasText: 'open this page' }).getAttribute('href') === S.ts.consentUrl && await tn.locator('.wc-qr svg path').count() === 1, `${sz}: HTTPS consent shows as a link and a QR code`);
+    Object.assign(S.ts, { busy: '', consentUrl: '', shared: true, address: 'https://' + S.ts.host + '/', devices: [{ name: 'phone-1', os: 'iOS', online: true }, { name: 'laptop-1', os: 'windows', online: false }] }); await page.waitForTimeout(2400);
+    ok(await tn.locator('.wc-qr svg path').count() === 1 && (await tn.locator('code').textContent()) === S.ts.address && /phone-1, laptop-1 \(offline\)/.test(await tn.textContent()), `${sz}: shared: a QR code that opens Northstar on the phone, and the devices on the tailnet`);
+    await shot('4-tailscale-shared');
+    await tn.locator('.toggle').click(); await page.waitForTimeout(300);
+    ok(sent('/gw/remote/share')[1].on === false && !(await tnBody.isVisible()), `${sz}: off stops sharing`);
     await next(); await page.waitForTimeout(300);
     ok(/You're ready/.test(await page.textContent('#wcTitle')) && /Run setup again/.test(await page.textContent('.wc-body')) && !/Chat model/.test(await page.textContent('.wc-body')), `${sz}: the last step: You're ready, how to open it again, no model list`);
     ok(/New-35B Example\.gguf is still downloading/.test(await page.textContent('.wc-body')), `${sz}: one line says a model is still downloading`);
