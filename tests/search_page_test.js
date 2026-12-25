@@ -4,7 +4,8 @@
 // the text the model gets (marked as information), and the result chip (no HTML or javascript: links from the web).
 // No desktop:   node tests\search_page_test.js   (needs jsdom: npm i jsdom, or NODE_PATH; skipped without it)
 const fs = require('fs'), path = require('path');
-let JSDOM; try { ({ JSDOM } = require('jsdom')); } catch { console.log('search_page_test: skipped (jsdom not installed)'); process.exit(0); }
+// Bun fetches the version named here by itself; jsdom 27 and newer need a part of Node that Bun doesn't have.
+let JSDOM; try { ({ JSDOM } = process.versions.bun ? require('jsdom@26.1.0') : require('jsdom')); } catch { console.log('search_page_test: skipped (jsdom not installed)'); process.exit(0); }
 const web = path.join(__dirname, '..', 'desktop', 'web');
 const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');
 const dom = new JSDOM(html, { url: 'http://127.0.0.1:1240/', runScripts: 'outside-only', pretendToBeVisual: true });
