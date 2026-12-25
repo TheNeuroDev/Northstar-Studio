@@ -12,7 +12,7 @@ function gateway(S) {
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
     const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(js|css|webmanifest)$/.test(p) ? p.slice(1) : null;
     if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
-    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify({ brand: { appName: S.set.appName, accent: S.set.accent }, startView: S.set.startView, setup: S.first && !S.set.done }) + ';' });
+    if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify({ brand: { appName: S.set.appName, accent: S.set.accent, density: S.set.density }, startView: S.set.startView, setup: S.first && !S.set.done }) + ';' });
     const body = m === 'POST' ? JSON.parse(r.postData() || '{}') : null;
     if (m === 'POST' && p !== '/gw/debug') S.sent.push({ p, body });
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {} });
@@ -33,6 +33,30 @@ function gateway(S) {
       { name: 'org/Squeezed-80B', params: '80B', params_b: 80, moe: true, fit: 'good', run: 'moe_offload', score: 60, tps: 24, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/Squeezed-80B-GGUF'], quant: 'Q2_K' }] }));
     if (p === '/gw/models/hf') return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] });
     if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
+    // Studio's live picks (web/picker.js, gw/picker.ps1): 3 official fits, one too big, one community fine-tune.
+    const pick = (id, label, quant, need, fit, official, nc) => ({ id, family: 'f', label, quant, bytes: (need - 1.5) * GB, need_gb: need, fit, disk_ok: true, official, nc: !!nc, gated: false, new: id === 'c',
+      license: nc ? 'other' : 'apache-2.0', downloads: 1000, updated: '2026-12-01', uploader: 'owner', link: 'https://huggingface.co/owner/' + id, parts: [] });
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'edit') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'k', label: 'FLUX.1 Kontext', ok: true }],
+      picks: [Object.assign(pick('k1', 'FLUX.1 Kontext', 'Q4_K_M', 11, 'fits', true, true), { feature: 'edit', family: 'k' })] });
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'upscale') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'u', label: 'ESRGAN 4x', ok: true }],
+      picks: [Object.assign(pick('u1', 'RealESRGAN_x4plus', '', 1.06, 'fits', true), { feature: 'upscale', family: 'u', bytes: 67e6 })] });
+    // Video's picks (feature=video): one that fits, the big A14B pair that doesn't.
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'video') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'v', label: 'Wan 2.2 TI2V 5B', ok: true }],
+      picks: [Object.assign(pick('v1', 'Wan 2.2 TI2V 5B', 'Q8_0', 11, 'fits', true), { feature: 'video' }), Object.assign(pick('v2', 'Wan 2.2 T2V A14B', 'Q4_K_M', 20, 'big', true), { feature: 'video' })] });
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'image') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'f', label: 'Z-Image Turbo', ok: true }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
+      picks: [pick('a', 'Z-Image Turbo', 'Q8_0', 10.2, 'fits', true), pick('b', 'Z-Image Turbo', 'Q4_K_M', 6.1, 'fits', true), pick('c', 'FLUX.2 Klein 4B', 'Q4_K_M', 8, 'fits', true), pick('d', 'Huge Model', 'F16', 30, 'big', true), pick('e', 'Fine-tune', 'Q8_0', 9, 'fits', false, true)] });
+    // Music and Voice (gw/picker-audio.ps1): their engine's own models, no Use my own, their own install route.
+    const apick = (id, label, quant, need, extra) => Object.assign({ id, family: 'f', label, quant, bytes: (need - 2) * GB, need_gb: need, fit: 'fits', disk_ok: true, official: true, nc: false, gated: false, new: false,
+      license: 'mit', downloads: 1000, updated: '2026-12-01', uploader: 'maker', link: 'https://huggingface.co/maker/' + id, parts: [] }, extra);
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'music') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, engine: true, own: false, install: '/gw/picker/install-audio',
+      note: 'Music runs ACE-Step 1.5, so these are its own models.', families: [{ id: 'ace-step', label: 'ACE-Step 1.5', ok: true }],
+      picks: [apick('music|turbo|lm', 'ACE-Step 1.5 Turbo', 'with 0.6B song planner', 9.4, { about: 'Fast songs.' }), apick('music|sft|lm', 'ACE-Step 1.5 SFT', 'with 0.6B song planner', 9.5, { bytes: 0 })] });
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'voice') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, engine: !S.noVoiceEngine, own: false, install: '/gw/picker/install-audio',
+      note: 'Voice runs Chatterbox, so these are its own models.', families: [{ id: 'chatterbox-turbo', label: 'Chatterbox Turbo', ok: true }],
+      picks: [apick('voice|chatterbox-turbo', 'Chatterbox Turbo', '', 2.9), apick('voice|chatterbox-multilingual', 'Chatterbox Multilingual', '', 5, { languages: ['de', 'en', 'fr'] })] });
+    if (p === '/gw/picker/install') return json({ group: 'g1', tasks: ['t1', 't2'], label: 'FLUX.2 Klein 4B Q4_K_M' }, 202);
+    if (p === '/gw/picker/install-audio') return json({ group: 'g2', tasks: ['t3'], label: 'x' }, 202);
+    if (p === '/gw/picker/skip') return json({ ok: true, skipped: [body.feature] });
     if (p === '/gw/memory' || p.startsWith('/gw/memory/')) return json({ enabled: true, auto: true, items: [] });
     if (p === '/gw/code/settings') return json({ websearch: true, webfetch: true, mcp: [], catalog: [], skills: [], folders: [] });
     if (p === '/gw/energy') return json({ rate: { price_c: 15, enabled: true, count: 'work' } });
@@ -55,7 +79,7 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', startView: 'studio' },
+    const S = { first: true, noVoiceEngine: sz === 'phone', sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
       ts: { here: true, admin: false, state: 'none', name: 'DESKTOP-TEST', host: 'desktop-test.example-tailnet.ts.net', shared: false, funnel: false, address: '', devices: [], busy: '', authUrl: '', consentUrl: '', error: '' },
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
@@ -114,7 +138,77 @@ function gateway(S) {
     await page.locator('.fit-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
     const d = sent('/gw/models/download')[0];
     ok(d.name === 'New-35B Example.gguf' && /\/New-35B-Q4_K_M\.gguf$/.test(d.url) && d.use.join() === 'chat,code' && d.count === 1 && d.main === true && !!d.group, `${sz}: one press downloads llmfit's quality under a short name, for Chat and Code`);
-    ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: it moves on while the model downloads`);
+    ok(/Pick your Studio models/.test(await page.textContent('#wcTitle')), `${sz}: it moves on to Studio's models while the Chat model downloads`);
+    await page.waitForSelector('.pk-row');
+    const img = page.locator('.pk-feature[data-feature="image"]');
+    ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature, Image open first`);
+    const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
+    ok(tops.join('|') === 'Large · Z-Image Turbo Q8_0|Medium · FLUX.2 Klein 4B Q4_K_M|Small · Z-Image Turbo Q4_K_M', `${sz}: three picks that fit, biggest to smallest, from the makers' own uploads (${tops.join('|')})`);
+    ok(/Show more \(2\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
+    await img.locator('.pk-more summary').click();
+    const more = await img.locator('.pk-more').textContent();
+    ok(/Too big for this GPU/.test(more) && /Non-commercial/.test(more) && /Community/.test(more), `${sz}: Show more says what doesn't fit, and tags non-commercial and community models`);
+    ok(/New/.test(await page.locator('.pk-row', { hasText: 'FLUX.2 Klein 4B' }).first().textContent()), `${sz}: a model from the last 30 days is tagged New`);
+    await shot('3b-studio');
+    await img.locator('.pk-row', { hasText: 'Medium' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
+    ok(sent('/gw/picker/install')[0].id === 'c', `${sz}: Download installs that pick by its id`);
+    const edit = page.locator('.pk-feature[data-feature="edit"]'), up = page.locator('.pk-feature[data-feature="upscale"]');
+    await edit.locator('.pk-row').first().waitFor();
+    ok(!(await img.evaluate(d => d.open)) && /Downloading FLUX\.2 Klein 4B Q4_K_M/.test(await img.locator(':scope > summary').textContent()) && await edit.evaluate(d => d.open), `${sz}: the image pick downloads, its section says so and Edit opens next`);
+    ok(/Fits · FLUX\.1 Kontext Q4_K_M/.test(await edit.textContent()) && /Non-commercial/.test(await edit.textContent()), `${sz}: Edit searches edit models, with the license tag`);
+    await shot('3c-studio-edit');
+    await edit.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
+    ok(sent('/gw/picker/skip').some(b => b.feature === 'edit') && /Skipped/.test(await edit.locator(':scope > summary').textContent()) && await up.evaluate(d => d.open), `${sz}: Skip on Edit remembers it and opens Upscale`);
+    await up.locator('.pk-row').first().waitFor();
+    ok(/one small file/.test(await up.textContent()) && /RealESRGAN_x4plus/.test(await up.textContent()), `${sz}: Upscale lists upscalers by file name`);
+    await up.locator('.pk-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
+    ok(sent('/gw/picker/install').some(b => b.id === 'u1' && b.feature === 'upscale'), `${sz}: an upscaler installs by its id`);
+    const vid = page.locator('.pk-feature[data-feature="video"]');
+    await vid.locator('.pk-row').first().waitFor();
+    const vtops = await vid.locator(':scope > div > .pk-row b').allTextContents();
+    ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Too big for this GPU/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video opens next: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
+    await vid.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
+    ok(sent('/gw/picker/skip').some(b => b.feature === 'video') && /Skipped/.test(await vid.locator(':scope > summary').textContent()), `${sz}: Skip on Video skips video`);
+    const mus = '.pk-feature[data-feature="music"]', voi = '.pk-feature[data-feature="voice"]';
+    // Music: ACE-Step's own models, each with its song planner; no Use my own; one already on the PC says so.
+    await page.waitForSelector(mus + ' .pk-row');
+    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this PC/.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
+    await page.locator(mus + ' .pk-row', { hasText: 'Turbo' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
+    ok(sent('/gw/picker/install-audio')[0].id === 'music|turbo|lm' && !('language' in sent('/gw/picker/install-audio')[0]) && /Downloading/.test(await page.textContent(mus + ' > summary')), `${sz}: a Music pick goes to its own install route`);
+    await page.locator(voi + ' .pk-acts').waitFor();
+    if (sz === 'phone') {   // Voice's engine not installed here: it says how, and Skip moves on
+      ok(/Voice runs Chatterbox, which isn't installed on this PC yet/.test(await page.textContent(voi)) && !(await page.locator(voi + ' .pk-row').count()), `${sz}: with no voice engine, Voice says how to install it and offers no download`);
+      await page.locator(voi + ' button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(400);
+      ok(sent('/gw/picker/skip').some(b => b.feature === 'voice'), `${sz}: Voice can be skipped`);
+    } else {
+      await page.waitForSelector(voi + ' .pk-lang');
+      ok((await page.locator(voi + ' .pk-lang').count()) === 1 && await page.locator(voi + ' .pk-lang').inputValue() === 'en', `${sz}: only Multilingual asks for a language, English to start`);
+      await page.selectOption(voi + ' .pk-lang', 'fr'); await shot('3c-studio-audio');
+      await page.locator(voi + ' .pk-row', { hasText: 'Multilingual' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
+      const v = sent('/gw/picker/install-audio')[1];
+      ok(v.id === 'voice|chatterbox-multilingual' && v.language === 'fr', `${sz}: a Voice pick sends the language chosen`);
+    }
+    await page.click('.wc-foot .btn.primary'); await page.waitForTimeout(200);
+    ok(/Make it yours/.test(await page.textContent('#wcTitle')), `${sz}: Next moves on while the models download`);
+    // Size: three buttons and a live preview of Studio's composer that changes as you pick.
+    const sizeSeg = page.locator('.wc-size > .seg'), pvH = () => page.$eval('.wc-preview .ratio', r => Math.round(r.getBoundingClientRect().height));
+    ok((await sizeSeg.locator('button').allTextContents()).join() === 'Spacious,Moderate,Tight' && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Spacious'
+      && await page.isVisible('.wc-preview .go') && (await page.locator('.wc-preview .ratio').count()) === 9, `${sz}: Size offers Spacious, Moderate and Tight (Spacious picked) over a preview of Studio's composer`);
+    // Generate sits under the last row of boxes at every size (on phones it once rose by the tab bar's height and covered them).
+    const pvGap = () => page.evaluate(() => { const rs = [...document.querySelectorAll('.wc-preview .ratio')].map(r => r.getBoundingClientRect().bottom);
+      const g = document.querySelector('.wc-preview .go').getBoundingClientRect(), c = document.querySelector('.wc-preview .composer').getBoundingClientRect();
+      return { over: Math.round(Math.max(...rs) - g.top), under: Math.round(c.bottom - g.bottom) }; });
+    const h0 = await pvH(), g0 = await pvGap();
+    await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250); const h2 = await pvH(), g2 = await pvGap();
+    await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const g1 = await pvGap();
+    await sizeSeg.locator('button', { hasText: 'Tight' }).click(); await page.waitForTimeout(250);
+    ok([g0, g1, g2].every(g => g.over <= 0 && g.under <= 24), `${sz}: the preview's Generate sits under the boxes with no empty space below it (Spacious ${JSON.stringify(g0)}, Moderate ${JSON.stringify(g1)}, Tight ${JSON.stringify(g2)})`);
+    ok(S.set.density === 'tight' && await page.evaluate(() => document.documentElement.dataset.density) === 'tight' && h2 < h0 - 15, `${sz}: Tight applies at once, the preview shrinks (${h0} -> ${h2} px), and it is saved`);
+    await sizeSeg.locator('button', { hasText: 'Moderate' }).click(); await page.waitForTimeout(250); const h1 = await pvH();
+    ok(S.set.density === 'moderate' && h1 > h2 && h1 < h0 && await sizeSeg.locator('button[aria-pressed="true"]').textContent() === 'Moderate', `${sz}: Moderate sits between (${h1} px)`);
+    await shot('4-prefs-size');
+    await sizeSeg.locator('button', { hasText: 'Spacious' }).click(); await page.waitForTimeout(250);
+    ok(S.set.density === '' && !(await page.evaluate(() => 'density' in document.documentElement.dataset)) && await pvH() === h0, `${sz}: Spacious brings the original sizes back`);
     const openOn = page.locator('.wc-field', { hasText: 'Open on' }).locator('select');
     ok(await openOn.inputValue() === 'studio' && (await openOn.locator('option').allTextContents()).join() === 'Studio,Chat,Code,Where I left off', `${sz}: Open on starts on Studio, Where I left off is last`);
     const auto = page.locator('.wc-body .toggle', { hasText: 'Save memories automatically' });

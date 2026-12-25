@@ -13,7 +13,7 @@ $desk = Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop'
 $LlmCfgDir = $cfgDir; $LlmModels = $models; $Root = $tmp; $NorthstarRoot = $tmp; $Smi = $null
 $Utf8 = New-Object Text.UTF8Encoding($false); $ModelCache = @{ at = [DateTime]::MinValue; value = $null }
 $Profiles = @{}; $NorthstarCfg = @{}; $Tasks = @{}
-$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = '' }
+$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = ''; density = '' }
 function Log($m) {}
 . "$desk\gw\models.ps1"
 function Update-OcModels {}   # would start mode.ps1
@@ -47,8 +47,10 @@ try {
     Check 'name, color and start page are saved' ((Post @{ appName = ' My Studio '; accent = '#3b9dff'; startView = 'chat' }) -eq 200)
     $c = Cfg; Check 'next to what was there' ($c['publicHost'] -eq 'pc.example.ts.net' -and $c['brand']['slug'] -eq 'mine' -and $c['brand']['appName'] -eq 'My Studio' -and $c['brand']['accent'] -eq '#3b9dff' -and $c['startView'] -eq 'chat')
     Check 'and apply without a restart' ($Brand.appName -eq 'My Studio' -and $Brand.accent -eq '#3b9dff' -and $NorthstarCfg['startView'] -eq 'chat')
+    Check 'a size is saved and applies' ((Post @{ density = 'tight' }) -eq 200 -and (Cfg)['brand']['density'] -eq 'tight' -and $Brand.density -eq 'tight')
+    [void](Post @{ density = '' }); Check 'spacious (the default) comes back' ((Cfg)['brand']['density'] -eq '' -and $Brand.density -eq '')
     [void](Post @{ accent = '' }); Check 'the built-in colors come back' ((Cfg)['brand']['accent'] -eq '' -and $Brand.accent -eq '' -and $Brand.appName -eq 'My Studio')
-    foreach ($bad in @{ appName = '<b>' }, @{ appName = '' }, @{ accent = 'red;}' }, @{ startView = 'x' }, @{ ctx = 5 }, @{ ctx = 'lots' }, @{ cpu_moe = -2 }) {
+    foreach ($bad in @{ appName = '<b>' }, @{ appName = '' }, @{ accent = 'red;}' }, @{ density = 'huge' }, @{ startView = 'x' }, @{ ctx = 5 }, @{ ctx = 'lots' }, @{ cpu_moe = -2 }) {
         Check "refused: $($bad.Keys) = $($bad.Values)" ((Post $bad) -eq 400)
     }
     [IO.File]::WriteAllText("$cfgDir\northstar.json", '{broken'); Check 'an unreadable northstar.json is not overwritten' ((Post @{ done = $true }) -eq 409 -and [IO.File]::ReadAllText("$cfgDir\northstar.json") -eq '{broken')

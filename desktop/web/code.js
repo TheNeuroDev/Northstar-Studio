@@ -60,7 +60,11 @@ const Code = (() => {
   // The address every device opens (the launcher too): https://<publicHost>/ from C:\Northstar\Engine\config\northstar.json.
   const tailnet = () => (data && data.publicHost) ? `https://${data.publicHost}/` : '';
   let data = null;
-  const wsUrl = () => location.protocol === 'https:' && !/^(localhost|127\.)/.test(location.hostname) ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
+  // The workspace's address: at this PC (http://127.0.0.1:1240) the sign-in gate itself, http://127.0.0.1:4097, so Code
+  // needs no Tailscale there; on the tailnet https://<publicHost>:8443 (tailscale serve -> the same gate).
+  const atPc = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const wsUrl = () => atPc() ? (location.protocol === 'http:' ? `http://${location.hostname}:${(data && data.localPort) || 4097}/` : null)
+    : location.protocol === 'https:' ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
   function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   // OpenCode 2's web app opens a chat at /server/<base64url(server address)>/session/<id>; the chat carries its folder.
   // A project has no address of its own, so its link is the chat Northstar last opened in it.
@@ -356,7 +360,7 @@ const Code = (() => {
   function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } tellModel(); }
   async function load() {
     if (!state) setState('launcher');   // Code always opens on the Projects page
-    try { data = await req('/gw/code/projects'); } catch { data = data || { root: 'C:\\Northstar\\Code', port: 8443, projects: [] }; }
+    try { data = await req('/gw/code/projects'); } catch { data = data || { root: 'C:\\Northstar\\Code', port: 8443, localPort: 4097, projects: [] }; }
     render(); sync(); loadModels();
   }
   function render() {
@@ -364,7 +368,7 @@ const Code = (() => {
     const installed = isInstalled();
     note.hidden = true;
     if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on the desktop yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
-    else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace only works from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
+    else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace opens at this PC (http://127.0.0.1:1240) or from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
     const grid = $('#projGrid'); grid.innerHTML = '';
@@ -778,7 +782,7 @@ const Code = (() => {
   let ag = null, agDirty = false;
   function renderAgent() {
     if (!ag) return;
-    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
+    $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agFetchFree').checked = ag.webfetch_ask === false; $('#agFetchFreeRow').hidden = !ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
     $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false; $('#agFresh').checked = ag.freshsummary !== false;
     $('#agLoopReads').value = ag.loop_reads || 3; $('#agLoopCompactions').value = ag.loop_compactions || 3; $('#agLoopLimits').hidden = ag.loopguard === false;
     $('#agAboutPc').checked = ag.aboutpc !== false; $('#agPastChats').checked = ag.pastchats !== false; $('#agStudio').checked = ag.studio !== false;
@@ -789,10 +793,12 @@ const Code = (() => {
       ? 'Dangerous. The agent runs as you instead of its own walled-off Windows user, so it can read, change or delete anything you can.'
       : "Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.";
     $('#agAdminRow').hidden = !wall; $('#agAdmin').checked = !!ag.admin; $('#agAdmin').disabled = !open;
-    $('#agAdminNote').textContent = open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
+    // Northstar itself without admin rights (the default install, tools\setup-no-admin.ps1): it has none to hand on.
+    $('#agAdminNote').textContent = ag.gwadmin === false ? 'Northstar itself runs without administrator rights, so this switch gives the agent none. To change that, run Install.cmd -GatewayAsAdmin.'
+      : open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
       : 'Turn on the switch above first. Then this gives the agent your administrator rights too.';
     $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on the desktop as administrator.'
-      : open ? (ag.admin ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
+      : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
     $('#agFoldersBox').hidden = !wall;
     const fl = $('#agFolders'); fl.innerHTML = '';
@@ -908,11 +914,15 @@ const Code = (() => {
   $('#agGithubKey').onclick = () => ag && askKey('github', 'GitHub', ag.github_token);
   async function loadAgent() { try { ag = await req('/gw/code/settings'); renderAgent(); } catch { $('#setAgent').hidden = true; } loadProfile(); loadMem(); }   // older gateway
   // Memory shared with Chat (/gw/memory): the two switches here; the notes are listed in Chat's settings.
-  const renderMem = r => { $('#agMem').checked = r.enabled !== false; $('#agMemAuto').checked = r.auto !== false; $('#agMemAuto').disabled = r.enabled === false;
-    const n = (r.items || []).length; $('#agMemNote').textContent = (n ? n + (n === 1 ? ' note' : ' notes') + ' saved. ' : 'Nothing saved yet. ') + 'Shared with Chat: see or delete notes in Chat > chat settings > Memory.'; };
+  // Memory off: Save memories automatically hides, and the note no longer counts notes (none are used).
+  const renderMem = r => { const on = r.enabled !== false; $('#agMem').checked = on; $('#agMemAuto').checked = r.auto !== false; $('#agMemAuto').closest('.toggle').hidden = !on;
+    const n = (r.items || []).length; $('#agMemNote').textContent = !on ? 'Off: no notes are given to Chat or Code. Shared with Chat.'
+      : (n ? n + (n === 1 ? ' note' : ' notes') + ' saved. ' : 'Nothing saved yet. ') + 'Shared with Chat: Open memory to see, edit or sort them.'; };
   async function loadMem() { try { renderMem(await req('/gw/memory')); } catch { $('#agMemBox').hidden = true; } }
   const memSet = (k, on) => post('/gw/memory/' + k, { on }).then(renderMem, e => { toast(e.message, 'error'); loadMem(); });
   $('#agMem').onchange = e => memSet('enabled', e.target.checked);
+  $('#agMemOpen').onclick = () => Chat.openMemory();
+  $('#memSheet').addEventListener('close', loadMem);   // switches or notes changed there: show them here too
   $('#agMemAuto').onchange = e => memSet('auto', e.target.checked);
   // Your profile (/gw/code/profile): the user's own words, added to the agent's rules; OpenCode reads them on its next message.
   let profSaved = null;
@@ -994,6 +1004,8 @@ const Code = (() => {
     if (on && !await askDanger(title, lead, items)) { e.target.checked = false; return; }
     agSave(save(on));
   };
+  $('#agFetchFree').onchange = danger(on => ({ webfetch_ask: !on }), 'Open web pages without asking?', 'The agent will open pages and links without waiting for you.',
+    ['A web page can carry hidden instructions that try to trick the agent.', 'The address of a page can carry what the agent read (your code, files or notes) to that site, and nobody will see it first.']);
   $('#agBash').onchange = danger(on => ({ bash: on ? 'allow' : 'ask' }), 'Approve every shell command?', 'The agent will run shell commands without waiting for you.',
     ["The project-folder fence only covers the agent's file tools. A shell command can read, change or delete files anywhere on this PC, including your settings and keys.",
      'A web page, file or add-on can try to trick the agent into running a harmful command, and nobody will stop it.']);
@@ -1144,7 +1156,7 @@ const Code = (() => {
     finally { $('#setYes').disabled = false; $('#setConfirm').hidden = true; }
     await loadSet(); load();
   };
-  $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast(`Open ${BRAND.appName} from its tailnet address to manage projects.`, 'info'); };
+  $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast(`Open ${BRAND.appName} at this PC (http://127.0.0.1:1240) or from its tailnet address to manage projects.`, 'info'); };
   // A different project opened in the workspace: start its tabs fresh.
   let lastProj = null;
   function projChanged() { const p = wsProject(); if (p === lastProj || editDirty()) return;   // unsaved typing in Preview > Edit waits for Save or Cancel

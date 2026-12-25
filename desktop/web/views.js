@@ -21,11 +21,11 @@ function viewReady(v) {
 }
 // Studio's mode tabs share the top row with the brand and the pills while they fit, and get a row of their own when
 // they would not (class 'stacked', studio.css). Measured, not a fixed width: what sits in the bar changes (engine
-// name, cost pill, phone pings button, display scale). Phones (<= 900 px) always stack, in CSS.
+// name, cost pill, phone pings button, display scale). Phones (PHONE, 640 px and under) always stack, in CSS.
 function fitTop() {
   const top = $('#top'), modes = $('#modes');
   top.classList.remove('stacked');
-  if (modes.offsetParent && innerWidth > 900 && modes.scrollWidth > modes.clientWidth + 1) top.classList.add('stacked');
+  if (modes.offsetParent && !matchMedia(PHONE).matches && modes.scrollWidth > modes.clientWidth + 1) top.classList.add('stacked');
 }
 function setTopH() { fitTop(); document.documentElement.style.setProperty('--top-h', $('#top').offsetHeight + 'px'); }
 { let q = 0; const ro = new ResizeObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; setTopH(); }); }); for (const e of [$('#top'), $('#modes'), $('#top .top-right')]) ro.observe(e); }
@@ -33,19 +33,24 @@ function setTopH() { fitTop(); document.documentElement.style.setProperty('--top
 // that viewport offset from the screen, so while scrolling the bar floated up to mid-screen with content under it, by about a
 // keyboard's height. The visual viewport is what's really on screen: --vv-b moves the bar (and the bars that sit on it, rail.css)
 // by the gap between the bar's bottom and the screen's bottom, which is 0 wherever the browser keeps the bar in place (also
-// Safari's toolbar sliding away). Not while a field is focused, so an open keyboard doesn't lift the bar.
+// Safari's toolbar sliding away). Not while a field is focused, so an open keyboard doesn't lift the bar. Not while the page
+// is pulled past its top or bottom either (iOS rubber band, scrollY outside 0..max): mid-bounce the viewport numbers move with
+// the pull, and the bar jumped up by about twice the pull (seen 2026-12-24); it keeps its place and is measured again once
+// the page springs back. rail.css also turns the bounce off on phones where the browser allows it.
 if (window.visualViewport) {
   const vv = visualViewport, root = document.documentElement, rail = $('#siderail'); let q = 0, shift = 0;
   const pin = () => {
     q = 0;
+    const se = document.scrollingElement || root, max = Math.max(0, se.scrollHeight - innerHeight);
+    if (scrollY < 0 || scrollY > max + 1) return;
     const typing = document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable="true"]');
     let gap = 0;
-    if (innerWidth <= 900 && !typing && vv.scale < 1.01) gap = Math.round(vv.offsetTop + vv.height - (rail.getBoundingClientRect().bottom - shift));
+    if (matchMedia(PHONE).matches && !typing && vv.scale < 1.01) gap = Math.round(vv.offsetTop + vv.height - (rail.getBoundingClientRect().bottom - shift));
     if (Math.abs(gap) <= 1) gap = 0;
     if (gap !== shift) { shift = gap; root.style.setProperty('--vv-b', gap + 'px'); }
   };
   const later = () => { if (!q) q = requestAnimationFrame(pin); };
-  for (const [t, e] of [[vv, 'resize'], [vv, 'scroll'], [window, 'scroll'], [window, 'resize'], [window, 'focusin'], [window, 'focusout']]) t.addEventListener(e, later, { passive: true });
+  for (const [t, e] of [[vv, 'resize'], [vv, 'scroll'], [window, 'scroll'], [window, 'scrollend'], [window, 'resize'], [window, 'focusin'], [window, 'focusout']]) t.addEventListener(e, later, { passive: true });
   later();
 }
 function applyView(v) {
@@ -171,6 +176,7 @@ function onViewStatus() {
   }
   $('#chatModel').textContent = chatModelName() + (llmUp() ? '' : ' · asleep');
   $('#chatEyebrow').textContent = chatModelName() + ' · running on your desktop';
+  if (cfg.mode === 'cad') heroEyebrow();   // 3D Models names the Chat model, which the status just told us
   $('#codeEyebrow').textContent = 'OpenCode · ' + chatModelName() + ' · on your desktop';
   // Two status checks in a row failed: Chat and Code can't work, so say so instead of showing a box that can't send.
   if (S.reachable) showOffline(false); else if (V.view !== 'studio' && S.downN >= 2 && !Chat.streaming) showOffline(true);

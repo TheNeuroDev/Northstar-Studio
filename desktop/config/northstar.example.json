@@ -1,8 +1,8 @@
 {
   "_readme": "Copy to C:\\Northstar\\Engine\\config\\northstar.json on the desktop (not deployed by deploy.ps1, not in git). Restart the gateway after changing it.",
   "publicHost": "YOUR-DESKTOP.YOUR-TAILNET.ts.net",
-  "brand": { "appName": "Northstar", "shortName": "Northstar", "slug": "northstar", "accent": "" },
-  "_look_readme": "brand.accent: your own color as #rrggbb, empty = the built-in colors. startView: studio, chat, code, or empty = where you left off. setupDone: true = the welcome screen does not open by itself. The welcome screen sets these.",
+  "brand": { "appName": "Northstar", "shortName": "Northstar", "slug": "northstar", "accent": "", "density": "" },
+  "_look_readme": "brand.accent: your own color as #rrggbb, empty = the built-in colors. brand.density: how roomy the controls are: empty = spacious, moderate or tight. startView: studio, chat, code, or empty = where you left off. setupDone: true = the welcome screen does not open by itself. The welcome screen sets these.",
   "startView": "",
   "setupDone": false,
   "_engine_readme": "Chat and Code engine: llama (llama.cpp, default) or magnitude (Magnitude, magnitude.dev). Set it in the page: Manage > Chat & Code engine. magnitude.chat / code: Magnitude model IDs (code empty = chat's). exe empty = found automatically. Applies at the next model load.",
@@ -12,5 +12,11 @@
   "bodyMaxMb": 64,
   "importMaxMb": 2048,
   "downloadStallSec": 120,
-  "downloadAllowLan": false
+  "downloadAllowLan": false,
+  "_access_readme": "Who may use Northstar besides you at this PC. allowedTailnetUsers: tailnet accounts (logins as Tailscale shows them, e.g. you@example.test) that may open it through tailscale serve; empty = every account and device your tailnet lets reach this PC. Open /gw/whoami from a device to see its login. allowOtherWindowsUsers: true = other Windows users on this PC may use it too. allowTailnetFromThisPC: true = programs on this PC may come in through the tailnet name while Code's agent user is set up (by default they are refused, because the agent could hide behind it; at this PC use http://127.0.0.1:1240). Restart the gateway after changing.",
+  "allowedTailnetUsers": [],
+  "allowOtherWindowsUsers": false,
+  "allowTailnetFromThisPC": false,
+  "_owner_readme": "ownerOnlySwitches: true = switches that loosen the Code agent's wall (fence off, admin, shell without asking, more folders, a program add-on) and Magnitude's program can only be turned on at this PC, by the Windows user Northstar runs as. false = from every device.",
+  "ownerOnlySwitches": true
 }

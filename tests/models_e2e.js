@@ -129,10 +129,10 @@ function gateway(S) {
     await page.locator('#mdLlm .md-row', { hasText: 'Small Model' }).getByText('Use for Code').click(); await page.waitForTimeout(400);
     ok(last().body.magnitude.chat === 'hf:o/r/M-Q4_K_M.gguf' && last().body.magnitude.code === 'local:small:1' && await page.locator('#mdLlm .md-row', { hasText: 'Small Model' }).locator('.md-inuse').textContent() === 'In use · Code', `${sz}: Code can use another Magnitude model`);
     await page.click('#mdLlmEngine .seg button[data-eng="llama"]'); await page.waitForSelector('#mdLlm .md-group');
-    ok(await page.locator('#mdEngSave').isEnabled(), `${sz}: tapping llama.cpp shows the files again and offers to switch back`);
+    ok(await page.locator('#mdEngSave').isEnabled() && (await page.textContent('#mdEngSave')) === 'Use llama.cpp', `${sz}: tapping llama.cpp shows the files again and offers to switch back (Use llama.cpp, not Save)`);
     // Files sit under the model they belong to, models in use first with a green tag, the rest under "Not currently used".
     ok(!(await page.$$eval('#modelsSheet details.md-group', ds => ds.some(d => d.open))), `${sz}: models start folded`);
-    ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model, tagged In use`);
+    ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'For llama.cpp · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model; with Magnitude in use it's tagged For llama.cpp, not In use`);
     ok(await grp('chat-model').locator('summary .md-vision').textContent() === 'can see images', `${sz}: a model with a vision file is tagged "can see images"`);
     ok(!(await grp('example-35B-A3B-instruct-quantized-spare-model').locator('summary .md-vision').count()), `${sz}: a model without a vision file has no such tag`);
     const llmOrder = await page.$$eval('#mdLlm > *', ns => ns.map(n => n.classList.contains('md-sub') ? 'SUB' : n.dataset.name));
@@ -238,6 +238,12 @@ function gateway(S) {
     // Uninstall Northstar: last in the Manage sheet, shows the plan, needs REMOVE typed, keeps files unless switched.
     await page.click('#railManage'); await page.waitForSelector('#mdUninstall');
     ok(await page.$eval('#modelsSheet .md-body', b => b.lastElementChild.classList.contains('md-uninstall')), `${sz}: Uninstall Northstar is at the bottom of Manage`);
+    const order = await page.$$eval('#modelsSheet .md-body > section:not([hidden]) > h4', hs => hs.map(h => h.textContent).filter(t => !/^Voice/.test(t)));   // Voice, music & Clip shows only when those engines have models
+    ok(order.join('|') === 'Chat & Code|Image & video models|Add a model|Your files|Setup & uninstall', `${sz}: Manage reads models in use first, rare and risky things last (${order.join(', ')})`);
+    ok(await page.$eval('#mdSetup', b => b.getBoundingClientRect().width < b.closest('section').getBoundingClientRect().width * .6) && await page.$eval('#mdSetup', b => !!b.closest('.md-uninstall')),
+      `${sz}: Run setup again is a normal-size button beside Uninstall, not a bar across the sheet`);
+    ok(await page.$eval('#mdLlmEngine', e => !!e.querySelector('.md-eng-card .seg') && !!e.querySelector('.md-eng-card .md-eng-about') && !!e.querySelector('.md-eng-card #mdEngSave')),
+      `${sz}: the engine's description and Save sit inside the engine choice's card`);
     await page.click('#mdUninstall'); await page.waitForSelector('#unPlan:not([hidden])');
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)) && await page.locator('#uninstallSheet').evaluate(d => d.open), `${sz}: the button opens the uninstall sheet`);
     const over2 = await page.evaluate(() => { const s = document.querySelector('#uninstallSheet'); return s.scrollWidth - s.clientWidth; });

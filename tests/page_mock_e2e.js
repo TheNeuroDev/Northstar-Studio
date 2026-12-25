@@ -4,9 +4,10 @@
 //   node "<repo>\tests\page_mock_e2e.js" [--shots]      (NODE_PATH=%TEMP%\northstar-e2e\node_modules if run from elsewhere)
 // Checks: the page loads with no script errors; Studio, Chat, Code and Archive open; a chat answer streams in and
 // renders (including a U+2028 line separator inside a list, which once froze phones: tests\md_fuzz.js covers md()
-// itself); the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
+// itself) with Regenerate, To Studio and its speed under it; the page stays responsive afterwards; quick Chat/Code taps don't send a switch each;
 // a reload picks a running job back up, and a job lost to a desktop restart says so; a gateway that answers 503 shows no script errors either;
-// Chat memory: "Remember that…" saves a note that the next request carries, Chat settings lists it, Forget removes it; Code has no workspace button;
+// Chat memory: "Remember that…" saves a note that the next request carries, the memory sheet lists it by topic, moves, edits,
+// searches, forgets with Undo and clears all; Code has no workspace button;
 // Code Settings: web search and add-ons ask "Leave private mode?" before turning on, add-ons add and remove;
 // Archive select mode: tick 3 tiles, delete (two taps), Undo brings them back; Select all covers every match, not only the tiles on screen.
 const { chromium, devices } = require('playwright-core');
@@ -25,7 +26,7 @@ const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
-const mkAgent = () => ({ websearch: false, webfetch: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, pastchats: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
+const mkAgent = () => ({ websearch: false, webfetch: false, webfetch_ask: true, gwadmin: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, pastchats: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
 let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
@@ -77,7 +78,9 @@ async function fakeGateway(route, mode) {
   }
   const memOut = x => json(Object.assign({ enabled: MEMON, auto: MEMAUTO, items: MEM }, x));
   if (p === '/gw/memory') return memOut();
-  if (m === 'POST' && p === '/gw/memory/add') { const b = route.request().postDataJSON(); const it = { id: 'm_' + MEM.length, text: b.text.trim(), at: Date.now(), from: b.from }; MEM.push(it); return memOut({ item: it }); }
+  if (m === 'POST' && p === '/gw/memory/add') { const b = route.request().postDataJSON(); const it = { id: 'm_' + String(MEM.length).padStart(12, '0'), text: b.text.trim(), at: Date.now(), from: b.from, topic: b.topic || 'other' }; MEM.push(it); return memOut({ item: it }); }
+  if (m === 'POST' && p === '/gw/memory/edit') { const b = route.request().postDataJSON(), it = MEM.find(x => x.id === b.id); if ('text' in b) it.text = b.text; if ('topic' in b) it.topic = b.topic; return memOut({ item: it }); }
+  if (m === 'POST' && p === '/gw/memory/restore') { for (const it of route.request().postDataJSON().items) if (!MEM.some(x => x.id === it.id)) MEM.push(it); return memOut(); }
   if (m === 'POST' && p === '/gw/memory/delete') { const ids = route.request().postDataJSON().ids; MEM = MEM.filter(x => !ids.includes(x.id)); return memOut(); }
   if (m === 'POST' && p === '/gw/memory/auto') { MEMAUTO = !!route.request().postDataJSON().on; return memOut(); }
   if (m === 'POST' && p === '/gw/memory/enabled') { MEMON = !!route.request().postDataJSON().on; return memOut(); }
@@ -86,7 +89,7 @@ async function fakeGateway(route, mode) {
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
   if (m === 'POST' && p === '/gw/code/settings') {
     const b = route.request().postDataJSON() || {};
-    for (const k of ['websearch', 'webfetch', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc', 'pastchats']) if (k in b) AGENT[k] = b[k];
+    for (const k of ['websearch', 'webfetch', 'webfetch_ask', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc', 'pastchats']) if (k in b) AGENT[k] = b[k];
     if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
     if (b.mcp_add && b.mcp_add.name && b.mcp_add.command) { if (b.mcp_add.key) KEYS[b.mcp_add.name] = b.mcp_add.key; AGENT.mcp.push({ name: b.mcp_add.name, title: b.mcp_add.name, enabled: true, kind: 'local', host: '', builtin: false, asks: true, token: !!b.mcp_add.key, command: b.mcp_add.command, key_env: b.mcp_add.key_env || '' }); }
@@ -133,6 +136,7 @@ async function fakeGateway(route, mode) {
       for (const v of ['chat', 'code', 'archive', 'studio']) {
         await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900); await shot(v);
         check(await alive(), `${name}: ${v} opens`);
+        if (v === 'chat') { const hero = await page.textContent('#chatHero p'); check(!/with no filters/i.test(hero) && /depends on the model/.test(hero), `${name}: Chat's welcome says filtering depends on the model, not "no filters"`); }
       }
       // Phone pings: off by default; turning them on asks "Leave private mode?" first, then shows the setup.
       NT = null; NTSENT = 0;
@@ -215,6 +219,24 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agBash').click());
       await until(() => AGENT.bash === 'ask');
       check(AGENT.bash === 'ask' && !(await page.isVisible('#dangerSheet')), `${name}: turning it off never asks`);
+      // Web pages: the "without asking" red switch shows only while reading pages is on, asks first, and is off by default.
+      check(await page.isHidden('#agFetchFreeRow'), `${name}: with web pages off, there is no "without asking" switch`);
+      await page.evaluate(() => document.querySelector('#agWebfetch').click()); await page.click('#privYes');
+      await until(() => AGENT.webfetch === true);
+      await page.waitForFunction(() => !document.querySelector('#agFetchFreeRow').hidden, null, { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(400);   // let the save's own redraw land before the next switch
+      check(AGENT.webfetch === true && AGENT.webfetch_ask === true && await page.isVisible('#agFetchFreeRow') && !(await page.isChecked('#agFetchFree')), `${name}: web pages on: it still asks before each page by default`);
+      await page.evaluate(() => document.querySelector('#agFetchFree').click());
+      check(await page.isVisible('#dangerSheet') && /web pages without asking/.test(await page.textContent('#dangerTitle')), `${name}: opening pages without asking asks first`);
+      await page.click('#dangerNo');
+      await page.waitForFunction(() => !document.querySelector('#dangerSheet').open && !document.querySelector('#agFetchFree').checked, null, { timeout: 2000 }).catch(() => {});
+      check(AGENT.webfetch_ask === true && !(await page.isChecked('#agFetchFree')), `${name}: Keep asking me leaves pages asking`);
+      await page.evaluate(() => document.querySelector('#agFetchFree').click()); await page.click('#dangerYes');
+      await until(() => AGENT.webfetch_ask === false);
+      check(AGENT.webfetch_ask === false, `${name}: Turn it on saves opening pages without asking`);
+      await page.evaluate(() => document.querySelector('#agFetchFree').click());
+      await until(() => AGENT.webfetch_ask === true);
+      check(AGENT.webfetch_ask === true && !(await page.isVisible('#dangerSheet')), `${name}: asking again never asks`);
       await page.evaluate(() => document.querySelector('#agExplain').click());
       await until(() => AGENT.explain === false);
       check(AGENT.explain === false, `${name}: explanations can be turned off`);
@@ -230,6 +252,7 @@ async function fakeGateway(route, mode) {
       await page.waitForFunction(() => /Walled off/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
       check(/Walled off/.test(await page.textContent('#agWall')) && /Code folder/.test(await page.textContent('#agNoFenceTitle')), `${name}: with the agent user the wall shows on`);
       check(await page.isVisible('#agAdminRow') && await page.isDisabled('#agAdmin'), `${name}: admin switch waits for the wall switch`);
+      check(/runs without administrator rights/.test(await page.textContent('#agAdminNote')), `${name}: without admin rights itself, Northstar says the admin switch gives the agent none`);
       await page.fill('#agFolderNew', 'D:\\Photos'); await page.click('#agFolderAdd');
       await until(() => AGENT.folders.length === 1);
       await page.waitForFunction(() => document.querySelectorAll('#agFolders .ag-row').length === 1, null, { timeout: 3000 }).catch(() => {});
@@ -243,9 +266,11 @@ async function fakeGateway(route, mode) {
       check(/wall/i.test(await page.textContent('#dangerTitle')), `${name}: taking the wall down asks first`);
       await page.click('#dangerYes'); await until(() => AGENT.fence === false);
       await page.waitForFunction(() => !document.querySelector('#agAdmin').disabled, null, { timeout: 3000 }).catch(() => {});
+      AGENT.gwadmin = true;   // Northstar with admin rights (Install.cmd -GatewayAsAdmin): the switch can hand them on
       await page.evaluate(() => document.querySelector('#agAdmin').click());
       check(await page.isVisible('#dangerSheet') && /administrator/.test(await page.textContent('#dangerTitle')), `${name}: admin asks first`);
       await page.click('#dangerYes'); await until(() => AGENT.admin === true);
+      await page.waitForFunction(() => /administrator/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
       check(AGENT.admin === true && /administrator/.test(await page.textContent('#agWall')), `${name}: admin can be turned on`);
       await page.evaluate(() => document.querySelector('#agAdd').click());
       check(await page.isVisible('#mcpSheet') && /Context7/.test(await page.textContent('#mcpCat')), `${name}: Add lists the built-in add-ons`);
@@ -322,6 +347,9 @@ async function fakeGateway(route, mode) {
         check(got, `${name}: streamed answer rendered (list with U+2028)`);
         const t0 = Date.now(); const ok = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise(r => setTimeout(() => r(false), 3000))]);
         check(ok, `${name}: page still responsive after the answer (${Date.now() - t0} ms)`);
+        // A good reply gets its own actions (once only errored or empty replies did: the else sat on Remember's if).
+        const acts = await page.waitForFunction(() => { const a = ([...document.querySelectorAll('.msg.assistant')].pop() || document).querySelector('.acts'); return a && /tok\/s/.test(a.innerText) ? a.innerText : ''; }, null, { timeout: 5000 }).then(h => h.jsonValue(), () => page.evaluate(() => { const a = ([...document.querySelectorAll('.msg.assistant')].pop() || document).querySelector('.acts'); return a ? a.innerText : '(no actions)'; }));
+        check(/Remember/.test(acts) && /Regenerate/.test(acts) && /To Studio/.test(acts) && /tok\/s/.test(acts), `${name}: a good reply shows Remember, Regenerate, To Studio and its speed (${acts.replace(/\s+/g, ' ').trim()})`);
         await shot('chat-answer');
         // Memory: "Remember that ..." saves a note, and that answer's system prompt already carries it.
         MEM = []; LAST_START = null;
@@ -332,23 +360,49 @@ async function fakeGateway(route, mode) {
         check(/my test cat is called Tom/.test(sys), `${name}: the answer's request carries the memory note`);
         check(await page.locator('.mem-chip').count() === 1, `${name}: the message shows "Saved to memory"`);
         await page.click('#chatSetBtn'); await page.waitForTimeout(400);
-        check(/my test cat is called Tom/.test(await page.textContent('#memList')), `${name}: Chat settings lists the note`);
+        check(/1 note/.test(await page.textContent('#memSummary')), `${name}: Chat settings shows how many notes are saved`);
+        await page.click('#memOpen'); await page.waitForSelector('#memSheet[open]'); await page.waitForTimeout(300);
+        check(/my test cat is called Tom/.test(await page.textContent('#memList')) && /^Other/.test(await page.textContent('#memList .mem-group h4')), `${name}: the memory sheet lists the note under Other`);
         await shot('memory');
+        // Move it to another topic in one pick, and edit its text in place.
+        await page.selectOption('#memList .mem-topic', 'projects'); await page.waitForTimeout(400);
+        check(MEM[0].topic === 'projects' && /^Projects/.test(await page.textContent('#memList .mem-group h4')), `${name}: picking a topic moves the note there`);
+        await page.click('#memList .mem-b .t'); await page.fill('#memList .mem-edit', 'my test cat is called Tom, he is grey'); await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+        check(MEM[0].text === 'my test cat is called Tom, he is grey' && /he is grey/.test(await page.textContent('#memList')), `${name}: tapping a note edits it in place`);
+        await page.fill('#memSearch', 'nothing like this'); await page.waitForTimeout(200);
+        check(/No note matches/.test(await page.textContent('#memList')) && /0 of 1 note/.test(await page.textContent('#memCount')), `${name}: search filters the notes`);
+        await page.fill('#memSearch', ''); await page.waitForTimeout(200);
         await page.click('#memList .mem-item .icon-btn'); await page.waitForTimeout(400);
         check(MEM.length === 0 && /Nothing saved yet/.test(await page.textContent('#memList')), `${name}: Forget removes the note`);
+        await page.click('#memSheet .toast .t-act'); await page.waitForTimeout(400);
+        check(MEM.length === 1 && MEM[0].topic === 'projects' && /he is grey/.test(await page.textContent('#memList')), `${name}: Undo brings it back, in its topic`);
+        await page.click('#memClear'); await page.waitForTimeout(200);
+        check(MEM.length === 1 && /Forget your 1 note\?/.test(await page.textContent('#memClear')), `${name}: the first tap on Clear all only asks`);
+        await page.click('#memClear'); await page.waitForTimeout(400);
+        check(MEM.length === 0 && await page.isHidden('#memClear'), `${name}: the second tap forgets every note`);
         check(await page.isChecked('#memAuto'), `${name}: Save automatically is on by default`);
-        await page.keyboard.press('Escape');
+        // Memory off: only the switch shows; Save automatically, the notes and the add box hide, and come back with it on.
+        await page.locator('label.toggle', { has: page.locator('#memOn') }).click(); await page.waitForTimeout(400);
+        check(!MEMON && !(await page.isVisible('#memList')) && !(await page.locator('label.toggle', { has: page.locator('#memAuto') }).isVisible()) && !(await page.isVisible('#memNew')),
+          `${name}: with memory off, Save automatically and the saved notes are hidden`);
+        await page.locator('label.toggle', { has: page.locator('#memOn') }).click(); await page.waitForTimeout(400);
+        check(MEMON && await page.isVisible('#memList') && await page.locator('label.toggle', { has: page.locator('#memAuto') }).isVisible(), `${name}: and they come back with memory on`);
+        await page.keyboard.press('Escape'); await page.waitForTimeout(200); await page.keyboard.press('Escape');
         // Saving by itself: the model ends its reply with [remember: …]; the page saves it and hides the tag.
-        const plainAnswer = ANSWER; ANSWER += '\n\n[remember: likes green tea]';
+        const plainAnswer = ANSWER; ANSWER += '\n\n[remember prefs: likes green tea]';
         LAST_START = null;
         await page.fill('#chatInput', 'I always drink green tea while coding'); await page.click('#sendBtn');
         for (let i = 0; i < 60 && !MEM.length; i++) await page.waitForTimeout(100);
         await page.waitForTimeout(300);
         const lastA = await page.evaluate(() => ([...document.querySelectorAll('.msg.assistant')].pop() || {}).innerText || '');
-        check(MEM.length === 1 && MEM[0].text === 'likes green tea' && MEM[0].from === 'chat', `${name}: auto-save stored the tagged note (${JSON.stringify(MEM)})`);
+        check(MEM.length === 1 && MEM[0].text === 'likes green tea' && MEM[0].from === 'auto' && MEM[0].topic === 'prefs', `${name}: auto-save stored the tagged note under its topic (${JSON.stringify(MEM)})`);
         check(!/\[remember/i.test(lastA) && /Saved to memory/.test(lastA), `${name}: the tag is hidden and the answer shows "Saved to memory"`);
-        check(/\[remember: one short sentence\]/.test(JSON.stringify(LAST_START || {})), `${name}: the request tells the model how to save`);
+        check(/\[remember TOPIC: one short sentence\]/.test(JSON.stringify(LAST_START || {})), `${name}: the request tells the model how to save, with a topic`);
         ANSWER = plainAnswer; MEM = [];
+        // Chat always opens on a new chat; the one just used is in the list.
+        await page.evaluate(() => document.querySelector('#views button[data-view="code"]').click()); await page.waitForTimeout(300);
+        await page.evaluate(() => document.querySelector('#views button[data-view="chat"]').click()); await page.waitForTimeout(400);
+        check(await page.locator('#thread .msg').count() === 0 && await page.locator('.chat-item').count() >= 1, `${name}: back to Chat opens a new chat, the last one is in the list`);
       }
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(800);
       check(!(await page.locator('#codeOpen').count()) && await page.isVisible('#codeNew'), `${name}: Code shows New project and no workspace button`);

@@ -2,8 +2,10 @@
 //   node tests\cad_mesh_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules; needs python on PATH)   SHOTS=1 -> tests\shots\mesh-*.png
 // The preview and thumbnail shown are real: tools\mesh_run.py converts the test adapter's box (no AI) first.
 // Checks: Make it with > Mesh model shows the model picker, Picture and Longest side and hides the CAD-only settings;
-// with no mesh model set up it says so and the button is off; Make 3D model sends {mesh, prompt, size, limit} and loads
-// no Chat or image model (the desktop frees the GPU itself); a picture-only model needs a picture, and a gallery image
+// with no mesh model set up it says so and the button is off; a text prompt first makes a quick picture with the Image
+// model and shows it with Use this, Try again and Edit prompt; Use this sends {mesh, prompt, size, limit, image} and
+// loads no Chat or image model for the mesh (the desktop frees the GPU itself); Longest side takes mm, cm or in and the
+// sizes shown follow the unit; Make says how long the model usually takes; a picture-only model needs a picture, and a gallery image
 // goes as its id; "GPU busy" asks before going on and then sends force; the finished mesh shows in 3D with its size,
 // triangles and model; the viewer has the model's own file, STL and 3MF, Make again (no Change), and Make again fills
 // the panel; an image's viewer has Make 3D, which opens the panel with that picture; the tile shows the shaded
@@ -29,7 +31,7 @@ const MESH_SVG = fs.readFileSync(path.join(work, 'job', 'out', 'model.svg'));
 
 const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] }, engines: {}, defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
 const STATUS = { engine: 'llm', ready: true, profile: null, image: 'off', llm: true, code: false, chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null,
-  pending: 0, tasks: 0, saved: 0, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: false, installed: { cad: false, mesh: true, fast: true } };
+  pending: 0, tasks: 0, saved: 0, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: false, installed: { cad: true, mesh: true, fast: true } };
 const MODELS = [{ id: 'test-box', name: 'Test adapter (a box, no AI)', input: 'both', note: 'Checks the setup.', ready: true, problem: null },
   { id: 'pic3d', name: 'Picture model', input: 'image', note: 'About 4 minutes on my GPU.', ready: true, problem: null },
   { id: 'broken', name: 'Half set up', input: 'text', note: '', ready: false, problem: 'its Python was not found (C:\\x\\python.exe)' }];
@@ -50,9 +52,14 @@ function gateway() {
     if (p.endsWith('.mesh.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: MESH_JSON });
     if (p.endsWith('.svg')) { G.svgLoads++; return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: MESH_SVG }); }
     if (/\.(png|jpg)$/.test(p)) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
-    if (p === '/gw/status') return json({ ...STATUS, running: G.running });
+    if (p === '/gw/status') return json({ ...STATUS, engine: G.engine || 'llm', profile: G.profile || null, running: G.running });
+    if (m === 'POST' && p === '/sdcpp/v1/img_gen') { const b = JSON.parse(route.request().postData() || '{}'); G.imgPosts.push(b); return json({ id: 'pv' + G.imgPosts.length, status: 'queued' }); }
+    if (p.startsWith('/sdcpp/v1/jobs/pv')) {
+      const id = p.slice(15); if (!G.gallery.some(g => g.job === id)) G.gallery = [{ ...IMG, id: id + '-0', job: id, prompt: 'preview' }, ...G.gallery];
+      return json({ id, status: 'completed', result: {} });
+    }
     if (p === '/gw/cad/mesh') return json({ models: G.models, config: 'C:\\Northstar\\Engine\\config\\mesh-models.json', cad: false });
-    if (m === 'POST' && p === '/gw/use') { G.calls.push('load'); return json({ ok: true, ready: true }); }
+    if (m === 'POST' && p === '/gw/use') { const b = JSON.parse(route.request().postData() || '{}'); G.calls.push('load:' + b.engine); G.engine = b.engine; G.profile = b.profile || null; return json({ ok: true, ready: true }); }
     if (m === 'POST' && p === '/gw/cad') {
       const b = JSON.parse(route.request().postData() || '{}'); G.posts.push(b);
       if (G.busyOnce && !b.force) { G.busyOnce = false; return json({ error: 'gpu-busy', message: 'The mesh model needs the whole GPU, and a Chat answer is being written. Wait for it to finish, then try again.' }, 409); }
@@ -87,7 +94,7 @@ function gateway() {
     await ctx.close();
 
     // ---- models set up
-    G = { running: [], tasks: {}, posts: [], calls: [], gallery: [IMG, MESH], models: MODELS, svgLoads: 0, busyOnce: false };
+    G = { running: [], tasks: {}, posts: [], calls: [], imgPosts: [], gallery: [IMG, MESH], models: MODELS, svgLoads: 0, busyOnce: false };
     ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.addInitScript(() => { window.__confirms = []; window.confirm = m => { window.__confirms.push(m); return true; }; });
     await ctx.route('**/*', gateway());
@@ -109,12 +116,31 @@ function gateway() {
 
     await page.fill('#cadSize', '150'); await page.dispatchEvent('#cadSize', 'change');
     await page.click('#cadMeshLimits [data-key="600"]');
+    s = await page.evaluate(() => document.querySelector('#cadFootHint').textContent);
+    check(/usually takes about 1m 4s here \(its one past run\)/.test(s), `${sz}: Make says how long this mesh model usually takes ("${s.slice(0, 80)}")`);
+    await page.click('#cadUnits [data-key="in"]'); await page.waitForTimeout(100);
+    s = await page.evaluate(() => ({ v: document.querySelector('#cadSize').value, mm: cfg.cad.size }));
+    check(s.v === '5.91' && s.mm === 150, `${sz}: inches show the same size in the box, kept in mm (${s.v} in, ${s.mm} mm)`);
+    await page.fill('#cadSize', '4'); await page.dispatchEvent('#cadSize', 'change');
+    s = await page.evaluate(() => cfg.cad.size);
+    check(s === 101.6, `${sz}: 4 in is kept as 101.6 mm (${s})`);
+    await page.click('#cadUnits [data-key="mm"]'); await page.fill('#cadSize', '150'); await page.dispatchEvent('#cadSize', 'change');
     await page.fill('#cadPrompt', 'a box to test with');
-    await page.click('#goBtn'); await page.waitForTimeout(900);
+    await page.click('#goBtn');
+    await page.waitForFunction(() => !document.querySelector('#cadPreview').hidden && document.querySelector('#cadPreviewTitle').textContent.startsWith('Is this'), null, { timeout: 8000 }).catch(() => {});
+    s = await page.evaluate(() => ({ title: document.querySelector('#cadPreviewTitle').textContent, img: !document.querySelector('#cadPreviewImg').hidden,
+      btns: [...document.querySelectorAll('#cadPreview button')].map(b => b.textContent + (b.disabled ? ' (off)' : '')) }));
+    const ip = G.imgPosts[0] || {};
+    check(G.posts.length === 0 && /^a box to test with, a single object/.test(ip.prompt || '') && G.calls.includes('load:image'),
+      `${sz}: a text prompt first makes a quick picture with the Image model, and no mesh job starts (${(ip.prompt || '').slice(0, 40)})`);
+    check(s.title === 'Is this what you mean?' && s.img && s.btns.join() === 'Use this,Try again,Edit prompt', `${sz}: the picture shows with Use this, Try again and Edit prompt (${s.btns.join(', ')})`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mesh-${sz}-preview.png`), fullPage: sz === 'phone' });
+    const loadsBefore = G.calls.length;
+    await page.click('#cadPreviewUse'); await page.waitForTimeout(900);
     const p1 = G.posts[0] || {};
-    check(p1.mesh === 'test-box' && p1.prompt === 'a box to test with' && p1.size === 150 && p1.limit === 600 && !p1.image && !p1.image_data,
-      `${sz}: Make 3D model sends the mesh model, prompt, size and limit (${JSON.stringify(p1)})`);
-    check(!G.calls.includes('load'), `${sz}: no Chat or image model is loaded for it (the desktop frees the GPU)`);
+    check(p1.mesh === 'test-box' && p1.prompt === 'a box to test with' && p1.size === 150 && p1.limit === 600 && p1.image === 'pv1-0' && !p1.image_data,
+      `${sz}: Use this sends the mesh model, prompt, size, limit and the picture (${JSON.stringify(p1)})`);
+    check(G.calls.length === loadsBefore, `${sz}: no Chat or image model is loaded for the mesh (the desktop frees the GPU)`);
     s = await page.evaluate(() => ({ hud: document.querySelector('#hudText').textContent, go: document.querySelector('#goLabel').textContent }));
     check(/Freeing the GPU/.test(s.hud) && s.go === 'Modeling…', `${sz}: progress shows ("${s.hud}")`);
     G.tasks.cad_t1 = { status: 'running', stage: 'run', progress: 'Making the shape', pct: 0.5 };
@@ -128,10 +154,15 @@ function gateway() {
     const want = RESULT.bbox.map(v => Math.round(v * 100) / 100).join(' × ') + ' mm';
     check(s.stage && s.dims === want && s.chips.includes('12 triangles') && s.chips.includes(MODELS[0].name) && s.kind === 'mesh' && !s.from,
       `${sz}: the finished mesh shows in 3D (${s.dims}; ${s.chips.join(', ')})`);
+    await page.click('#cadUnits [data-key="cm"]'); await page.waitForTimeout(200);
+    s = await page.evaluate(() => [...document.querySelectorAll('#metaChips .chip')].map(c => c.textContent));
+    const wantCm = RESULT.bbox.map(v => Math.round(v / 10 * 100) / 100).join(' × ') + ' cm';
+    check(s.includes(wantCm), `${sz}: the size follows the picked unit (${s[0]})`);
+    await page.click('#cadUnits [data-key="mm"]');
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mesh-${sz}-stage.png`) });
 
     // picture-only model
-    await page.selectOption('#cadMeshModel', 'pic3d'); await page.waitForTimeout(200);
+    await page.selectOption('#cadMeshModel', 'pic3d'); await page.evaluate(() => { T.cad.value = ''; T.cad.dispatchEvent(new Event('input')); }); await page.waitForTimeout(200);
     s = await page.evaluate(() => ({ sub: document.querySelector('#cadPicSub').textContent, hint: document.querySelector('#cadPromptHint').textContent }));
     check(/needed/.test(s.sub), `${sz}: a picture-only model says the picture is needed ("${s.sub}")`);
     const before = G.posts.length;

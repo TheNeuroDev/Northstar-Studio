@@ -130,8 +130,9 @@ A promise is only worth something if it's exact, so here is everything that can 
 | --- | --- |
 | Prompts, chats, creations, uploads, memory, logins | Stay on your PC (and your own laptop, if you turn on the mirror) |
 | Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list. A Hugging Face token, if you use one, goes only to huggingface.co |
+| Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your PC and never sent |
 | Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your PC |
-| Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and you can leave the details out |
+| Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and only say what happened unless you turn on details |
 | Your phone and laptop | Off by default. Turned on in the welcome screen (Your way > Phone and laptop access), they reach the page over Tailscale, between your own devices; setting it up signs you in to Tailscale and, if asked, downloads its installer from tailscale.com |
 | The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your PC (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
 
@@ -184,6 +185,44 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 
 - [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
 - [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
+
+## Thanks
+
+Northstar is glue around other people's open-source work. The template downloads or installs these, each under its own license (checked on each project's page, Dec 2026):
+
+**Engines and tools it installs**
+
+| Project | What it does in Northstar | License |
+| --- | --- | --- |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | Runs your Chat and Code model | MIT |
+| [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | Makes images and video in Studio | MIT |
+| [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) | Makes music | MIT |
+| [Chatterbox](https://github.com/resemble-ai/chatterbox) | Voice: reads text aloud in a voice you give it | MIT |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Talk: hears you and speaks on the CPU | Apache-2.0 |
+| [AutoClip](https://github.com/artbyjazi/autoclip) | Clip: cuts captioned short clips from a video | MIT |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Clip's captions (through AutoClip) | MIT |
+| [CadQuery](https://github.com/CadQuery/cadquery) | 3D Models: turns the model's script into a real solid | Apache-2.0 |
+| [OpenCode](https://github.com/anomalyco/opencode) | The Code workspace, and Bun inside it runs the sign-in gate | MIT |
+| [llmfit](https://github.com/AlexsJones/llmfit) | Checks your PC and suggests models that fit | MIT |
+| [uv](https://github.com/astral-sh/uv) | Installs Python and each engine's packages | MIT or Apache-2.0 |
+| [PyTorch](https://github.com/pytorch/pytorch) | Runs the voice and music models on the GPU | BSD-3-Clause |
+| [FFmpeg](https://ffmpeg.org) ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/) Windows build) | Reads and writes audio and video | GPLv3 (this build) |
+
+**Models it downloads for Talk and Clip** (you pick every other model yourself)
+
+| Model | Used for | License |
+| --- | --- | --- |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (NVIDIA) | Talk: speech to text | CC-BY-4.0 |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | Talk: the CPU voice | Apache-2.0 |
+| [Whisper large-v3-turbo](https://github.com/openai/whisper) (OpenAI) | Clip: captions | MIT |
+
+**Works with** (installed and signed in to by you, not by Northstar): [Tailscale](https://tailscale.com) for reaching Northstar from your phone, and [ntfy](https://github.com/binwiederhier/ntfy) (Apache-2.0 or GPLv2) for phone pings.
+
+**Fonts:** [Inter Tight](https://github.com/rsms/inter-tight), [Instrument Serif](https://github.com/Instrument/instrument-serif) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), all SIL OFL 1.1 (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+
+**For development only:** [Playwright](https://github.com/microsoft/playwright) (Apache-2.0) drives the page tests.
+
+Each of these brings its own dependencies, which keep their own licenses.
 
 ## License
 

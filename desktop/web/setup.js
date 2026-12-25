@@ -1,18 +1,18 @@
 // Northstar page: welcome screen, shown by itself on the first start (UI.setup) and from Manage > Run setup again.
-// Five steps, each can be skipped, and every choice is an ordinary setting that can be changed later.
+// Six steps, each can be skipped, and every choice is an ordinary setting that can be changed later.
 // Gateway: gw\setup.ps1 (/gw/setup); models go through /gw/models* and fit.js.
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
-  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your way', prefs], ['Ready', ready]];
-  let step = 0, info = null, models = null, name0 = '', poll = null, again = false;
+  const STEPS = [['Welcome', hello], ['Your PC', pc], ['Your model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
+  let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
   const say = e => toast(e.message, 'error', 5200);
 
   async function open(opts = {}) {
-    again = !!opts.again; step = 0; name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+    again = !!opts.again; feature = opts.feature || ''; step = Math.max(0, STEPS.findIndex(x => x[1].name === opts.step)); name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this PC…'));
     try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); sizes(); }
     catch (e) {
@@ -123,6 +123,25 @@ const Setup = (() => {
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
+  // Studio's models, searched live for this PC (picker.js, gw\picker.ps1; Music and Voice: gw\picker-audio.ps1): one section per feature, in Studio's order.
+  // A section searches when it opens; a pick or a skip closes it and opens the next. open({feature}) opens that one.
+  const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger'], ['video', 'Video', 'makes short clips'],
+    ['music', 'Music', 'makes songs'], ['voice', 'Voice', 'reads text aloud']];
+  function studio(body) {
+    title(body, 'Pick your Studio models', 'Each Studio feature runs its own model. These are current models that fit this PC, found when you open a section. Pick one, or skip a feature and add it later.');
+    const parts = FEATURES.map(([key, name, what]) => {
+      const d = el('details', 'wc-more pk-feature'), s = el('summary'), note = el('small', null, what), box = el('div');
+      s.append(name, note); d.append(s, box); d.dataset.feature = key;
+      d.ontoggle = () => { if (d.open && !box.childElementCount) Picker.mount(box, { feature: key, onStarted: n => next(d, 'Downloading ' + n), onSkip: () => next(d, 'Skipped') }); };
+      return d;
+    });
+    function next(d, said) {
+      d.querySelector(':scope > summary small').textContent = said; d.open = false;
+      const n = parts[parts.indexOf(d) + 1]; if (n) { n.open = true; n.scrollIntoView({ block: 'nearest' }); }
+    }
+    body.append(...parts);
+    const first = parts.find(d => d.dataset.feature === feature) || parts[0]; feature = ''; first.open = true;
+  }
   function model(body) {
     title(body, 'Pick your model', 'The model answers in Chat and writes code in Code. Pick one of these, made to fit this PC. It is used as soon as it has downloaded.');
     const have = models.llm.files.filter(f => !f.vision), now = el('div', 'md-list');
@@ -152,6 +171,7 @@ const Setup = (() => {
 
   async function prefs(body) {
     title(body, 'Make it yours', 'Sensible defaults are already on. Change what you like.');
+    body.append(sizePicker());
     body.append(field('Open on', 'The first thing you see.', select([['studio', 'Studio'], ['chat', 'Chat'], ['code', 'Code'], ['', 'Where I left off']], info.startView ?? 'studio', v => put({ startView: v }))));
     const [mem, code, cost, pings, remote] = await Promise.all(['/gw/memory', '/gw/code/settings', '/gw/energy', '/gw/notify', '/gw/remote'].map(u => req(u).catch(() => null)));
     if (!body.isConnected) return;   // moved on while it loaded
@@ -178,6 +198,37 @@ const Setup = (() => {
     if (pings) body.append(phone(pings));
     if (remote) body.append(tailnet(remote));
     body.append(el('small', 'md-note', 'More for Code (shell commands, folders, add-ons, your profile): Code > Settings.'));
+  }
+  // Size: Spacious, Moderate or Tight. Each tap changes the whole app at once (core.js setDensity), and the preview under
+  // the buttons is a small copy of Studio's composer drawn with Studio's own classes, so it shows exactly what you get.
+  function sizePicker() {
+    const box = el('div', 'wc-size'), seg = el('div', 'seg'), pv = preview();
+    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Size');
+    const mark = () => { for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.key === (info.density || '')); };
+    const pick = async d => { const old = info.density || ''; setDensity(d); if (!await put({ density: d })) setDensity(old); mark(); };
+    for (const [key, label] of DENSITIES) { const b = btn(label, () => pick(key), ''); b.dataset.key = key; seg.append(b); }
+    mark();
+    const t = el('div', 'wc-size-t'); t.append(el('b', null, 'Size'), el('small', null, 'How roomy the buttons and boxes are. Tight fits more in a small or half-screen window.'));
+    box.append(t, seg, pv);
+    return box;
+  }
+  function preview() {
+    const wrap = el('div', 'wc-preview'), comp = el('div', 'composer'), panel = el('div', 'panel on'), go = el('div', 'go-wrap'), g = el('button', 'go');
+    wrap.inert = true; wrap.setAttribute('aria-hidden', 'true');
+    const fieldOf = (label, note, child) => { const f = el('div', 'field'), l = el('div', 'label'); l.append(el('span', null, label), el('span', null, note)); f.append(l, child); return f; };
+    const models = el('div', 'seg'), names = IMG_MODELS.length >= 2 ? IMG_MODELS.slice(0, 3).map(m => m[1]) : ['Fast', 'Standard', 'Detailed'];
+    names.forEach((n, i) => { const b = el('button', null, n); b.type = 'button'; b.setAttribute('aria-pressed', i === 0); models.append(b); });
+    const pw = el('div', 'prompt-wrap'), ta = el('textarea', 'text'), tools = el('div', 'prompt-tools');
+    ta.readOnly = true; ta.value = 'Street market at dusk, lanterns and spice stalls, 35mm film';
+    tools.append(el('span', 'tool', 'Surprise me'), el('span', 'tool right', 'Clear')); pw.append(ta, tools);
+    const ratios = el('div', 'ratios');
+    for (const [key, a, b] of RATIOS) {
+      const r = el('button', 'ratio'), gl = el('span', 'glyph'), s = 22 / Math.max(a, b); r.type = 'button';
+      gl.style.width = (a * s) + 'px'; gl.style.height = (b * s) + 'px'; r.append(gl, el('span', null, key)); r.setAttribute('aria-pressed', key === '1:1'); ratios.append(r);
+    }
+    panel.append(fieldOf('Model', '', models), fieldOf('Prompt', '58', pw), fieldOf('Aspect ratio', '1024 × 1024', ratios));
+    g.type = 'button'; g.append(el('span', null, 'Generate')); go.append(g);
+    comp.append(panel, go); wrap.append(comp); return wrap;
   }
   // Phone pings: on, then a QR code the phone scans to subscribe in the free ntfy app. Everything else is in the
   // full sheet (More settings). The ntfy:// link subscribes the Android app; the topic is shown too, to type in by hand.

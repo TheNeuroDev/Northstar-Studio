@@ -1,4 +1,4 @@
-# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, body limit, path guard, model
+# The gateway's guards from the 2026-12-19 audit, plus page caching: same-origin rule, allowed host names, who may use Northstar, owner-only switches, body limit, path guard, model
 # download targets, junction-safe project listing and zip, import size limit, hashed script/style links.
 # No desktop, no engines.   powershell -File tests\audit_guards_test.ps1 [-Net]
 # -Net also imports a tiny public GitHub repository with a 100-byte limit (needs the internet).
@@ -17,7 +17,6 @@ $OriginOk = '^https?://(desk\.example\.ts\.net|127\.0\.0\.1|localhost)(:\d+)?$'
 $BodyMax = 1000; $UploadPartial = '\.northstar-upload$'; $LlmJobs = New-Object System.Collections.ArrayList
 $Code = 'http://127.0.0.1:9'
 function Log($m) {}
-foreach ($s in 180, 192, 512) { [IO.File]::WriteAllText("$Web\$(if ($s -eq 180) { 'apple-touch-icon' } else { "icon-$s" }).png", '') }   # so http.ps1 draws none
 . "$gw\http.ps1"
 . "$gw\code.ps1"
 $ModelsSrc = [IO.File]::ReadAllText("$gw\models.ps1", $Utf8)
@@ -31,6 +30,57 @@ try {
     Check 'the Code workspace (port 8443) is refused' (-not (Same-Origin 'https://desk.example.ts.net:8443' 'desk.example.ts.net'))
     Check 'a rebound host name is refused' (-not (Same-Origin 'http://evil.example' 'evil.example'))
     Check 'a sandboxed page (null origin) is refused' (-not (Same-Origin 'null' 'null'))
+    # ---- host names (DNS rebinding) ----
+    Check 'this PC and the tailnet name are answered' ((Host-Allowed '127.0.0.1:1240') -and (Host-Allowed 'localhost:1240') -and (Host-Allowed 'desk.example.ts.net') -and (Host-Allowed 'localhost'))
+    Check 'a rebound host name is not answered' (-not (Host-Allowed 'evil.example') -and -not (Host-Allowed 'evil.example:1240') -and -not (Host-Allowed 'localhost.evil.example'))
+    Check 'a look-alike tailnet name is not answered' (-not (Host-Allowed 'desk.example.ts.net.evil.example') -and -not (Host-Allowed 'xdesk.example.ts.net'))
+    Check 'no Host header is not answered' (-not (Host-Allowed '') -and -not (Host-Allowed $null))
+
+    # ---- who may use Northstar (gw\agentguard.ps1 Test-Access; the caller trace itself needs Windows) ----
+    $agSrc = [IO.File]::ReadAllText("$gw\agentguard.ps1", $Utf8)
+    $agAst = [Management.Automation.Language.Parser]::ParseInput($agSrc, [ref]$null, [ref]$null)
+    foreach ($fn in 'Test-Access', 'Get-TailnetAllowList', 'Test-FromThisPC', 'Get-LocalAddrs', 'Addr-Key') { . ([scriptblock]::Create($agAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
+    $OwnSid = 'S-1-5-21-1-1-1-1001'; $SystemSid = 'S-1-5-18'; function Get-AgentSid { 'S-1-5-21-1-1-1-1002' }
+    function Get-CallerInfo($req) { $script:Caller }
+    $FromThisPCWhy = 'a program on this PC through the tailnet name'; $LocalAddrs = @{ set = $null; at = [datetime]::MinValue }
+    $Far = '192.0.2.7'   # another device (a documentation address: no NIC of the test machine has it)
+    $treq = { param($login, $from = $Far) [pscustomobject]@{ Headers = @{ 'Tailscale-User-Login' = $login; 'X-Forwarded-For' = $from } } }
+    $NorthstarCfg = @{}
+    $Caller = @{ sid = $OwnSid; name = 'msedge' }; Check 'you at this PC are let in' ((Test-Access (& $treq '')) -eq '')
+    $Caller = @{ sid = $SystemSid; name = 'tailscaled' }; Check 'any tailnet account while the list is empty (as before)' ((Test-Access (& $treq 'friend@example.test')) -eq '')
+    $NorthstarCfg = @{ allowedTailnetUsers = @('Me@Example.test') }
+    Check 'a listed tailnet account is let in (any case)' ((Test-Access (& $treq 'me@example.test')) -eq '')
+    Check 'an unlisted account or a tagged device is refused' (((Test-Access (& $treq 'friend@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }; Check 'another Windows user is refused' ((Test-Access (& $treq 'me@example.test')) -ne '')
+    $Caller = @{ sid = $SystemSid; name = 'svchost' }; Check 'another SYSTEM program is refused, even with a forged login' ((Test-Access (& $treq 'me@example.test')) -ne '')
+    $NorthstarCfg = @{ allowOtherWindowsUsers = $true }; $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }
+    Check 'allowOtherWindowsUsers lets other users in' ((Test-Access (& $treq '')) -eq '')
+    $NorthstarCfg = @{}; $Caller = @{ sid = 'S-1-5-21-1-1-1-1002'; name = 'opencode' }; Check "the Code agent's user is left to Test-AgentCaller" ((Test-Access (& $treq '')) -eq '')
+    $Caller = $null; $AccessUntraced = $true; Check 'a caller that cannot be traced is let in (no lock-out)' ((Test-Access (& $treq '')) -eq '')
+    # A program on this PC coming in through the tailnet name (tailscale serve hands it on as tailscaled, so the agent
+    # user would look like your phone): refused while the agent user is set up. Uses this machine's real addresses.
+    $mine = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | ForEach-Object { $_.Address } | Where-Object { -not [Net.IPAddress]::IsLoopback($_) })[0]
+    $NorthstarCfg = @{}; $Caller = @{ sid = $SystemSid; name = 'tailscaled' }
+    Check "this PC's own address is this PC (its Tailscale address counts the same)" ($mine -and (Test-FromThisPC (& $treq '' $mine.ToString())))
+    Check 'loopback, an IPv4-mapped copy of it and no X-Forwarded-For count as this PC (fails closed)' ((Test-FromThisPC (& $treq '' '127.0.0.1')) -and (Test-FromThisPC (& $treq '' '::ffff:127.0.0.1')) -and (Test-FromThisPC (& $treq '' '')) -and (Test-FromThisPC (& $treq '' 'not-an-ip')))
+    Check "another tailnet device is not this PC (the last X-Forwarded-For entry counts)" (-not (Test-FromThisPC (& $treq '' $Far)) -and -not (Test-FromThisPC (& $treq '' "127.0.0.1, $Far")))
+    Check 'agent user set up: a program here through the tailnet name is refused, even with your login' ((Test-Access (& $treq 'me@example.test' $mine.ToString())) -eq $FromThisPCWhy)
+    Check 'your other tailnet devices still get in' ((Test-Access (& $treq 'me@example.test')) -eq '')
+    $NorthstarCfg = @{ allowTailnetFromThisPC = $true }; Check 'allowTailnetFromThisPC lets it in again' ((Test-Access (& $treq 'me@example.test' $mine.ToString())) -eq '')
+    $NorthstarCfg = @{}; function Get-AgentSid { $null }; Check 'no agent user: nothing to tell apart, so it gets in (as before)' ((Test-Access (& $treq 'me@example.test' $mine.ToString())) -eq '')
+    function Get-AgentSid { 'S-1-5-21-1-1-1-1002' }; $Caller = $null   # the page checks below send real requests: untraced, as before
+    # The deploy scripts on the desktop itself must not use the tailnet name either (scripts\northstar-config.ps1).
+    New-Item -ItemType Directory "$tmp\repo\scripts" | Out-Null; Copy-Item (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1') "$tmp\repo\scripts\"
+    $urlFor = { param($ssh) [IO.File]::WriteAllText("$tmp\repo\northstar.config.json", (@{ desktopSsh = $ssh; publicUrl = 'https://desk.example.ts.net' } | ConvertTo-Json)); (. "$tmp\repo\scripts\northstar-config.ps1").publicUrl }
+    Check 'deploy scripts: this PC by its own address, another PC by its tailnet name' ((& $urlFor 'local') -eq 'http://127.0.0.1:1240' -and (& $urlFor 'me@desk.example.test') -eq 'https://desk.example.ts.net')
+    # ---- owner-only switches (gw\code.ps1 Get-RiskyCodeChange; Test-RiskyChangeAllowed in gw\setup.ps1 needs the PC) ----
+    $safe = [ordered]@{ fence = $true; admin = $false; bash = 'ask'; webfetch_ask = $true; folders = @(@{ path = 'D:\Docs'; write = $false }) }
+    $wide = [ordered]@{ fence = $false; admin = $true; bash = 'allow'; webfetch_ask = $false; folders = @(@{ path = 'D:\Docs'; write = $true }) }
+    Check 'loosening the wall is owner-only' (((Get-RiskyCodeChange @{ fence = $false } $safe) -ne '') -and ((Get-RiskyCodeChange @{ admin = $true } $safe) -ne '') -and ((Get-RiskyCodeChange @{ bash = 'allow' } $safe) -ne ''))
+    Check 'opening web pages without asking is owner-only; asking again works from anywhere' (((Get-RiskyCodeChange @{ webfetch_ask = $false } $safe) -ne '') -and ((Get-RiskyCodeChange @{ webfetch_ask = $true } $wide) -eq '') -and ((Get-RiskyCodeChange @{ webfetch_ask = $false } $wide) -eq ''))
+    Check 'a new folder or write access is owner-only' (((Get-RiskyCodeChange @{ folders = @(@{ path = 'C:\Windows'; write = $true }) } $safe) -ne '') -and ((Get-RiskyCodeChange @{ folders = @(@{ path = 'd:\docs\'; write = $true }) } $safe) -ne ''))
+    Check 'a program add-on is owner-only, a remote one is not' (((Get-RiskyCodeChange @{ mcp_add = @{ name = 'x'; command = 'x.exe' } } $safe) -ne '') -and ((Get-RiskyCodeChange @{ mcp_add = @{ name = 'x'; url = 'https://x.example' } } $safe) -eq ''))
+    Check 'tightening and unchanged settings work from anywhere' (((Get-RiskyCodeChange @{ fence = $true; admin = $false; bash = 'ask'; folders = @() } $wide) -eq '') -and ((Get-RiskyCodeChange @{ fence = $true; folders = @(@{ path = 'D:\Docs'; write = $false }) } $safe) -eq '') -and ((Get-RiskyCodeChange @{ websearch = $true } $safe) -eq ''))
 
     # ---- path guard ----
     [IO.File]::WriteAllText("$tmp\outside\secret.txt", 'secret'); [IO.File]::WriteAllText("$CodeRoot\demo\sub\a.txt", 'a')

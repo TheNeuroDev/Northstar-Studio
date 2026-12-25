@@ -1,9 +1,9 @@
 # First start: the welcome screen (web\setup.js). Everything it saves is an ordinary setting that can be changed later;
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
-#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, about, ok, need, how, removable, bytes}], appName, accent, startView, ctx, cpu_moe}
+#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, about, ok, need, how, removable, bytes}], appName, accent, density, startView, ctx, cpu_moe}
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
-#   POST /gw/setup   {done?, appName?, accent?, startView?}   -> config\northstar.json (setupDone, brand, startView)
+#   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
 # "First start" = setup was never finished or skipped, and no Chat, Code or image model is configured: an install that
 # already works never sees the screen by itself. Manage > "Run setup again" opens it any time.
@@ -19,6 +19,7 @@ function Get-PageConfig {
     $r = Get-UiConfig
     $r.startView = Get-StartView
     $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
+    $r.skipped = @($NorthstarCfg['skipped'] | Where-Object { $_ } | ForEach-Object { [string]$_ })   # Studio hides these modes while they have no model
     return $r
 }
 # Changes keys in northstar.json and keeps the rest. A file that exists but can't be read is left alone (it may hold
@@ -57,7 +58,7 @@ function Setup-Checks {
     & $add 'music' 'Music' 'Makes songs from a description.' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
     & $add 'clip' 'Clip' 'Cuts short captioned clips from a video.' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.'
     & $add 'cad' 'Model (3D CAD)' 'Designs 3D parts you can print.' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
-    & $add 'code' 'Code workspace' 'Lets your model write and run code in projects.' $i['code'] 'Install Tailscale and sign in, then run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder).'
+    & $add 'code' 'Code workspace' 'Lets your model write and run code in projects.' $i['code'] 'Run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder). Tailscale is only needed to use it from your phone or laptop.'
     return , $list.ToArray()
 }
 # Deletes a renamed part folder off the main loop, then answers.
@@ -130,7 +131,7 @@ function Handle-Setup($ctx, $m, $path) {
     if ($m -eq 'GET') {
         $c = Get-LlmCfg 'chat'; $own = Read-LlmFile 'chat'
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
-                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; startView = (Get-StartView)
+                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; density = [string]$Brand.density; startView = (Get-StartView)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
         Start-Work $SetupScript @($ctx, $out, $Smi, $(if ([string]$ctx.Request.Url.Query -match '[?&]sizes=1') { $SetupParts })) | Out-Null; return $true
     }
@@ -147,6 +148,10 @@ function Handle-Setup($ctx, $m, $path) {
         $a = [string]$data['accent']; if ($a -and $a -notmatch '^#[0-9a-fA-F]{6}$') { Send-Json $ctx 400 @{ error = 'The color must look like #ff5d8f.' }; return $true }
         $look['accent'] = $a; $set['brand'] = $look
     }
+    if ($data.ContainsKey('density')) {
+        $d = [string]$data['density']; if ($d -notin '', 'moderate', 'tight') { Send-Json $ctx 400 @{ error = 'Size must be spacious, moderate or tight.' }; return $true }
+        $look['density'] = $d; $set['brand'] = $look
+    }
     if ($data.ContainsKey('startView')) {
         $v = [string]$data['startView']; if ($v -notin '', 'studio', 'chat', 'code') { Send-Json $ctx 400 @{ error = 'startView must be studio, chat, code or empty.' }; return $true }
         $set['startView'] = $v
@@ -161,7 +166,7 @@ function Handle-Setup($ctx, $m, $path) {
     }
     # Everything is checked before anything is saved.
     if ($set.Count) { $bad = Set-NorthstarCfg $set; if ($bad) { Send-Json $ctx 409 @{ error = $bad }; return $true } }
-    foreach ($k in 'appName', 'shortName', 'accent') { if ($look.Contains($k)) { $script:Brand[$k] = [string]$look[$k] } }
+    foreach ($k in 'appName', 'shortName', 'accent', 'density') { if ($look.Contains($k)) { $script:Brand[$k] = [string]$look[$k] } }
     foreach ($role in 'chat', 'code') { foreach ($k in $llm.Keys) { Set-LlmFileSetting $role $k $llm[$k] } }
     Send-Json $ctx 200 @{ ok = $true }; return $true
 }
@@ -178,7 +183,20 @@ $UninstallCmd = "powershell -ExecutionPolicy Bypass -File `"$Root\tools\uninstal
 function Test-OwnerHere($req) {
     $ep = $req.RemoteEndPoint
     $procId = [NsCaller]::Pid($ep.Port, $req.LocalEndPoint.Port, $ep.AddressFamily -eq 'InterNetworkV6')
-    return [bool]($procId -and [NsCaller]::Sid($procId) -eq $OwnSid)
+    return [bool]($procId -and (Get-ProcSid $procId) -eq $OwnSid)
+}
+# Switches that loosen the Code agent's wall (fence off, admin on, shell without asking, a folder it may reach, a program
+# on this PC as an add-on) or change which program the gateway starts with its own rights (Magnitude's .exe). The
+# gateway may run as admin, so from a phone, the laptop or another Windows user these would hand over the PC: only the
+# owner at this PC may turn them on. Turning them back off works from anywhere. To allow them from every device, set
+# "ownerOnlySwitches": false in config\northstar.json.
+function Test-RiskyChangeAllowed($req) {
+    if (@($NorthstarCfg.Keys) -contains 'ownerOnlySwitches' -and $NorthstarCfg['ownerOnlySwitches'] -eq $false) { return $true }
+    return (Test-OwnerHere $req)
+}
+function Send-OwnerOnly($ctx, $what) {
+    Log "refused from another device or user: $what"
+    Send-Json $ctx 403 @{ error = "$what is only allowed at the PC that runs Northstar, by the Windows user it runs as (open http://127.0.0.1:1240 there). It loosens what Northstar may do on that PC, so a phone or another account can't. To allow it from every device, set `"ownerOnlySwitches`": false in config\northstar.json." }
 }
 # The plan runs off the main loop: it reads scheduled tasks, users and tailscale, which takes a few seconds.
 $UninstallPlanScript = {

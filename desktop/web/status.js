@@ -18,11 +18,11 @@ function applyUiLabels() {
 function needLabel(n) { return n.profile ? PROFILE_LABEL[n.profile] : n.engine === 'image' ? 'the image engine' : ENGINE_LABEL[n.engine]; }
 function installed(mode) {
   const i = (S.st && S.st.installed) || {};
-  if (mode === 'image') return cfg.image.model === UI.preloadProfile || i[engProfile(cfg.image.model)] !== false;
+  if (mode === 'image') return !!(UI.picker && UI.picker.length) && (cfg.image.model === UI.preloadProfile || i[engProfile(cfg.image.model)] !== false);   // no profile at all = no image model yet
   if (mode === 'edit') return i.edit !== false;
   if (mode === 'video') return i.video !== false;
-  if (mode === 'voice') return i.voice !== false;
-  if (mode === 'music') return i.music !== false;
+  if (mode === 'voice') return i.voice !== false && i.voice_model !== false;   // the engine and a model picked for it
+  if (mode === 'music') return i.music !== false && i.music_model !== false;   // the engine and a model picked for it
   if (mode === 'clip') return i.clip !== false;
   if (mode === 'cad') return cfg.cad.kind === 'mesh' || i.cad !== false;   // a mesh model needs no CadQuery
   return true;
@@ -249,7 +249,7 @@ function renderOverlay() {
     renderEngine();
   };
   // Phones: Generate sits at the bottom of a long page, so bring a newly shown notice into view.
-  if (show && !sl.classList.contains('on') && matchMedia('(max-width: 900px)').matches && V.view === 'studio')
+  if (show && !sl.classList.contains('on') && matchMedia(PHONE).matches && V.view === 'studio')
     requestAnimationFrame(() => $('#canvas').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   sl.classList.toggle('on', show);
 }

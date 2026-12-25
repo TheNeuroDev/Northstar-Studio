@@ -13,7 +13,7 @@ const fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '..', 'desktop', 'web'), SHOTS = process.env.SHOTS ? path.join(__dirname, 'shots') : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const gate = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'tools', 'code-gate.js'), 'utf8').replace(/\r\n/g, '\n');
-const FRAME = /\nfunction frameModels\(\) \{\n[\s\S]*?\n\}\n/.exec(gate)[0];
+const FRAME = /\nfunction frameModels\([^)]*\) \{\n[\s\S]*?\n\}\n/.exec(gate)[0];
 const ORIGIN = 'https://northstar.test', WS = ORIGIN + ':8443', LOAD = 1300;
 const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] },
   engines: { voice: 'Test Voice', music: 'Test Music' }, defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };

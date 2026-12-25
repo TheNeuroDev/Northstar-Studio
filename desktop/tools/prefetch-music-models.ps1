@@ -1,5 +1,6 @@
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
-# Pre-downloads ACE-Step 1.5's model weights into C:\Northstar\Engine\audio\ace-step\checkpoints with curl, because
+# Optional, by hand: setup's Your Studio step now picks and downloads Music's model (gw\picker-audio.ps1), and the
+# installer no longer runs this. Pre-downloads one set of ACE-Step 1.5's model weights into C:\Northstar\Engine\audio\ace-step\checkpoints with curl, because
 # huggingface_hub's own first-run download can crawl at ~1 MB/s. Re-runnable/resumable.
 # Stop the music engine first (mode.ps1 stop). Log: C:\Northstar\Engine\logs\model-download.log
 $ErrorActionPreference = 'Continue'

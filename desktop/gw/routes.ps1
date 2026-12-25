@@ -32,6 +32,7 @@ function Handle($ctx) {
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/remote*' -and (Handle-Remote $ctx $m $path)) { return }
     if ($path -like '/gw/models*' -and ((Handle-Models $ctx $m $path) -or (Handle-Fit $ctx $m $path))) { return }
+    if ($path -like '/gw/picker*' -and ((Handle-AudioPicker $ctx $m $path) -or (Handle-Picker $ctx $m $path))) { return }
     if ($path -like '/gw/code/*' -and ((Handle-CodeSettings $ctx $m $path) -or (Handle-CodeChats $ctx $m $path) -or (Handle-CodeFiles $ctx $m $path))) { return }
 
     if ($m -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) { Send-Page $ctx; return }
@@ -40,11 +41,11 @@ function Handle($ctx) {
         $mf = $Json.DeserializeObject([IO.File]::ReadAllText("$Web\manifest.webmanifest")); $mf['name'] = "$($Brand.appName) Studio"; $mf['short_name'] = $Brand.shortName
         Send $ctx 200 ($Utf8.GetBytes($Json.Serialize($mf))) 'application/manifest+json' 'no-cache'; return
     }
-    if ($m -eq 'GET' -and $path -match '^/(apple-touch-icon\.png|icon-\d+\.png|favicon\.ico)$') {
-        $f = if ($path -eq '/favicon.ico') { "$Web\icon-192.png" } else { "$Web$($path -replace '/', '\')" }
-        Send-File $ctx $f 'public, max-age=86400'; return
+    if ($m -eq 'GET' -and $path -match '^/(apple-touch-icon\.png|icon-\d+\.png|favicon\.ico|icon\.svg)$') {
+        Send-File $ctx "$Web$($path -replace '/', '\')" 'public, max-age=86400'; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-PageConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
+    if ($path -eq '/gw/whoami') { Send-Json $ctx 200 (Who-Am-I $req); return }
     if ($path -eq '/gw/status') { Send-Json $ctx 200 (Status); return }
     if ($m -eq 'GET' -and $path -eq '/gw/health') { Send-Json $ctx 200 (Health); return }
     if ($path -eq '/gw/gallery') {
@@ -211,9 +212,12 @@ function Handle($ctx) {
         $full = Inside $Out $src['file']
         $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($full))
         $mime = $Mime[[IO.Path]::GetExtension($full).ToLower()]
-        $t = New-Task 'upscale' @{ source = $src }
+        $up = Upscaler-File
+        $t = New-Task 'upscale' @{ source = $src; upscaler = $(if ($up) { [IO.Path]::GetFileNameWithoutExtension($up) } else { '' }) }
         $t.stage = 'upscaling'
-        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }), $t.cts.Token)
+        $body = @{ image = "data:$mime;base64,$b64"; repeats = $repeats; output_format = 'png' }
+        if ($t.upscaler) { $body['upscaler'] = $t.upscaler }   # the one picked in setup (models.json ui.upscaler)
+        $t.http = $Http.PostAsync("$Sd/sdcpp/v1/upscale", (JsonBody $body), $t.cts.Token)
         Send-Json $ctx 202 @{ task = $t.id }; return
     }
     if ($path -eq '/gw/voice/voices') {
@@ -317,7 +321,8 @@ function Handle($ctx) {
                                             modified = [long]([DateTimeOffset]$d.LastWriteTimeUtc).ToUnixTimeMilliseconds() })
             }
         }
-        Send-Json $ctx 200 ([ordered]@{ root = $CodeRoot; port = 8443; publicHost = $PublicHost; projects = $list.ToArray() }); return
+        # port: the workspace on the tailnet (tailscale serve); localPort: the sign-in gate itself, which the page at this PC opens.
+        Send-Json $ctx 200 ([ordered]@{ root = $CodeRoot; port = 8443; localPort = $CodeGate; publicHost = $PublicHost; projects = $list.ToArray() }); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/new') {
         $data = Read-Json $ctx

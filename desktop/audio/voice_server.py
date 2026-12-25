@@ -1,9 +1,10 @@
-"""Northstar voice server: Chatterbox-Turbo text-to-speech with optional voice cloning (on the GPU).
+"""Northstar voice server: Chatterbox text-to-speech with optional voice cloning (on the GPU). Which Chatterbox model
+(Turbo, the original, or Multilingual) is the one picked in setup (config\\voice.json, see load_model).
 
 Runs on the desktop in C:\\Northstar\\Engine\\audio\\voice\\.venv, listening on 127.0.0.1:8002 (the Northstar gateway
 proxies to it). Started and stopped by C:\\Northstar\\Engine\\mode.ps1 voice|stop.
 
-  GET  /health                 {"ok": true, "sr": 24000, "device": "cuda"}
+  GET  /health                 {"ok": true, "sr": 24000, "device": "cuda", "model": label, "language": code or null}
   GET  /voices                 {"voices": [{"name": ..., "seconds": ...}], "ref": {"min": 5, "max": 15}}
                                ref = how much of a sample this engine uses (the page sizes its recording slider by it)
   POST /voices                 {"name": str, "wav": base64 WAV}       save a reference voice (longer than ref.min seconds)
@@ -20,6 +21,7 @@ import re
 import sys
 import threading
 import time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -35,10 +37,48 @@ GAP_S = 0.12               # silence between chunks
 
 os.makedirs(VOICES_DIR, exist_ok=True)
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-print(f"loading Chatterbox-Turbo on {DEVICE} ...", flush=True)
-from chatterbox.tts_turbo import ChatterboxTurboTTS  # noqa: E402
+# Which Chatterbox model: config\voice.json, written when you pick one in setup's Your Studio step (gw\picker-audio.ps1):
+# {"label", "class": "turbo" | "original" | "multilingual", "dir": folder under audio\voice\models, "language"}.
+# No file: Chatterbox Turbo from the Hugging Face cache, as installs from before the picker had it.
+VOICE_CFG_FILE = os.path.join(NORTHSTAR_ROOT, "config", "voice.json")
+MODELS_DIR = os.path.join(NORTHSTAR_ROOT, "audio", "voice", "models")
 
-MODEL = ChatterboxTurboTTS.from_pretrained(device=DEVICE)
+
+def read_cfg():
+    try:
+        with open(VOICE_CFG_FILE, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:  # a broken file: say so and use the default rather than not starting
+        print(f"config\\voice.json can't be read ({e}); using Chatterbox Turbo", flush=True)
+        return {}
+
+
+def load_model(cfg):
+    kind = cfg.get("class") if cfg.get("class") in ("turbo", "original", "multilingual") else "turbo"
+    if kind == "multilingual":
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS as cls
+    elif kind == "original":
+        from chatterbox.tts import ChatterboxTTS as cls
+    else:
+        from chatterbox.tts_turbo import ChatterboxTurboTTS as cls
+    d = str(cfg.get("dir") or "")
+    path = os.path.join(MODELS_DIR, d) if re.fullmatch(r"[\w.-]{1,80}", d) and d not in (".", "..") else None
+    if path and os.path.isdir(path):
+        try:
+            return kind, cls.from_local(Path(path), DEVICE)
+        except Exception as e:  # files from another Chatterbox release: let the library fetch what it reads
+            print(f"could not load {path} ({type(e).__name__}: {e}); downloading what this Chatterbox release needs", flush=True)
+    return kind, cls.from_pretrained(device=DEVICE)
+
+
+CFG = read_cfg()
+LABEL = str(CFG.get("label") or {"original": "Chatterbox", "multilingual": "Chatterbox Multilingual"}.get(CFG.get("class"), "Chatterbox Turbo"))
+LANGUAGE = str(CFG.get("language") or "en").lower()
+print(f"loading {LABEL} on {DEVICE} ...", flush=True)
+KIND, MODEL = load_model(CFG)
 SR = MODEL.sr
 DEFAULT_CONDS = getattr(MODEL, "conds", None)  # the built-in voice; cloning replaces model.conds
 LOCK = threading.Lock()
@@ -110,6 +150,8 @@ def synthesize(text, voice, temperature):
         LOADED = None
     if temperature is not None:
         kwargs["temperature"] = float(temperature)
+    if KIND == "multilingual":
+        kwargs["language_id"] = LANGUAGE   # it speaks one language at a time
     pieces = []
     gap = np.zeros(int(SR * GAP_S), dtype=np.float32)
     for c in chunks(text):
@@ -145,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self.send_json(200, {"ok": True, "sr": SR, "device": DEVICE})
+            return self.send_json(200, {"ok": True, "sr": SR, "device": DEVICE, "model": LABEL, "language": LANGUAGE if KIND == "multilingual" else None})
         if self.path == "/voices":
             out = []
             for f in sorted(os.listdir(VOICES_DIR)):

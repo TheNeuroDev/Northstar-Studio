@@ -29,23 +29,26 @@
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
 #   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
-#   POST /gw/cad      {prompt, from?, params?, tries?, limit?, check?} -> {task}   Studio > 3D Models: CAD part (gw\cad.ps1; a prompt needs engine llm), or {mesh: id, prompt, image?, size?} for a mesh model (gw\mesh.ps1; frees the GPU)
+#   POST /gw/cad      {prompt, from?, params?, tries?, limit?, write?, think?, check?} -> {task}   Studio > 3D Models: CAD part (gw\cad.ps1; a prompt needs engine llm), or {mesh: id, prompt, image?, size?} for a mesh model (gw\mesh.ps1; frees the GPU)
 #   POST /gw/cad/cancel {task}
 #   GET  /gw/health                 is Northstar OK? errors, disk, leftovers (gw\health.ps1)
+#   GET  /gw/whoami                 {who: owner|tailnet|other|unknown, login, limited}   who this device is to Northstar (gw\agentguard.ps1)
 #   POST /gw/task/cancel {task}     upscale, voice or music: stop waiting, save nothing
 #   GET  /gw/task/<id>                   {status: running|done|failed, stage, progress, pct, elapsed, entry, entries, error}
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/notify, POST /gw/notify {on, server, topic, details, quiet, types} | newtopic | test | send {text}   phone pings via ntfy (gw\notify.ps1)
 #   POST /gw/agent/job {session, mode, prompt, note, options} | /gw/agent/job/cancel   the Code agent's Studio jobs (gw\agentjob.ps1)
-#   GET  /gw/memory, POST /gw/memory/add {text} | delete {ids} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
+#   GET  /gw/memory, POST /gw/memory/add {text, topic} | edit {id, text, topic} | delete {ids} | restore {items} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
-#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, pastchats, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
+#   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, webfetch_ask, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, freshsummary, aboutpc, pastchats, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\Northstar\Engine\config\code-model.json; next Code load)
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
 #   GET/POST /gw/models/engine       which engine runs Chat and Code: llama.cpp or Magnitude (northstar.json; gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
-#   GET  /gw/setup, POST /gw/setup {done, appName, accent, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
+#   GET  /gw/picker?feature=image, POST /gw/picker/install {id} | skip {feature, skip}   Studio model picks searched live (gw\picker.ps1)
+#   GET  /gw/picker?feature=music|voice, POST /gw/picker/install-audio {id, language}   Music and Voice picks (gw\picker-audio.ps1)
+#   GET  /gw/setup, POST /gw/setup {done, appName, accent, density, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -65,6 +68,22 @@ $ProgressPreference = 'SilentlyContinue'
 # The Northstar folder is wherever this file lives (C:\Northstar\Engine unless you deploy elsewhere: desktopRoot in northstar.config.json).
 $Root   = $PSScriptRoot
 if (-not $Root) { throw 'Start gateway.ps1 with -File so it knows its own folder.' }
+# Without admin rights, whatever Windows gave the task (tools\drop-admin.ps1), unless the task itself says administrator
+# (Install.cmd -GatewayAsAdmin). If that fails Northstar runs on as it was started, says so in the log, and
+# Code > Settings shows it: better than a page nobody can open.
+. "$Root\tools\drop-admin.ps1"
+$DropAdminNote = ''
+if ($env:NORTHSTAR_WHO) { Connect-WhoPipe }
+elseif (Test-IsElevated) {
+    $gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
+    if ($gt -and $gt.Principal.RunLevel -ne 'Highest') {
+        $rl = @($Root) + @((Get-Item -LiteralPath $Root).Target | Where-Object { $_ })   # C:\AI may be a link to it
+        if (Stop-ElevatedLeftovers $rl) { $env:NORTHSTAR_OPEN_CODE = '1' }
+        do { $code = Invoke-WithoutAdmin $PSCommandPath; Remove-Item Env:NORTHSTAR_OPEN_CODE -ErrorAction SilentlyContinue } while ($code -eq 3)   # 3 = start me again
+        if ($null -ne $code) { exit $code }
+        $DropAdminNote = "could not give up administrator rights ($DropAdminError): running with them"
+    }
+}
 $env:NORTHSTAR_ROOT = $Root   # passed down to mode.ps1, the sign-in gate, the clip and voice engines
 $Web    = "$Root\web"
 # A file still streaming in.
@@ -75,7 +94,7 @@ $NorthstarCfg = Get-NorthstarCfg       # C:\Northstar\Engine\config\northstar.js
 $Limits = Get-NorthstarLimits $NorthstarCfg   # the size/stall limits below, all changeable in northstar.json
 $BodyMax = [long]($Limits.bodyMaxMb * 1MB)    # biggest request body the gateway buffers for a JSON route (gw\http.ps1 Begin-Request)
 # The app's name (brand block in C:\Northstar\Engine\config\northstar.json): page title, install name, toasts, download file names.
-$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = '' }   # accent: '#rrggbb', '' = the built-in colors
+$Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = ''; density = '' }   # accent: '#rrggbb', '' = the built-in colors; density: '' (spacious), 'moderate' or 'tight'
 if ($NorthstarCfg.ContainsKey('brand') -and $NorthstarCfg['brand']) { $b = $NorthstarCfg['brand']; foreach ($k in @($Brand.Keys)) { if ($b.ContainsKey($k) -and $b[$k]) { $Brand[$k] = [string]$b[$k] } } }
 $PublicHost = [string]$NorthstarCfg['publicHost']   # e.g. your-desktop.your-tailnet.ts.net
 $OriginOk = '^https?://(' + $(if ($PublicHost) { [regex]::Escape($PublicHost) + '|' } else { '' }) + '127\.0\.0\.1|localhost)(:\d+)?$'
@@ -92,6 +111,7 @@ $Speech = 'http://127.0.0.1:8003'   # Talk's CPU speech server: hearing + the Ko
 $Music  = 'http://127.0.0.1:8001'
 $Llm    = 'http://127.0.0.1:8099'
 $Code   = 'http://127.0.0.1:4096'
+$CodeGate = 4097   # Code's sign-in gate (mode.ps1 $GatePort); the page at this PC opens the workspace there
 $Chats  = $NorthstarPaths.chats
 $CodeRoot = $NorthstarPaths.code
 $UploadMax = 2GB   # per file, /gw/code/upload
@@ -105,15 +125,18 @@ $Profiles = $ModelsCfg.profiles
 
 # What the page needs to know about your image models (part of /gw/ui.js: Get-PageConfig in gw\setup.ps1). Also called
 # below, before the gw\*.ps1 files are loaded, so it can't use anything from them. Built from the profiles, then overridden by
-# the optional "ui" block of models.json. Profiles named 'edit' and 'video' are not offered in the image picker.
+# the optional "ui" block of models.json. Profiles named 'edit' and 'video', and profiles with a "feature" other than
+# image (setup's edit picks: gw\picker.ps1), are not offered in the image picker. editModels: the edit profiles, for
+# Edit's switch; upscaler: the upscale_models file Upscale uses (ui.upscaler).
 function Get-UiConfig {
-    $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}
+    $labels = [ordered]@{}; $picker = New-Object System.Collections.Generic.List[object]; $steps = [ordered]@{}; $edits = New-Object System.Collections.Generic.List[object]
     foreach ($k in $Profiles.Keys) {
-        $labels[$k] = [string]$Profiles[$k].label
-        if ($k -notin 'edit', 'video') { $picker.Add(@($k, $labels[$k], '')); $steps[$k] = @(4, 60, 20, '') }
+        $labels[$k] = [string]$Profiles[$k].label; $feat = [string]$Profiles[$k].feature
+        if ($k -notin 'edit', 'video' -and (-not $feat -or $feat -eq 'image')) { $picker.Add(@($k, $labels[$k], '')); $steps[$k] = @(4, 60, 20, '') }
+        if ($feat -eq 'edit') { $edits.Add(@($k, $labels[$k])); $steps[$k] = @(4, 60, 20, '') }
     }
     $r = [ordered]@{ labels = $labels; picker = $picker; steps = $steps; alias = [ordered]@{}; sampler = [ordered]@{}; sizeMp = [ordered]@{}
-                     engines = [ordered]@{}; defaultModel = ''; editProfile = ''; fallbackProfile = ''; preloadProfile = '' }
+                     engines = [ordered]@{}; defaultModel = ''; editProfile = ''; fallbackProfile = ''; preloadProfile = ''; editModels = $edits; upscaler = '' }
     $u = $ModelsCfg.ui
     if ($u) {
         foreach ($k in 'labels', 'steps', 'alias', 'sampler', 'sizeMp', 'engines') {
@@ -124,14 +147,15 @@ function Get-UiConfig {
             $rows = @($u['picker']); if ($rows.Count -and $rows[0] -isnot [array]) { $rows = , $rows }
             $picker.Clear(); foreach ($row in $rows) { $picker.Add(@($row)) }
         }
-        foreach ($k in 'defaultModel', 'editProfile', 'fallbackProfile', 'preloadProfile') { if ($u.Contains($k) -and $u[$k]) { $r[$k] = [string]$u[$k] } }
+        foreach ($k in 'defaultModel', 'editProfile', 'fallbackProfile', 'preloadProfile', 'upscaler') { if ($u.Contains($k) -and $u[$k]) { $r[$k] = [string]$u[$k] } }
     }
     $first = if ($picker.Count) { [string]$picker[0][0] } else { '' }
     if (-not $r.defaultModel) { $r.defaultModel = $first }
-    if (-not $r.editProfile) { $r.editProfile = $first }
+    if (-not $r.editProfile) { $r.editProfile = if ($edits.Count) { [string]$edits[$edits.Count - 1][0] } else { $first } }
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand
+    $r.video = if ($Profiles.Contains('video') -and $Profiles['video'].video) { $Profiles['video'].video } else { $null }   # fps, inputs, res (gw\picker.ps1)
     return $r
 }
 $EditProfile = (Get-UiConfig).editProfile   # the profile Edit runs on (models.json ui.editProfile)
@@ -279,6 +303,8 @@ function Start-LlmProxy($ctx, $target, $chat) {
 . "$Root\gw\code.ps1"
 . "$Root\gw\models.ps1"   # models + storage: list, download, upload, rename, delete, use (the Manage sheet)
 . "$Root\gw\fit.ps1"      # model picks for this PC's hardware (llmfit) + a Hugging Face repo's GGUF files
+. "$Root\gw\picker.ps1"   # Studio model picks searched live (setup's Your Studio step)
+. "$Root\gw\picker-audio.ps1"   # Music and Voice picks: their engine's own models (after picker.ps1)
 . "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
 . "$Root\gw\remote.ps1"   # optional phone and laptop access: the welcome screen's Tailscale card
 . "$Root\gw\agentguard.ps1"
@@ -323,6 +349,12 @@ $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://+:$Port/")   # any Host header; non-local callers are refused in Handle
 $listener.IgnoreWriteExceptions = $true
 $listener.Start()
+if ($DropAdminNote) { Log $DropAdminNote }
+# Code's workspace ran with admin rights and was stopped for that (tools\drop-admin.ps1): open it again, without a model.
+if ($env:NORTHSTAR_OPEN_CODE) {
+    Remove-Item Env:NORTHSTAR_OPEN_CODE
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'workspace') | Out-Null
+}
 Log "gateway listening on $Port ($($Gallery.Count) saved items)"
 try { if ((Installed)['code']) { Update-OcModels } } catch { Log "model list for Code: $_" }   # models copied in or removed while the gateway was off
 $task = $listener.GetContextAsync()

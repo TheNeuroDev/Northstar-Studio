@@ -5,11 +5,13 @@
 # Python environment, <Northstar>\cad\.venv, made by tools\setup-cad.ps1. Finished parts go into the Studio folder as
 # archive items (kind 'cad'): STEP, STL, 3MF, GLB, the script, a preview mesh for the page and a line-drawing thumbnail.
 #
-#   POST /gw/cad         {prompt, from?, params?, tries?, limit?, check?} -> {task}
+#   POST /gw/cad         {prompt, from?, params?, tries?, limit?, write?, think?, check?} -> {task}
 #                        prompt: what to make, or (with from) what to change. No prompt + from: rebuild that item's
 #                        script with params (no Chat model needed). from: the id of an earlier Model item.
-#                        tries 1-5 (default 3), limit 10-600 s per build (default 60), check false = skip the
-#                        script check (the script still runs with only CadQuery and math).
+#                        tries 1-5 (default 3), limit 10-600 s per build (default 60), write 60-3600 s for the Chat
+#                        model to write each script (default 600), think false = ask the model to skip its thinking
+#                        phase (faster; default true), check false = skip the script check (the script still runs
+#                        with only CadQuery and math).
 #                        import: {name, data} opens a STEP file from the user's device instead (data: the file in
 #                        base64, within the gateway's request body limit, bodyMaxMb): no Chat model, saved like a part.
 #   POST /gw/cad/cancel  {task}
@@ -36,7 +38,8 @@ function Cad-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'cad' 
 
 # $scriptPath: full path of an earlier model.py (a change or a rebuild) or $null. $params: a dictionary of new values or $null.
 # $import: @{ name; bytes } for a STEP file the user opened, or $null.
-function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [int]$limit, [bool]$check, $import = $null) {
+# $write: seconds for the Chat model to write one script. $think: $false asks it to skip its thinking phase.
+function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [int]$limit, [bool]$check, $import = $null, [int]$write = 600, [bool]$think = $true) {
     $title = if ($import) { [IO.Path]::GetFileNameWithoutExtension($import.name) } elseif ($prompt) { $prompt } elseif ($from) { [string]$from['prompt'] } else { '3D model' }
     $t = New-Task 'cad' @{ prompt = $title; status_file = ''; dir = ''; pct = 0.0; proc = $null; cancelAt = $null; from = $(if ($from) { [string]$from['id'] } else { $null }); mode = $(if ($import) { 'import' } else { 'cad' }) }
     $t.dir = Join-Path $CadJobs $t.id
@@ -51,7 +54,7 @@ function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [i
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = "$env:SystemRoot\System32\cmd.exe"
     # The prompt and paths travel in environment variables, not on the command line: no quoting or cmd.exe expansion.
-    $psi.Arguments = "/d /c `"`"$CadPy`" -I -u -X utf8 `"$CadRun`" --status `"$($t.status_file)`" --job `"$($t.dir)`" --tries $tries --limit $limit$(if (-not $check) { ' --no-check' }) >`"$($t.log)`" 2>&1`""
+    $psi.Arguments = "/d /c `"`"$CadPy`" -I -u -X utf8 `"$CadRun`" --status `"$($t.status_file)`" --job `"$($t.dir)`" --tries $tries --limit $limit --llm-timeout $write$(if (-not $think) { ' --no-think' })$(if (-not $check) { ' --no-check' }) >`"$($t.log)`" 2>&1`""
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $t.dir
     $psi.EnvironmentVariables['NORTHSTAR_CAD_PROMPT'] = $prompt
     $psi.EnvironmentVariables['NORTHSTAR_CAD_SCRIPT'] = [string]$scriptPath
@@ -61,7 +64,7 @@ function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [i
     $psi.EnvironmentVariables['NORTHSTAR_CAD_MODEL'] = 'northstar-chat'
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $t.proc = [Diagnostics.Process]::Start($psi)
-    Log "cad $($t.id) started: $(if ($import) { 'open a STEP file' } elseif ($prompt) { 'prompt' } else { 'rebuild' })$(if ($from) { " from $($from['id'])" }) ($tries tries, $limit s$(if (-not $check) { ', no check' }))"
+    Log "cad $($t.id) started: $(if ($import) { 'open a STEP file' } elseif ($prompt) { 'prompt' } else { 'rebuild' })$(if ($from) { " from $($from['id'])" }) ($tries tries, $limit s to build, $write s to write$(if (-not $think) { ', no thinking' })$(if (-not $check) { ', no check' }))"
     return $t
 }
 
@@ -202,8 +205,10 @@ function Handle-Cad($ctx, $m, $path) {
         if ($prompt -and -not (Engine-Ready 'llm')) { Send-Json $ctx 409 @{ error = 'needs-llm' }; return $true }
         $tries = 3; if ($data['tries']) { $tries = [Math]::Max(1, [Math]::Min(5, [int]$data['tries'])) }
         $limit = 60; if ($data['limit']) { $limit = [Math]::Max(10, [Math]::Min(600, [int]$data['limit'])) }
+        $write = 600; if ($data['write']) { $write = [Math]::Max(60, [Math]::Min(3600, [int]$data['write'])) }
+        $think = -not ($data.ContainsKey('think') -and $data['think'] -eq $false)
         $check = -not ($data.ContainsKey('check') -and $data['check'] -eq $false)
-        $t = Start-Cad $prompt $from $scriptPath $params $tries $limit $check
+        $t = Start-Cad $prompt $from $scriptPath $params $tries $limit $check $null $write $think
         Send-Json $ctx 202 @{ task = $t.id }; return $true
     }
     if ($m -eq 'POST' -and $path -eq '/gw/cad/cancel') {

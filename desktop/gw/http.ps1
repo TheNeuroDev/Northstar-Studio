@@ -1,44 +1,13 @@
 # App icons, HTTP helpers (Send, Send-File with ranges/ETags), non-blocking waits, request bodies, proxy/relay to engines.
 # Dot-sourced by gateway.ps1 at this point (shares its variables and functions). Map: AGENTS.md "Code map".
 
-# ---------------- icons (drawn once) ----------------
-function Make-Icon($size, $path) {
-    $bmp = New-Object Drawing.Bitmap($size, $size)
-    $g = [Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = 'AntiAlias'
-    $g.Clear([Drawing.Color]::FromArgb(255, 9, 9, 14))
-    $rect = New-Object Drawing.RectangleF(0, 0, $size, $size)
-    $path1 = New-Object Drawing.Drawing2D.GraphicsPath
-    $path1.AddEllipse([float]($size * -0.15), [float]($size * -0.1), [float]($size * 1.0), [float]($size * 0.95))
-    $glow = New-Object Drawing.Drawing2D.PathGradientBrush($path1)
-    $glow.CenterColor = [Drawing.Color]::FromArgb(230, 255, 140, 90)
-    $glow.SurroundColors = @([Drawing.Color]::FromArgb(0, 120, 70, 240))
-    $g.FillRectangle($glow, $rect)
-    $path2 = New-Object Drawing.Drawing2D.GraphicsPath
-    $path2.AddEllipse([float]($size * 0.25), [float]($size * 0.3), [float]($size * 0.95), [float]($size * 0.9))
-    $glow2 = New-Object Drawing.Drawing2D.PathGradientBrush($path2)
-    $glow2.CenterColor = [Drawing.Color]::FromArgb(200, 139, 92, 246)
-    $glow2.SurroundColors = @([Drawing.Color]::FromArgb(0, 139, 92, 246))
-    $g.FillRectangle($glow2, $rect)
-    $c = $size / 2.0; $r = $size * 0.30; $t = $size * 0.055
-    $pts = @(
-        (New-Object Drawing.PointF($c, ($c - $r))), (New-Object Drawing.PointF(($c + $t), ($c - $t))),
-        (New-Object Drawing.PointF(($c + $r), $c)), (New-Object Drawing.PointF(($c + $t), ($c + $t))),
-        (New-Object Drawing.PointF($c, ($c + $r))), (New-Object Drawing.PointF(($c - $t), ($c + $t))),
-        (New-Object Drawing.PointF(($c - $r), $c)), (New-Object Drawing.PointF(($c - $t), ($c - $t))))
-    $g.FillPolygon([Drawing.Brushes]::White, [Drawing.PointF[]]$pts)
-    $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose()
-}
-foreach ($s in 180, 192, 512) {
-    $f = if ($s -eq 180) { "$Web\apple-touch-icon.png" } else { "$Web\icon-$s.png" }
-    if (-not (Test-Path $f)) { try { Make-Icon $s $f } catch { Log "icon failed: $_" } }
-}
+# App icons: files in desktop\web (favicon.ico, icon.svg, icon-192/512.png, apple-touch-icon.png), made by
+# scripts\make-icon.py with the shortcut icon northstar-icon.ico, so they all match. routes.ps1 serves them.
 
 # ---------------- HTTP helpers ----------------
 $Mime = @{ '.html' = 'text/html; charset=utf-8'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'
            '.webp' = 'image/webp'; '.webmanifest' = 'application/manifest+json'; '.json' = 'application/json'
-           '.svg' = 'image/svg+xml'; '.js' = 'text/javascript'; '.css' = 'text/css'
+           '.svg' = 'image/svg+xml'; '.ico' = 'image/x-icon'; '.js' = 'text/javascript'; '.css' = 'text/css'
            '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.avi' = 'video/x-msvideo'
            '.mp3' = 'audio/mpeg'; '.wav' = 'audio/wav'; '.flac' = 'audio/flac'; '.ogg' = 'audio/ogg'; '.opus' = 'audio/ogg' }
 
@@ -184,8 +153,30 @@ $NoReadAhead = '^/gw/(clip/upload|code/upload|models/upload|llm/start)$|^/llm/'
 # Bodies being read ahead, watched so one that grows past $BodyMax (a lying Content-Length, or a chunked stream)
 # is cancelled instead of filling memory. The main loop calls Tick-BodyWatches (gateway.ps1).
 $BodyWatches = New-Object System.Collections.ArrayList
+# The host names the gateway answers to: this PC (127.0.0.1, localhost: the laptop's SSH tunnel arrives as one of
+# these) and the tailnet name (publicHost in config\northstar.json). Any other Host is refused before routing, so a web
+# page whose own name was made to point at this PC (DNS rebinding) can't read chats, files or settings: its requests
+# carry its own name. Uses the same list as $OriginOk, so changing publicHost changes both.
+function Host-Allowed($hostHeader) { return [bool]($hostHeader -and ("http://$hostHeader" -match $OriginOk)) }
 function Begin-Request($ctx) {
     $req = $ctx.Request
+    # On every answer: no other site may show these pages in a frame (clickjacking of Delete or Uninstall), and links
+    # out send no address of this PC.
+    $ctx.Response.Headers['X-Frame-Options'] = 'SAMEORIGIN'
+    $ctx.Response.Headers['Referrer-Policy'] = 'same-origin'
+    # Checked before a request body is read, so a refused caller can't make the gateway hold up to $BodyMax for it.
+    if (-not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { Send-Json $ctx 403 @{ error = 'local only' }; return }
+    if (-not (Host-Allowed $req.UserHostName)) {
+        Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): unknown host name '$(([string]$req.UserHostName) -replace '[^\w.:\[\]-]', '?')'"
+        Send-Json $ctx 403 @{ error = "Northstar only answers to this PC's own address and the tailnet name in config\northstar.json (publicHost). Open it at http://127.0.0.1:1240 or set publicHost." }; return
+    }
+    # Who: you at this PC, your tailnet (allowedTailnetUsers), not other Windows users (gw\agentguard.ps1 Test-Access).
+    $no = Test-Access $req
+    if ($no) {
+        Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $no"
+        $msg = if ($no -eq $FromThisPCWhy) { "At this PC, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this PC while Code's agent user is set up, because Northstar can't tell which program is asking. allowTailnetFromThisPC in config\northstar.json lifts this." } else { 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\northstar.json.' }
+        Send-Json $ctx 403 @{ error = $msg }; return
+    }
     if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
         if ($req.ContentLength64 -gt $BodyMax) { Send-Json $ctx 413 @{ error = "That request is too big ($([Math]::Round($BodyMax / 1MB)) MB at most)." }; return }
         $ms = New-Object IO.MemoryStream

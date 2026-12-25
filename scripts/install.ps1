@@ -6,6 +6,7 @@
 #   ... -Yes                                                                        no question (for scripts)
 #   ... -NoShortcuts                                                               no Desktop / Start menu shortcuts (otherwise it asks)
 #   ... -Folder D:\Northstar                                                       where Northstar goes (default C:\Northstar)
+#   ... -GatewayAsAdmin                                                             keep the gateway running as administrator
 # Safe to run again: parts already installed are kept, parts that failed are tried again, and the code is updated.
 # In order (each part uses the repo's own setup script where there is one, so there is one way to install each thing):
 #   0. checks     Windows, administrator, NVIDIA driver, free disk, curl.exe and tar.exe
@@ -15,15 +16,18 @@
 #   2. engines    the newest Windows CUDA 12 builds of llama.cpp (Chat, Code) and stable-diffusion.cpp (Image), with
 #                 their CUDA runtime, checked against the SHA-256 GitHub lists for each file
 #   3. tools      uv (Python manager) and ffmpeg (tools\install-ffmpeg.ps1), used by voice, music and Clip
-#   4. audio      voice and music engines and their model weights (tools\setup-audio.ps1, prefetch-music-models.ps1)
+#   4. audio      voice and music engines (tools\setup-audio.ps1); their models are picked in setup's Your Studio step
 #   5. clip       Studio > Clip (tools\setup-clip.ps1)
-#   6. gateway    the "Northstar Gateway" task (starts at boot, as you, with admin rights), started and checked
-#   7. code       only with Tailscale installed and signed in: publicHost in config\northstar.json, the page on the
-#                 tailnet (tailscale serve, port 443), OpenCode (tools\setup-code.ps1, port 8443) and the agent user
-#                 (tools\setup-agent-user.ps1). Without Tailscale it is skipped, and the rest works on this PC.
+#   6. gateway    the "Northstar Gateway" task (starts at boot, as you), started and checked
+#   7. code       OpenCode (tools\setup-code.ps1) and the agent user (tools\setup-agent-user.ps1): Code works at this PC
+#                 (http://127.0.0.1:1240). With Tailscale installed and signed in, also publicHost in
+#                 config\northstar.json and the page and Code on the tailnet (tailscale serve, ports 443 and 8443).
+#   8. rights     the gateway runs WITHOUT administrator rights (tools\setup-no-admin.ps1: your account gets only the
+#                 two things it needed admin for, its port and Code's house rules folder). Last, so the Code agent's
+#                 tasks exist by then and your account may start them. -GatewayAsAdmin keeps it as administrator.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
-param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts)
+param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts, [switch]$GatewayAsAdmin)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -130,7 +134,8 @@ Show 'audio' $(if (-not (Wanted 'audio')) { 'skipped' } else { & $state 'audio' 
 Show 'clip' $(if (-not (Wanted 'clip')) { 'skipped' } else { & $state 'clip' })
 Show 'gateway' $(if ($have.gateway) { 'task exists: restarted' } else { 'register the "Northstar Gateway" task and start it' })
 Show 'shortcuts' $(if ($NoShortcuts) { 'skipped' } elseif ($haveLinks) { 'Desktop and Start menu "Northstar": already there, kept' } else { 'Desktop and Start menu "Northstar", which opens the page (it asks first)' })
-Show 'code' $(if (-not (Wanted 'code')) { 'skipped' } elseif (-not $tsHost) { 'skipped: Tailscale is not installed or not signed in' } else { "$(& $state 'code'), on https://$tsHost (port 443 and 8443), with the agent user" })
+Show 'code' $(if (-not (Wanted 'code')) { 'skipped' } elseif (-not $tsHost) { "$(& $state 'code'), at this PC only (no Tailscale: phones and laptops can't reach it), with the agent user" } else { "$(& $state 'code'), at this PC and on https://$tsHost (port 443 and 8443), with the agent user" })
+Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway runs without administrator rights (tools\setup-no-admin.ps1)' })
 Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; Done; exit 0 }
 
@@ -220,7 +225,6 @@ if (-not (Wanted 'audio')) { Result 'audio' 'skipped' '' }
 else {
     Write-Output "  a few GB of downloads; details in $NsDir\logs\audio-setup.log"
     $null = Run-Script "$NsDir\tools\setup-audio.ps1"   # logs to a file and goes on after a failed step: the check below decides
-    $null = Run-Script "$NsDir\tools\prefetch-music-models.ps1"
     $miss = @("$NsDir\audio\voice\.venv\Scripts\python.exe", "$NsDir\audio\ace-step\.venv") | Where-Object { -not (Test-Path -LiteralPath $_) }
     if ($miss) { Result 'audio' 'FAILED' "missing $($miss -join ', '): read $NsDir\logs\audio-setup.log" } else { Result 'audio' 'ok' 'voice and music' }
 }
@@ -262,33 +266,53 @@ else {
             $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
             $x.IconLocation = "$NsDir\northstar.ico,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
         }
+        # Windows keeps shortcut icons in a cache: ask it to redraw them, so a new icon shows without a sign-out.
+        try { & "$env:WINDIR\System32\ie4uinit.exe" -show 2>$null } catch {}
         Result 'shortcuts' 'ok' "Northstar on your Desktop and in the Start menu$kept"
     } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
 }
 
-# ---- 7. Code (needs Tailscale) ----
+# ---- 7. Code (at this PC; on the tailnet too when Tailscale is set up) ----
 Step 'code'
 if (-not (Wanted 'code')) { Result 'code' 'skipped' '' }
-elseif (-not $tsHost) { Result 'code' 'skipped' 'install Tailscale, sign in, turn on MagicDNS and HTTPS certificates, then run Install.cmd again' }
 else {
     try {
-        # publicHost: the page's tailnet name. Other settings in northstar.json are kept.
-        $f = "$NsDir\config\northstar.json"; $cfg = [ordered]@{}
-        if (Test-Path -LiteralPath $f) {
-            $d = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($f))
-            if ($d -isnot [System.Collections.IDictionary]) { throw "$f can't be read; fix or rename it, then run this again" }
-            foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] }
+        if ($tsHost) {
+            # publicHost: the page's tailnet name. Other settings in northstar.json are kept.
+            $f = "$NsDir\config\northstar.json"; $cfg = [ordered]@{}
+            if (Test-Path -LiteralPath $f) {
+                $d = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($f))
+                if ($d -isnot [System.Collections.IDictionary]) { throw "$f can't be read; fix or rename it, then run this again" }
+                foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] }
+            }
+            if ($cfg['publicHost'] -ne $tsHost) { $cfg['publicHost'] = $tsHost; [IO.File]::WriteAllText($f, ($cfg | ConvertTo-Json -Depth 10), $Utf8) }
+            Native { & $Ts serve --bg --https=443 "http://127.0.0.1:$Port" 2>&1 } | Out-Null
+            if ($LASTEXITCODE) { throw 'tailscale serve failed: turn on HTTPS certificates in the Tailscale admin console' }
         }
-        if ($cfg['publicHost'] -ne $tsHost) { $cfg['publicHost'] = $tsHost; [IO.File]::WriteAllText($f, ($cfg | ConvertTo-Json -Depth 10), $Utf8) }
-        Native { & $Ts serve --bg --https=443 "http://127.0.0.1:$Port" 2>&1 } | Out-Null
-        if ($LASTEXITCODE) { throw 'tailscale serve failed: turn on HTTPS certificates in the Tailscale admin console' }
         if (Run-Script "$NsDir\tools\setup-code.ps1") { throw 'tools\setup-code.ps1 stopped (see above)' }
         if (Run-Script "$NsDir\tools\setup-agent-user.ps1") { throw 'tools\setup-agent-user.ps1 stopped (see above)' }
-        # The gateway reads publicHost when it starts.
-        if (-not (Restart-Gateway)) { throw "the gateway did not come back after setting publicHost: read $NsDir\logs\gateway.log" }
-        Result 'code' 'ok' "https://$tsHost (your Code sign-in password: $NsDir\secrets\opencode-password.txt)"
+        # The gateway reads publicHost and what is installed when it starts.
+        if (-not (Restart-Gateway)) { throw "the gateway did not come back: read $NsDir\logs\gateway.log" }
+        $where = if ($tsHost) { "http://127.0.0.1:$Port and https://$tsHost" } else { "http://127.0.0.1:$Port (install Tailscale and run Install.cmd again to use it from your phone or laptop)" }
+        Result 'code' 'ok' "$where; your Code sign-in password: $NsDir\secrets\opencode-password.txt"
     } catch { Result 'code' 'FAILED' $_.Exception.Message }
 }
+
+# ---- 8. Gateway rights: without admin unless -GatewayAsAdmin ----
+# The task is registered as admin in step 6 (it can't listen on its port without the reservation this makes). The
+# script gives your account just the port and Code's house rules folder, sets the task to normal rights, lets your
+# account start and stop the Northstar tasks (the agent's, made in step 7, too), restarts the gateway and checks it.
+Step 'rights'
+try {
+    $gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
+    if (-not $gt) { throw 'there is no gateway task (see gateway above)' }
+    if ($GatewayAsAdmin) {
+        if ($gt.Principal.RunLevel -eq 'Highest') { Result 'rights' 'ok' 'the gateway runs as administrator (-GatewayAsAdmin)' }
+        elseif (Run-Script "$NsDir\tools\setup-no-admin.ps1" @('-Undo')) { throw 'tools\setup-no-admin.ps1 -Undo stopped (see above)' }
+        else { Result 'rights' 'ok' 'the gateway runs as administrator again (-GatewayAsAdmin)' }
+    } elseif (Run-Script "$NsDir\tools\setup-no-admin.ps1") { throw "tools\setup-no-admin.ps1 stopped (see above). Install.cmd -GatewayAsAdmin keeps the gateway as administrator" }
+    else { Result 'rights' 'ok' 'the gateway runs without administrator rights' }
+} catch { Result 'rights' 'FAILED' $_.Exception.Message }
 
 # ---- Summary ----
 $failed = @($Results | Where-Object { $_.state -eq 'FAILED' })
