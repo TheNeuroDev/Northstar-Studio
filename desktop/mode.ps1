@@ -45,7 +45,7 @@ $OcDirs = Get-OcDirs   # OpenCode's data folders: the agent's own (agent user se
 # hand, not as its task) the user-level config is used instead, which a project can override.
 $OcSys = "$env:ProgramData\opencode"
 
-$ImgExe   = "$root\sd\sd-server.exe"
+$ImgExe   = "$(Get-GpuEngineDir $root 'sd' (Get-GpuVendor (Get-GpuSetting)))\sd-server.exe"
 $ImgPort  = 1234
 $ImgDir   = "$root\image-models"
 # The image model sd-server preloads comes from C:\Northstar\Engine\config\models.json ("preload": diffusion_model, vae, llm, paths
@@ -379,9 +379,9 @@ function Get-AboutPc {
     $l = New-Object System.Collections.ArrayList
     $c = Get-LlmCfg 'code'
     [void]$l.Add("- You are ``$($c.name)``, a local model on this PC ($(if ($c.engine -eq 'magnitude') { 'Magnitude' } else { 'llama.cpp' })), with a context of $($c.ctx) tokens. Big files and long chats fill it: read only what you need.")
-    $smi = @("$env:SystemRoot\System32\nvidia-smi.exe", 'C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($smi) { try { $g = @(& $smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null)[0] -split ',\s*'
-        if ($g[0]) { [void]$l.Add("- GPU: $($g[0]), $([math]::Round([int]$g[1] / 1024)) GB. One GPU engine runs at a time: while a Studio job (image, video, voice, music) runs, you are unloaded.") } } catch {} }
+    $card = Get-GpuCard (Get-GpuSetting); $g = @($card.name, ($card.vram_gb * 1024))
+    if ($card.smi) { try { $g = @(& $card.smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null)[0] -split ',\s*' } catch {} }
+    if ($g[0]) { try { [void]$l.Add("- GPU: $($g[0]), $([math]::Round([int]$g[1] / 1024)) GB. One GPU engine runs at a time: while a Studio job (image, video, voice, music) runs, you are unloaded.") } catch {} }
     try {
         $os = Get-CimInstance Win32_OperatingSystem; $cpu = (@(Get-CimInstance Win32_Processor)[0].Name).Trim()
         [void]$l.Add("- PC: $cpu, $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)) GB RAM, $($os.Caption) (build $($os.BuildNumber)).")

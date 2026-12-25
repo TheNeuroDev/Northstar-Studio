@@ -18,6 +18,10 @@ function gateway(S) {
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, installed: {} });
     if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
+      if (m === 'GET' && S.amd) return json({ first: true, gpu: 'AMD Radeon RX Test', gpu_vendor: 'amd', vram_gb: 16, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
+        checks: [['llm', 'Chat', 'llama.cpp', true, 'gpu', 'chat'], ['image', 'Image and video', 'stable-diffusion.cpp', true, 'gpu', 'studio'], ['voice', 'Voice', 'Chatterbox', true, 'cpu', 'studio'],
+          ['music', 'Music', 'ACE-Step', false, 'no', 'studio'], ['clip', 'Clip', 'autoclip', false, 'cpu', 'clip'], ['cad', '3D CAD', 'CadQuery', false, 'gpu', 'uses-chat'], ['code', 'Code', 'OpenCode', true, 'gpu', 'uses-code']]
+          .map(([key, label, engine, isIn, support, model]) => ({ key, label, engine, about: 'What it does.', ok: isIn, need: key === 'llm', how: 'Run its setup.', removable: false, bytes: 0, model, model_ok: false, support })) });
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, how: '', removable: false, model: 'chat', model_ok: false },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
@@ -351,6 +355,15 @@ function gateway(S) {
     await page.click('#welcome button:has-text("Close")'); ok(!(await page.isVisible('#welcome')), `${sz}: and can be closed`);
     // A PC that is already set up never sees it.
     S.broken = false; S.first = false; S.set.done = false; await load(); ok(!(await page.isVisible('#welcome')), `${sz}: a configured install starts as before`);
+    // An AMD card (gw/gpu.ps1): experimental, voice on the processor, music needs NVIDIA and is not offered further on.
+    S.amd = true; S.first = true; await load(); await next(); await page.waitForTimeout(300);
+    ok(/AMD Radeon RX Test \(16 GB\)/.test(await page.textContent('.wc-hw')) && /AMD support is experimental/.test(await page.textContent('.wc-gpu')), `${sz}: AMD: the card and that support is experimental`);
+    const amdMusic = page.locator('[data-part="music"]');
+    ok(/NVIDIA only/.test(await amdMusic.locator('.wc-tag').textContent()) && !(await amdMusic.locator('button').count()) && !/Your Studio/.test(await amdMusic.textContent()), `${sz}: AMD: Music says NVIDIA only, with nothing to press`);
+    ok(/Runs on the processor/.test(await page.textContent('[data-part="voice"]')) && !/processor/.test(await page.textContent('[data-part="image"]')), `${sz}: AMD: Voice says it runs on the processor, pictures use the card`);
+    ok(await page.locator('[data-part="clip"] .wc-add').count() === 1, `${sz}: AMD: a part that works, slower, can still be added`);
+    await shot('6-amd-features'); await next(); await page.waitForTimeout(300); await next(); await page.waitForTimeout(300);
+    ok((await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature).join())) === 'image,edit,upscale,video,voice', `${sz}: AMD: Your Studio offers no Music models`);
     ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }

@@ -8,6 +8,8 @@
   "_engine_readme": "Chat and Code engine: llama (llama.cpp, default) or magnitude (Magnitude, magnitude.dev). Set it in the page: Manage > Chat & Code engine. magnitude.chat / code: Magnitude model IDs (code empty = chat's). exe empty = found automatically. Applies at the next model load.",
   "llmEngine": "llama",
   "magnitude": { "chat": "", "code": "", "exe": "", "port": 10100, "quitForGpu": true, "loadTimeoutSec": 900 },
+  "_gpu_readme": "Which graphics card Northstar uses: auto (finds it), nvidia (CUDA engine builds) or amd (Vulkan builds, experimental; also how to test AMD support on an NVIDIA computer, after Install.cmd -Gpu amd). Restart the gateway after changing it.",
+  "gpu": "auto",
   "_voiceControl_readme": "Code > Voice Control. phoneCheck: true = phones and tablets get a pop-up instead of the tab. thinking: false = Freefall's model answers without thinking first (faster). Set them in the tab's settings.",
   "voiceControl": { "phoneCheck": true, "thinking": false },
   "_limits_readme": "All optional; the values shown are the defaults. Restart the gateway after changing them.",

@@ -15,7 +15,7 @@ $llama = & $a 'llama-b12939-bin-win-cpu-x64.zip', 'llama-b12939-bin-win-cuda-13.
     'llama-b12939-bin-win-vulkan-x64.zip', 'llama-b12939-bin-ubuntu-x64.zip'
 $sd = & $a 'cudart-sd-bin-win-cu12-x64.zip', 'sd-master-2f88688-bin-win-cpu-x64.zip', 'sd-master-2f88688-bin-win-cuda12-x64.zip',
     'sd-master-2f88688-bin-win-rocm-7.14.0-x64.zip', 'sd-master-2f88688-bin-Linux-Ubuntu-24.04-x86_64.zip'
-$L = $Engines | Where-Object { $_.dir -eq 'llama.cpp' }; $S = $Engines | Where-Object { $_.dir -eq 'sd' }
+$nvidia = Get-Engines 'nvidia'; $L = $nvidia | Where-Object { $_.dir -eq 'llama.cpp' }; $S = $nvidia | Where-Object { $_.dir -eq 'sd' }
 Check 'llama.cpp: the CUDA 12 x64 build, not CUDA 13 or arm64' ((Select-ReleaseAsset $llama $L.main).name -eq 'llama-b12939-bin-win-cuda-12.4-x64.zip')
 Check 'llama.cpp: its CUDA 12 runtime' ((Select-ReleaseAsset $llama $L.runtime).name -eq 'cudart-llama-bin-win-cuda-12.4-x64.zip')
 Check 'stable-diffusion.cpp: the CUDA 12 build' ((Select-ReleaseAsset $sd $S.main).name -eq 'sd-master-2f88688-bin-win-cuda12-x64.zip')
@@ -42,6 +42,10 @@ if ($env:OS -eq 'Windows_NT') {
     if ($r.code) { $r.out }
     Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+Desktop and Start menu')
     Check 'plan mode says the gateway runs without admin rights' ($r.out -match 'rights\s+the gateway runs without administrator rights')
+    $r = & $ps @($inst, '-Plan', '-Gpu', 'amd')
+    Check '-Gpu amd: the plan says AMD, experimental, and leaves music out' ($r.code -eq 0 -and $r.out -match 'graphics card AMD \(experimental\)' -and $r.out -match 'audio .*voice only')
+    $r = & $ps @($inst, '-Plan', '-Gpu', 'nvidia')
+    Check '-Gpu nvidia: music is in' ($r.code -eq 0 -and $r.out -match 'graphics card NVIDIA' -and $r.out -notmatch 'voice only')
     $r = & $ps @($inst, '-Plan', '-GatewayAsAdmin')
     Check '-GatewayAsAdmin: the plan says it stays administrator' ($r.code -eq 0 -and $r.out -match 'rights\s+the gateway runs as administrator')
     $r = & $ps @($inst, '-Plan', '-NoShortcuts')

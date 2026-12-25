@@ -4,7 +4,7 @@
 // Checks: one image model hides the switch, two show it, four make a dropdown; no model shows an Add a model card (with
 // a Reload card after a download, a "downloading" card while one runs); Skip hides the tab and opens the next mode; a
 // skipped mode with a model keeps its tab; Clip and 3D name a missing Chat model; 3D's CAD code / Mesh switch shows only
-// when both can run. Voice and Music: no engine sends you to Your PC, an engine with no model picked to Your Studio.
+// when both can run. A graphics card that can't run a mode (AMD: Music) says so. Voice and Music: no engine sends you to Your PC, an engine with no model picked to Your Studio.
 // when both can run. Edit: no edit model points at the edit picker; two make a switch of their names.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium } = pw;
@@ -76,6 +76,11 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   check(!(await q('[data-mode="music"]', 'e.hidden')), 'a skipped mode that has a model keeps its tab');
   await open([['qwen', 'Q', '']], Object.assign({}, all, { music: false }), { ui: { skipped: ['music'] } });
   check(await q('[data-mode="music"]', 'e.hidden'), 'a skipped mode with no model hides its tab');
+  // An AMD card (/gw/status gpu.no): Music says it needs NVIDIA, with no steps to add it, and can be hidden.
+  await open([['qwen', 'Q', '']], Object.assign({}, all, { music: false }), { st: { gpu: { vendor: 'amd', cpu: ['clip', 'voice'], no: ['music'] } } });
+  check(/needs an NVIDIA graphics card/.test(await q(card('music'), 'e.textContent')) && await q(card('music'), "e.querySelectorAll('button').length") === 1 && !(await q(card('voice'), '1')), 'AMD card: Music says it needs NVIDIA and offers only Skip; Voice works');
+  await page.click(card('music') + ' button'); await page.waitForTimeout(50);
+  check(await q('[data-mode="music"]', 'e.hidden'), 'and Skip hides Music');
   await open([['qwen', 'Q', '']], all, { st: { chat_model: '' } });
   check(/Chat model/.test(await q(card('clip'), 'e.textContent')) && /Chat model/.test(await q(card('cad'), 'e.textContent')), 'no Chat model: Clip and 3D say so');
   await open([['qwen', 'Q', '']], Object.assign({}, all, { mesh: true }), { st: { chat_model: '' } });

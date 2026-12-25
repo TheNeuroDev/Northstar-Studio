@@ -10,9 +10,10 @@ $models = Join-Path $tmp 'models'; $cfgDir = Join-Path $tmp 'config'
 New-Item -ItemType Directory $models | Out-Null
 $desk = Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop'
 . "$desk\llm-config.ps1"
-$LlmCfgDir = $cfgDir; $LlmModels = $models; $Root = $tmp; $NorthstarRoot = $tmp; $Smi = $null
+$LlmCfgDir = $cfgDir; $LlmModels = $models; $Root = $tmp; $NorthstarRoot = $tmp
 $Utf8 = New-Object Text.UTF8Encoding($false); $ModelCache = @{ at = [DateTime]::MinValue; value = $null }
 $Profiles = @{}; $NorthstarCfg = @{}; $Tasks = @{}
+function Get-GpuCards { return , @(@{ vendor = 'amd'; name = 'AMD Radeon Test'; vram_gb = 16.0 }) }; function Find-NvidiaSmi { return $null }
 $Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'northstar'; accent = ''; density = '' }
 function Log($m) {}
 . "$desk\gw\models.ps1"
@@ -40,6 +41,14 @@ try {
     Check 'the answer has the checks and the settings' ($o.first -and $o.checks.Count -eq 7 -and $o.cpu_moe -eq -1 -and $o.free -eq 5GB)
     $json = ''; try { $json = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).Serialize($o) } catch { "  $_" }
     Check 'and it can be sent as JSON' ($json -match '"key":"code"' -and $json -match '"ok":true')
+
+    # The graphics card (gw\gpu.ps1): what is said about each part on an AMD card, and on an NVIDIA one.
+    $by = @{}; foreach ($x in $o.checks) { $by[$x.key] = $x }
+    Check 'AMD: music can not run, voice is on the processor, Chat and pictures on the card' ($o.gpu_vendor -eq 'amd' -and $by['music'].support -eq 'no' -and $by['voice'].support -eq 'cpu' -and $by['llm'].support -eq 'gpu' -and $by['image'].support -eq 'gpu')
+    Check 'AMD: the steps name the Vulkan build and its folder' ($by['llm'].how -match 'Vulkan build into llama\.cpp-vulkan in' -and $by['image'].how -match 'Vulkan build into sd-vulkan in')
+    Check 'AMD: name and memory without nvidia-smi' (-not $script:work[2].smi -and $script:work[2].name -eq 'AMD Radeon Test' -and $script:work[2].vram_gb -eq 16)
+    $NorthstarCfg = @{ gpu = 'nvidia' }; $n = @{}; foreach ($x in (Setup-Checks)) { $n[$x.key] = $x }; $NorthstarCfg = @{}
+    Check 'NVIDIA: as before' ($n['music'].support -eq 'gpu' -and $n['voice'].support -eq 'gpu' -and $n['llm'].how -match 'CUDA build into llama\.cpp in' -and $n['image'].how -match 'CUDA build into sd in')
 
     # northstar.json keeps what it had.
     New-Item -ItemType Directory -Force $cfgDir | Out-Null

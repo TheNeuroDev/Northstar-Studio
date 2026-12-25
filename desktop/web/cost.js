@@ -92,7 +92,7 @@ const Cost = (() => {
     const src = (r.sources || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">source ${i + 1}</a>`).join(', ');
     $('#rateNote').innerHTML = `${esc([r.town, r.utility].filter(Boolean).join(': '))}. ${esc(r.price_c)}¢ per kWh: everything your bill charges per kWh, supply and delivery together. ` +
       `Not sure? Your bill's total divided by the kWh you used, times 100 (for example $120 for 500 kWh is 24¢). The $${esc(r.customer_charge)} monthly customer charge isn't counted. ${src ? 'From ' + src + '. ' : ''}Changing the price re-prices all history. Tracking since ${esc(since)}.`;
-    $('#powerNote').textContent = `How it's measured: the GPU reports its own draw${p.gpu_measured ? '' : ' (not reading right now, using an estimate)'}` +
+    $('#powerNote').textContent = `How it's measured: ${p.gpu_reports === false ? 'your graphics card doesn\'t report its draw, so that part is a rough guess (gpu_busy_w in config\\electricity.json while it works)' : `the GPU reports its own draw${p.gpu_measured ? '' : ' (not reading right now, using an estimate)'}`}` +
       `${p.gpu_w != null ? ` (${Math.round(p.gpu_w)} W now)` : ''}. CPU is estimated from its load (${p.cpu_w != null ? Math.round(p.cpu_w) + ' W now' : 'n/a'}), plus ${esc(r.rest_w)} W for the rest of the PC, ` +
       `divided by ${Math.round((r.psu_eff || .88) * 100)}% power-supply efficiency. The monitor isn't included. Expect roughly ±15–20%; a smart plug would make it exact.`;
   }

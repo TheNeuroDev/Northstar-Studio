@@ -105,16 +105,19 @@ const Setup = (() => {
   };
   function pc(body) {
     title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. Nothing downloads on this page: Add shows how to install an engine, Remove deletes one. Models come in the next two steps.');
-    body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
+    body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : info.gpu_vendor === 'amd' ? 'AMD graphics card' : 'No supported graphics card found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
+    if (info.gpu_vendor === 'amd') body.append(el('p', 'md-note wc-gpu', 'AMD support is experimental: it hasn\'t been confirmed on a real AMD card yet. Chat, Code and pictures use the card, and each feature below says if it can\'t.'));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
       const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = c.ok; r.dataset.part = c.key;
-      name.append(c.label, el('span', 'wc-tag', c.ok ? 'Engine installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : 'Not installed'));
+      name.append(c.label, el('span', 'wc-tag', c.ok ? 'Engine installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : c.support === 'no' ? 'NVIDIA only' : 'Not installed'));
       head.append(name, acts);   // the button sits on the name's line
       t.append(head, el('small', null, [c.about, c.engine ? `Engine: ${c.engine}.` : ''].filter(Boolean).join(' ')));
       const m = MODEL[c.model];
-      if (m) { const line = el('small', 'wc-model', m(c.model_ok, c)); if (c.model_ok != null) line.dataset.ok = c.model_ok; t.append(line); }
-      if (!c.ok) {
+      if (c.support === 'cpu') t.append(el('small', null, 'Runs on the processor on this computer, not the graphics card, so it is slower.'));
+      if (c.support === 'no') t.append(el('small', null, 'Needs an NVIDIA graphics card for now.'));
+      else if (m) { const line = el('small', 'wc-model', m(c.model_ok, c)); if (c.model_ok != null) line.dataset.ok = c.model_ok; t.append(line); }
+      if (!c.ok && c.support !== 'no') {
         const how = el('small', 'wc-how', c.how); how.hidden = true; t.append(how);
         const add = btn('Add', () => { how.hidden = !how.hidden; add.textContent = how.hidden ? 'Add' : 'Hide steps'; add.setAttribute('aria-expanded', !how.hidden); }, 'btn wc-add');
         add.setAttribute('aria-label', 'Add ' + c.label); add.setAttribute('aria-expanded', 'false'); acts.append(add);
@@ -141,9 +144,10 @@ const Setup = (() => {
   // open({feature}) (a Studio "add a model" card asking for that feature) opens that one section.
   const FEATURES = [['image', 'Image', 'makes pictures from words'], ['edit', 'Edit', 'changes a picture you already have'], ['upscale', 'Upscale', 'makes a picture 4 times bigger'], ['video', 'Video', 'makes videos of up to 5 seconds'],
     ['music', 'Music', 'makes songs'], ['voice', 'Voice', 'reads text aloud']];
+  const canRun = key => (info.checks.find(c => c.key === key) || {}).support !== 'no';   // not one this graphics card can't run
   function studio(body) {
     title(body, 'Pick your Studio models', 'These are for Studio, not Chat: pictures, video, music and voice each run a model of their own. Each section finds current models that fit this computer when you open it. Pick one, or skip a feature and add it later.');
-    const parts = FEATURES.map(([key, name, what]) => {
+    const parts = FEATURES.filter(([key]) => canRun(key)).map(([key, name, what]) => {
       const d = el('details', 'wc-more pk-feature'), s = el('summary'), note = el('small', null, what), box = el('div');
       s.append(name, note); d.append(s, box); d.dataset.feature = key;
       d.ontoggle = () => { if (d.open && !box.childElementCount) Picker.mount(box, { feature: key, onStarted: n => next(d, 'Downloading ' + n), onSkip: () => next(d, 'Skipped') }); };

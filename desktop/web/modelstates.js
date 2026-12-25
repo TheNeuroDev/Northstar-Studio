@@ -17,6 +17,9 @@ const ModelStates = (() => {
 
   // What a mode is missing: null when it has a model, else { title, text, acts: [[label, fn]] }.
   function missing(mode, i) {
+    // This computer's graphics card can't run it (/gw/status gpu, gw\gpu.ps1): no steps to add it, only Skip.
+    if (S.st && S.st.gpu && [].concat(S.st.gpu.no || []).includes(mode) && i[mode] !== true)
+      return { title: `${NAMES[mode]} needs an NVIDIA graphics card`, text: `${NAMES[mode]} can't run on this computer's graphics card yet. The rest of Studio works without it.`, acts: [], skip: true };
     const dl = S.st && S.st.downloads;
     const wait = (what) => ({ title: `Your ${what} is downloading`, text: 'Studio can use it once it finishes. The download keeps going if you close this page.', acts: [] });
     if (mode === 'image') {
@@ -64,7 +67,7 @@ const ModelStates = (() => {
     box.append(el('h3', null, miss.title), el('p', null, miss.text));
     const row = el('div', 'add-model-acts');
     miss.acts.forEach(([label, fn], k) => { const b = el('button', 'btn' + (k ? '' : ' primary inline'), label); b.type = 'button'; b.onclick = fn; row.append(b); });
-    if (miss.acts.length) {
+    if (miss.acts.length || miss.skip) {
       const s = el('button', 'btn', 'Skip ' + NAMES[mode]); s.type = 'button';
       s.title = 'Hide ' + NAMES[mode] + ' from Studio until you add a model';
       s.onclick = async () => {

@@ -136,7 +136,7 @@ $AudioPickerCore = {
 }
 
 $AudioPickerScript = {
-    param($ctx, $coreText, $rulesTxt, $feature, $smi, $freeBytes, $token, $cache, $haveDir, $engineOk)
+    param($ctx, $coreText, $rulesTxt, $feature, $gpuCard, $freeBytes, $token, $cache, $haveDir, $engineOk)
     Add-Type -AssemblyName System.Web.Extensions, System.Net.Http
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $ser.MaxJsonLength = [int]::MaxValue
@@ -144,7 +144,7 @@ $AudioPickerScript = {
     try {
         $rules = $ser.DeserializeObject($rulesTxt)
         $vram = 0
-        try { if ($smi) { $l = @(& $smi '--query-gpu=memory.total' '--format=csv,noheader,nounits' 2>$null)[0]; if ($l -match '^\s*(\d+)\s*$') { $vram = [Math]::Round([int]$Matches[1] / 1024.0, 1) } } } catch {}
+        try { if (-not $gpuCard.smi) { $vram = $gpuCard.vram_gb } else { $l = @(& $gpuCard.smi '--query-gpu=memory.total' '--format=csv,noheader,nounits' 2>$null)[0]; if ($l -match '^\s*(\d+)\s*$') { $vram = [Math]::Round([int]$Matches[1] / 1024.0, 1) } } } catch {}
         $c = New-Object System.Net.Http.HttpClient; $c.Timeout = [TimeSpan]::FromSeconds(30)
         $c.DefaultRequestHeaders.UserAgent.ParseAdd('Northstar-Studio/1.0')
         $fetch = {
@@ -291,7 +291,7 @@ function Handle-AudioPicker($ctx, $m, $path) {
         }
         $token = $null; if (Test-Path -LiteralPath $HfTokenFile) { $token = ([IO.File]::ReadAllText($HfTokenFile)).Trim() }
         $dir = $ModelDirs[$feature]
-        Start-Work $AudioPickerScript @($ctx, $AudioPickerCore.ToString(), [IO.File]::ReadAllText($AudioRules, $Utf8), $feature, $Smi, [long](Get-FreeBytes $Root), $token, $AudioPickCache, $dir, $ok) | Out-Null
+        Start-Work $AudioPickerScript @($ctx, $AudioPickerCore.ToString(), [IO.File]::ReadAllText($AudioRules, $Utf8), $feature, (Get-GpuCard (Get-GpuSetting)), [long](Get-FreeBytes $Root), $token, $AudioPickCache, $dir, $ok) | Out-Null
         return $true
     }
     if ($path -ne '/gw/picker/install-audio') { return $false }
