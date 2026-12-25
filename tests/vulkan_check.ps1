@@ -32,8 +32,9 @@ foreach ($e in (Get-Engines 'amd')) {
     ''; "== $($e.name)"
     $dir = "$Work\$($e.dir)"; $e['here'] = $dir
     if (-not (Test-Path -LiteralPath "$dir\$($e.exe)")) {
-        $rel = Get-Json "https://api.github.com/repos/$($e.repo)/releases/latest"; $a = Select-ReleaseAsset $rel.assets $e.main
-        if (-not $a) { Say $false "release $($rel.tag_name) has no $($e.label) build"; continue }
+        $found = Find-Release $e.repo $e.main
+        if (-not $found) { Say $false "its last releases have no $($e.label) build"; continue }
+        $rel = $found.rel; $a = $found.main
         "  $($rel.tag_name): $($a.name), $(Get-Asset $a "$Work\$($e.dir).zip")"
         Expand-Archive -LiteralPath "$Work\$($e.dir).zip" -DestinationPath "$Work\x-$($e.dir)" -Force
         $exe = Get-ChildItem -LiteralPath "$Work\x-$($e.dir)" -Recurse -Filter $e.exe | Select-Object -First 1
