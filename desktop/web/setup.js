@@ -114,6 +114,7 @@ const Setup = (() => {
       t.append(head, el('small', null, [c.about, c.engine ? `Engine: ${c.engine}.` : ''].filter(Boolean).join(' ')));
       const m = MODEL[c.model];
       if (m) { const line = el('small', 'wc-model', m(c.model_ok, c)); if (c.model_ok != null) line.dataset.ok = c.model_ok; t.append(line); }
+      if (c.uninstall_only) t.append(el('small', 'wc-keep', 'Once added, it stays until you uninstall Northstar, because it also sets up its own sign-in user and network settings.'));
       if (!c.ok) {
         const how = el('small', 'wc-how', c.how); how.hidden = true; t.append(how);
         const add = btn('Add', () => { how.hidden = !how.hidden; add.textContent = how.hidden ? 'Add' : 'Hide steps'; add.setAttribute('aria-expanded', !how.hidden); }, 'btn wc-add');

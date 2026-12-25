@@ -20,12 +20,12 @@ function gateway(S) {
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, how: '', removable: false, model: 'chat', model_ok: false },
+                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: true, how: '', removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
                  { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false, model: 'studio', model_ok: false },
                  { key: 'music', label: 'Music', engine: 'ACE-Step', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB, model: 'studio', model_ok: !S.musicGone },
                  { key: 'clip', label: 'Clip', engine: 'autoclip', about: 'Cuts clips.', ok: false, how: 'Run the clip setup.', removable: false, model: 'clip', model_ok: false },
-                 { key: 'cad', label: '3D CAD', engine: 'CadQuery', about: 'Designs parts.', ok: false, how: 'Run the CAD setup.', removable: false, model: 'uses-chat', model_ok: null },
-                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: true, how: '', removable: false, model: 'uses-code', model_ok: null }] });
+                 { key: 'cad', label: '3D CAD', engine: 'CadQuery', about: 'Designs parts.', ok: false, how: 'Run the CAD setup.', removable: false, model: 'uses-chat', model_ok: null }] });
       if (body.appName === 'bad<') return json({ error: 'Name: not that.' }, 400);
       Object.assign(S.set, body); return json({ ok: true });
     }
@@ -130,6 +130,8 @@ function gateway(S) {
     ok(/Model: downloaded/.test(await modelLine('music')) && /uses your Code model/.test(await modelLine('code')) && /Your Chat model writes the parts/.test(await modelLine('cad')) && /downloaded when you add Clip/.test(await modelLine('clip')),
       `${sz}: a model that is here says so; parts with no model of their own say which they use`);
     ok(/Engine: Chatterbox/.test(await page.textContent('[data-part="voice"]')), `${sz}: each feature names its engine`);
+    ok((await page.$$eval('.wc-check', rs => rs.map(r => r.dataset.part).slice(0, 2).join())) === 'llm,code' && /stays until you uninstall Northstar/.test(await page.textContent('[data-part="code"] .wc-keep'))
+      && !(await page.locator('[data-part="code"] button').count()), `${sz}: Code comes right after Chat, has no Remove, and says it goes only with Uninstall`);
     const voice = page.locator('[data-part="voice"]');
     ok(/Not installed/.test(await voice.locator('.wc-tag').textContent()) && await voice.locator('button', { hasText: 'Add' }).isVisible() && !(await voice.locator('.wc-rm').count()) && !(await voice.locator('.wc-how').isVisible()), `${sz}: a missing part says Not installed and offers Add, not Remove`);
     await voice.locator('button', { hasText: 'Add' }).click();
