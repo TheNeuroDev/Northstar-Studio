@@ -111,8 +111,9 @@ try {
     }
     $http = New-Object Net.Http.HttpClient; $http.Timeout = [TimeSpan]::FromSeconds(15)
     $ask = {
-        param($method, $path, $body, $etag, [bool]$chunked)
+        param($method, $path, $body, $etag, [bool]$chunked, [bool]$gzip)
         $m = New-Object Net.Http.HttpRequestMessage((New-Object Net.Http.HttpMethod $method), "http://127.0.0.1:$port$path")
+        if ($gzip) { [void]$m.Headers.TryAddWithoutValidation('Accept-Encoding', 'gzip, deflate, br') }
         if ($body) { $m.Content = New-Object Net.Http.ByteArrayContent(, $body); if ($chunked) { $m.Headers.TransferEncodingChunked = $true } }
         if ($etag) { [void]$m.Headers.TryAddWithoutValidation('If-None-Match', $etag) }
         $t = $http.SendAsync($m); $c = $l.GetContextAsync(); $end = (Get-Date).AddSeconds(10)
@@ -134,6 +135,26 @@ try {
     Check 'a small body arrives' ((& $ask 'POST' '/post' (New-Object byte[] 900)).Content.ReadAsStringAsync().Result -match '900')
     Check 'a declared big body gets 413' ([int](& $ask 'POST' '/post' (New-Object byte[] 2000)).StatusCode -eq 413)
     Check 'a big body without a declared size gets 413' ([int](& $ask 'POST' '/post' (New-Object byte[] 2000) $null $true).StatusCode -eq 413)
+    # ---- compression: text answers go out gzipped when the browser accepts it (a phone on the Tailscale relay) ----
+    $unzip = { param($r) $gs = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(, $r.Content.ReadAsByteArrayAsync().Result)), [IO.Compression.CompressionMode]::Decompress); $o = New-Object IO.MemoryStream; $gs.CopyTo($o); $Utf8.GetString($o.ToArray()) }
+    $bigJs = 'var x = "' + ('northstar ' * 400) + '";'
+    [IO.File]::WriteAllText("$Web\b.js", $bigJs)
+    [IO.File]::WriteAllText("$Web\index.html", '<script src="/b.js"></script>' + ('<!-- padding -->' * 100))
+    $r = & $ask 'GET' '/' $null $null $false $true
+    $bjs = [regex]::Match((& $unzip $r), '/b\.js\?v=[0-9a-f]{12}').Value
+    Check 'the page goes out gzipped to a browser that accepts it, and still links by hash' ("$($r.Content.Headers.ContentEncoding)" -eq 'gzip' -and $bjs -and "$($r.Headers.Vary)" -match 'Accept-Encoding')
+    $gzTag = "$($r.Headers.ETag)"
+    Check 'the gzipped page has its own tag, and answers 304 to it' ($gzTag -match '-gz"$' -and [int](& $ask 'GET' '/' $null $gzTag $false $true).StatusCode -eq 304)
+    $r = & $ask 'GET' $bjs $null $null $false $true
+    Check 'a script goes out gzipped, unpacks to the same file, and is cached for good' ("$($r.Content.Headers.ContentEncoding)" -eq 'gzip' -and (& $unzip $r) -eq $bigJs -and "$($r.Headers.CacheControl)" -match 'immutable' -and $r.Content.Headers.ContentLength -lt $bigJs.Length / 4)
+    Check 'an unchanged gzipped script answers 304' ([int](& $ask 'GET' $bjs $null "$($r.Headers.ETag)" $false $true).StatusCode -eq 304)
+    $r = & $ask 'GET' $bjs
+    Check 'a browser that does not ask for gzip gets the plain file' (-not "$($r.Content.Headers.ContentEncoding)" -and $r.Content.ReadAsStringAsync().Result -eq $bigJs)
+    $r = & $ask 'GET' '/a.js' $null $null $false $true
+    Check 'a tiny file is not compressed' (-not "$($r.Content.Headers.ContentEncoding)" -and $r.Content.ReadAsStringAsync().Result -eq 'two')
+    [IO.File]::WriteAllText("$Web\b.js", $bigJs.Replace('northstar', 'northstaR'))
+    $r = & $ask 'GET' '/b.js' $null $null $false $true
+    Check 'a changed script is compressed again (never an old copy)' ((& $unzip $r) -cmatch 'northstaR' -and (& $unzip $r) -cnotmatch 'northstar ')
 
     # ---- project zip: neither folder nor file links (a file link needs admin or Developer Mode to make) ----
     cmd /c "mklink `"$CodeRoot\demo\file-link.txt`" `"$tmp\outside\secret.txt`" 2>nul" | Out-Null
