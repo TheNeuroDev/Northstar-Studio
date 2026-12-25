@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="/models.css">
 <link rel="stylesheet" href="/setup.css">
 <link rel="stylesheet" href="/cad.css">
+<link rel="stylesheet" href="/voice-control.css">
 </head>
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
@@ -610,6 +611,20 @@
   </main>
 
   <main class="view codev" id="codeView" aria-label="Code">
+    <div class="seg code-pane" id="codePane" role="group" aria-label="Projects or Voice Control"><button type="button" data-pane="projects" aria-pressed="true">Projects</button><button type="button" data-pane="voice" aria-pressed="false">Voice Control</button></div>
+    <section class="vc" id="voiceControl" aria-label="Voice Control">
+      <div class="vc-head"><div><h2>Voice Control</h2><p>Freefall looks at your computer's screen and plans the clicks and typing for a task. Your desktop's model does the thinking. For now this tab shows whether everything is ready; running tasks from it comes later.</p></div><button class="icon-btn" id="vcGear" type="button" aria-label="Voice Control settings" title="Settings" aria-expanded="false" aria-controls="vcSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button></div>
+      <div class="vc-settings" id="vcSettings" hidden>
+        <label class="toggle"><span><b>Keep phones and tablets out</b><small>They get a pop-up instead, so nobody starts a run on a screen they can't see</small></span><input type="checkbox" id="vcPhoneCheck" checked><span class="switch"></span></label>
+        <label class="toggle"><span><b>Freefall's model</b><small>A small one that fits on the graphics card answers in about a second. It takes turns with Chat and Code's model</small></span><span class="sel"><select id="vcModel" aria-label="Freefall's model"><option value="">Same as Chat</option></select></span></label>
+        <label class="toggle"><span><b>Think before each step</b><small>Slower. A small model can use up its whole answer on thinking</small></span><input type="checkbox" id="vcThink"><span class="switch"></span></label>
+        <button class="btn sm danger" id="vcKeyOff" type="button" hidden>Remove the key</button>
+      </div>
+      <div class="vc-chips" id="vcChips"></div>
+      <p class="vc-fix" id="vcFix" role="status" hidden></p>
+      <button class="btn sm" id="vcLoad" type="button" hidden>Load now</button>
+      <details class="vc-setup" id="vcSetup"><summary>Setup</summary><ol class="vc-steps" id="vcSteps"></ol></details>
+    </section>
     <section class="code-hero">
       <span class="eyebrow"><i></i><span id="codeEyebrow">OpenCode · on your desktop</span></span>
       <h1>Build it<br><em>with an agent.</em></h1>
@@ -964,6 +979,14 @@
   </div>
 </dialog>
 
+<dialog class="sheet priv-sheet" id="vcPhone" aria-labelledby="vcPhoneTitle">
+  <div class="sheet-head"><h3 id="vcPhoneTitle">Voice Control</h3></div>
+  <div class="sheet-body">
+    <p class="priv-lead">Voice Control isn't supported on mobile. Open <span data-brand>Northstar</span> on your laptop or desktop to use it.</p>
+    <div class="sheet-actions"><button class="btn primary inline" id="vcPhoneOk" type="button">OK</button></div>
+  </div>
+</dialog>
+
 <dialog class="sheet priv-sheet" id="dangerSheet" aria-labelledby="dangerTitle">
   <div class="sheet-head"><h3 id="dangerTitle"></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body">
@@ -1125,6 +1148,7 @@
 <script src="/talk.js"></script>
 <script src="/dictate.js"></script>
 <script src="/code.js"></script>
+<script src="/voice-control.js"></script>
 <script src="/notify.js"></script>
 <script src="/cost.js"></script>
 <script src="/fit.js"></script>

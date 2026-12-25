@@ -81,6 +81,7 @@ const Code = (() => {
   const nameOf = () => { const p = wsDir() || ''; return p.split(/[\\/]/).filter(Boolean).pop() || 'Workspace'; };
   function setState(s) {
     if (s === 'workspace' && !canEmbed()) s = 'launcher';
+    if (s === 'workspace') VoiceControl.show(false, { keep: true });   // an opened project needs the whole view
     state = s; store.set('code.state', s); $('#codeView').dataset.state = s;
     if (s === 'workspace') { window.scrollTo({ top: 0 }); ensureFrame(); } else render();
   }
@@ -1170,5 +1171,5 @@ const Code = (() => {
   $('#wsRename').onclick = () => { const p = wsProject(); if (!p) return; renaming = p; setTab('set'); };
   $('#wsReload').onclick = reload;
   $('#wsAuthForm').addEventListener('submit', signIn);
-  return { load, sync, unqueue, get queued() { return !!(want && want.held); } };
+  return { load, sync, unqueue, home: () => setState('launcher'), get queued() { return !!(want && want.held); } };
 })();

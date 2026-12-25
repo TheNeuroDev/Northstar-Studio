@@ -7,5 +7,7 @@
   "desktopDataRoot": "C:\\Northstar",
   "liveBranch": "main",
   "disconnectTailscaleOnClose": false,
+  "_voiceControl_readme": "Code > Voice Control (docs\\VOICE-CONTROL.md). Filled in by: python laptop\\voice_bridge.py setup. freefallDir empty = found automatically.",
+  "voiceControl": { "key": "", "freefallDir": "", "maxTokens": 1500 },
   "brand": { "appName": "Northstar" }
 }

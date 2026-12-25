@@ -61,8 +61,9 @@ function Image-Roles {
 function Model-UsedBy($kind, $full, $rel) {
     $used = New-Object System.Collections.ArrayList
     if ($kind -eq 'llm') {
-        foreach ($role in 'chat', 'code') {
-            $c = Get-LlmCfg $role; $label = if ($role -eq 'chat') { 'Chat' } else { 'Code' }
+        foreach ($role in 'chat', 'code', 'freefall') {
+            if ($role -eq 'freefall' -and -not (Vc-OwnModel)) { continue }
+            $c = Get-LlmCfg $role; $label = @{ chat = 'Chat'; code = 'Code'; freefall = 'Voice Control' }[$role]
             if (Same-Path $c.gguf $full) { [void]$used.Add($label) } elseif (Same-Path $c.mmproj $full) { [void]$used.Add("$label (vision)") }
         }
     } else {
@@ -533,7 +534,7 @@ function Handle-Models($ctx, $m, $path) {
         if ($kind -eq 'llm') {
             # GetFileName, not Split-Path -Leaf: a role with no model or no vision file has "" here, which Split-Path refuses
             # (it threw after the file was moved, so the other role kept pointing at the old name).
-            foreach ($role in 'chat', 'code') {
+            foreach ($role in 'chat', 'code', 'freefall') {
                 $c = Get-LlmCfg $role
                 if ([IO.Path]::GetFileName($c.gguf) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.gguf)) { Set-LlmFileSetting $role 'gguf' $newFull; if ((Read-LlmFile $role)['name'] -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { Set-LlmFileSetting $role 'name' ([IO.Path]::GetFileNameWithoutExtension($newFull)) } }
                 if ([IO.Path]::GetFileName($c.mmproj) -eq $oldLeaf -and -not (Test-Path -LiteralPath $c.mmproj)) { Set-LlmFileSetting $role 'mmproj' $newFull }

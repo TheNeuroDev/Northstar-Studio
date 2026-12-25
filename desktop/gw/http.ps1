@@ -149,7 +149,7 @@ function Reap-Waits {
     }
 }
 # These read their own body as a stream (big uploads, chat answers): no read-ahead.
-$NoReadAhead = '^/gw/(clip/upload|code/upload|models/upload|llm/start)$|^/llm/'
+$NoReadAhead = '^/gw/(clip/upload|code/upload|models/upload|llm/start|voice-control/v1/chat/completions)$|^/llm/'
 # Bodies being read ahead, watched so one that grows past $BodyMax (a lying Content-Length, or a chunked stream)
 # is cancelled instead of filling memory. The main loop calls Tick-BodyWatches (gateway.ps1).
 $BodyWatches = New-Object System.Collections.ArrayList

@@ -15,6 +15,7 @@
 | SSH key (laptop → desktop) | your Windows user's `.ssh` + ssh-agent | `ssh-keygen`, then add the public key to the desktop's `authorized_keys` |
 | Electricity rate (cost tracker) | `C:\Northstar\Engine\config\electricity.json` | the page (Cost panel) |
 | GitHub token for the Code GitHub add-on (optional) | `C:\Northstar\Engine\secrets\github-token.txt` (desktop), one line | you (see below) |
+| Voice Control key (optional): lets Freefall on your laptop use the Chat model, nothing else | desktop: only its SHA-256, `C:\Northstar\Engine\secrets\voice-control-key.txt`; laptop: `northstar.config.json` → `voiceControl.key` (gitignored) | Code > Voice Control > Make a key |
 | Key for a Code add-on (optional, one per add-on) | `C:\Northstar\Engine\secrets\mcp-<name>-token.txt` (desktop), one line | you (see below) |
 | Hugging Face / other API tokens | your user profile (for example `huggingface-cli login`) | you |
 

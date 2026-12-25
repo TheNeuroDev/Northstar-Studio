@@ -15,7 +15,7 @@
 #   ocsync apply Code settings (code-settings.json) to OpenCode and restart the workspace if it runs (no GPU change)
 #   workspace  (re)start only the OpenCode workspace with the current settings (no GPU change)
 #   rules  rewrite only the agent's rules (after Code > Settings > Your profile; no restart)
-param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'image', 'voice', 'music', 'talk', 'speech', 'stop', 'gate', 'ocsync', 'workspace', 'rules')][string]$Mode)
+param([Parameter(Mandatory = $true)][ValidateSet('llm', 'code', 'freefall', 'image', 'voice', 'music', 'talk', 'speech', 'stop', 'gate', 'ocsync', 'workspace', 'rules')][string]$Mode)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -657,6 +657,7 @@ switch ($Mode) {
     }
     'speech' { Write-Output "ok speech $(Start-Speech)" }
     'llm' { Write-Output "ok llm $(Start-Llm 'chat')" }
+    'freefall' { Write-Output "ok freefall $(Start-Llm 'freefall')" }   # Code > Voice Control's own model
     'talk' {
         # Chat with voice in and out (the page's Talk view) in your own voices: the voice server (Chatterbox on the GPU)
         # and the Chat model on the GPU together, plus the speech server (hearing, Kokoro) on the CPU. The voice loads

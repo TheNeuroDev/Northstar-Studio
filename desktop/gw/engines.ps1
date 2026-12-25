@@ -41,6 +41,7 @@ function Ready-Urls($engine) {
         'voice' { return @("$Voice/health") }
         'music' { return @("$Music/health") }
         'llm'   { return @("$Llm/health") }
+        'freefall' { return @("$Llm/health") }   # Code > Voice Control's own model
         'code'  { return @("$Llm/health", "$Code/") }
         'talk'  { return @("$Llm/health", "$Voice/health") }   # Talk mode: the Chat model and the voice together
         'speech' { return @("$Speech/health") }   # Talk's CPU speech server (gw\talk.ps1): 503 while its models load
@@ -178,7 +179,7 @@ function Status {
     if ($talk) { $engine = 'llm' }
     # llama-server serves Chat or Code: the role mode.ps1 (or an instant hand-off) last gave it.
     $lst = if ($engine -eq 'llm') { Get-LlmState } else { $null }
-    if ($lst -and $lst['role'] -eq 'code') { $engine = 'code' }
+    if ($lst -and $lst['role'] -in 'code', 'freefall') { $engine = [string]$lst['role'] }
     $ready = if ($engine -ne 'off') { Engine-Ready $engine } else { $false }
     $models = Model-Names
     $profile = if ($engine -eq 'image' -and $ready) { Image-Profile } else { $null }

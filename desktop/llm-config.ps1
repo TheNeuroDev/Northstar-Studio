@@ -42,7 +42,8 @@ function Read-LlmFile($role) {
     if (-not (Test-Path -LiteralPath $f)) { return $null }
     try { return $LlmSer.DeserializeObject([IO.File]::ReadAllText($f)) } catch { return $null }
 }
-function Get-LlmCfg($role) {   # 'chat' | 'code'
+function Get-LlmCfg($role) {   # 'chat' | 'code' | 'freefall' (Code > Voice Control: its own model if one is picked, else Chat's)
+    if ($role -eq 'freefall') { $d = Read-LlmFile $role; if (-not $d -or -not $d['gguf']) { $role = 'chat' } }
     $c = Get-LlmDefault
     $d = Read-LlmFile $role
     if ($d) {
@@ -53,7 +54,9 @@ function Get-LlmCfg($role) {   # 'chat' | 'code'
     foreach ($k in 'name', 'gguf', 'mmproj', 'kv_type', 'extra_args', 'server') { $c[$k] = [string]$c[$k] }
     $c.ctx = [int]$c.ctx; $c.cpu_moe = [int]$c.cpu_moe
     # Magnitude: the model is its Magnitude ID (the llama.cpp settings above stay as they are for when you switch back).
-    $e = Get-LlmEngine; $c.engine = $e.engine; $c.mag_model = ''
+    $e = Get-LlmEngine; $c.mag_model = ''
+    if ($role -eq 'freefall') { $e.engine = 'llama' }   # a GGUF file, whatever runs Chat and Code
+    $c.engine = $e.engine
     if ($e.engine -eq 'magnitude') {
         $c.mag_model = if ($role -eq 'code' -and $e.code) { $e.code } else { $e.chat }
         if ($c.mag_model) { $c.name = Get-MagnitudeLabel $c.mag_model }
