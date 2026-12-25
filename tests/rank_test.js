@@ -16,7 +16,7 @@ const ago = months => new Date(Date.now() - months * 30.44 * 864e5).toISOString(
 const M = (name, params_b, o = {}) => Object.assign({ name, params: params_b + 'B', params_b, fit: 'good', run: 'gpu', score: 50, date: ago(1), category: 'General', caps: [], repos: ['r/x'], quant: 'Q4_K_M' }, o);
 const SYS = { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 };
 // A line stands on its own: no comparison words, no size or model names, nothing about other picks.
-const alone = line => !/\b(than|best pick|the others?|\d+(\.\d+)?B\b|scores?)\b/i.test(line) && /\.$/.test(line);
+const alone = line => !/\b(than|best pick|the others?|\d+(\.\d+)?B\b|scores?|smaller version|larger|bigger)\b/i.test(line) && /\.$/.test(line);
 
 // The example from the request: on a 12 GB card a 35B doesn't fit and spills into RAM; a recent 9B fits.
 let r = llm([M('org/Old-35B', 35, { run: 'cpu_offload', quality: 92, date: ago(14), mem: 22 }), M('org/New-9B', 9, { quality: 84, mem: 6.5, caps: ['vision'] })], SYS);
@@ -58,14 +58,14 @@ const P = (id, label, family, quant, need, steps) => ({ id, label, family, quant
 const pk = [P('old', 'SDXL', 'sdxl', 'F16', 11, [10, 50, 25]), P('turbo', 'Z-Image Turbo', 'z-image-turbo', 'Q8_0', 10.2, [4, 20, 9]), P('turbo4', 'Z-Image Turbo', 'z-image-turbo', 'Q4_K_M', 6.1, [4, 20, 9]), P('klein', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q4_K_M', 8, [2, 12, 4])];
 r = studio(pk, 12, FAMS);
 check(r[0].m.id === 'turbo' && r[0].label === 'Best for this computer', `the best-scored family comes first, not the one that needs the most GPU memory (${r.map(x => x.m.id)})`);
-check(r[0].reason === 'Quick, photo-like pictures. The full-detail version. Fits in your graphics card\'s memory with about 1.8 GB to spare.', `its line: what it's good at, which version, why it fits (${r[0].reason})`);
-check(r[1].m.id === 'turbo4' && r[1].label === 'Lighter' && /A smaller version with a little less detail\..*about 5\.9 GB to spare/.test(r[1].reason), `the lighter version says what it gives up and what it frees (${r[1].reason})`);
+check(r[0].reason === 'Quick, photo-like pictures. This download keeps full detail. Fits in your graphics card\'s memory with about 1.8 GB to spare.', `its line: what it's good at, which version, why it fits (${r[0].reason})`);
+check(r[1].m.id === 'turbo4' && r[1].label === 'Lighter' && /This download is compressed to save space and memory, at a small cost in detail\..*about 5\.9 GB to spare/.test(r[1].reason), `the lighter version says what it gives up and what it frees (${r[1].reason})`);
 check(r.every(p => alone(p.reason) && !pk.some(o => o !== p.m && p.reason.includes(o.label))), 'no Studio line names another model or compares with one');
 const unscored = studio([P('n', 'New Thing', 'new-family', 'Q8_0', 9, [4, 20, 8]), P('k', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q8_0', 9.5, [2, 12, 4])], 12, FAMS);
 check(unscored[0].m.id === 'k' && unscored.length === 2 && unscored.every(p => !/rated higher/i.test(p.reason)) && unscored.find(p => p.m.id === 'n').reason.startsWith('A model nobody has scored yet.'), 'a family with no score comes after a measured one, with its own description, never said to be rated higher or lower');
 check(studio(pk, 12, FAMS.map(f => ({ id: f.id, about: f.about }))) === null, 'with no measured score at all, size order is kept (null): no estimates');
 check(studio([P('m', 'ACE-Step', 'ace-step', '', 9, [])], 12, []) === null, 'Music, Voice and families not rated yet keep size order');
-check(studio(pk, 0, FAMS)[0].reason === 'Quick, photo-like pictures. The full-detail version.', 'with the GPU memory unknown it says nothing about fitting');
+check(studio(pk, 0, FAMS)[0].reason === 'Quick, photo-like pictures. This download keeps full detail.', 'with the GPU memory unknown it says nothing about fitting');
 check(studioSpeed(pk[0]) === 'Moderate' && studioSpeed(pk[3]) === 'Quick', 'speed per picture follows model size times its steps');
 
 // gw\picker-families.json: scores only where measured, with the day checked; every about is plain enough to show.
@@ -73,7 +73,7 @@ const fams = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'g
 const scored = fams.filter(f => f.score);
 check(scored.length > 0 && scored.every(f => f.score.elo > 0 && /^\d{4}-\d\d-\d\d$/.test(f.score.checked) && /^(text-to-image|editing)$/.test(f.score.board) && !f.score.est), `scores carry their board and the day checked, and none is an estimate (${scored.map(f => f.id)})`);
 const labels = fams.map(f => f.label);
-check(fams.filter(f => /^(image|edit)$/.test(f.feature)).every(f => f.about && !/\bGPUs?\b|\bsteps?\b|fine-tunes?/i.test(f.about) && !labels.some(l => l !== f.label && !f.label.includes(l) && f.about.includes(l))),
+check(fams.filter(f => /^(image|edit)$/.test(f.feature)).every(f => f.about && !/\bGPUs?\b|\bsteps?\b|fine-tunes?|\b(larger|bigger|the small|than most)\b/i.test(f.about) && !labels.some(l => l !== f.label && !f.label.includes(l) && f.about.includes(l))),
   'image and edit descriptions use plain words and name no other model family');
 
 console.log(fails ? `${fails} failed` : 'all ok'); process.exit(fails ? 1 : 0);

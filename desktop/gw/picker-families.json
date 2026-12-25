@@ -17,7 +17,7 @@
     },
     {
       "id": "z-image", "feature": "image", "recipe": "z-image", "label": "Z-Image",
-      "about": "Slower than most, with more variety in its pictures, and it follows what you ask it to leave out.",
+      "about": "Takes longer for each picture, with lots of variety, and it follows what you ask it to leave out.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/z_image.md",
       "steps": [10, 50, 20], "gb": 1.5,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -30,7 +30,7 @@
     },
     {
       "id": "flux2-klein-4b", "feature": "image", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B", "score": { "elo": 835, "board": "text-to-image", "checked": "2026-12-24" },
-      "about": "A small, quick model from Black Forest Labs that makes sharp pictures, even on smaller graphics cards.",
+      "about": "A compact, quick model from Black Forest Labs that makes sharp pictures, even on smaller graphics cards.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -43,7 +43,7 @@
     },
     {
       "id": "flux2-klein-9b", "feature": "image", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B", "score": { "elo": 929, "board": "text-to-image", "checked": "2026-12-24" },
-      "about": "The larger Klein model from Black Forest Labs: more detail, and it needs more of your graphics card's memory.",
+      "about": "Black Forest Labs' Klein model in its full size: fine detail, and it needs a fair amount of graphics card memory.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2.5,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -107,7 +107,7 @@
     },
     {
       "id": "flux2-klein-4b-edit", "feature": "edit", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B", "score": { "elo": 935, "board": "editing", "checked": "2026-12-24" },
-      "about": "The small Klein model also edits pictures: quick, and fits smaller graphics cards. It shares its files with the Image model of the same name.",
+      "about": "Black Forest Labs' compact Klein model, for editing: quick, and fits smaller graphics cards. It shares its files with the Image model of the same name.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -120,7 +120,7 @@
     },
     {
       "id": "flux2-klein-9b-edit", "feature": "edit", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B", "score": { "elo": 1009, "board": "editing", "checked": "2026-12-24" },
-      "about": "The larger Klein model as an editor: more detail, and it needs more of your graphics card's memory.",
+      "about": "Black Forest Labs' Klein model in its full size, for editing: fine detail, and it needs a fair amount of graphics card memory.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2.5,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",

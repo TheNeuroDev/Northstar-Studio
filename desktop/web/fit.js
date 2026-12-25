@@ -119,10 +119,16 @@ const Fit = (() => {
         for (const p of top) body.append(simpleRow(p));
         return;
       }
-      body.append(el('small', 'md-note', `Rated by llmfit for ${pc}. Speed is a rough guide from where the model runs. ${res.listed ? 'Model list from ' + res.listed + ', updated weekly when online.' : 'Model list built into llmfit, which can miss the newest models.'}`));
+      body.append(el('small', 'md-note', `Rated by llmfit for ${pc}. Speed is a rough guide from where the model runs. ${res.listed ? 'Model list from ' + res.listed + '.' : 'Model list built into llmfit, which can miss the newest models.'}`));
       const up = el('button', 'btn fit-more', 'Get the newest model list'); up.type = 'button'; up.title = 'About 23 MB from llmfit\'s GitHub';
       up.onclick = async () => { up.disabled = true; up.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Get the newest model list'; } };
       body.append(up);
+      // The weekly update of that list (gw\fit.ps1): on by default; off, only the button above gets a new one.
+      const wk = el('label', 'toggle fit-weekly'), ws = el('span'), wi = el('input'), wsw = el('span', 'switch');
+      ws.append(el('b', null, 'Update the model list every week'), el('small', null, 'When the computer is online, so new models show up here and in setup. Off: only the button above updates it.'));
+      wi.type = 'checkbox'; wi.checked = res.weekly !== false; wk.append(ws, wi, wsw);
+      wi.onchange = async () => { wi.disabled = true; try { await post('/gw/models/fit/weekly', { on: wi.checked }); toast(wi.checked ? 'The model list updates every week.' : 'The model list updates only when you ask.', 'ok', 2400); } catch (e) { wi.checked = !wi.checked; toast(e.message, 'error', 6000); } wi.disabled = false; };
+      body.append(wk);
       const list = res.models.filter(m => fits(m, use) && (!find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w)))).sort(SORTS[sort][1]);
       if (!list.length) { body.append(el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));

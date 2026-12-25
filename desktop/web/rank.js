@@ -112,14 +112,14 @@ const Rank = (() => {
     return cost <= 80 ? 'Quick' : cost <= 250 ? 'Moderate' : 'Slow';
   }
   const STUDIO_COST = { Quick: 0, Moderate: 25, Slow: 60 };
-  // The file in plain words: how much it was squeezed to fit (Q8 and up is the full detail).
+  // The file in plain words: how much it was compressed to fit (Q8 and up keeps full detail). Each row says it on its own.
   function fileWords(q) {
     const l = quantLoss(q);
     if (!q) return '';
-    if (l === 0) return 'The full-detail version.';
-    if (l >= -2) return 'A slightly smaller version with nearly full detail.';
-    if (l >= -5) return 'A smaller version with a little less detail.';
-    return 'A much smaller version with less detail.';
+    if (l === 0) return 'This download keeps full detail.';
+    if (l >= -2) return 'This download is compressed a little, with almost no loss of detail.';
+    if (l >= -5) return 'This download is compressed to save space and memory, at a small cost in detail.';
+    return 'This download is compressed a lot to save space and memory, so results lose some detail.';
   }
   function studioFits(p, vram) {
     if (!vram || !p.need_gb) return '';

@@ -154,7 +154,7 @@ function gateway(S) {
     const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
     ok(tops.join('|') === 'Best for this computer · Z-Image Turbo Q8_0|Lighter · Z-Image Turbo Q4_K_M|Also good · FLUX.2 Klein 4B Q4_K_M', `${sz}: three picks that fit, ranked by quality and speed (not by GPU memory, so the bigger SDXL isn't first), from the makers' own uploads (${tops.join('|')})`);
     const pkWhy = await img.locator(':scope > div > .pk-row .md-t > small:first-of-type').allTextContents();
-    ok(pkWhy[0] === 'Quick, photo-like pictures. The full-detail version. Fits in your graphics card\'s memory with about 1.8 GB to spare.' && /A smaller version with a little less detail/.test(pkWhy[1]) && pkWhy.every(w => !/SDXL|\bthan\b|best pick|scores?/.test(w)),
+    ok(pkWhy[0] === 'Quick, photo-like pictures. This download keeps full detail. Fits in your graphics card\'s memory with about 1.8 GB to spare.' && /This download is compressed to save space and memory, at a small cost in detail/.test(pkWhy[1]) && !/smaller version/.test(pkWhy.join()) && pkWhy.every(w => !/SDXL|\bthan\b|best pick|scores?/.test(w)),
       `${sz}: each Studio pick says what it's good at and why it fits, naming no model that isn't shown (${pkWhy.join(' | ')})`);
     ok(/Show more \(3\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
     await img.locator('.pk-more summary').click();
