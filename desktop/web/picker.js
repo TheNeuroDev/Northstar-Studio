@@ -1,6 +1,6 @@
 // Northstar page: model picks for a Studio feature (image, edit, upscale), searched live (gw\picker.ps1 /gw/picker).
 // Used by setup's "Your Studio" step. Picker.mount(box, {feature, onStarted, onSkip}) draws into any box.
-// Three picks that fit this PC (Large, Medium, Small, from the model makers' own uploads), Show more (everything the
+// Three picks that fit this computer (Large, Medium, Small, from the model makers' own uploads), Show more (everything the
 // search found, community fine-tunes included, with why a pick doesn't fit), Use my own (a pasted model page link),
 // and Skip. Non-commercial licenses are shown with a tag, not hidden. Music and Voice (gw\picker-audio.ps1) answer in the
 // same shape with a few more fields: note, engine (false: not installed yet), own (false: no Use my own), install (the
@@ -11,6 +11,7 @@ const Picker = (() => {
   const GB = b => (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
   const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope' };
   const FIT = { fits: '', tight: 'Tight: may need a smaller file or RAM offload', big: 'Too big for this GPU', unknown: 'GPU memory unknown' };
+  const NOUN = { image: 'image', edit: 'picture editing', upscale: 'upscaling', video: 'video', music: 'music', voice: 'voice' };
   const when = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); };
   // Large, Medium, Small: the biggest, middle and smallest picks that fit, among the model makers' own uploads.
   function three(picks) {
@@ -34,9 +35,22 @@ const Picker = (() => {
     const feature = opts.feature || 'image';
     let res = null, more = false;
     async function load(refresh) {
-      box.replaceChildren(el('div', 'ag-empty', 'Looking for current models that fit this PC… This takes about half a minute the first time.'));
+      box.replaceChildren(searching());
       try { res = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); draw(); }
-      catch (e) { box.replaceChildren(el('div', 'ag-empty', 'The search could not run: ' + e.message), btnEl('Try again', () => load(true))); }
+      catch (e) { box.replaceChildren(el('div', 'ag-empty pk-fail', `The model search didn't finish: ${e.message}`), btnEl('Try again', () => load(true))); }
+    }
+    // While it searches: a small star with a planet in orbit, a row of stars lighting up one after another, and the
+    // seconds so far, so a slow first search reads as working, not stuck. Reduced motion: the star only pulses.
+    function searching() {
+      const w = el('div', 'pk-scan'), orbit = el('div', 'pk-orbit'), t = el('div', 'pk-scan-t'), trail = el('div', 'pk-trail'), secs = el('span', 'pk-secs');
+      w.setAttribute('role', 'status'); orbit.setAttribute('aria-hidden', 'true'); trail.setAttribute('aria-hidden', 'true');
+      orbit.append(el('i', 'pk-ring'), el('b', 'pk-star'), el('i', 'pk-moon'));
+      for (let i = 0; i < 14; i++) { const s = el('i'); s.style.animationDelay = (i * 0.12).toFixed(2) + 's'; s.style.backgroundPosition = Math.round(i / 13 * 100) + '% 0'; trail.append(s); }
+      const hint = el('small', null, 'It searches the model sites and checks each file against your GPU memory and free space. About half a minute the first time. ');
+      hint.append(secs); t.append(el('b', null, `Finding ${NOUN[feature] || ''} models that fit your computer`.replace('  ', ' ')), hint, trail);
+      w.append(orbit, t);
+      const t0 = Date.now(), tick = setInterval(() => { if (!w.isConnected) { clearInterval(tick); return; } secs.textContent = Math.round((Date.now() - t0) / 1000) + ' s so far'; }, 1000);
+      return w;
     }
     function btnEl(text, fn, cls = 'btn') { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
     function row(p, size) {
@@ -44,11 +58,11 @@ const Picker = (() => {
       const lang = p.languages && p.languages.length ? langSelect(p.languages) : null;
       const b = btnEl('Download', () => install(b, p, name, lang && lang.value), size ? 'btn primary' : 'btn');
       const head = el('b', null, (size ? size + ' · ' : '') + name);
-      const bits = [p.need_gb + ' GB of GPU memory', p.bytes ? GB(p.bytes) + ' download' : 'already on this PC', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
+      const bits = [p.need_gb + ' GB of GPU memory', p.bytes ? GB(p.bytes) + ' download' : 'already on this computer', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
       const meta = el('small', null, bits.join(' · ')), link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
       t.append(head); if (p.about) t.append(el('small', null, p.about)); t.append(meta); const tg = tags(p); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
       if (p.fit !== 'fits') t.append(el('small', 'pk-why', FIT[p.fit] || p.fit));
-      if (!p.disk_ok) t.append(el('small', 'pk-why', 'Not enough free disk on the PC for this one.'));
+      if (!p.disk_ok) t.append(el('small', 'pk-why', 'Not enough free disk on the computer for this one.'));
       t.append(link); if (lang) t.append(lang);
       b.disabled = !p.disk_ok; b.setAttribute('aria-label', 'Download ' + name);
       r.append(t, b); return r;
@@ -63,7 +77,7 @@ const Picker = (() => {
       try {
         const r = await post(res.install || '/gw/picker/install', language ? { id: p.id, feature, language } : { id: p.id, feature });
         UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
-        const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the PC.` : '';   // one video profile (gw\picker.ps1)
+        const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the computer.` : '';   // one video profile (gw\picker.ps1)
         toast((r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
         if (opts.onStarted) opts.onStarted(name);
       } catch (e) { toast(e.message, 'error', 6000); }
@@ -78,14 +92,14 @@ const Picker = (() => {
       }
       const acts = el('div', 'pk-acts');
       if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
-        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this PC yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
+        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
         acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
         box.replaceChildren(...out); return;
       }
       const top = three(res.picks);
       out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file.' : 'Sizes include the text encoder and VAE each model needs.'))));
       if (top.length) for (const { size, p } of top) out.push(row(p, size));
-      else out.push(el('div', 'ag-empty', 'None of the models found fits this PC well. Show more lists them all, with what each needs.'));
+      else out.push(el('div', 'ag-empty', 'None of the models found fits this computer well. Show more lists them all, with what each needs.'));
       const shown = new Set(top.map(x => x.p.id)), rest = res.picks.filter(p => !shown.has(p.id)).sort((a, b) => (a.fit === 'fits' ? 0 : 1) - (b.fit === 'fits' ? 0 : 1) || b.downloads - a.downloads);
       if (rest.length) {
         const d = el('details', 'wc-more pk-more'), s = el('summary', null, `Show more (${rest.length})`); d.open = more; d.ontoggle = () => { more = d.open; };

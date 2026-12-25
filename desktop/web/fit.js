@@ -130,7 +130,7 @@ const Fit = (() => {
       if (opts.simple) {
         const top = picks(res.models);
         body.append(el('small', 'md-note', `Picked for ${pc}. Speed is a rough guide from where the model runs.`));
-        if (!top.length) { body.append(el('div', 'ag-empty', 'No model in llmfit\'s list runs well on this PC. Find a model on Hugging Face instead.')); return; }
+        if (!top.length) { body.append(el('div', 'ag-empty', 'No model in llmfit\'s list runs well on this computer. ' + (opts.simple ? 'More ways to add a model, below, lets you pick one yourself.' : 'Add one by its download link below.'))); return; }
         for (const p of top) body.append(simpleRow(p));
         return;
       }
@@ -154,7 +154,7 @@ const Fit = (() => {
         try {
           let got = null;
           for (const repo of m.repos) { const all = (await req('/gw/models/hf?repo=' + encodeURIComponent(repo))).files, f = choose(all, m.quant); if (f) { got = { repo, all, f }; break; } }
-          if (!got) throw new Error(`Couldn't find a file of ${name} to download. Find a model on Hugging Face instead.`);
+          if (!got) throw new Error(`Couldn't find a file of ${name} to download. ${opts.simple ? 'More ways to add a model, below, lets you pick one yourself.' : 'Add one by its download link below.'}`);
           for (const j of jobs(got.repo, got.all, got.f, name, m.caps.includes('vision'), opts.use || '')) await post('/gw/models/download', j);
           toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); if (opts.onStarted) opts.onStarted(name);
         } catch (e) { toast(e.message, 'error', 6000); }

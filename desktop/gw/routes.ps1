@@ -348,8 +348,8 @@ function Handle($ctx) {
         $cur = Get-LlmCfg 'code'; $chat = Get-LlmCfg 'chat'
         $list = New-Object System.Collections.ArrayList
         foreach ($x in (Get-LlmModels)) { [void]$list.Add([ordered]@{ file = $x.file; id = $x.id; name = $x.name; bytes = $x.bytes; complete = $x.complete }) }
-        Send-Json $ctx 200 ([ordered]@{ models = $list.ToArray(); current = [string](Split-Path -Leaf $cur.gguf); current_name = [string]$cur.name
-                                        chat = [string](Split-Path -Leaf $chat.gguf); chat_name = [string]$chat.name }); return
+        Send-Json $ctx 200 ([ordered]@{ models = $list.ToArray(); current = $(if ($cur.gguf) { [string](Split-Path -Leaf $cur.gguf) } else { '' }); current_name = [string]$cur.name
+                                        chat = $(if ($chat.gguf) { [string](Split-Path -Leaf $chat.gguf) } else { '' }); chat_name = [string]$chat.name }); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/model') {
         $file = Split-Path -Leaf ([string](Read-Json $ctx)['gguf'])
