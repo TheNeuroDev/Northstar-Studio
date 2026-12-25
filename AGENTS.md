@@ -231,6 +231,8 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 
 ### Code map (read this first, then open only the file you need)
 
+**Two gateways.** Windows runs `desktop\gateway.ps1` and `desktop\gw\*.ps1`. `desktop\server\*.js` is the new one, for Mac first, and is still being built: `main.js` (who may ask, the page, status, routes), `base.js` (folders, settings files, files with ranges), `chats.js`, `memory.js`, `gallery.js`, `settings.js` (setup, electricity price, storage). Both keep the same files and must pass `tests\contract.js`. When you change what an address answers, change both if the new one has it, and add the check to the contract.
+
 | Area | Page script (`desktop\web\`) | Styles | Gateway (`desktop\gw\` unless noted) |
 |---|---|---|---|
 | Shared basics: `$`/`el`/`svg`, icons, models & modes, settings, `req`/`post`, state, helpers | `core.js` | `base.css` | `gateway.ps1` (setup, paths, main loop), `http.ps1` (Send, files, waits, proxy) |

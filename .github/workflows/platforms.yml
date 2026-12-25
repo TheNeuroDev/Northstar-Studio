@@ -1,4 +1,4 @@
-# Scratch: tries the AMD and Mac work on GitHub's own Windows and Mac machines. Not meant for main.
+# Scratch: tries the Mac work on GitHub's own machines. Not meant for main.
 name: Platforms
 on:
   push:
@@ -6,39 +6,40 @@ on:
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: macos-15
-    timeout-minutes: 20
+  gateway:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, windows-latest] }
+    name: gateway on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: This Mac
-        run: sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.memsize; which sandbox-exec; system_profiler SPDisplaysDataType | head -20
-      - name: Engines on Metal, a chat answer and a picture
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: The new gateway on Bun
+        shell: bash
         run: |
-          set -x; mkdir -p $RUNNER_TEMP/e && cd $RUNNER_TEMP/e
-          tag=$(gh api 'repos/ggml-org/llama.cpp/releases?per_page=30' --jq '[.[]|select(any(.assets[];.name|test("bin-macos-arm64.tar.gz$")))][0].tag_name'); echo "llama.cpp $tag"
-          gh release download "$tag" -R ggml-org/llama.cpp -p '*bin-macos-arm64.tar.gz' && mkdir -p llama && tar xzf *macos-arm64.tar.gz -C llama
-          gh release view -R leejet/stable-diffusion.cpp --json tagName,assets --jq '.tagName, .assets[].name'
-          gh release download -R leejet/stable-diffusion.cpp -p '*Darwin*' && mkdir -p sd && unzip -q *Darwin*.zip -d sd
-          L=$(find llama -name llama-server | head -1); S=$(find sd -name sd-server | head -1); C=$(find sd -name sd-cli | head -1); chmod +x $L $S $C
-          codesign -dv $L 2>&1 | head -5; spctl -a -vv $L 2>&1 | head -3; codesign -dv $S 2>&1 | head -5
-          $L --version; $L --list-devices; DYLD_LIBRARY_PATH=$(dirname $S) $S --list-devices
-          curl -sSfL -o m.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
-          $L -m m.gguf -a northstar-chat -c 2048 -ctk q8_0 -ctv q8_0 --jinja -fa on --parallel 1 --host 127.0.0.1 --port 8099 > llama.log 2>&1 &
-          for i in $(seq 60); do curl -sf http://127.0.0.1:8099/health && break; sleep 1; done
-          curl -s http://127.0.0.1:8099/v1/chat/completions -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"Once upon a time"}],"max_tokens":40}' | head -c 1500; echo
-          grep -iE 'metal|offload|error|fail' llama.log | head -20
-      - name: The agent wall, Mac's own sandbox
+          npm install --prefix "$RUNNER_TEMP/b" bun@1 --no-audit --no-fund --loglevel=error
+          export BUN="$RUNNER_TEMP/b/node_modules/bun/bin/bun.exe"; "$BUN" --version; node tests/server_test.js
+      - name: The same on the Bun inside OpenCode
+        if: always()
+        shell: bash
         run: |
-          mkdir -p $RUNNER_TEMP/proj $RUNNER_TEMP/private; echo secret > $RUNNER_TEMP/private/key; P=$(cd $RUNNER_TEMP && pwd -P)
-          cat > $RUNNER_TEMP/wall.sb <<EOF
-          (version 1)
-          (allow default)
-          (deny file-write*)
-          (allow file-write* (subpath "$P/proj") (subpath "/private/tmp") (literal "/dev/null"))
-          (deny file-read* (subpath "$P/private"))
-          EOF
-          cd $RUNNER_TEMP/proj; t() { echo "$1: $(sandbox-exec -f $RUNNER_TEMP/wall.sb /bin/bash -c "$2" >/dev/null 2>&1 && echo allowed || echo refused)"; }
-          t 'write in the project' 'echo hi > a.txt'; t 'write outside it' "echo hi > $P/b.txt"; t 'read the private folder' "cat $P/private/key"; t 'a child process, too' "/usr/bin/python3 -c 'open(\"$P/c.txt\",\"w\")'"
+          npm install --prefix "$RUNNER_TEMP/o" opencode-ai --no-audit --no-fund --loglevel=error
+          O=$(find "$RUNNER_TEMP/o/node_modules" -type f \( -name opencode -o -name opencode.exe \) -size +20M | head -1); echo "$O"
+          BUN_BE_BUN=1 "$O" --version; BUN="$O" node tests/server_test.js
+      - name: What it says about this computer, and the page in a real browser
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/p" playwright-core@1 --no-audit --no-fund --loglevel=error; ls /Applications | grep -iE 'chrome|edge|safari'
+          mkdir -p "$RUNNER_TEMP/E/config" shots; export NORTHSTAR_ROOT="$RUNNER_TEMP/E" NORTHSTAR_PORT=18300
+          printf '{"code":"%s/C","studio":"%s/S","chats":"%s/H"}' "$RUNNER_TEMP" "$RUNNER_TEMP" "$RUNNER_TEMP" > "$NORTHSTAR_ROOT/config/paths.json"
+          "$RUNNER_TEMP/b/node_modules/bun/bin/bun.exe" desktop/server/main.js & sleep 2
+          curl -s http://127.0.0.1:18300/gw/setup | python3 -c "import json,sys;d=json.load(sys.stdin);print({k:d[k] for k in('first','gpu','vram_gb','ram_gb','free')})"
+          cat > look.js <<'J'
+          const { chromium } = require('playwright-core'); (async () => { const b = await chromium.launch({ channel: 'chrome' }), p = await b.newPage({ viewport: { width: 1100, height: 700 } }), errs = [];
+            p.on('pageerror', e => errs.push(e.message)); const U = 'http://127.0.0.1:18300'; await p.goto(U); await p.waitForTimeout(1500); console.log('title', await p.title(), '| setup screen', await p.getByText('Get started').count());
+            const s = (await p.screenshot({ type: 'jpeg', quality: 45 })).toString('base64'); console.log('B64:' + s + ':END'); console.log('page errors', errs.length, errs.join(' | ')); await b.close(); process.exit(errs.length ? 1 : 0); })();
+          J
+          NODE_PATH="$RUNNER_TEMP/p/node_modules" node look.js; X=$?; ls -la "$NORTHSTAR_ROOT/config"; exit $X
