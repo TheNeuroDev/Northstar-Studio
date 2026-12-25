@@ -183,7 +183,7 @@ $UninstallCmd = "powershell -ExecutionPolicy Bypass -File `"$Root\tools\uninstal
 function Test-OwnerHere($req) {
     $ep = $req.RemoteEndPoint
     $procId = [NsCaller]::Pid($ep.Port, $req.LocalEndPoint.Port, $ep.AddressFamily -eq 'InterNetworkV6')
-    return [bool]($procId -and [NsCaller]::Sid($procId) -eq $OwnSid)
+    return [bool]($procId -and (Get-ProcSid $procId) -eq $OwnSid)
 }
 # Switches that loosen the Code agent's wall (fence off, admin on, shell without asking, a folder it may reach, a program
 # on this PC as an add-on) or change which program the gateway starts with its own rights (Magnitude's .exe). The
