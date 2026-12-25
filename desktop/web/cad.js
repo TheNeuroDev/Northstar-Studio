@@ -356,8 +356,8 @@ function cadSync() {   // called by syncComposer
   $('#cadHeadModel').textContent = mesh ? (mm ? mm.name : 'your mesh model') : 'CadQuery · your Chat model';
   $('#cadPromptHint').textContent = mesh ? (mm && mm.input === 'image' ? (cfg.cad.preview !== false ? 'This model works from a picture: pick one above, or describe it and a quick picture is made first.' : 'Optional with this model: it works from the picture above.') : 'Say what it is and what it looks like. Mesh models make shapes, not exact dimensions.')
     : 'Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.';
-  $('#cadFootHint').textContent = mesh ? (mm ? cadMeshUsual(mm) + ' ' : '') + 'Runs on your desktop\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
-    : 'Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your desktop\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
+  $('#cadFootHint').textContent = mesh ? (mm ? cadMeshUsual(mm) + ' ' : '') + 'Runs on your computer\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
+    : 'Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your computer\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
   if (mesh) {
     if (!cadMeshAsked) { cadMeshAsked = true; cadLoadMesh(); }
     $('#cadFromField').hidden = true; $('#cadParamsField').hidden = true; $('#cadPromptLabel').textContent = 'Describe it';

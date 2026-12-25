@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/readme/hero.svg" width="100%" alt="Northstar Studio: chat, code, images, video, voice and music on your own PC">
+  <img src="docs/assets/readme/hero.svg" width="100%" alt="Northstar Studio: chat, code, images, video, voice and music on your own computer">
 </p>
 
-<h3 align="center">A whole AI studio that lives on your PC and answers only to you.</h3>
+<h3 align="center">A whole AI studio that lives on your computer and answers only to you.</h3>
 
 <p align="center">
   <img src="docs/assets/readme/badge-local.svg" alt="100% local AI">
@@ -21,15 +21,15 @@
 
 <br>
 
-Northstar Studio turns one PC with an NVIDIA GPU into your own private AI studio. Make images, clone a voice, score a song, chat with a local model and build software with an AI coding agent, all from one page that works just as well on your phone.
+Northstar Studio turns one computer with an NVIDIA GPU into your own private AI studio. Make images, clone a voice, score a song, chat with a local model and build software with an AI coding agent, all from one page that works just as well on your phone.
 
-Your prompts, chats, images, songs, code and logins live on your PC. Northstar runs the models **you** choose and calls no cloud AI. Away from home, you reach it over your own private network, never the open internet.
+Your prompts, chats, images, songs, code and logins live on your computer. Northstar runs the models **you** choose and calls no cloud AI. Away from home, you reach it over your own private network, never the open internet.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/stays-home-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/stays-home-light.svg">
-    <img src="docs/assets/readme/stays-home-dark.svg" alt="Your PC sits at the center with your chats, images, songs, code, memory and logins. Your phone and laptop reach it over a private network. Only phone pings you turn on and model downloads you start ever reach the internet.">
+    <img src="docs/assets/readme/stays-home-dark.svg" alt="Your computer sits at the center with your chats, images, songs, code, memory and logins. Your phone and laptop reach it over a private network. Only phone pings you turn on and model downloads you start ever reach the internet.">
   </picture>
 </p>
 
@@ -58,7 +58,7 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
 
 - **Gallery:** everything you've made, newest first, ready to download or share from your phone.
 - **Manage:** see what's using your disk, add models by link or upload, and get suggestions sized for your GPU and RAM.
-- **Welcome screen:** on the first start it checks your PC, lets you remove parts you won't use, suggests models that fit, and lets you pick the app's color.
+- **Welcome screen:** on the first start it checks your computer, lets you remove parts you won't use, suggests models that fit, and lets you pick the app's color.
 - **Memory:** Chat and Code share notes they save for you, and you can read or forget any of them.
 - **Phone pings:** an optional nudge when a render finishes or Code needs your OK.
 - **Power and cost:** see what your GPU is costing you in electricity.
@@ -70,10 +70,10 @@ Your prompts, chats, images, songs, code and logins live on your PC. Northstar r
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/how-it-works-light.svg">
-  <img src="docs/assets/readme/how-it-works-dark.svg" alt="Your phone and laptop reach the gateway on your PC over Tailscale. The gateway serves the page and runs one engine at a time: stable-diffusion.cpp for images and video, llama.cpp for chat and code, Chatterbox-Turbo for voice, ACE-Step 1.5 for music, and OpenCode for the Code workspace." width="100%">
+  <img src="docs/assets/readme/how-it-works-dark.svg" alt="Your phone and laptop reach the gateway on your computer over Tailscale. The gateway serves the page and runs one engine at a time: stable-diffusion.cpp for images and video, llama.cpp for chat and code, Chatterbox-Turbo for voice, ACE-Step 1.5 for music, and OpenCode for the Code workspace." width="100%">
 </picture>
 
-One small PowerShell gateway serves the page and switches the GPU between engines, so only one model is loaded at a time. It only answers on this PC. Tailscale carries the page to your other devices, privately and encrypted.
+One small PowerShell gateway serves the page and switches the GPU between engines, so only one model is loaded at a time. It only answers on this computer. Tailscale carries the page to your other devices, privately and encrypted.
 
 <details>
 <summary><b>Ports and engines</b></summary>
@@ -124,17 +124,18 @@ Later, open Northstar from its Desktop or Start menu shortcut. Run `Install.cmd`
 
 ## Privacy, honestly
 
-A promise is only worth something if it's exact, so here is everything that can leave your PC, and when.
+A promise is only worth something if it's exact, so here is everything that can leave your computer, and when.
 
 | What | Where it goes |
 | --- | --- |
-| Prompts, chats, creations, uploads, memory, logins | Stay on your PC (and your own laptop, if you turn on the mirror) |
+| Prompts, chats, creations, uploads, memory, logins | Stay on your computer (and your own laptop, if you turn on the mirror) |
 | Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list. A Hugging Face token, if you use one, goes only to huggingface.co |
-| Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your PC and never sent |
-| Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your PC |
+| Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your computer and never sent |
+| Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your computer |
 | Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and only say what happened unless you turn on details |
 | Your phone and laptop | Off by default. Turned on in the welcome screen (Your way > Phone and laptop access), they reach the page over Tailscale, between your own devices; setting it up signs you in to Tailscale and, if asked, downloads its installer from tailscale.com |
-| The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your PC (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
+| Private web search | Off by default. When on, Chat and Code search through SearXNG on your computer, sent out through Tor (or your proxy). Search engines and sites see the words you search for and the pages that are opened, but not your home IP, accounts or cookies. Approved shell commands, add-ons and downloads don't go through it ([docs/SEARCH.md](docs/SEARCH.md)) |
+| The Code agent | Its file tools stay in its project folder. Web search and web pages are on by default, so its search terms and the pages it opens leave your computer (switch them off in Code > Settings). Shell commands ask first by default, and an approved command can use the internet |
 
 Your settings, secrets, models and creations live in `C:\Northstar` (or the folder you chose) and never go in git.
 
@@ -154,7 +155,7 @@ Each protection layer, with a check you can run, is in [docs/SECURITY.md](docs/S
 
 ## Your models, your call
 
-Northstar ships no models. The welcome screen suggests ones that fit your PC, from [llmfit](https://github.com/AlexsJones/llmfit)'s public list, and you pick. To choose your own: [docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md) shows how to research, filter and wire them in.
+Northstar ships no models. The welcome screen suggests ones that fit your computer, from [llmfit](https://github.com/AlexsJones/llmfit)'s public list, and you pick. To choose your own: [docs/INSTALL-MODELS.md](docs/INSTALL-MODELS.md) shows how to research, filter and wire them in.
 
 > [!CAUTION]
 > Northstar runs models and model files that you choose and download yourself. Model files can contain code, so only use files from sources you trust. Northstar and its authors are not responsible for anything a model or model file you bring does, including malicious code. Each model also has its own license, and some are non-commercial or research-only: check it before you use a model's output commercially.
@@ -203,8 +204,10 @@ Northstar is glue around other people's open-source work. The template downloads
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Clip's captions (through AutoClip) | MIT |
 | [CadQuery](https://github.com/CadQuery/cadquery) | 3D Models: turns the model's script into a real solid | Apache-2.0 |
 | [OpenCode](https://github.com/anomalyco/opencode) | The Code workspace, and Bun inside it runs the sign-in gate | MIT |
-| [llmfit](https://github.com/AlexsJones/llmfit) | Checks your PC and suggests models that fit | MIT |
+| [llmfit](https://github.com/AlexsJones/llmfit) | Checks your computer and suggests models that fit | MIT |
 | [uv](https://github.com/astral-sh/uv) | Installs Python and each engine's packages | MIT or Apache-2.0 |
+| [SearXNG](https://github.com/searxng/searxng) | Private web search: a search engine on your computer (optional, off by default) | AGPL-3.0 |
+| [Tor](https://www.torproject.org) | Private web search: sends searches and pages out without your home IP (optional) | BSD-3-Clause |
 | [PyTorch](https://github.com/pytorch/pytorch) | Runs the voice and music models on the GPU | BSD-3-Clause |
 | [FFmpeg](https://ffmpeg.org) ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/) Windows build) | Reads and writes audio and video | GPLv3 (this build) |
 
