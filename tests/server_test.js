@@ -25,7 +25,7 @@ const post = (p, o) => ask('POST', p, { Origin: BASE, 'Content-Type': 'applicati
   console.log('== Who may ask');
   ok((await ask('GET', '/gw/chats', { Host: 'evil.example:' + port })).code === 403, 'another name for this computer is refused (DNS rebinding)');
   ok((await ask('GET', '/gw/chats', { Host: 'localhost:' + port })).code === 200, 'localhost is fine');
-  ok((await ask('GET', '/gw/chats', { 'Tailscale-User-Login': 'someone@example.com' })).code === 403, 'a request through Tailscale is refused');
+  ok((await ask('GET', '/gw/chats', { 'Tailscale-User-Login': 'someone' })).code === 403, 'a request through Tailscale is refused');
   ok((await ask('POST', '/gw/unload', { Origin: `http://localhost:${port}` }, '{}')).code === 403 && (await ask('DELETE', '/gw/chats', {})).code === 403, 'a change needs the very address it came in on, whatever the method');
   let r = await ask('GET', '/'); ok(r.h['x-frame-options'] === 'SAMEORIGIN' && r.h['x-content-type-options'] === 'nosniff', 'the page can\'t be framed by another site');
   r = await ask('POST', '/gw/memory/add', { Origin: BASE, 'Content-Length': String(65 * 1048576) }).catch(e => ({ code: 413, e })); ok(r.code === 413, 'a body over the limit is refused', r.code);

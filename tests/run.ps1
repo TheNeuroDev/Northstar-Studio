@@ -94,6 +94,7 @@ if ($Layer -eq 'fast') {
     Step 'Private web search settings: off and Tor by default, bad values fall back (search_settings_test.ps1)' { & $ps 'search_settings_test.ps1' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
+        Step 'the new gateway (Mac first): the contract, who may ask, links, files from Windows (server_test.js; needs Bun)' { & node (Join-Path $PSScriptRoot 'server_test.js') }
         Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
         Step 'Code loop breaker: refuses re-reads, stops a stuck run (loop_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'loop_plugin_test.js') }
         Step 'Code remember tool saves to shared memory (memory_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'memory_plugin_test.js') }
