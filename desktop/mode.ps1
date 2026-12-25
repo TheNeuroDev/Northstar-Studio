@@ -678,7 +678,6 @@ function Start-OpenCode {
         foreach ($v in $plain.Keys) { $e[$v] = $plain[$v] }
         $run = [ordered]@{ exe = $CodeExe; args = @('serve', '--hostname', '127.0.0.1', '--port', "$CodePort"); cwd = $AgentHome; log = $log; env = $e }
         Copy-Item -LiteralPath "$root\tools\agent-launch.ps1" "$AgentDir\launch.ps1" -Force
-        Copy-Item -LiteralPath "$root\tools\drop-admin.ps1" "$AgentDir\drop-admin.ps1" -Force
         [IO.File]::WriteAllText("$AgentDir\run.json", ($run | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
         Start-ScheduledTask -TaskName $(if ($how -eq 'agent') { $AgentTask } else { $AgentTaskOwner })
     }

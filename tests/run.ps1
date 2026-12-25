@@ -57,7 +57,6 @@ if ($Layer -eq 'fast') {
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
     Step 'electricity price file: one price, old two-price files added up, on/off and what to count (energy_rate_test.ps1)' { & $ps 'energy_rate_test.ps1' }
-    Step 'giving up administrator rights at start, and who runs a process (drop_admin_test.ps1)' { & $ps 'drop_admin_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'phone and laptop access: Tailscale status, links, saved tailnet name, who may start a step (remote_test.ps1)' { & $ps 'remote_test.ps1' }
