@@ -112,10 +112,22 @@ function Stop-Others($keep) {
     }
     # Wait until they have really exited: a big model takes a while to hand its RAM back, and loading the next one
     # meanwhile fills RAM, so Windows pages everything out (the gateway stalled for a minute at a time).
-    if ($gone) { $gone | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+    if ($gone) {
+        $gone | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1
+        # Never say it is gone when it isn't: the next model would load on top of it.
+        $left = @($gone | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue })
+        if ($left) { Fail "$(@($left | ForEach-Object { $_.ProcessName } | Select-Object -Unique) -join ', ') is still running and could not be stopped. If it was started with administrator rights, stop it the same way, or restart the PC." }
+    }
 }
 
 # Start detached from this SSH session (Windows kills ordinary children when the session closes).
+function Test-ModeElevated { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+# The command line that starts $cmd as you without admin rights (tools\drop-admin.ps1).
+function Get-LowRightsCommand([string]$cmd, [string]$cwd) {
+    $q = { param($t) "'" + ($t -replace "'", "''") + "'" }
+    $s = ". $(& $q "$root\tools\drop-admin.ps1"); `$null = [NsRights]::Start($(& $q $cmd), $(& $q $cwd))"
+    return "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($s)))"
+}
 function Start-Detached($cmdline, $log, $cwd) {
     New-Item -ItemType Directory -Force -Path $logs | Out-Null
     # UTF-8 for Python's stdio: output goes to a log file, and the default cp1252 makes ACE-Step fail on
@@ -124,6 +136,9 @@ function Start-Detached($cmdline, $log, $cwd) {
     $cmd = "cmd.exe /c `"set PYTHONUTF8=1&& set PYTHONIOENCODING=utf-8&& set PATH=$root\tools\ffmpeg\bin;%PATH%&& $cmdline > `"$log`" 2>&1`""
     $cim = @{ CommandLine = $cmd }
     if ($cwd) { $cim.CurrentDirectory = $cwd }
+    # Run with admin rights (an SSH login of an administrator gets them: the laptop starts models that way), the engine
+    # would have them too, and the gateway, which has none, could never stop it. So a helper starts it without them.
+    if (Test-ModeElevated) { $cim.CommandLine = Get-LowRightsCommand $cmd $(if ($cwd) { $cwd } else { $root }) }
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments $cim
     if ($r.ReturnValue -ne 0) { Fail "could not start $cmdline (code $($r.ReturnValue))" }
 }
