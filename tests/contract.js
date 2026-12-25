@@ -2,11 +2,13 @@
 // in. Today that is gateway.ps1 on Windows; a gateway for another system is ready for a feature when that feature's part
 // passes here. It needs no GPU, no model and no engines, and it leaves nothing behind but one trashed test chat.
 //   node tests/contract.js <address>        for example http://127.0.0.1:1240, on an EMPTY test copy, never your own
+//   ... --skip "Models,Code projects and their files"   leaves parts out, for a gateway that doesn't have them yet (it says so)
 // tests/contract_test.ps1 starts the real gateway.ps1 from a scratch copy and runs this against it.
 // Add a check here when the page starts to rely on something new. Only what the page sees: no file paths, no wording.
 'use strict';
 const BASE = (process.argv[2] || '').replace(/\/$/, '');
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) { console.error('usage: node tests/contract.js http://127.0.0.1:<port>   (a test copy on this computer)'); process.exit(2); }
+const SKIP = process.argv[3] === '--skip' ? String(process.argv[4] || '').split(',').map(s => s.trim()).filter(Boolean) : [];
 let fails = 0, runs = 0;
 const ok = (c, name, more) => { runs++; if (!c) fails++; console.log(`${c ? '  ok  ' : '  FAIL'} ${name}${c || more === undefined ? '' : ': ' + (typeof more === 'string' ? more : JSON.stringify(more)).slice(0, 300)}`); };
 async function call(method, path, body, headers = { Origin: BASE }) {
@@ -136,8 +138,9 @@ const PARTS = [
   }),
 ];
 (async () => {
+  const odd = SKIP.filter(s => !PARTS.some(([n]) => n === s)); if (odd.length) { console.error(`No such part: ${odd.join(', ')}. The parts: ${PARTS.map(([n]) => n).join(', ')}`); process.exit(2); }
   try { const s = (await get('/gw/chats')).json; if (!s) throw new Error('no answer from /gw/chats'); if (s.chats.length || (await get('/gw/gallery')).json.count || (await get('/gw/code/projects')).json.projects.length) { console.error('This Northstar has chats, pictures or projects in it. Run this on an empty test copy only.'); process.exit(2); } }
   catch (e) { console.error(`No gateway at ${BASE}: ${e.message}`); process.exit(2); }
-  for (const [name, run] of PARTS) { console.log(`== ${name}`); try { await run(); } catch (e) { ok(false, `${name} stopped`, String(e && e.stack || e)); } }
-  console.log(fails ? `contract: ${fails} of ${runs} failed` : `contract: all ${runs} passed`); process.exit(fails ? 1 : 0);
+  for (const [name, run] of PARTS) { if (SKIP.includes(name)) { console.log(`== ${name}: LEFT OUT (--skip)`); continue; } console.log(`== ${name}`); try { await run(); } catch (e) { ok(false, `${name} stopped`, String(e && e.stack || e)); } }
+  console.log(fails ? `contract: ${fails} of ${runs} failed` : `contract: all ${runs} passed${SKIP.length ? `, ${SKIP.length} of ${PARTS.length} parts left out` : ''}`); process.exit(fails ? 1 : 0);
 })();
