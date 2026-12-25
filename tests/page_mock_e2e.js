@@ -136,6 +136,7 @@ async function fakeGateway(route, mode) {
       for (const v of ['chat', 'code', 'archive', 'studio']) {
         await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900); await shot(v);
         check(await alive(), `${name}: ${v} opens`);
+        if (v === 'chat') { const hero = await page.textContent('#chatHero p'); check(!/with no filters/i.test(hero) && /depends on the model/.test(hero), `${name}: Chat's welcome says filtering depends on the model, not "no filters"`); }
       }
       // Phone pings: off by default; turning them on asks "Leave private mode?" first, then shows the setup.
       NT = null; NTSENT = 0;
