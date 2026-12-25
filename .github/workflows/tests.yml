@@ -23,6 +23,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
+      # Files as they are in the repo (LF). Windows runners turn line endings into CRLF on checkout by default, and a
+      # few tests read code out of the page's scripts with patterns written for the repo's own line endings.
+      - name: Keep the repo's line endings
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
