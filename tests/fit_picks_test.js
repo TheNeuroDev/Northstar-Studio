@@ -31,7 +31,7 @@ check(top[2].m.name === 'org/Little-4B', `the small one is next (${top[2] && top
 check(top.every(p => p.reason && /\.$/.test(p.reason)), 'every pick says why, in a sentence');
 // Bigger is not better by itself: a newer 9B on the GPU beats an older dense 32B that spills into RAM.
 const by = picks([M('org/Old-32B', 32, { run: 'cpu_offload', quality: 90, date: new Date(Date.now() - 200 * 864e5).toISOString().slice(0, 10) }), M('org/Fresh-9B', 9, { quality: 84 })]);
-check(by[0].m.name === 'org/Fresh-9B' && /faster/.test(by[0].reason), `a newer 9B that fits comes before an older 32B that doesn't (${by[0].m.name}: ${by[0].reason})`);
+check(by[0].m.name === 'org/Fresh-9B' && /replies come quickly/.test(by[0].reason) && !/32B|than/.test(by[0].reason), `a newer 9B that fits comes before an older 32B that doesn't (${by[0].m.name}: ${by[0].reason})`);
 check(!top.some(p => /Huge|Dense|Embed/.test(p.m.name)), 'a Q2 file, a tight fit and an embedding model are never picked');
 check(picks([M('org/Only-7B', 7)]).length === 1, 'a PC with one choice gets one pick');
 check(picks([]).length === 0, 'nothing that fits means no picks');

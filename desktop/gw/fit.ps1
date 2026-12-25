@@ -6,7 +6,8 @@
 #                                       llmfit's quality score and measured a tok/s you measured, both used by web\rank.js
 #   POST /gw/models/fit/install         downloads llmfit's newest signed Windows build into <engine>\tools\llmfit
 #   POST /gw/models/fit/catalog         gets llmfit's newest model list (its releases lag behind it) from its GitHub
-#                                       repo into <engine>\tools\llmfit\catalog.json; install does it too
+#                                       repo into <engine>\tools\llmfit\catalog.json; install does it too, and so does
+#                                       GET /gw/models/fit when the list is a week old or more (best effort, 20 s at most)
 #   GET  /gw/models/hf?repo=owner/name  {files:[{path, bytes}]} the GGUF files of a Hugging Face repo
 # llmfit is found at <engine>\tools\llmfit\llmfit.exe, else on PATH (any copy you installed yourself, e.g. winget).
 # It reads the hardware only and sends nothing anywhere. The newer list is handed to it as its "custom models" file; if you
@@ -45,6 +46,14 @@ $FitScript = {
     }
     try {
         if ($op -eq 'recommend') {
+            # llmfit's model list a week old or more (or never fetched): get the newest first, so new models and their
+            # release dates show without a new Northstar or llmfit. Best effort and quick: offline, or a slow GitHub, keeps
+            # the list you have, and it tries again a day later (catalog.tried). Your own custom_models.json is never replaced.
+            $old = { param($f, $days) -not [IO.File]::Exists($f) -or ([DateTime]::Now - [IO.File]::GetLastWriteTime($f)).TotalDays -ge $days }
+            if (-not $own -and (& $old "$dir\catalog.json" 7) -and (& $old "$dir\catalog.tried" 1)) {
+                try { [void][IO.Directory]::CreateDirectory($dir); [IO.File]::WriteAllText("$dir\catalog.tried", '') } catch {}
+                try { $c = & $web; $c.Timeout = [TimeSpan]::FromSeconds(20); [void](& $getList $c) } catch {}
+            }
             $p = New-Object Diagnostics.Process
             $p.StartInfo.FileName = $exe; $p.StartInfo.UseShellExecute = $false; $p.StartInfo.CreateNoWindow = $true
             $p.StartInfo.RedirectStandardOutput = $true; $p.StartInfo.RedirectStandardError = $true

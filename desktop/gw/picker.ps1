@@ -5,7 +5,7 @@
 # and Try again. Nothing is bundled.
 # Dot-sourced by gateway.ps1 after gw\models.ps1.
 #   GET  /gw/picker?feature=image|edit|upscale|video[&refresh=1][&family=<id>&repo=owner/name]   (any feature the rules file has)
-#        -> {source, vram_gb, free, skipped, families:[{id, label, about, ok, why}], picks:[{id, family, label, repo, file,
+#        -> {source, vram_gb, free, skipped, families:[{id, label, about, ok, why, score}], picks:[{id, family, label, repo, file,
 #            quant, bytes, need_gb, fit, license, nc, gated, downloads, updated, new, uploader, link}], error?}
 #        repo + family: check one repo you pasted against that family's rules (Use my own).
 #   POST /gw/picker/install {id}   -> 202 {group, tasks}   downloads the pick and its parts (each SHA-256 checked), then
@@ -47,7 +47,7 @@ $PickerCore = {
     foreach ($fam in @($rules['families'])) {
         if ([string]$fam['feature'] -ne $feature) { continue }
         if ($only -and $only['family'] -and [string]$fam['id'] -ne $only['family']) { continue }
-        $famOut = [ordered]@{ id = [string]$fam['id']; label = [string]$fam['label']; about = [string]$fam['about']; doc = [string]$fam['doc']; ok = $true; why = '' }
+        $famOut = [ordered]@{ id = [string]$fam['id']; label = [string]$fam['label']; about = [string]$fam['about']; doc = [string]$fam['doc']; ok = $true; why = ''; score = $fam['score'] }
         [void]$fams.Add($famOut)
         # The other files the recipe needs, from the first repo that has them; sorted biggest first.
         $parts = New-Object System.Collections.ArrayList

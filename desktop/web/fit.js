@@ -25,7 +25,7 @@ const Fit = (() => {
   // and fine-tunes of one model count once, and the original wins over uncensored remixes.
   const ALLROUND = /^(general|chat|multimodal)$/i, REMIX = /abliterat|uncensor|heretic|obliterat|nsfw|roleplay/i;
   const family = m => { const n = (m.name || '').split('/').pop().toLowerCase(); return n.split(/[-_\s.]/)[0] + ':' + ((/(\d+(?:\.\d+)?)b(?![a-z])/.exec(n) || [])[1] || Math.round(m.params_b)); };
-  function picks(models) {
+  function picks(models, system) {
     const ok = m => m.fit !== 'marginal' && !squeezed(m) && !/embed|rerank/i.test((m.category || '') + ' ' + m.name);
     const round = m => ALLROUND.test(m.category || 'general');
     let pool = models.filter(m => ok(m) && round(m) && (m.date || '') > year());
@@ -35,7 +35,7 @@ const Fit = (() => {
     for (const m of [...pool].sort((a, b) => REMIX.test(a.name) - REMIX.test(b.name) || b.repos.length - a.repos.length || (b.date || '').localeCompare(a.date || '') || b.score - a.score))
       if (!best.has(family(m))) best.set(family(m), m);
     // A family for "Also good": the model's maker line (qwen3.5, gemma-4…), not its size.
-    return Rank.llm([...best.values()].map(m => Object.assign({}, m, { _family: family(m).split(':')[0] })));
+    return Rank.llm([...best.values()].map(m => Object.assign({}, m, { _family: family(m).split(':')[0] })), system);
   }
 
   // Files in a model's repo that are not the model: vision files (offered on their own), draft heads that only speed up
@@ -113,13 +113,13 @@ const Fit = (() => {
       }
       const s = res.system || {}, pc = `${s.gpu || 'this PC'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${Math.round(s.ram_gb)} GB RAM`;
       if (opts.simple) {
-        const top = picks(res.models);
+        const top = picks(res.models, res.system);
         body.append(el('small', 'md-note', `Picked for ${pc}. Speed is a rough guide from where the model runs.`));
         if (!top.length) { body.append(el('div', 'ag-empty', 'No model in llmfit\'s list runs well on this PC. Find a model on Hugging Face instead.')); return; }
         for (const p of top) body.append(simpleRow(p));
         return;
       }
-      body.append(el('small', 'md-note', `Rated by llmfit for ${pc}. Speed is a rough guide from where the model runs. ${res.listed ? 'Model list from ' + res.listed + '.' : 'Model list built into llmfit, which can miss the newest models.'}`));
+      body.append(el('small', 'md-note', `Rated by llmfit for ${pc}. Speed is a rough guide from where the model runs. ${res.listed ? 'Model list from ' + res.listed + ', updated weekly when online.' : 'Model list built into llmfit, which can miss the newest models.'}`));
       const up = el('button', 'btn fit-more', 'Get the newest model list'); up.type = 'button'; up.title = 'About 23 MB from llmfit\'s GitHub';
       up.onclick = async () => { up.disabled = true; up.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Get the newest model list'; } };
       body.append(up);
