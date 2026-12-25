@@ -38,6 +38,8 @@
 #   GET  /gw/chats, GET /gw/chats/<id>, POST /gw/chats/save {id, ...}, POST /gw/chats/delete {ids}
 #   GET  /gw/notify, POST /gw/notify {on, server, topic, details, quiet, types} | newtopic | test | send {text}   phone pings via ntfy (gw\notify.ps1)
 #   POST /gw/agent/job {session, mode, prompt, note, options} | /gw/agent/job/cancel   the Code agent's Studio jobs (gw\agentjob.ps1)
+#   GET/POST /gw/search, GET /gw/search/status, POST /gw/search/query {q} | fetch {url} | stop, POST /gw/agent/search | /gw/agent/fetch
+#        Private web search, off by default: SearXNG and Tor through tools\search_helper.py (gw\search.ps1)
 #   GET  /gw/memory, POST /gw/memory/add {text, topic} | edit {id, text, topic} | delete {ids} | restore {items} | enabled {on} | auto {on}   memory shared by Chat + Code (gw\memory.ps1)
 #   GET  /gw/code/projects, POST /gw/code/new {name}      Northstar Code thread folders ($CodeRoot, paths.json)
 #   GET/POST /gw/code/profile {text}   the user's own agent profile (config\agent-profile.md)
@@ -70,22 +72,6 @@ $ProgressPreference = 'SilentlyContinue'
 # The Northstar folder is wherever this file lives (C:\Northstar\Engine unless you deploy elsewhere: desktopRoot in northstar.config.json).
 $Root   = $PSScriptRoot
 if (-not $Root) { throw 'Start gateway.ps1 with -File so it knows its own folder.' }
-# Without admin rights, whatever Windows gave the task (tools\drop-admin.ps1), unless the task itself says administrator
-# (Install.cmd -GatewayAsAdmin). If that fails Northstar runs on as it was started, says so in the log, and
-# Code > Settings shows it: better than a page nobody can open.
-. "$Root\tools\drop-admin.ps1"
-$DropAdminNote = ''
-if ($env:NORTHSTAR_WHO) { Connect-WhoPipe }
-elseif (Test-IsElevated) {
-    $gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
-    if ($gt -and $gt.Principal.RunLevel -ne 'Highest') {
-        $rl = @($Root) + @((Get-Item -LiteralPath $Root).Target | Where-Object { $_ })   # C:\AI may be a link to it
-        if (Stop-ElevatedLeftovers $rl) { $env:NORTHSTAR_OPEN_CODE = '1' }
-        do { $code = Invoke-WithoutAdmin $PSCommandPath; Remove-Item Env:NORTHSTAR_OPEN_CODE -ErrorAction SilentlyContinue } while ($code -eq 3)   # 3 = start me again
-        if ($null -ne $code) { exit $code }
-        $DropAdminNote = "could not give up administrator rights ($DropAdminError): running with them"
-    }
-}
 $env:NORTHSTAR_ROOT = $Root   # passed down to mode.ps1, the sign-in gate, the clip and voice engines
 $Web    = "$Root\web"
 # A file still streaming in.
@@ -319,6 +305,8 @@ function Start-LlmProxy($ctx, $target, $chat, $extra = '') {
 . "$Root\gw\voicecontrol.ps1"
 # The Code agent's Studio jobs: park the code model, run the job, load the code model, wake the agent.
 . "$Root\gw\agentjob.ps1"
+# Private web search (off by default): Chat's searches and the Code agent's web_search / web_fetch tools.
+. "$Root\gw\search.ps1"
 
 function Reap-LlmJobs {
     for ($i = $LlmJobs.Count - 1; $i -ge 0; $i--) {
@@ -358,12 +346,6 @@ $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://+:$Port/")   # any Host header; non-local callers are refused in Handle
 $listener.IgnoreWriteExceptions = $true
 $listener.Start()
-if ($DropAdminNote) { Log $DropAdminNote }
-# Code's workspace ran with admin rights and was stopped for that (tools\drop-admin.ps1): open it again, without a model.
-if ($env:NORTHSTAR_OPEN_CODE) {
-    Remove-Item Env:NORTHSTAR_OPEN_CODE
-    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'workspace') | Out-Null
-}
 Log "gateway listening on $Port ($($Gallery.Count) saved items)"
 try { if ((Installed)['code']) { Update-OcModels } } catch { Log "model list for Code: $_" }   # models copied in or removed while the gateway was off
 $task = $listener.GetContextAsync()

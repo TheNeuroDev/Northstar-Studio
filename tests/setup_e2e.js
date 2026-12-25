@@ -267,7 +267,7 @@ function gateway(S) {
     ok(sent('/gw/memory/enabled')[0].on === false && !(await auto.isVisible()), `${sz}: memory off hides Save memories automatically`);
     await page.locator('.wc-body .toggle', { hasText: 'Use memory' }).click(); await page.waitForTimeout(200);
     ok(await auto.isVisible(), `${sz}: and it comes back with memory on`);
-    await openOn.selectOption('chat'); await page.locator('.toggle', { hasText: 'search the web' }).click();
+    await openOn.selectOption('chat'); await page.locator('.wc-body .toggle', { hasText: 'search the web' }).click();
     const priceBox = page.locator('.wc-field', { hasText: 'Price per kWh' }), countBox = page.locator('.wc-field', { hasText: 'Count the cost' });
     ok(await priceBox.locator('input').inputValue() === '15' && await countBox.locator('select').inputValue() === 'work', `${sz}: one electricity price box and what to count, from the saved values`);
     ok(await page.locator('.wc-group', { hasText: 'Electricity cost' }).locator('.wc-field').count() === 2, `${sz}: the price and what to count sit inside the Electricity cost box`);

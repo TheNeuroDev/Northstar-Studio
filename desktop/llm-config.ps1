@@ -455,6 +455,55 @@ function Save-CodeSettings($c) {
     Move-Item -LiteralPath $tmp -Destination $CodeSettingsFile -Force
 }
 
+# C:\Northstar\Engine\config\search.json: Private web search, shared by Chat and Code (off by default). Written by the page
+# (gw\search.ps1), read here by the gateway and by mode.ps1 (Code's OpenCode config), and by tools\search_helper.py, which
+# keeps the same checks (clean_settings): an unknown or bad value falls back to its default, and a proxy route with no
+# address falls back to Tor, never to the home connection. Not in git.
+#   enabled      false            Chat's globe button and Code's private web_search / web_fetch tools
+#   route        'tor'            'tor' | 'proxy' (your own SOCKS5 or HTTP proxy, e.g. a VPN's) | 'direct' (your home IP)
+#   proxy        ''               socks5h://host:port, socks5://, http:// or https:// (route 'proxy')
+#   preview      true             show each search (and, in Code, each page address) before it goes out
+#   fetch        true             read result pages; chatPages = how many Chat reads per search (0-5)
+#   engines      duckduckgo, brave, bing     SearXNG engines ($SearchEngines)
+#   idleStopMin 15, timeoutSec 20, perMinute 10 (searches a minute; pages: three times that)
+# The file is "$LlmCfgDir\search.json", looked up at each call (tests point $LlmCfgDir, or $SearchSettingsFile, elsewhere).
+function Get-SearchSettingsPath { if ($SearchSettingsFile) { return $SearchSettingsFile } return "$LlmCfgDir\search.json" }
+$SearchEngines = @('duckduckgo', 'brave', 'bing', 'google', 'qwant', 'stackoverflow', 'github', 'mdn', 'pypi')
+function Test-SearchProxy([string]$p) {
+    $u = $null
+    if (-not [Uri]::TryCreate($p, [UriKind]::Absolute, [ref]$u)) { return $false }
+    return [bool]($u.Scheme -in 'socks5h', 'socks5', 'http', 'https' -and $u.Host -and $u.Port -gt 0 -and $u.AbsolutePath -in '', '/' -and -not $u.Query -and -not $u.Fragment)
+}
+function Merge-SearchSettings($s, $d) {
+    if ($d -isnot [System.Collections.IDictionary]) { return $s }
+    foreach ($k in 'enabled', 'preview', 'fetch') { if ($d.ContainsKey($k) -and $d[$k] -is [bool]) { $s[$k] = $d[$k] } }
+    if ($d['route'] -is [string] -and $d['route'] -in 'tor', 'proxy', 'direct') { $s.route = $d['route'] }
+    if ($d['proxy'] -is [string] -and ($d['proxy'] -eq '' -or (Test-SearchProxy $d['proxy']))) { $s.proxy = $d['proxy'] }
+    foreach ($r in @(@('chatPages', 0, 5), @('idleStopMin', 1, 240), @('timeoutSec', 5, 60), @('perMinute', 1, 60))) {
+        $v = $d[$r[0]]
+        if ($v -is [int] -and $v -ge $r[1] -and $v -le $r[2]) { $s[$r[0]] = $v }
+    }
+    if ($d['engines'] -is [array]) {
+        $e = [string[]]@(@(foreach ($x in $d['engines']) { if ($x -is [string] -and $SearchEngines -contains $x) { $x } }) | Select-Object -Unique)
+        if ($e.Count) { $s.engines = $e }   # plain strings: Select-Object wraps them, and the JSON writer then fails
+    }
+    if ($s.route -eq 'proxy' -and -not $s.proxy) { $s.route = 'tor' }
+    return $s
+}
+function Get-SearchSettings {
+    $s = [ordered]@{ enabled = $false; route = 'tor'; proxy = ''; preview = $true; fetch = $true; chatPages = 2; engines = @('duckduckgo', 'brave', 'bing'); idleStopMin = 15; timeoutSec = 20; perMinute = 10 }
+    $f = Get-SearchSettingsPath
+    if (Test-Path -LiteralPath $f) {
+        try { $s = Merge-SearchSettings $s ($LlmSer.DeserializeObject([IO.File]::ReadAllText($f))) } catch {}
+    }
+    return $s
+}
+function Save-SearchSettings($s) {
+    $f = Get-SearchSettingsPath
+    [IO.File]::WriteAllText("$f.tmp", $LlmSer.Serialize($s), (New-Object Text.UTF8Encoding $false))
+    Move-Item -LiteralPath "$f.tmp" -Destination $f -Force
+}
+
 # ---- The agent's own Windows user (tools\setup-agent-user.ps1) --------------------------------------------------
 # Northstar Code's agent (OpenCode, its shell commands and its add-ons) runs as a standard Windows user, NorthstarAgent,
 # so Windows itself keeps it inside the Code folder. config\agent-sandbox.json says it is set up: { user, sid, owner,
