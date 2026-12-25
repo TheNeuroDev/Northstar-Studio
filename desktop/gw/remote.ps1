@@ -38,6 +38,18 @@ function Read-TsStatus([string]$text) {
     return [ordered]@{ state = [string]$st.BackendState; name = $(if ($self) { [string]$self.HostName } else { '' })
                        host = $(if ($self) { ([string]$self.DNSName).TrimEnd('.') } else { '' }); devices = $devices }
 }
+# tailscale status --json -> the login (lower case) of the account this PC is signed in with: Self.UserID looked up in
+# User. '' when signed out, not Tailscale's JSON, or a tagged device (it belongs to tags, not to an account).
+function Read-TsOwner([string]$text) {
+    $st = $null; try { $st = $text | ConvertFrom-Json } catch {}
+    if (-not $st -or [string]$st.BackendState -ne 'Running' -or -not $st.Self -or -not $st.User) { return '' }
+    if ($st.Self.Tags -and @($st.Self.Tags).Count) { return '' }
+    $u = $st.User.PSObject.Properties | Where-Object { $_.Name -eq [string]$st.Self.UserID } | Select-Object -First 1
+    if (-not $u) { return '' }
+    $l = ([string]$u.Value.LoginName).Trim().ToLowerInvariant()
+    if (-not $l -or $l -eq 'tagged-devices' -or $l.Length -gt 254 -or $l -match '\s') { return '' }
+    return $l
+}
 # tailscale serve status --json -> whether https 443 points at this gateway, and whether funnel is on for anything.
 function Read-TsServe([string]$text, [int]$port) {
     $s = $null; try { $s = $text | ConvertFrom-Json } catch {}
@@ -195,6 +207,8 @@ function Handle-Remote($ctx, $m, $path) {
                            address = ''; devices = @(); busy = [string]$Remote.busy; authUrl = [string]$Remote.authUrl
                            consentUrl = [string]$Remote.consentUrl; error = [string]$Remote.error }
         if (-not (Test-Path -LiteralPath $TsExe)) { Send-Json $ctx 200 $out; return $true }
+        # Just signed in on this card? Learn this PC's own tailnet account soon, so your phone gets in (gw\agentguard.ps1).
+        if (-not $TailnetOwner.login -and ((Get-Date) - $TailnetOwner.checked).TotalSeconds -ge 15) { Update-TailnetOwner }
         Start-Work $TsStatusScript @($ctx, $out, $TsExe, $TsLib, [int]$Port, $Remote) | Out-Null; return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }

@@ -170,11 +170,11 @@ function Begin-Request($ctx) {
         Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): unknown host name '$(([string]$req.UserHostName) -replace '[^\w.:\[\]-]', '?')'"
         Send-Json $ctx 403 @{ error = "Northstar only answers to this PC's own address and the tailnet name in config\northstar.json (publicHost). Open it at http://127.0.0.1:1240 or set publicHost." }; return
     }
-    # Who: you at this PC, your tailnet (allowedTailnetUsers), not other Windows users (gw\agentguard.ps1 Test-Access).
+    # Who: you at this PC, your own tailnet account (+ allowedTailnetUsers), not other Windows users (gw\agentguard.ps1 Test-Access).
     $no = Test-Access $req
     if ($no) {
         Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $no"
-        $msg = if ($no -eq $FromThisPCWhy) { "At this PC, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this PC while Code's agent user is set up, because Northstar can't tell which program is asking. allowTailnetFromThisPC in config\northstar.json lifts this." } else { 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\northstar.json.' }
+        $msg = if ($no -eq $FromThisPCWhy) { "At this PC, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this PC while Code's agent user is set up, because Northstar can't tell which program is asking. allowTailnetFromThisPC in config\northstar.json lifts this." } else { 'Only this PC''s own Tailscale account may use Northstar through the tailnet. To let another account in, add its login (open /gw/whoami on that device to see it) to allowedTailnetUsers in config\northstar.json, or ["*"] for everyone on your tailnet, then restart the gateway.' }
         Send-Json $ctx 403 @{ error = $msg }; return
     }
     if ($req.HasEntityBody -and $req.Url.AbsolutePath -notmatch $NoReadAhead) {
