@@ -43,6 +43,9 @@
 .md-sub { margin-top: 6px; font-size: 12.5px; font-weight: 550; color: var(--muted); }
 /* "Suggested for this PC" (llmfit, fit.js). */
 .md-fitbox[hidden] { display: none; }
+/* Add a model: the upload is the last way in, set apart under its own label (the markup keeps its lines in place). */
+.md-add .md-field:has(> #mdUpload) { flex-wrap: wrap; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.md-add .md-field:has(> #mdUpload)::before { content: 'From this device'; flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--text); }
 .md-fitbox > summary { cursor: pointer; font-size: 13.5px; font-weight: 550; padding: 4px 0; }
 .llmfit { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .fit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

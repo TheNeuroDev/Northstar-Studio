@@ -117,7 +117,7 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-check[data-ok="true"] .wc-tag { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .wc-how { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.3); color: var(--muted); }
 .wc-how[hidden] { display: none; }
-/* Your PC step: the PC's hardware under the title, and each feature's model line (whether one is here, apart from its engine). */
+/* Your computer step: its hardware under the title, and each feature's model line (whether one is here, apart from its engine). */
 .wc-hw { margin: -2px 0 4px; font-size: 13px; color: var(--faint); }
 .wc-model { color: var(--faint); }
 .wc-model::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px 0; border-radius: 50%; border: 1px solid var(--faint); vertical-align: middle; }
