@@ -2,7 +2,8 @@
 # "Split big jobs" and "Loop breaker", and the loop breaker's limits are saved and checked. "Up-to-date summaries" sets
 # OpenCode's background compaction in opencode.json (Sync-OpenCodeConfig). "Search earlier chats" sets OpenCode's
 # session search flag (experimental.sqlite_fts) and the house rule that names its tools.
-# Its chooser gets every downloaded model.
+# Its chooser gets every downloaded model, each once (an older Northstar's entry in the other settings file is taken out).
+# Private web search (config\search.json) swaps in its own two tools while on.
 # No desktop, no GPU:   powershell -File tests\code_rules_test.ps1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\desktop\llm-config.ps1')
@@ -11,12 +12,13 @@ function Check($name, $ok) { if ($ok) { Write-Host "  ok   $name" } else { Write
 $tmp = Join-Path $env:TEMP "ns-rules-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $tmp | Out-Null
 # mode.ps1 runs a mode when it is loaded, so take only the functions under test out of it.
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '..\desktop\mode.ps1')), [ref]$null, [ref]$null)
-foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins', 'Sync-OpenCodeConfig', 'Get-OcModels', 'Sync-OcModels' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins', 'Sync-OpenCodeConfig', 'Get-OcModels', 'Sync-OcModels', 'Remove-OcOtherModels' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
 function Get-AboutPc { 'about' }
 function Get-OcConfigDir { $tmp }
 function Sync-OcSkills { @{ paths = @(); changed = $false } }
 function Get-AgentMemory { '' }
 function Get-AgentSandbox { $null }
+$OcSys = $tmp; $OcDirs = @{ config = "$tmp\user" }   # the system folder is the one written (Get-OcConfigDir above)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\desktop')).Path; $LlmPort = 8099; $LlmCfgDir = "$tmp\config"; $LlmModels = "$tmp\models"; $AgentProfileFile = "$tmp\none.md"; $CodeSettingsFile = "$tmp\code-settings.json"
 try {
     $cs = Get-CodeSettings
@@ -84,9 +86,39 @@ try {
     Check 'and still no restart' (-not (Sync-OpenCodeConfig))
     $cs.webfetch = -not $cs.webfetch; Save-CodeSettings $cs
     Check 'a changed permission still asks for one' (Sync-OpenCodeConfig)
+    # One entry per model in the chooser: OpenCode merges Northstar's provider from its system folder and the user-level
+    # one, so the entry an older Northstar left in the other file (OpenCode 1: every model as northstar-code) is taken out.
+    $user = "$tmp\user\opencode"; New-Item -ItemType Directory -Force $user | Out-Null
+    [IO.File]::WriteAllText("$user\opencode.json", '{"$schema":"https://opencode.ai/config.json","provider":{"northstar":{"npm":"@ai-sdk/openai-compatible","name":"Northstar desktop","options":{"baseURL":"http://127.0.0.1:8099/v1"},"models":{"northstar-code":{"name":"Second"}}},"mine":{"name":"My own"}},"model":"northstar/northstar-code","small_model":"northstar/northstar-code","theme":"dark"}')
+    $jsonc = "// mine`n{ `"theme`": `"dark`" }"; [IO.File]::WriteAllText("$user\opencode.jsonc", $jsonc)
+    [void](Sync-OpenCodeConfig)
+    $u = [IO.File]::ReadAllText("$user\opencode.json") | ConvertFrom-Json; $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    $ids = @($oc.providers.northstar.models.PSObject.Properties.Name) + @(foreach ($k in 'provider', 'providers') { if ($u.$k.northstar) { $u.$k.northstar.models.PSObject.Properties.Name } })
+    Check 'the chooser lists the model once across both settings files' (($ids -join '|') -eq 'Second-Model-With-Eyes')
+    Check "the other file keeps the rest (your own provider, theme), not Northstar's default model" ($u.provider.mine.name -eq 'My own' -and $u.theme -eq 'dark' -and -not $u.PSObject.Properties['model'] -and -not $u.PSObject.Properties['small_model'] -and (Test-Path "$user\opencode.json.bak"))
+    Check 'a file it cannot read as JSON (comments) is left as it is' ([IO.File]::ReadAllText("$user\opencode.jsonc") -eq $jsonc)
+    $t = [IO.File]::ReadAllText("$user\opencode.json"); Sync-OcModels
+    Check 'nothing left to take out: the other file stays as it is' ([IO.File]::ReadAllText("$user\opencode.json") -eq $t)
     # Magnitude runs its own model: Code offers that one only, text only (Second-Model-With-Eyes has a vision file).
     [IO.File]::WriteAllText("$LlmCfgDir\northstar.json", '{"llmEngine":"magnitude","magnitude":{"chat":"hf:a/b/Mag-Q4.gguf"}}')
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
     Check 'Magnitude: its model is the only one in the chooser, text only' ($oc.model -eq 'northstar/northstar-code' -and (@($ms.PSObject.Properties.Name) -join '|') -eq 'northstar-code' -and $ms.'northstar-code'.name -eq 'Mag-Q4' -and ($ms.'northstar-code'.capabilities.input -join ',') -eq 'text')
+    # Private web search (config\search.json): off, nothing above changed. On, OpenCode's own search and page reads are
+    # off and Northstar's private tools take their place, asking first while the preview is on.
+    $cs = Get-CodeSettings; $cs.websearch = $true; $cs.webfetch = $true; $cs.webfetch_ask = $true; Save-CodeSettings $cs
+    [IO.File]::WriteAllText("$LlmCfgDir\search.json", '{"enabled":true}')
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    $eff = { param($a) @($oc.permissions | Where-Object { $_.action -eq $a })[0].effect }
+    Check 'private search on: OpenCode''s own search and page reads are off' ($oc.websearch -eq $false -and (& $eff 'websearch') -eq 'deny' -and (& $eff 'webfetch') -eq 'deny')
+    Check 'private search on: web_search and web_fetch ask first' ((& $eff 'web_search') -eq 'ask' -and (& $eff 'web_fetch') -eq 'ask')
+    Check 'private search on: its plugin is installed and allowed' ((Test-Path "$tmp\plugins\northstar-search.js") -and @($oc.policies | Where-Object { $_.resource -like '*northstar-search.js' -and $_.effect -eq 'allow' }).Count -eq 1)
+    $r = [IO.File]::ReadAllText("$tmp\northstar-rules.md")
+    Check 'private search on: the rules name the tools and warn about personal details' ($r.Contains('web_search and web_fetch') -and $r -match 'never put the user''s name')
+    [IO.File]::WriteAllText("$LlmCfgDir\search.json", '{"enabled":true,"preview":false}'); $cs.webfetch_ask = $false; $cs.websearch = $false; Save-CodeSettings $cs
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'preview off: pages open freely; Code''s web search switch off: web_search refused' ((& $eff 'web_fetch') -eq 'allow' -and (& $eff 'web_search') -eq 'deny')
+    [IO.File]::WriteAllText("$LlmCfgDir\search.json", '{"enabled":false}')
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'private search off again: no private tools, the plugin is removed' (@($oc.permissions | Where-Object { $_.action -in 'web_search', 'web_fetch' }).Count -eq 0 -and -not (Test-Path "$tmp\plugins\northstar-search.js"))
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "code_rules_test: $fails failed"; exit 1 } else { Write-Host 'code_rules_test: all passed'; exit 0 }
