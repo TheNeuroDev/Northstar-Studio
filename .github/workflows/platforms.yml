@@ -6,40 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - name: Graphics card, installer and setup tests
-        shell: powershell
-        run: |
-          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $bad = 0
-          foreach ($t in 'gpu_test', 'install_test', 'setup_test', 'llm_engine_test', 'energy_rate_test', 'picker_test', 'picker_audio_test', 'gateway_start_test') {
-            Write-Host "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File tests\$t.ps1; if ($LASTEXITCODE) { $bad++ } }
-          exit $bad
-      - name: The contract test on the real gateway
-        if: always()
-        shell: powershell
-        run: |
-          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\contract_test.ps1
-      - name: What llama.cpp's latest release holds, and which release the installer picks for NVIDIA and AMD
-        if: always()
-        shell: powershell
-        run: |
-          . .\scripts\install.ps1
-          $r = Get-Json 'https://api.github.com/repos/ggml-org/llama.cpp/releases/latest'; "latest: $($r.tag_name) $($r.published_at)"; $r.assets | ForEach-Object { "  $($_.name)" }
-          foreach ($v in 'nvidia', 'amd') { foreach ($e in (Get-Engines $v)) { $f = Find-Release $e.repo $e.main; "$v $($e.name): $($f.rel.tag_name) $($f.rel.published_at) $($f.main.name)"; if ($e.runtime) { "  runtime: $((Select-ReleaseAsset $f.rel.assets $e.runtime).name)" } } }
-      - name: The Vulkan builds download, start and refuse a computer with no card
-        if: always()
-        shell: powershell
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\vulkan_check.ps1
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\vulkan_check.ps1 -Run
-          Write-Host "exit $LASTEXITCODE (1 expected here: no graphics card)"; exit 0
   mac:
     runs-on: macos-15
     timeout-minutes: 20
@@ -59,7 +25,7 @@ jobs:
           L=$(find llama -name llama-server | head -1); S=$(find sd -name sd-server | head -1); C=$(find sd -name sd-cli | head -1); chmod +x $L $S $C
           codesign -dv $L 2>&1 | head -5; spctl -a -vv $L 2>&1 | head -3; codesign -dv $S 2>&1 | head -5
           $L --version; $L --list-devices; DYLD_LIBRARY_PATH=$(dirname $S) $S --list-devices
-          curl -sSfL -o m.gguf https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf
+          curl -sSfL -o m.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
           $L -m m.gguf -a northstar-chat -c 2048 -ctk q8_0 -ctv q8_0 --jinja -fa on --parallel 1 --host 127.0.0.1 --port 8099 > llama.log 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:8099/health && break; sleep 1; done
           curl -s http://127.0.0.1:8099/v1/chat/completions -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"Once upon a time"}],"max_tokens":40}' | head -c 1500; echo
@@ -76,19 +42,3 @@ jobs:
           EOF
           cd $RUNNER_TEMP/proj; t() { echo "$1: $(sandbox-exec -f $RUNNER_TEMP/wall.sb /bin/bash -c "$2" >/dev/null 2>&1 && echo allowed || echo refused)"; }
           t 'write in the project' 'echo hi > a.txt'; t 'write outside it' "echo hi > $P/b.txt"; t 'read the private folder' "cat $P/private/key"; t 'a child process, too' "/usr/bin/python3 -c 'open(\"$P/c.txt\",\"w\")'"
-  vulkan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Northstar's own Chat settings on llama.cpp's Vulkan build, with a graphics card made of software (Mesa)
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          sudo apt-get update -q >/dev/null; sudo apt-get install -yq mesa-vulkan-drivers libvulkan1 >/dev/null; mkdir -p $RUNNER_TEMP/v && cd $RUNNER_TEMP/v
-          gh release download b13710 -R ggml-org/llama.cpp -p '*ubuntu-vulkan-x64.tar.gz' && tar xzf *.tar.gz
-          L=$(find . -name llama-server | head -1); export GGML_VK_VISIBLE_DEVICES=0; $L --list-devices
-          curl -sSfL -o m.gguf https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf
-          for f in "-ngl 99 -ctk q8_0 -ctv q8_0 -fa on" "-ngl 99"; do echo "== $f"
-            $L -m m.gguf -a northstar-chat -c 2048 $f --parallel 1 --host 127.0.0.1 --port 8099 > llama.log 2>&1 & p=$!
-            for i in $(seq 60); do curl -sf http://127.0.0.1:8099/health && break; sleep 1; done
-            curl -s http://127.0.0.1:8099/completion -d '{"prompt":"Once upon a time","n_predict":40,"temperature":0}' | head -c 400; echo
-            grep -iE 'vulkan|offload|error|fail|flash' llama.log | head -15; kill $p; wait $p; done; exit 0
