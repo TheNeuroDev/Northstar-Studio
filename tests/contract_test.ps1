@@ -27,7 +27,7 @@ try {
     else { & $Node (Join-Path $PSScriptRoot 'contract.js') "http://127.0.0.1:$port"; $code = $LASTEXITCODE }
     if ($code) { 'gateway log:'; Get-Content "$root\logs\gateway.log" -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { "  $_" } }
 } finally {
-    if ($gw -and -not $gw.HasExited) { & taskkill.exe /PID $gw.Id /T /F 2>$null | Out-Null }   # only the one started here
+    if ($gw -and -not $gw.HasExited) { cmd /c "taskkill /PID $($gw.Id) /T /F >nul 2>&1" }   # only the one started here
     Start-Sleep -Milliseconds 500; Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
 exit $code

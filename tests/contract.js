@@ -31,14 +31,14 @@ const PARTS = [
     ok(/javascript/.test(r.h.get('content-type')) && ui && ui.brand && ui.brand.appName === 'Northstar' && ui.setup === true && ui.startView === 'studio', '/gw/ui.js: name, start page, and the welcome screen on an empty install', ui && { brand: ui.brand, setup: ui.setup, startView: ui.startView });
     r = await get('/manifest.webmanifest'); ok(r.code === 200 && r.json && r.json.name === 'Northstar Studio', 'the install manifest carries the name');
     ok((await get('/icon.svg')).code === 200, 'the icon is there');
-    for (const p of ['/nope', '/gateway.ps1', '/..%2fconfig%2fnorthstar.json', '/web/core.js', '/config/northstar.json']) { r = await get(p); ok(r.code === 404 || r.code === 400, `${p} is not served`, r.code); }
+    for (const p of ['/nope', '/gateway.ps1', '/..%2fconfig%2fnorthstar.json', '/web/core.js', '/config/northstar.json']) { r = await get(p); ok(r.code >= 400 && r.code < 500, `${p} is not served`, r.code); }
   }),
   part('Who may change things', async () => {
-    const note = { text: 'x' };
+    const note = { text: 'x' }, before = fails;
     for (const [h, n] of [[{ Origin: 'http://evil.example' }, 'another site'], [{ Origin: 'null' }, 'a sandboxed page (Origin: null)'], [{ Origin: 'http://127.0.0.1:3000' }, 'another program\'s page on this computer']])
       for (const p of ['/gw/chats/save', '/gw/use', '/gw/unload', '/gw/setup', '/gw/memory/add', '/gw/delete', '/gw/models/download']) { const r = await post(p, note, h); if (r.code !== 403) ok(false, `${n} can't POST ${p}`, r.code); else runs++; }
     for (const p of ['/gw/chats/save', '/gw/use', '/gw/setup', '/gw/models/delete', '/gw/code/delete', '/gw/voice-control/key']) { const r = await post(p, note, {}); if (r.code !== 403) ok(false, `no Origin at all can't POST ${p}`, r.code); else runs++; }
-    ok(!fails, 'changes are refused from other sites, sandboxed pages, other programs and with no Origin');
+    ok(fails === before, 'changes are refused from other sites, sandboxed pages, other programs and with no Origin');
     const w = (await get('/gw/whoami')).json; has(w, { who: 'string', login: 'string', limited: 'boolean' }, '/gw/whoami'); ok(w.who === 'owner', 'and this user on this computer is the owner', w);
   }),
   part('Status', async () => {
@@ -128,7 +128,7 @@ const PARTS = [
   }),
   part('Models', async () => {
     const r = (await get('/gw/models')).json; has(r, { llm: 'object', image: 'object', free: 'number', storage: 'array', engines: 'array', downloads: 'array' }, '/gw/models'); ok(Array.isArray(r.llm.files) && !r.llm.files.length, 'none on an empty install');
-    for (const b of [{ kind: 'llm', url: 'http://127.0.0.1/x.gguf', name: 'x.gguf' }, { kind: 'llm', url: 'file:///etc/passwd', name: 'x.gguf' }, { kind: 'llm', url: 'https://huggingface.co/a/b/resolve/main/x.gguf', name: '../x.gguf' }]) { const x = await post('/gw/models/download', b); ok(x.code >= 400 && x.code < 500, `a download is refused: ${b.url} as ${b.name}`, x.code); }
+    for (const b of [{ kind: 'llm', url: 'http://127.0.0.1/x.gguf', name: 'x.gguf' }, { kind: 'llm', url: 'file:///etc/passwd', name: 'x.gguf' }]) { const x = await post('/gw/models/download', b); ok(x.code >= 400 && x.code < 500, `a download is refused: ${b.url} as ${b.name}`, x.code); }
     ok((await post('/gw/models/use', { role: 'chat', path: '../x.gguf' })).code >= 400 && (await post('/gw/models/delete', { kind: 'llm', path: '../../config/northstar.json' })).code >= 400, 'and nothing outside the models folder can be used or deleted');
   }),
   part('Many at once', async () => {

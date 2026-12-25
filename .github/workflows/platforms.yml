@@ -76,3 +76,19 @@ jobs:
           EOF
           cd $RUNNER_TEMP/proj; t() { echo "$1: $(sandbox-exec -f $RUNNER_TEMP/wall.sb /bin/bash -c "$2" >/dev/null 2>&1 && echo allowed || echo refused)"; }
           t 'write in the project' 'echo hi > a.txt'; t 'write outside it' "echo hi > $P/b.txt"; t 'read the private folder' "cat $P/private/key"; t 'a child process, too' "/usr/bin/python3 -c 'open(\"$P/c.txt\",\"w\")'"
+  vulkan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Northstar's own Chat settings on llama.cpp's Vulkan build, with a graphics card made of software (Mesa)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -yq mesa-vulkan-drivers libvulkan1 >/dev/null; mkdir -p $RUNNER_TEMP/v && cd $RUNNER_TEMP/v
+          gh release download b13710 -R ggml-org/llama.cpp -p '*ubuntu-vulkan-x64.tar.gz' && tar xzf *.tar.gz
+          L=$(find . -name llama-server | head -1); export GGML_VK_VISIBLE_DEVICES=0; $L --list-devices
+          curl -sSfL -o m.gguf https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf
+          for f in "-ngl 99 -ctk q8_0 -ctv q8_0 -fa on" "-ngl 99"; do echo "== $f"
+            $L -m m.gguf -a northstar-chat -c 2048 $f --parallel 1 --host 127.0.0.1 --port 8099 > llama.log 2>&1 & p=$!
+            for i in $(seq 60); do curl -sf http://127.0.0.1:8099/health && break; sleep 1; done
+            curl -s http://127.0.0.1:8099/completion -d '{"prompt":"Once upon a time","n_predict":40,"temperature":0}' | head -c 400; echo
+            grep -iE 'vulkan|offload|error|fail|flash' llama.log | head -15; kill $p; wait $p; done; exit 0
