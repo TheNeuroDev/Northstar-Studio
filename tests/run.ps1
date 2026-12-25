@@ -86,12 +86,20 @@ if ($Layer -eq 'fast') {
         Step 'Voice server loads the picked Chatterbox model, language, fallbacks (voice_server_pick_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'voice_server_pick_test.py') }
     }
     else { Write-Host '== skipped mesh_test.py, voice_server_pick_test.py and cad_mesh_e2e.js: no Python found (install the 3D Models engine or Python 3.8+)' }
+    # Private web search's helper: its own venv when installed (page fetches are then tested too), else any Python.
+    $searchPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'search\.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $searchPy)) { $searchPy = $meshPy }
+    if ($searchPy) { Step 'Private web search helper: settings, blocked addresses, page text, key, limits (search_helper_test.py)' { & $searchPy (Join-Path $PSScriptRoot 'search_helper_test.py') } }
+    else { Write-Host '== skipped search_helper_test.py: no Python found' }
+    Step 'Private web search settings: off and Tor by default, bad values fall back (search_settings_test.ps1)' { & $ps 'search_settings_test.ps1' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
         Step 'Code loop breaker: refuses re-reads, stops a stuck run (loop_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'loop_plugin_test.js') }
         Step 'Code remember tool saves to shared memory (memory_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'memory_plugin_test.js') }
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
+        Step 'Code private web_search and web_fetch tools (search_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'search_plugin_test.js') }
+        Step 'Private web search page: settings, globe button, preview, results (search_page_test.js; skipped without jsdom)' { & node (Join-Path $PSScriptRoot 'search_page_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
