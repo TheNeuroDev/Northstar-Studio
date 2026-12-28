@@ -156,7 +156,8 @@ function gateway(S) {
     const squeezed = await page.$$eval('#modelsSheet .md-t', ts => ts.filter(t => t.offsetParent && t.getBoundingClientRect().width < 180).length);
     ok(!squeezed, `${sz}: every file name gets room to read (${squeezed} squeezed)`);
 
-    await row('spare-model').locator('button', { hasText: 'Use for Code' }).click(); await page.waitForTimeout(400);
+    await row('spare-model').locator('button', { hasText: 'Use for Code' }).click();
+    await row('spare-model').locator('.md-used span', { hasText: 'Code' }).first().waitFor({ timeout: 5000 }).catch(() => {});
     ok(last().p === '/gw/models/use' && last().body.role === 'code' && last().body.path.endsWith('spare-model.gguf'), `${sz}: Use for Code sends role and file`);
     ok((await row('spare-model').locator('.md-used span').allTextContents()).join() === 'Code', `${sz}: the list shows the new Code model`);
     ok(await row('spare-model').isVisible(), `${sz}: an open model stays open when the list redraws`);
