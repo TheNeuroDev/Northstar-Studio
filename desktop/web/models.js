@@ -335,7 +335,15 @@ const Models = (() => {
     }
     return { load, models, picked: () => pick, inUse: () => cur && cur.engine, reset: () => { pick = ''; magErr = ''; } };
   })();
-  function open() { syncAdd(); Engine.reset(); load(); sheet.showModal(); }
+  // open({ add: 'llm' }) (setup's More ways to add a model): Add a model for that kind, its suggestions open, scrolled to.
+  function open(opts = {}) {
+    if (opts.add) kind = opts.add;
+    syncAdd(); Engine.reset(); const loaded = load(); sheet.showModal();
+    if (!opts.add) return;
+    const f = $('#mdFitBox'), to = () => { if (sheet.open) $('#modelsSheet .md-add').scrollIntoView({ block: 'start' }); };
+    if (kind === 'llm' && !f.open) f.open = true;
+    to(); Promise.resolve(loaded).finally(to);   // again once the lists above it are filled in, which moves it down
+  }
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open({ again: true }); };

@@ -391,6 +391,9 @@ function toast(msg, kind = 'ok', ms = 3600, action) {
   let host = $('#toasts');
   if (dlg) { host = dlg.querySelector(':scope > .toasts') || dlg.appendChild(el('div', 'toasts')); host.setAttribute('aria-live', 'polite'); }
   host.append(t);
+  // At most two at once: a third pushes the oldest out, so a quick run of them can't cover the page (phones show them on top).
+  const live = [...host.querySelectorAll(':scope > .toast:not(.out)')];
+  for (const o of live.slice(0, -2)) { o.classList.add('out'); setTimeout(() => o.remove(), 320); }
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 320); }, ms);
 }
 function shake(node) { node.classList.remove('shake'); void node.offsetWidth; node.classList.add('shake'); }

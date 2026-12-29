@@ -160,7 +160,7 @@ function Installed {
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['voice_model'] = [bool](VoiceModel-Ready); $v['music_model'] = [bool](MusicModel-Ready)   # a model picked for the engine (gw\picker-audio.ps1)
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
-    $v['clip'] = [bool](Clip-Installed)
+    $v['clip'] = [bool](Clip-Installed); $v['clip_model'] = [bool](Clip-HasWhisper)   # Whisper, fetched by setup-clip.ps1
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
