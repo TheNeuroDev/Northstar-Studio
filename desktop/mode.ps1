@@ -558,7 +558,13 @@ function Sync-OpenCodeConfig {
         providers = $om.providers
         instructions = @((Join-Path $dir 'northstar-rules.md'))
         # The chat's summary: written when the context is full, or ahead of time (then it misses the work done since).
-        compaction = [ordered]@{ background = (-not $cs.freshsummary) }
+        # buffer: OpenCode's own reserve is a flat 16,000 tokens from a 32,000 context up, half of a 32,768 one, so it
+        # compacted at 16,768. Here about 8,000 stay free for the summary and any thinking: 25% at 32,768, down to OpenCode's
+        # own 15% from about 54,000 (and below 32,000, where OpenCode uses 15% itself). keep: the newest messages left word for word next to the summary. OpenCode's
+        # 15,000 would nearly fill a small context again right after a compaction, so at most 15% of the context.
+        compaction = [ordered]@{ background = (-not $cs.freshsummary)
+            buffer = "$(if ($cfg.ctx -lt 32000) { 15 } else { [math]::Max(15, [math]::Min(25, [math]::Ceiling(819200 / $cfg.ctx))) })%"
+            keep = [ordered]@{ tokens = [int][math]::Min(15000, [math]::Floor($cfg.ctx * 0.15)) } }
         skills = $skills.paths
         mcp = [ordered]@{ servers = $b.mcp }
         permissions = $perm.ToArray()

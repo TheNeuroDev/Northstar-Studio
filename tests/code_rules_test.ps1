@@ -42,6 +42,14 @@ try {
     $wf = { param($o) @($o.permissions | Where-Object { $_.action -eq 'webfetch' }) }
     Check 'web pages: on, and it asks first, by default' ($cs.webfetch -and $cs.webfetch_ask -and @(& $wf $oc).Count -eq 1 -and (& $wf $oc)[0].effect -eq 'ask')
     Check 'shell commands: the approve card, and no plugin in front of it' (@($oc.permissions | Where-Object { $_.action -eq 'shell' -and $_.effect -eq 'ask' }).Count -eq 1 -and -not ($oc.policies | Where-Object { $_.resource -like '*shell-explain*' }))
+    # When the chat is compacted: OpenCode's flat 16,000-token reserve would leave half of a 32,768 context unused.
+    Check 'a 32,768 context fills to 24,576 before it is compacted, and keeps at most 4,915 tokens word for word' ($oc.compaction.buffer -eq '25%' -and $oc.compaction.keep.tokens -eq 4915)
+    New-Item -ItemType Directory -Force $LlmCfgDir | Out-Null
+    foreach ($t in @(@(16384, '15%', 2457), @(40960, '20%', 6144), @(65536, '15%', 9830), @(131072, '15%', 15000))) {
+        [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", "{`"ctx`":$($t[0])}"); [void](Sync-OpenCodeConfig); $c = ([IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json).compaction
+        Check "a $($t[0]) context: reserve $($t[1]), keeps $($t[2])" ($c.buffer -eq $t[1] -and $c.keep.tokens -eq $t[2])
+    }
+    Remove-Item "$LlmCfgDir\code-model.json"; [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
     Check 'on: OpenCode writes no summary ahead of time' ($oc.compaction.background -is [bool] -and -not $oc.compaction.background)
     $cs.freshsummary = $false; Save-CodeSettings $cs; $cs = Get-CodeSettings
     Check 'turning it off is kept' ($cs.freshsummary -eq $false)
@@ -75,7 +83,7 @@ try {
     Check 'a bad limit in the file falls back to 3' ($cs.loop_reads -eq 3 -and $cs.loop_compactions -eq 3)
 
     # The chooser: one entry per finished model, a split one once, no vision files; changing the model asks for no restart.
-    New-Item -ItemType Directory $LlmModels, $LlmCfgDir | Out-Null
+    New-Item -ItemType Directory -Force $LlmModels, $LlmCfgDir | Out-Null
     foreach ($n in 'My model A-00001-of-00002.gguf', 'My model A-00002-of-00002.gguf', 'Second-Model-With-Eyes.gguf', 'Second-Model-With-Eyes-mmproj.gguf', 'Half.gguf') { [IO.File]::WriteAllText("$LlmModels\$n", 'x'); if ($n -ne 'Half.gguf') { [IO.File]::WriteAllText("$LlmModels\$n.done", '') } }
     $use = { param($f, $n) [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", (@{ gguf = "$LlmModels\$f"; name = $n; ctx = 65536 } | ConvertTo-Json)) }
     & $use 'My model A-00001-of-00002.gguf' 'Short name'
