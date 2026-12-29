@@ -1031,15 +1031,16 @@ const Code = (() => {
     const v = $('#agFolderNew').value.trim(); if (!v || !ag) return;
     agSave({ folders: [...(ag.folders || []).map(x => ({ path: x.path, write: x.write })), { path: v, write: false }] }).then(() => { $('#agFolderNew').value = ''; });
   };
-  $('#agApply').onclick = async () => {
+  async function restart() {
     const b = $('#agApply'); b.disabled = true; $('#agApplyText').textContent = 'Restarting the workspace…';
     try {
       await post('/gw/code/settings/apply', {});
       for (let k = 0; k < 40; k++) { await sleep(1500); try { const s = await req('/gw/code/settings'); if (!s.applying && s.workspace) { ag = s; break; } } catch { } }
       agDirty = false; renderAgent(); toast('Workspace restarted with the new settings.', 'info', 2400); reload();
     } catch (e) { $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; toast(e.message, 'error'); }
-    b.disabled = false;
-  };
+    b.disabled = false; PrivateSearch.load();   // where Code searches now
+  }
+  $('#agApply').onclick = restart;
   async function loadSet() {
     loadAgent();
     $('#setList').innerHTML = '<div class="pane-empty">Loading…</div>';
@@ -1175,5 +1176,5 @@ const Code = (() => {
   $('#wsAuthForm').addEventListener('submit', signIn);
   // Private web search changed (search.js): Code's tools change at the workspace's next start.
   function markDirty() { if (!ag) return; agDirty = ag.workspace; $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; renderAgent(); }
-  return { load, sync, unqueue, markDirty, home: () => setState('launcher'), get queued() { return !!(want && want.held); } };
+  return { load, sync, unqueue, markDirty, restart, home: () => setState('launcher'), get queued() { return !!(want && want.held); } };
 })();

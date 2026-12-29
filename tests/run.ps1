@@ -121,6 +121,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Studio card titles and labels stay on one line in a narrow composer (studio_titles_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_titles_e2e.js') } }
         if ($hasPw) { Step 'Layouts: phone, tablet (half-screen window), desktop, and the Size setting (tablet_layout_e2e.js)' { & node (Join-Path $PSScriptRoot 'tablet_layout_e2e.js') } }
         if ($hasPw) { Step 'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone (code_edit_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_edit_e2e.js') } }
+        if ($hasPw) { Step 'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone (code_settings_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_settings_e2e.js') } }
         if ($hasPw) { Step 'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
         if ($hasPw) { Step 'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone (setup_e2e.js)' { & node (Join-Path $PSScriptRoot 'setup_e2e.js') } }
         if ($hasPw) { Step 'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone (cost_e2e.js)' { & node (Join-Path $PSScriptRoot 'cost_e2e.js') } }

@@ -3,7 +3,7 @@
 # done by tools\search_helper.py on 127.0.0.1:8890, which this file starts on the first search and which stops by itself
 # when idle. It runs SearXNG (127.0.0.1:8891) and, on the Tor route, Tor (127.0.0.1:9052). Installed by
 # tools\setup-search.ps1. Search words and page addresses are never logged here.
-#   GET  /gw/search               settings + installed + whether the helper runs (answers at once)
+#   GET  /gw/search               settings + installed + whether the helper runs + where Code searches now (answers at once)
 #   POST /gw/search               {enabled?, route?, proxy?, preview?, fetch?, chatPages?, engines?, idleStopMin?, timeoutSec?, perMinute?}
 #   GET  /gw/search/status        the helper's own state (starting, ready, error; Tor's progress); never starts it
 #   POST /gw/search/query         {q, n?}             one search; 503 {starting: true} while the helper starts: ask again
@@ -48,6 +48,13 @@ function Search-SettingsOut {
     $s = Get-SearchSettings
     $o = [ordered]@{}; foreach ($k in $s.Keys) { $o[$k] = $s[$k] }
     $o['installed'] = Search-Installed
+    # Where the running workspace searches: 'off' (not running), 'usual' or 'private'. OpenCode takes a change at its next
+    # start only, so codeWaits = it still runs with other search settings than these. No note (started before this
+    # version): taken as 'usual', so the page never calls it private without knowing.
+    $f = "$Root\logs\opencode-search.txt"; $sig = ''
+    if (Engine-Ready 'ws') { $sig = 'usual'; if (Test-Path -LiteralPath $f) { $sig = [IO.File]::ReadAllText($f).Trim() } }
+    $o['code'] = $(if (-not $sig) { 'off' } elseif ($sig -like 'private*') { 'private' } else { 'usual' })
+    $o['codeWaits'] = [bool]($sig -and $sig -ne (Get-SearchCodeSig $s))
     $o['running'] = [bool](Port-Listening $SearchHelper)
     $o['allEngines'] = $SearchEngines
     $o['setup'] = "powershell -ExecutionPolicy Bypass -File $Root\tools\setup-search.ps1"

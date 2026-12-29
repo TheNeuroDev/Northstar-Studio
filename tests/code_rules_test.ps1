@@ -126,6 +126,7 @@ try {
     Check 'private search on: OpenCode''s own search and page reads are off' ($oc.websearch -eq $false -and (& $eff 'websearch') -eq 'deny' -and (& $eff 'webfetch') -eq 'deny')
     Check 'private search on: web_search and web_fetch ask first' ((& $eff 'web_search') -eq 'ask' -and (& $eff 'web_fetch') -eq 'ask')
     Check 'private search on: its plugin is installed and allowed' ((Test-Path "$tmp\plugins\northstar-search.js") -and @($oc.policies | Where-Object { $_.resource -like '*northstar-search.js' -and $_.effect -eq 'allow' }).Count -eq 1)
+    Check 'private search on: noted for the page, which then says where Code searches' ($OcSearch -eq (Get-SearchCodeSig (Get-SearchSettings)) -and $OcSearch -like 'private*')
     $r = [IO.File]::ReadAllText("$tmp\northstar-rules.md")
     Check 'private search on: the rules name the tools and warn about personal details' ($r.Contains('web_search and web_fetch') -and $r -match 'never put the user''s name')
     [IO.File]::WriteAllText("$LlmCfgDir\search.json", '{"enabled":true,"preview":false}'); $cs.webfetch_ask = $false; $cs.websearch = $false; Save-CodeSettings $cs

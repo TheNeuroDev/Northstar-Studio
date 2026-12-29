@@ -21,7 +21,7 @@ const PrivateSearch = (() => {
     try { cfg = await post('/gw/search', patch); }
     catch (e) { toast(e.message, 'error'); }
     renderAll();
-    if (window.Code && Code.markDirty) Code.markDirty();   // Code's tools change at its next start
+    if (cfg && cfg.codeWaits) Code.markDirty();   // Code's tools change at its next start
   }
   function toggle(title, note, checked, onchange) {
     const l = el('label', 'toggle'), t = el('span'), i = el('input'), sw = el('span', 'switch');
@@ -41,6 +41,14 @@ const PrivateSearch = (() => {
       save({ enabled: on });
     });
     box.append(main);
+    // Code takes the change at its next start: until then say where it still searches, with the button that restarts it.
+    if (cfg.codeWaits) {
+      const n = el('div', 'ps-status ps-wait'), b = el('button', 'btn sm', 'Restart Code'); b.type = 'button';
+      const say = !cfg.enabled ? 'Code still searches privately until it restarts.' : cfg.code === 'usual' ? 'Not private in Code yet: it keeps its usual web search until it restarts.' : 'Code uses these changes after it restarts.';
+      n.setAttribute('role', 'status'); n.append(el('span', null, say + ' A reply in progress stops.'), b);
+      b.onclick = () => { b.disabled = true; b.textContent = 'Restarting…'; Code.restart(); };
+      box.append(n);
+    }
     if (!cfg.installed) {
       const n = el('div', 'ps-setup');
       n.append(el('p', 'preset-note', 'Not installed on your computer yet. Run this there in PowerShell (about 200 MB: SearXNG and Tor):'));
@@ -100,8 +108,9 @@ const PrivateSearch = (() => {
     if (btn) { btn.hidden = !isOn(); if (!isOn()) armed = false; btn.setAttribute('aria-pressed', armed); }
     // Code's two switches say what they do now.
     const ws = $('#agWebsearch')?.closest('.toggle')?.querySelector('small'), wf = $('#agWebfetch')?.closest('.toggle')?.querySelector('small');
-    if (ws) ws.textContent = isOn() ? 'Look things up online through your private search (SearXNG, sent out through Tor)' : "Look things up online (OpenCode's built-in search, no key needed)";
-    if (wf) wf.textContent = isOn() ? 'Open pages privately: no cookies or JavaScript, through the same route' : 'Open links and docs you paste, including GitHub files';
+    const waits = isOn() && cfg.codeWaits && cfg.code === 'usual';   // on, but the running workspace isn't private yet
+    if (ws) ws.textContent = waits ? "Still OpenCode's built-in search, not private, until the workspace restarts" : isOn() ? 'Look things up online through your private search (SearXNG, sent out through Tor)' : "Look things up online (OpenCode's built-in search, no key needed)";
+    if (wf) wf.textContent = waits ? 'Still opens pages directly, not privately, until the workspace restarts' : isOn() ? 'Open pages privately: no cookies or JavaScript, through the same route' : 'Open links and docs you paste, including GitHub files';
   }
 
   // One search through the desktop; waits while it starts (Tor can take up to a minute the first time).

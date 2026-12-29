@@ -516,7 +516,7 @@ function Sync-OpenCodeConfig {
     $allow = { param($a, $on) [ordered]@{ action = $a; resource = '*'; effect = $(if ($on) { 'allow' } else { 'deny' }) } }
     # Permissions: OpenCode applies the last rule that matches, and this file's come after a project's.
     $perm = New-Object System.Collections.ArrayList
-    $ss = Get-SearchSettings
+    $ss = Get-SearchSettings; $script:OcSearch = Get-SearchCodeSig $ss
     if ($ss.enabled) {
         # Private web search (config\search.json, off by default): OpenCode's own search (an outside service) and its page
         # reads are off, and Northstar's web_search and web_fetch tools (tools\northstar-search.js) go through SearXNG and
@@ -685,6 +685,7 @@ function Start-OpenCode {
         Start-ScheduledTask -TaskName $(if ($how -eq 'agent') { $AgentTask } else { $AgentTaskOwner })
     }
     [IO.File]::WriteAllText("$logs\opencode-launch.txt", $how)
+    [IO.File]::WriteAllText("$logs\opencode-search.txt", [string]$script:OcSearch)   # set by Sync-OpenCodeConfig, which runs before every start
     # Only report a restart once the workspace answers.
     for ($i = 0; $i -lt 60 -and -not (Test-Listening $CodePort); $i++) { Start-Sleep -Milliseconds 500 }
     if (-not (Test-Listening $CodePort)) { Fail "OpenCode did not start (see $log)" }

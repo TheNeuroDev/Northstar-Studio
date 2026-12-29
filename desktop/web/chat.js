@@ -754,7 +754,7 @@ const Chat = (() => {
     }
     $('#sysPrompt').value = c.system || ''; const tv = +c.temp || 0.7; $('#tempRange').value = tv; $('#tempVal').textContent = tv.toFixed(2); $('#tempRange').style.setProperty('--p', (tv / 1.5 * 100) + '%');
     $('#attFrames').value = pref.frames || 8; $('#attAudio').value = pref.audioSecs || 120;
-    sync(); renderMem(); memLoad(); $('#chatSheet').showModal();
+    sync(); renderMem(); memLoad(); PrivateSearch.load(); $('#chatSheet').showModal();
   };
   $('#sysPrompt').oninput = e => { const c = C.cur; c.system = e.target.value; if (c.preset === 'custom' || !PRESETS.some(p => p[3] && p[3] === c.system)) { pref.custom = c.system; store.set('chatPrefs', pref); } const p = PRESETS.find(x => x[0] === c.preset); if (p && p[0] !== 'custom' && p[3] !== c.system) { c.preset = 'custom'; for (const b of $('#presetSeg').children) b.setAttribute('aria-pressed', b.dataset.k === 'custom'); } save(); };
   const setNum = (key, lo, hi, def) => e => { const v = Math.max(lo, Math.min(hi, Math.round(+e.target.value || def))); e.target.value = v; pref[key] = v; store.set('chatPrefs', pref); };
