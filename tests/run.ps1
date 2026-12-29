@@ -109,6 +109,7 @@ if ($Layer -eq 'fast') {
         Step 'Chat microphone types what you say (dictate_logic_test.js)' { & node (Join-Path $PSScriptRoot 'dictate_logic_test.js') }
         Step 'Phone tab bar stays put while iOS rubber-bands the page (tabbar_pin_test.js)' { & node (Join-Path $PSScriptRoot 'tabbar_pin_test.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
+        if ($hasPw) { Step 'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone (page_start_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_start_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
         if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }

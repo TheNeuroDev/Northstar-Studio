@@ -114,7 +114,8 @@ try {
 
     # ---- a local server that uses the real page, asset and body code ----
     [IO.File]::WriteAllText("$Web\a.js", 'one'); [IO.File]::WriteAllText("$Web\a.css", 'x')
-    [IO.File]::WriteAllText("$Web\index.html", '<link rel="stylesheet" href="/a.css"><script src="/a.js"></script><script src="/gw/ui.js"></script>')
+    [IO.File]::WriteAllText("$Web\index.html", '<html lang="en"><link rel="stylesheet" href="/a.css"><script src="/a.js"></script><script src="/gw/ui.js"></script></html>')
+    $script:PageCfg = [ordered]@{ labels = [ordered]@{ a = 'Model </script><b>$1' }; brand = [ordered]@{ appName = 'Northstar'; accent = '#22c55e' } }; function Get-PageConfig { if (-not $script:PageCfg) { throw 'broken config' }; $script:PageCfg }
     $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
     function Handle($ctx) {
         $p = $ctx.Request.Url.AbsolutePath
@@ -134,7 +135,16 @@ try {
     }
     $r = & $ask 'GET' '/'; $html = $r.Content.ReadAsStringAsync().Result; $etag = "$($r.Headers.ETag)"
     $js = [regex]::Match($html, '/a\.js\?v=[0-9a-f]{12}').Value
-    Check 'the page links its scripts and styles by content hash, and leaves /gw/ui.js alone' ($js -and $html -match '/a\.css\?v=' -and $html -match '"/gw/ui\.js"')
+    Check 'the page links its scripts and styles by content hash' ($js -and $html -match '/a\.css\?v=')
+    # The page's first paint is yours: the color on <html> and the settings inside the page, not in a request after it.
+    $in = [regex]::Match($html, '<script>window\.NORTHSTAR_UI = (.*?);</script>').Groups[1].Value
+    Check 'your color and settings are inside the page, not asked for afterwards' ($html.StartsWith('<html lang="en" data-accent style="--accent:#22c55e">') -and $html -notmatch '/gw/ui\.js' -and $in -and ($in | ConvertFrom-Json).brand.accent -eq '#22c55e')
+    Check 'a name with </script> in it stays text' ($in -notmatch '<' -and ($in | ConvertFrom-Json).labels.a -eq 'Model </script><b>$1')
+    $PageCfg.brand.accent = '#fff;}body{x'; $r2 = & $ask 'GET' '/' $null $etag; $h2 = $r2.Content.ReadAsStringAsync().Result
+    Check 'other settings make a new page (no 304), and only a real color goes on it' ([int]$r2.StatusCode -eq 200 -and $h2.StartsWith('<html lang="en">'))
+    $keep = $PageCfg; $script:PageCfg = $null
+    Check 'settings that cannot be read: the page still comes, and asks /gw/ui.js itself' ((& $ask 'GET' '/').Content.ReadAsStringAsync().Result -match '"/gw/ui\.js"')
+    $script:PageCfg = $keep; $PageCfg.brand.accent = '#22c55e'
     Check 'the page itself is checked on every visit' ("$($r.Headers.CacheControl)" -eq 'no-cache')
     Check 'an unchanged page answers 304' ([int](& $ask 'GET' '/' $null $etag).StatusCode -eq 304)
     Check 'a current file is cached for good' ("$((& $ask 'GET' $js).Headers.CacheControl)" -match 'immutable')

@@ -83,7 +83,7 @@ async function refreshStatus() {
   try {
     const st = await api.status();
     S.st = st; S.reachable = true; S.downN = 0;
-    if (st.saved !== S.savedCount) { S.savedCount = st.saved; loadGallery(); }
+    if (st.saved !== S.savedCount) { S.savedCount = st.saved; S.galleryIn = loadGallery(); }
     if (!S.autoWoke) {
       S.autoWoke = true;
       if (V.launch) { V.launch = false; launchPick(st); }

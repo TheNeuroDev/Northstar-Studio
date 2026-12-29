@@ -61,8 +61,8 @@ function applyView(v) {
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
   requestAnimationFrame(setTopH);
-  if (v === 'chat') { Chat.show(); }
-  if (v === 'code') { Code.load(); VoiceControl.tick(); }
+  if (v === 'chat') V.data = Chat.show();   // V.data: the view's own list is in (main.js waits for it before the loading screen goes)
+  if (v === 'code') { V.data = Code.load(); VoiceControl.tick(); }
   if (v === 'studio') { layoutStage(); window.scrollTo({ top: 0 }); }
 }
 // A click on Studio / Chat / Code. Every view opens right away: Generate, a chat message or a Code prompt loads the model
