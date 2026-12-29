@@ -278,9 +278,9 @@ function Sync-AgentRules($cs, $dir) {
     $shellRule = if ($cs.bash -eq 'allow') { '- Shell commands run without asking. Keep them few, stay in the project folder, and never delete anything outside it.' }
                  else { '- Shell commands ask the user first. Keep them few.' }
     # The user may not read code: every command comes with plain words in the chat (setting 'explain', on by default).
-    # OpenCode's approve/deny card shows only the command, so the reply text is the only place; Sync-OcPlugins
-    # installs the plugin that enforces it.
-    if ($cs.explain) { $shellRule += "`n- Right before each shell command, tell the user in one or two plain sentences what it does, what it changes on`n  their computer, and whether it uses the internet. Write them as normal reply text, not only in your thinking:`n  Northstar refuses a shell command that comes without them." }
+    # OpenCode's approve/deny card shows only the command, so the reply text is the only place. It is a request, never a
+    # condition: a command without the words still reaches the card (a plugin used to refuse it, and small models got stuck).
+    if ($cs.explain) { $shellRule += "`n- Right before each shell command, tell the user in one or two plain sentences what it does, what it changes on`n  their computer, and whether it uses the internet. Write them as normal reply text, not only in your thinking." }
     $fenceRule = if ($cs.fence) { "- Work only inside the current project folder (the folder this session was opened in). Create every file`n  there, in sub-folders if useful. Never read, write or list anything outside it." }
                  else { "- Create new files inside the current project folder. You may read and change files elsewhere on this computer only`n  when the user asks for it." }
     if ($cs.fence -and (Get-AgentSandbox)) { $fenceRule += "`n- You run as the Windows user $AgentUser. Windows lets you change only the projects in the Code folder (and any`n  folders the user added in Code > Settings > Advanced); everything else is blocked on purpose. Don't try to get`n  around it: if a task needs another folder, tell the user where to add it." }
@@ -413,15 +413,13 @@ function Sync-OcSkills($dir) {
 }
 # Northstar's OpenCode plugins (tools\northstar-*.js), copied into the config folder's plugins\ (OpenCode loads every
 # .js there; a policy lets only these run). OpenCode loads plugins when it starts, so returns $true when one changed.
-#   northstar-shell-explain.js: a shell command runs only after plain words the user can see (house rule above;
-#   removed when the user turns the 'explain' setting off).
 #   northstar-loop.js: the loop breaker (setting 'loopguard'); its limits go to northstar-loop.json in the config folder.
 function Sync-OcPlugins($cs, $dir) {
     $lim = [ordered]@{ reads = $cs.loop_reads; compactions = $cs.loop_compactions } | ConvertTo-Json   # read at each check: no restart needed
     [IO.File]::WriteAllText((Join-Path $dir 'northstar-loop.json'), $lim, (New-Object Text.UTF8Encoding $false))
     $dir = Join-Path $dir 'plugins'
     $changed = $false
-    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-loop.js' = [bool]$cs.loopguard; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
+    $want = @{ 'northstar-loop.js' = [bool]$cs.loopguard; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
     $want['northstar-search.js'] = [bool](Get-SearchSettings).enabled   # Private web search's web_search and web_fetch tools
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.js' -File -ErrorAction SilentlyContinue)) {
         if (-not $want.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force; $changed = $true }   # only Northstar's own
@@ -544,7 +542,6 @@ function Sync-OpenCodeConfig {
     foreach ($p in @(@('provider.use', '*', 'deny'), @('provider.use', 'northstar', 'allow'), @('plugin.use', '*', 'deny'), @('mcp.use', '*', 'deny'))) {
         [void]$pol.Add([ordered]@{ action = $p[0]; resource = $p[1]; effect = $p[2] })
     }
-    if ($cs.explain) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-shell-explain.js'); effect = 'allow' }) }
     if ($cs.loopguard) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-loop.js'); effect = 'allow' }) }
     foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     if ($ss.enabled) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-search.js'); effect = 'allow' }) }

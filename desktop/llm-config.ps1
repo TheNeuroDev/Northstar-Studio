@@ -262,7 +262,7 @@ function Get-ModelsCfg {
 #                              address itself can carry what it read to that site)                  default true
 #   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
 #                              ('allow' also lets commands reach files outside the project: the fence only covers file tools)
-#   explain    true|false      the agent must explain each shell command in plain words first     default true
+#   explain    true|false      the agent is asked to explain each shell command (never blocks one)  default true
 #   fence      true|false      the agent stays in the Code folder. With the agent user set up (tools\setup-agent-user.ps1)
 #                              Windows enforces it for everything the agent runs, shell included; without it only the
 #                              file tools are fenced (external_directory). Off = the agent runs as you        default true

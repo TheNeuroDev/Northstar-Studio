@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-29: Fix: Code no longer refuses a shell command because the model wrote no explanation before it. A plugin (`northstar-shell-explain.js`) turned such commands away before the approve card could show, and a small model that calls tools without a sentence got stuck for good. The plugin is gone (Restart workspace takes the installed copy out). **Explain every shell command** still asks the agent for plain words; every command goes to the approve card as before, with or without them.
 - 2026-12-28: Fix: `tests\models_e2e.js` waited a fixed 400 ms after "Use for Code", which failed under suite load; it now waits for the in-use badge to appear (up to 5 s). Test-only change.
 - 2026-12-28: **Northstar Ops is no longer a built-in skill.** The agent's one shipped skill (`desktop\skills\northstar-ops.md`) is removed. Code no longer lists it under Skills, and the agent isn't pointed at it for Northstar questions — its rules and the repo's AGENTS.md (both already in its context) cover the same ground. The Skills block in Code > Settings starts empty; your own skills still work. `docs/CODE.md` updated.
 - 2026-12-25: Fix: **a fresh install gets the Chat engine again.** llama.cpp's newest release on GitHub (v1.2.0, Dec 16) has no Windows builds, so `Install.cmd` stopped at that engine. It now takes the newest release that has the right build. Installs that already have the engine were not affected.

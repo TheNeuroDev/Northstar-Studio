@@ -30,12 +30,18 @@ try {
     $lim = $LlmSer.DeserializeObject([IO.File]::ReadAllText("$tmp\northstar-loop.json"))
     Check 'loop breaker installed with its limits' ((Test-Path "$tmp\plugins\northstar-loop.js") -and $lim['reads'] -eq 3 -and $lim['compactions'] -eq 3)
     Check 'nothing changed: no restart asked for' (-not (Sync-OcPlugins $cs $tmp))
+    # Explaining a shell command is asked for, never a condition: no plugin may refuse the command. The one an earlier
+    # Northstar installed goes at the next sync, and the approve card stays.
+    [IO.File]::WriteAllText("$tmp\plugins\northstar-shell-explain.js", 'export default {}')
+    Check 'the plugin that refused unexplained shell commands is taken out, with a restart' ((Sync-OcPlugins $cs $tmp) -and -not (Test-Path "$tmp\plugins\northstar-shell-explain.js"))
+    Check 'rules: explain each shell command, with no threat to refuse it' ($cs.explain -and $r -match 'Right before each shell command' -and $r -notmatch 'refuses a shell command')
 
     Check 'up-to-date summaries are on by default' ($cs.freshsummary -eq $true)
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
     # Web pages: on, but the agent asks before each one (a page can carry instructions; an address can carry data out).
     $wf = { param($o) @($o.permissions | Where-Object { $_.action -eq 'webfetch' }) }
     Check 'web pages: on, and it asks first, by default' ($cs.webfetch -and $cs.webfetch_ask -and @(& $wf $oc).Count -eq 1 -and (& $wf $oc)[0].effect -eq 'ask')
+    Check 'shell commands: the approve card, and no plugin in front of it' (@($oc.permissions | Where-Object { $_.action -eq 'shell' -and $_.effect -eq 'ask' }).Count -eq 1 -and -not ($oc.policies | Where-Object { $_.resource -like '*shell-explain*' }))
     Check 'on: OpenCode writes no summary ahead of time' ($oc.compaction.background -is [bool] -and -not $oc.compaction.background)
     $cs.freshsummary = $false; Save-CodeSettings $cs; $cs = Get-CodeSettings
     Check 'turning it off is kept' ($cs.freshsummary -eq $false)
