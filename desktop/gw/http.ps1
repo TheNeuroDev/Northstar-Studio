@@ -11,6 +11,19 @@ $Mime = @{ '.html' = 'text/html; charset=utf-8'; '.png' = 'image/png'; '.jpg' = 
            '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.avi' = 'video/x-msvideo'
            '.mp3' = 'audio/mpeg'; '.wav' = 'audio/wav'; '.flac' = 'audio/flac'; '.ogg' = 'audio/ogg'; '.opus' = 'audio/ogg' }
 
+# Compression: text answers (the page, scripts, styles, JSON) go out gzipped when the browser accepts it. A phone on the
+# Tailscale relay otherwise downloads about 1 MB of scripts and styles on its first visit and after every deploy
+# (about 340 KB gzipped). Pictures, video and audio are already compressed and are never touched.
+$GzTypes = '^(text/|application/(json|javascript|manifest\+json)|image/svg\+xml)'
+$GzMin = 1024   # smaller answers aren't worth it
+$GzCache = @{}  # script/style file content hash -> its gzipped bytes (Send-Asset), so each file is compressed once per deploy
+function Accepts-Gzip($ctx) { $a = [string]$ctx.Request.Headers['Accept-Encoding']; return ($a -match '(^|,)\s*gzip\b' -and $a -notmatch 'gzip\s*;\s*q\s*=\s*0(\.0*)?\s*(,|$)') }
+function Gzip-Bytes([byte[]]$bytes, [string]$level = 'Fastest') {
+    $ms = New-Object IO.MemoryStream
+    $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionLevel]::$level, $true)
+    try { $gz.Write($bytes, 0, $bytes.Length) } finally { $gz.Dispose() }
+    return , $ms.ToArray()
+}
 function Send($ctx, [int]$code, [byte[]]$bytes, $type, $cache = 'no-store') {
     $res = $ctx.Response
     try {
@@ -18,6 +31,10 @@ function Send($ctx, [int]$code, [byte[]]$bytes, $type, $cache = 'no-store') {
         if ($type) { $res.ContentType = $type }
         $res.Headers['Cache-Control'] = $cache
         $res.Headers['X-Content-Type-Options'] = 'nosniff'
+        if ($type -and $type -match $GzTypes) {
+            $res.Headers['Vary'] = 'Accept-Encoding'
+            if (-not $res.Headers['Content-Encoding'] -and $bytes.Length -ge $GzMin -and (Accepts-Gzip $ctx)) { $bytes = Gzip-Bytes $bytes; $res.Headers['Content-Encoding'] = 'gzip' }
+        }
         $res.ContentLength64 = $bytes.Length
         if ($bytes.Length) { $res.OutputStream.Write($bytes, 0, $bytes.Length) }
     } catch {} finally { try { $res.Close() } catch {} }
@@ -92,15 +109,36 @@ function Send-Page($ctx) {
     })
     $b = $Utf8.GetBytes($html)
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { $etag = '"' + ([BitConverter]::ToString($sha.ComputeHash($b), 0, 8) -replace '-', '').ToLower() + '"' } finally { $sha.Dispose() }
+    try { $etag = '"' + ([BitConverter]::ToString($sha.ComputeHash($b), 0, 8) -replace '-', '').ToLower() + $(if ($b.Length -ge $GzMin -and (Accepts-Gzip $ctx)) { '-gz' }) + '"' } finally { $sha.Dispose() }   # Send gzips it: another tag than the plain copy
     $ctx.Response.Headers['ETag'] = $etag
     if (([string]$ctx.Request.Headers['If-None-Match'] -split ',' | ForEach-Object { $_.Trim() -replace '^W/', '' }) -contains $etag) {
-        $ctx.Response.StatusCode = 304; $ctx.Response.Headers['Cache-Control'] = 'no-cache'; $ctx.Response.Close(); return
+        $ctx.Response.StatusCode = 304; $ctx.Response.Headers['Cache-Control'] = 'no-cache'; $ctx.Response.Headers['Vary'] = 'Accept-Encoding'; $ctx.Response.Close(); return
     }
     Send $ctx 200 $b 'text/html; charset=utf-8' 'no-cache'
 }
 function Send-Asset($ctx, $file) {   # an old or missing ?v is revalidated each time, as before
     $v = [string]$ctx.Request.QueryString['v']
+    if ((Accepts-Gzip $ctx) -and -not $ctx.Request.Headers['Range'] -and (Test-Path -LiteralPath $file -PathType Leaf)) {
+        # Gzipped from memory: read and hash the file (as Asset-Hash does), compress it only the first time this content is seen.
+        $raw = [IO.File]::ReadAllBytes($file)
+        if ($raw.Length -ge $GzMin) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $hb = $sha.ComputeHash($raw) } finally { $sha.Dispose() }
+            $h = ([BitConverter]::ToString($hb) -replace '-', '').ToLower()
+            $gz = $GzCache[$h]
+            if (-not $gz) { $gz = Gzip-Bytes $raw 'Optimal'; if ($GzCache.Count -ge 200) { $GzCache.Clear() }; $GzCache[$h] = $gz }
+            $cache = if ($v -and $v -eq $h.Substring(0, 12)) { 'public, max-age=31536000, immutable' } else { 'no-cache' }
+            $etag = '"' + $h.Substring(0, 16) + '-gz"'
+            $res = $ctx.Response; $res.Headers['ETag'] = $etag; $res.Headers['Vary'] = 'Accept-Encoding'
+            if (([string]$ctx.Request.Headers['If-None-Match'] -split ',' | ForEach-Object { $_.Trim() -replace '^W/', '' }) -contains $etag) {
+                $res.StatusCode = 304; $res.Headers['Cache-Control'] = $cache; $res.Close(); return
+            }
+            $type = $Mime[[IO.Path]::GetExtension($file).ToLower()]; if (-not $type) { $type = 'application/octet-stream' }
+            $res.Headers['Content-Encoding'] = 'gzip'
+            Send $ctx 200 $gz $type $cache; return
+        }
+    }
+    $ctx.Response.Headers['Vary'] = 'Accept-Encoding'
     Send-File $ctx $file $(if ($v -and $v -eq (Asset-Hash $file)) { 'public, max-age=31536000, immutable' } else { 'no-cache' })
 }
 $FilePool = [RunspaceFactory]::CreateRunspacePool(1, 8)
