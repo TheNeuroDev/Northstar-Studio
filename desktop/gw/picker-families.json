@@ -1,10 +1,10 @@
 {
-  "_readme": "Which image, edit, upscale and video models setup can offer (gw\\picker.ps1). One entry per stable-diffusion.cpp recipe Northstar knows how to fill. Northstar searches Hugging Face (then ModelScope) live for each entry's main file, so new quantizations and fine-tunes show up by themselves; a new model family needs a new entry here once stable-diffusion.cpp supports it. Files and recipes come from stable-diffusion.cpp's docs/models and examples/server/recipes (checked 2026-12-24 at commit c023fcaf). search: a repo id (owner/name) is read as is; anything with a colon is a Hugging Face filter tag. files: a regex on each file's path in the repo. parts: the other files the recipe needs; the first repo in repos that has a matching file is used, and prefer picks the biggest that fits. pair (Wan 2.2 A14B): a second main file from the same repo, found by swapping the words in swap in the main file's path; the two take turns on the GPU (sd-server runs with --offload-to-cpu), so only the bigger one counts toward GPU memory. video: what the Video tab sends this model (fps; inputs text, image or both; res: the Quality buttons it offers), stored on the models.json profile named video. Video recipes and slots are from docs/models/wan.md and examples/server/recipes/wan*.json, checked 2026-12-24 at commit 0a45f1e. gb: GPU memory beyond the files themselves (activations, VAE decode), a rough margin. feature: the Studio feature it serves (image, edit, upscale, video). label_file: name each pick after its file (upscalers, which have no quantizations).",
+  "_readme": "Which image, edit, upscale and video models setup can offer (gw\\picker.ps1). One entry per stable-diffusion.cpp recipe Northstar knows how to fill. Northstar searches Hugging Face (then ModelScope) live for each entry's main file, so new quantizations and fine-tunes show up by themselves; a new model family needs a new entry here once stable-diffusion.cpp supports it. Files and recipes come from stable-diffusion.cpp's docs/models and examples/server/recipes (checked 2026-12-24 at commit c023fcaf). search: a repo id (owner/name) is read as is; anything with a colon is a Hugging Face filter tag. files: a regex on each file's path in the repo. parts: the other files the recipe needs; the first repo in repos that has a matching file is used, and prefer picks the biggest that fits. pair (Wan 2.2 A14B): a second main file from the same repo, found by swapping the words in swap in the main file's path; the two take turns on the GPU (sd-server runs with --offload-to-cpu), so only the bigger one counts toward GPU memory. video: what the Video tab sends this model (fps; inputs text, image or both; res: the Quality buttons it offers), stored on the models.json profile named video. Video recipes and slots are from docs/models/wan.md and examples/server/recipes/wan*.json, checked 2026-12-24 at commit 0a45f1e. gb: GPU memory beyond the files themselves (activations, VAE decode), a rough margin. feature: the Studio feature it serves (image, edit, upscale, video). label_file: name each pick after its file (upscalers, which have no quantizations). score (optional, only where measured, never an estimate): the family's Elo on Artificial Analysis's open-weights arena (artificialanalysis.ai/image/leaderboard, board text-to-image or editing, FLUX.2 dev = 1000) and the day it was checked; web\\rank.js ranks picks by it, then by speed per picture and fit, and a family without one is never said to score higher or lower. about is shown under each pick, so write it for someone who knows nothing about models.",
   "updated": "2026-12-24",
   "families": [
     {
-      "id": "z-image-turbo", "feature": "image", "recipe": "z-image-turbo", "label": "Z-Image Turbo",
-      "about": "Fast, photo-like pictures in about 9 steps. Runs on small GPUs.",
+      "id": "z-image-turbo", "feature": "image", "recipe": "z-image-turbo", "label": "Z-Image Turbo", "score": { "elo": 935, "board": "text-to-image", "checked": "2026-12-24" },
+      "about": "Quick, photo-like pictures, and good at writing text inside them. Works well on smaller graphics cards.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/z_image.md",
       "steps": [4, 20, 9], "gb": 1.5,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -17,7 +17,7 @@
     },
     {
       "id": "z-image", "feature": "image", "recipe": "z-image", "label": "Z-Image",
-      "about": "The full Z-Image model: slower than Turbo, more variety, follows negative prompts.",
+      "about": "Takes longer for each picture, with lots of variety, and it follows what you ask it to leave out.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/z_image.md",
       "steps": [10, 50, 20], "gb": 1.5,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -29,8 +29,8 @@
       ]
     },
     {
-      "id": "flux2-klein-4b", "feature": "image", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B",
-      "about": "Black Forest Labs' small FLUX.2: sharp pictures in 4 steps.",
+      "id": "flux2-klein-4b", "feature": "image", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B", "score": { "elo": 835, "board": "text-to-image", "checked": "2026-12-24" },
+      "about": "A compact, quick model from Black Forest Labs that makes sharp pictures, even on smaller graphics cards.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -42,8 +42,8 @@
       ]
     },
     {
-      "id": "flux2-klein-9b", "feature": "image", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B",
-      "about": "The bigger FLUX.2 Klein: more detail, needs more GPU memory.",
+      "id": "flux2-klein-9b", "feature": "image", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B", "score": { "elo": 929, "board": "text-to-image", "checked": "2026-12-24" },
+      "about": "Black Forest Labs' Klein model in its full size: fine detail, and it needs a fair amount of graphics card memory.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2.5,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -56,7 +56,7 @@
     },
     {
       "id": "chroma", "feature": "image", "recipe": "chroma", "label": "Chroma",
-      "about": "A community model built on FLUX.1 Schnell, open license, wide range of styles.",
+      "about": "A community-made model with an open license and a wide range of styles.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/chroma.md",
       "steps": [10, 50, 20], "gb": 2,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -69,7 +69,7 @@
     },
     {
       "id": "sdxl", "feature": "image", "recipe": "sdxl-checkpoint", "label": "SDXL",
-      "about": "Stable Diffusion XL and its many fine-tunes: one file each, thousands of styles.",
+      "about": "An older, very popular model with thousands of community-made styles to choose from.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/sd.md",
       "steps": [10, 50, 25], "gb": 2,
       "main": { "slot": "model", "folder": "checkpoints",
@@ -79,7 +79,7 @@
     },
     {
       "id": "flux1-kontext", "feature": "edit", "recipe": "flux1-kontext", "label": "FLUX.1 Kontext",
-      "about": "Black Forest Labs' editing model: changes what you describe and keeps the rest. Non-commercial license.",
+      "about": "Black Forest Labs' editing model: changes what you describe and keeps the rest. Not for commercial use.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/kontext.md",
       "steps": [10, 40, 24], "gb": 2,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -93,7 +93,7 @@
     },
     {
       "id": "qwen-image-edit-2511", "feature": "edit", "recipe": "qwen-image-edit-2511", "label": "Qwen Image Edit 2511",
-      "about": "Qwen's editing model: strong at text in pictures and at edits with several images. Needs a big GPU.",
+      "about": "Alibaba's editing model: strong at changing text inside pictures and at combining several pictures. Needs a big graphics card.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/qwen_image_edit.md",
       "steps": [10, 50, 25], "gb": 3,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -106,8 +106,8 @@
       ]
     },
     {
-      "id": "flux2-klein-4b-edit", "feature": "edit", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B",
-      "about": "The small FLUX.2 also edits: quick, 4 steps, fits small GPUs. Shares its files with the Image model of the same name.",
+      "id": "flux2-klein-4b-edit", "feature": "edit", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B", "score": { "elo": 935, "board": "editing", "checked": "2026-12-24" },
+      "about": "Black Forest Labs' compact Klein model, for editing: quick, and fits smaller graphics cards. It shares its files with the Image model of the same name.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
@@ -119,8 +119,8 @@
       ]
     },
     {
-      "id": "flux2-klein-9b-edit", "feature": "edit", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B",
-      "about": "The bigger FLUX.2 Klein as an editor: more detail, needs more GPU memory.",
+      "id": "flux2-klein-9b-edit", "feature": "edit", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B", "score": { "elo": 1009, "board": "editing", "checked": "2026-12-24" },
+      "about": "Black Forest Labs' Klein model in its full size, for editing: fine detail, and it needs a fair amount of graphics card memory.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2.5,
       "main": { "slot": "diffusion_model", "folder": "diffusion_models",
