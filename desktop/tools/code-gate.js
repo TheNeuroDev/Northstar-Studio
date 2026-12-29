@@ -181,20 +181,26 @@ function config() {
 function expectedHost() {
   return String(config().publicHost || '').trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
 }
-// Who may use Code through the tailnet: allowedTailnetUsers in config\northstar.json, the same list and rule as the
-// gateway's (gw\agentguard.ps1 Test-Access). tailscale serve adds Tailscale-User-Login and removes any copy a client
-// sent; a tagged device has none. Empty list = every account your tailnet lets reach this PC (as before). At this PC
-// (local) nobody comes through tailscale serve, so the list doesn't apply there, as in the gateway.
+// Who may use Code through the tailnet: the same rule as the gateway's (gw\agentguard.ps1 Test-Access). tailscale serve
+// adds Tailscale-User-Login and removes any copy a client sent; a tagged device has none. By default only this PC's own
+// tailnet account gets in (the gateway writes it to config\tailnet-owner.txt from `tailscale status`); allowedTailnetUsers
+// in config\northstar.json adds accounts, and ["*"] lets in every account your tailnet lets reach this PC (as before
+// 2026-12-25). At this PC (local) nobody comes through tailscale serve, so none of this applies there, as in the gateway.
+function tailnetOwner() {
+  try { return fs.readFileSync(path.join(ROOT, 'config', 'tailnet-owner.txt'), 'utf8').replace(/^\uFEFF/, '').trim().toLowerCase(); } catch { return ''; }
+}
 function tailnetRefused(req) {
   if (local(req)) return '';
   const l = config().allowedTailnetUsers;
   const allow = (Array.isArray(l) ? l : l ? [l] : []).map(x => String(x).trim().toLowerCase()).filter(Boolean);
-  if (!allow.length) return '';
+  if (allow.includes('*')) return '';
   const login = (req.headers.get('tailscale-user-login') || '').trim().toLowerCase();
-  if (login && allow.includes(login)) return '';
-  return login ? `tailnet account ${login} is not in allowedTailnetUsers` : 'a tailnet device with no account (a tagged device)';
+  if (!login) return 'a tailnet device with no account (a tagged device)';
+  const owner = tailnetOwner();
+  if ((owner && login === owner) || allow.includes(login)) return '';
+  return owner ? `tailnet account ${login} is not this PC's owner and not in allowedTailnetUsers` : `tailnet account ${login}: this PC's own Tailscale account is not known yet, and the account is not in allowedTailnetUsers`;
 }
-const REFUSED = 'This account is not allowed to use Northstar on this PC. Its owner can add it to allowedTailnetUsers in config\\northstar.json.';
+const REFUSED = 'Only this PC\'s own Tailscale account may use Northstar through the tailnet. To let another account in, add it to allowedTailnetUsers in config\\northstar.json (or ["*"] for everyone on your tailnet).';
 function allowedOrigin(req) {
   const o = req.headers.get('origin'); if (!o) return null;
   if (local(req)) return o === pageOrigin(req) ? o : null;
