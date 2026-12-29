@@ -41,6 +41,7 @@ These rules are for this repo only. They apply to any AI that changes Northstar'
 **Done means seen working**
 - Add or update the test in `tests\` that proves the change. Run `powershell -ExecutionPolicy Bypass -File tests\run.ps1 fast` and report every step it skipped or failed. Parse-check each `.ps1` you touched.
 - Run `scripts\check-before-push.ps1` (scripts parse, JSON valid, secret and personal-info scan). If it can't run here, say so.
+- GitHub runs both (`check-before-push.ps1`, then `tests\run.ps1 fast` with the page tests in Edge) on a Windows runner for every PR and every push to `main` (`.github/workflows/tests.yml`). No Windows where you work? Push a `ci/<name>` branch to run them there. A red check on a PR means it isn't ready to merge.
 - Read your whole diff once (`git diff origin/main...HEAD`) for mistakes, leftover debug code and personal values.
 - Never say a test passed unless you ran it and saw it pass. Say "I'm not sure" instead of guessing. Keep docs in step (section 17).
 
