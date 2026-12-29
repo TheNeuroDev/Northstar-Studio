@@ -177,7 +177,7 @@ function Handle-Notify($ctx, $m, $path) {
             if ($data.ContainsKey('details')) { $n.details = [bool]$data['details']; $n.detailsSet = $true }
             if ($data.ContainsKey('server')) {
                 $sv = ([string]$data['server']).Trim().TrimEnd('/')
-                if ($sv -notmatch '^https://[^\s/]+(/[^\s]*)?$' -and $sv -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') { Send-Json $ctx 400 @{ error = 'The ntfy server must be an https:// address (plain http only on this PC).' }; return $true }
+                if ($sv -notmatch '^https://[^\s/]+(/[^\s]*)?$' -and $sv -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') { Send-Json $ctx 400 @{ error = 'The ntfy server must be an https:// address (plain http only on this computer).' }; return $true }
                 $n.server = $sv
             }
             if ($data.ContainsKey('topic')) {

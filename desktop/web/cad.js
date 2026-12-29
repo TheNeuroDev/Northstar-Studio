@@ -356,13 +356,13 @@ function cadSync() {   // called by syncComposer
   $('#cadHeadModel').textContent = mesh ? (mm ? mm.name : 'your mesh model') : 'CadQuery · your Chat model';
   $('#cadPromptHint').textContent = mesh ? (mm && mm.input === 'image' ? (cfg.cad.preview !== false ? 'This model works from a picture: pick one above, or describe it and a quick picture is made first.' : 'Optional with this model: it works from the picture above.') : 'Say what it is and what it looks like. Mesh models make shapes, not exact dimensions.')
     : 'Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.';
-  $('#cadFootHint').textContent = mesh ? (mm ? cadMeshUsual(mm) + ' ' : '') + 'Runs on your desktop\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
-    : 'Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your desktop\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
+  $('#cadFootHint').textContent = mesh ? (mm ? cadMeshUsual(mm) + ' ' : '') + 'Runs on your computer\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
+    : 'Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your computer\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
   if (mesh) {
     if (!cadMeshAsked) { cadMeshAsked = true; cadLoadMesh(); }
     $('#cadFromField').hidden = true; $('#cadParamsField').hidden = true; $('#cadPromptLabel').textContent = 'Describe it';
     T.cad.placeholder = 'A small dragon figurine sitting on a rock, wings folded';
-    setNote('#cadNote', cadMeshList && !cadMeshList.length ? 'No mesh model is set up on your desktop yet. None comes with the app: set one up and list it in config\\mesh-models.json (docs/INSTALL.md, step 6d).'
+    setNote('#cadNote', cadMeshList && !cadMeshList.length ? 'No mesh model is set up on your computer yet. None comes with the app: set one up and list it in config\\mesh-models.json (docs/INSTALL.md, step 6d).'
       : mm && !mm.ready ? `${mm.name} can't run yet: ${mm.problem}.` : '');
     return;
   }
@@ -386,7 +386,7 @@ function cadSync() {   // called by syncComposer
     }
   }
   if (cfg.mode === 'cad' && !cadModelsAsked) { cadModelsAsked = true; cadLoadModels(); }
-  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? 'The 3D Models engine is not installed on your desktop yet (run tools\\setup-cad.ps1 in the Northstar folder).' : '');
+  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? 'The 3D Models engine is not installed on your computer yet (run tools\\setup-cad.ps1 in the Northstar folder).' : '');
 }
 /* ----- the model that writes the parts: your Chat model, or any model you added (Manage > Models & files) ----- */
 // Nothing is bundled: the list is the GGUF files in your models folder. A picked model loads as the Chat model when

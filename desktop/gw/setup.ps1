@@ -65,7 +65,7 @@ function Setup-Checks {
 $PartRemoveScript = {
     param($ctx, [string[]]$dirs, [string]$label)
     $code = 200; $out = @{ ok = $true }
-    foreach ($d in $dirs) { try { [IO.Directory]::Delete($d, $true) } catch { $code = 500; $out = @{ error = "$label was only partly removed: a file is still in use. Restart the PC and it finishes by itself." } } }
+    foreach ($d in $dirs) { try { [IO.Directory]::Delete($d, $true) } catch { $code = 500; $out = @{ error = "$label was only partly removed: a file is still in use. Restart the computer and it finishes by itself." } } }
     Add-Type -AssemblyName System.Web.Extensions
     $res = $ctx.Response
     try {
@@ -196,7 +196,7 @@ function Test-RiskyChangeAllowed($req) {
 }
 function Send-OwnerOnly($ctx, $what) {
     Log "refused from another device or user: $what"
-    Send-Json $ctx 403 @{ error = "$what is only allowed at the PC that runs Northstar, by the Windows user it runs as (open http://127.0.0.1:1240 there). It loosens what Northstar may do on that PC, so a phone or another account can't. To allow it from every device, set `"ownerOnlySwitches`": false in config\northstar.json." }
+    Send-Json $ctx 403 @{ error = "$what is only allowed at the computer that runs Northstar, by the Windows user it runs as (open http://127.0.0.1:1240 there). It loosens what Northstar may do on that computer, so a phone or another account can't. To allow it from every device, set `"ownerOnlySwitches`": false in config\northstar.json." }
 }
 # The plan runs off the main loop: it reads scheduled tasks, users and tailscale, which takes a few seconds.
 $UninstallPlanScript = {
@@ -224,8 +224,8 @@ function Handle-Uninstall($ctx, $m, $path) {
     if ($data -isnot [System.Collections.IDictionary]) { Send-Json $ctx 400 @{ error = 'JSON object expected.' }; return $true }
     if ([string]$data['confirm'] -cne 'REMOVE') { Send-Json $ctx 400 @{ error = 'Type REMOVE to confirm.' }; return $true }
     if ($data.ContainsKey('deleteMyFiles') -and $data['deleteMyFiles'] -isnot [bool]) { Send-Json $ctx 400 @{ error = 'deleteMyFiles must be true or false.' }; return $true }
-    if (-not $here) { Send-Json $ctx 403 @{ error = 'Northstar can only be removed on the PC that runs it, by the Windows user it runs as.'; command = $UninstallCmd }; return $true }
-    if (-not $IsAdmin) { Send-Json $ctx 409 @{ error = 'Northstar runs without administrator rights, so it can''t remove itself from the page. Run the command in an administrator PowerShell on this PC, or double-click Uninstall.cmd in the repo.'; command = $UninstallCmd }; return $true }
+    if (-not $here) { Send-Json $ctx 403 @{ error = 'Northstar can only be removed on the computer that runs it, by the Windows user it runs as.'; command = $UninstallCmd }; return $true }
+    if (-not $IsAdmin) { Send-Json $ctx 409 @{ error = 'Northstar runs without administrator rights, so it can''t remove itself from the page. Run the command in an administrator PowerShell on this computer, or double-click Uninstall.cmd in the repo.'; command = $UninstallCmd }; return $true }
     if (-not (Test-Path -LiteralPath $file)) { Send-Json $ctx 409 @{ error = "$file is missing. Double-click Uninstall.cmd in the repo instead."; command = $UninstallCmd }; return $true }
     # A copy outside the engine folder does the work: the script deletes that folder and stops every PowerShell that runs
     # from it, this gateway included. Win32_Process.Create starts it outside the gateway's scheduled task, so stopping

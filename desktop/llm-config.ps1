@@ -393,7 +393,7 @@ function Test-McpAddon($name, $url, $cs) {
     $u = $null
     if (-not [Uri]::TryCreate([string]$url, [UriKind]::Absolute, [ref]$u)) { return 'Address: paste the full server address, starting with https://' }
     if ($u.UserInfo) { return 'Address: leave the user name and password out. Put a key in secrets instead (docs/SECRETS.md).' }
-    if ($u.Scheme -eq 'http' -and -not $u.IsLoopback) { return 'Address: use https:// (plain http is only allowed for a server on this PC).' }
+    if ($u.Scheme -eq 'http' -and -not $u.IsLoopback) { return 'Address: use https:// (plain http is only allowed for a server on this computer).' }
     if ($u.Scheme -notin 'https', 'http') { return 'Address: paste the full server address, starting with https://' }
     return ''
 }

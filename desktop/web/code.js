@@ -107,7 +107,7 @@ const Code = (() => {
   let wsStarting = null;
   function startWs() {
     return wsStarting || (wsStarting = (async () => {
-      toast('Starting the workspace on your desktop…', 'info', 3200);
+      toast('Starting the workspace on your computer…', 'info', 3200);
       try {
         await post('/gw/code/settings/start', {});
         for (let i = 0; i < 40 && !wsUp(); i++) { await sleep(1000); await refreshStatus(); }
@@ -139,7 +139,7 @@ const Code = (() => {
         if (id && id !== S.st.code_id) {
           if (!models.some(m => m.id === id)) await loadModels();
           const m = models.find(x => x.id === id);
-          if (!m) throw new Error('That model is not on the desktop any more. Pick another one.');
+          if (!m) throw new Error('That model is not on your computer any more. Pick another one.');
           await post('/gw/code/model', { gguf: m.file }); loadModels(); await refreshStatus();
         }
       } catch (e) { unqueue(); renderLoad(); return toast(e.message, 'error'); }
@@ -201,8 +201,8 @@ const Code = (() => {
     Object.assign(LD, { on: true, pct: 0, heard: false });
     const box = $('#wsLoad'); box.hidden = false; box.classList.remove('out');
     $('#wsLoadTitle').textContent = 'Opening ' + nameOf();
-    wsLoadSet(2, 'Connecting to your desktop'); Sky.start();
-    LD.slowT = setTimeout(() => { if (LD.on && !LD.heard) $('#wsLoadText').textContent = 'Still connecting. Your desktop is slow to answer.'; }, 20000);
+    wsLoadSet(2, 'Connecting to your computer'); Sky.start();
+    LD.slowT = setTimeout(() => { if (LD.on && !LD.heard) $('#wsLoadText').textContent = 'Still connecting. Your computer is slow to answer.'; }, 20000);
   }
   function wsLoadHide() {
     if (!LD.on) return;
@@ -369,8 +369,8 @@ const Code = (() => {
     const u = wsUrl(), note = $('#codeNote');
     const installed = isInstalled();
     note.hidden = true;
-    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on the desktop yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
-    else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace opens at this PC (http://127.0.0.1:1240) or from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
+    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on your computer yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
+    else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace opens at this computer (http://127.0.0.1:1240) or from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
     const grid = $('#projGrid'); grid.innerHTML = '';
@@ -793,13 +793,13 @@ const Code = (() => {
     $('#agNoFenceTitle').textContent = wall ? 'Let the agent work outside the Code folder' : 'Let file tools work outside the project';
     $('#agNoFenceNote').textContent = wall
       ? 'Dangerous. The agent runs as you instead of its own walled-off Windows user, so it can read, change or delete anything you can.'
-      : "Dangerous. The agent's file tools can read and edit files anywhere on this PC. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.";
+      : "Dangerous. The agent's file tools can read and edit files anywhere on this computer. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.";
     $('#agAdminRow').hidden = !wall; $('#agAdmin').checked = !!ag.admin; $('#agAdmin').disabled = !open;
     // Northstar itself without admin rights (the default install, tools\setup-no-admin.ps1): it has none to hand on.
     $('#agAdminNote').textContent = ag.gwadmin === false ? 'Northstar itself runs without administrator rights, so this switch gives the agent none. To change that, run Install.cmd -GatewayAsAdmin.'
       : open ? 'Most dangerous. The agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.'
       : 'Turn on the switch above first. Then this gives the agent your administrator rights too.';
-    $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on the desktop as administrator.'
+    $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on your computer as administrator.'
       : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
     $('#agFoldersBox').hidden = !wall;
@@ -808,7 +808,7 @@ const Code = (() => {
     if (!folders.length) fl.append(el('div', 'ag-empty', 'None. The agent can only use the Code folder.'));
     folders.forEach((f, i) => {
       const row = el('div', 'ag-row'), l = el('label', 'toggle'), sp = el('span');
-      sp.append(el('b', null, f.path), el('small', null, (f.exists ? '' : 'Not found on the desktop · ') + (f.write ? 'Can change files here' : 'Read only (switch on to let it change files)')));
+      sp.append(el('b', null, f.path), el('small', null, (f.exists ? '' : 'Not found on your computer · ') + (f.write ? 'Can change files here' : 'Read only (switch on to let it change files)')));
       const w = el('input'); w.type = 'checkbox'; w.checked = !!f.write;
       w.onchange = () => agSave({ folders: folders.map((x, j) => ({ path: x.path, write: j === i ? w.checked : x.write })) });
       const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + f.path); rm.innerHTML = IC.x;
@@ -823,10 +823,10 @@ const Code = (() => {
     if (!(ag.mcp || []).length) box.append(el('div', 'ag-empty', 'None yet. Add one to give the agent library docs, code search and more.'));
     for (const x of ag.mcp || []) {
       const row = el('div', 'ag-row'), l = el('label', 'toggle'), s = el('span');
-      const where = x.kind === 'local' ? 'Program on this PC: ' + (x.command || '') : (x.host || 'remote');
+      const where = x.kind === 'local' ? 'Program on this computer: ' + (x.command || '') : (x.host || 'remote');
       s.append(el('b', null, x.title || x.name), el('small', null, [where, x.asks ? 'asks before each use' : '', x.token ? 'key set' : ''].filter(Boolean).join(' · ')));
       const i = el('input'); i.type = 'checkbox'; i.checked = x.enabled;
-      i.onchange = async () => { if (i.checked && !await askOutside(x.title || x.name, x.host || 'a program on this PC')) { i.checked = false; return; } agSave({ mcp: { [x.name]: i.checked } }); };
+      i.onchange = async () => { if (i.checked && !await askOutside(x.title || x.name, x.host || 'a program on this computer')) { i.checked = false; return; } agSave({ mcp: { [x.name]: i.checked } }); };
       const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + (x.title || x.name)); rm.innerHTML = IC.x;
       rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ mcp_remove: x.name }); else { rm.classList.add('armed'); rm.title = 'Tap again to remove'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
       const kb = el('button', 'icon-btn ag-rm ag-key'); kb.type = 'button'; kb.innerHTML = IC.key; kb.title = x.token ? 'Change or remove its key' : 'Add a key';
@@ -885,7 +885,7 @@ const Code = (() => {
     const d = $('#mcpSheet'), err = $('#mcpErr'); err.hidden = true;
     d.close();   // one dialog at a time (the privacy question)
     const ok = add.command
-      ? await askDanger('Run a program for the agent?', `"${what}" will run on this PC as: ${add.command}`,
+      ? await askDanger('Run a program for the agent?', `"${what}" will run on this computer as: ${add.command}`,
         ["It runs with the agent's rights: outside the project folder, and with internet access if the program uses it.", 'Only add programs you trust. Its tools still ask you before each use.'])
       : await askOutside(what, who);
     if (!ok) { d.showModal(); return; }
@@ -1010,12 +1010,12 @@ const Code = (() => {
   $('#agFetchFree').onchange = danger(on => ({ webfetch_ask: !on }), 'Open web pages without asking?', 'The agent will open pages and links without waiting for you.',
     ['A web page can carry hidden instructions that try to trick the agent.', 'The address of a page can carry what the agent read (your code, files or notes) to that site, and nobody will see it first.']);
   $('#agBash').onchange = danger(on => ({ bash: on ? 'allow' : 'ask' }), 'Approve every shell command?', 'The agent will run shell commands without waiting for you.',
-    ["The project-folder fence only covers the agent's file tools. A shell command can read, change or delete files anywhere on this PC, including your settings and keys.",
+    ["The project-folder fence only covers the agent's file tools. A shell command can read, change or delete files anywhere on this computer, including your settings and keys.",
      'A web page, file or add-on can try to trick the agent into running a harmful command, and nobody will stop it.']);
   $('#agNoFence').onchange = async e => {
     const wall = ag && ag.sandbox, on = e.target.checked;
     if (on && !await askDanger(wall ? 'Take down the wall?' : 'Let file tools leave the project?',
-      wall ? 'The agent will run as you instead of its own walled-off Windows user.' : 'The agent will be able to read and edit files anywhere on this PC.',
+      wall ? 'The agent will run as you instead of its own walled-off Windows user.' : 'The agent will be able to read and edit files anywhere on this computer.',
       ['It can then read, change or delete anything you can: other projects, your documents, your Northstar settings and your keys.', 'A web page, file or add-on can try to trick the agent into reading or changing them.'])) { e.target.checked = false; return; }
     agSave({ fence: !on });
   };
@@ -1051,7 +1051,7 @@ const Code = (() => {
     const list = $('#setList');
     if (!all) return;
     const ps = all.projects.slice().sort((a, b) => b.modified - a.modified);
-    $('#setMeta').textContent = `${ps.length} project${ps.length === 1 ? '' : 's'} · ${fmtBytes(all.bytes)} used${all.free != null ? ' · ' + fmtBytes(all.free) + ' free on the desktop' : ''}`;
+    $('#setMeta').textContent = `${ps.length} project${ps.length === 1 ? '' : 's'} · ${fmtBytes(all.bytes)} used${all.free != null ? ' · ' + fmtBytes(all.free) + ' free on your computer' : ''}`;
     if (!ps.length) list.innerHTML = '<div class="pane-empty"><b>No projects yet</b>New project makes the first one.</div>';
     else {
       const frag = document.createDocumentFragment();
@@ -1142,7 +1142,7 @@ const Code = (() => {
     const n = picked2.size; if (!n) return;
     const names = [...picked2];
     const list = n === 1 ? names[0] : n <= 4 ? `${n} projects (${names.join(', ')})` : `${n} projects (${names.slice(0, 3).join(', ')} and ${n - 3} more)`;
-    $('#setConfirmText').textContent = `Delete ${list} from the desktop for good? There's no trash, so download first if you want a copy.`;
+    $('#setConfirmText').textContent = `Delete ${list} from your computer for good? There's no trash, so download first if you want a copy.`;
     $('#setConfirm').hidden = false; $('#setYes').focus();
   };
   $('#setNo').onclick = () => { $('#setConfirm').hidden = true; };
@@ -1159,7 +1159,7 @@ const Code = (() => {
     finally { $('#setYes').disabled = false; $('#setConfirm').hidden = true; }
     await loadSet(); load();
   };
-  $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast(`Open ${BRAND.appName} at this PC (http://127.0.0.1:1240) or from its tailnet address to manage projects.`, 'info'); };
+  $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast(`Open ${BRAND.appName} at this computer (http://127.0.0.1:1240) or from its tailnet address to manage projects.`, 'info'); };
   // A different project opened in the workspace: start its tabs fresh.
   let lastProj = null;
   function projChanged() { const p = wsProject(); if (p === lastProj || editDirty()) return;   // unsaved typing in Preview > Edit waits for Save or Cancel

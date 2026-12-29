@@ -200,7 +200,7 @@ function tailnetRefused(req) {
   if ((owner && login === owner) || allow.includes(login)) return '';
   return owner ? `tailnet account ${login} is not this PC's owner and not in allowedTailnetUsers` : `tailnet account ${login}: this PC's own Tailscale account is not known yet, and the account is not in allowedTailnetUsers`;
 }
-const REFUSED = 'Only this PC\'s own Tailscale account may use Northstar through the tailnet. To let another account in, add it to allowedTailnetUsers in config\\northstar.json (or ["*"] for everyone on your tailnet).';
+const REFUSED = 'Only this computer\'s own Tailscale account may use Northstar through the tailnet. To let another account in, add it to allowedTailnetUsers in config\\northstar.json (or ["*"] for everyone on your tailnet).';
 function allowedOrigin(req) {
   const o = req.headers.get('origin'); if (!o) return null;
   if (local(req)) return o === pageOrigin(req) ? o : null;

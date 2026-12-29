@@ -119,7 +119,7 @@ def ask_llm(messages: list[dict], job: Job, timeout: float, label: str = "Writin
     otherwise think for several minutes before it writes the first line of the script."""
     base = os.environ.get("NORTHSTAR_CAD_LLM", "http://127.0.0.1:8099/v1").rstrip("/")
     if not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", base):
-        raise RuntimeError("the Chat model address must be on this PC (127.0.0.1)")
+        raise RuntimeError("the Chat model address must be on this computer (127.0.0.1)")
     body = {"model": os.environ.get("NORTHSTAR_CAD_MODEL", "northstar-chat"), "messages": messages,
             "temperature": 0.2, "max_tokens": 6000, "stream": True}
     if not think:

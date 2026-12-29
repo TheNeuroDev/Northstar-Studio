@@ -181,7 +181,7 @@ $PickerScript = {
         if ($source -eq 'none') {
             $out = [ordered]@{ source = 'none'; vram_gb = $vram; free = $freeBytes; picks = @()
                 families = @(foreach ($f in @($rules['families'])) { if ([string]$f['feature'] -eq $feature) { [ordered]@{ id = [string]$f['id']; label = [string]$f['label']; about = [string]$f['about']; doc = [string]$f['doc']; ok = $false; why = '' } } })
-                error = "Couldn't reach Hugging Face or ModelScope. Check the PC's internet connection and try again." }
+                error = "Couldn't reach Hugging Face or ModelScope. Check the computer's internet connection and try again." }
         } else {
             $at = Get-Date
             foreach ($p in $res.picks) { $p['source'] = $source; $p['link'] = $(if ($source -eq 'huggingface') { "https://huggingface.co/$($p.repo)" } else { "https://modelscope.cn/models/$($p.repo)" }); $p['at'] = $at }

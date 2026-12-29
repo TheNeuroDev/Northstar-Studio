@@ -24,7 +24,7 @@ function Gpu {
 
 $st = Get '/gw/status'
 if ($st.busy -gt 0 -or $st.answering -gt 0 -or ($st.switching -and $st.switching.stage -notin 'done', 'error')) { Write-Host 'Northstar is busy (a job, an answer or a switch). Try again when it is idle.'; exit 1 }
-if ($st.installed -and ($st.installed.voice -eq $false -or $st.installed.speech -eq $false)) { Write-Host 'Talk is not fully installed: run tools\setup-audio.ps1 on the desktop.'; exit 1 }
+if ($st.installed -and ($st.installed.voice -eq $false -or $st.installed.speech -eq $false)) { Write-Host 'Talk is not fully installed: run tools\setup-audio.ps1 on your computer.'; exit 1 }
 $before = @{ engine = $st.engine; profile = $st.profile }
 Write-Host "Loaded before: $($st.engine)$(if ($st.profile) { " ($($st.profile))" })"
 
@@ -38,14 +38,14 @@ while ((Get-Date) -lt $end) {
     Start-Sleep -Seconds 3
 }
 Check $ready 'Talk loads: the voice engine and the Chat model run together'
-if (-not $ready) { Write-Host 'See logs\voice-server.log and logs\llama-server.log on the host PC.'; exit 1 }
+if (-not $ready) { Write-Host 'See logs\voice-server.log and logs\llama-server.log on the host computer.'; exit 1 }
 $end = (Get-Date).AddSeconds(90)
 while ((Get-Date) -lt $end -and (Get '/gw/status').speech -ne 'ready') { Start-Sleep -Seconds 1 }
 Check ((Get '/gw/status').speech -eq 'ready') 'the CPU speech server (hearing + Kokoro) is up beside it'
-if ((Get '/gw/status').speech -ne 'ready') { Write-Host 'See logs\speech-server.log on the host PC.'; exit 1 }
+if ((Get '/gw/status').speech -ne 'ready') { Write-Host 'See logs\speech-server.log on the host computer.'; exit 1 }
 $g = Gpu
 if ($g) { Write-Host ("  GPU {0}: {1:N1} of {2:N1} GB used with both loaded ({3:N1} GB free)" -f $g.name, ($g.used / 1024), ($g.total / 1024), (($g.total - $g.used) / 1024)) }
-else { Write-Host '  VRAM: run this on the host PC (nvidia-smi) to see it' }
+else { Write-Host '  VRAM: run this on the host computer (nvidia-smi) to see it' }
 
 # 2. Speech: one 15-word sentence, cold then warm.
 $line = 'The quick brown fox jumps over the lazy dog while the sun sets behind the hills.'

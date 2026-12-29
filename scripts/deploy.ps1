@@ -165,7 +165,7 @@ Get-ChildItem $DR\skills -File | Copy-Item -Destination "`$b\skills\" -ErrorActi
     if ($Local) { Copy-Item -LiteralPath $zip "$DR\archive\incoming-$stamp.zip" -Force }
     else {
         & $Scp -q -o BatchMode=yes $zip "${DesktopHost}:$($DR -replace '\\', '/')/archive/incoming-$stamp.zip"
-        if ($LASTEXITCODE) { throw 'copy to the desktop failed; nothing changed on the live site' }
+        if ($LASTEXITCODE) { throw 'copy to the host computer failed; nothing changed on the live site' }
     }
     $placed = Remote @"
 `$z = '$DR\archive\incoming-$stamp.zip'; `$x = '$DR\archive\incoming-$stamp'

@@ -80,10 +80,10 @@ const MODES = [
   { key: 'cad', label: '3D Models', icon: IC.cad, go: 'Make 3D model', verb: '3D model' }
 ];
 const HERO = {
-  image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your desktop and waits for you in your gallery.'],
+  image: ['Make light<br><em>out of words.</em>', 'Describe a scene and press Generate. Every image is saved to your computer and waits for you in your gallery.'],
   edit: ['Change anything,<br><em>keep the rest.</em>', 'Pick an image, say what should change, and the model repaints just that part.'],
   video: ['Set it<br><em>in motion.</em>', 'Describe a shot, or start from one of your images, and the model turns it into a short clip. Video needs the strongest GPU.'],
-  voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your desktop.'],
+  voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your computer.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
   clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.'],
   cad: ['Turn ideas<br><em>into objects.</em>', 'Describe a part in plain words and your Chat model writes it as CAD code: exact sizes, STEP for CAD, STL or 3MF for printing, and a dimension you change rebuilds in seconds. Or use your own text-to-3D model for organic shapes, as a mesh.']
@@ -147,7 +147,7 @@ const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fi
 const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
 const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;
 const CLIP_SOURCES =[['link', 'YouTube link'], ['file', 'Upload a video']];
-const CLIP_SOURCE_NOTE = { link: 'the desktop downloads it', file: 'from this device, up to 4 GB' };
+const CLIP_SOURCE_NOTE = { link: 'your computer downloads it', file: 'from this device, up to 4 GB' };
 const CLIP_EXT = /\.(mp4|mov|m4v|mkv|webm|avi)$/i;
 const CLIP_MAX = 4 * 1024 ** 3;
 // A YouTube video link the gateway accepts (watch, youtu.be, Shorts, live).
@@ -373,9 +373,9 @@ const PLAIN_ERRORS = [
   [/being used by another process|file is in use|sharing violation/i, 'That file is still open somewhere, maybe playing on another device. Close it and try again.'],
   [/out of memory|\boom\b|cudaMalloc failed|failed to allocate/i, "The GPU ran out of memory. Close games or other GPU apps (or unload with the power button), then try again."],
   [/llama-server exited|chat model stopped while answering/i, 'The chat model stopped unexpectedly. Press Regenerate to try again.'],
-  [/not enough space|no space left|disk (is )?full/i, "Your desktop's disk is full. Free some space, then try again."],
+  [/not enough space|no space left|disk (is )?full/i, "Your computer's disk is full. Free some space, then try again."],
   [/no connection could be made|actively refused|connection refused|econnrefused|unable to connect to the remote server/i, "The model isn't running right now. Load it (open its mode, or the power button), then try again."],
-  [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on the desktop. Try again. If it keeps happening, the details are in the desktop log.'],
+  [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on your computer. Try again. If it keeps happening, the details are in the Northstar log.'],
 ];
 function plainError(msg) { const s = String(msg || ''); for (const [re, say] of PLAIN_ERRORS) if (re.test(s)) return say; return s; }
 function toast(msg, kind = 'ok', ms = 3600, action) {

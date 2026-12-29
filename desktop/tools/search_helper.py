@@ -195,19 +195,19 @@ def url_problem(url, resolve=False):
         return 'Addresses with a user name or password are not opened.'
     try:
         if ip_blocked(host):
-            return 'Addresses on this PC, your home network or your tailnet are not opened.'
+            return 'Addresses on this computer, your home network or your tailnet are not opened.'
         return ''   # a public IP address
     except ValueError:
         pass
     if '.' not in host or BLOCKED_NAMES.search(host.rstrip('.')):
-        return 'Addresses on this PC, your home network or your tailnet are not opened.'
+        return 'Addresses on this computer, your home network or your tailnet are not opened.'
     if resolve:
         try:
             infos = socket.getaddrinfo(host, port or (443 if u.scheme == 'https' else 80), proto=socket.IPPROTO_TCP)
         except OSError:
             return f"Couldn't find the site {host}."
         if any(ip_blocked(i[4][0].split('%')[0]) for i in infos):
-            return 'That name points to an address on this PC or your home network, so it is not opened.'
+            return 'That name points to an address on this computer or your home network, so it is not opened.'
     return ''
 
 
@@ -443,7 +443,7 @@ class Services:
         if not exe:
             raise ValueError('Tor is not installed: run tools\\setup-search.ps1.')
         if port_open(TOR_PORT):
-            raise ValueError(f'Port {TOR_PORT} on this PC is taken by another program, so Tor could not start.')
+            raise ValueError(f'Port {TOR_PORT} on this computer is taken by another program, so Tor could not start.')
         data = os.path.join(self.dir, 'tor-data')
         os.makedirs(data, exist_ok=True)
         rc = os.path.join(self.dir, 'torrc')
@@ -485,7 +485,7 @@ class Services:
         if not src:
             raise ValueError('SearXNG is not installed: run tools\\setup-search.ps1.')
         if port_open(self.searx_port):
-            raise ValueError(f'Port {self.searx_port} on this PC is taken by another program, so SearXNG could not start.')
+            raise ValueError(f'Port {self.searx_port} on this computer is taken by another program, so SearXNG could not start.')
         yml = os.path.join(self.dir, 'settings.yml')
         with open(yml, 'w', encoding='utf-8') as f:
             f.write(searx_settings(s, secrets.token_hex(32)))
