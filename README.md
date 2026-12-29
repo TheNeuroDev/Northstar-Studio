@@ -104,7 +104,7 @@ Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
 
 > **Why "Unblock"?** Windows marks files downloaded from the internet. Because `Install.cmd` is a plain script, which can't carry a publisher's signature, Windows would then warn "Unknown publisher" before it runs. Unblocking the ZIP before you extract it removes that mark, so the warning doesn't appear. Skipped it? Click **Run** (or **More info**, then **Run anyway**). The whole installer is [`Install.cmd`](Install.cmd) and [`scripts/install.ps1`](scripts/install.ps1), if you'd like to read it first.
 
-1. Download the newest ZIP from [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases), or **Code > Download ZIP** at the top of this page.
+1. Click **Code > Download ZIP** at the top of this page. (When a version is published under [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases), its ZIP and `SHA256SUMS.txt` are there too.)
 2. Right-click the ZIP > **Properties** > tick **Unblock** > **OK**.
 3. Extract it to a folder you'll keep.
 4. Double-click **`Install.cmd`** and click **Yes** when Windows asks for administrator rights.
@@ -185,7 +185,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 </details>
 
 - [`CHANGELOG.md`](CHANGELOG.md): one line per change, newest first.
-- [`docs/`](docs): install, models, secrets, security, troubleshooting and phone testing guides.
+- [`docs/`](docs): install, models, secrets, security, troubleshooting, phone testing and [releasing](docs/RELEASING.md) guides.
 
 ## Thanks
 
