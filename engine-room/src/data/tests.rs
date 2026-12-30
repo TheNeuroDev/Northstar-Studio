@@ -80,6 +80,10 @@ fn a_damaged_database_is_put_aside_and_the_newest_good_copy_comes_back() {
     std::fs::remove_dir_all(h.0.join("Data/backups")).unwrap();
     h.write("Data/northstar.db", "gone");
     assert!(h.open().notices()[0].contains("a new one was started"));
+    // Every copy is damaged as well: the same, and the start after that finds nothing wrong.
+    h.write("Data/backups/northstar-9999999999999.db", "no database at all");
+    h.write("Data/northstar.db", "gone");
+    assert!(h.open().notices()[0].contains("a new one was started") && h.open().notices().is_empty());
 }
 #[test]
 fn the_last_seven_copies_stay_and_a_newer_database_is_left_alone() {
