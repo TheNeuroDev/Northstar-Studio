@@ -147,9 +147,10 @@ impl Data {
         if turn.0 > gone { self.undelete(&t, &id)?; } // still open on another device, and saved there again
         self.behind(&t, &format!("chats/{id}"))?;
         t.commit()?;
+        let name = format!("chats/{id}");
         self.turns()?.insert(id, (turn.0, gone));
         drop(c);
-        self.write_changed()?;
+        self.write_changed(&[name])?;
         Ok(true)
     }
     /// They wait in Recently deleted for 30 days.
@@ -161,9 +162,10 @@ impl Data {
         let t = c.transaction()?;
         for id in &ids { if t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))? > 0 { self.behind(&t, &format!("chats/{id}"))?; } }
         t.commit()?;
+        let names: Vec<String> = ids.iter().map(|id| format!("chats/{id}")).collect();
         { let mut l = self.turns()?; for id in ids.into_iter().filter(|i| good_id(i)) { l.entry(id.clone()).or_default().1 = turn.0; } }
         drop(c);
-        self.write_changed()
+        self.write_changed(&names)
     }
     /// It came back: a slower save from before the delete doesn't delete it again.
     pub fn came_back(&self, id: &str) -> Res<()> { if let Some(t) = self.turns()?.get_mut(id) { t.1 = 0; } Ok(()) }

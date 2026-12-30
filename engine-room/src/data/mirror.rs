@@ -24,15 +24,16 @@ impl Data {
     pub fn waiting(&self) -> Res<Vec<String>> { Ok(self.db()?.prepare_cached("SELECT name FROM old_files WHERE stale = 1 ORDER BY name")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?) }
 
     /// Writes every old file that is behind. One that can't be written now is tried again later; the store has it in any case.
-    pub fn write_old(&self) -> Res<()> { self.held()?.clear(); self.write_these() }
-    /// After a save: the same, but a file that was in use a moment ago waits for the next look (once a minute). It would hold up every save.
-    pub fn write_changed(&self) -> Res<()> { self.write_these() }
+    pub fn write_old(&self) -> Res<()> { self.held()?.clear(); self.write_these(None) }
+    /// After a change: only what it changed. What else is behind waits for the next look (once a minute), and so does one of these that was in
+    /// use a moment ago: no save is held up by an old file that has nothing to do with it, or twice by the same one.
+    pub fn write_changed(&self, names: &[String]) -> Res<()> { self.write_these(Some(names)) }
     fn held(&self) -> Res<std::sync::MutexGuard<'_, std::collections::HashSet<String>>> { self.held.lock().map_err(|_| Fault("the store is not usable any more".into())) }
-    fn write_these(&self) -> Res<()> {
+    fn write_these(&self, mut only: Option<&[String]>) -> Res<()> {
         for _ in 0..2 { // a second time when reading one brought up another
             let mut read = false;
             for name in self.waiting()? {
-                if self.held()?.contains(&name) { continue; }
+                if only.is_some_and(|l| !l.contains(&name)) || self.held()?.contains(&name) { continue; }
                 let _one = self.writing.lock().map_err(|_| Fault("the store is not usable any more".into()))?; // never an older version over a newer one
                 match self.write_one(&name) {
                     Ok(r) => read |= r,
@@ -40,6 +41,7 @@ impl Data {
                 }
             }
             if !read { break; }
+            only = None;
         }
         Ok(())
     }
@@ -55,7 +57,10 @@ impl Data {
         let before = mark();
         let stamps = match name.strip_prefix("chats/") { Some(id) => self.write_chat(id), None if name == "memory.json" => self.write_memory(), None => self.write_gallery() }?;
         let c = self.db()?;
-        if mark() != before { return Ok(read); } // changed meanwhile: whoever changed it writes it again
+        if mark() != before { // changed meanwhile: whoever changed it writes it again, and has to know that this file is ours
+            for (n, s) in stamps { c.execute("INSERT INTO old_files(name, stamp) VALUES(?1, ?2) ON CONFLICT(name) DO UPDATE SET stamp = excluded.stamp", (&n, &s))?; }
+            return Ok(read);
+        }
         for (n, s) in stamps { old::saw(&c, &n, &s)?; }
         c.execute("UPDATE old_files SET stale = 0 WHERE name = ?1", [name])?;
         Ok(read)

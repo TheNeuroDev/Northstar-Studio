@@ -382,6 +382,9 @@ fn old_files_in_use_hold_up_no_other_save() {
     let id = |i: usize| format!("c_held{i:05}");
     for i in 0..5 { d.save_chat(chat(&id(i), &["a"]).to_string().as_bytes()).unwrap(); }
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::rename(&p, h.0.join(id(i))).unwrap(); std::fs::create_dir_all(p.join("x")).unwrap(); d.save_chat(chat(&id(i), &["a", "b"]).to_string().as_bytes()).unwrap(); }
+    drop(d);
+    let d = h.open(); // not even the first save after a start
+    d.save_chat(chat(&id(1), &["a", "b", "b"]).to_string().as_bytes()).unwrap(); // this one meets its own
     let t = std::time::Instant::now();
     d.save_chat(chat("c_another001", &["b"]).to_string().as_bytes()).unwrap();
     d.save_chat(chat(&id(1), &["a", "b", "c"]).to_string().as_bytes()).unwrap();
@@ -391,6 +394,23 @@ fn old_files_in_use_hold_up_no_other_save() {
     assert_eq!(d.waiting().unwrap().len(), 5);
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::remove_dir_all(&p).unwrap(); std::fs::rename(h.0.join(id(i)), &p).unwrap(); }
     d.write_old().unwrap();
+    current(&d);
+}
+/// Many saves of one chat at once: the file that one of them has just written is no other program's, so there is no "(other version)".
+#[test]
+fn overlapping_saves_are_not_taken_for_another_program() {
+    let h = home();
+    let d = moved(&h);
+    let say: Vec<String> = (0..40).map(|i| format!("{i}")).collect();
+    std::thread::scope(|s| for n in 1..=say.len() {
+        let (d, l) = (&d, &say[..n]);
+        s.spawn(move || { let t = chats::Turn::next(); d.save_chat_at(chat("c_overlap001", &l.iter().map(String::as_str).collect::<Vec<_>>()).to_string().as_bytes(), t).unwrap(); });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    });
+    d.write_old().unwrap();
+    let list: Value = serde_json::from_str(&d.chat_list().unwrap()).unwrap();
+    assert_eq!(list["chats"].as_array().unwrap().len(), 2, "{:?}", d.notices());
+    assert_eq!(d.chat("c_overlap001", false).unwrap().unwrap().0["messages"].as_array().unwrap().len(), 40);
     current(&d);
 }
 /// A chats folder that is suddenly empty is a mishap, not a hundred deletes.
