@@ -32,6 +32,8 @@ fn main() {
     me.note(&format!("starts {}", json!({ "args": a[1..], "cuda": env("CUDA_VISIBLE_DEVICES"), "vulkan": env("GGML_VK_VISIBLE_DEVICES"), "offline": env("HF_HUB_OFFLINE"), "door": env("NORTHSTAR_DOOR_KEY") })));
     if me.set("child") == true { std::process::Command::new(std::env::current_exe().unwrap()).arg("--sleep").spawn().unwrap(); }
     if let Some(why) = me.set("refuse").as_str() { std::thread::sleep(Duration::from_millis(me.ms("load_ms", 50))); println!("load: {why}"); std::process::exit(1); }
+    // Another program was faster: only at the first start.
+    if me.set("taken") == true && std::fs::read_to_string(me.home.join("stand-in.log")).unwrap().matches(" starts ").count() == 1 { println!("couldn't bind HTTP server socket"); std::process::exit(1); }
     let l = match TcpListener::bind(("127.0.0.1", port.unwrap().parse().unwrap())) { Ok(l) => l, Err(e) => { println!("couldn't bind: {e}"); std::process::exit(1); } };
     for s in l.incoming().flatten() { let me = me.clone(); std::thread::spawn(move || { let _ = serve(&me, s); }); }
 }
