@@ -59,9 +59,10 @@ impl Data {
         Ok(j)
     }
     pub fn job(&self, id: &str) -> Res<Option<Job>> { one(&*self.db()?, id) }
-    pub fn job_ask(&self, id: &str) -> Res<Value> {
+    /// None: what is written there can't be read any more. An error is the store's, and says nothing about the job.
+    pub fn job_ask(&self, id: &str) -> Res<Option<Value>> {
         let t: Option<String> = self.db()?.query_row("SELECT ask FROM jobs WHERE owner = ?1 AND id = ?2", (ME, id), |r| r.get(0)).optional()?;
-        t.and_then(|t| json::read(t.as_bytes())).map(|v| v.0).ok_or_else(|| Fault(format!("what job {id} asked for can't be read")))
+        Ok(t.and_then(|t| json::read(t.as_bytes())).map(|v| v.0))
     }
     /// What is still to be made, the next one first.
     pub fn line(&self) -> Res<Vec<Job>> {

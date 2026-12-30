@@ -418,3 +418,44 @@ async fn freed_in_the_moment_a_job_is_done() {
         assert_eq!((m.job(n).state, m.entries().len()), (State::Done, n as usize), "it stays made, once");
     }
 }
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_that_fails_for_a_while_loses_no_job_and_makes_none_twice() {
+    let m = room(json!({ "load_ms": 300, "job_ms": 300 }));
+    let under_way = async |n: u32| for _ in 0..400 { if m.job(n).state == State::Running { return; } tokio::time::sleep(Duration::from_millis(5)).await; };
+    let sql = |t: &str| m.e.data.db().unwrap().execute_batch(t).unwrap();
+    // What it asked for can't be read for a while: that is no reason to give it up.
+    m.ask(1, "fast").await;
+    sql("ALTER TABLE jobs RENAME COLUMN ask TO away");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(m.job(1).state.open(), "{:?}", m.job(1));
+    sql("ALTER TABLE jobs RENAME COLUMN away TO ask");
+    assert_eq!(m.ends(1).await.state, State::Done);
+    // Nothing can be written while it is being made, and for a while after that.
+    m.ask(2, "fast").await;
+    m.ask(3, "fast").await;
+    under_way(2).await;
+    sql("CREATE TRIGGER full BEFORE UPDATE ON jobs BEGIN SELECT RAISE(FAIL, 'made up trouble'); END");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(m.job(2).state.open() && m.job(3).state.open(), "{:?} {:?}", m.job(2), m.job(3));
+    sql("DROP TRIGGER full");
+    for n in 2..=3 { assert_eq!(m.ends(n).await.state, State::Done); }
+    // Its files are on the disk, and only the last word can't be written: it isn't made a second time.
+    let before = m.did("makes");
+    sql("CREATE TRIGGER last BEFORE UPDATE ON jobs WHEN NEW.state = 'done' BEGIN SELECT RAISE(FAIL, 'made up trouble'); END");
+    m.ask(4, "fast").await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(m.job(4).state.open(), "{:?}", m.job(4));
+    sql("DROP TRIGGER last");
+    assert_eq!(m.ends(4).await.state, State::Done);
+    assert_eq!(m.did("makes"), before + 1);
+    // A person's stop holds, also when it can't be written down at once.
+    m.ask(5, "fast").await;
+    under_way(5).await;
+    sql("CREATE TRIGGER stop BEFORE UPDATE ON jobs WHEN NEW.state = 'stopped' BEGIN SELECT RAISE(FAIL, 'made up trouble'); END");
+    let _ = m.e.stop_job(id(5)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    sql("DROP TRIGGER stop");
+    assert_eq!(m.ends(5).await.state, State::Stopped);
+    m.quiet().await;
+    assert_eq!(m.entries().len(), 4);
+}

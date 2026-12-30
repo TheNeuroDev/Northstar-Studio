@@ -71,11 +71,13 @@ pub struct Keeper {
     speech_say: (&'static str, String),
     awake: Option<platform::Awake>,
     line: Vec<Job>,
+    /// Stopped by a person, and the store could not write that down yet.
+    ended: Vec<String>,
 }
 
 impl Keeper {
     pub fn new(e: Arc<Engines>, tx: mpsc::UnboundedSender<Msg>, seen: watch::Sender<Arc<Seen>>, stopped: bool) -> Keeper {
-        Keeper { e, tx, seen, running: Vec::new(), loaded: None, moving: None, turn: 0, working: None, wish: None, holds: Vec::new(), stopped, trouble: None, silent: 0, probed: Instant::now(), rest: None, speech: None, speech_say: ("off", String::new()), awake: None, line: Vec::new() }
+        Keeper { e, tx, seen, running: Vec::new(), loaded: None, moving: None, turn: 0, working: None, wish: None, holds: Vec::new(), stopped, trouble: None, silent: 0, probed: Instant::now(), rest: None, speech: None, speech_say: ("off", String::new()), awake: None, line: Vec::new(), ended: Vec::new() }
     }
     pub async fn keep(mut self, mut rx: mpsc::UnboundedReceiver<Msg>) {
         self.look().await;
@@ -218,6 +220,7 @@ impl Keeper {
         if self.wish.as_ref().is_some_and(|w| w.holder.is_none() && w.until < Instant::now()) { self.wish = None; }
         if self.rest.is_some_and(|t| t.elapsed() < REST) { self.publish(); return; }
         self.rest = None;
+        if let Err(e) = self.left_over().await { self.not_now(&e); return; }
         let job = self.line.iter().find(|j| matches!(j.state, State::Waiting | State::Loading));
         let need = job.and_then(Job::need);
         // A job whose need can't be read any more would hold up all the others.
@@ -241,6 +244,17 @@ impl Keeper {
     }
     /// The settings of a language model can have changed since it was loaded.
     fn same_as_set(&self, n: &Need) -> bool { !n.talks() || self.loaded == Some(Need::Talk) || spec::of(&self.e.root, &self.e.card, n).is_ok_and(|s| spec::same(&s) == self.same()) }
+    /// A job that is under way in the store, and nobody works on it: the store failed when it ended. As after a crash.
+    async fn left_over(&mut self) -> Result<(), Fault> {
+        let mine = self.working.as_ref().map(|w| w.id.clone());
+        if !self.line.iter().any(|j| matches!(j.state, State::Running | State::Saving) && Some(&j.id) != mine.as_ref()) { return Ok(()); }
+        let ended = self.ended.clone();
+        let done = self.store(move |d| { for i in ended { d.move_job(&i, State::Stopped, |_| {})?; } d.pick_up_jobs(mine.as_deref()) }).await?;
+        self.ended.clear();
+        for j in done { self.e.tell(Event::Made(j)); }
+        self.look().await;
+        Ok(())
+    }
     fn not_now(&mut self, e: &Fault) { log::line(&format!("the waiting list: {e}")); self.rest = Some(Instant::now()); self.publish(); }
 
     /// Puts something else on the card (None: nothing), in a task of its own.
@@ -298,14 +312,14 @@ impl Keeper {
         tokio::spawn(async move {
             let d = e.data.clone();
             let i = id.clone();
-            let begun = tokio::task::spawn_blocking(move || Ok::<_, Fault>((d.move_job(&i, State::Running, |j| { let n = j.tries() + 1; j.body.insert("tries".into(), n.into()); j.body.insert("started".into(), crate::data::now().into()); })?, d.job_ask(&i)))).await;
+            let begun = tokio::task::spawn_blocking(move || { let ask = d.job_ask(&i)?; Ok::<_, Fault>((d.move_job(&i, State::Running, |j| { let n = j.tries() + 1; j.body.insert("tries".into(), n.into()); j.body.insert("started".into(), crate::data::now().into()); })?, ask)) }).await;
             let done = match begun {
-                Ok(Ok((Some(job), Ok(ask)))) => {
+                Ok(Ok((Some(job), Some(ask)))) => {
                     let made = tokio::select! { m = work::make(&e.data, &job, ask, &at, &model, &e.progress, &stop) => m, () = async { let _ = ended.wait_for(Option::is_some).await; } => work::End::Hangs(String::new()) };
                     finish(&e, job, made).await
                 }
                 Ok(Ok((None, _))) => Done::Stopped { clean: true },
-                Ok(Ok((Some(_), Err(f)))) => { let (d, i, t) = (e.data.clone(), id.clone(), f.0.clone()); let j = tokio::task::spawn_blocking(move || d.fail_job(&i, "What was asked for can't be read any more.")).await; Done::Failed(j.ok().and_then(Result::ok).flatten(), t) }
+                Ok(Ok((Some(_), None))) => { let why = "What was asked for can't be read any more."; let (d, i) = (e.data.clone(), id.clone()); let j = tokio::task::spawn_blocking(move || d.fail_job(&i, why)).await; Done::Failed(j.ok().and_then(Result::ok).flatten(), why.into()) }
                 Ok(Err(f)) => Done::NotNow(f.0),
                 Err(_) => Done::NotNow("the store did not answer".into()),
             };
@@ -327,8 +341,8 @@ impl Keeper {
                 match self.store(move |d| d.fail_job(&i, &t)).await { Ok(j2) => if let Some(j) = j2.or(j) { self.e.tell(Event::Failed(j, why)); }, Err(e) => self.not_now(&e) }
                 end = true;
             }
-            Done::Stopped { clean } => { end = !clean; let i = id.clone(); let r = if !matches!(after, After::Stop) { self.behind(&i).await } else { self.store(move |d| d.move_job(&i, State::Stopped, |_| {}).map(|_| ())).await }; if let Err(e) = r { self.not_now(&e); } }
-            Done::NotNow(t) => { let _ = self.behind(&id).await; self.not_now(&Fault(t)); }
+            Done::Stopped { clean } => { end = !clean; let i = id.clone(); let r = if !matches!(after, After::Stop) { self.behind(&i).await } else { self.store(move |d| d.move_job(&i, State::Stopped, |_| {}).map(|_| ())).await }; if let Err(e) = r { if matches!(after, After::Stop) { self.ended.push(id.clone()); } self.not_now(&e); } }
+            Done::NotNow(t) => self.not_now(&Fault(t)),
         }
         self.look().await;
         let free = matches!(after, After::Off); // also when it was done in that very moment
@@ -406,9 +420,10 @@ async fn finish(e: &Arc<Engines>, job: Job, made: work::End) -> Done {
         work::End::Made(l, _) => {
             let (d, j) = (e.data.clone(), job.clone());
             match tokio::task::spawn_blocking(move || save::keep(&d, &j, l)).await {
-                Ok(Ok(Some(j))) => Done::Made(j),
-                Ok(Ok(None)) => Done::Stopped { clean: true },
-                Ok(Err(f)) => { log::line(&format!("job {}: {f}", job.id)); fail(save::trouble(&f)).await }
+                Ok(Ok(Ok(Some(j)))) => Done::Made(j),
+                Ok(Ok(Ok(None))) => Done::Stopped { clean: true },
+                Ok(Err(f)) => Done::NotNow(f.0), // the store: what was made is there, and `left_over` ends it
+                Ok(Ok(Err(f))) => { log::line(&format!("job {}: {f}", job.id)); fail(save::trouble(&f)).await }
                 Err(_) => fail("Northstar could not save this. The log (front-door.log) says more.".into()).await,
             }
         }

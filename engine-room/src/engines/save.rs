@@ -33,7 +33,7 @@ pub fn trouble(e: &Fault) -> String {
     if disk_is_full(e) { "Your computer's disk is full, so this could not be saved. Make room and press Generate again.".into() } else { "This was made, but it could not be saved. Is the drive with your Studio folder on? The log (front-door.log) says more.".into() }
 }
 /// None: the job was stopped meanwhile.
-pub fn keep(d: &Data, job: &Job, made: Vec<Made>) -> Res<Option<Job>> {
+pub fn keep(d: &Data, job: &Job, made: Vec<Made>) -> Res<Result<Option<Job>, Fault>> {
     let mark = job.id.trim_start_matches("j_").chars().take(10).collect::<String>();
     let (mut todo, mut entries) = (Vec::new(), Vec::new());
     for (i, m) in made.into_iter().enumerate() {
@@ -51,12 +51,12 @@ pub fn keep(d: &Data, job: &Job, made: Vec<Made>) -> Res<Option<Job>> {
         todo.push((rel, m.bytes));
         todo.extend(thumb);
     }
-    if todo.is_empty() { return Err(Fault("the engine made nothing".into())); }
+    if todo.is_empty() { return Ok(Err(Fault("the engine made nothing".into()))); }
     let list: Vec<Value> = todo.iter().map(|(rel, b)| json!({ "rel": rel, "hash": crate::sha256_hex(b) })).collect();
-    if d.move_job(&job.id, State::Saving, |j| { j.body.insert("files".into(), list.into()); j.body.insert("entries".into(), entries.clone().into()); })?.is_none() { return Ok(None); }
+    if d.move_job(&job.id, State::Saving, |j| { j.body.insert("files".into(), list.into()); j.body.insert("entries".into(), entries.clone().into()); })?.is_none() { return Ok(Ok(None)); }
     for (n, (rel, b)) in todo.iter().enumerate() {
         let r = files::inside(&d.places.pictures, rel).ok_or_else(|| Fault(format!("{rel} is no name for a file"))).and_then(|p| write(&p, b));
-        if let Err(e) = r { for (rel, _) in todo.iter().take(n + 1) { if let Some(p) = files::inside(&d.places.pictures, rel) { let _ = std::fs::remove_file(p); } } return Err(e); }
+        if let Err(e) = r { for (rel, _) in todo.iter().take(n + 1) { if let Some(p) = files::inside(&d.places.pictures, rel) { let _ = std::fs::remove_file(p); } } return Ok(Err(e)); }
     }
-    d.job_done(&job.id, &entries)
+    d.job_done(&job.id, &entries).map(Ok)
 }
