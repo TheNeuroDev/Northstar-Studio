@@ -1,0 +1,38 @@
+[package]
+name = "northstar"
+version = "1.0.0-dev.1"
+edition = "2024"
+rust-version = "1.90"
+description = "Northstar's engine room: one small program that every request goes through"
+license-file = "../LICENSE"
+publish = false
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "net", "fs", "io-util", "process", "sync", "time", "macros", "signal"] }
+hyper = { version = "1.13", features = ["client", "http1"] }
+hyper-util = { version = "0.1.23", features = ["client-legacy", "http1", "tokio"] }
+http-body-util = "0.1.5"
+tokio-util = { version = "0.7.20", features = ["io"] }
+futures-core = "0.3"
+flate2 = "1.2"
+sha2 = "0.11"
+serde_json = "1"
+getrandom = "0.4"
+if-addrs = "0.16"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
