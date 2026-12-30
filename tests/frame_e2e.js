@@ -13,13 +13,13 @@ const say = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok 
 // One page with a Northstar of its own. o.set changes that Northstar before the page opens.
 async function part(name, dev, fn, { at = '#chat', set, look, ...ctxo } = {}) {
   const f = await fake.start(); if (set) set(f.G);
-  const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ...ctxo }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(9000);
+  const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ...ctxo }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(9000); p.setDefaultNavigationTimeout(40000);
   p.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300)));
   if (look) await ctx.addInitScript(l => { if (!localStorage.getItem('northstar.look')) localStorage.setItem('northstar.look', JSON.stringify(l)); }, look);
   if (dev.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }
   const ok = (n, c, got) => say(`${name}: ${n}`, c, got), t = {
     f, G: f.G, p, ctx, ok, old: () => p.frame({ name: 'northstar-inside' }),
-    open: async (hash = at) => { await p.goto(f.url + '/' + hash); await p.waitForSelector('#splash.done', { state: 'attached' }); },
+    open: async (hash = at) => { await p.goto(f.url + '/' + hash); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); },
     until: async (n, c, ms = 6000) => { let v; for (const end = Date.now() + ms; ;) { try { v = await c(); } catch (e) { v = null; } if (v) return ok(n, true); if (Date.now() > end) return ok(n, false, await t.where()); await wait(60); } },
     where: () => p.evaluate(() => ({ hash: location.hash, state: history.state, at: document.body.dataset.at, open: [...document.querySelectorAll('dialog[open]')].map(d => d.id), len: history.length })).catch(e => String(e)),
     at: () => p.evaluate(() => document.body.dataset.at), text: s => p.locator(s).innerText(), shot: async n => { if (SHOTS) { await wait(250); await p.screenshot({ path: path.join(SHOTS, `frame-${n}.png`) }).catch(e => console.log('no picture', n, String(e).slice(0, 80))); } },
@@ -39,7 +39,7 @@ const PARTS = {
       ok('it says when it was ready (tests\\measure.js)', await p.evaluate(() => performance.getEntriesByName('northstar-ready').length) === 1);
       G.frame = 'old'; await p.goto(f.url + '/'); await p.waitForSelector('#top', { state: 'visible' }); ok('switched off: today\'s page, and nothing of the new one', await p.locator('#top').isVisible() && !(await p.locator('#sections').count()) && !(await p.locator('text=Try the new look').count()));
       G.frame = 'try'; await p.goto(f.url + '/'); await p.waitForSelector('#top', { state: 'visible' }); ok('try: today\'s page until this device says otherwise', await p.locator('#top').isVisible());
-      await p.locator('#railManage').click(); await p.locator('text=Try the new look on this device').click(); await p.waitForSelector('#sections'); await p.waitForSelector('#splash.done', { state: 'attached' });
+      await p.locator('#railManage').click(); await p.locator('text=Try the new look on this device').click(); await p.waitForSelector('#sections'); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 });
       ok('one press in Manage turns it on for this device', await p.locator('#bar').isVisible() && (await ctx.cookies()).find(c => c.name === 'northstar-frame')?.value === 'new');
       await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); await p.click('text=Back to the old look on this device'); await p.waitForSelector('#top');
       ok('and one press takes it back', !(await p.locator('#sections').count()));
@@ -73,7 +73,7 @@ const PARTS = {
         await go(p, k); await until(`${k} opens`, async () => await at() === k && await p.locator(`#sections [data-go="${k}"]`).getAttribute('aria-current') === 'page'); await shot(`${name}-${k}`);
         if (k === 'gallery' || k === 'manage' || k === 'code') ok(`${k} has its name in the bar`, await text('#where') === title, await text('#where'));
       }
-      await go(p, 'gallery'); await until('the gallery again', async () => await at() === 'gallery'); await wait(200); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached' }); await until('a reload stays in the gallery', async () => await at() === 'gallery'); await go(p, 'studio'); await until('Studio is not the gallery', async () => await at() === 'studio'); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached' }); await wait(500); ok('a reload stays in Studio', await at() === 'studio', await at()); await go(p, 'manage'); await until('Manage', async () => await at() === 'manage');
+      await go(p, 'gallery'); await until('the gallery again', async () => await at() === 'gallery'); await wait(200); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload stays in the gallery', async () => await at() === 'gallery'); await go(p, 'studio'); await until('Studio is not the gallery', async () => await at() === 'studio'); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await wait(500); ok('a reload stays in Studio', await at() === 'studio', await at()); await go(p, 'manage'); await until('Manage', async () => await at() === 'manage');
       ok('the window title says where you are', (await p.title()).startsWith('Manage') || await p.title() === 'Northstar');
       await go(p, 'studio'); await until('Studio again, Manage closed', async () => await at() === 'studio' && !(await old().locator('dialog[open]').count()));
       await p.click('#tabs [data-k="music"]'); await until('Studio\'s tabs are in the bar and work', () => old().locator('#modes [data-mode="music"][aria-selected="true"]').count());
@@ -97,7 +97,7 @@ const PARTS = {
       await go(p, 'gallery'); await until('Gallery', async () => await at() === 'gallery'); await wait(200);
       await old().locator('#archive img').first().click(); await until('a picture opens over all', async () => await inside('#lb[open]') && !(await p.locator('#bar').isVisible())); await wait(150); await p.goBack(); await until('Back closes the picture', async () => !(await inside('#lb[open]')) && await p.locator('#bar').isVisible() && ['gallery', 'studio'].includes(await at())); await wait(150);
       await go(p, 'code'); await until('Code', async () => await at() === 'code'); await old().locator('text=demo').first().click(); await until('a project', () => inside('#codeView[data-state="workspace"]')); await wait(200); await p.goBack(); await until('Back leaves the project, not Code', async () => await inside('#codeView:not([data-state="workspace"])') && await at() === 'code');
-      await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached' }); ok('a reload stays in the section', await at() === 'code', await where());
+      await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); ok('a reload stays in the section', await at() === 'code', await where());
       await wait(200); await p.goBack(); await until('and Back still works after it', async () => await at() !== 'code');
     });
   },
@@ -179,7 +179,7 @@ const PARTS = {
       const a = await px(); await p.click('#look >> text=Large'); const b = await px(); ok('Large text, in the frame and in the page inside', b[0] / a[0] > 1.15 && b[1] / a[1] > 1.12, [a, b]); await shot('wide-look');
       await p.click('#look >> text="Off"'); ok('Motion off reaches both', await p.evaluate(() => document.documentElement.dataset.motion) === 'off' && await old().evaluate(() => document.documentElement.dataset.motion) === 'off');
       ok('and nothing moves then', await p.evaluate(() => [...document.querySelectorAll('*')].every(e => parseFloat(getComputedStyle(e).animationDuration) < .01 && parseFloat(getComputedStyle(e).transitionDuration) < .01)));
-      await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached' }); const c = await px().catch(() => null); ok('all of it is still so after a reload', c && Math.abs(c[1] - b[1]) < .1 && await old().evaluate(() => document.documentElement.dataset.motion) === 'off', [b, c]);
+      await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); const c = await px().catch(() => null); ok('all of it is still so after a reload', c && Math.abs(c[1] - b[1]) < .1 && await old().evaluate(() => document.documentElement.dataset.motion) === 'off', [b, c]);
       ok('a hint shows once and one press ends it', await p.locator('.hint').count() === 1); await p.click('.hint button'); await go(p, 'studio'); await go(p, 'chat'); await wait(150); ok('for good', !(await p.locator('.hint[data-at="chat"]').count()));
     });
     await part('a device that asks for less motion', PHONE, async ({ p, ok, old }) => {

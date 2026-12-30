@@ -33,7 +33,7 @@ why.body.append(says, raw, (() => { const r = el('div', 'sheet-row'); r.append(
   button('btn', 'Copy', async e => { const b = e.currentTarget; let ok = true; try { await navigator.clipboard.writeText(raw.textContent); } catch { ok = false; const s = getSelection(); s.selectAllChildren(raw); } b.lastChild.textContent = ok ? 'Copied' : 'Selected: copy it now'; setTimeout(() => { b.lastChild.textContent = 'Copy'; }, 2500); }),
   button('btn', 'Report this problem', () => report(says.textContent, raw.textContent))); return r; })(),
   el('p', 'note', 'A report opens on GitHub, filled in for you to read. Nothing is sent until you press Submit there. Names of folders, addresses and what you wrote are left out.'));
-function more(text, details) { says.textContent = text; raw.textContent = String(details).slice(0, 4000); why.open(); }
+function more(text, details) { says.textContent = text; says.hidden = text === String(details); raw.textContent = String(details).slice(0, 4000); why.open(); }
 
 // What a public report may hold: no folder of yours, no address, no name, no long text.
 export function clean(t) {
