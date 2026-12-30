@@ -17,8 +17,8 @@ function Done($name, [int]$code, $since) {
 }
 function Step($name, [scriptblock]$run) { Write-Host "== $name"; $t = Get-Date; & $run; Done $name $LASTEXITCODE $t }
 function Skip($name, $why) { Write-Host "== SKIP $name`: $why"; [void]$skips.Add("$name ($why)") }
-# Page tests, several at a time: each has its own browser and its own fake gateway. $list: 'what it checks|file.js', ...
-function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min(3, [Environment]::ProcessorCount - 1))) {
+# Page tests, several at a time (two on GitHub, whose machines draw without a graphics card): each has its own browser and its own fake gateway. $list: 'what it checks|file.js', ...
+function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min($(if ($env:GITHUB_ACTIONS) { 2 } else { 3 }), [Environment]::ProcessorCount - 1))) {
     $todo = New-Object System.Collections.Queue (, $list); $on = New-Object System.Collections.ArrayList; $dir = Join-Path $env:TEMP "ns-pages-$PID"; New-Item -ItemType Directory -Force $dir | Out-Null
     while ($todo.Count -or $on.Count) {
         while ($todo.Count -and $on.Count -lt $at) {
@@ -35,25 +35,9 @@ function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min(3, [Enviro
     }
     Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
-$pw = Join-Path $env:TEMP 'northstar-e2e\node_modules'
-if (-not $env:NODE_PATH -and (Test-Path "$pw\playwright-core")) { $env:NODE_PATH = $pw }
+$node = & (Join-Path $PSScriptRoot 'find_node.ps1')   # Node, Bun, or the Bun inside Code's gate program
 $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core')))
-# The JavaScript runtime: Node if installed, else Bun, else (on the desktop) OpenCode's own binary, which is Bun when
-# BUN_BE_BUN=1 (mode.ps1 runs the Code gate the same way). So the desktop needs no Node for these tests.
-$node = (Get-Command node -ErrorAction SilentlyContinue).Source
-if (-not $node) { $node = (Get-Command bun -ErrorAction SilentlyContinue).Source }
-if (-not $node) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
-    $gateExe = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
-    if (Test-Path -LiteralPath $gateExe) { $node = $gateExe; $env:BUN_BE_BUN = '1' }
-}
 $hasNode = [bool]$node
-# Tests that start the real Code gate run it on Bun: this desktop's own gate binary will do when no other Bun is found.
-if (-not $env:NORTHSTAR_GATE_EXE) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
-    $ge = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
-    if (Test-Path -LiteralPath $ge) { $env:NORTHSTAR_GATE_EXE = $ge }
-}
 if ($node) { Set-Alias node $node -Scope Script }
 $ps = { param($f, [string[]]$a) & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $f) @a }
 

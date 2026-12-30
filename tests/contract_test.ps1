@@ -4,8 +4,8 @@
 # fill there has to have a number, so it works before anyone runs it on a real computer.
 param([string]$Node = '')
 $ErrorActionPreference = 'Stop'
-if (-not $Node) { $Node = (Get-Command node -ErrorAction SilentlyContinue).Source }
-if (-not $Node) { 'skipped: no Node found'; exit 3 }
+if (-not $Node) { $Node = & (Join-Path $PSScriptRoot 'find_node.ps1') }
+if (-not $Node) { 'skipped: no Node, Bun or OpenCode program found'; exit 3 }
 . (Join-Path $PSScriptRoot 'scratch_gateway.ps1')
 $g = $null; $code = 1
 try {

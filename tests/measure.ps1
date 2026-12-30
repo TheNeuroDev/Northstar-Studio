@@ -59,11 +59,8 @@ if ($Phone) {   # The page writes one line each time it opens (main.js): "... op
         while (-not $up -and $sw.Elapsed.TotalSeconds -lt 120) { try { $up = (Invoke-WebRequest -UseBasicParsing "$Base/" -TimeoutSec 5).StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 100 } }
         Row 'start' 'from off to the first page' 'ms' @($(if ($up) { $sw.ElapsedMilliseconds })) $null $(if ($up) { 'no limit was set for this one' } else { 'the gateway did not come back within 2 minutes' }); Start-Sleep -Seconds 5
     }
-    # The page's own numbers. Same search for Node, Bun and playwright-core as tests\run.ps1.
-    $node = foreach ($c in 'node', 'bun') { $g = Get-Command $c -ErrorAction SilentlyContinue; if ($g) { $g.Source; break } }
-    if (-not $node) { $ge = "$Root\tools\code-gate\northstar-gate.exe"; if (Test-Path -LiteralPath $ge) { $node = $ge; $env:BUN_BE_BUN = '1' } }
-    $pw = Join-Path $env:TEMP 'northstar-e2e\node_modules'; if (-not $env:NODE_PATH -and (Test-Path "$pw\playwright-core")) { $env:NODE_PATH = $pw }
-    if (-not $node -or -not $env:NODE_PATH) { throw 'This needs Node (or Bun) and playwright-core: cd %TEMP%\northstar-e2e && npm i playwright-core' }
+    $node = & (Join-Path $PSScriptRoot 'find_node.ps1')   # for the page's own numbers
+    if (-not $node -or -not $env:NODE_PATH) { throw "This needs $(if (-not $node) { 'Node, Bun or an installed Code' } else { 'playwright-core: cd %TEMP%\northstar-e2e && npm i playwright-core' })" }
     $a = @((Join-Path $PSScriptRoot 'measure.js'), $Base) + @(if ($Job) { '--job'; $Job }) + @(if ($Quick) { '--quick' }); $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $js = & $node @a 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { Write-Host "$_" } else { "$_" } }; $ErrorActionPreference = $eap
     $p = $null; try { $p = @($js)[-1] | ConvertFrom-Json } catch {}; if (-not $p) { throw 'tests\measure.js gave no result.' }
