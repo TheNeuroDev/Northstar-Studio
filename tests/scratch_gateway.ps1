@@ -30,6 +30,7 @@ function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$po
     $until = (Get-Date).AddSeconds(90)   # /gw/whoami answers in one step, whatever is set up
     while (-not $g.up -and (Get-Date) -lt $until -and -not $proc.HasExited) { try { $g.up = [bool](Invoke-WebRequest -UseBasicParsing "$($g.base)/gw/whoami" -TimeoutSec 10) } catch { Start-Sleep -Milliseconds 400 } }
     if (-not $g.up) { $g.why = "the gateway did not start: $([IO.File]::ReadAllText("$tmp\err.txt"))" }
+    elseif ($env:NORTHSTAR_TEST_DOOR -and $config['engine-room.json'] -match 'new') { try { [void](Invoke-WebRequest -UseBasicParsing "$($g.base)/api/v1/version" -TimeoutSec 10) } catch { $g.up = $false; $g.why = "it runs without the front door: $((Get-Content "$root\logs\front-door.log", "$root\logs\gateway.log" -ErrorAction SilentlyContinue) -join ' | ')" } }
     return $g
 }
 function Stop-ScratchGateway($g) {
