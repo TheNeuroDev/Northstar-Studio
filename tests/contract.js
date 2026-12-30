@@ -1,7 +1,7 @@
 // What the page may count on from the gateway, checked over HTTP: every gateway has to pass this, whatever it is written
 // in. Today that is gateway.ps1 on Windows; a gateway for another system is ready for a feature when that feature's part
 // passes here. It needs no GPU, no model and no engines, and it leaves nothing behind but one trashed test chat.
-//   node tests/contract.js <address>        for example http://127.0.0.1:1240, on an EMPTY test copy, never your own
+//   node tests/contract.js <address> [part...]   for example http://127.0.0.1:1240, on an EMPTY test copy, never your own. Parts: words from their titles
 // tests/contract_test.ps1 starts the real gateway.ps1 from a scratch copy and runs this against it.
 // Add a check here when the page starts to rely on something new. Only what the page sees: no file paths, no wording.
 'use strict';
@@ -142,6 +142,7 @@ const PARTS = [
 (async () => {
   try { const s = (await get('/gw/chats')).json; if (!s) throw new Error('no answer from /gw/chats'); if (s.chats.length || (await get('/gw/gallery')).json.count || (await get('/gw/code/projects')).json.projects.length) { console.error('This Northstar has chats, pictures or projects in it. Run this on an empty test copy only.'); process.exit(2); } }
   catch (e) { console.error(`No gateway at ${BASE}: ${e.message}`); process.exit(2); }
-  for (const [name, run] of PARTS) { console.log(`== ${name}`); try { await run(); } catch (e) { ok(false, `${name} stopped`, String(e && e.stack || e)); } }
+  const only = process.argv.slice(3).map(w => w.toLowerCase());
+  for (const [name, run] of PARTS.filter(([n]) => !only.length || only.some(w => n.toLowerCase().includes(w)))) { console.log(`== ${name}`); try { await run(); } catch (e) { ok(false, `${name} stopped`, String(e && e.stack || e)); } }
   console.log(fails ? `contract: ${fails} of ${runs} failed` : `contract: all ${runs} passed`); process.exit(fails ? 1 : 0);
 })();

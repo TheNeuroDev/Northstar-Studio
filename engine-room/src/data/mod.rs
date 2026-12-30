@@ -13,6 +13,7 @@ pub mod import;
 pub mod json;
 pub mod memory;
 pub mod old;
+pub mod routes;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,8 @@ pub struct Places {
     pub voices: PathBuf,
 }
 impl Places {
+    /// A test copy: the store and the old lists are in a folder of their own, the pictures are the real ones and are never moved.
+    pub fn copy(self, to: &Path) -> Places { Places { data: to.into(), chats: to.join("Chats"), studio: to.join("Studio"), ..self } }
     fn db(&self) -> PathBuf { self.data.join("northstar.db") }
     fn backups(&self) -> PathBuf { self.data.join("backups") }
 }
@@ -78,6 +81,7 @@ pub struct Data {
     db: Mutex<Connection>,
     /// What the person should know: a broken file that was replaced, a chat that can't be read.
     notices: Mutex<Vec<String>>,
+    turns: Mutex<chats::Turns>,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
 }
@@ -170,7 +174,7 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), turns: Mutex::default(), _mine: mine })
     }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }

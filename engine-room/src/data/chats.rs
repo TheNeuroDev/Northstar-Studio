@@ -4,11 +4,11 @@
 //!
 //! Every field of a chat and of a message is kept as it came. Pictures (and other files) inside a message become files of their own, and
 //! are put back when the chat is asked for, so what the page gets is what it once sent.
-use super::{Data, Fault, HERE, ME, Res, at, json, read_file};
+use super::{Data, Fault, HERE, ME, Res, at, json, now, read_file};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
-use std::{io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering::Relaxed}};
+use std::{collections::HashMap, io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering::Relaxed}};
 
 /// Stands where a picture was: this, its content's hash, ":" and what came before the content. No page writes such a text; one
 /// that starts like it is kept with one more ":".
@@ -23,6 +23,13 @@ struct Picture { hash: String, bytes: usize, file: String }
 pub struct Message { pub id: Option<String>, role: Option<String>, pub body: String, pictures: Vec<Picture> }
 /// A chat ready to be written: its pictures are on the disk already.
 pub struct Chat { pub head: Value, listed: bool, preview: String, pub messages: Vec<Message> }
+
+/// In which order requests came in. A save with photos takes longer than the one that follows it: without this the older one would win.
+#[derive(Clone, Copy)]
+pub struct Turn(u64);
+impl Turn { pub fn next() -> Turn { static N: AtomicU64 = AtomicU64::new(1); Turn(N.fetch_add(1, Relaxed)) } }
+/// For each chat the newest save and the newest delete.
+pub type Turns = HashMap<String, (u64, u64)>;
 
 /// Writes a file so that it is either there and whole, or not there at all.
 pub fn write_whole(path: &Path, b: &[u8]) -> Res<()> {
@@ -115,8 +122,44 @@ impl Data {
             last = Some(row);
         }
         t.execute("UPDATE chats SET shown = ?2 WHERE n = ?1", (n, last))?;
-        t.execute("DELETE FROM deleted WHERE kind = 'chats' AND item = ?1", [n])?; // still open on another device, and saved there again
         Ok(())
+    }
+    pub fn undelete(&self, t: &Connection, id: &str) -> Res<()> { t.execute("DELETE FROM deleted WHERE kind = 'chats' AND item = (SELECT n FROM chats WHERE owner = ?1 AND id = ?2)", (ME, id))?; Ok(()) }
+    fn turns(&self) -> Res<std::sync::MutexGuard<'_, Turns>> { self.turns.lock().map_err(|_| Fault("the store is not usable any more".into())) }
+    /// What today's page sends at every save. False: that is no chat.
+    /// `turn`: when the request came in. The result is as if every save and delete of a chat had waited for the one before it.
+    pub fn save_chat_at(&self, raw: &[u8], turn: Turn) -> Res<bool> {
+        let Some((v @ Value::Object(_), _)) = json::read(raw) else { return Ok(false) };
+        let id = json::text(v.get("id")).to_string();
+        if !good_id(&id) { return Ok(false); }
+        let chat = self.prepare(v)?;
+        let mut c = self.db()?;
+        let (saved, gone) = self.turns()?.get(&id).copied().unwrap_or_default();
+        if turn.0 < saved { return Ok(true); } // a later one is in already, and it is the whole chat
+        let t = c.transaction()?;
+        self.put(&t, &id, chat)?;
+        if turn.0 > gone { self.undelete(&t, &id)?; } // still open on another device, and saved there again
+        t.commit()?;
+        self.turns()?.insert(id, (turn.0, gone));
+        Ok(true)
+    }
+    /// They wait in Recently deleted for 30 days.
+    pub fn delete_chats_at(&self, ids: &[String], turn: Turn) -> Res<()> {
+        let mut c = self.db()?;
+        let ids: Vec<&String> = { let l = self.turns()?; ids.iter().filter(|i| l.get(*i).is_none_or(|(saved, _)| *saved < turn.0)).collect() };
+        let t = c.transaction()?;
+        for id in &ids { t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))?; }
+        t.commit()?;
+        { let mut l = self.turns()?; for id in ids.into_iter().filter(|i| good_id(i)) { l.entry(id.clone()).or_default().1 = turn.0; } }
+        Ok(())
+    }
+    /// The list, the newest first. A chat whose date is no date comes last, instead of spoiling the list (review problem 223).
+    pub fn chat_list(&self) -> Res<String> {
+        let c = self.db()?;
+        let mut q = c.prepare_cached("SELECT id, head, count, preview FROM chats c WHERE owner = ?1 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n) ORDER BY updated DESC, n DESC")?;
+        let l = q.query_map([ME], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+        let of = |(id, head, count, preview): (String, String, i64, String)| { let h = json::read(head.as_bytes()).map(|v| v.0).unwrap_or_default(); serde_json::json!({ "id": id, "title": json::text(h.get("title")), "created": h.get("created"), "updated": h.get("updated"), "count": count, "preview": preview }) };
+        Ok(json::write(&serde_json::json!({ "chats": l.into_iter().map(of).collect::<Vec<_>>() })))
     }
     /// A picture whose file is gone from the store's folder is still in the old chat file: what that holds is written into the folder again.
     fn refill(&self, id: &str) -> Res<()> {

@@ -98,6 +98,7 @@ impl Data {
             let v = named(v, id);
             let chat = self.prepare(v)?;
             self.put(&t, id, chat)?;
+            self.undelete(&t, id)?;
             if deleted { let n: i64 = t.query_row("SELECT n FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| r.get(0))?; gallery::mark_deleted(&t, "chats", n, std::fs::metadata(path).and_then(|m| m.modified()).map_or_else(|_| now(), ms), &json!({}))?; }
             t.execute("DELETE FROM old_files WHERE name IN (?1, ?1 || ' deleted')", [format!("chats/{id}")])?;
             saw(&t, &name, stamp)?;
