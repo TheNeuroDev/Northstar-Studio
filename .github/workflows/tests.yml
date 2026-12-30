@@ -99,4 +99,4 @@ jobs:
 
       - name: Set up the wall and try to break out
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\agent_wall_test.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\wall_diag.ps1
