@@ -215,12 +215,12 @@ function gateway(S) {
     ok(last().p === '/gw/models/fit/weekly' && last().body.on === false && !(await wk.locator('input').isChecked()), `${sz}: turning it off is saved`);
     await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && !(await page.locator('#mdFit .fit-weekly input').isChecked()), `${sz}: with it off, the button still gets the newest list, and the switch stays off`);
     await page.locator('#mdFit .fit-weekly .switch').click(); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/weekly' && last().body.on === true, `${sz}: and it can be turned back on`);
-    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
-    const names = async use => { await page.click(`#mdFit [data-use="${use}"]`); return (await page.locator('#mdFit .fit-row b').allTextContents()).join(); };
+    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row .md-t > b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
+    const names = async use => { await page.click(`#mdFit [data-use="${use}"]`); return (await page.locator('#mdFit .fit-row .md-t > b').allTextContents()).join(); };
     ok(await names('coding') === 'org/Big-35B-A3B' && await names('multimodal') === 'org/Big-35B-A3B' && (await names('chat')).includes('Small-4B') && (await names('chat')).includes('Big-35B') && (await names('')).includes('Small-4B'), `${sz}: an all-rounder shows under Chat, Coding and Vision; a chat model only under Chat`);
     await page.fill('#mdFit .fit-find', 'small'); ok((await page.locator('#mdFit .fit-row').count()) === 1, `${sz}: search narrows the picks`); await page.fill('#mdFit .fit-find', '');
     await page.selectOption('#mdFit .fit-sort', 'params');
-    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: Biggest sorts the picks`);
+    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row .md-t > b').first().textContent()), `${sz}: Biggest sorts the picks`);
     await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).locator('button', { hasText: 'Get' }).click();
     await page.waitForSelector('#mdFit .fit-pick option[value*="Q6_K"]', { state: 'attached' });
     ok(S.hf[S.hf.length - 1] === 'b/Big-35B-A3B-GGUF', `${sz}: Get lists the files of the first source`);

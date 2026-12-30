@@ -94,7 +94,7 @@ const Models = (() => {
       switch (d.state) {
         case 'waiting': return dot('Waiting for its turn', of(d));
         case 'looking': return 'Checking its size and the free space';
-        case 'getting': return dot(of(d) || 'Starting', d.speed ? size(d.speed) + ' a second' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
+        case 'getting': return dot(of(d) || 'Starting', d.speed ? size(d.speed).replace(/\.\d(?= MB)/, '') + ' a second' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
         case 'checking': return 'Checking that all of it arrived whole';
         case 'finishing': return 'Setting it up';
         case 'done': return use ? `Ready for ${use}` : 'Ready';

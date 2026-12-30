@@ -9,6 +9,8 @@
 const Suggest = (() => {
   const G = 1073741824, sz = b => b < G ? Math.max(1, Math.round(b / 1048576)) + ' MB' : (b / G).toFixed(b >= 10 * G ? 0 : 1) + ' GB';
   const size = b => typeof b !== 'number' ? 'Size not known yet' : b ? sz(b) + ' download' : 'already on this computer';
+  // The size stands out, the rest of the line doesn't.
+  function sizeLine(line, bytes, bits) { line.replaceChildren(el('b', null, size(bytes)), ...bits.filter(Boolean).map(x => ' · ' + x)); return line; }
   // "Runs well", "Runs, but slowly" or "Not recommended", and the sentence that says why. set() changes it in place.
   function label(state, why) {
     const box = el('div', 'fit-runs'), tag = el('span'), line = el('small');
@@ -83,9 +85,9 @@ const Suggest = (() => {
     setTimeout(check, 8100); paintAll(); return true;
   }
   // key: what it gets, the same one in every list. text: "Download", "Get" or "Try anyway".
-  function button(key, text, name, fn, primary) {
-    const b = el('button', primary ? 'btn primary' : 'btn'); b.type = 'button'; b.dataset.get = key; b.dataset.name = name; b.onclick = fn;
-    b.say = t => { b.dataset.text = t; paint(b); };
+  function button(key, text, name, fn, primary) {   // primary: a pick; bright only when it runs well
+    const b = el('button', 'btn'); b.type = 'button'; b.dataset.get = key; b.dataset.name = name; b.onclick = fn;
+    b.say = t => { b.dataset.text = t; b.classList.toggle('primary', !!primary && t !== 'Try anyway'); paint(b); };
     b.say(text); return b;
   }
   const verb = (state, good = 'Download') => state === 'slowly' || state === 'no' ? 'Try anyway' : good;
@@ -109,7 +111,7 @@ const Suggest = (() => {
     const l = label(...now()); return { box: l.box, state: () => now()[0], again: () => l.set(...now()) };
   }
   const RUNS = r => Rank.RUNS[r] ? r : '';
-  return { size, sz, label, openSwitch, half, openTag, noneHere, press, button, verb, lengths, chatLabel };
+  return { sizeLine, sz, label, openSwitch, half, openTag, noneHere, press, button, verb, lengths, chatLabel };
 })();
 const Fit = (() => {
   const USES = [['', 'All'], ['chat', 'Chat'], ['coding', 'Coding'], ['reasoning', 'Reasoning'], ['multimodal', 'Vision']];
@@ -280,7 +282,7 @@ const Fit = (() => {
     let asks = Promise.resolve();
     const eye = typeof IntersectionObserver === 'function' ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { eye.unobserve(e.target); e.target._ask(); } }) : null;
     function sizeLine(m, bits) {
-      const line = el('small', 'fit-size'), say = () => { line.textContent = [Suggest.size(m.bytes), Suggest.openTag(m), ...bits].filter(Boolean).join(' · '); };
+      const line = el('small', 'fit-size'), say = () => Suggest.sizeLine(line, m.bytes, [Suggest.openTag(m), ...bits]);
       say(); if (typeof m.bytes === 'number') return line;
       line._ask = () => { asks = asks.then(() => line.isConnected ? source(m) : null).then(got => { if (got && got.bytes) { m.bytes = got.bytes; say(); } }, () => {}); };
       if (eye) eye.observe(line); else line._ask();

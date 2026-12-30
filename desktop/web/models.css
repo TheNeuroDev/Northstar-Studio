@@ -67,11 +67,13 @@
 .fit-tag.slowly { color: var(--warn); border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.10); }
 .fit-tag.no { color: var(--bad); border-color: rgba(248,113,113,.4); background: rgba(248,113,113,.12); }
 .md-t small.fit-reason { color: var(--muted); line-height: 1.45; }
-.md-t small.fit-size { color: var(--text); font-weight: 500; line-height: 1.45; }
+.md-t small.fit-size { line-height: 1.45; }
+.md-t .fit-size b { font-size: inherit; font-weight: 600; }
+.pk-row + .pk-row, .md-note + .pk-row, .md-note + .fit-none { margin-top: 8px; }
 /* Equal parts to choose one from, over real radio buttons (the input lies unseen over its part). */
 .fit-choice label { position: relative; display: grid; }
 .fit-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.fit-choice label > span { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 34px; padding: 3px 6px; border-radius: 9px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.25; transition: color .2s, background .2s; }
+.fit-choice label > span { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 34px; padding: 3px 2px; border-radius: 9px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.25; transition: color .2s, background .2s; }
 .fit-choice b { font-size: inherit; font-weight: 550; }
 .fit-choice small { color: inherit; font-size: 12px; overflow-wrap: normal; }
 .fit-choice label:hover > span { color: var(--text); }
@@ -97,6 +99,7 @@
 @media (max-width: 900px) {
   .fit-choice label > span { min-height: 40px; }
   .fit-row > .btn { height: 44px; }
+  .fit-row .pk-link { display: inline-flex; align-items: center; align-self: flex-start; min-height: 40px; }
   .md-row.fit-row { flex-wrap: nowrap; }
   .md-row.fit-row > .md-t { flex-basis: 0; }
   .md-dl:has(.md-acts:not([hidden])) { flex-wrap: wrap; }
@@ -108,6 +111,7 @@
   .md-row.fit-row > .md-t { flex-basis: 100%; }
   .fit-row > .btn { flex: 1 1 100%; }
   .fit-open, .fit-len { max-width: none; }
+  .fit-choice small { font-size: 11.5px; }
   .md-dl .md-acts { flex: 1 1 100%; margin-left: 0; }
   .md-dl .md-acts .btn { flex: 1; }
 }

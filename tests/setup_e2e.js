@@ -159,7 +159,7 @@ function gateway(S) {
     await shot('3-model-failed');
     await page.click('.fit-fail button:has-text("Try again")'); await page.waitForSelector('.fit-row');
     ok(S.fitTries === 2 && !(await page.locator('.fit-fail').count()), `${sz}: Try again asks again and shows the picks`);
-    const fitHeads = await page.locator('.fit-row b').allTextContents(), fitRows = await page.locator('.fit-row').allTextContents();
+    const fitHeads = await page.locator('.fit-row .md-t > b').allTextContents(), fitRows = await page.locator('.fit-row').allTextContents();
     ok(fitHeads.join('|') === 'Best for this computer · Fresh-9B|Stronger, slower · Dense-32B|Also good · New-35B Example' && /Runs well/.test(fitRows[0]) && /Runs, but slowly/.test(fitRows[1]) && /Try anyway/.test(fitRows[1]) && /Runs well/.test(fitRows[2]) && !/Old-70B|Squeezed/.test(fitRows.join()),
       `${sz}: plain picks: a newer 9B that fits beats bigger ones that spill into RAM or are squeezed to Q2, and the stronger, slower one is still offered (${fitHeads.join('|')})`);
     const why = await page.locator('.fit-row .fit-reason').allTextContents();
@@ -203,7 +203,7 @@ function gateway(S) {
     ok(!(await page.locator('.pk-scan').count()), `${sz}: the loader goes once the picks are in`);
     const img = page.locator('.pk-feature[data-feature="image"]');
     ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature; only the one you opened is open`);
-    const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
+    const tops = await img.locator(':scope > div > .pk-row .md-t > b').allTextContents();
     ok(tops.join('|') === 'Best for this computer · Z-Image Turbo Q8_0|Lighter · Z-Image Turbo Q4_K_M|Also good · FLUX.2 Klein 4B Q4_K_M', `${sz}: three picks that fit, ranked by quality and speed (not by GPU memory, so the bigger SDXL isn't first), from the makers' own uploads (${tops.join('|')})`);
     const pkWhy = await img.locator(':scope > div > .pk-row .md-t > small:first-of-type').allTextContents();
     ok(pkWhy[0] === 'Quick, photo-like pictures. This download keeps full detail.' && /Runs wellFits in your graphics card's memory with about 1\.8 GB to spare\./.test(await img.locator('.pk-row').first().textContent()) && /This download is compressed to save space and memory, at a small cost in detail/.test(pkWhy[1]) && !/smaller version/.test(pkWhy.join()) && pkWhy.every(w => !/SDXL|\bthan\b|best pick|scores?/.test(w)),
@@ -234,7 +234,7 @@ function gateway(S) {
     await shot('3c-studio-failed');
     await vid.locator('button', { hasText: 'Try again' }).click();
     await vid.locator('.pk-row').first().waitFor();
-    const vtops = await vid.locator(':scope > div > .pk-row b').allTextContents();
+    const vtops = await vid.locator(':scope > div > .pk-row .md-t > b').allTextContents();
     ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Not recommended/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
     await vid.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
     ok(sent('/gw/picker/skip').some(b => b.feature === 'video') && /Skipped/.test(await vid.locator(':scope > summary').textContent()), `${sz}: Skip on Video skips video`);

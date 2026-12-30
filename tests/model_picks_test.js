@@ -49,7 +49,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   ok(!/\bFast\b|quickly|tok\/s|Speed/.test(t(box)), 'Chat: no speed that nobody measured');
   ok(/^5\.6 GB download/.test(t(rows[0].querySelector('.fit-size'))), `Chat: the size stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
   const slow = rows.find(r => /27B/.test(t(r))), small = rows.find(r => /4B/.test(t(r)));
-  ok(t(slow.querySelector('.fit-tag')) === 'Runs, but slowly' && t(slow.querySelector(':scope > .btn')) === 'Try anyway' && t(rows[0].querySelector(':scope > .btn')) === 'Download', 'Chat: one that runs slowly has Try anyway, a good one Download');
+  ok(t(slow.querySelector('.fit-tag')) === 'Runs, but slowly' && t(slow.querySelector(':scope > .btn')) === 'Try anyway' && !slow.querySelector(':scope > .btn.primary') && t(rows[0].querySelector(':scope > .btn')) === 'Download', 'Chat: one that runs slowly has Try anyway, a good one Download');
   ok(/^3\.0 GB download · Not known if censored/.test(t(small.querySelector('.fit-size'))) && S.asked.filter(x => x.p === '/gw/models/hf').length === 1, `Chat: a size that wasn't known is asked for and filled in, only that one (${t(small.querySelector('.fit-size'))})`);
   // how much it reads at once
   const len = all(rows[0], '.fit-len input');
@@ -70,7 +70,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
 
   // Censored and uncensored
   const img = P.mount('image'); await tick(40);
-  const sw = b => all(b, '.fit-open input'), names = b => all(b, '.fit-row b').map(t).filter(x => /Example/.test(x)).join('|');
+  const sw = b => all(b, '.fit-open input'), names = b => all(b, '.md-t > b').map(t).filter(x => /Example/.test(x)).join('|');
   ok(sw(box).length === 2 && t(box.querySelector('.fit-open')) === 'CensoredUncensored' && sw(box)[0].checked && box.querySelector('.fit-open').getAttribute('role') === 'radiogroup' && sw(box)[0].name === sw(box)[1].name && sw(box)[0].name !== sw(img)[0].name, 'the switch: two real radio buttons, Censored first');
   ok(!/Uncensored/.test(names(box)) && !/Example Free/.test(t(img)), 'Censored shows none that is uncensored');
   ok(/Not known if censored/.test(t(all(img, '.pk-row')[1])), 'a picture model that nobody knows about says so');
@@ -91,7 +91,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   S.fail = /open$/; sw(edit)[1].click(); await tick(20); ok(sw(img)[1].checked && /could not be kept/.test(t(P.$('#toasts'))), 'when it cannot be kept, it still holds here and says so'); S.fail = null; sw(edit)[0].click();
   // sizes and labels of picture models, Show more
   const first = all(img, '.pk-row')[0];
-  ok(/^8\.7 GB download · License: apache-2\.0/.test(t(first.querySelector('.fit-size'))) && t(first.querySelector('.fit-runs')) === 'Runs well' + S.picks.image[0].why, `Image: size first, label and why (${t(first.querySelector('.fit-size'))})`);
+  ok(/^8\.7 GB download · License: apache-2\.0/.test(t(first.querySelector('.fit-size'))) && first.querySelector(':scope > .btn').classList.contains('primary') && t(first.querySelector('.fit-runs')) === 'Runs well' + S.picks.image[0].why, `Image: size first, label and why (${t(first.querySelector('.fit-size'))})`);
   ok(/Not recommended.*Non-commercial/.test(t(img.querySelector('.pk-more'))) && P.btn(img.querySelector('.pk-more'), 'Try anyway'), 'Show more labels the rest too');
   S.picks.image[0] = { ...S.picks.image[0], bytes: null, label: '<img src=x onerror=alert(1)>', why: '<b>bold</b>' }; P.btn(img, 'Search again').click(); await tick(40);
   ok(/Size not known yet/.test(t(img)) && !img.querySelector('img') && /<b>bold<\/b>/.test(t(img)), 'an unknown size says so; names and reasons are shown as text, never as HTML');
@@ -106,7 +106,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   const list = P.$('#mdDownloads'), row = id => { const n = S.downloads.findIndex(d => d.id === id); return all(list, '.md-dl')[n]; }, line = id => t(row(id).querySelector('small'));
   const btns = id => all(row(id), 'button').map(t).join();
   ok(all(list, '.md-dl').length === 10 && P.open().length === 1 && P.open()[0].url === '/api/v1/live', 'Manage: ten downloads over one stream');
-  ok(line('d_getting') === '4.6 GB of 12 GB · 31.0 MB a second · about 4 min left · file 2 of 3', `Downloading: how much, how fast, how long (${line('d_getting')})`);
+  ok(line('d_getting') === '4.6 GB of 12 GB · 31 MB a second · about 4 min left · file 2 of 3', `Downloading: how much, how fast, how long (${line('d_getting')})`);
   ok(line('d_trying') === 'The connection dropped. It tries again by itself. · 9.1 GB of 17 GB', `a dropped connection: a sentence, nothing to press (${line('d_trying')})`);
   ok(line('d_failed') === 'There is not enough free space: it needs 21 GB more and 12 GB are free. What has arrived is kept (20 GB of 41 GB).', `a failure: why, and what is kept (${line('d_failed')})`);
   ok(['looking', 'checking', 'finishing', 'waiting', 'paused', 'done', 'stopped'].map(k => line('d_' + k)).join('|') === 'Checking its size and the free space|Checking that all of it arrived whole|Setting it up|Waiting for its turn · 7.7 GB|Paused · 2.1 GB of 5.6 GB|Ready for Chat|Stopped. What had arrived is deleted.', 'the other states in plain words');

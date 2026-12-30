@@ -70,11 +70,11 @@ const Picker = (() => {
       const r = el('div', 'md-row fit-row pk-row'), t = el('div', 'md-t'), name = p.label + (p.quant ? ' ' + p.quant : ''), state = Rank.runs(p);
       const lang = p.languages && p.languages.length ? langSelect(p.languages) : null;
       const b = Suggest.button(p.id, Suggest.verb(state), name, () => install(p, name, lang && lang.value), !!size);
-      const bits = [Suggest.size(p.bytes), p.license ? 'License: ' + p.license : 'No license listed', p.uploader ? 'by ' + p.uploader : '', p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
+      const bits = [p.license ? 'License: ' + p.license : 'No license listed', p.uploader ? 'by ' + p.uploader : '', p.updated ? 'updated ' + when(p.updated) : ''];
       const link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
       t.append(el('b', null, (size ? size + ' · ' : '') + name), Suggest.label(state, Rank.studioWhy(p, res && res.vram_gb)).box);
       if (about || p.about) t.append(el('small', 'fit-reason', about || p.about));
-      t.append(el('small', 'fit-size', bits.join(' · '))); const tg = tags(p, picture, own); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
+      t.append(Suggest.sizeLine(el('small', 'fit-size'), p.bytes, bits)); const tg = tags(p, picture, own); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
       if (p.disk_ok === false) { t.append(el('small', 'pk-why', 'There is not enough free space on the computer for this one.')); b.dataset.off = 1; b.disabled = true; }
       t.append(link); if (lang) t.append(lang);
       r.append(t, b); return r;
