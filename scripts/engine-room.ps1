@@ -45,11 +45,12 @@ function Room { $d = Ask "$Live/api/v1/engines"; if ($d) { try { return ($d | Co
 function Fetches { $d = Ask "$Live/api/v1/downloads" 20; if ($d) { try { return , @(@(($d | ConvertFrom-Json).list) | Where-Object { $_.state -notin 'done', 'stopped' }) } catch {} }; return $null }
 # A way back leaves them unfinished: not without a word.
 function Test-Fetches {
-    $l = Fetches; $n = @($l | Where-Object { $_ -and $_.state -notin 'paused', 'failed' }).Count
+    $l = Fetches; if ($null -eq $l -and (Get-Choice 'downloads') -eq 'new') { return -1 }   # it doesn't answer: nobody knows
+    $n = @($l | Where-Object { $_ -and $_.state -notin 'paused', 'failed' }).Count
     if ($n -and -not $Force) { throw "Northstar is downloading ($n $(if ($n -eq 1) { 'model' } else { 'models' })), and the old gateway can't go on with that. Wait for it, or add -Force: what has arrived stays for the next time." }
     return @($l | Where-Object { $_ }).Count
 }
-function Say-Fetches([int]$n) { if ($n) { " $n unfinished $(if ($n -eq 1) { 'download stays' } else { 'downloads stay' }) where $(if ($n -eq 1) { 'it is' } else { 'they are' }) until the front door fetches models again." } }
+function Say-Fetches([int]$n) { if ($n -lt 0) { ' A download that was not finished stays where it is until the front door fetches models again.' } elseif ($n) { " $n unfinished $(if ($n -eq 1) { 'download stays' } else { 'downloads stay' }) where $(if ($n -eq 1) { 'it is' } else { 'they are' }) until the front door fetches models again." } }
 # How many jobs wait in the store. The way back leaves them there.
 function Count-Waiting { $d = Ask "$Live/api/v1/jobs" 20; if ($d) { try { return @(($d | ConvertFrom-Json).jobs).Count } catch {} }; return 0 }
 function Say-Waiting([int]$n) { if ($n) { " $n $(if ($n -eq 1) { 'job waits' } else { 'jobs wait' }) in the store until the front door runs the engines again." } }

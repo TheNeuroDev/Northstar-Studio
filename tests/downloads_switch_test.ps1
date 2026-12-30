@@ -70,11 +70,11 @@ try {
         $half = @(Get-ChildItem "$root\models" -Filter *.gguf | Where-Object { -not (Test-Path "$($_.FullName).done") }); Say (-not $half.Count) 'no half file looks like a whole one' ($half.Name -join ', ')
         Slow $false
         if ($script:id) {
-            Say ($o -match 'unfinished downloads? stays?') 'it says what stays' $o
+            Say ($o -match 'unfinished downloads? stays?|not finished stays') 'it says what stays' $o
             $o = Room downloads-new; $d = See $script:id; Say ($d) 'it is still on the list' (Get-It '/api/v1/downloads')
             if ($name -in 'paused', 'failed') { Say ($d.state -eq $st) "and still $st" $d.state }
             if ($name -eq 'paused') { [void](Post-It "/api/v1/downloads/$($script:id)/go-on" '') }
-            if ($name -eq 'failed') { [void](Post-It "/api/v1/downloads/$($script:id)/clear" '') } else { $ids = @($script:id, $script:last | Where-Object { $_ }); for ($i = 0; $i -lt $ids.Count; $i++) { Say ((Until { (See $ids[$i]).state -eq 'done' } 90) -and (Whole $script:names[$i])) "$($script:names[$i]) is finished after all, and right" (Get-It '/api/v1/downloads') } }
+            if ($name -eq 'failed') { [void](Post-It "/api/v1/downloads/$($script:id)/stop" ''); [void](Post-It '/api/v1/downloads/clear' ''); Say (-not (See $script:id)) 'and it can be taken off the list' (Get-It '/api/v1/downloads') } else { $ids = @($script:id, $script:last | Where-Object { $_ }); for ($i = 0; $i -lt $ids.Count; $i++) { Say ((Until { (See $ids[$i]).state -eq 'done' } 90) -and (Whole $script:names[$i])) "$($script:names[$i]) is finished after all, and right" (Get-It '/api/v1/downloads') } }
         }
     }
 
