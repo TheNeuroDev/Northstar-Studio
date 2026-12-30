@@ -7,9 +7,15 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 public static class NsCaller {
     [DllImport("iphlpapi.dll", SetLastError = true)]
     static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int af, int tableClass, uint reserved);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, int len, out int retLen);
     const int AF_INET = 2, AF_INET6 = 23, TCP_TABLE_OWNER_PID_CONNECTIONS = 4;
     static int Port(uint raw) { return (int)(((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF)); }
     // The process that owns the client end of a loopback connection to serverPort from clientPort; 0 if not found.
@@ -33,6 +39,21 @@ public static class NsCaller {
             return 0;
         } finally { Marshal.FreeHGlobal(buf); }
     }
+    // The SID of the user a process runs as; null if it can't be read.
+    public static string Sid(int pid) {
+        IntPtr p = OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, pid);
+        if (p == IntPtr.Zero) return null;
+        IntPtr tok = IntPtr.Zero;
+        try {
+            if (!OpenProcessToken(p, 0x0008 /* TOKEN_QUERY */, out tok)) return null;
+            int len; GetTokenInformation(tok, 1 /* TokenUser */, IntPtr.Zero, 0, out len);
+            IntPtr info = Marshal.AllocHGlobal(len);
+            try {
+                if (!GetTokenInformation(tok, 1, info, len, out len)) return null;
+                return new SecurityIdentifier(Marshal.ReadIntPtr(info)).Value;
+            } finally { Marshal.FreeHGlobal(info); }
+        } finally { if (tok != IntPtr.Zero) CloseHandle(tok); CloseHandle(p); }
+    }
 }
 '@
 $AgentSandboxFile = "$LlmCfgDir\agent-sandbox.json"
@@ -48,14 +69,14 @@ function Get-AgentSid {
     return $script:AgentGuard.sid
 }
 # '' = fine; otherwise why the request is refused. Fails closed: with the agent user set up, a loopback caller whose
-# user can't be read is refused too (Get-ProcSid, tools\drop-admin.ps1, reads them all, also without admin rights).
+# user can't be read is refused too (the page's own callers, the browser and tailscale serve, are always readable).
 function Test-AgentCaller($req) {
     $sid = Get-AgentSid
     if (-not $sid) { return '' }
     $ep = $req.RemoteEndPoint
     $procId = [NsCaller]::Pid($ep.Port, $req.LocalEndPoint.Port, $ep.AddressFamily -eq 'InterNetworkV6')
     if (-not $procId) { return 'caller not found' }
-    $who = Get-ProcSid $procId
+    $who = [NsCaller]::Sid($procId)
     if (-not $who) { return "caller's user unreadable (process $procId)" }
     if ($who -eq $sid) { return 'Northstar Code agent' }
     return ''
@@ -64,8 +85,10 @@ function Test-AgentCaller($req) {
 # Who may use Northstar at all (the Code agent's user is handled by Test-AgentCaller above, with its exceptions):
 #   - you, at this PC: the Windows user Northstar runs as (your browser, the laptop's SSH tunnel, Northstar's own tools)
 #   - devices on your tailnet through tailscale serve: it runs as SYSTEM, adds Tailscale-User-Login and removes any copy
-#     a client sent. allowedTailnetUsers in config\northstar.json (["you@example.test"]) lets only those accounts in;
-#     empty = every account and device your tailnet's access rules let reach this PC (as before)
+#     a client sent. By default only YOUR tailnet account gets in: the account this PC itself is signed in to Tailscale
+#     with (Get-TailnetOwner, read from tailscale status). allowedTailnetUsers in config\northstar.json
+#     (["friend@example.test"]) lets those accounts in too; ["*"] = every account and device your tailnet's access rules
+#     let reach this PC (how it was before 2026-12-25)
 #     A program on this PC coming in through the tailnet name is refused while the agent user is set up (above)
 #   - another Windows user, or another program running as SYSTEM: refused, unless allowOtherWindowsUsers is true
 # A caller that can't be traced is let in, as before, so a Windows change can't lock you out; it is logged.
@@ -77,7 +100,7 @@ function Get-CallerInfo($req) {
     $c = $script:AccessPids[$procId]
     if ($c -and ((Get-Date) - $c.at).TotalSeconds -lt 15) { return $c }
     $name = ''; try { $name = [Diagnostics.Process]::GetProcessById($procId).ProcessName } catch {}
-    $c = @{ pid = $procId; sid = Get-ProcSid $procId; name = [string]$name; at = Get-Date }
+    $c = @{ pid = $procId; sid = [NsCaller]::Sid($procId); name = [string]$name; at = Get-Date }
     if ($script:AccessPids.Count -gt 200) { $script:AccessPids.Clear() }
     $script:AccessPids[$procId] = $c
     return $c
@@ -86,6 +109,34 @@ function Get-TailnetAllowList {
     $l = $NorthstarCfg['allowedTailnetUsers']
     return @(foreach ($x in @($l)) { $v = ([string]$x).Trim().ToLowerInvariant(); if ($v) { $v } })
 }
+# Your own tailnet account: the login this PC is signed in to Tailscale with ('' while unknown: Tailscale not installed,
+# signed out, or this PC is a tagged device, which belongs to no account). Read from `tailscale status --json` once at
+# start and then in the background at most every 10 minutes, never on the main loop. Written to
+# config\tailnet-owner.txt too, so Code's sign-in gate (tools\code-gate.js) applies the same rule.
+$TailnetOwner = [hashtable]::Synchronized(@{ login = ''; checked = [datetime]::MinValue; busy = $false })
+$TailnetOwnerFile = "$LlmCfgDir\tailnet-owner.txt"
+$TsOwnerScript = {
+    param($O, $exe, $lib, $file)
+    . ([scriptblock]::Create($lib))
+    try {
+        $r = Invoke-Ts $exe @('status', '--json') 8000
+        if ($r.code -eq 0) {
+            $l = Read-TsOwner $r.out
+            if ($l -ne $O.login) { $O.login = $l; try { [IO.File]::WriteAllText($file, $l, (New-Object Text.UTF8Encoding($false))) } catch {} }
+        }
+    } catch {} finally { $O.checked = Get-Date; $O.busy = $false }
+}
+# $Wait: read it now (at start, before the first request; at most about 8 s). Otherwise start a background read.
+function Update-TailnetOwner([switch]$Wait) {
+    if ($script:TailnetOwner.busy -or -not (Test-Path -LiteralPath $TsExe)) { $script:TailnetOwner.checked = Get-Date; return }
+    $script:TailnetOwner.busy = $true
+    if ($Wait) { & $TsOwnerScript $script:TailnetOwner $TsExe $TsLib $TailnetOwnerFile; return }
+    [void](Start-Work $TsOwnerScript @($script:TailnetOwner, $TsExe, $TsLib, $TailnetOwnerFile))
+}
+function Get-TailnetOwner {
+    if (((Get-Date) - $script:TailnetOwner.checked).TotalMinutes -ge 10) { Update-TailnetOwner }
+    return [string]$script:TailnetOwner.login
+}
 $SystemSid = 'S-1-5-18'
 # A program on this PC can also come in through this PC's own tailnet name (https://<publicHost>/): tailscale serve
 # then hands the request on as tailscaled, so the trace above sees SYSTEM, not the program, and the agent user would
@@ -93,7 +144,7 @@ $SystemSid = 'S-1-5-18'
 # a client sent): when that is one of this PC's own addresses, the request came from a program here. With the agent
 # user set up, those are refused (at this PC the page is http://127.0.0.1:1240). "allowTailnetFromThisPC": true in
 # config\northstar.json lets them in again.
-$FromThisPCWhy = 'a program on this PC through the tailnet name'
+$FromThisPCWhy = 'a program on this computer through the tailnet name'
 $LocalAddrs = @{ set = $null; at = [datetime]::MinValue }
 function Addr-Key([Net.IPAddress]$a) {
     if ($a.IsIPv4MappedToIPv6) { $a = $a.MapToIPv4() }
@@ -107,7 +158,7 @@ function Get-LocalAddrs {
         foreach ($ni in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
             foreach ($u in $ni.GetIPProperties().UnicastAddresses) { [void]$s.Add((Addr-Key $u.Address)) }
         }
-    } catch { Log "access: could not list this PC's addresses ($($_.Exception.Message))" }
+    } catch { Log "access: could not list this computer's addresses ($($_.Exception.Message))" }
     $script:LocalAddrs.set = $s; $script:LocalAddrs.at = Get-Date
     return $s
 }
@@ -124,7 +175,6 @@ function Test-FromThisPC($req) {
 function Test-Access($req) {
     $c = Get-CallerInfo $req
     if (-not $c -or -not $c.sid) {
-        if ($script:WhoLost) { return 'the part that knows callers is gone (tools\drop-admin.ps1): restart the "Northstar Gateway" task' }
         if (-not $script:AccessUntraced) { $script:AccessUntraced = $true; Log 'access: a caller could not be traced to a Windows user; let in (logged once)' }
         return ''
     }
@@ -132,10 +182,15 @@ function Test-Access($req) {
     if ($c.sid -eq $SystemSid -and $c.name -eq 'tailscaled') {
         if ((Get-AgentSid) -and $NorthstarCfg['allowTailnetFromThisPC'] -ne $true -and (Test-FromThisPC $req)) { return $FromThisPCWhy }
         $allow = Get-TailnetAllowList
-        if (-not $allow.Count) { return '' }
+        if ($allow -contains '*') { return '' }   # everyone the tailnet lets reach this PC, as before 2026-12-25
         $login = ([string]$req.Headers['Tailscale-User-Login']).Trim().ToLowerInvariant()
-        if ($login -and $allow -contains $login) { return '' }
-        return $(if ($login) { "tailnet account $login is not in allowedTailnetUsers" } else { 'a tailnet device with no account (a tagged device)' })
+        if (-not $login) { return 'a tailnet device with no account (a tagged device)' }
+        $owner = Get-TailnetOwner
+        if (($owner -and $login -eq $owner) -or $allow -contains $login) { return '' }
+        # Signed in to Tailscale with another account since the last read? Check again soon (in the background).
+        if (((Get-Date) - $script:TailnetOwner.checked).TotalSeconds -ge 30) { Update-TailnetOwner }
+        if (-not $owner) { return "tailnet account ${login}: this PC's own Tailscale account is not known yet (signed out or a tagged device), and the account is not in allowedTailnetUsers" }
+        return "tailnet account $login is not this PC's owner ($owner) and not in allowedTailnetUsers"
     }
     $agent = Get-AgentSid
     if ($agent -and $c.sid -eq $agent) { return '' }
@@ -144,9 +199,15 @@ function Test-Access($req) {
     return "another Windows user or program ($($c.name), $($c.sid))"
 }
 # GET /gw/whoami: who this device is to Northstar, so the page (and you) can see what to put in allowedTailnetUsers.
+# At start: who this PC's own tailnet account is, before the first request arrives.
+try { Update-TailnetOwner -Wait } catch { Log "access: could not read this PC's tailnet account: $_" }
+if ($TailnetOwner.login) { Log "access: tailnet requests allowed for $($TailnetOwner.login)$(if (@(Get-TailnetAllowList).Count) { ' + allowedTailnetUsers' })" }
 function Who-Am-I($req) {
     $c = Get-CallerInfo $req
     $who = if (-not $c -or -not $c.sid) { 'unknown' } elseif ($c.sid -eq $OwnSid) { 'owner' } elseif ($c.sid -eq $SystemSid -and $c.name -eq 'tailscaled') { 'tailnet' } else { 'other' }
     $login = if ($who -eq 'tailnet') { [string]$req.Headers['Tailscale-User-Login'] } else { '' }
-    return [ordered]@{ who = $who; login = $login; limited = [bool](Get-TailnetAllowList).Count }
+    $owner = Get-TailnetOwner
+    # limited: only your own account (and anyone in allowedTailnetUsers) gets in through the tailnet; false only with ["*"].
+    return [ordered]@{ who = $who; login = $login; owner = $owner; isOwner = [bool]($owner -and $login -and $login.Trim().ToLowerInvariant() -eq $owner)
+                       limited = -not ((Get-TailnetAllowList) -contains '*'); allowed = @(Get-TailnetAllowList) }
 }

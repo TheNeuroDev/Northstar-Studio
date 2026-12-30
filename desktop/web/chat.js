@@ -166,7 +166,7 @@ const Chat = (() => {
     $('#memOn').checked = Mem.enabled; $('#memAuto').checked = Mem.auto;
     // Memory off: only the switch shows (the notes are kept, not used). Saving by itself means nothing then.
     $('#memAuto').closest('.toggle').hidden = $('#memMain').hidden = !Mem.enabled;
-    $('#memOff').hidden = Mem.enabled; $('#memOff').textContent = n ? `Memory is off. Your ${count} stay on your PC, and no chat is given them.` : 'Memory is off.';
+    $('#memOff').hidden = Mem.enabled; $('#memOff').textContent = n ? `Memory is off. Your ${count} stay on your computer, and no chat is given them.` : 'Memory is off.';
     const q = Mem.q.trim().toLowerCase(), shown = q ? Mem.items.filter(x => x.text.toLowerCase().includes(q)) : Mem.items;
     $('#memCount').textContent = q ? `${shown.length} of ${count}` : n ? count : '';
     $('#memClear').hidden = !n; $('#memClear').classList.remove('armed'); $('#memClear').textContent = 'Clear all';
@@ -273,6 +273,7 @@ const Chat = (() => {
       if (m.images && m.images.length) { const im = el('div', 'imgs'); for (const s of m.images) { const g = el('img'); g.src = s; g.alt = 'Attached image'; im.append(g); } n.append(im); }
       if (m.files && m.files.length) { const fl = el('div', 'files'); for (const f of m.files) fl.append(fileChip(f)); n.append(fl); }
       n.append(el('div', 'bubble', m.text));
+      if (m.search && m.search.results) n.append(PrivateSearch.chip(m));
       if (m.remembered && Mem.items.some(x => x.id === m.remembered)) { const ch = el('div', 'mem-chip'); ch.innerHTML = IC.memory + 'Saved to memory'; n.append(ch); }
     } else {
       if (m.reasoning) {
@@ -527,6 +528,7 @@ const Chat = (() => {
       else if (f.kind === 'audio') text += au[k] && au[k].data ? `\n\n[Audio ${f.name}, ${fmtDur(f.secs)}, is attached.]` : `\n\n[Audio ${f.name} was attached earlier.]`;
     });
     if (!text.trim()) text = pics.length ? 'Describe this image.' : 'See the attached file.';
+    if (m.searchText) text += '\n\n' + m.searchText;   // Private web search's results for this message (search.js)
     const parts = [{ type: 'text', text: text.trim() }, ...pics.map(u => ({ type: 'image_url', image_url: { url: u } }))];
     files.forEach((f, k) => { if (f.kind === 'audio' && au[k] && au[k].data) parts.push({ type: 'input_audio', input_audio: { data: au[k].data, format: 'wav' } }); });
     return parts.length === 1 ? parts[0].text : parts;
@@ -538,7 +540,7 @@ const Chat = (() => {
     const lastUser = [...list].reverse().find(m => m.role === 'user');
     for (const m of list) {
       if (m.error || (m.role === 'assistant' && !m.text)) continue;
-      if (m.role !== 'user' || (!(m.images && m.images.length) && !(m.files && m.files.length))) { out.push({ role: m.role, content: m.text || '' }); continue; }
+      if (m.role !== 'user' || (!(m.images && m.images.length) && !(m.files && m.files.length))) { out.push({ role: m.role, content: (m.text || '') + (m.role === 'user' && m.searchText ? '\n\n' + m.searchText : '') }); continue; }
       out.push({ role: 'user', content: userContent(m, m === lastUser) });
     }
     return out;
@@ -550,11 +552,23 @@ const Chat = (() => {
     return false;
   }
   async function send() {
-    const text = input.value.trim(); if ((!text && !C.attach.length) || C.streaming || !whenUp(send)) return;
+    const text = input.value.trim(); if ((!text && !C.attach.length) || C.streaming || PrivateSearch.busy || !whenUp(send)) return;
     const c = C.cur;
+    // Private web search (search.js): searched first, with the words shown before they go out when preview is on.
+    // Cancelled: the message stays in the box. Failed: nothing else is tried, and the message stays too.
+    let web = null;
+    if (text && PrivateSearch.armed()) {
+      const label = $('#searchBtnText'), stage = t => { label.textContent = t || 'Search'; syncSend(); };
+      try { web = await PrivateSearch.forMessage(text, c.id, stage); }
+      catch (e) { toast(e.message || 'The private search failed. Nothing was sent.', 'error', 6000); return; }
+      if (!web) return;
+      if (C.cur !== c || C.streaming) return;   // another chat opened, or a reply started, meanwhile
+      PrivateSearch.disarm();
+    }
     if (C.editFrom != null) { c.messages.splice(C.editFrom); C.editFrom = null; $('#editChip').hidden = true; }
     const imgs = C.attach.filter(a => a.kind === 'image').map(a => a.url), files = C.attach.filter(a => a.kind !== 'image');
     const um = { id: mid(), role: 'user', text, images: imgs.length ? imgs : undefined, files: files.length ? files.map(({ data, ...f }) => f) : undefined, at: Date.now() };
+    if (web) { um.search = { q: web.q, route: web.route, results: web.results }; um.searchText = web.text; }
     if (files.some(f => f.kind === 'audio')) AUDIO.set(um.id, files.map(f => ({ data: f.kind === 'audio' ? f.data : null })));
     c.messages.push(um);
     input.value = ''; store.set('chatDraft', ''); C.attach = []; renderAttach(); autosizeIn();
@@ -625,7 +639,7 @@ const Chat = (() => {
             if (ctrl.signal.aborted) throw e;
             continue;
           }
-          if (!r.ok) { let d = null; try { d = await r.json(); } catch {} throw final((d && d.error) || `The desktop answered HTTP ${r.status}`); }
+          if (!r.ok) { let d = null; try { d = await r.json(); } catch {} throw final((d && d.error) || `Your computer answered HTTP ${r.status}`); }
           break;
         }
         bad = 0; if (C.cur === c) save();
@@ -636,7 +650,7 @@ const Chat = (() => {
         try {
           kick();
           const res = await fetch(`/gw/llm/stream/${m.stream}?from=${n}&c=${pageId}`, { signal: one.signal, cache: 'no-store' });
-          if (res.status === 404) throw final('That answer is no longer on the desktop. Press Regenerate.');
+          if (res.status === 404) throw final('That answer is no longer on your computer. Press Regenerate.');
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           dbg(`connected from=${n}`);
           const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '';
@@ -658,7 +672,7 @@ const Chat = (() => {
         if (ended) break;
         const away = document.hidden;
         badSince = badSince || Date.now(); bad++;
-        if (!away && bad > 8 && Date.now() - badSince > 120000) { keep = true; throw final('Lost the connection to the desktop. Reopen this chat to pick the answer up again.'); }
+        if (!away && bad > 8 && Date.now() - badSince > 120000) { keep = true; throw final('Lost the connection to your computer. Reopen this chat to pick the answer up again.'); }
         m.reconn = true; if (C.cur === c) renderSoon();
         await visibleSoon(Math.min(4000, 250 * bad));
         if (away) { bad = 0; badSince = 0; }
@@ -666,7 +680,7 @@ const Chat = (() => {
       }
     } catch (e) {
       if (ctrl.signal.aborted) { if (!m.text && !m.reasoning) m.error = 'Stopped.'; }
-      else m.error = e.final ? e.message : 'Lost the connection to the desktop.';
+      else m.error = e.final ? e.message : 'Lost the connection to your computer.';
     }
     if (m.thinking) { m.thinking = false; if (!resumed) m.thinkMs = performance.now() - t0; }
     m.text = m.text.replace(/^\s+/, '');

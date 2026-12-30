@@ -45,12 +45,23 @@ try {
     $FromThisPCWhy = 'a program on this PC through the tailnet name'; $LocalAddrs = @{ set = $null; at = [datetime]::MinValue }
     $Far = '192.0.2.7'   # another device (a documentation address: no NIC of the test machine has it)
     $treq = { param($login, $from = $Far) [pscustomobject]@{ Headers = @{ 'Tailscale-User-Login' = $login; 'X-Forwarded-For' = $from } } }
+    # This PC's own tailnet account (Get-TailnetOwner reads it from tailscale status; stubbed here).
+    $Owner = 'me@example.test'; function Get-TailnetOwner { $script:Owner }
+    $OwnerKicks = 0; function Update-TailnetOwner { $script:OwnerKicks++ }; $TailnetOwner = @{ checked = [datetime]::MinValue }
     $NorthstarCfg = @{}
     $Caller = @{ sid = $OwnSid; name = 'msedge' }; Check 'you at this PC are let in' ((Test-Access (& $treq '')) -eq '')
-    $Caller = @{ sid = $SystemSid; name = 'tailscaled' }; Check 'any tailnet account while the list is empty (as before)' ((Test-Access (& $treq 'friend@example.test')) -eq '')
-    $NorthstarCfg = @{ allowedTailnetUsers = @('Me@Example.test') }
-    Check 'a listed tailnet account is let in (any case)' ((Test-Access (& $treq 'me@example.test')) -eq '')
-    Check 'an unlisted account or a tagged device is refused' (((Test-Access (& $treq 'friend@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    $Caller = @{ sid = $SystemSid; name = 'tailscaled' }
+    Check "empty list: this PC's own tailnet account is let in (any case)" ((Test-Access (& $treq 'Me@Example.test')) -eq '')
+    Check 'empty list: another tailnet account or a tagged device is refused (owner only by default)' (((Test-Access (& $treq 'friend@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    Check 'a refused account makes Northstar read its own tailnet account again (signed in with another one?)' ($OwnerKicks -ge 1)
+    $NorthstarCfg = @{ allowedTailnetUsers = @('Friend@Example.test') }
+    Check 'a listed tailnet account is let in (any case), and the owner still is' (((Test-Access (& $treq 'friend@example.test')) -eq '') -and ((Test-Access (& $treq 'me@example.test')) -eq ''))
+    Check 'an unlisted account or a tagged device is refused' (((Test-Access (& $treq 'stranger@example.test')) -ne '') -and ((Test-Access (& $treq '')) -ne ''))
+    $NorthstarCfg = @{ allowedTailnetUsers = @('*') }
+    Check '["*"]: every tailnet account is let in (as before 2026-12-25)' ((Test-Access (& $treq 'stranger@example.test')) -eq '')
+    $NorthstarCfg = @{}; $Owner = ''
+    Check "owner unknown (signed out or a tagged PC) and no list: the tailnet is refused (fails closed)" ((Test-Access (& $treq 'me@example.test')) -ne '')
+    $Owner = 'me@example.test'; $NorthstarCfg = @{ allowedTailnetUsers = @('Me@Example.test') }
     $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }; Check 'another Windows user is refused' ((Test-Access (& $treq 'me@example.test')) -ne '')
     $Caller = @{ sid = $SystemSid; name = 'svchost' }; Check 'another SYSTEM program is refused, even with a forged login' ((Test-Access (& $treq 'me@example.test')) -ne '')
     $NorthstarCfg = @{ allowOtherWindowsUsers = $true }; $Caller = @{ sid = 'S-1-5-21-1-1-1-1005'; name = 'powershell' }
@@ -111,8 +122,9 @@ try {
     }
     $http = New-Object Net.Http.HttpClient; $http.Timeout = [TimeSpan]::FromSeconds(15)
     $ask = {
-        param($method, $path, $body, $etag, [bool]$chunked)
+        param($method, $path, $body, $etag, [bool]$chunked, [bool]$gzip)
         $m = New-Object Net.Http.HttpRequestMessage((New-Object Net.Http.HttpMethod $method), "http://127.0.0.1:$port$path")
+        if ($gzip) { [void]$m.Headers.TryAddWithoutValidation('Accept-Encoding', 'gzip, deflate, br') }
         if ($body) { $m.Content = New-Object Net.Http.ByteArrayContent(, $body); if ($chunked) { $m.Headers.TransferEncodingChunked = $true } }
         if ($etag) { [void]$m.Headers.TryAddWithoutValidation('If-None-Match', $etag) }
         $t = $http.SendAsync($m); $c = $l.GetContextAsync(); $end = (Get-Date).AddSeconds(10)
@@ -134,6 +146,26 @@ try {
     Check 'a small body arrives' ((& $ask 'POST' '/post' (New-Object byte[] 900)).Content.ReadAsStringAsync().Result -match '900')
     Check 'a declared big body gets 413' ([int](& $ask 'POST' '/post' (New-Object byte[] 2000)).StatusCode -eq 413)
     Check 'a big body without a declared size gets 413' ([int](& $ask 'POST' '/post' (New-Object byte[] 2000) $null $true).StatusCode -eq 413)
+    # ---- compression: text answers go out gzipped when the browser accepts it (a phone on the Tailscale relay) ----
+    $unzip = { param($r) $gs = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(, $r.Content.ReadAsByteArrayAsync().Result)), [IO.Compression.CompressionMode]::Decompress); $o = New-Object IO.MemoryStream; $gs.CopyTo($o); $Utf8.GetString($o.ToArray()) }
+    $bigJs = 'var x = "' + ('northstar ' * 400) + '";'
+    [IO.File]::WriteAllText("$Web\b.js", $bigJs)
+    [IO.File]::WriteAllText("$Web\index.html", '<script src="/b.js"></script>' + ('<!-- padding -->' * 100))
+    $r = & $ask 'GET' '/' $null $null $false $true
+    $bjs = [regex]::Match((& $unzip $r), '/b\.js\?v=[0-9a-f]{12}').Value
+    Check 'the page goes out gzipped to a browser that accepts it, and still links by hash' ("$($r.Content.Headers.ContentEncoding)" -eq 'gzip' -and $bjs -and "$($r.Headers.Vary)" -match 'Accept-Encoding')
+    $gzTag = "$($r.Headers.ETag)"
+    Check 'the gzipped page has its own tag, and answers 304 to it' ($gzTag -match '-gz"$' -and [int](& $ask 'GET' '/' $null $gzTag $false $true).StatusCode -eq 304)
+    $r = & $ask 'GET' $bjs $null $null $false $true
+    Check 'a script goes out gzipped, unpacks to the same file, and is cached for good' ("$($r.Content.Headers.ContentEncoding)" -eq 'gzip' -and (& $unzip $r) -eq $bigJs -and "$($r.Headers.CacheControl)" -match 'immutable' -and $r.Content.Headers.ContentLength -lt $bigJs.Length / 4)
+    Check 'an unchanged gzipped script answers 304' ([int](& $ask 'GET' $bjs $null "$($r.Headers.ETag)" $false $true).StatusCode -eq 304)
+    $r = & $ask 'GET' $bjs
+    Check 'a browser that does not ask for gzip gets the plain file' (-not "$($r.Content.Headers.ContentEncoding)" -and $r.Content.ReadAsStringAsync().Result -eq $bigJs)
+    $r = & $ask 'GET' '/a.js' $null $null $false $true
+    Check 'a tiny file is not compressed' (-not "$($r.Content.Headers.ContentEncoding)" -and $r.Content.ReadAsStringAsync().Result -eq 'two')
+    [IO.File]::WriteAllText("$Web\b.js", $bigJs.Replace('northstar', 'northstaR'))
+    $r = & $ask 'GET' '/b.js' $null $null $false $true
+    Check 'a changed script is compressed again (never an old copy)' ((& $unzip $r) -cmatch 'northstaR' -and (& $unzip $r) -cnotmatch 'northstar ')
 
     # ---- project zip: neither folder nor file links (a file link needs admin or Developer Mode to make) ----
     cmd /c "mklink `"$CodeRoot\demo\file-link.txt`" `"$tmp\outside\secret.txt`" 2>nul" | Out-Null

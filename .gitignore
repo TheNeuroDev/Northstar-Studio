@@ -4,6 +4,7 @@ desktop/config/northstar.json
 desktop/config/models.json
 desktop/config/paths.json
 desktop/config/electricity.json
+desktop/config/search.json
 .env
 .env.*
 !.env.example

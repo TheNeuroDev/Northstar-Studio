@@ -7,9 +7,10 @@ function Handle($ctx) {
     # The Code agent's own Windows user may not use the gateway at all (gw\agentguard.ps1).
     $why = Test-AgentCaller $req
     $fromAgent = $false
-    # Three exceptions, each only while the user's switch allows it: saving a memory note (gw\memory.ps1), the
-    # agent's notify tool (gw\notify.ps1) and its studio_job tool (gw\agentjob.ps1).
-    if ($why -eq 'Northstar Code agent' -and ((Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentNotify $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentJobCall $req.HttpMethod $req.Url.AbsolutePath))) { $why = ''; $fromAgent = $true }
+    # Four exceptions, each only while the user's switch allows it: saving a memory note (gw\memory.ps1), the
+    # agent's notify tool (gw\notify.ps1), its studio_job tool (gw\agentjob.ps1) and its private web_search and
+    # web_fetch tools (gw\search.ps1).
+    if ($why -eq 'Northstar Code agent' -and ((Test-AgentMemoryAdd $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentNotify $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentJobCall $req.HttpMethod $req.Url.AbsolutePath) -or (Test-AgentSearchCall $req.HttpMethod $req.Url.AbsolutePath))) { $why = ''; $fromAgent = $true }
     if ($why) { Log "refused $($req.HttpMethod) $($req.Url.AbsolutePath): $why"; Send-Json $ctx 403 @{ error = 'Not allowed from the Code agent.' }; return }
     $path = $req.Url.AbsolutePath
     $pq = $req.Url.PathAndQuery
@@ -18,11 +19,11 @@ function Handle($ctx) {
     if ((Test-VcCall $m $path) -and (Handle-VoiceControl $ctx $m $path)) { return }
     # Changes only from Northstar's own page: every state-changing request must carry the page's Origin, and it must
     # be the page's (Same-Origin). A request with no Origin (a script, another app) is refused too. The page's own fetch
-    # POSTs always send Origin, so it keeps working. The three agent routes are exempt while their switch is on: the
+    # POSTs always send Origin, so it keeps working. The four agent routes are exempt while their switch is on: the
     # agent's plugins send no Origin, and without the agent user set up (or with the fence off) they run as you.
     if ($m -notin 'GET', 'HEAD', 'OPTIONS' -and -not $fromAgent) {
         $o = $req.Headers['Origin']
-        $ok = if ($o) { Same-Origin $o $req.UserHostName } else { (Test-AgentMemoryAdd $m $path) -or (Test-AgentNotify $m $path) -or (Test-AgentJobCall $m $path) }
+        $ok = if ($o) { Same-Origin $o $req.UserHostName } else { (Test-AgentMemoryAdd $m $path) -or (Test-AgentNotify $m $path) -or (Test-AgentJobCall $m $path) -or (Test-AgentSearchCall $m $path) }
         if (-not $ok) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
@@ -30,6 +31,7 @@ function Handle($ctx) {
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
     if ($path -like '/gw/notify*' -and (Handle-Notify $ctx $m $path)) { return }
     if ($path -like '/gw/voice-control*' -and (Handle-VoiceControl $ctx $m $path)) { return }
+    if (($path -like '/gw/search*' -or $path -in '/gw/agent/search', '/gw/agent/fetch') -and (Handle-Search $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if (($path -in @('/gw/setup', '/gw/setup/remove')) -and (Handle-Setup $ctx $m $path)) { return }
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
@@ -235,7 +237,7 @@ function Handle($ctx) {
     }
     # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
     if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
-        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on the desktop.' }; return }
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on your computer.' }; return }
         Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {
@@ -368,7 +370,7 @@ function Handle($ctx) {
         if (-not $full) { Send-Json $ctx 400 @{ error = "Bad file path: $rel" }; return }
         if ($req.ContentLength64 -gt $UploadMax) { Send-Json $ctx 413 @{ error = 'Files up to 2 GB.' }; return }
         $free = Get-FreeBytes $dir
-        if ($free -ne $null -and $free -lt ([Math]::Max($req.ContentLength64, 0) + $DiskReserve)) { Send-Json $ctx 507 @{ error = 'Not enough free space on the desktop for this file.' }; return }
+        if ($free -ne $null -and $free -lt ([Math]::Max($req.ContentLength64, 0) + $DiskReserve)) { Send-Json $ctx 507 @{ error = 'Not enough free space on your computer for this file.' }; return }
         Start-Work $UploadScript @($ctx, $full, [long]$UploadMax); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/import') {

@@ -256,3 +256,24 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 .msg.user .files { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
 .att-set { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .att-set label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+
+/* Private web search (search.js): the chip under a message that searched, the settings section (Chat and Code) */
+.web-chip { margin-top: 4px; font-size: 12px; color: var(--faint); max-width: 100%; }
+.web-chip summary { cursor: pointer; list-style: none; display: inline-block; }
+.web-chip summary::-webkit-details-marker { display: none; }
+.web-chip ol { margin: 6px 0 0; padding-left: 18px; text-align: left; }
+.web-chip li { margin: 2px 0; overflow-wrap: anywhere; }
+.web-chip a { color: var(--muted); }
+.web-chip li span { color: var(--faint); }
+.ps-box { display: flex; flex-direction: column; gap: 10px; }
+.ps-box[hidden], .ps-more [hidden] { display: none; }
+.ps-more { display: flex; flex-direction: column; gap: 10px; }
+.ps-label { font-size: 12.5px; color: var(--muted); margin-bottom: -4px; }
+.ps-setup { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.ps-cmd { margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.3); border: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.ps-num { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
+.ps-num .text-input { width: 72px; flex: none; }
+.ps-engines { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.ps-eng { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ps-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--faint); }
+.ps-status span { flex: 1; min-width: 12em; }

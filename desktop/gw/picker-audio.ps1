@@ -191,7 +191,7 @@ $AudioPickerScript = {
                   else { "Music runs $engine, so these are its own models. Each comes with the biggest song planner that fits (the part that writes the song's structure from your description), plus the VAE and text encoder. Sizes are what's left to download." })
         $out = [ordered]@{ source = $source; vram_gb = $vram; free = $freeBytes; engine = [bool]$engineOk; note = $note; own = $false; install = '/gw/picker/install-audio' }
         if ($source -eq 'none') {
-            $out.picks = @(); $out.error = "Couldn't reach Hugging Face or ModelScope. Check the PC's internet connection and try again."
+            $out.picks = @(); $out.error = "Couldn't reach Hugging Face or ModelScope. Check the computer's internet connection and try again."
             $out.families = @(if ($feature -eq 'voice') { foreach ($x in @($rules['voice']['variants'])) { [ordered]@{ id = [string]$x['id']; label = [string]$x['label']; ok = $false; why = '' } } }
                               else { [ordered]@{ id = 'ace-step'; label = 'ACE-Step 1.5'; ok = $false; why = '' } })
         } else {
@@ -302,7 +302,7 @@ function Handle-AudioPicker($ctx, $m, $path) {
     $c = $AudioPickCache[$feature]
     if (-not $p -or -not $c -or ((Get-Date) - $c.at).TotalHours -ge 24) { Send-Json $ctx 404 @{ error = 'That pick is out of date. Search again.' }; return $true }
     if (-not (AudioEngine-Ok $feature)) {
-        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this PC yet. Run Install.cmd in the Northstar repo again (or tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
+        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
     }
     $lang = [string]$data['language']; $langs = @($p.languages | Where-Object { $_ })
     if ($langs.Count) { if (-not $lang) { $lang = 'en' }; if ($lang -notin $langs) { Send-Json $ctx 400 @{ error = 'Choose one of the languages listed.' }; return $true } } else { $lang = '' }

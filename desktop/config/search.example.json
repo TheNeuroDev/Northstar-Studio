@@ -1,0 +1,12 @@
+{
+  "enabled": false,
+  "route": "tor",
+  "proxy": "",
+  "preview": true,
+  "fetch": true,
+  "chatPages": 2,
+  "engines": ["duckduckgo", "brave", "bing"],
+  "idleStopMin": 15,
+  "timeoutSec": 20,
+  "perMinute": 10
+}

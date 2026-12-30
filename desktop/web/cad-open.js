@@ -31,7 +31,7 @@ async function cadOpenFile(f) {
 }
 // STEP: the desktop converts it with CadQuery and saves it to the gallery (STEP kept as it was, plus STL, 3MF, GLB).
 function cadImportStep(f) {
-  if (f.size > CAD_STEP_MAX) { toast('STEP files up to 45 MB open here. Export a smaller one, or raise bodyMaxMb in the desktop config.', 'error', 8000); return; }
+  if (f.size > CAD_STEP_MAX) { toast('STEP files up to 45 MB open here. Export a smaller one, or raise bodyMaxMb in the Northstar config on your computer.', 'error', 8000); return; }
   if (cadTask()) { toast('A 3D model is already being made. Open the file when it finishes.', 'info', 5000); return; }
   const rd = new FileReader();
   rd.onerror = () => toast('Could not read the file on this device.', 'error', 5000);

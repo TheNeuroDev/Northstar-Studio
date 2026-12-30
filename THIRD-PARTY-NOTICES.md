@@ -100,6 +100,13 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+## Private web search (optional, off by default)
+
+`desktop/tools/setup-search.ps1` downloads these on the desktop when you run it. Neither is in this repo, and neither is changed:
+
+- SearXNG (https://github.com/searxng/searxng), GNU Affero General Public License v3.0. Run unmodified as a separate program that Northstar talks to over HTTP on 127.0.0.1; its source is the pinned commit on GitHub. `desktop/tools/searxng_launch.py` (Northstar's own) only starts it and, on Windows, supplies a stand-in for one Linux-only module without editing SearXNG's files. If you ever change SearXNG itself and let other people use it over a network, the AGPL asks you to offer them your changed source.
+- Tor Expert Bundle (https://www.torproject.org), BSD-3-Clause license (plus the licenses of the libraries it bundles, listed in the download).
+
 ## Engines and models
 
 The engines, tools and models that Northstar downloads or that you add (llama.cpp, stable-diffusion.cpp, OpenCode, autoclip and others) are not in this repo. Each comes from its own project under its own license.
