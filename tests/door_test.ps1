@@ -36,8 +36,16 @@ try {
     $worst = 0; foreach ($i in 1..5) { $sw = [Diagnostics.Stopwatch]::StartNew(); $r = Ask "$b/gw/status"; if ($r.code -ne 200) { $worst = 99999 }; $worst = [Math]::Max($worst, $sw.ElapsedMilliseconds) }
     $slow.Close(); Say ($worst -lt 1500) "a device that reads nothing slows nobody (others waited $worst ms at most)" $worst
 
+    # A big file goes through whole, and the program doesn't hold it in memory.
+    $door = (Children $g.proc.Id 'northstar.exe')[0]
+    [void](Ask "$b/gw/code/new" POST $page '{"name":"Big files"}'); $file = "$($g.tmp)\big.bin"
+    $f = [IO.File]::Create($file); $junk = New-Object byte[] 1048576; (New-Object Random 1).NextBytes($junk); foreach ($i in 1..300) { $f.Write($junk, 0, $junk.Length) }; $f.Close()
+    $r = & curl.exe -s -w '|%{http_code}' -X POST -H "Origin: $b" -H 'Content-Type: application/octet-stream' -H 'Expect:' -T $file "$b/gw/code/upload?project=Big%20files&path=big.bin"
+    $there = "$($g.tmp)\Code\Big files\big.bin"; Say ($r -match '\|200$' -and (Test-Path $there) -and (Get-FileHash $there).Hash -eq (Get-FileHash $file).Hash) 'an upload of 300 MB arrives as it was' $r
+    $peak = [Math]::Round((Get-Process -Id $door.ProcessId).PeakWorkingSet64 / 1MB); Say ($peak -lt 90) "the program needed $peak MB at most" $peak
+
     # The gateway stops: the program starts it again. Until then the page still opens.
-    $door = (Children $g.proc.Id 'northstar.exe')[0]; $inner = (Children $door.ProcessId 'powershell.exe')[0]
+    $inner = (Children $door.ProcessId 'powershell.exe')[0]
     Stop-Process -Id $inner.ProcessId -Force
     $r = Ask "$b/"; Say ($r.code -eq 200) 'with the gateway gone the page still opens' $r.code
     $s = Wait-For { (Ask "$b/gw/status" GET @{} $null 5).code -eq 200 }; Say $s "and the gateway is started again (after $s s)"

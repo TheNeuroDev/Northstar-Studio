@@ -120,6 +120,13 @@ fn main() -> ExitCode {
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };
     match rt.block_on(run(a)) { Ok(()) => ExitCode::SUCCESS, Err(m) => { log::line(&format!("could not start: {m}")); println!("{m}"); ExitCode::from(COULD_NOT_START) } }
 }
+/// The gateway behind this door gets the next port, or one near 1241 when another program has that. Never one of those that
+/// the system hands out for outgoing connections (49152 and up): asking whether the gateway is up yet could then take the
+/// very port that it is about to listen on.
+async fn port_behind(port: u16) -> Option<u16> {
+    for p in port.checked_add(1).into_iter().chain(1241..1441).filter(|p| *p < 49152 && *p != port) { if TcpListener::bind((Ipv4Addr::LOCALHOST, p)).await.is_ok() { return Some(p); } }
+    None
+}
 async fn run(a: Args) -> Result<(), String> {
     if !a.root.join("web").join("index.html").is_file() { return Err(format!("{} is not Northstar's Engine folder", a.root.display())); }
     // Port 0: any free one (the tests).
@@ -128,14 +135,7 @@ async fn run(a: Args) -> Result<(), String> {
     let v4 = v4.map_err(|e| format!("port {}: {e}", a.port))?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
     let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await.ok(); // localhost can mean this one: without it Windows waits first
-    // The gateway behind it gets the next port, or any free one when another program has that.
-    let behind = match a.beside {
-        Some(p) => p,
-        None => {
-            let free = match TcpListener::bind((Ipv4Addr::LOCALHOST, port.checked_add(1).unwrap_or(0))).await { Ok(l) => Ok(l), Err(_) => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await };
-            free.and_then(|l| l.local_addr()).map_err(|e| format!("no port for the gateway: {e}"))?.port()
-        }
-    };
+    let behind = match a.beside { Some(p) => p, None => port_behind(port).await.ok_or("no free port for the gateway")? };
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|e| e.to_string())?;
     let key = sha256_hex(&raw);
