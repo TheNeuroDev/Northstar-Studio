@@ -261,7 +261,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Manage > Uninstall Northstar | `models.js` | `models.css` | `setup.ps1` (`Handle-Uninstall`), `..\tools\uninstall.ps1` |
 | Phone and laptop access (welcome screen, Your way) | `setup.js` | `setup.css` | `remote.ps1` |
 | Power & cost tracker (and "right now": idle, model loaded, loading or working, from `/gw/status`) | `cost.js` | `cost.css` | `energy.ps1`, `engines.ps1` (`Status`) |
-| Star field background and its shooting stars | `sky.js` | `base.css` (`.starfield`) | |
+| What today's page and the new frame share: colors, your accent, the space around a phone's screen (the only place with `env()`), Motion, the star field and its shooting stars | `sky.js` | `look.css` | |
 | Health | | | `health.ps1` |
 | Start-up (runs last) | `main.js` | | |
 

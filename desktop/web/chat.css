@@ -214,7 +214,7 @@ dialog.sheet input[type="range"] { width: 100%; accent-color: var(--rose); }
 
 /* ---------------- Talk (talk.js): push-to-talk voice chat over the open Chat ---------------- */
 .talk { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 18px;
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 20px calc(22px + var(--safe-b)); background: rgba(7,7,10,.96); backdrop-filter: blur(12px); }
+  padding: calc(16px + var(--safe-t)) 20px calc(22px + var(--safe-b)); background: rgba(7,7,10,.96); backdrop-filter: blur(12px); }
 .talk[hidden] { display: none; }
 .talk-top { width: 100%; max-width: 640px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .talk-top select { max-width: 70%; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); font: 500 14px var(--sans); }

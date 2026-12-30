@@ -282,7 +282,7 @@
 @media (max-width: 900px) {
   .chat { grid-template-columns: minmax(0, 1fr); padding: 0 0 0; gap: 0; height: calc(100dvh - var(--top-h, 60px) - var(--tab-h)); }
   .chat-main { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
-  .chat-rail { position: fixed; z-index: 45; left: 0; top: 0; bottom: 0; width: min(330px, 86vw); border-radius: 0 22px 22px 0; padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(16px + var(--safe-b));
+  .chat-rail { position: fixed; z-index: 45; left: 0; top: 0; bottom: 0; width: min(330px, 86vw); border-radius: 0 22px 22px 0; padding: calc(16px + var(--safe-t)) 14px calc(16px + var(--safe-b));
     background: rgba(14,14,20,.97); transform: translateX(-102%); transition: transform .35s var(--ease); }
   .chat-rail.open { transform: none; box-shadow: 30px 0 80px rgba(0,0,0,.6); }
   .rail-head .icon-btn { display: inline-grid; }

@@ -8,7 +8,8 @@ const ShootingStars = (() => {
   const rnd = (a, b) => a + Math.random() * (b - a);
   function shoot() {
     const w = document.getElementById('welcome'), field = (w && !w.hidden && w.querySelector('.starfield')) || document.querySelector('.ambient .starfield');
-    if (!field || document.hidden || still.matches) return;
+    const m = document.documentElement.dataset.motion;
+    if (!field || document.hidden || (m ? m !== 'full' : still.matches)) return;
     const s = document.createElement('span'); s.className = 'shoot';
     s.style.left = rnd(5, 70) + '%'; s.style.top = rnd(4, 60) + '%'; s.style.setProperty('--a', rnd(12, 38).toFixed(1) + 'deg');
     s.addEventListener('animationend', () => s.remove(), { once: true }); setTimeout(() => s.remove(), 3000);
