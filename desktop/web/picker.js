@@ -17,9 +17,9 @@ const Picker = (() => {
   function three(picks, vram, families) {
     let ok = picks.filter(p => p.fit === 'fits' && p.disk_ok && p.official);
     if (ok.length < 3) ok = picks.filter(p => p.fit === 'fits' && p.disk_ok);
-    // Rated families (web\rank.js) instead: the best for this computer, a lighter one and a stronger but slower one (or
-    // another good one), by quality and speed, with a plain line on what it's good at and why it suits this computer in place of the about line. Music, Voice, upscalers and
-    // families not rated yet keep size order.
+    // Image and Edit (web\rank.js) instead: the best for this computer, a lighter one and another good one, by speed and
+    // detail, with a plain line on what it's good at and why it suits this computer in place of the about line. Music, Voice, Video and
+    // upscalers keep size order.
     const ranked = Rank.studio(ok, vram, families);
     if (ranked) return ranked.map(r => ({ size: r.label, p: Object.assign({}, r.m, { about: r.reason }) }));
     ok = ok.slice().sort((a, b) => b.need_gb - a.need_gb);

@@ -5,7 +5,7 @@
 # and Try again. Nothing is bundled.
 # Dot-sourced by gateway.ps1 after gw\models.ps1.
 #   GET  /gw/picker?feature=image|edit|upscale|video[&refresh=1][&family=<id>&repo=owner/name]   (any feature the rules file has)
-#        -> {source, vram_gb, free, skipped, families:[{id, label, about, ok, why, score}], picks:[{id, family, label, repo, file,
+#        -> {source, vram_gb, free, skipped, families:[{id, label, about, ok, why}], picks:[{id, family, label, repo, file,
 #            quant, bytes, need_gb, fit, license, nc, gated, downloads, updated, new, uploader, link}], error?}
 #        repo + family: check one repo you pasted against that family's rules (Use my own).
 #   POST /gw/picker/install {id}   -> 202 {group, tasks}   downloads the pick and its parts (each SHA-256 checked), then
@@ -41,13 +41,23 @@ $PickerCore = {
         $repoCache[$r] = @{ info = $info; files = $files }
         return $repoCache[$r]
     }
+    # The license a repo states. Hugging Face: license: other + its name. '' = none stated.
+    $licOf = {
+        param($i)
+        $l = [string]$(if ($i['cardData'] -and $i['cardData']['license']) { $i['cardData']['license'] } else { (@($i['tags']) | Where-Object { "$_" -like 'license:*' } | Select-Object -First 1) -replace '^license:', '' })
+        if ($l -eq 'other' -and $i['cardData'] -and $i['cardData']['license_name']) { $l = [string]$i['cardData']['license_name'] }
+        $l
+    }
+    $origLic = @{}   # original model -> its license, '' when it can't be read or names none
+    $licOfOrig = { param($r) if (-not $r) { return '' }; if (-not $origLic.ContainsKey($r)) { $origLic[$r] = ''; try { $l = & $licOf (& $get 'info' $r); if ($l -ne 'other') { $origLic[$r] = $l } } catch {} }; $origLic[$r] }
+    $isNc = { param($l) [bool]($l -match '(?i)\bnc\b|non-?commercial|flux-1-dev|research') }
     # Files that sit beside a model but aren't one: add-ons (LoRA, ControlNet) and text encoders, by file or repo name.
     $notMain = '(?i)(?<![a-z])lora(?![a-z])|control-?net|text[-_ ]?encoder|qwen|t5xxl|(^|/)(vae|ae)\b'
     $quantOf = { param($p) if ($p -match '(?i)(I?Q\d(_[0-9KMSLXO]+)*|BF16|F16|F32|FP16|FP8[_A-Z0-9]*)(?=\.\w+$)') { $Matches[1].ToUpperInvariant() } else { '' } }
     foreach ($fam in @($rules['families'])) {
         if ([string]$fam['feature'] -ne $feature) { continue }
         if ($only -and $only['family'] -and [string]$fam['id'] -ne $only['family']) { continue }
-        $famOut = [ordered]@{ id = [string]$fam['id']; label = [string]$fam['label']; about = [string]$fam['about']; doc = [string]$fam['doc']; ok = $true; why = ''; score = $fam['score'] }
+        $famOut = [ordered]@{ id = [string]$fam['id']; label = [string]$fam['label']; about = [string]$fam['about']; doc = [string]$fam['doc']; ok = $true; why = '' }
         [void]$fams.Add($famOut)
         # The other files the recipe needs, from the first repo that has them; sorted biggest first.
         $parts = New-Object System.Collections.ArrayList
@@ -80,14 +90,20 @@ $PickerCore = {
             }
         }
         if ($only -and $only['repo']) { $repos = New-Object System.Collections.Generic.List[string]; $repos.Add([string]$only['repo']); $exact[[string]$only['repo']] = $true }
+        # What this family's files are repacks of, for a repack that doesn't say it itself.
+        $famOrig = [string](@($fam['main']['search']) -match '^base_model:quantized:' | Select-Object -First 1) -replace '^base_model:quantized:', ''
         $n = 0
         foreach ($r in $repos) {
             if (++$n -gt 8) { break }
             try { $rr = & $readRepo $r } catch { continue }
             $info = $rr.info
             $mains = @($rr.files | Where-Object { $_.path -match [string]$fam['main']['files'] -and $_.path -notmatch '-\d{5}-of-\d{5}' -and "$r/$($_.path)" -notmatch $notMain })
-            $lic = [string]$(if ($info['cardData'] -and $info['cardData']['license']) { $info['cardData']['license'] } else { (@($info['tags']) | Where-Object { "$_" -like 'license:*' } | Select-Object -First 1) -replace '^license:', '' })
-            if ($lic -eq 'other' -and $info['cardData'] -and $info['cardData']['license_name']) { $lic = [string]$info['cardData']['license_name'] }   # Hugging Face: license: other + its name
+            # A repack can't change the license of what is in it: the original's counts where it is known, and a repack that
+            # states none has it too. Anything built on a non-commercial model is non-commercial, whatever its page says.
+            $lic = & $licOf $info
+            $from = [string](@($info['tags']) -like 'base_model:quantized:*' | Select-Object -First 1) -replace '^base_model:quantized:', ''
+            $orig = & $licOfOrig $(if ($from) { $from } else { $famOrig })
+            if ($orig -and ($from -or -not $lic)) { $lic = $orig }
             $created = [DateTime]::MinValue; [void][DateTime]::TryParse([string]$info['createdAt'], [ref]$created)
             foreach ($f in $mains) {
                 # Wan 2.2 A14B: its second expert, the same file name with the words in swap changed. The two take turns
@@ -118,7 +134,7 @@ $PickerCore = {
                 [void]$picks.Add([ordered]@{ id = $id; feature = $feature; family = [string]$fam['id']; label = $label; recipe = [string]$fam['recipe']; video = $fam['video']
                     repo = $r; rev = [string]$info['sha']; file = $f.path; sha = $f.sha; slot = [string]$fam['main']['slot']; folder = [string]$fam['main']['folder']
                     quant = (& $quantOf $f.path); bytes = [long]$total; need_gb = $need; fit = $fit; disk_ok = [bool]($freeBytes -le 0 -or $total + 5GB -le $freeBytes)
-                    license = $lic; nc = [bool]($lic -match '(?i)\bnc\b|non-?commercial|flux-1-dev|research'); gated = [bool](($info['gated'] -and "$($info['gated'])" -ne 'False') -or @($parts | Where-Object { $_.gated }).Count)
+                    license = $lic; nc = [bool]((& $isNc $lic) -or (& $isNc $orig)); gated = [bool](($info['gated'] -and "$($info['gated'])" -ne 'False') -or @($parts | Where-Object { $_.gated }).Count)
                     downloads = [long]$info['downloads']; updated = [string]$info['lastModified']; new = [bool]($created -gt $now.AddDays(-30))
                     uploader = ($r -split '/')[0]; official = [bool]$exact[$r]; parts = $chosen; steps = @($fam['steps']) })
             }

@@ -12,9 +12,9 @@
 //   here: llmfit rates a mixture-of-experts model (the "A3B" in "35B-A3B") by its active part alone, as if a 35B-A3B
 //   were a 3B. It scores more like a dense model of about sqrt(total x active) (about 10B there), so that tier is used
 //   instead. With no llmfit score (an older llmfit), the same tiers, recency and quantization rules are applied here.
-// - Studio: a family's "score" in gw\picker-families.json, only where a public arena has measured it (never an
-//   estimate). A family with no score comes after the scored ones (still offered as Also good) and is never said to
-//   score higher or lower. With no scored family at all (Video, Music, Voice, upscalers), picker.js keeps size order.
+// - Studio: nobody's rating. Image and Edit go by speed per picture and by how much detail the file keeps, and of two that
+//   are equal there the bigger model comes first. No pick is said to be better than another. The rest (Video, Music,
+//   Voice, upscalers) have no steps to work out a speed from, so picker.js keeps size order.
 //
 // The line under each pick stands on its own: what the model is good at (llmfit's category and capabilities, or the
 // family's "about" in picker-families.json) and why it suits this computer (where it runs, how much of the graphics
@@ -126,17 +126,15 @@ const Rank = (() => {
     const spare = vram - p.need_gb;
     return spare >= 1 ? `Fits in your graphics card's memory with about ${n(spare)} GB to spare.` : 'Just fits in your graphics card\'s memory.';
   }
-  // picks, the GPU memory in GB, and the families from the same search (each with about and, if measured, score).
-  // null when no pick's family has a score: picker.js keeps size order.
+  // picks, the GPU memory in GB, and the families from the same search (each with about).
+  // null when no pick has a step list: picker.js keeps size order.
   function studio(picks, vram, families) {
-    const fam = new Map((families || []).map(f => [f.id, f])), elo = p => { const f = fam.get(p.family); return f && f.score && f.score.elo > 0 ? +f.score.elo : null; };
-    if (!picks.some(p => elo(p) !== null)) return null;
-    const floor = Math.min(...picks.map(elo).filter(x => x !== null)) - 100;   // measured ones first
-    const what = f => f === 'video' ? 'each video' : 'each picture';
+    const fam = new Map((families || []).map(f => [f.id, f]));
+    if (!picks.some(p => (p.steps || []).length)) return null;
     return roles(picks.map(p => {
-      const e = elo(p), sp = studioSpeed(p), q = e === null ? null : e + quantLoss(p.quant) * 4, f = fam.get(p.family) || {};
-      return { x: p, q, s: (q === null ? floor : q) - STUDIO_COST[sp], size: p.need_gb || 0, speed: sp, date: '', family: p.family,
-        say: role => [f.about || '', fileWords(p.quant), role === 'strong' ? `Rated higher for quality, but ${what(p.feature)} takes longer.` : '', studioFits(p, vram)].filter(Boolean).join(' ') };
+      const sp = studioSpeed(p), f = fam.get(p.family) || {};
+      return { x: p, q: null, s: quantLoss(p.quant) * 4 - STUDIO_COST[sp], size: p.need_gb || 0, speed: sp, date: '', family: p.family,
+        say: () => [f.about || '', fileWords(p.quant), studioFits(p, vram)].filter(Boolean).join(' ') };
     }));
   }
 
