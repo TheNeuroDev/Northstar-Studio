@@ -239,8 +239,9 @@ async fn programs_reach_the_model_with_their_key_and_nothing_else() {
     assert_eq!(m.gateway("POST", "/use", json!({ "engine": "code" })).await.1["is"], "coming");
     for _ in 0..200 { if m.gateway("GET", "/state", Value::Null).await.1["stage"] == "ready" { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
     let r = m.to(port, "POST", "/v1/chat/completions", &[("authorization", &bearer), ("content-type", "application/json")], "{\"stream\":true}").await;
-    assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap()), (200, "text/event-stream"));
-    assert_eq!(String::from_utf8_lossy(&r.into_body().collect().await.unwrap().to_bytes()).matches("data:").count(), 7);
+    let (code, kind) = (r.status().as_u16(), r.headers()["content-type"].to_str().unwrap().to_string());
+    let said = String::from_utf8_lossy(&r.into_body().collect().await.unwrap().to_bytes()).into_owned();
+    assert_eq!((code, kind.as_str(), said.matches("data:").count()), (200, "text/event-stream", 7), "{said}\n{}\n{}\n{}", m.gateway("GET", "/state", Value::Null).await.1, m.r.log().join("\n"), m.log());
     assert_eq!(m.gateway("POST", "/llm/v1/chat/completions", json!({ "stream": false })).await.0, 200);
     // The Code agent's picture: it takes its turn like any other, and nobody is pinged.
     let (c, j) = m.gateway("POST", "/job", json!({ "kind": "image", "ask": picture("for the agent"), "meta": { "profile": "fast", "mode": "create" } })).await;
