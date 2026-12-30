@@ -129,7 +129,7 @@ function Tick-CadStatus($t, [string]$save, [string]$stopped) {
         try { $s = $Json.DeserializeObject([IO.File]::ReadAllText($t.status_file, $Utf8)) } catch {}   # mid-write: next tick
     }
     if ($s) { $t.stage = [string]$s['stage']; $t.progress = [string]$s['message']; $t.pct = [double]$s['progress'] }
-    if ($t.cancelAt) { $t.progress = 'Cancelling…' }
+    if ($t.cancelAt) { $t.progress = "Cancelling$([char]0x2026)" }
     if ($s -and $s['status'] -eq 'done') {
         [void]$t.proc.WaitForExit(3000)
         $entry = & $save $t $s
@@ -216,7 +216,7 @@ function Handle-Cad($ctx, $m, $path) {
         $t = $Tasks[[string]$data['task']]
         if (-not $t -or $t.kind -ne 'cad') { Send-Json $ctx 404 @{ error = 'unknown task' }; return $true }
         if ($t.status -eq 'running' -and -not $t.cancelAt) {
-            [IO.File]::WriteAllText("$($t.status_file).cancel", 'cancel'); $t.cancelAt = Get-Date; $t.progress = 'Cancelling…'
+            [IO.File]::WriteAllText("$($t.status_file).cancel", 'cancel'); $t.cancelAt = Get-Date; $t.progress = "Cancelling$([char]0x2026)"
             Log "cad $($t.id): cancel requested"
         }
         Send-Json $ctx 200 @{ ok = $true }; return $true

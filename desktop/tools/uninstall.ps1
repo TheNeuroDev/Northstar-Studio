@@ -114,7 +114,7 @@ Start-Transcript -LiteralPath $log | Out-Null
 foreach ($x in $tasks) { Stop-ScheduledTask -TaskName $x.TaskName -ErrorAction SilentlyContinue }
 foreach ($n in 'opencode', 'northstar-gate', 'llama-server', 'sd-server') { Get-Process $n -ErrorAction SilentlyContinue | Stop-Process -Force }
 $under = @($eng, $NorthstarRoot) | Where-Object { $_ }
-Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='uv.exe' OR Name='powershell.exe' OR Name='ffmpeg.exe' OR Name='bun.exe'" |
+Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='uv.exe' OR Name='powershell.exe' OR Name='ffmpeg.exe' OR Name='bun.exe' OR Name='northstar.exe' OR Name='northstar-try.exe'" |
     Where-Object { $p = $_; $p.ProcessId -ne $PID -and @($under | Where-Object { $p.ExecutablePath -like "$_\*" -or $p.CommandLine -like "*$_\*" }).Count } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output "stopped $($_.Name) $($_.ProcessId)" }
 foreach ($x in $tasks) { Unregister-ScheduledTask -TaskName $x.TaskName -Confirm:$false; Write-Output "removed task $($x.TaskName)" }
