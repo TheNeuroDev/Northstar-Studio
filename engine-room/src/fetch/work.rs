@@ -198,7 +198,7 @@ impl Fetch {
         let (file, have) = Self::blocking(move || open(&path, have).map_err(|e| disk(&path, &e))).await??;
         run.now().have = have;
         if have > 0 && p.bytes == Some(have) { return Ok(()); }
-        let mut o = run_or(run, self.net.open(&p.url, (have > 0).then_some((have, None)), WHY)).await??;
+        let o = run_or(run, self.net.open(&p.url, (have > 0).then_some((have, None)), WHY)).await??;
         let whole = o.whole();
         let tag = o.text(axum::http::header::ETAG).to_string();
         let other = p.bytes.zip(whole).is_some_and(|(a, b)| a != b) || (!p.sha.is_empty() && o.about.sha.as_ref().is_some_and(|s| *s != p.sha)) || (have > 0 && p.sha.is_empty() && !p.tag.is_empty() && !tag.is_empty() && tag != p.tag);
@@ -214,14 +214,20 @@ impl Fetch {
             if o.code == 416 || from.is_some_and(|f| f != 0) { return Err(Fail::passing("The site lost its place, so this file starts over.").into()); }
         }
         if p.bytes.is_none() || p.tag != tag { self.part(id, run, i, move |p| { p.bytes = p.bytes.or(whole); p.tag = tag; }).await?; }
-        let bytes = p.bytes.or(whole);
-        let name = p.rel.clone();
+        let r = self.take(id, run, i, &p, p.bytes.or(whole), o, &mut to).await;
+        // Paused, at whatever moment: what has arrived counts.
+        if matches!(r, Err(Out::End)) { let _ = self.keep(id, i, &mut to).await; }
+        r
+    }
+    /// Takes what the site sends, to its end or until something is in the way.
+    #[allow(clippy::too_many_arguments)]
+    async fn take(&self, id: &str, run: &Run, i: usize, p: &Part, bytes: Option<u64>, mut o: net::Opened, to: &mut Writer) -> Step<()> {
         let mut looked = to.have > 0;
         let mut safe = Instant::now();
         loop {
             let next = tokio::select! {
                 biased;
-                () = run.end.cancelled() => { let _ = self.keep(id, i, &mut to).await; return Err(Out::End); }
+                () = run.end.cancelled() => return Err(Out::End),
                 c = tokio::time::timeout(self.pace.stall, o.body.chunk()) => c,
             };
             let trouble = match next {
@@ -229,21 +235,21 @@ impl Fetch {
                     if bytes.is_some_and(|n| to.all() + b.len() as u64 > n) { return Err(Fail::new("wrong", "The site sends more than the file should have.").into()); }
                     to.buf.extend_from_slice(&b);
                     run.now().more(b.len() as u64);
-                    if !looked && to.buf.len() >= 64 { looked = true; looks_right(&name, &to.buf).map_err(|e| Fail::new("wrong", e))?; }
+                    if !looked && to.buf.len() >= 64 { looked = true; looks_right(&p.rel, &to.buf).map_err(|e| Fail::new("wrong", e))?; }
                     if to.buf.len() >= PIECE { to.write(false).await?; }
                     if safe.elapsed() >= self.pace.safe {
-                        self.safe(id, run, i, &mut to, false).await?;
+                        self.safe(id, run, i, to, false).await?;
                         if models::folder(&self.root, &p.kind).and_then(|f| (self.space)(&f)).is_some_and(|(_, free)| free < self.pace.least) { return Err(full().into()); }
                         safe = Instant::now();
                     }
                     continue;
                 }
-                Ok(Ok(None)) if bytes.is_none_or(|n| to.all() == n) => return self.safe(id, run, i, &mut to, true).await,
+                Ok(Ok(None)) if bytes.is_none_or(|n| to.all() == n) => return self.safe(id, run, i, to, true).await,
                 Ok(Ok(None)) => Fail::passing("The connection ended before the file did."),
                 Ok(Err(e)) => { log::line(&format!("download {id}: {}", net::chain(&e))); Fail::passing("The connection dropped.") }
                 Err(_) => Fail::passing("Nothing arrived for a while."),
             };
-            self.safe(id, run, i, &mut to, false).await?;
+            self.safe(id, run, i, to, false).await?;
             return Err(trouble.into());
         }
     }
