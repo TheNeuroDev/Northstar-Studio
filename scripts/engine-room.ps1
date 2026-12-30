@@ -49,16 +49,19 @@ function Stop-Northstar {
     for ($i = 0; $i -lt 40 -and (Get-Process northstar -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }); $i++) { Start-Sleep -Milliseconds 250 }   # it ends with its parent
     Get-Process northstar -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force -ErrorAction SilentlyContinue   # or it hangs: two must never write at once
 }
+# northstar.exe data ...: what it has to say goes to the screen. A line on its error output is no failure, its exit code is.
+function Run-Data { $ErrorActionPreference = 'Continue'; & $Exe data @args --root $Root | Out-Host }
 # Before the old gateway answers for your data again, the store and the old files get what the other has. It runs while Northstar is
 # stopped, so nothing is added meanwhile. $owed: 0 = the old files have everything. 1 = something could not be read or written now.
 # 2 = the store or the program can't be used at all: the old files are as the old gateway left them, and the store keeps what it has.
 function Finish-OldFiles {
     $script:owed = 0; $script:why = ''; if ((Get-Choice 'data') -ne 'new') { return }
     $script:owed = 2
+    if (-not (Test-Path -LiteralPath $Exe)) { $script:why = 'northstar.exe is missing, so the store can''t be read.'; return }
     try {
-        & $Exe data old-files --root $Root | Out-Host; $c = $LASTEXITCODE
+        Run-Data old-files; $c = $LASTEXITCODE
         if ($c -in 0, 1) { $script:owed = $c } elseif ($c -eq 3) { $script:why = 'The store can''t be used (see above).' } else { $script:why = "northstar.exe fell over (code $c), so the store can't be read." }
-    } catch { $script:why = "northstar.exe does not run, so the store can't be read: $($_.Exception.Message)" }
+    } catch { $script:why = "northstar.exe does not run, so the store can't be read: $(("$($_.Exception.Message)" -split "`n")[0] -replace '\.?At .*$', '.')" }
 }
 function Go-Old { return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } 120 { Finish-OldFiles; Set-Choice 'old' } }
 # What the old files may lack after a way back without the store.
@@ -136,14 +139,14 @@ switch ($Do) {
     }
     'data-trial' {
         if (-not (Test-Path -LiteralPath $Exe)) { throw 'northstar.exe is not here yet: engine-room.ps1 get' }
-        & $Exe data import --trial --root $Root; if ($LASTEXITCODE) { throw 'not everything is the same: see above. Nothing was changed.' }
+        Run-Data import --trial; if ($LASTEXITCODE) { throw 'not everything is the same: see above. Nothing was changed.' }
     }
     'data-new' {
         if (-not (Running-Door)) { throw 'the front door has to be in use first: engine-room.ps1 new' }
         if (Store) { 'Your data is in the store already.'; break }
         Test-Idle; $script:moved = 1
         # While nothing runs, nothing changes: the full copy, the move and the comparison.
-        $s = Restart-Northstar { Ask "$Live/gw/status" } 150 { & $Exe data import --root $Root | Out-Host; $script:moved = $LASTEXITCODE; if (-not $moved) { Set-Choice 'new' 'data' } }
+        $s = Restart-Northstar { Ask "$Live/gw/status" } 150 { Run-Data import; $script:moved = $LASTEXITCODE; if (-not $moved) { Set-Choice 'new' 'data' } }
         Say-Broken 'The move'
         if ($moved) { throw "not everything was the same, so your data stays where it is: see above. $(Who-Answers)" }
         $d = Store

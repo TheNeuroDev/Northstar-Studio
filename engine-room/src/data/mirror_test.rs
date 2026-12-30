@@ -384,12 +384,14 @@ fn old_files_in_use_hold_up_no_other_save() {
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::rename(&p, h.0.join(id(i))).unwrap(); std::fs::create_dir_all(p.join("x")).unwrap(); d.save_chat(chat(&id(i), &["a", "b"]).to_string().as_bytes()).unwrap(); }
     drop(d);
     let d = h.open(); // not even the first save after a start
-    d.save_chat(chat(&id(1), &["a", "b", "b"]).to_string().as_bytes()).unwrap(); // this one meets its own
     let t = std::time::Instant::now();
     d.save_chat(chat("c_another001", &["b"]).to_string().as_bytes()).unwrap();
-    d.save_chat(chat(&id(1), &["a", "b", "c"]).to_string().as_bytes()).unwrap();
     assert!(d.change_memory("add", &json!({ "text": "Two" }), false).unwrap().is_ok());
     d.delete_items(&say(&["j2-0"])).unwrap();
+    assert!(t.elapsed().as_millis() < 600, "{:?}", t.elapsed());
+    d.save_chat(chat(&id(1), &["a", "b", "b"]).to_string().as_bytes()).unwrap(); // this one meets its own file, once
+    let t = std::time::Instant::now();
+    d.save_chat(chat(&id(1), &["a", "b", "c"]).to_string().as_bytes()).unwrap();
     assert!(t.elapsed().as_millis() < 600, "{:?}", t.elapsed());
     assert_eq!(d.waiting().unwrap().len(), 5);
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::remove_dir_all(&p).unwrap(); std::fs::rename(h.0.join(id(i)), &p).unwrap(); }
