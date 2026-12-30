@@ -9,7 +9,7 @@ fn get(path: &str) -> Ask<'_> { Ask { method: "GET", path, host: "127.0.0.1:1240
 fn post(path: &str) -> Ask<'_> { Ask { method: "POST", origin: Some("http://127.0.0.1:1240"), ..get(path) } }
 fn go(a: &Ask, t: &Trace, r: &Rules) -> Result<Caller, Refused> { decide(a, t, r, |ip| ip == "203.0.113.9") }
 fn code(r: Result<Caller, Refused>) -> u16 { r.map_or_else(|e| e.code, |_| 200) }
-fn phone<'a>(path: &'a str, login: &'a str) -> Ask<'a> { Ask { host: "studio.example.test", login: Some(login), forwarded_for: Some("100.64.0.7"), ..get(path) } }
+fn phone<'a>(path: &'a str, login: &'a str) -> Ask<'a> { Ask { host: "studio.example.test", login: Some(login), forwarded_for: Some("198.51.100.7"), ..get(path) } }
 
 #[test]
 fn names_it_answers_to() {
@@ -47,7 +47,7 @@ fn the_tailnet_lets_in_its_owner_and_the_list() {
 #[test]
 fn a_program_here_cannot_use_the_tailnet_name_past_the_agents_wall() {
     let a = |f| Ask { forwarded_for: f, ..phone("/gw/status", "me@example.test") };
-    for f in [Some("203.0.113.9"), None, Some("nonsense"), Some("100.64.0.7, 203.0.113.9")] {
+    for f in [Some("203.0.113.9"), None, Some("nonsense"), Some("198.51.100.7, 203.0.113.9")] {
         assert_eq!(code(go(&a(f), &Trace::Tailscale, &with_agent())), 403, "{f:?}");
         assert_eq!(code(go(&a(f), &Trace::Tailscale, &Rules { tailnet_from_here: true, ..with_agent() })), 200);
         assert_eq!(code(go(&a(f), &Trace::Tailscale, &rules())), 200);
