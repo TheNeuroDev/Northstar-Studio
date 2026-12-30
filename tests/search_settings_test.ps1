@@ -42,6 +42,7 @@ try {
 
     # Where the running workspace searches (Search-SettingsOut in gw\search.ps1): a change reaches Code at its next start
     # only, so until then the page must hear that Code isn't private yet.
+    Add-Type -AssemblyName System.Net.Http   # as gateway.ps1 does before it loads gw\*.ps1
     . (Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop\gw\search.ps1')
     function Port-Listening($u) { $false }
     $script:wsUp = $true; function Engine-Ready($e) { $script:wsUp }

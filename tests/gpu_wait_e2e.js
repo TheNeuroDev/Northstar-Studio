@@ -64,7 +64,8 @@ function gateway(G) {
     };
     const go = async (page, mode) => {
       await page.click(`#modes button[data-mode="${mode}"]`); await page.waitForTimeout(250);
-      await page.fill({ voice: '#voiceText', music: '#musicPrompt' }[mode], 'Hello there.'); await page.click('#goBtn'); await page.waitForTimeout(700);
+      await page.fill({ voice: '#voiceText', music: '#musicPrompt' }[mode], 'Hello there.'); await page.click('#goBtn');
+      await page.waitForFunction(() => document.querySelector('#sleep.on') && document.querySelector('#sleepTitle').textContent.startsWith('Waiting'), null, { timeout: 10000 }).catch(() => {});   // a slow computer draws it later
     };
     const card = page => page.evaluate(() => { const s = document.querySelector('#sleep.on'); return s ? { title: document.querySelector('#sleepTitle').textContent, text: document.querySelector('.sleep-card').innerText.replace(/\s+/g, ' '), go: document.querySelector('#wakeLabel').textContent } : null; });
     for (const mode of ['voice', 'music']) {
