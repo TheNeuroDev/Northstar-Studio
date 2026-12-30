@@ -1,7 +1,7 @@
 //! The one that decides. Everybody who wants something from the graphics card tells this task, and it does one step at a time:
 //! end an engine, start one, begin a job (plan.rs says which). It never waits for a step itself, so it always answers at once.
 use super::{Engines, Event, Need, Seen, Stage, Trouble, plan::{self, Card, Step, View, Want}, run::{self, Running}, save, spec::{self, Models, Spec}, work};
-use crate::{data::{Fault, jobs::{Job, State}, settings}, log, platform};
+use crate::{data::{Fault, jobs::{Job, State}, settings}, log, models::launch, platform};
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
@@ -169,6 +169,7 @@ impl Keeper {
                 let Some(r) = self.running.iter().find(|r| r.at.port == port) else { return };
                 let why = r.why();
                 log::line(&why);
+                if let Some(t) = &r.tuned { let (e, t, w) = (self.e.clone(), t.clone(), why.clone()); let _ = tokio::task::spawn_blocking(move || launch::remember(&e, &t, &w)).await; }
                 self.trouble = Some(Trouble { need: self.loaded.clone(), why, at: Instant::now() });
                 if self.working.is_none() { self.change(None).await; }
             }
@@ -390,7 +391,7 @@ async fn change(e: &Engines, running: &mut Vec<Running>, need: Option<&Need>, br
         if running.iter().any(|r| r.name == s.name) { continue; }
         let mut s = s.clone();
         s.env.extend(e.pin().await);
-        match run::start(&s, &e.http, stop).await { Ok(r) => { fresh.push(r.name); running.push(r); } Err(t) => { for r in running.drain(..) { let _ = r.stop().await; } return Err(t); } }
+        match launch::start(e, &s, stop).await { Ok(r) => { fresh.push(r.name); running.push(r); } Err(t) => { for r in running.drain(..) { let _ = r.stop().await; } return Err(t); } }
     }
     let r = match need {
         Some(Need::Image(p)) if !p.is_empty() => picture_model(e, running, p, stop).await,

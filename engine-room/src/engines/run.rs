@@ -11,6 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 pub type Http = Client<HttpConnector, Body>;
 pub const CALLED_OFF: &str = "called off";
+/// Something of an ended engine is left, so nothing else may start.
+pub const STAYS: &str = "doesn't end, so the graphics card is not free.";
 /// How long an ended engine may take to give its memory back. A big model needs a while.
 const LET_GO: Duration = Duration::from_secs(90);
 
@@ -46,6 +48,8 @@ pub struct Running {
     pub at: At,
     pub same: String,
     pub model: String,
+    /// See `Spec`.
+    pub tuned: Option<String>,
     group: Arc<platform::Group>,
     log: PathBuf,
     /// How it ended, once it has.
@@ -84,7 +88,7 @@ async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken, not: &[u16]) -
     let (tx, ended) = watch::channel(None);
     tokio::spawn(async move { let r = child.wait().await; let _ = tx.send(Some(match r { Ok(s) => s.code().map_or_else(|| "ended from outside".into(), |c| format!("code {c}")), Err(e) => e.to_string() })); });
     log::line(&format!("{} starts on {port}: {}", s.name, s.exe.display()));
-    let r = Running { name: s.name, title: s.title, at: At { port, key, http: http.clone() }, same: s.same.clone(), model: s.model.clone(), group, log: s.log.clone(), ended };
+    let r = Running { name: s.name, title: s.title, at: At { port, key, http: http.clone() }, same: s.same.clone(), model: s.model.clone(), tuned: s.tuned.clone(), group, log: s.log.clone(), ended };
     let mut end = r.ended.clone();
     loop {
         let ask = r.at.ask(Method::GET, s.ready, None, Duration::from_secs(5));
@@ -114,7 +118,7 @@ impl Running {
             tokio::select! { _ = ended.changed(), if !gone => {} () = tokio::time::sleep(Duration::from_millis(50)) => {} }
         }
         log::line(&format!("{} can't be ended", self.name));
-        Err(format!("{} doesn't end, so the graphics card is not free. Restart the computer to free it.", self.title))
+        Err(format!("{} {STAYS} Restart the computer to free it.", self.title))
     }
 }
 

@@ -9,7 +9,7 @@ const MB: u64 = 1 << 20;
 
 /// Every number here that was not measured, or was measured on one computer only. What llama.cpp needs is not among them: `needs` was
 /// compared with its own numbers (fit_test.rs).
-mod assumed {
+pub mod assumed {
     use super::{GB, MB};
     /// Kept free on the card for Windows and the screen: this, and a twentieth of the card. A guess: a browser and a video take 0.3 to 1 GB.
     pub const SCREEN: u64 = 400 * MB;

@@ -1,7 +1,7 @@
 //! How each engine is started: its program, what it is told, and how to see that it is ready. The settings are today's files in
 //! config\. A file that can't be read is said, never taken for an empty one.
 use super::{Need, card::{Card, Vendor}};
-use crate::{data::{json, read_file}, platform};
+use crate::{data::{json, read_file}, models::launch::Worked, platform};
 use serde_json::{Map, Value};
 use std::{path::{Path, PathBuf}, time::Duration};
 
@@ -29,10 +29,14 @@ pub struct Spec {
     pub same: String,
     /// What the page and the gallery call the model.
     pub model: String,
+    /// A language model's own settings and the names it answers to: src\models\launch.rs can work out others from them.
+    pub talks: Option<(Model, String)>,
+    /// It is started with settings that were worked out, and this is what is written down when it doesn't work with them.
+    pub tuned: Option<String>,
 }
 pub type Told<T> = Result<T, String>;
 
-fn settings(root: &Path, name: &str) -> Told<Option<Map<String, Value>>> {
+pub fn settings(root: &Path, name: &str) -> Told<Option<Map<String, Value>>> {
     let Some(b) = read_file(&root.join("config").join(name)).map_err(|e| format!("config\\{name} can't be read right now ({e}). Try again."))? else { return Ok(None) };
     match json::read(&b) { Some((Value::Object(o), _)) => Ok(Some(o)), _ => Err(format!("config\\{name} can't be read: it is not written the way a settings file is. Pick the model again in Manage.")) }
 }
@@ -81,11 +85,11 @@ fn model_files(m: &Model) -> Told<()> {
     }
     m.mmproj.as_deref().map_or(Ok(()), |p| missing("The model's file for pictures is missing", p))
 }
-fn llm(root: &Path, card: &Card, m: &Model, names: &str) -> Told<Spec> {
-    model_files(m)?;
+/// What llama-server is told. `worked`: settings that were worked out for this moment, in place of the model's own cpu_moe.
+pub fn arguments(card: &Card, m: &Model, names: &str, worked: Option<&Worked>) -> Vec<String> {
     let mut a: Vec<String> = vec!["-m".into(), shown(&m.gguf), "-a".into(), names.into()];
     // -1: llama.cpp decides itself what fits on the card.
-    if card.vendor == Vendor::None { a.extend(["--device".into(), "none".into()]); } else if m.cpu_moe >= 0 { a.extend(["-ngl".into(), "99".into(), "--n-cpu-moe".into(), m.cpu_moe.to_string()]); }
+    if card.vendor == Vendor::None { a.extend(["--device".into(), "none".into()]); } else if let Some(w) = worked { a.extend(["-ngl".into(), "99".into()]); a.extend(w.arguments()); } else if m.cpu_moe >= 0 { a.extend(["-ngl".into(), "99".into(), "--n-cpu-moe".into(), m.cpu_moe.to_string()]); }
     a.extend(["-c".into(), m.ctx.to_string(), "-ctk".into(), m.kv.clone(), "-ctv".into(), m.kv.clone()]);
     a.extend(["--jinja", "-fa", "on", "--parallel", "1", "--offline"].map(String::from));
     // The numbers that Qwen's makers give for their models. Any other model keeps its own (review problem 234).
@@ -93,7 +97,11 @@ fn llm(root: &Path, card: &Card, m: &Model, names: &str) -> Told<Spec> {
     if let Some(p) = &m.mmproj { a.extend(["--mmproj".into(), shown(p)]); }
     a.extend(split(&m.extra));
     a.extend(["--host", "127.0.0.1", "--port", PORT].map(String::from)); // last: nothing in extra_args opens it to the network
-    Ok(Spec { name: "llm", title: "The Chat model", exe: m.server.clone(), args: a, env: vec![("LLAMA_API_KEY".into(), KEY.into())], folder: root.to_path_buf(), log: root.join("logs").join("llama-server.log"), ready: "/health", loose: false, within: Duration::from_secs(1200), same: m.same(), model: m.name.clone() })
+    a
+}
+fn llm(root: &Path, card: &Card, m: &Model, names: &str) -> Told<Spec> {
+    model_files(m)?;
+    Ok(Spec { name: "llm", title: "The Chat model", exe: m.server.clone(), args: arguments(card, m, names, None), env: vec![("LLAMA_API_KEY".into(), KEY.into())], folder: root.to_path_buf(), log: root.join("logs").join("llama-server.log"), ready: "/health", loose: false, within: Duration::from_secs(1200), same: m.same(), model: m.name.clone(), talks: Some((m.clone(), names.into())), tuned: None })
 }
 
 /// models.json: a picture or video model (recipe and files), the one that is given at the start, and what the page shows.
@@ -141,7 +149,7 @@ fn image(root: &Path, card: &Card, m: &Models, profile: &str) -> Told<Spec> {
     else if !profile.is_empty() { m.load(root, profile)?; } // files first, engine second
     else if m.part("profiles").is_none_or(Map::is_empty) && upscaler(root, m)?.is_none() { return Err("No image model yet. Pick one in Manage.".into()); }
     a.extend(["--listen-ip", "127.0.0.1", "--listen-port", PORT, "--offload-to-cpu", "--flash-attn", "off,diffusion=on", "--completed-ttl-seconds", "1800"].map(String::from));
-    Ok(Spec { name: "image", title: "The image engine", exe, args: a, env: Vec::new(), folder: root.to_path_buf(), log: root.join("logs").join("sd-server.log"), ready: "/v1/models", loose: false, within: Duration::from_secs(600), same: format!("image|{}", m.at_start(profile) && !pre.is_empty()), model: m.label(profile) })
+    Ok(Spec { name: "image", title: "The image engine", exe, args: a, env: Vec::new(), folder: root.to_path_buf(), log: root.join("logs").join("sd-server.log"), ready: "/v1/models", loose: false, within: Duration::from_secs(600), same: format!("image|{}", m.at_start(profile) && !pre.is_empty()), model: m.label(profile), talks: None, tuned: None })
 }
 /// The voice and the music are Python. They never ask the internet for anything: what they need is on the disk since setup.
 fn python(root: &Path, name: &'static str, title: &'static str, script: &str, folder: &str, log: &str) -> Told<Spec> {
@@ -149,7 +157,7 @@ fn python(root: &Path, name: &'static str, title: &'static str, script: &str, fo
     let exe = folder.join(".venv").join(platform::PYTHON);
     if !exe.is_file() { return Err(format!("{title} is not installed yet (tools\\setup-audio.ps1).")); }
     let env = [("NORTHSTAR_ENGINE_PORT", PORT), ("NORTHSTAR_SPEECH_PORT", PORT), ("NORTHSTAR_ENGINE_KEY", KEY)].map(|(k, v)| (k.to_string(), v.to_string())).to_vec();
-    Ok(Spec { name, title, exe, args: vec!["-u".into(), shown(&root.join("audio").join(script))], env, folder, log: root.join("logs").join(log), ready: "/health", loose: false, within: Duration::from_secs(600), same: name.into(), model: String::new() })
+    Ok(Spec { name, title, exe, args: vec!["-u".into(), shown(&root.join("audio").join(script))], env, folder, log: root.join("logs").join(log), ready: "/health", loose: false, within: Duration::from_secs(600), same: name.into(), model: String::new(), talks: None, tuned: None })
 }
 fn voice(root: &Path) -> Told<Spec> {
     let mut s = python(root, "voice", "The voice engine", "voice_server.py", "voice", "voice-server.log")?;
@@ -167,7 +175,7 @@ fn music(root: &Path) -> Told<Spec> {
     let tools = root.join("tools");
     let env = vec![("ACESTEP_API_KEY".into(), KEY.into()), ("UV_PYTHON_INSTALL_DIR".into(), shown(&tools.join("python"))), ("UV_CACHE_DIR".into(), shown(&tools.join("uv-cache"))), ("UV_OFFLINE".into(), "1".into())];
     let cfg = settings(root, "music.json")?.unwrap_or_default();
-    Ok(Spec { name: "music", title: "The music engine", exe: uv, args: ["run", "--no-sync", "acestep-api", "--host", "127.0.0.1", "--port", PORT].map(String::from).to_vec(), env, folder, log: root.join("logs").join("music-server.log"), ready: "/health", loose: true, within: Duration::from_secs(900), same: format!("music|{}", json::write(&Value::Object(cfg))), model: "ACE-Step 1.5".into() })
+    Ok(Spec { name: "music", title: "The music engine", exe: uv, args: ["run", "--no-sync", "acestep-api", "--host", "127.0.0.1", "--port", PORT].map(String::from).to_vec(), env, folder, log: root.join("logs").join("music-server.log"), ready: "/health", loose: true, within: Duration::from_secs(900), same: format!("music|{}", json::write(&Value::Object(cfg))), model: "ACE-Step 1.5".into(), talks: None, tuned: None })
 }
 
 /// The programs that this needs, in the order they start.

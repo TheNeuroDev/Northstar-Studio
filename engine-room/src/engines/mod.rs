@@ -17,7 +17,7 @@ mod keeper_test;
 #[cfg(test)]
 mod made_up;
 
-use crate::{data::{Data, Fault, jobs::Job, now, settings}, log, platform};
+use crate::{data::{Data, Fault, jobs::Job, now, settings}, log, models::launch, platform};
 use keeper::{FreeSay, Msg, UseSay};
 use serde_json::{Map, Value, json};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex, atomic::AtomicBool}, time::{Duration, Instant}};
@@ -128,6 +128,8 @@ pub struct Engines {
     seen: watch::Receiver<Arc<Seen>>,
     events: mpsc::UnboundedSender<Event>,
     open_code: Option<OpenCode>,
+    /// What this computer's llama-server can be told.
+    pub knows: launch::Knows,
     /// The model that OpenCode was opened on.
     code_on: Mutex<String>,
     vulkan: OnceCell<Option<usize>>,
@@ -151,7 +153,7 @@ impl Engines {
         let (events, heard) = mpsc::unbounded_channel();
         let empty = Seen { stage: Stage::Off, loaded: None, to: None, wish: None, at: HashMap::new(), speech_at: None, speech: ("off", String::new()), models: HashMap::new(), pids: HashMap::new(), same: String::new(), working: None, holds: Vec::new(), stopped: was || old, trouble: None, line: Vec::new() };
         let (say, seen) = watch::channel(Arc::new(empty));
-        let e = Arc::new(Engines { root, data, http, card, memory: card::InUse::default(), talks: Talks::default(), meter: power::Meter::new(watts), answers: answers::Answers::default(), last_status: Mutex::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, code_on: Mutex::default(), vulkan: OnceCell::new() });
+        let e = Arc::new(Engines { root, data, http, card, memory: card::InUse::default(), talks: Talks::default(), meter: power::Meter::new(watts), answers: answers::Answers::default(), last_status: Mutex::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, knows: launch::Knows::default(), code_on: Mutex::default(), vulkan: OnceCell::new() });
         for j in done { e.tell(Event::Made(j)); }
         tokio::spawn(keeper::Keeper::new(e.clone(), tx, say, was || old).keep(rx));
         tokio::spawn(power::measure(e.clone()));
@@ -184,7 +186,7 @@ impl Engines {
     pub async fn end(self: &Arc<Self>) { let _ = tokio::time::timeout(Duration::from_secs(100), self.ask(Msg::Quit)).await; self.keep_power().await; }
 
     /// The card that the engines may see.
-    async fn pin(&self) -> Vec<(String, String)> {
+    pub async fn pin(&self) -> Vec<(String, String)> {
         let n = if self.card.vendor == card::Vendor::Amd && self.card.more {
             *self.vulkan.get_or_init(|| async {
                 let exe = self.root.join("llama.cpp-vulkan").join(format!("llama-server{}", std::env::consts::EXE_SUFFIX));
