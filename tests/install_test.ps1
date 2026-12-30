@@ -32,6 +32,12 @@ Check 'no Windows build in the latest release: the newest release that has one, 
 $pages.latest = [pscustomobject]@{ tag_name = 'b9'; assets = @($llama) }
 Check 'the latest release has it: that one' ((Find-Release 'x/y' $L.main).rel.tag_name -eq 'b9')
 Check 'no release has it: nothing' (-not (Find-Release 'x/y' '^nope$'))
+# stable-diffusion.cpp is pinned: newer releases dropped the calls Northstar loads a picked model and upscales with.
+function Get-Json($url) { $script:Got = $url; return [pscustomobject]@{ tag_name = $S.tag; assets = @($sd) } }
+$f = Find-Release $S.repo $S.main $S.tag
+Check "stable-diffusion.cpp: the release Northstar works with, not the newest ($($S.tag))" ($S.tag -and $Got -like "*/leejet/stable-diffusion.cpp/releases/tags/$($S.tag)" -and $f.rel.tag_name -eq $S.tag -and $f.main.name -eq 'sd-master-2f88688-bin-win-cuda12-x64.zip')
+Check 'docs\INSTALL.md names the same release' ([IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains([string]$S.tag))
+Check 'llama.cpp: no pin, the newest' (-not $L.tag)
 
 # The gateway runs without admin rights by default: the last step runs tools\setup-no-admin.ps1, after Code (so the
 # agent's tasks exist and your account gets to start them); -GatewayAsAdmin keeps admin (or puts it back with -Undo).

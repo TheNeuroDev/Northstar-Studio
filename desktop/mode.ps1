@@ -4,7 +4,7 @@
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
 #          or, with "llmEngine": "magnitude" in northstar.json, Magnitude (its own port) behind tools\magnitude-bridge.ps1 on 8099
 #   code   llm + OpenCode web workspace (thread folders: paths.json 'code')                        127.0.0.1:4096
-#   image  sd-server (preloads the model in $ImgArgs; Northstar loads other profiles on demand)       127.0.0.1:1234
+#   image  sd-server (preloads the model in $ImgArgs, if any; Northstar loads the profiles on demand)       127.0.0.1:1234
 #   voice  voice server (desktop\audio\voice_server.py)  127.0.0.1:8002
 #   music  music engine REST API (setup-audio.ps1)      127.0.0.1:8001
 #   talk   Talk mode: the voice server first, then the Chat model beside it (llama.cpp fits it into the VRAM
@@ -48,7 +48,7 @@ $OcSys = "$env:ProgramData\opencode"
 $ImgExe   = "$root\sd\sd-server.exe"
 $ImgPort  = 1234
 $ImgDir   = "$root\image-models"
-# The image model sd-server preloads comes from C:\Northstar\Engine\config\models.json ("preload": diffusion_model, vae, llm, paths
+# The image model sd-server preloads, if any, comes from C:\Northstar\Engine\config\models.json ("preload": diffusion_model, vae, llm, paths
 # relative to image-models; see config\models.example.json and docs/INSTALL-MODELS.md). --model-dir lets the Northstar
 # gateway load other profiles at runtime; --hires-upscalers-dir provides the ESRGAN upscaler for /sdcpp/v1/upscale.
 $ModelsCfg = Get-ModelsCfg
@@ -769,7 +769,9 @@ switch ($Mode) {
     'image' {
         Ensure 'image' $ImgPort {
             if (-not (Test-Path $ImgExe)) { Fail "sd-server not found at $ImgExe" }
-            if (-not $ModelsCfg.preload.diffusion_model) { Fail "no image model configured: copy desktop\config\models.example.json to $root\config\models.json and set preload (see docs/INSTALL-MODELS.md)" }
+            # A preloaded model is optional: sd-server starts empty and the gateway loads the profile that was picked (setup only
+            # adds profiles). Nothing at all to run: say so instead of starting an engine that can't do anything.
+            if (-not $pre.diffusion_model -and -not $ModelsCfg.profiles.Count -and -not (Get-ChildItem "$ImgDir\upscale_models\*.done" -ErrorAction SilentlyContinue)) { Fail 'no image model yet: pick one in Manage' }
         } { Start-Detached "`"$ImgExe`" $ImgArgs" "$logs\sd-server.log" }
     }
     'voice' {

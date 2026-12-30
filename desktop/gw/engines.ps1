@@ -272,6 +272,8 @@ function Tick-Switch {
                 $body = $r.Content.ReadAsStringAsync().Result
                 if ($code -eq 409 -and $age -lt 900) { $cur.task = $null; $cur.retryAt = (Get-Date).AddSeconds(3); return }  # jobs still running
                 $msg = try { ($Json.DeserializeObject($body))['error'] } catch { $body }
+                # stable-diffusion.cpp dropped models/load (and upscale) on 2026-11-24: scripts\install.ps1 pins the last release that has them.
+                if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and run Install.cmd again: it gets the version that works" }
                 $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed ($code): $body"
             } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)" }
         }

@@ -156,7 +156,7 @@ function Handle($ctx) {
             $mt = Mesh-Running; [IO.File]::WriteAllText("$($mt.status_file).cancel", 'cancel'); $mt.cancelAt = Get-Date; Log "mesh $($mt.id): cancelled, the GPU was needed"
         }
         $script:Parked = $false
-        if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
+        if ($engine -ne 'image') { $profile = $null } elseif (-not $profile -and $Profiles.Contains('turbo')) { $profile = 'turbo' }   # no profile asked for (Upscale): setup's models have other names
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
         $st = Status
         $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'

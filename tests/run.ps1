@@ -61,6 +61,7 @@ if ($Layer -eq 'fast') {
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'phone and laptop access: Tailscale status, links, saved tailnet name, who may start a step (remote_test.ps1)' { & $ps 'remote_test.ps1' }
     Step 'Studio model picks: Image, Edit, Upscale and Video on canned search answers, what a pick writes to models.json (picker_test.ps1)' { & $ps 'picker_test.ps1' }
+    Step 'A model picked in setup runs on a fresh install: profile, engine start, load (image_start_test.ps1)' { & $ps 'image_start_test.ps1' }
     Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
