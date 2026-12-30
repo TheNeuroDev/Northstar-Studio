@@ -777,7 +777,7 @@ function closeLb() { stopLbMedia(); if (lb.open) lb.close(); }
 lb.addEventListener('close', () => { stopLbMedia(); document.documentElement.classList.remove('lb-lock'); });
 function step(n) { const i = S.lbIndex + n; if (i >= 0 && i < S.lbList.length) { S.lbIndex = i; renderLb(); } }
 $('#lbPrev').onclick = () => step(-1); $('#lbNext').onclick = () => step(1); $('#lbClose').onclick = closeLb;
-lb.addEventListener('click', e => { if (e.target === lb || e.target === $('#lbView')) closeLb(); });
+lb.addEventListener('click', e => { if ((e.target === lb || e.target === $('#lbView')) && pressedOn(lb, $('#lbView'))) closeLb(); });
 lb.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); });
 let tx = null, ty = null, top0 = 0;   // top0: the viewer's scroll when the touch began (swipe down closes only from the top)
 $('#lbView').addEventListener('touchstart', e => { if (e.target.closest('.wave, video')) { tx = null; return; } tx = e.touches[0].clientX; ty = e.touches[0].clientY; top0 = lb.scrollTop; }, { passive: true });

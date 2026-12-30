@@ -56,7 +56,7 @@ if (window.visualViewport) {
 function applyView(v) {
   V.view = v; document.body.dataset.view = v;
   $('#viewName').textContent = v === 'studio' ? 'Studio' : v === 'chat' ? 'Chat' : 'Code';
-  for (const b of $$('#views button')) b.setAttribute('aria-selected', b.dataset.view === v);
+  pickTab('#views', b => b.dataset.view === v);
   const hash = v === 'studio' ? '' : v === 'code' ? VoiceControl.hash() : '#' + v;
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
