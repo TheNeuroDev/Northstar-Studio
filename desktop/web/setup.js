@@ -109,13 +109,14 @@ const Setup = (() => {
     const list = el('div', 'md-list');
     for (const c of info.checks) {
       const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = c.ok; r.dataset.part = c.key;
-      name.append(c.label, el('span', 'wc-tag', c.ok ? 'Engine installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : 'Not installed'));
+      name.append(c.label, el('span', 'wc-tag', c.ok ? 'Engine installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : c.off ? 'Switched off' : 'Not installed'));
       head.append(name, acts);   // the button sits on the name's line
       t.append(head, el('small', null, [c.about, c.engine ? `Engine: ${c.engine}.` : ''].filter(Boolean).join(' ')));
       const m = MODEL[c.model];
       if (m) { const line = el('small', 'wc-model', m(c.model_ok, c)); if (c.model_ok != null) line.dataset.ok = c.model_ok; t.append(line); }
       if (c.uninstall_only) t.append(el('small', 'wc-keep', 'Once added, it stays until you uninstall Northstar, because it also sets up its own sign-in user and network settings.'));
-      if (!c.ok) {
+      if (c.off) t.append(el('small', 'wc-how', c.off));   // Code without a wall that held: what to do is in the words
+      else if (!c.ok) {
         const how = el('small', 'wc-how', c.how); how.hidden = true; t.append(how);
         const add = btn('Add', () => { how.hidden = !how.hidden; add.textContent = how.hidden ? 'Add' : 'Hide steps'; add.setAttribute('aria-expanded', !how.hidden); }, 'btn wc-add');
         add.setAttribute('aria-label', 'Add ' + c.label); add.setAttribute('aria-expanded', 'false'); acts.append(add);

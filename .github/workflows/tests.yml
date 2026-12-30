@@ -85,3 +85,18 @@ jobs:
             tests/shots/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Code's wall for real: a Windows user of its own, folder permissions on every drive, then the break-out test as that
+  # user. Its own job, because the computer is not fit for anything else afterwards.
+  wall:
+    name: Code's wall (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the wall and try to break out
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\agent_wall_test.ps1

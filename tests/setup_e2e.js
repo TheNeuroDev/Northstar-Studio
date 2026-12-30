@@ -20,7 +20,7 @@ function gateway(S) {
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, how: '', removable: false, model: 'chat', model_ok: false },
-                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: true, how: '', removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
+                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, how: '', removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
                  { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false, model: 'studio', model_ok: false },
                  { key: 'music', label: 'Music', engine: 'ACE-Step', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB, model: 'studio', model_ok: !S.musicGone },
@@ -149,7 +149,9 @@ function gateway(S) {
     await page.click('[data-part="music"] button:has-text("Remove")'); await page.waitForTimeout(200);
     ok(!sent('/gw/setup/remove').length && /Free 6\.2 GB\?/.test(await page.textContent('[data-part="music"] .wc-rm')), `${sz}: the first tap on Remove only asks, saying what it frees`);
     await shot('2-pc-remove');
+    S.wallOff = 'Code is off because its wall failed its test.';   // the list is read again after a removal
     await page.click('[data-part="music"] .wc-rm'); await page.waitForTimeout(400);
+    ok(/Switched off/.test(await page.textContent('[data-part="code"] .wc-tag')) && await page.isVisible('[data-part="code"] .wc-how') && /wall failed its test/.test(await page.textContent('[data-part="code"] .wc-how')) && !(await page.locator('[data-part="code"] button').count()), `${sz}: Code without a wall that held isn't called installed: Switched off, and why`);
     ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.brief(150);
     ok(/Pick your Chat and Code model/.test(await page.textContent('#wcTitle')) && /Studio's pictures, video, music and voice get their own models in the next step/.test(await page.textContent('.wc-note')), `${sz}: the model step says it is the Chat and Code model, apart from Studio's`);
     ok(await page.isVisible('.fit-scan .fit-dial') && /Checking what fits this computer/.test(await page.textContent('.fit-scan')), `${sz}: while it checks, a moving dial and a large line say so`);
