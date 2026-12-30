@@ -17,6 +17,7 @@ $OriginOk = '^https?://(desk\.example\.ts\.net|127\.0\.0\.1|localhost)(:\d+)?$'
 $BodyMax = 1000; $UploadPartial = '\.northstar-upload$'; $LlmJobs = New-Object System.Collections.ArrayList
 $Code = 'http://127.0.0.1:9'
 function Log($m) {}
+. "$gw\door.ps1"
 . "$gw\http.ps1"
 . "$gw\code.ps1"
 $ModelsSrc = [IO.File]::ReadAllText("$gw\models.ps1", $Utf8)
@@ -35,6 +36,14 @@ try {
     Check 'a rebound host name is not answered' (-not (Host-Allowed 'evil.example') -and -not (Host-Allowed 'evil.example:1240') -and -not (Host-Allowed 'localhost.evil.example'))
     Check 'a look-alike tailnet name is not answered' (-not (Host-Allowed 'desk.example.ts.net.evil.example') -and -not (Host-Allowed 'xdesk.example.ts.net'))
     Check 'no Host header is not answered' (-not (Host-Allowed '') -and -not (Host-Allowed $null))
+
+    # ---- the front door's word (gw\door.ps1): only with its key ----
+    $dreq = { param($key) [pscustomobject]@{ Headers = @{ 'X-Northstar-Door' = $key; 'X-Northstar-Caller' = 'owner'; 'X-Northstar-Login' = 'me@example.test' } } }
+    Check 'without a key nobody speaks for the front door' ($null -eq (Get-DoorWord (& $dreq '')) -and $null -eq (Get-DoorWord (& $dreq ('a' * 64))))
+    New-Item -ItemType Directory -Force "$tmp\secrets" | Out-Null; [IO.File]::WriteAllText("$tmp\secrets\door-key.txt", ('b' * 64))
+    Check "a test copy's key counts while its file is there" ((Get-DoorWord (& $dreq ('b' * 64))).who -eq 'owner' -and $null -eq (Get-DoorWord (& $dreq ('B' * 64))) -and $null -eq (Get-DoorWord (& $dreq ('a' * 64))))
+    Remove-Item "$tmp\secrets\door-key.txt"; Check 'and no longer after that' ($null -eq (Get-DoorWord (& $dreq ('b' * 64))))
+    $DoorKey = 'c' * 64; [IO.File]::WriteAllText("$tmp\secrets\door-key.txt", ('b' * 64)); Check 'behind the front door only the key it handed over counts' ((Get-DoorWord (& $dreq ('c' * 64))).login -eq 'me@example.test' -and $null -eq (Get-DoorWord (& $dreq ('b' * 64)))); $DoorKey = ''
 
     # ---- who may use Northstar (gw\agentguard.ps1 Test-Access; the caller trace itself needs Windows) ----
     $agSrc = [IO.File]::ReadAllText("$gw\agentguard.ps1", $Utf8)
