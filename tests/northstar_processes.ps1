@@ -10,9 +10,9 @@ public static class NsImage {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern uint QueryDosDevice(string drive, StringBuilder to, int room);
     // The program file of a process as Windows writes it inside: \Device\HarddiskVolume3\folder\program.exe. "" when there is none.
     public static string Of(int pid) {
-        var i = new Info { Pid = (IntPtr)pid, Room = 4096, Text = Marshal.AllocHGlobal(4096) };
-        try { return NtQuerySystemInformation(88, ref i, Marshal.SizeOf(typeof(Info)), IntPtr.Zero) == 0 ? Marshal.PtrToStringUni(i.Text, i.Length / 2) : ""; }
-        finally { Marshal.FreeHGlobal(i.Text); }
+        var room = Marshal.AllocHGlobal(4096); var i = new Info { Pid = (IntPtr)pid, Room = 4096, Text = room };
+        try { return NtQuerySystemInformation(88, ref i, Marshal.SizeOf(typeof(Info)), IntPtr.Zero) == 0 && i.Text != IntPtr.Zero ? Marshal.PtrToStringUni(i.Text, i.Length / 2) : ""; }
+        finally { Marshal.FreeHGlobal(room); }
     }
     public static string Folder(string path) { var b = new StringBuilder(1024); return QueryDosDevice(path.Substring(0, 2), b, 1024) > 0 ? b + path.Substring(2) : path; }
 }
