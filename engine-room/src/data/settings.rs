@@ -23,10 +23,9 @@ fn known(file: &str, name: &str) -> bool { name.starts_with('_') || KNOWN.iter()
 
 pub fn set(c: &Connection, file: &str, name: &str, value: &Value) -> Res<()> {
     c.execute("INSERT INTO settings(owner, file, name, value, known, changed) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(owner, file, name) DO UPDATE SET value = excluded.value, known = excluded.known, changed = excluded.changed WHERE value <> excluded.value OR known <> excluded.known",
-        (ME, file, name, json::write(value), file == "memory" || known(file, name), now()))?;
+        (ME, file, name, json::write(value), matches!(file, "memory" | "store") || known(file, name), now()))?;
     Ok(())
 }
-#[allow(dead_code)] // the memory switches, next step
 pub fn get(c: &Connection, file: &str, name: &str) -> Res<Option<Value>> {
     Ok(c.query_row("SELECT value FROM settings WHERE owner = ?1 AND file = ?2 AND name = ?3", (ME, file, name), |r| r.get::<_, String>(0)).optional()?.and_then(|t| json::read(t.as_bytes())).map(|v| v.0))
 }

@@ -10,11 +10,11 @@ impl Drop for Home { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.
 pub fn home() -> Home {
     static N: AtomicUsize = AtomicUsize::new(0);
     let h = std::env::temp_dir().join(format!("ns-data-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
-    std::fs::create_dir_all(h.join("Engine/config")).unwrap();
+    for d in ["Engine/config", "Chats/.trash", "Studio/.trash"] { std::fs::create_dir_all(h.join(d)).unwrap(); }
     Home(h)
 }
 impl Home {
-    pub fn places(&self) -> Places { Places { data: self.0.join("Data"), config: self.0.join("Engine/config") } }
+    pub fn places(&self) -> Places { Places { data: self.0.join("Data"), config: self.0.join("Engine/config"), chats: self.0.join("Chats"), studio: self.0.join("Studio"), pictures: self.0.join("Studio"), voices: self.0.join("Engine/audio/voices") } }
     pub fn open(&self) -> Data { Data::open(self.places()).unwrap() }
     pub fn write(&self, name: &str, text: impl AsRef<[u8]>) { let p = self.0.join(name); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, text).unwrap(); }
     pub fn read(&self, name: &str) -> String { std::fs::read_to_string(self.0.join(name)).unwrap() }

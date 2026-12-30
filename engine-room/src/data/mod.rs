@@ -7,10 +7,17 @@
 //!
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
+pub mod chats;
+pub mod gallery;
+pub mod import;
 pub mod json;
+pub mod memory;
+pub mod old;
 mod settings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod import_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
@@ -39,6 +46,14 @@ pub fn now() -> i64 { ms(SystemTime::now()) }
 pub struct Places {
     pub data: PathBuf,
     pub config: PathBuf,
+    /// The old chat files and memory.json.
+    pub chats: PathBuf,
+    /// The old lists of the gallery, and its trash.
+    pub studio: PathBuf,
+    /// The pictures, videos and songs themselves. The same folder as `studio`, except in a test copy.
+    pub pictures: PathBuf,
+    /// Voices you cloned.
+    pub voices: PathBuf,
 }
 impl Places {
     fn db(&self) -> PathBuf { self.data.join("northstar.db") }
