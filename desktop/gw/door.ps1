@@ -8,6 +8,9 @@ $BehindDoor = 0; $DoorKey = ''; $DoorWhy = ''
 if ($env:NORTHSTAR_BEHIND_DOOR -match '^\d{1,5}$' -and $env:NORTHSTAR_DOOR_KEY -match '^[0-9a-f]{64}$') { $BehindDoor = [int]$env:NORTHSTAR_BEHIND_DOOR; $DoorKey = $env:NORTHSTAR_DOOR_KEY }
 $env:NORTHSTAR_BEHIND_DOOR = $null; $env:NORTHSTAR_DOOR_KEY = $null   # not for the programs this gateway starts (Code's agent)
 
+# A key that a test copy left behind (the computer was switched off meanwhile) opens nothing any more.
+if (-not $BehindDoor) { Remove-Item -LiteralPath "$Root\secrets\door-key.txt" -Force -ErrorAction SilentlyContinue }
+
 function Get-DoorChoice {
     try { if ((([IO.File]::ReadAllText("$Root\config\engine-room.json")) | ConvertFrom-Json).door -eq 'new') { return 'new' } } catch {}
     return 'old'
