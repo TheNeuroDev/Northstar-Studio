@@ -100,12 +100,18 @@ try {
 
     # The chooser: one entry per finished model, a split one once, no vision files; changing the model asks for no restart.
     New-Item -ItemType Directory -Force $LlmModels, $LlmCfgDir | Out-Null
-    foreach ($n in 'My model A-00001-of-00002.gguf', 'My model A-00002-of-00002.gguf', 'Second-Model-With-Eyes.gguf', 'Second-Model-With-Eyes-mmproj.gguf', 'Half.gguf') { [IO.File]::WriteAllText("$LlmModels\$n", 'x'); if ($n -ne 'Half.gguf') { [IO.File]::WriteAllText("$LlmModels\$n.done", '') } }
+    foreach ($n in 'My model A-00001-of-00002.gguf', 'My model A-00002-of-00002.gguf', 'Second-Model-With-Eyes.gguf', 'Second-Model-With-Eyes-mmproj.gguf', 'Half.gguf') { [IO.File]::WriteAllText("$LlmModels\$n", 'x'); [IO.File]::WriteAllText("$LlmModels\$n.$(if ($n -eq 'Half.gguf') { 'part' } else { 'done' })", '') }
     $use = { param($f, $n) [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", (@{ gguf = "$LlmModels\$f"; name = $n; ctx = 65536 } | ConvertTo-Json)) }
     & $use 'My model A-00001-of-00002.gguf' 'Short name'
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
     Check 'the tool limit follows the context' ((& $tl)['limit'] -eq 3276)
     Check 'every finished model is listed once' ((@($ms.PSObject.Properties.Name) -join '|') -eq 'My-model-A|Second-Model-With-Eyes')
+    # One that you copied in yourself has no marker: it counts once the copying is over.
+    $own = [IO.File]::Open("$LlmModels\Copied in.gguf", 'Create', 'Write', 'Read')
+    $here = { (@(Get-LlmModels) | ForEach-Object { $_ } | Where-Object { $_.file -eq 'Copied in.gguf' }).complete }
+    $during = & $here; $own.WriteByte(1); $own.Dispose()
+    Check 'a model that is still being copied in is not offered, and a copied one is' ($during -eq $false -and (& $here) -eq $true)
+    Remove-Item -LiteralPath "$LlmModels\Copied in.gguf"
     Check "Code's model is the default, under its own name" ($oc.model -eq 'northstar/My-model-A' -and $ms.'My-model-A'.name -eq 'Short name' -and $ms.'My-model-A'.limit.context -eq 65536)
     Check 'only a model with a vision file takes images' (($ms.'Second-Model-With-Eyes'.capabilities.input -join ',') -eq 'text,image' -and ($ms.'My-model-A'.capabilities.input -join ',') -eq 'text')
     Check 'nothing changed: no restart' (-not (Sync-OpenCodeConfig))
