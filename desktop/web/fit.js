@@ -1,17 +1,122 @@
 // Northstar page: model picks for this PC's hardware, from llmfit (gw\fit.ps1, /gw/models/fit, /gw/models/hf).
-// Fit.mount(box, {onStarted, use, simple}) draws into any box. Setup (simple) shows three picks (Large, Medium, Small) that
-// download with one press; the Manage sheet's "Add a model" shows the whole list with a file picker. Downloads go through
-// /gw/models/download like a pasted link.
+// Fit.mount(box, {onStarted, use, simple}) draws into any box. Setup (simple) shows three picks that download with one
+// press; the Manage sheet's "Add a model" shows the whole list with a file picker. Downloads go through
+// /gw/models/download like a pasted link. Suggest is what every suggestion shows, here and in Studio's picks (picker.js):
+// the label, the size, the Censored / Uncensored switch, how much a chat model reads at once, and a Download that starts once.
+// A server that sends none of the new fields (runs, why, open, open_first, contexts, bytes) shows nothing new.
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
+const Suggest = (() => {
+  const G = 1073741824, sz = b => b < G ? Math.max(1, Math.round(b / 1048576)) + ' MB' : (b / G).toFixed(b >= 10 * G ? 0 : 1) + ' GB';
+  const size = b => typeof b !== 'number' ? 'Size not known yet' : b ? sz(b) + ' download' : 'already on this computer';
+  // "Runs well", "Runs, but slowly" or "Not recommended", and the sentence that says why. set() changes it in place.
+  function label(state, why) {
+    const box = el('div', 'fit-runs'), tag = el('span'), line = el('small');
+    const set = (s, w) => { tag.textContent = Rank.RUNS[s] || ''; tag.className = 'fit-tag ' + s; tag.hidden = !s; line.textContent = w || ''; };
+    set(state, why); box.append(tag, line); return { box, set };
+  }
+  // Equal parts to choose one from: real radio buttons, so the arrow keys and a screen reader work as people know them.
+  let n = 0;
+  function choice(what, options, value, fn) {
+    const g = el('div', 'seg fit-choice'), name = 'fit-choice-' + ++n;
+    g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', what);
+    for (const [v, text, note] of options) {
+      const l = el('label'), i = el('input'), t = el('span'); i.type = 'radio'; i.name = name; i.checked = v === value; i._value = v;
+      i.onchange = () => { if (i.checked) fn(v); };
+      t.append(el('b', null, text)); if (note) t.append(el('small', null, note)); l.append(i, t); g.append(l);
+    }
+    g.set = v => { for (const i of $$('input', g)) i.checked = i._value === v; };
+    return g;
+  }
+
+  // Censored or Uncensored: one choice for every kind of model. The server keeps it (open_first) for the next time and the next device.
+  let open = false, presses = 0; const switches = new Set();
+  const shown = () => { for (const x of switches) if (x.node.isConnected) x.draw(); else switches.delete(x); };
+  function choose(v) {
+    if (v === open) return;
+    open = v; presses++; shown();
+    post('/api/v1/models/open', { open: v }).catch(e => toast('This choice could not be kept for the next time: ' + e.message, 'error', 5200));
+  }
+  // draw() is called when it changes, here or in another list on the page. hear(answer) takes over what the server says; it stays
+  // hidden with an older server, which can't tell the two apart.
+  function openSwitch(draw) {
+    const node = choice('Which models to show', [[false, 'Censored'], [true, 'Uncensored']], open, choose); node.classList.add('fit-open'); node.hidden = true;
+    const x = { node, draw: () => { node.set(open); if (!node.hidden) draw(); } };
+    return { node, ask: () => presses, hear: (res, asked, on = true) => {   // asked: ask() when the question went out; a press since then is newer than the answer
+      node.hidden = !(on && res && typeof res.open_first === 'boolean'); switches.add(x);
+      if (!node.hidden && asked === presses && open !== res.open_first) { open = res.open_first; shown(); }
+      node.set(open);
+    } };
+  }
+  // The half that is chosen. One that nobody knows about stands with the censored ones and says so (openTag).
+  const half = (list, sw) => sw.node.hidden ? list : list.filter(m => (m.open === true) === open);
+  const openTag = m => m.open === null ? 'Not known if censored' : '';
+  // Nothing in this half: one line, and the way to the other one.
+  function noneHere(what, sw) {
+    const box = el('div', 'fit-none'), b = el('button', 'btn', open ? 'Show the censored ones' : 'Show the uncensored ones');
+    box.setAttribute('role', 'status'); b.type = 'button'; b.onclick = () => { choose(!open); $('input:checked', sw.node).focus(); };
+    box.append(el('span', null, `No ${open ? 'uncensored' : 'censored'} ${what} was found.`), b); return box;
+  }
+
+  // One press, one download. The button changes at once and stays off until the download has ended; an older server doesn't say when,
+  // so there it comes back after eight seconds (that server refuses the same file twice).
+  const OPEN = new Set(['waiting', 'looking', 'getting', 'checking', 'finishing', 'paused']);
+  const going = new Map(); let list = null, off = null;   // what was pressed -> { id, at }; at 0: still asking
+  function paint(b) { const g = going.get(b.dataset.get); b.disabled = !!g || !!b.dataset.off; b.textContent = !g ? b.dataset.text : g.at ? 'Downloading' : 'Starting…'; }
+  const paintAll = () => { for (const b of $$('[data-get]')) paint(b); };
+  function check() {
+    for (const [k, g] of going) {
+      const d = g.id && list && list.find(x => x.id === g.id);
+      if (g.at && (d ? !OPEN.has(d.state) : Date.now() - g.at >= 8000)) going.delete(k);
+    }
+    paintAll(); if (off && ![...going.values()].some(g => g.id)) { off(); off = null; list = null; }
+  }
+  async function press(key, start) {
+    if (going.has(key)) return false;
+    const g = { id: '', at: 0 }; going.set(key, g); paintAll();
+    try {
+      const id = await start();
+      if (id === null) { going.delete(key); paintAll(); return true; }   // it was here already
+      g.id = id || ''; g.at = Date.now();
+    } catch (e) { going.delete(key); paintAll(); toast(e.message, 'error', 6000); return false; }
+    if (g.id && !off && window.Live) off = Live.on('downloads', v => { list = v && v.list || []; check(); });
+    setTimeout(check, 8100); paintAll(); return true;
+  }
+  // key: what it gets, the same one in every list. text: "Download", "Get" or "Try anyway".
+  function button(key, text, name, fn, primary) {
+    const b = el('button', primary ? 'btn primary' : 'btn'); b.type = 'button'; b.dataset.get = key; b.onclick = fn;
+    b.say = t => { b.dataset.text = t; b.setAttribute('aria-label', `${t === 'Try anyway' ? 'Try anyway: download' : t} ${name}`); paint(b); };
+    b.say(text); return b;
+  }
+  const verb = (state, good = 'Download') => state === 'slowly' || state === 'no' ? 'Try anyway' : good;
+
+  // How much a chat model reads at once: Short, Medium, Long, the best one chosen already. null when the server doesn't say.
+  function lengths(m, fn) {
+    const all = Array.isArray(m.contexts) ? m.contexts.filter(c => c && c.ctx > 0) : [];
+    if (!all.length) return null;
+    const best = all.find(c => c.best) || all[0], pages = c => c.pages ? `about ${c.pages.toLocaleString()} page${c.pages === 1 ? '' : 's'}` : '';
+    if (all.length < 2 && !best.pages) return null;
+    if (!all.includes(m._length)) m._length = best;
+    const box = el('div', 'fit-len');
+    box.append(el('small', null, all.length > 1 ? 'How much it reads at once' : `Reads ${pages(best)} at once`));
+    if (all.length > 1) box.append(choice('How much it reads at once', all.map(c => [c, c.name || '', pages(c)]), m._length, c => { m._length = c; fn(c, c === best); }));
+    return box;
+  }
+  const LENGTH = { well: 'There is enough memory for this length too.', slowly: 'This length needs more memory, so replies come slower.', no: 'This length needs more memory than there is.' };
+  // The label of a chat model at the length that is chosen.
+  function chatLabel(m, sys) {
+    const now = () => { const c = m._length, other = c && !c.best && RUNS(c.runs); return [c && RUNS(c.runs) || Rank.runs(m), other ? c.why || LENGTH[c.runs] : Rank.llmWhy(m, sys)]; };
+    const l = label(...now()); return { box: l.box, state: () => now()[0], again: () => l.set(...now()) };
+  }
+  const RUNS = r => Rank.RUNS[r] ? r : '';
+  return { size, sz, label, openSwitch, half, openTag, noneHere, press, button, verb, lengths, chatLabel };
+})();
 const Fit = (() => {
   const USES = [['', 'All'], ['chat', 'Chat'], ['coding', 'Coding'], ['reasoning', 'Reasoning'], ['multimodal', 'Vision']];
   // llmfit files each model under one category, so an all-rounder that also sees images is only "Multimodal". It chats,
   // codes and reasons too, so it shows under those as well.
   const fits = (m, use) => { const c = (m.category || '').toLowerCase(); return !use || c === use || (use === 'multimodal' ? m.caps.includes('vision') : c === 'multimodal' || c === 'general'); };
-  // Speed words and the ranking: web\rank.js (quality first, then speed on this computer and fit; size only breaks a tie).
-  const speed = Rank.speed;
-  // "Best for this computer" ranks by quality, speed here and fit (web\rank.js). Q1/Q2 files are squeezed so hard that a bigger
+  // "Best for this computer" ranks by quality and how well it runs here (web\rank.js; size only breaks a tie). Q1/Q2 files are squeezed so hard that a bigger
   // model is no longer a better one. All of them stay in the list.
   const year = () => new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
   const squeezed = m => /^I?Q[12]/i.test(m.quant || '');
@@ -20,22 +125,30 @@ const Fit = (() => {
                   params: ['Biggest', (a, b) => b.params_b - a.params_b], date: ['Newest', (a, b) => (b.date || '').localeCompare(a.date || '')] };
 
   // Setup's picks: the best for this computer, a lighter one and a stronger but slower one (or another good one), ranked by
-  // web\rank.js with a reason each. Rules only, no model names, so the list follows llmfit's catalogue. Left out: tight
-  // fits, Q1/Q2 files, embedding models and (when there are enough others) code-only or reasoning-only ones. Re-uploads
-  // and fine-tunes of one model count once, and the original wins over uncensored remixes.
+  // web\rank.js with a reason each. Rules only, no model names, so the list follows llmfit's catalogue. Left out: what isn't
+  // recommended, tight fits, Q1/Q2 files, embedding models and (when there are enough others) code-only or reasoning-only
+  // ones. Re-uploads and fine-tunes of one model count once, and the original wins over uncensored remixes (with a server
+  // that tells the two apart, the switch has already chosen). When nothing is left, the one that comes closest, never nothing.
   const ALLROUND = /^(general|chat|multimodal)$/i, REMIX = /abliterat|uncensor|heretic|obliterat|nsfw|roleplay/i;
   const family = m => { const n = (m.name || '').split('/').pop().toLowerCase(); return n.split(/[-_\s.]/)[0] + ':' + ((/(\d+(?:\.\d+)?)b(?![a-z])/.exec(n) || [])[1] || Math.round(m.params_b)); };
-  function picks(models, system) {
-    const ok = m => m.fit !== 'marginal' && !squeezed(m) && !/embed|rerank/i.test((m.category || '') + ' ' + m.name);
+  function picks(all) {
+    const models = all.filter(m => !/embed|rerank/i.test((m.category || '') + ' ' + m.name));
+    const ok = m => (Rank.RUNS[m.runs] ? m.runs !== 'no' : m.fit !== 'marginal') && !squeezed(m);
     const round = m => ALLROUND.test(m.category || 'general');
     let pool = models.filter(m => ok(m) && round(m) && (m.date || '') > year());
     if (pool.length < 3) pool = models.filter(m => ok(m) && round(m));
     if (pool.length < 3) pool = models.filter(ok);
+    if (!pool.length) pool = models.filter(m => Rank.runs(m) !== 'no');
+    if (!pool.length) {   // nothing is recommended: the smallest asks the least of this computer
+      const m = models.slice().sort((a, b) => a.params_b - b.params_b)[0];
+      return m ? [Object.assign(Rank.llm([m])[0], { role: 'closest', label: 'Closest fit' })] : [];
+    }
     const best = new Map();
     for (const m of [...pool].sort((a, b) => REMIX.test(a.name) - REMIX.test(b.name) || b.repos.length - a.repos.length || (b.date || '').localeCompare(a.date || '') || b.score - a.score))
       if (!best.has(family(m))) best.set(family(m), m);
     // A family for "Also good": the model's maker line (qwen3.5, gemma-4…), not its size.
-    return Rank.llm([...best.values()].map(m => Object.assign({}, m, { _family: family(m).split(':')[0] })), system);
+    for (const [k, m] of best) m._family = k.split(':')[0];
+    return Rank.llm([...best.values()]);
   }
 
   // Files in a model's repo that are not the model: vision files (offered on their own), draft heads that only speed up
@@ -54,19 +167,32 @@ const Fit = (() => {
     const by = re => files.find(f => re.test(f.path.split('/').pop()));
     return (quant && by(tag(quant))) || by(tag('Q4_K_M')) || by(/[-_.]I?Q4[-_.]/i) || null;
   }
+  const visionFile = all => { const v = all.filter(x => /mmproj/i.test(x.path)); return v.find(x => /f16/i.test(x.path) && !/bf16/i.test(x.path)) || v[0] || null; };
   const partsOf = (all, f) => shard.test(f.path) ? all.filter(x => x.path.replace(shard, '') === f.path.replace(shard, '') && shard.test(x.path)) : [f];
   const fileUrl = (repo, p) => `https://huggingface.co/${repo}/resolve/main/${p.split('/').map(encodeURIComponent).join('/')}`;
+  const bytesOf = (all, f, vision) => partsOf(all, f).concat(vision && visionFile(all) || []).reduce((a, x) => a + (x.bytes || 0), 0);
   // Download jobs for one file: every split part (they keep their -00001-of-00002 numbering, the loader needs it), plus
   // the vision file if asked. The vision file is matched to its model by the model's name (gw\models.ps1 Set-LlmModel).
-  function jobs(repo, all, f, name, vision, use) {
-    const out = partsOf(all, f).map(x => ({ kind: 'llm', url: fileUrl(repo, x.path), name: name + ((x.path.match(shard) || [])[0] || '.gguf'), main: x.path === f.path }));
-    const mmproj = all.filter(x => /mmproj/i.test(x.path));
-    if (vision && mmproj.length) { const mp = mmproj.find(x => /f16/i.test(x.path) && !/bf16/i.test(x.path)) || mmproj[0]; out.push({ kind: 'llm', url: fileUrl(repo, mp.path), name: `${name}-mmproj.gguf` }); }
-    if (use) { const group = 'g' + Date.now().toString(36); for (const j of out) Object.assign(j, { use: use.split(','), group, count: out.length }); }
+  // One press is one group. ctx: the length that was chosen, for the settings of whoever uses the model.
+  function jobs(repo, all, f, name, vision, use, ctx) {
+    const out = partsOf(all, f).map(x => ({ kind: 'llm', url: fileUrl(repo, x.path), name: name + ((x.path.match(shard) || [])[0] || '.gguf'), main: x.path === f.path })), mp = vision && visionFile(all);
+    if (mp) out.push({ kind: 'llm', url: fileUrl(repo, mp.path), name: `${name}-mmproj.gguf` });
+    const group = 'g' + Date.now().toString(36);
+    for (const j of out) { Object.assign(j, { group, count: out.length }); if (use) j.use = use.split(','); if (use && ctx) j.ctx = ctx; }
     return out;
   }
-  const RUN = { gpu: 'on the GPU', moe_offload: 'GPU + RAM (MoE)', cpu_offload: 'GPU + RAM (slower)', cpu_only: 'CPU only', tensor_parallel: 'several GPUs' };
-  const FIT = { perfect: 'fits easily', good: 'good fit', marginal: 'tight fit' };
+  async function start(...what) { let id = ''; for (const j of jobs(...what)) { const r = await post('/gw/models/download', j); id = id || r && r.id || ''; } return id; }
+  const files = repo => req('/gw/models/hf?repo=' + encodeURIComponent(repo)).then(r => r.files);
+  // The file that Download gets: from the first of its sources that has one. Asked for once, for the size and for the download.
+  const found = new Map();
+  function source(m) {
+    const key = m.name + ' ' + m.quant;
+    if (!found.has(key)) found.set(key, (async () => {
+      for (const repo of m.repos) { const all = await files(repo), f = choose(all, m.quant); if (f) return { repo, all, f, bytes: bytesOf(all, f, m.caps.includes('vision')) }; }
+      return null;
+    })().catch(e => { found.delete(key); throw e; }));
+    return found.get(key);
+  }
   const GB = b => (b / 1073741824).toFixed(1) + ' GB';
   // A short name to start from: "org/Model-35B-A3B-it-GGUF" -> "Model-35B it". It becomes the file name, which is what
   // Chat, Code and Manage show.
@@ -81,12 +207,13 @@ const Fit = (() => {
     let use = '', sort = 'best', shown = 12, res = null, find = '';
     box.classList.add('llmfit');
     const head = el('div', 'fit-head'), uses = el('div', 'seg fit-uses'), sel = el('select', 'text-input fit-sort'), body = el('div', 'md-list'), q = el('input', 'text-input fit-find');
+    const again = () => { shown = 12; if (res && res.installed) draw(); }, sw = Suggest.openSwitch(again);
     uses.setAttribute('role', 'group'); uses.setAttribute('aria-label', 'What for');
-    for (const [v, label] of USES) { const b = el('button', null, label); b.type = 'button'; b.dataset.use = v; b.onclick = () => { use = v; shown = 12; mark(); if (res && res.installed) draw(); }; uses.append(b); }
+    for (const [v, label] of USES) { const b = el('button', null, label); b.type = 'button'; b.dataset.use = v; b.onclick = () => { use = v; mark(); again(); }; uses.append(b); }
     for (const [v, [label]] of Object.entries(SORTS)) { const o = el('option', null, label); o.value = v; sel.append(o); }
-    sel.setAttribute('aria-label', 'Sort'); sel.onchange = () => { sort = sel.value; if (res && res.installed) draw(); };
-    q.type = 'search'; q.placeholder = 'Search by name'; q.setAttribute('aria-label', 'Search models'); q.oninput = () => { find = q.value.trim().toLowerCase(); shown = 12; if (res && res.installed) draw(); };
-    head.append(uses, sel, q); box.replaceChildren(...(opts.simple ? [] : [head]), body);
+    sel.setAttribute('aria-label', 'Sort'); sel.onchange = () => { sort = sel.value; again(); };
+    q.type = 'search'; q.placeholder = 'Search by name'; q.setAttribute('aria-label', 'Search models'); q.oninput = () => { find = q.value.trim().toLowerCase(); again(); };
+    head.append(uses, sel, q); box.replaceChildren(sw.node, ...(opts.simple ? [] : [head]), body);
 
     const mark = () => { for (const b of uses.children) b.setAttribute('aria-pressed', b.dataset.use === use); };
     // Setup's waiting state: a sweep over a small star chart, so it reads as working rather than stuck.
@@ -100,13 +227,13 @@ const Fit = (() => {
       mark();
       body.replaceChildren(opts.simple ? scanning() : el('div', 'ag-empty', 'Checking what fits this computer…'));
       res = null;
-      let r;
+      let r; const asked = sw.ask();
       try { r = await req('/gw/models/fit'); }
       catch (e) { failed(e.message); return; }
       // req() gives null when the answer is empty or cut off (a dropped connection, a phone that slept, an older gateway):
       // never draw from that, say so and offer Try again.
       if (!r || typeof r !== 'object' || (r.installed && !Array.isArray(r.models))) { failed(''); return; }
-      res = r;
+      sw.hear(r, asked, !!r.installed); res = r;
       try { draw(); } catch (e) { res = null; failed(e.message); }
     }
     // The check didn't finish: why, Try again, and in setup the way to pick a model yourself (the button under this box).
@@ -129,13 +256,12 @@ const Fit = (() => {
       }
       const s = res.system || {}, pc = `${s.gpu || 'this computer'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${Math.round(s.ram_gb)} GB RAM`;
       if (opts.simple) {
-        const top = picks(res.models, res.system);
-        body.append(el('small', 'md-note', `Picked for ${pc}. Speed is a rough guide from where the model runs.`));
-        if (!top.length) { body.append(el('div', 'ag-empty', 'No model in llmfit\'s list runs well on this computer. ' + (opts.simple ? 'More ways to add a model, below, lets you pick one yourself.' : 'Add one by its download link below.'))); return; }
-        for (const p of top) body.append(simpleRow(p));
+        const top = picks(Suggest.half(res.models, sw));
+        if (top.length) body.append(el('small', 'md-note', `Picked for ${pc}.`), ...top.map(simpleRow));
+        else body.append(picks(res.models).length ? Suggest.noneHere('chat model', sw) : el('div', 'ag-empty', 'llmfit\'s list came back empty. More ways to add a model, below, lets you pick one yourself.'));
         return;
       }
-      body.append(el('small', 'md-note', `Rated by llmfit for ${pc}. Speed is a rough guide from where the model runs. ${res.listed ? 'Model list from ' + res.listed + '.' : 'Model list built into llmfit, which can miss the newest models.'}`));
+      body.append(el('small', 'md-note', `Worked out for ${pc}. ${res.listed ? 'Model list from ' + res.listed + '.' : 'Model list built into llmfit, which can miss the newest models.'}`));
       const up = el('button', 'btn fit-more', 'Get the newest model list'); up.type = 'button'; up.title = 'About 23 MB from llmfit\'s GitHub';
       up.onclick = async () => { up.disabled = true; up.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Get the newest model list'; } };
       body.append(up);
@@ -145,40 +271,47 @@ const Fit = (() => {
       wi.type = 'checkbox'; wi.checked = res.weekly !== false; wk.append(ws, wi, wsw);
       wi.onchange = async () => { wi.disabled = true; try { await post('/gw/models/fit/weekly', { on: wi.checked }); toast(wi.checked ? 'The model list updates every week.' : 'The model list updates only when you ask.', 'ok', 2400); } catch (e) { wi.checked = !wi.checked; toast(e.message, 'error', 6000); } wi.disabled = false; };
       body.append(wk);
-      const list = res.models.filter(m => fits(m, use) && (!find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w)))).sort(SORTS[sort][1]);
-      if (!list.length) { body.append(el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
+      const match = res.models.filter(m => fits(m, use) && (!find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w)))), list = Suggest.half(match, sw).sort(SORTS[sort][1]);
+      if (!list.length) { body.append(match.length ? Suggest.noneHere('model like that', sw) : el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));
       if (list.length > shown) { const more = el('button', 'btn fit-more', `Show more (${list.length - shown})`); more.type = 'button'; more.onclick = () => { shown += 12; draw(); }; body.append(more); }
     }
-    // One pick in setup: what it's for and its speed in words, why it's suggested, then Download. Nothing about files,
-    // quants or sources.
+    // The size line. A size that the answer doesn't have is asked for once the row is on the screen, one after another.
+    let asks = Promise.resolve();
+    const eye = typeof IntersectionObserver === 'function' ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { eye.unobserve(e.target); e.target._ask(); } }) : null;
+    function sizeLine(m, bits) {
+      const line = el('small', 'fit-size'), say = () => { line.textContent = [Suggest.size(m.bytes), Suggest.openTag(m), ...bits].filter(Boolean).join(' · '); };
+      say(); if (typeof m.bytes === 'number') return line;
+      line._ask = () => { asks = asks.then(() => line.isConnected ? source(m) : null).then(got => { if (got && got.bytes) { m.bytes = got.bytes; say(); } }, () => {}); };
+      if (eye) eye.observe(line); else line._ask();
+      return line;
+    }
+    const sees = m => m.caps.includes('vision') ? 'can see images' : '';
+    // One pick in setup: what it's for, how well it runs here and why, its size, how much it reads at once, then Download.
+    // Nothing about files, quants or sources.
     function simpleRow({ role, label, reason, m }) {
-      const r = el('div', 'md-row fit-row fit-simple'), t = el('div', 'md-t'), b = el('button', 'btn primary', 'Download'), name = friendly(m.name);
+      const r = el('div', 'md-row fit-row fit-simple'), t = el('div', 'md-t'), name = friendly(m.name);
       r.dataset.role = role;
-      t.append(el('b', null, `${label} · ${speed(m)}`), el('small', null, [name, m.caps.includes('vision') ? 'Can see images.' : ''].filter(Boolean).join(' · ')), el('small', 'fit-reason', reason));
-      b.type = 'button'; b.setAttribute('aria-label', `Download ${name}`);
-      b.onclick = async () => {
-        b.disabled = true; b.textContent = 'Starting…';
-        try {
-          let got = null;
-          for (const repo of m.repos) { const all = (await req('/gw/models/hf?repo=' + encodeURIComponent(repo))).files, f = choose(all, m.quant); if (f) { got = { repo, all, f }; break; } }
-          if (!got) throw new Error(`Couldn't find a file of ${name} to download. ${opts.simple ? 'More ways to add a model, below, lets you pick one yourself.' : 'Add one by its download link below.'}`);
-          for (const j of jobs(got.repo, got.all, got.f, name, m.caps.includes('vision'), opts.use || '')) await post('/gw/models/download', j);
-          toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); if (opts.onStarted) opts.onStarted(name);
-        } catch (e) { toast(e.message, 'error', 6000); }
-        b.disabled = false; b.textContent = 'Download';
-      };
+      const len = Suggest.lengths(m, () => { how.again(); b.say(Suggest.verb(how.state())); }), how = Suggest.chatLabel(m, res.system);
+      t.append(el('b', null, `${label} · ${name}`), how.box, el('small', 'fit-reason', reason), sizeLine(m, [sees(m)])); if (len) t.append(len);
+      const b = Suggest.button(m.name, Suggest.verb(how.state()), name, async () => {
+        const ok = await Suggest.press(m.name, async () => {
+          const got = await source(m);
+          if (!got) throw new Error(`Couldn't find a file of ${name} to download. More ways to add a model, below, lets you pick one yourself.`);
+          return start(got.repo, got.all, got.f, name, m.caps.includes('vision'), opts.use || '', m._length && m._length.ctx);
+        });
+        if (ok) { toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); if (opts.onStarted) opts.onStarted(name); }
+      }, true);
       r.append(t, b); return r;
     }
     function row(m) {
-      const r = el('div', 'md-row fit-row'), t = el('div', 'md-t'), b = el('button', 'btn', 'Get');
-      const bits = [m.params + (m.moe ? ' MoE' : ''), RUN[m.run] || m.run, speed(m).toLowerCase() + ' replies', FIT[m.fit] || m.fit, m.quant, m.caps.includes('vision') ? 'sees images' : '', m.license].filter(Boolean);
-      t.append(el('b', null, m.name), el('small', null, bits.join(' · ')));
-      b.type = 'button'; b.onclick = () => pick(r, t, b, m);
+      const r = el('div', 'md-row fit-row'), t = el('div', 'md-t'), how = Suggest.chatLabel(m, res.system);
+      const b = Suggest.button(m.name, Suggest.verb(how.state(), 'Get'), m.name, () => pick(t, b, m, how));
+      t.append(el('b', null, m.name), how.box, sizeLine(m, [m.params + (m.moe ? ' MoE' : ''), sees(m)]));
       r.append(t, b); return r;
     }
     // Choose where from (llmfit lists GGUF repos) and which file (size/quality), then download it.
-    async function pick(r, t, b, m) {
+    async function pick(t, b, m, how) {
       b.hidden = true;
       const form = el('div', 'fit-pick'), src = el('select', 'text-input'), q = el('select', 'text-input'), vis = el('label', 'fit-vis'), cb = el('input'), go = el('button', 'btn primary', 'Download'), no = el('button', 'btn', 'Cancel');
       src.setAttribute('aria-label', 'From'); q.setAttribute('aria-label', 'File');
@@ -190,16 +323,17 @@ const Fit = (() => {
       role.setAttribute('aria-label', 'Use it for');
       for (const [v, label] of [['chat,code', 'Use for Chat and Code'], ['chat', 'Use for Chat'], ['code', 'Use for Code'], ['', 'Only download']]) { const o = el('option', null, label); o.value = v; role.append(o); }
       role.value = opts.use || '';
-      form.append(src, q, nm, role, vis, go, no); t.append(form);
+      const len = Suggest.lengths(m, () => how.again());
+      form.append(el('small', 'md-note', [`llmfit suggests the ${m.quant} file.`, m.license ? `License: ${m.license}.` : 'No license listed.'].join(' ')), src, q, nm, role, ...(len ? [len] : []), vis, go, no); t.append(form);
       let all = [];
-      async function files() {
+      async function list() {
         q.innerHTML = ''; q.append(el('option', null, 'Loading…')); go.disabled = true; vis.hidden = true;
         try {
-          all = (await req('/gw/models/hf?repo=' + encodeURIComponent(src.value))).files;
+          all = await files(src.value);
           const models = mains(all), hasVision = all.some(f => /mmproj/i.test(f.path));
           q.innerHTML = '';
           for (const f of models) {
-            const o = el('option', null, `${f.path.split('/').pop().replace(shard, '.gguf')} · ${GB(partsOf(all, f).reduce((a, x) => a + x.bytes, 0))}`);
+            const o = el('option', null, `${f.path.split('/').pop().replace(shard, '.gguf')} · ${GB(bytesOf(all, f))}`);
             o.value = f.path; o._file = f; q.append(o);
           }
           if (!models.length) { q.append(el('option', null, 'No GGUF files here')); return; }
@@ -207,18 +341,19 @@ const Fit = (() => {
           vis.hidden = !hasVision; cb.checked = hasVision && m.caps.includes('vision'); go.disabled = false;
         } catch (e) { q.innerHTML = ''; q.append(el('option', null, 'Could not list files: ' + e.message)); }
       }
-      src.onchange = files; await files();
+      src.onchange = list; await list();
       go.onclick = async () => {
         const o = q.selectedOptions[0];
         const name = nm.value.trim().replace(/\.gguf$/i, '').replace(/[<>:"\/\\|?*]/g, '');
         if (!name) { toast('Give it a name first.', 'info'); nm.focus(); return; }
-        go.disabled = true;
-        try { for (const j of jobs(src.value, all, o._file, name, cb.checked && !vis.hidden, role.value)) await post('/gw/models/download', j); toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); form.remove(); b.hidden = false; if (opts.onStarted) opts.onStarted(name); }
-        catch (e) { toast(e.message, 'error', 5200); go.disabled = false; }
+        go.disabled = true; go.textContent = 'Starting…';
+        if (await Suggest.press(m.name, () => start(src.value, all, o._file, name, cb.checked && !vis.hidden, role.value, m._length && m._length.ctx))) {
+          toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); form.remove(); b.hidden = false; if (opts.onStarted) opts.onStarted(name);
+        } else { go.disabled = false; go.textContent = 'Download'; }
       };
     }
     load();
     return { reload: load };
   }
-  return { mount, picks, speed, choose, mains };
+  return { mount, picks, choose, mains };
 })();

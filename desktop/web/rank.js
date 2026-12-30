@@ -1,7 +1,7 @@
 // Northstar page: which model to suggest first, for Chat & Code (llmfit's list, fit.js) and for Studio (the live search,
 // picker.js). Bigger is not better by itself: a newer, smaller model often scores higher, and one that fits on the GPU
-// answers far faster than a bigger one that spills into RAM. So picks are ranked by quality first, then by how fast the
-// model runs on this computer and how well it fits; size only breaks a tie. Pure functions, no page: tests\rank_test.js.
+// answers far faster than a bigger one that spills into RAM. So picks are ranked by quality first, then by how well the
+// model runs on this computer; size only breaks a tie. Pure functions, no page: tests\rank_test.js.
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 //
 // Where the quality comes from:
@@ -11,14 +11,18 @@
 //   heavy quantization. A model too new for that table still gets the size, generation and recency parts. One fix
 //   here: llmfit rates a mixture-of-experts model (the "A3B" in "35B-A3B") by its active part alone, as if a 35B-A3B
 //   were a 3B. It scores more like a dense model of about sqrt(total x active) (about 10B there), so that tier is used
-//   instead. With no llmfit score (an older llmfit), the same tiers, recency and quantization rules are applied here.
+//   instead. With no llmfit score (an older llmfit), the same tiers, recency and quantization rules are applied here,
+//   for the order only: such a guess is never called a rating.
 // - Studio: a family's "score" in gw\picker-families.json, only where a public arena has measured it (never an
 //   estimate). A family with no score comes after the scored ones (still offered as Also good) and is never said to
 //   score higher or lower. With no scored family at all (Video, Music, Voice, upscalers), picker.js keeps size order.
 //
+// The label (runs) is "Runs well", "Runs, but slowly" or "Not recommended": the server's own word when it sends one
+// (runs and why: it reads the model file and compares it with this computer's memory), else worked out from the older
+// fit fields. No speed is named that nobody measured on this computer.
 // The line under each pick stands on its own: what the model is good at (llmfit's category and capabilities, or the
-// family's "about" in picker-families.json) and why it suits this computer (where it runs, how much of the graphics
-// card's memory it uses). It never names a model that isn't on screen and claims no score that wasn't measured.
+// family's "about" in picker-families.json). It never names a model that isn't on screen and claims no score that wasn't
+// measured. why() is the sentence behind the label.
 'use strict';
 const Rank = (() => {
   const DAY = 864e5;
@@ -31,16 +35,26 @@ const Rank = (() => {
   const age = d => { const t = Date.parse(d || ''); return isNaN(t) ? Infinity : (Date.now() - t) / (30.44 * DAY); };   // months
   const squeezed = m => /^I?Q[12]/i.test(m.quant || '');
 
-  // Speed in plain words, from where the model runs, not from llmfit's tok/s guess: that is a formula, and it said 8 tok/s
-  // for a 35B MoE model that a 12 GB card really ran at over 30. A MoE model reads only its active part for each word, so a
-  // small active part stays quick even with the rest in RAM. A dense model that spills into RAM, or a big one on the CPU
-  // alone, is slow. A speed you measured (llmfit bench, measured) wins over all of that.
-  function speed(m) {
-    if (m.measured > 0) return m.measured >= 20 ? 'Fast' : m.measured >= 7 ? 'Moderate' : 'Slow';
-    if (m.run === 'gpu' || m.run === 'tensor_parallel') return 'Fast';
-    if (m.run === 'moe_offload') { const a = active(m); return a !== null && a <= 5 ? 'Fast' : 'Moderate'; }
-    if (m.run === 'cpu_only') return (active(m) || m.params_b) <= 4 ? 'Moderate' : 'Slow';
-    return 'Slow';
+  const RUNS = { well: 'Runs well', slowly: 'Runs, but slowly', no: 'Not recommended' };
+  // How a chat model gets on here, from where it runs, for a server that doesn't say it (0 quick, 1 steady, 2 slow). Not from
+  // llmfit's tok/s guess: that is a formula, and it said 8 tok/s for a 35B MoE model that a 12 GB card really ran at over 30.
+  // A MoE model reads only its active part for each word, so a small active part stays quick even with the rest in RAM. A
+  // dense model that spills into RAM, or a big one on the CPU alone, is slow. A speed you measured (llmfit bench) wins.
+  function pace(m) {
+    if (m.measured > 0) return m.measured >= 20 ? 0 : m.measured >= 7 ? 1 : 2;
+    if (m.run === 'gpu' || m.run === 'tensor_parallel') return 0;
+    if (m.run === 'moe_offload') { const a = active(m); return a !== null && a <= 5 ? 0 : 1; }
+    if (m.run === 'cpu_only') return (active(m) || m.params_b) <= 4 ? 1 : 2;
+    return 2;
+  }
+  // well, slowly, no; '' when nobody can say (the graphics card's memory isn't known). For chat models and Studio's picks.
+  function runs(m) {
+    if (RUNS[m.runs]) return m.runs;
+    if (m.fit === 'unknown') return '';
+    if (/^(fits|tight|big)$/.test(m.fit)) return m.fit === 'fits' ? 'well' : m.fit === 'tight' ? 'slowly' : 'no';   // Studio's picks
+    if (m.measured > 0) return pace(m) < 2 ? 'well' : 'slowly';
+    if (m.fit === 'marginal') return pace(m) < 2 ? 'slowly' : 'no';
+    return pace(m) ? 'slowly' : 'well';
   }
   const llmQuality = m => {
     const a = active(m);
@@ -48,11 +62,13 @@ const Rank = (() => {
     const mo = age(m.date), size = m.moe && a ? Math.sqrt(m.params_b * a) : m.params_b;
     return tier(size) + (mo < 3 ? 3 : mo < 9 ? 1.5 : 0) + quantLoss(m.quant);
   };
-  // What a slower speed or a tight fit costs, in quality points: a Slow model has to be far better to come first.
-  const LLM_COST = { Fast: 0, Moderate: 8, Slow: 30 };
-  const llmScore = m => llmQuality(m) - LLM_COST[speed(m)] - (m.fit === 'marginal' ? 15 : 0) - (squeezed(m) ? 10 : 0);
+  // What running slower or a tight fit costs, in quality points: a slow model has to be far better to come first. With the
+  // server's own label that is the cost; without it, the pace and llmfit's tight fit.
+  const PACE_COST = [0, 8, 30], RUNS_COST = { well: 0, slowly: 30, no: 80 };
+  const llmCost = m => RUNS[m.runs] ? RUNS_COST[m.runs] : PACE_COST[pace(m)] + (m.fit === 'marginal' ? 15 : 0);
   const byRank = (a, b) => b.s - a.s || b.date.localeCompare(a.date) || b.size - a.size;
-  const llmItem = m => ({ x: m, q: llmQuality(m), s: llmScore(m), size: m.params_b || 0, speed: speed(m), date: m.date || '' });
+  // q: a rating somebody measured (null without one, so the guess in llmQuality only orders the list). cost: how much slower it runs.
+  const llmItem = m => ({ x: m, q: typeof m.quality === 'number' ? llmQuality(m) : null, s: llmQuality(m) - llmCost(m) - (squeezed(m) ? 10 : 0), size: m.params_b || 0, cost: llmCost(m), date: m.date || '' });
   // Manage > Add a model's "Best for this computer" sort.
   const compare = (a, b) => byRank(llmItem(a), llmItem(b));
 
@@ -61,19 +77,19 @@ const Rank = (() => {
   //   lighter the best-ranked one at most 60% of best's size: less to download, quicker, room to spare.
   //   strong  one rated higher than best (a measured rating) that runs slower here, so you can still choose it, else
   //   also    the next best of another family.
-  // items: [{x, q (quality, or null when nothing measured it), s (rank score), size, speed, date, family, say(role)}].
+  // items: [{x, q (quality, or null when nothing measured it), s (rank score), size, cost (of running slower), date, family, say(role)}].
   const LABEL = { best: 'Best for this computer', lighter: 'Lighter', strong: 'Stronger, slower', also: 'Also good' };
   function roles(items) {
     if (!items.length) return [];
     const list = items.slice().sort(byRank), best = list[0], used = new Set([best]);
     const take = f => { const it = list.find(i => !used.has(i) && f(i)); if (it) used.add(it); return it; };
     const lighter = take(i => i.size <= best.size * 0.6);
-    const strong = best.q !== null ? list.filter(i => !used.has(i) && i.q !== null && i.q > best.q + 1).sort((a, b) => b.q - a.q)[0] : null;
+    const strong = best.q !== null ? list.filter(i => !used.has(i) && i.q !== null && i.q > best.q + 1 && i.cost > best.cost).sort((a, b) => b.q - a.q)[0] : null;
     if (strong) used.add(strong);
     const fams = new Set([...used].map(i => i.family));
     const also = take(i => i.family === undefined || !fams.has(i.family)) || take(() => true);
     const out = [['best', best], ['lighter', lighter], ['strong', strong], ['also', also]].filter(r => r[1]).slice(0, 3);
-    return out.map(([role, it]) => ({ role, label: LABEL[role], m: it.x, speed: it.speed, reason: it.say(role) }));
+    return out.map(([role, it]) => ({ role, label: LABEL[role], m: it.x, reason: it.say(role) }));
   }
   const n = x => x >= 10 ? Math.round(x) : Math.round(x * 10) / 10;
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -86,14 +102,15 @@ const Rank = (() => {
     if (sees) return 'Chats, helps with code, and can look at pictures you attach.';
     return 'An all-rounder for chat, writing and code.';
   }
-  // Why it suits this computer: where it runs and how much of the graphics card it takes.
-  function llmFits(m, sys) {
-    const sp = speed(m), vram = +(sys && sys.vram_gb) || 0, mem = +m.mem || 0;
-    if (m.measured > 0) return `Measured on this computer: replies come ${sp === 'Fast' ? 'quickly' : sp === 'Moderate' ? 'at a steady pace' : 'slowly'}.`;
+  // The sentence behind the label: the server's, else where it runs and how much of the graphics card it takes.
+  function llmWhy(m, sys) {
+    if (m.why) return m.why;
+    const p = pace(m), vram = +(sys && sys.vram_gb) || 0, mem = +m.mem || 0;
+    if (m.measured > 0) return `Measured on this computer: replies come ${['quickly', 'at a steady pace', 'slowly'][p]}.`;
     if (m.run === 'gpu' || m.run === 'tensor_parallel')
-      return vram && mem ? `Fits fully on your graphics card (about ${n(mem)} of its ${n(vram)} GB), so replies come quickly.` : 'Fits fully on your graphics card, so replies come quickly.';
-    if (m.run === 'moe_offload') return sp === 'Fast' ? 'Only a small part of it works on each word, so it stays quick even with some of it in regular memory.' : 'Part of it sits in regular memory, so replies come a little slower.';
-    if (m.run === 'cpu_only') return sp === 'Moderate' ? 'Runs on the processor, which is fine for a model this small.' : 'Runs on the processor alone, so replies come slowly.';
+      return (vram && mem ? `Fits fully on your graphics card (about ${n(mem)} of its ${n(vram)} GB).` : 'Fits fully on your graphics card.') + (m.fit === 'marginal' ? ' That leaves little room for long chats.' : '');
+    if (m.run === 'moe_offload') return p ? 'Part of it sits in regular memory, so replies come slower.' : 'Only a small part of it works on each word, so the rest can wait in regular memory.';
+    if (m.run === 'cpu_only') return p < 2 ? 'Runs on the processor, which can manage a model this small.' : 'Runs on the processor alone, so replies come slowly.';
     return 'It doesn\'t fit on your graphics card alone, so part of it runs from regular memory and replies come slowly.';
   }
   function released(d) {
@@ -101,8 +118,8 @@ const Rank = (() => {
     const x = new Date(t); return `Released ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}.`;
   }
   // Chat & Code: setup's picks from llmfit's list (fit.js filters out tight fits, Q1/Q2 files, embedders and remixes).
-  const llm = (models, sys) => roles(models.map(m => Object.assign(llmItem(m), { family: m._family,
-    say: role => [llmGood(m), released(m.date), role === 'strong' ? 'Rated more capable for harder tasks.' : '', llmFits(m, sys)].filter(Boolean).join(' ') })));
+  const llm = models => roles(models.map(m => Object.assign(llmItem(m), { family: m._family,
+    say: role => [llmGood(m), released(m.date), role === 'strong' ? 'Rated more capable for harder tasks.' : ''].filter(Boolean).join(' ') })));
 
   // Studio: picks from gw\picker.ps1. Speed: the diffusion model runs once per step, so its size times its default steps is
   // a rough cost per picture; the text encoder runs once. Video families have no step list: 20 is assumed.
@@ -111,7 +128,7 @@ const Rank = (() => {
     const steps = (p.steps && p.steps[2]) || 20, cost = main * steps;
     return cost <= 80 ? 'Quick' : cost <= 250 ? 'Moderate' : 'Slow';
   }
-  const STUDIO_COST = { Quick: 0, Moderate: 25, Slow: 60 };
+  const STUDIO_COST = { Quick: 0, Moderate: 25, Slow: 60 }, STUDIO_RUNS = { well: 0, slowly: 60, no: 400, '': 0 };
   // The file in plain words: how much it was compressed to fit (Q8 and up keeps full detail). Each row says it on its own.
   function fileWords(q) {
     const l = quantLoss(q);
@@ -121,24 +138,29 @@ const Rank = (() => {
     if (l >= -5) return 'This download is compressed to save space and memory, at a small cost in detail.';
     return 'This download is compressed a lot to save space and memory, so results lose some detail.';
   }
-  function studioFits(p, vram) {
+  // The sentence behind a Studio pick's label: the server's, else from the memory it needs and the memory there is.
+  function studioWhy(p, vram) {
+    if (p.why) return p.why;
+    if (p.fit === 'unknown') return 'How much memory your graphics card has isn\'t known, so nobody can say how well it runs.';
     if (!vram || !p.need_gb) return '';
-    const spare = vram - p.need_gb;
+    const spare = vram - p.need_gb, needs = `It needs about ${n(p.need_gb)} GB of graphics memory, and your card has ${n(vram)} GB`;
+    if (p.fit === 'big') return needs + '.';
+    if (p.fit === 'tight') return needs + ', so it may be slow or stop.';
     return spare >= 1 ? `Fits in your graphics card's memory with about ${n(spare)} GB to spare.` : 'Just fits in your graphics card\'s memory.';
   }
-  // picks, the GPU memory in GB, and the families from the same search (each with about and, if measured, score).
+  // picks, and the families from the same search (each with about and, if measured, score).
   // null when no pick's family has a score: picker.js keeps size order.
-  function studio(picks, vram, families) {
+  function studio(picks, families) {
     const fam = new Map((families || []).map(f => [f.id, f])), elo = p => { const f = fam.get(p.family); return f && f.score && f.score.elo > 0 ? +f.score.elo : null; };
     if (!picks.some(p => elo(p) !== null)) return null;
     const floor = Math.min(...picks.map(elo).filter(x => x !== null)) - 100;   // measured ones first
     const what = f => f === 'video' ? 'each video' : 'each picture';
     return roles(picks.map(p => {
-      const e = elo(p), sp = studioSpeed(p), q = e === null ? null : e + quantLoss(p.quant) * 4, f = fam.get(p.family) || {};
-      return { x: p, q, s: (q === null ? floor : q) - STUDIO_COST[sp], size: p.need_gb || 0, speed: sp, date: '', family: p.family,
-        say: role => [f.about || '', fileWords(p.quant), role === 'strong' ? `Rated higher for quality, but ${what(p.feature)} takes longer.` : '', studioFits(p, vram)].filter(Boolean).join(' ') };
+      const e = elo(p), cost = STUDIO_COST[studioSpeed(p)] + STUDIO_RUNS[runs(p)], q = e === null ? null : e + quantLoss(p.quant) * 4, f = fam.get(p.family) || {};
+      return { x: p, q, s: (q === null ? floor : q) - cost, size: p.need_gb || 0, cost, date: '', family: p.family,
+        say: role => [f.about || '', fileWords(p.quant), role === 'strong' ? `Rated higher for quality, but ${what(p.feature)} takes longer.` : ''].filter(Boolean).join(' ') };
     }));
   }
 
-  return { speed, compare, llm, studio, studioSpeed, llmQuality };
+  return { RUNS, runs, llmWhy, studioWhy, compare, llm, studio, studioSpeed, llmQuality };
 })();
