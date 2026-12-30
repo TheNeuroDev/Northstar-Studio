@@ -191,7 +191,9 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
 }
 /* Tablet layout (641 to 900 px): the phone's tighter tabs, in the desktop top bar. */
 @media (min-width: 641px) and (max-width: 900px) {
+  .sleep { padding: 12px; }
   .sleep-card { padding: 20px 18px; }
+  .sleep-card h3 { margin-top: 10px; font-size: 20px; }
   .modes button { padding: 0 8px; font-size: 13px; gap: 6px; }
 }
 @media (max-width: 900px) {
