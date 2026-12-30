@@ -110,7 +110,7 @@ async function route(r) {
     });
     await part({ busy: 1 }, 'chat', async ({ page, bar, uses }) => {
       await page.fill('#chatInput', 'and then?'); await page.click('#sendBtn'); const asks = /still making something/.test(await bar()), none = !uses();
-      S.busy = 0; await until(() => S.chats === 1);
+      S.busy = 0; for (let n = 0; n < 90 && S.chats !== 1; n++) await page.waitForTimeout(100);
       ok(asks && none && uses() === 1 && S.chats === 1 && !S.sent.some(x => x.body.force), `${sz}: once that work has ended, the message goes out without another press`);
     });
     await part({ engine: 'off', parked: true }, 'chat', async ({ uses }) => ok(!uses(), `${sz}: a GPU freed on purpose stays free`));

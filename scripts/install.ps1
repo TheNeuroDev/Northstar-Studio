@@ -75,6 +75,7 @@ function Restart-Gateway {
     Stop-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 2
+    for ($i = 0; $i -lt 440 -and (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }   # the front door ends its engines first, and has the port until then
     Start-ScheduledTask -TaskName 'Northstar Gateway'
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; return $true } catch {} }
     return $false

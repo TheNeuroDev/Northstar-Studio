@@ -30,6 +30,20 @@ $logs = "$root\logs"
 $LlmPort  = 8099   # not 8080: other vendors' services often take that one
 # The front door runs the engines (engine-room\src\engines) and says where the model is: then this script only opens Code's workspace on it.
 $ModelUrl = if ($env:NORTHSTAR_MODEL_URL -match '^http://127\.0\.0\.1:\d{1,5}/v1$') { $env:NORTHSTAR_MODEL_URL } else { '' }
+# Only the front door itself knows whether it runs them. The switch file says what was wanted: when the store or the engines could not be
+# used at a start, it hands them to today's gateway, and then this script has to start them as ever. $null: they are ours to start.
+function Get-EngineRoom {
+    try { $c = [IO.File]::ReadAllText("$root\config\engine-room.json") | ConvertFrom-Json } catch { return $null }
+    if ($c.engines -ne 'new' -or $c.data -ne 'new' -or $c.door -ne 'new' -or -not (Get-Process northstar -ErrorAction SilentlyContinue)) { return $null }
+    if (-not @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq 1240 }).Count) { return $null }
+    try { $q = [Net.HttpWebRequest]::Create('http://127.0.0.1:1240/api/v1/engines'); $q.Proxy = $null; $q.Timeout = 5000; $a = $q.GetResponse(); try { return ((New-Object IO.StreamReader($a.GetResponseStream())).ReadToEnd() | ConvertFrom-Json) } finally { $a.Dispose() } }
+    catch { $e = $_.Exception; while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }; if ($e -and $e.Response) { $no = [int]$e.Response.StatusCode; $e.Response.Dispose(); if ($no -eq 404) { return $null } } }
+    return @{ stage = 'unknown' }   # it is there and gave no answer: never two that load models
+}
+if (-not $ModelUrl) {   # run by hand: Code's workspace gets the way to the model that the front door gives it otherwise
+    $Room = Get-EngineRoom
+    if ($Room -and "$($Room.model)" -match '^http://127\.0\.0\.1:\d{1,5}/v1$') { $ModelUrl = $Room.model; if (-not $env:NORTHSTAR_MODEL_KEY) { try { $env:NORTHSTAR_MODEL_KEY = [IO.File]::ReadAllText("$root\secrets\model-key.txt").Trim() } catch {} } }
+} else { $Room = @{ stage = 'told' } }
 $Mag = Get-LlmEngine   # which engine runs Chat and Code (llama.cpp or Magnitude), from northstar.json
 $Mag.exe = Find-MagnitudeExe $Mag.exe
 $MagFlag = "$logs\magnitude-started.txt"   # exists while a Magnitude that mode.ps1 started may still run
@@ -74,10 +88,7 @@ $AcePort   = 8001
 
 function Fail($msg) { Write-Output "error: $msg"; exit 1 }
 # Two of these at once would fight over the graphics card.
-if ($Mode -in 'llm', 'freefall', 'image', 'voice', 'music', 'talk', 'speech' -or ($Mode -eq 'code' -and -not $ModelUrl)) {
-    $er = $null; try { $er = [IO.File]::ReadAllText("$root\config\engine-room.json") | ConvertFrom-Json } catch {}
-    if ($er -and $er.engines -eq 'new' -and $er.data -eq 'new' -and $er.door -eq 'new' -and (Get-Process northstar -ErrorAction SilentlyContinue)) { Fail 'Northstar itself starts the engines now: pick a mode in the page.' }
-}
+if ($Room -and ($Mode -in 'llm', 'freefall', 'image', 'voice', 'music', 'talk', 'speech' -or ($Mode -eq 'code' -and -not $env:NORTHSTAR_MODEL_URL))) { Fail 'Northstar itself starts the engines now: pick a mode in the page.' }
 
 function Test-Listening($port) {
     [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)

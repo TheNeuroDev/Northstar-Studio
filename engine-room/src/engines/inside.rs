@@ -100,6 +100,7 @@ async fn gateway(e: &Arc<Engines>, req: Request, to: &str, most: usize) -> Respo
     let who = Some(json::text(a.get("holder")).to_string()).filter(|h| !h.is_empty());
     let need = || Need::of(json::text(a.get("engine")), json::text(a.get("profile")));
     match path.as_str() {
+        "/use" if json::yes(a.get("cancel")) => { e.send(Msg::Unwish(who.unwrap_or_default())); say(200, &json!({ "ok": true })) }
         "/use" => { let Some(n) = need() else { return files::problem(400, "unknown engine") }; say(200, &match e.want(n, json::yes(a.get("force")), By::program(who.unwrap_or_else(|| "gateway".into())).again(json::yes(a.get("again")))).await { UseSay::Ready => json!({ "is": "ready" }), UseSay::Coming => json!({ "is": "coming" }), UseSay::Busy => json!({ "is": "busy" }), UseSay::No(t) => json!({ "is": "no", "why": t }) }) }
         "/free" => say(200, &json!({ "is": match e.free(json::yes(a.get("force")), who).await { FreeSay::Free => "ready", FreeSay::Coming => "coming", FreeSay::Busy => "busy" } })),
         "/hold" => match who { Some(w) => { let ok = e.hold(w, need()).await; say(200, &json!({ "ok": ok })) } None => files::problem(400, "who?") },

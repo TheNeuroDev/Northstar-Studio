@@ -39,7 +39,7 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, who: &crate::Caller, req: 
             return answers::relay(&at, req, &to, talks).await;
         }
         (false, "/gw/energy" | "/gw/energy/details" | "/api/v1/connections") => return power::serve(&e, &low, arg("range"), None).await,
-        (false, "/api/v1/engines") => return say(200, &inside::state(&e)),
+        (false, "/api/v1/engines") => { let mut s = inside::state(&e); if let (Some(o), Some(i)) = (s.as_object_mut(), &door.inside) { o.insert("model".into(), i.model().into()); } return say(200, &s); }
         (false, "/api/v1/jobs") => return list(&e).await,
         (false, p) if p.starts_with("/sdcpp/v1/jobs/") => return picture_job(&e, &last("/sdcpp/v1/jobs/")).await,
         (false, p) if p.starts_with("/gw/task/") => return match find(&e, &last("/gw/task/")).await { Ok(Some(j)) => task(&e, &j).await, Ok(None) => door.pass(req, who).await, Err(f) => no(&f) },

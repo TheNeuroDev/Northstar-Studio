@@ -54,6 +54,25 @@ try {
     $r = Post-It '/gw/llm/start?id=s_testtest01' '{"stream":true,"messages":[{"role":"user","content":"hi"}]}' @{ 'X-Northstar-Chat' = 'c_made0001' }; Say (Until { (Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1') -match 'finish_reason|DONE' }) 'an answer in Chat, after its model was loaded by itself' "$r $(Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1')"
     Say ((Post-It '/gw/models/engine' '{"engine":"magnitude","magnitude":{"chat":"x"}}') -match '^error') 'Magnitude can''t be picked meanwhile'
 
+    # ---- the switch file says "new", but it can't run them at this start: Chat and pictures still work, and nobody has to switch back ----
+    $broken = [ordered]@{
+        'the engines can''t start' = @{ go = { Move-Item "$root\secrets\model-key.txt" "$dir\other\model-key.txt"; New-Item -ItemType Directory "$root\secrets\model-key.txt" | Out-Null }; back = { Remove-Item "$root\secrets\model-key.txt"; Move-Item "$dir\other\model-key.txt" "$root\secrets\model-key.txt" } }
+        'the store can''t be used' = @{ go = { Move-Item "$dir\Data" "$dir\other\Data" }; back = { Remove-Item "$dir\Data" -Recurse -Force -ErrorAction SilentlyContinue; Move-Item "$dir\other\Data" "$dir\Data" } }
+    }
+    function Start-Again([scriptblock]$between) {
+        Stop-ScheduledTask 'Northstar Gateway'; [void](Until { -not (Get-Process northstar -ErrorAction SilentlyContinue) }); Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$root\gateway.ps1*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        . $between; Start-ScheduledTask 'Northstar Gateway'; [void](Until { (Get-It '/gw/whoami') -notmatch '^error' } 90)
+    }
+    foreach ($name in $broken.Keys) {
+        "`n$name"; Start-Again $broken[$name].go
+        Say (-not (State) -and (Get-Process northstar -ErrorAction SilentlyContinue)) "${name}: the front door is there and runs none"
+        foreach ($e in @('llm', ''), @('image', 'fast')) {
+            $r = Post-It '/gw/use' ('{"engine":"' + $e[0] + '","profile":"' + $e[1] + '","force":true}'); $ok = Until { try { $s = Get-It '/gw/status' | ConvertFrom-Json; $s.ready -and $s.engine -eq $e[0] } catch { $false } } 90
+            Say $ok "${name}: $($e[0]) works all the same" "$r $(Get-It '/gw/status')"
+        }
+        Start-Again $broken[$name].back; Say ([bool](State)) "${name}: mended, and the next start is the new way again" (Get-Content "$root\logs\front-door.log" -Tail 5 | Out-String)
+    }
+
     # ---- the way back from every state ----
     $states = [ordered]@{
         'nothing loaded' = { [void](Post-It '/gw/unload' '{"force":true}'); [void](Until { (State).stage -eq 'off' }) }
