@@ -129,6 +129,7 @@ if ($Layer -eq 'fast') {
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
+        Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
         Step 'Model ranking: newer and faster beats bigger, reasons, Studio by quality (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
         Step 'QR codes match a reference encoder (qr_test.js)' { & node (Join-Path $PSScriptRoot 'qr_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
@@ -155,6 +156,7 @@ if ($Layer -eq 'fast') {
             'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone|code_edit_e2e.js',
             'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone|code_settings_e2e.js',
             'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone|models_e2e.js',
+            'Model suggestions on a 6 GB laptop: something for every kind, sizes, labels, a download that goes on, desktop + phone|model_picks_e2e.js',
             'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone|setup_e2e.js',
             'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone|cost_e2e.js',
             'Studio progress pill stays on screen, desktop + phones|hud_fit_e2e.js',

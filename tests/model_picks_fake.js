@@ -51,7 +51,7 @@ function make(o = {}) {
       if (act[2] === 'clear') S.downloads = S.downloads.filter(x => x !== d); else { const [state, can] = acts[act[2]]; S.downloads = S.downloads.map(x => x === d ? { ...d, state, can, speed: null, left: null, trying: null } : x); }
       S.tell('downloads', S.live()); return [200, { ok: true }];
     }
-    if (p === '/gw/models/fit') return [200, Object.assign({ installed: S.installed, listed: '2026-12-28', weekly: true, system: { gpu: 'Example GPU', vram_gb: 12, ram_gb: 32 }, models: strip(S.models) }, S.old ? {} : { open_first: S.open })];
+    if (p === '/gw/models/fit') return [200, Object.assign({ installed: S.installed, listed: '2026-12-28', weekly: false, system: { gpu: 'Example GPU', vram_gb: 12, ram_gb: 32 }, models: strip(S.models) }, S.old ? {} : { open_first: S.open })];
     if (p === '/gw/models/hf') { const n = q.get('repo').split('/')[1].replace('-GGUF', ''); return [200, { repo: q.get('repo'), files: [{ path: n + '-Q4_K_M.gguf', bytes: 3 * GB }, { path: n + '-Q8_0.gguf', bytes: 5 * GB }, { path: 'mmproj-F16.gguf', bytes: GB / 2 }] }]; }
     if (p === '/gw/models/download') { const id = add(b.name.replace('.gguf', ''), { use: b.use || [] }); return [202, S.old ? { task: id } : { task: id, id }]; }
     if (p === '/gw/picker/install') { const x = Object.values(S.picks).flat().find(x => x.id === b.id), id = add(`${x.label} ${x.quant}`, { bytes: x.bytes }); return [202, Object.assign({ group: 'g', tasks: [id], label: x.label }, S.old ? {} : { id })]; }

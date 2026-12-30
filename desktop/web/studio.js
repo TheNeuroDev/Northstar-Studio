@@ -562,7 +562,7 @@ async function runVideo(s) {
   const [w, h] = VID_DIMS[vidRes(s.res)][s.shape], frames = (VID_LEN.find(l => l[0] === s.len) || VID_LEN[0])[2];
   const src = VID.inputs === 'text' ? null : s.src;   // a prompt-only model gets no starting image
   const body = { prompt: s.prompt, negative_prompt: '', width: w, height: h, seed: s.seedValue, video_frames: frames, fps: VID_FPS,
-    output_format: 'webm', output_compression: 100, preview: 'proj', preview_interval: 1, sample_params: { sample_steps: s.steps } };
+    output_format: 'webm', output_compression: 100, preview: 'proj', preview_interval: 1, sample_params: Object.assign({ sample_steps: s.steps }, samplerFor('video', w, h)) };
   if (src) { try { body.init_image = await sourceDataUrl(src, w, h); } catch (e) { toast(e.message, 'error'); return; } }
   submitSd('vid_gen', body, { model: PROFILE_LABEL.video, profile: 'video', mode: src ? 'animate' : 'video', parent: src && src.item ? src.item.id : null }, 'video');
 }
