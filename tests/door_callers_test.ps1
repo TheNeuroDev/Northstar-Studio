@@ -36,6 +36,19 @@ public class Relay : ServiceBase {
 '@
 New-Service Tailscale -BinaryPathName "$dir\relay.exe" | Out-Null; Start-Service Tailscale
 Copy-Item $curl "$dir\tailscaled.exe"
+# Asks from 127.0.0.2 with a port number of its choice, which may be in use on 127.0.0.1.
+Add-Type -OutputType ConsoleApplication -OutputAssembly "$dir\sameport.exe" -TypeDefinition @'
+using System; using System.IO; using System.Net; using System.Net.Sockets; using System.Text;
+class P { static void Main(string[] a) {
+    var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    foreach (var reuse in new[] { false, true }) try {
+        s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp); if (reuse) s.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        s.Bind(new IPEndPoint(IPAddress.Parse("127.0.0.2"), int.Parse(a[0]))); s.Connect(IPAddress.Loopback, 1250); break;
+    } catch (Exception e) { if (reuse) { Console.Write("no connection: " + e.Message); return; } }
+    var n = new NetworkStream(s); var q = Encoding.ASCII.GetBytes("GET /gw/whoami HTTP/1.1\r\nHost: 127.0.0.1:1250\r\nConnection: close\r\n\r\n"); n.Write(q, 0, q.Length);
+    Console.Write(new StreamReader(n).ReadToEnd());
+} }
+'@
 
 $door = Start-Process (Resolve-Path $Exe) -ArgumentList 'serve', '--root', "$dir\Engine", '--port', '1250', '--beside', '1251' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$dir\out\door.txt"
 for ($i = 0; $i -lt 50 -and -not (Select-String 'listening' "$dir\out\door.txt" -Quiet -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 200 }
@@ -53,7 +66,7 @@ function Ask($as, $method, $path, $headers = @(), $port = 1250, $program = $curl
 $own = 'Origin: http://127.0.0.1:1250'; $tail = 'Host: studio.example.test'
 try {
     $r = Ask '' GET '/gw/whoami'; Say ($r -match '"who":"owner".*\|200$') 'the account that runs Northstar is the owner' $r
-    $r = Ask '' GET '/' ; Say ($r -match 'page.*\|200$') 'and gets the page' $r
+    $r = Ask '' GET '/' ; Say ($r -match '(?s)page.*\|200$') 'and gets the page' $r
     $r = Ask '' POST '/gw/x' @($own); Say ($r -match '\|503$') 'and may change things from the page' $r
 
     foreach ($p in '/', '/gw/whoami', '/gw/files') { $r = Ask nsother GET $p; Say ($r -match 'Only the account that runs.*\|403$') "another account may not: $p" $r }
@@ -66,12 +79,12 @@ try {
     $r = Ask nsagent GET '/gw/whoami' @($tail, $me, $far); Say ($r -match '\|403$') 'a made-up Tailscale login does not help it' $r
     $r = Ask nsagent GET '/gw/whoami' @($tail, $me, $far) 1250 "$dir\tailscaled.exe"; Say ($r -match '\|403$') 'nor does calling itself tailscaled.exe' $r
     $c = New-Object Net.Sockets.TcpClient('127.0.0.1', 1250); $port = $c.Client.LocalEndPoint.Port
-    $r = Ask nsagent GET '/gw/whoami' @() 1250 $curl @('--interface', '127.0.0.2', '--local-port', "$port"); $c.Close()
-    Say ($r -match '\|403$') "nor does the port number of the owner's own connection, from another loopback address" $r
+    [void](Start-Process "$dir\sameport.exe" -ArgumentList $port -Credential $who.nsagent -WorkingDirectory $dir -RedirectStandardOutput "$dir\out\port.txt" -Wait -PassThru); $c.Close(); $r = "$(Get-Content "$dir\out\port.txt" -Raw)"
+    Say ($r -match '^HTTP/1.1 403') "nor does the port number of the owner's own connection, from another loopback address" $r
     $r = Ask nsagent GET '/gw/whoami' @() 41641; Say ($r -match '\|403$') "nor does going through Tailscale's service from here" $r
 
     # Through Tailscale's own service
-    $r = Ask '' GET '/gw/whoami' @($tail, $me, $far) 41641; Say ($r -match '"who":"tailnet".*friend@example.test.*\|200$') 'a listed account comes in through Tailscale' $r
+    $r = Ask '' GET '/gw/whoami' @($tail, $me, $far) 41641; Say ($r -match '"login":"friend@example.test".*"who":"tailnet".*\|200$') 'a listed account comes in through Tailscale' $r
     $r = Ask '' GET '/gw/whoami' @($tail, 'Tailscale-User-Login: stranger@example.test', $far) 41641; Say ($r -match '\|403$') 'another account of the tailnet does not' $r
     $r = Ask '' GET '/gw/whoami' @($tail, $far) 41641; Say ($r -match '\|403$') 'nor a device without an account' $r
     $here = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -ne '127.0.0.1' } | Select-Object -First 1).IPAddress
