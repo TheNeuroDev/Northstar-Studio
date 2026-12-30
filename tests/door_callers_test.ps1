@@ -26,12 +26,16 @@ Config @{ publicHost = 'studio.example.test'; allowedTailnetUsers = @('friend@ex
 Add-Type -OutputType ConsoleApplication -OutputAssembly "$dir\relay.exe" -ReferencedAssemblies System.ServiceProcess -TypeDefinition @'
 using System.Net; using System.Net.Sockets; using System.ServiceProcess; using System.Threading.Tasks;
 public class Relay : ServiceBase {
-    protected override void OnStart(string[] a) {
+    // Like Tailscale's: the service only starts a second copy of itself, and that one does the work.
+    System.Diagnostics.Process p;
+    protected override void OnStart(string[] a) { p = System.Diagnostics.Process.Start(System.Reflection.Assembly.GetExecutingAssembly().Location, "/subproc"); }
+    protected override void OnStop() { p.Kill(); }
+    static void Work() {
         var l = new TcpListener(IPAddress.Loopback, 41641); l.Start();
-        Task.Run(async () => { while (true) { var c = await l.AcceptTcpClientAsync(); var t = Task.Run(async () => {
-            using (c) using (var d = new TcpClient()) { await d.ConnectAsync(IPAddress.Loopback, 1250); var s = c.GetStream(); var o = d.GetStream(); await Task.WhenAny(s.CopyToAsync(o), o.CopyToAsync(s)); } }); } });
+        while (true) { var c = l.AcceptTcpClient(); var t = Task.Run(async () => {
+            using (c) using (var d = new TcpClient()) { await d.ConnectAsync(IPAddress.Loopback, 1250); var s = c.GetStream(); var o = d.GetStream(); await Task.WhenAny(s.CopyToAsync(o), o.CopyToAsync(s)); } }); }
     }
-    static void Main() { ServiceBase.Run(new Relay { ServiceName = "Tailscale" }); }
+    static void Main(string[] a) { if (a.Length > 0) Work(); else ServiceBase.Run(new Relay { ServiceName = "Tailscale" }); }
 }
 '@
 New-Service Tailscale -BinaryPathName "$dir\relay.exe" | Out-Null; Start-Service Tailscale
