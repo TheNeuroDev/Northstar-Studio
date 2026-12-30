@@ -41,8 +41,8 @@ $PickerCore = {
         $repoCache[$r] = @{ info = $info; files = $files }
         return $repoCache[$r]
     }
-    # Files that sit beside a model but aren't one: add-ons (LoRA, ControlNet) and text encoders, by file or repo name.
-    $notMain = '(?i)(?<![a-z])lora(?![a-z])|control-?net|text[-_ ]?encoder|qwen|t5xxl|(^|/)(vae|ae)\b'
+    # Files that sit beside a model but aren't one: add-ons (LoRA, ControlNet) and text encoders, by file or repo name. Qwen is one, Qwen-Image isn't.
+    $notMain = '(?i)(?<![a-z])lora(?![a-z])|control-?net|text[-_ ]?encoder|qwen(?![-_ ]*image)|t5xxl|(^|/)(vae|ae)\b'
     $quantOf = { param($p) if ($p -match '(?i)(I?Q\d(_[0-9KMSLXO]+)*|BF16|F16|F32|FP16|FP8[_A-Z0-9]*)(?=\.\w+$)') { $Matches[1].ToUpperInvariant() } else { '' } }
     foreach ($fam in @($rules['families'])) {
         if ([string]$fam['feature'] -ne $feature) { continue }
@@ -85,7 +85,7 @@ $PickerCore = {
             if (++$n -gt 8) { break }
             try { $rr = & $readRepo $r } catch { continue }
             $info = $rr.info
-            $mains = @($rr.files | Where-Object { $_.path -match [string]$fam['main']['files'] -and $_.path -notmatch '-\d{5}-of-\d{5}' -and "$r/$($_.path)" -notmatch $notMain })
+            $mains = @($rr.files | Where-Object { $_.path -match [string]$fam['main']['files'] -and -not ($fam['main']['not'] -and $_.path -match [string]$fam['main']['not']) -and $_.path -notmatch '-\d{5}-of-\d{5}' -and "$r/$($_.path)" -notmatch $notMain })
             $lic = [string]$(if ($info['cardData'] -and $info['cardData']['license']) { $info['cardData']['license'] } else { (@($info['tags']) | Where-Object { "$_" -like 'license:*' } | Select-Object -First 1) -replace '^license:', '' })
             if ($lic -eq 'other' -and $info['cardData'] -and $info['cardData']['license_name']) { $lic = [string]$info['cardData']['license_name'] }   # Hugging Face: license: other + its name
             $created = [DateTime]::MinValue; [void][DateTime]::TryParse([string]$info['createdAt'], [ref]$created)
@@ -120,7 +120,7 @@ $PickerCore = {
                     quant = (& $quantOf $f.path); bytes = [long]$total; need_gb = $need; fit = $fit; disk_ok = [bool]($freeBytes -le 0 -or $total + 5GB -le $freeBytes)
                     license = $lic; nc = [bool]($lic -match '(?i)\bnc\b|non-?commercial|flux-1-dev|research'); gated = [bool](($info['gated'] -and "$($info['gated'])" -ne 'False') -or @($parts | Where-Object { $_.gated }).Count)
                     downloads = [long]$info['downloads']; updated = [string]$info['lastModified']; new = [bool]($created -gt $now.AddDays(-30))
-                    uploader = ($r -split '/')[0]; official = [bool]$exact[$r]; parts = $chosen; steps = @($fam['steps']) })
+                    uploader = ($r -split '/')[0]; official = [bool]$exact[$r]; parts = $chosen; steps = @($fam['steps']); cfg = $fam['cfg'] })
             }
         }
         if (-not @($picks | Where-Object { $_.family -eq $famOut.id }).Count) { $famOut.ok = $false; $famOut.why = 'No file found that this engine can load.' }
@@ -235,7 +235,8 @@ function Update-ModelsJson($change) {
 # Adds (or replaces) a profile. An image profile joins the picker rows (if models.json lists them); an edit profile is
 # marked feature "edit", stays out of the image picker and becomes the one Edit runs on (ui.editProfile).
 # extra: more keys for the profile (a video pick's "video" settings, which /gw/ui.js passes to the page).
-function Add-ImageProfile($key, $label, $recipe, $models, $steps, $feature = 'image', $extra = $null) {
+# scale: its guidance. The page sends what ui.sampler says; without it every model ran with 1.0, washed out. Yours is kept.
+function Add-ImageProfile($key, $label, $recipe, $models, $steps, $feature = 'image', $extra = $null, $scale = $null) {
     return Update-ModelsJson {
         param($cfg)
         if ($cfg['profiles'] -isnot [System.Collections.IDictionary]) { $cfg['profiles'] = [ordered]@{} }
@@ -249,6 +250,11 @@ function Add-ImageProfile($key, $label, $recipe, $models, $steps, $feature = 'im
         if ($steps.Count -eq 3) {
             if ($cfg['ui']['steps'] -isnot [System.Collections.IDictionary]) { $cfg['ui']['steps'] = [ordered]@{} }
             $cfg['ui']['steps'][$key] = @([int]$steps[0], [int]$steps[1], [int]$steps[2], '')
+        }
+        if ($scale -and [double]$scale -ne 1) {
+            if ($cfg['ui'] -isnot [System.Collections.IDictionary]) { $cfg['ui'] = [ordered]@{} }
+            if ($cfg['ui']['sampler'] -isnot [System.Collections.IDictionary]) { $cfg['ui']['sampler'] = [ordered]@{} }
+            if ($feature -eq 'video' -or -not $cfg['ui']['sampler'][$key]) { $cfg['ui']['sampler'][$key] = [ordered]@{ guidance = [ordered]@{ txt_cfg = $scale } } }
         }
         if ($feature -eq 'edit') { $cfg['ui']['editProfile'] = $key }
         elseif ($steps.Count -eq 3 -and $cfg['ui']['picker'] -is [array] -and -not @($cfg['ui']['picker'] | Where-Object { $_ -is [array] -and [string]$_[0] -eq $key }).Count) {
@@ -279,7 +285,7 @@ function Finish-PickerInstall($group) {
     $PickerPending.Remove($group)
     $bad = @($g | Where-Object { $_.status -ne 'done' })
     if ($bad.Count) { Log "picker: $($p.label) not added, $($bad.Count) file(s) didn't arrive"; return }
-    $err = if ($p.feature -eq 'upscale') { Set-Upscaler $p.upscaler } else { Add-ImageProfile $p.key $p.label $p.recipe $p.models $p.steps $p.feature $p.extra }
+    $err = if ($p.feature -eq 'upscale') { Set-Upscaler $p.upscaler } else { Add-ImageProfile $p.key $p.label $p.recipe $p.models $p.steps $p.feature $p.extra $p.scale }
     if ($err) { Log "picker: $err"; return }
     Log "picker: added $($p.label) ($($p.feature)) to models.json"
     $what = @{ image = 'Image model'; edit = 'Edit model'; video = 'Video model'; upscale = 'Upscaler' }[[string]$p.feature]; if (-not $what) { $what = 'Model' }
@@ -356,7 +362,7 @@ function Handle-Picker($ctx, $m, $path) {
     # A video pick becomes the one profile named video (it replaces the one before; its files stay on disk).
     $feat = [string]$p.feature; if (-not $feat) { $feat = 'image' }; $vid = $feat -eq 'video'
     $PickerPending[$group] = @{ feature = $feat; key = $(if ($vid) { 'video' } else { Profile-Key $label }); label = $label; recipe = $p.recipe; models = $models
-        steps = $(if ($vid) { @() } else { @($p.steps) }); extra = $(if ($vid -and $p.video) { [ordered]@{ video = $p.video } } else { $null }); count = $jobs.Count
+        steps = $(if ($vid) { @() } else { @($p.steps) }); extra = $(if ($vid -and $p.video) { [ordered]@{ video = $p.video } } else { $null }); count = $jobs.Count; scale = $p.cfg
         upscaler = $(if ($feat -eq 'upscale') { [IO.Path]::GetFileNameWithoutExtension([string]$models[$p.slot]) } else { '' }) }
     $ids = @(foreach ($j in $jobs) { (Start-ModelDownload 'image' $j.url $j.rel $j.name $j.sha @{ picker = $group }).id })
     Log "picker: $label from $($p.source) $($p.repo), $($jobs.Count) file(s) to download"
