@@ -158,7 +158,7 @@ addEventListener('error', function (e) {
             <div class="sw-time" id="swTime"></div>
             <div class="row" id="sleepRow">
               <button class="btn" id="sleepCancel" type="button">Not now</button>
-              <button class="go" id="wakeBtn" type="button" style="height:44px;flex:1.4"><span id="wakeLabel">Switch</span></button>
+              <button class="go" id="wakeBtn" type="button"><span id="wakeLabel">Switch</span></button>
             </div>
           </div>
         </div>
@@ -872,8 +872,8 @@ addEventListener('error', function (e) {
     <div class="orb"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></div>
     <span class="eyebrow"><i></i><span>Offline</span></span>
     <h2 id="bootTitle">Can't reach <em>your computer.</em></h2>
-    <p>Check that your computer is on and that Tailscale is connected on this device.</p>
-    <div class="row"><button class="btn" id="bootBack" type="button">Back to Studio</button></div>
+    <p id="bootText"></p>
+    <div class="row"><button class="btn" id="bootBack" type="button">Back to Studio</button><button class="btn" id="bootRetry" type="button">Try again</button></div>
   </div>
 </div>
 

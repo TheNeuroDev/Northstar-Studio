@@ -183,6 +183,8 @@ const isFailFor = (v, sw) => v === 'chat' ? onLlm(sw) : sw.engine === 'code';
 function showOffline(on) {
   const box = $('#boot'); if (on === V.boot) return;
   V.boot = on; box.classList.toggle('on', on); if (!on) return;
+  const [h, t] = offlineWords(); $('#bootTitle').innerHTML = h; $('#bootText').textContent = t;
+  $('#bootRetry').onclick = e => tryAgain(e.target);
   $('#bootBack').textContent = V.view === 'studio' ? 'Close' : 'Back to Studio';
   $('#bootBack').onclick = () => { showOffline(false); if (V.view !== 'studio') applyView('studio'); };
 }

@@ -346,7 +346,8 @@ const Dbg = (() => {
   return { log };
 })();
 const api = {
-  status: () => req('/gw/status'),
+  // A connection that hangs (a changed network) counts as no connection after 8 seconds. Long requests have no limit.
+  status: () => req('/gw/status', { signal: AbortSignal.timeout && AbortSignal.timeout(8000) }),
   use: (engine, profile, force, again) => post('/gw/use', { engine, profile: profile || '', force: !!force, page: PAGE_ID, again: !!again }),
   unload: force => post('/gw/unload', { force: !!force }),
   gallery: () => req('/gw/gallery'),

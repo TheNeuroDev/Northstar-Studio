@@ -113,9 +113,9 @@
 .sleep-card .sw-bar i { position: absolute; inset: 0; width: 40%; border-radius: 4px; background: var(--grad); animation: indet 1.4s var(--ease) infinite; }
 @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .sleep-card .sw-time { font-family: var(--mono); font-size: 12px; color: var(--faint); margin: -10px 0 16px; }
-.sleep-card .row { display: flex; gap: 8px; justify-content: center; }
-.sleep-card .row .btn { flex: 1; }
-.sleep-card .go { margin-bottom: 0; }
+/* A label that is long for its place gets a row of its own, or a second line: the button grows with it. */
+.sleep-card .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sleep-card .row :is(.btn, .go) { flex: 1 1 auto; width: auto; height: auto; min-height: 44px; padding: 8px 16px; line-height: 1.25; }
 
 /* archive filters + tiles */
 .arch-head > div:first-child { flex: 1 1 260px; }
@@ -191,6 +191,7 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
 }
 /* Tablet layout (641 to 900 px): the phone's tighter tabs, in the desktop top bar. */
 @media (min-width: 641px) and (max-width: 900px) {
+  .sleep-card { padding: 20px 18px; }
   .modes button { padding: 0 8px; font-size: 13px; gap: 6px; }
 }
 @media (max-width: 900px) {
