@@ -147,7 +147,8 @@ pub fn trace(e: Ends) -> Trace {
     if belongs_to(pid, w!("Tailscale"), &all) { return Trace::Tailscale; }
     let program = all.iter().find(|p| p.pid == pid).map(|p| p.name.clone()).unwrap_or_default();
     let id = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok().map(Owned).and_then(|h| user_of(h.0));
-    if program.eq_ignore_ascii_case("sshd.exe") && id.as_deref().is_none_or(|i| i == "S-1-5-18") && belongs_to(pid, w!("sshd"), &all) { return Trace::Ssh; }
+    // A tunnel that the SSH service itself carries. (Mostly its part for the signed-in user does, and that has the user's account.)
+    if id.as_deref() == Some("S-1-5-18") && belongs_to(pid, w!("sshd"), &all) { return Trace::Ssh; }
     match id { Some(id) => Trace::User { id, program }, None => Trace::Unreadable { program } }
 }
 pub fn own_user() -> Option<String> { user_of(unsafe { GetCurrentProcess() }) }
