@@ -317,3 +317,15 @@ fn the_same_new_picture_written_twice_at_once() {
         assert_eq!(d.chat("c_twice00001", false).unwrap().unwrap(), (c, vec![]));
     }
 }
+
+/// A file that a backup or a virus scanner holds for a moment is waited for; the full copy doesn't give up at once.
+#[test]
+fn the_full_copy_waits_for_a_file_that_is_just_being_read() {
+    let h = home();
+    h.write("Chats/c_moment0001.json", chat("c_moment0001", &["a"]).to_string());
+    let s = shut(h.0.join("Chats/c_moment0001.json"));
+    let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(200)); drop(s); });
+    let r = import::run(h.places(), false);
+    t.join().unwrap();
+    assert!(r.unwrap().1);
+}
