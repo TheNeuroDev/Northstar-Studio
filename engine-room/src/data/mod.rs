@@ -12,6 +12,8 @@
 pub mod chats;
 pub mod gallery;
 pub mod import;
+#[allow(dead_code)] // see mod engines in main.rs
+pub mod jobs;
 pub mod json;
 pub mod memory;
 mod mirror;
@@ -26,6 +28,8 @@ mod import_test;
 mod gallery_test;
 #[cfg(test)]
 mod mirror_test;
+#[cfg(test)]
+mod jobs_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
@@ -104,7 +108,7 @@ pub struct Data {
 }
 
 /// One step per version, never changed once it is out. A new version adds a step.
-const STEPS: [&str; 1] = ["
+const STEPS: [&str; 2] = ["
     CREATE TABLE owners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE devices(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, key_hash TEXT, folders TEXT NOT NULL DEFAULT '[]', seen INTEGER, off INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE chats(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, device INTEGER NOT NULL REFERENCES devices,
@@ -123,6 +127,10 @@ const STEPS: [&str; 1] = ["
     CREATE TABLE connections(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, at INTEGER NOT NULL, host TEXT NOT NULL, why TEXT NOT NULL);
     CREATE TABLE deleted(owner INTEGER NOT NULL REFERENCES owners, kind TEXT NOT NULL, item INTEGER NOT NULL, at INTEGER NOT NULL, device INTEGER NOT NULL REFERENCES devices, note TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(kind, item)) WITHOUT ROWID;
     CREATE TABLE old_files(name TEXT PRIMARY KEY, stamp TEXT NOT NULL DEFAULT '', stale INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+", "
+    ALTER TABLE jobs ADD COLUMN place REAL NOT NULL DEFAULT 0;
+    ALTER TABLE jobs ADD COLUMN ask TEXT NOT NULL DEFAULT '{}';
+    CREATE INDEX jobs_state ON jobs(state);
 "];
 
 /// Why a database can't be used. Only the first is damage: a full disk or a busy file passes, and then the good database is still there.
@@ -206,7 +214,7 @@ impl Data {
         self.close_feed()?;
         settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
     }
-    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }
