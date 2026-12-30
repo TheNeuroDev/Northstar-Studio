@@ -695,7 +695,7 @@ function addTask(id, kind, label, title, source) {
 function activeWork() { return (S.activeId && (S.jobs.get(S.activeId) || S.tasks.get(S.activeId))) || null; }
 function pickActive() {
   let pick = null;
-  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick) pick = j; }
+  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick || (lineOn() && (j.queue || 0) < (pick.queue || 0))) pick = j; }
   const task = [...S.tasks.values()].sort((a, b) => (a.queue || 0) - (b.queue || 0))[0];
   if (task && (!pick || (lineOn() && pick.status !== 'generating' && (task.queue || 0) < (pick.queue || 0)))) pick = task;
   S.activeId = pick ? pick.id : null;
@@ -727,7 +727,7 @@ async function pump() {
         try {
           const d = await api.task(t.id);
           t.errors = 0; t.queue = d.queue_position || 0;
-          if (t.stage === 'waiting' && d.stage !== 'waiting') t.startedAt = Date.now();
+          if (['waiting', 'loading'].includes(t.stage) && !['waiting', 'loading'].includes(d.stage)) t.startedAt = Date.now();   // the time in line is not the time it took
           t.stage = d.stage || t.stage; t.progress = d.progress || ''; t.pct = d.pct;
           if (t.kind === 'clip' && d.title && !/^https?:/.test(d.title)) t.title = d.title;
           if (d.status === 'done') { S.tasks.delete(t.id); await onTaskDone(t, d.entry, d); }
@@ -781,5 +781,5 @@ async function onTaskDone(t, entry, d) {
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
   if (t.kind === 'cad') cadAfterDone(it);   // the next prompt changes this part
   const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: '3D model' }[t.kind] || 'Result';
-  toast(`${what} saved to your computer · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
+  toast(`${what} saved to your computer · ${fmtMs(Date.now() - (t.startedAt || t.t0))}`, 'ok', 2800);
 }
