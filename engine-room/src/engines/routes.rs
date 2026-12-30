@@ -168,7 +168,7 @@ async fn task(e: &Engines, j: &Job) -> Response<Body> {
     let entry = match j.made().first().cloned() { Some(id) => { let d = e.data.clone(); tokio::task::spawn_blocking(move || d.gallery_entry(&id)).await.ok().and_then(Result::ok).flatten() } None => None };
     let began = j.body.get("started").and_then(Value::as_i64).unwrap_or(j.asked);
     let stage = match j.state { State::Running => p.get("stage").and_then(Value::as_str).unwrap_or(match j.kind.as_str() { "voice" => "speaking", "upscale" => "upscaling", _ => "composing" }), s => s.word() };
-    say(200, &json!({ "id": j.id, "kind": j.kind, "status": word(j), "stage": stage, "queue_position": ahead(e, j), "progress": p.get("text"), "elapsed": (now() - began) / 1000, "entry": entry, "error": (j.state == State::Failed).then(|| j.text("why")), "title": null }))
+    say(200, &json!({ "id": j.id, "kind": j.kind, "status": word(j), "stage": stage, "queue_position": ahead(e, j), "progress": p.get("text"), "elapsed": (if j.state.open() { now() } else { j.changed } - began).max(0) / 1000, "entry": entry, "error": (j.state == State::Failed).then(|| j.text("why")), "title": null }))
 }
 /// One job for the list of all.
 fn row(j: &Job) -> Value {

@@ -7,7 +7,7 @@ use std::{collections::HashSet, path::Path};
 /// Where the engines are, under Northstar's folder. OpenCode, Clip and the search have folders of their own and stay.
 const HOMES: [&[&str]; 5] = [&["llama.cpp"], &["llama.cpp-vulkan"], &["sd"], &["sd-vulkan"], &["audio"]];
 
-fn parts(p: &Path) -> Vec<String> { p.to_string_lossy().to_lowercase().split(['/', '\\']).filter(|s| !s.is_empty()).map(str::to_string).collect() }
+fn parts(p: &Path) -> Vec<String> { p.to_string_lossy().to_lowercase().split(['/', '\\']).filter(|s| !s.is_empty() && *s != "?").map(str::to_string).collect() }
 /// `picked`: the process that mode.ps1 wrote down as its llama-server, and the program that the settings name, which can be anywhere.
 fn left<'a>(all: &'a [Program], root: &Path, picked: Option<(u32, &Path)>) -> Vec<&'a Program> {
     let root = parts(root);
@@ -33,7 +33,11 @@ pub fn clear(root: &Path) -> Result<(), String> {
     let all = platform::programs();
     let picked = pid.and_then(|n| { let p = all.iter().find(|p| p.pid == n)?; server.iter().find(|s| parts(s) == parts(&p.path)).map(|s| (n, s.as_path())) });
     let mut stay = Vec::new();
-    for p in left(&all, root, picked) { log::line(&format!("{} ({}) still ran from before: it is ended", p.name, p.pid)); if !platform::end_program(p) { stay.push(p.name.clone()); } }
+    // Windows names a program by its real place, also when Northstar's folder is reached through a link.
+    let mut l = left(&all, root, picked);
+    let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if parts(&real) != parts(root) { for p in left(&all, &real, None) { if !l.iter().any(|x| x.pid == p.pid) { l.push(p); } } }
+    for p in l { log::line(&format!("{} ({}) still ran from before: it is ended", p.name, p.pid)); if !platform::end_program(p) { stay.push(p.name.clone()); } }
     if stay.is_empty() { Ok(()) } else { Err(format!("{} still runs and can't be ended by this account. Restart your computer once, or end it in the Task Manager.", stay.join(", "))) }
 }
 
@@ -50,6 +54,7 @@ mod tests {
             p(9, 0, "C:\\Northstar\\Engine\\tools\\opencode\\opencode.exe"), p(10, 0, "C:\\Northstar\\Engine2\\sd\\sd-server.exe"), p(11, 0, "C:\\Northstar\\Engine\\sd-old\\sd-server.exe"),
             p(12, 0, "E:\\mine\\llama-server.exe"), p(13, 0, "E:\\mine\\llama-server.exe"), p(14, 0, ""), p(15, 1, "C:\\Windows\\System32\\conhost.exe"),
         ];
+        assert_eq!(parts(Path::new("\\\\?\\C:\\Northstar\\Engine")), parts(Path::new("C:\\Northstar\\Engine")), "as Windows writes the real place of a folder");
         let ids = |picked| { let mut l: Vec<u32> = left(&all, Path::new("C:\\Northstar\\Engine"), picked).iter().map(|p| p.pid).collect(); l.sort_unstable(); l };
         assert_eq!(ids(None), [1, 3, 4, 5, 6, 15]);
         assert_eq!(ids(Some((12, Path::new("E:\\mine\\llama-server.exe")))), [1, 3, 4, 5, 6, 12, 15], "the one that mode.ps1 started, not its twin");

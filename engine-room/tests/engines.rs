@@ -120,6 +120,9 @@ async fn todays_page_makes_everything_without_asking_twice() {
     for _ in 0..50 { if m.old.heard.lock().unwrap().len() >= 4 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
     let h = m.old.heard.lock().unwrap().clone();
     assert_eq!(h.iter().filter(|t| t.starts_with("/gw/inside/notify") && t.ends_with(" true")).count(), 4, "{h:?}");
+    let before = m.get(&format!("/gw/task/{}", l[0])).await.1["elapsed"].clone();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(m.get(&format!("/gw/task/{}", l[0])).await.1["elapsed"], before, "how long it took doesn't grow afterwards");
     assert_eq!(m.get("/gw/task/clip_1").await.1, json!({ "old": "/gw/task/clip_1" }));
     assert_eq!(m.post("/gw/task/cancel", json!({ "task": "clip_1" })).await.1, json!({ "old": "/gw/task/cancel" }));
     let l = m.get("/api/v1/jobs").await.1;
