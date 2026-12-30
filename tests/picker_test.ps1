@@ -93,6 +93,25 @@ Check 'a license named in license_name (license: other) is shown and flagged non
 $ru = & $PickerCore $rules 'upscale' 8 (300 * $GB) $fake $null $now
 Check 'upscale: only 4x files, each named after its file, nothing else to download' (@($ru.picks).Count -eq 1 -and $ru.picks[0].file -eq 'RealESRGAN_x4.pth' -and $ru.picks[0].label -eq 'RealESRGAN_x4' -and $ru.picks[0].feature -eq 'upscale' -and @($ru.picks[0].parts).Count -eq 0 -and $ru.picks[0].folder -eq 'upscale_models' -and $ru.picks[0].fit -eq 'fits')
 Check 'upscale repos that are not there are skipped, not an error' (@($ru.families).Count -eq 1 -and $ru.families[0].ok)
+# ---- a repack has its original's license, also when its own page states none (FLUX.2 Klein 9B's does) ----
+$big = 'black-forest-labs/FLUX.2-klein-9B'; $mkl = { param($p, $g) @{ type = 'file'; path = $p; lfs = @{ oid = "sha-$p"; size = [long]($g * $GB) } } }
+$fakeRepos[$big] = @{ info = @{ sha = 'o'; gated = 'auto'; cardData = @{ license = 'other'; license_name = 'flux-non-commercial-license' } }; tree = @() }
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'] = @{ info = @{ sha = 'n9'; downloads = 9000; cardData = @{ base_model = @($big) }; tags = @('gguf', "base_model:$big", "base_model:quantized:$big") }; tree = @((& $mkl 'flux-2-klein-9b-Q4_0.gguf' 5.2)) }
+$fakeRepos['unsloth/Qwen3-8B-GGUF'] = @{ info = @{ sha = 'q' }; tree = @((& $mkl 'Qwen3-8B-Q4_K_M.gguf' 4.7)) }
+$fakeRepos['Comfy-Org/flux2-klein-9B'] = @{ info = @{ sha = 'v' }; tree = @((& $mkl 'split_files/vae/flux2-vae.safetensors' 0.3)) }
+$k9 = { @((& $PickerCore $rules 'image' 24 (300 * $GB) $fake $null $now).picks | Where-Object { $_.repo -eq 'leejet/FLUX.2-klein-9B-GGUF' })[0] }
+$fakeCalls.Clear(); $p9 = & $k9
+Check 'a repack without a license shows its original''s, and is tagged non-commercial' ($p9.nc -and $p9.license -eq 'flux-non-commercial-license')
+Check 'the original is asked once' (@($fakeCalls | Where-Object { $_ -eq "info $big" }).Count -eq 1)
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['tags'] = @(); $p9 = & $k9
+Check 'also when it does not say what it is a repack of (ModelScope never does)' ($p9.nc -and $p9.license -eq 'flux-non-commercial-license')
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['tags'] = @("base_model:quantized:$big"); $fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['cardData'] = @{ license = 'apache-2.0' }; $p9 = & $k9
+Check 'a repack that states a freer license than its original does not get it' ($p9.nc -and $p9.license -eq 'flux-non-commercial-license')
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['cardData'] = @{}; $fakeRepos.Remove($big); $p9 = & $k9
+Check 'an original that can''t be read leaves the license open, and the pick stays' ($p9 -and -not $p9.nc -and -not $p9.license)
+Check 'a license of its own stays when the original is not known' ($q8.license -eq 'apache-2.0' -and -not $q8.nc)
+Check 'no rating from anyone is kept or sent' (-not @($rules['families'] | Where-Object { $_.ContainsKey('score') }).Count -and -not $r.families[0].Contains('score'))
+
 # ---- video: Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B and the Wan 2.2 A14B pair (low-noise file + its high-noise twin) ----
 $mk = { param($p, $g) @{ type = 'file'; path = $p; lfs = @{ oid = "sha-$p"; size = [long]($g * $GB) } } }
 $fakeRepos['QuantStack/Wan2.2-TI2V-5B-GGUF'] = @{ info = @{ sha = 't1'; cardData = @{ license = 'apache-2.0' }; downloads = 9000 }

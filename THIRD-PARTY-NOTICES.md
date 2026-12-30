@@ -100,12 +100,40 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+## QR codes (MIT License)
+
+`desktop/web/qr.js` follows Project Nayuki's QR Code generator library (https://www.nayuki.io/page/qr-code-generator-library):
+
+```
+Copyright (c) Project Nayuki. (MIT License)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+- The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+- The Software is provided "as is", without warranty of any kind, express or
+  implied, including but not limited to the warranties of merchantability,
+  fitness for a particular purpose and noninfringement. In no event shall the
+  authors or copyright holders be liable for any claim, damages or other
+  liability, whether in an action of contract, tort or otherwise, arising from,
+  out of or in connection with the Software or the use or other dealings in the
+  Software.
+```
+
 ## Private web search (optional, off by default)
 
 `desktop/tools/setup-search.ps1` downloads these on the desktop when you run it. Neither is in this repo, and neither is changed:
 
 - SearXNG (https://github.com/searxng/searxng), GNU Affero General Public License v3.0. Run unmodified as a separate program that Northstar talks to over HTTP on 127.0.0.1; its source is the pinned commit on GitHub. `desktop/tools/searxng_launch.py` (Northstar's own) only starts it and, on Windows, supplies a stand-in for one Linux-only module without editing SearXNG's files. If you ever change SearXNG itself and let other people use it over a network, the AGPL asks you to offer them your changed source.
 - Tor Expert Bundle (https://www.torproject.org), BSD-3-Clause license (plus the licenses of the libraries it bundles, listed in the download).
+
+## Rust libraries in northstar.exe
+
+Each build of `northstar.exe` (`engine-room/`) comes with a copy of this file that also holds the license texts of every Rust library in it. `scripts/rust-notices.py` collects them.
 
 ## Engines and models
 
