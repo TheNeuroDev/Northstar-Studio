@@ -35,25 +35,9 @@ function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min($(if ($env
     }
     Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
-$pw = Join-Path $env:TEMP 'northstar-e2e\node_modules'
-if (-not $env:NODE_PATH -and (Test-Path "$pw\playwright-core")) { $env:NODE_PATH = $pw }
+$node = & (Join-Path $PSScriptRoot 'find_node.ps1')   # Node, Bun, or the Bun inside Code's gate program
 $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core')))
-# The JavaScript runtime: Node if installed, else Bun, else (on the desktop) OpenCode's own binary, which is Bun when
-# BUN_BE_BUN=1 (mode.ps1 runs the Code gate the same way). So the desktop needs no Node for these tests.
-$node = (Get-Command node -ErrorAction SilentlyContinue).Source
-if (-not $node) { $node = (Get-Command bun -ErrorAction SilentlyContinue).Source }
-if (-not $node) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
-    $gateExe = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
-    if (Test-Path -LiteralPath $gateExe) { $node = $gateExe; $env:BUN_BE_BUN = '1' }
-}
 $hasNode = [bool]$node
-# Tests that start the real Code gate run it on Bun: this desktop's own gate binary will do when no other Bun is found.
-if (-not $env:NORTHSTAR_GATE_EXE) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
-    $ge = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
-    if (Test-Path -LiteralPath $ge) { $env:NORTHSTAR_GATE_EXE = $ge }
-}
 if ($node) { Set-Alias node $node -Scope Script }
 $ps = { param($f, [string[]]$a) & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $f) @a }
 
@@ -72,6 +56,7 @@ if ($Layer -eq 'fast') {
     Step 'Code add-ons: address checks + OpenCode config (code_mcp_test.ps1)' { & $ps 'code_mcp_test.ps1' }
     Step 'Code skills: name checks, save/read/delete, built-in listing (code_skills_test.ps1)' { & $ps 'code_skills_test.ps1' }
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
+    Step 'Code starts only with a wall that held (agent_wall_state_test.ps1)' { & $ps 'agent_wall_state_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'only our own engines are counted or ended (own_program_test.ps1)' { & $ps 'own_program_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
@@ -87,6 +72,7 @@ if ($Layer -eq 'fast') {
     Step 'A model is switched on however long its download takes (long_download_test.ps1)' { & $ps 'long_download_test.ps1' }
     Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'what the page may count on from any gateway, checked on the real one: files, guards, status, chats, memory, Code files, settings (contract_test.ps1)' { & $ps 'contract_test.ps1' @("$node" | Where-Object { $_ }) }
+    Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
@@ -149,6 +135,7 @@ if ($Layer -eq 'fast') {
             'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone|voice_script_e2e.js',
             'Studio top bar: mode tabs never run into the pills, phone to wide desktop|topbar_fit_e2e.js',
             'Studio welcome: every mode names its model and its line fits the canvas|studio_hero_e2e.js',
+            'Studio: every tab says whether its own model is loaded, example prompts and Random show whole|studio_status_e2e.js',
             'Gallery viewer: page behind stays still, whole picture with details under it|viewer_scroll_e2e.js',
             'Studio card titles and labels stay on one line in a narrow composer|studio_titles_e2e.js',
             'Layouts: phone, tablet (half-screen window), desktop, and the Size setting|tablet_layout_e2e.js',

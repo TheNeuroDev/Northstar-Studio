@@ -93,11 +93,10 @@ else {
 }
 
 # 3. Will the gateway restart? Compare the local gateway files with the live ones.
-$hashCmd = "(Get-FileHash $DR\gateway.ps1, $DR\llm-config.ps1, $DR\gw\*.ps1 -ErrorAction SilentlyContinue).Hash -join ','"
-$before = (Remote $hashCmd | Out-String).Trim()
-$localFiles = @("$Src\gateway.ps1", "$Src\llm-config.ps1") + @(Get-ChildItem "$Src\gw" -File -Filter *.ps1 | Sort-Object Name | ForEach-Object FullName)
-$localHash = (Get-FileHash $localFiles).Hash -join ','
-$restart = -not $WebOnly -and ($localHash -ne $before)
+$hashCmd = "Get-ChildItem $DR\gateway.ps1, $DR\llm-config.ps1, $DR\gw\*.ps1 -ErrorAction SilentlyContinue | ForEach-Object { `$_.Name + '=' + (Get-FileHash -LiteralPath `$_.FullName).Hash }"
+$before = @(Remote $hashCmd | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Sort-Object)
+$new = @(Get-ChildItem "$Src\gateway.ps1", "$Src\llm-config.ps1", "$Src\gw\*.ps1" | ForEach-Object { $_.Name + '=' + (Get-FileHash -LiteralPath $_.FullName).Hash })
+$restart = -not $WebOnly -and [bool]@($new | Where-Object { $_ -notin $before }).Count   # by name: the two computers may list the files in another order
 if ($restart) { Write-Host '  gateway files changed: the gateway will restart' }
 
 # 4. Don't cut off running work.
@@ -181,8 +180,8 @@ Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "  copied: $(($placed | Out-String).Trim()) files"
     if (-not $WebOnly) {
-        $after = (Remote $hashCmd | Out-String).Trim()
-        if ($before -ne $after) {
+        $after = @(Remote $hashCmd | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Sort-Object)
+        if ("$before" -ne "$after") {
             Write-Host '  gateway changed: restarting the Northstar Gateway task...'
             Remote @'
 Stop-ScheduledTask -TaskName 'Northstar Gateway'

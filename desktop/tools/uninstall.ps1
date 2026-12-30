@@ -130,7 +130,7 @@ foreach ($r in $fw) { Remove-NetFirewallRule -Name $r.Name; Write-Output "remove
 $u = Get-LocalUser $AgentUser -ErrorAction SilentlyContinue
 if ($u) {
     $sid = $u.SID.Value
-    foreach ($d in @(@($sb['denied']) + @($sb['granted'] | ForEach-Object { $_['path'] }))) { if ($d -and (Test-Path -LiteralPath $d)) { icacls $d /remove "*$sid" /C /Q 2>$null | Out-Null } }
+    foreach ($d in @(@($sb['denied']) + @($sb['refused']) + @($sb['seen']) + @($sb['granted'] | ForEach-Object { $_['path'] }))) { if ($d -and (Test-Path -LiteralPath $d)) { icacls $d /remove "*$sid" /C /Q 2>$null | Out-Null } }
     if (Test-Path -LiteralPath "$PSScriptRoot\agent-lsa.ps1") { . "$PSScriptRoot\agent-lsa.ps1"; [void][NsLsa]::Set($sid, 'SeBatchLogonRight', $false) }
     Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue   # its profile folder
     Remove-LocalUser -SID $sid

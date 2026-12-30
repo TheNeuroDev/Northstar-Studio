@@ -98,6 +98,7 @@ function gateway(S) {
     const S = state(), ctx = await browser.newContext(ctxOpts);
     await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = [];
+    require('./settle')(page);
     page.on('pageerror', e => errs.push(e.message));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
     const last = () => S.sent[S.sent.length - 1] || {};
