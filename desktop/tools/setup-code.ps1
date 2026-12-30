@@ -21,7 +21,7 @@ New-Item -ItemType Directory -Force -Path $Dir, "$Root\secrets", (Get-NorthstarP
 
 $have = if (Test-Path "$Dir\opencode.exe") { "$(& "$Dir\opencode.exe" --version 2>$null)".Trim() -replace '^[^\d]*', '' } else { '' }
 if ($have -ne $Version) {
-    if (Get-Process opencode -ErrorAction SilentlyContinue) { throw 'OpenCode is running: stop the Code workspace first (mode.ps1 stop, or close Code), then run this again.' }
+    if (Get-OwnProcess opencode) { throw 'OpenCode is running: stop the Code workspace first (mode.ps1 stop, or close Code), then run this again.' }
     $zip = Join-Path $env:TEMP "opencode-$Version-windows-x64.zip"
     & curl.exe -L --fail -s -S -o $zip "https://github.com/anomalyco/opencode/releases/download/v$Version/opencode-windows-x64.zip"
     if ($LASTEXITCODE) { throw "OpenCode download failed (curl exit $LASTEXITCODE)" }

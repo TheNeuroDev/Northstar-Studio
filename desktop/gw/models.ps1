@@ -15,10 +15,7 @@
 #   POST /gw/models/delete   {kind, paths, force}   409 {error, used} when a setting uses one, unless force
 #   POST /gw/models/engine-delete {key: music|voice|clip, dir, force}   deletes one part of an engine's model folder
 #   POST /gw/models/use      {role: chat|code, path}   makes it Chat's or Code's model (takes effect on the next load)
-#   GET  /gw/models/engine             {engine: llama|magnitude, magnitude:{exe, found, chat, code, port, quitForGpu, loadTimeoutSec}}
-#   GET  /gw/models/magnitude[?refresh=1]   {models:[{id, name, ctx}]}: what Magnitude has; it is started for a moment if it isn't running
-#   POST /gw/models/engine   {engine?, magnitude?:{...same keys}}   which engine runs Chat and Code (northstar.json
-#                                       llmEngine + magnitude, see llm-config.ps1); applies the next time the model loads
+#   POST /gw/models/note               the page's "OK" to what it said about a changed engine
 # A file a running engine holds open can't be renamed or deleted: the answer says to free the GPU first.
 
 $ModelDirs = @{ llm = $LlmModels; image = "$Root\image-models" }
@@ -329,119 +326,45 @@ function Engine-ModelDirs {
 }
 $InUseMsg = 'An engine is using this file right now. Free the GPU (the power button at the top) and try again.'
 
-# Chat & Code engine (Manage sheet): llama.cpp or Magnitude. Saved to northstar.json; mode.ps1 reads it at each model load.
-function Engine-Out {
-    $e = Get-LlmEngine
-    return [ordered]@{ engine = $e.engine; magnitude = [ordered]@{ exe = [string]$e.exe; found = [string](Find-MagnitudeExe $e.exe); chat = [string]$e.chat
-                       code = [string]$e.code; port = [int]$e.port; quitForGpu = [bool]$e.quitForGpu; loadTimeoutSec = [int]$e.loadTimeoutSec } }
-}
-# Magnitude's own model list, for the page's Chat & Code model chooser. Only a running Magnitude can list its models, so
-# if it is closed it is started, read and closed again (about 10 s), off the main loop. Kept until a refresh or restart.
-$MagList = [hashtable]::Synchronized(@{ models = $null; busy = $false })
-$MagListScript = {
-    param($ctx, $exe, $port, $busy, $flag, $list)
-    $code = 200; $out = $null; $mine = $false
-    $up = { @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $port }).Count -gt 0 }
-    try {
-        if (-not (& $up)) {
-            if ($busy) { throw 'Your computer is busy (a job is running or a model is loading). Try again when it is done.' }
-            $si = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', "/c `"`"$exe`" serve > `"$(Split-Path $flag)\magnitude-serve.log`" 2>&1 < nul`""   # a console program: give it real output, as mode.ps1 does
-            $si.UseShellExecute = $false; $si.CreateNoWindow = $true
-            $proc = [System.Diagnostics.Process]::Start($si); $mine = $true
-        }
-        # Its port opens seconds before its API answers (404), and the first answers can be an empty list.
-        $r = $null; $why = 'its port never opened'; $end = (Get-Date).AddSeconds(60); $emptyEnd = $null
-        while ((Get-Date) -lt $end) {
-            if (& $up) { try { $w = New-Object Net.WebClient; $w.Proxy = $null; $w.Encoding = [Text.Encoding]::UTF8; $r = $w.DownloadString("http://127.0.0.1:$port/inference/v1/models") } catch { $why = [string]$_.Exception.Message } }
-            if ($r) {
-                if (@((ConvertFrom-Json $r).data).Count) { break }
-                if (-not $emptyEnd) { $emptyEnd = (Get-Date).AddSeconds(15) } elseif ((Get-Date) -gt $emptyEnd) { break }   # really none
-            }
-            if ($mine -and $proc.HasExited) { throw "Magnitude closed right after starting (see $(Split-Path $flag)\magnitude-serve.log)." }
-            Start-Sleep -Milliseconds 400
-        }
-        if (-not $r) { throw "Magnitude did not answer within a minute ($why)." }
-        $list.models = @((ConvertFrom-Json $r).data | Where-Object { $_.id } | ForEach-Object { @{ id = [string]$_.id; name = $(if ($_.name) { [string]$_.name } else { [string]$_.id }); ctx = [int]$_.context_length } })
-        $out = @{ models = $list.models }
-    } catch { $code = 503; $out = @{ error = "Could not read Magnitude's models: $($_.Exception.Message)" } }
-    finally {
-        if ($mine) {
-            # A model load that began meanwhile uses this Magnitude: leave it, marked as Northstar's to quit (mode.ps1 $MagFlag).
-            $used = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'magnitude-bridge\.ps1|\\mode\.ps1' }).Count
-            if ($used) { try { [IO.File]::WriteAllText($flag, (Get-Date).ToString('s')) } catch {} }
-            else { Get-Process -Name 'magnitude*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
-        }
-        $list.busy = $false
+# Chat and Code could run on another engine, Magnitude, until 2026-12-30. A computer whose settings still say so goes on with llama.cpp by
+# itself, at the first start of the gateway. What Northstar had started of it and left running is ended: it has port 8099 and the graphics
+# card. The program, its models and one that you opened yourself are not touched. The page says it once (engineNote), until its OK.
+function Stop-OldMagnitude {
+    $flag = "$Root\logs\magnitude-started.txt"; $at = $null; $end = @()
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='magnitude.exe'" -ErrorAction SilentlyContinue)
+    $end += @($all | Where-Object { $_.Name -ne 'magnitude.exe' -and $_.CommandLine -like "*$Root\tools\magnitude-bridge.ps1*" })
+    if (Test-Path -LiteralPath $flag) {   # written right after Northstar started one
+        try { $at = [DateTime]::Parse([IO.File]::ReadAllText($flag).Trim(), [Globalization.CultureInfo]::InvariantCulture) } catch {}
+        if ($at) { $end += @($all | Where-Object { $_.Name -eq 'magnitude.exe' -and [Math]::Abs(($_.CreationDate - $at).TotalSeconds) -le 60 }) }
+        Remove-Item -LiteralPath $flag -Force -ErrorAction SilentlyContinue
     }
-    Add-Type -AssemblyName System.Web.Extensions
-    $res = $ctx.Response
-    try {
-        $buf = [Text.Encoding]::UTF8.GetBytes((New-Object System.Web.Script.Serialization.JavaScriptSerializer).Serialize($out))
-        $res.StatusCode = $code; $res.ContentType = 'application/json; charset=utf-8'; $res.ContentLength64 = $buf.Length
-        $res.OutputStream.Write($buf, 0, $buf.Length)
-    } catch {} finally { try { $res.Close() } catch {} }
+    foreach ($p in $end) { Log "$($p.Name) ($($p.ProcessId)) still ran for Chat on Magnitude: it is ended"; $ErrorActionPreference = 'Continue'; & "$env:SystemRoot\System32\taskkill.exe" /PID $p.ProcessId /T /F 2>&1 | Out-Null }
+    return [bool]@(Get-Process magnitude -ErrorAction SilentlyContinue).Count
 }
-function Handle-MagnitudeModels($ctx) {
-    $e = Get-LlmEngine; $exe = [string](Find-MagnitudeExe $e.exe)
-    if (-not $exe) { Send-Json $ctx 404 @{ error = 'Magnitude is not installed on your computer yet (magnitude.dev), or not where Northstar looks. Set its path under More.' }; return }
-    if ($null -ne $MagList.models -and -not $ctx.Request.QueryString['refresh']) { Send-Json $ctx 200 @{ models = $MagList.models }; return }
-    if ($MagList.busy) { Send-Json $ctx 409 @{ error = 'Already reading the list. Try again in a moment.' }; return }
-    $MagList.busy = $true
-    $busy = [bool]((Status).busy -gt 0 -or ($script:Switch -and $script:Switch.stage -notin 'done', 'error'))
-    Start-Work $MagListScript @($ctx, $exe, [int]$e.port, $busy, "$Root\logs\magnitude-started.txt", $MagList) | Out-Null
-}
-function Handle-LlmEngine($ctx, $m) {
-    if ($m -eq 'GET') { Send-Json $ctx 200 (Engine-Out); return }
-    if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return }
-    $d = Read-Json $ctx; $cur = Get-LlmEngine
-    $mag = [ordered]@{ exe = $cur.exe; chat = $cur.chat; code = $cur.code; port = $cur.port; quitForGpu = $cur.quitForGpu; loadTimeoutSec = $cur.loadTimeoutSec }
-    $old = $NorthstarCfg['magnitude']; if ($old -is [System.Collections.IDictionary]) { foreach ($k in $old.Keys) { if (-not $mag.Contains($k)) { $mag[$k] = $old[$k] } } }   # keys added by hand stay
-    $engine = $cur.engine
-    if ($d.ContainsKey('engine')) {
-        $engine = [string]$d['engine']
-        if ($engine -notin 'llama', 'magnitude') { Send-Json $ctx 400 @{ error = 'The engine is llama or magnitude.' }; return }
+function Move-FromMagnitude {
+    $was = [string]$NorthstarCfg['llmEngine'] -eq 'magnitude'
+    if (-not $was -and -not (Test-Path -LiteralPath "$Root\logs\magnitude-started.txt")) { return }
+    $runs = Stop-OldMagnitude; if (-not $was) { return }
+    # Never without a model: the other role's, else the one that was downloaded last.
+    $here = { param($f) $f -and (Test-Path -LiteralPath $f) }
+    foreach ($role in 'chat', 'code') {
+        if (& $here (Get-LlmCfg $role).gguf) { continue }
+        $f = (Get-LlmCfg $(if ($role -eq 'chat') { 'code' } else { 'chat' })).gguf
+        if (-not (& $here $f)) { $f = @(Get-LlmModels | Where-Object { $_.complete } | Sort-Object { (Get-Item -LiteralPath $_.full).LastWriteTime } -Descending | ForEach-Object { $_.full })[0] }
+        if ($f) { [void](Set-LlmModel $role $f) }
     }
-    $in = $d['magnitude']
-    if ($null -ne $in) {
-        if ($in -isnot [System.Collections.IDictionary]) { Send-Json $ctx 400 @{ error = 'magnitude must be an object.' }; return }
-        foreach ($k in 'chat', 'code') {
-            if (-not $in.ContainsKey($k)) { continue }
-            $v = ([string]$in[$k]).Trim()
-            if ($v -and -not (Test-MagnitudeId $v)) { Send-Json $ctx 400 @{ error = "The $(if ($k -eq 'chat') { 'Chat' } else { 'Code' }) model ID doesn't look like a Magnitude ID: copy it from magnitude models list (no spaces or quotes)." }; return }
-            $mag[$k] = $v
-        }
-        if ($in.ContainsKey('exe')) {
-            $v = ([string]$in['exe']).Trim().Trim('"')
-            # The gateway starts this program with its own rights (maybe admin), so pointing it at another .exe is the
-            # owner's, at this PC (gw\setup.ps1 Test-RiskyChangeAllowed).
-            $was = if ($old -is [System.Collections.IDictionary]) { [string]$old['exe'] } else { '' }
-            if ($v -and $v -ne $was -and $v -ne [string]$cur.exe -and -not (Test-RiskyChangeAllowed $ctx.Request)) { Send-OwnerOnly $ctx "Changing Magnitude's program" ; return }
-            if ($v -and ($v.Length -gt 260 -or $v -notmatch '^[A-Za-z]:\\[^"<>|?*\x00-\x1f]*\.exe$')) { Send-Json $ctx 400 @{ error = 'magnitude.exe: a full path like C:\...\magnitude.exe, or empty to look in the usual places.' }; return }
-            $mag['exe'] = $v
-        }
-        if ($in.ContainsKey('port')) {
-            if ($in['port'] -isnot [int] -or $in['port'] -lt 1 -or $in['port'] -gt 65535 -or $in['port'] -in 1240, 8099) { Send-Json $ctx 400 @{ error = "Magnitude's port: a number from 1 to 65535 that Northstar doesn't use (not 1240 or 8099)." }; return }
-            $mag['port'] = $in['port']
-        }
-        if ($in.ContainsKey('quitForGpu')) { $mag['quitForGpu'] = [bool]$in['quitForGpu'] }
-        if ($in.ContainsKey('loadTimeoutSec')) {
-            if ($in['loadTimeoutSec'] -isnot [int] -or $in['loadTimeoutSec'] -lt 60 -or $in['loadTimeoutSec'] -gt 7200) { Send-Json $ctx 400 @{ error = 'Load time limit: 60 to 7200 seconds.' }; return }
-            $mag['loadTimeoutSec'] = $in['loadTimeoutSec']
-        }
-    }
-    if ($engine -eq 'magnitude' -and -not $mag['chat']) { Send-Json $ctx 400 @{ error = 'Pick a Magnitude model for Chat first.' }; return }
-    if ($EngineRoom -and $engine -eq 'magnitude') { Send-Json $ctx 409 @{ error = 'The front door runs the engines now, and it runs llama.cpp. To use Magnitude, go back first: scripts\engine-room.ps1 engines-old' }; return }
-    $bad = Set-NorthstarCfg ([ordered]@{ llmEngine = $engine; magnitude = $mag })
-    if ($bad) { Send-Json $ctx 409 @{ error = $bad }; return }
+    $c = Get-LlmCfg 'chat'
+    $say = if (-not (& $here $c.server)) { 'Magnitude is no longer part of Northstar, and llama.cpp, which runs Chat and Code now, is not installed yet. Run Install.cmd again on your computer: it adds it.' }
+           elseif (& $here $c.gguf) { "Magnitude is no longer part of Northstar, so Chat and Code now run on llama.cpp ($($c.name))." }
+           else { 'Magnitude is no longer part of Northstar. Add a model for Chat in Manage > Add a model, and it runs on llama.cpp.' }
+    if ($runs) { $say += ' Magnitude is still open on your computer and may hold the graphics card: close it there.' }
+    $bad = Set-NorthstarCfg ([ordered]@{ llmEngine = $null; magnitude = $null; _engine_readme = $null; engineNote = $say })
     $ModelCache.at = [DateTime]::MinValue
-    if ($engine -ne $cur.engine) { Log "chat/code engine -> $engine" }
-    $out = Engine-Out; $out['loaded'] = [bool](Engine-Running).llm   # the page offers to reload it now
-    Send-Json $ctx 200 $out
+    Log $(if ($bad) { "moving to llama.cpp: $bad" } else { $say })
 }
 function Handle-Models($ctx, $m, $path) {
     $req = $ctx.Request
-    if ($path -eq '/gw/models/engine') { Handle-LlmEngine $ctx $m; return $true }
-    if ($m -eq 'GET' -and $path -eq '/gw/models/magnitude') { Handle-MagnitudeModels $ctx; return $true }
+    if ($m -eq 'POST' -and $path -eq '/gw/models/note') { $bad = Set-NorthstarCfg @{ engineNote = $null }; if ($bad) { Send-Json $ctx 409 @{ error = $bad } } else { Send-Json $ctx 200 @{ ok = $true } }; return $true }
     if ($m -eq 'GET' -and $path -eq '/gw/models') {
         $free = Get-FreeBytes $ModelDirs.llm
         $folders = @(if (Test-Path -LiteralPath $ModelDirs.image) { Get-ChildItem -LiteralPath $ModelDirs.image -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name } })

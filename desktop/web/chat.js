@@ -434,10 +434,6 @@ const Chat = (() => {
     const open = modelPop.hidden; modelOpen(open);
     if (!open) return;
     const list = $('#modelList'); list.innerHTML = '';
-    if (S.st && S.st.llm_engine === 'magnitude') {   // Magnitude runs a model from its own list, picked in Manage (models.js)
-      const b = el('button', 'model-item', 'Change it in Manage'); b.type = 'button'; b.onclick = () => { modelOpen(false); Models.open(); };
-      list.append(el('div', 'model-empty', 'Magnitude runs Chat and Code. Its model is chosen in Manage > Chat & Code models.'), b); return;
-    }
     let d; try { d = await req('/gw/code/models'); } catch (er) { list.append(el('div', 'model-empty', er.message)); return; }
     const items = d.models || [];
     if (!items.length) { list.append(el('div', 'model-empty', 'No models downloaded yet. Add one in Code > Manage > Models & files.')); return; }

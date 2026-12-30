@@ -11,7 +11,7 @@ function Engine-Running {
     $py = @(if (-not $vo -and -not $mu -and (Get-Process python, uv -ErrorAction SilentlyContinue)) {
         Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe'" -ErrorAction SilentlyContinue })
     $v = [ordered]@{
-        llm   = [bool]((Get-OwnProcess llama-server) -or (Port-Listening $Llm))   # Magnitude: its bridge holds the port
+        llm   = [bool]((Get-OwnProcess llama-server) -or (Port-Listening $Llm))
         image = [bool](Get-OwnProcess sd-server)
         voice = [bool]($vo -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\voice\*" -or $_.CommandLine -like '*voice_server.py*' }))
         music = [bool]($mu -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\ace-step\*" -or $_.CommandLine -like '*acestep-api*' }))
@@ -137,13 +137,13 @@ function Model-Names {
     if (((Get-Date) - $ModelCache.at).TotalSeconds -lt 5 -and $ModelCache.value) { return $ModelCache.value }
     $ch = Get-LlmCfg 'chat'; $co = Get-LlmCfg 'code'
     $ModelCache.value = @{ chat = [string]$ch.name; code = [string]$co.name; same = [bool]((Get-LlmSig $ch) -eq (Get-LlmSig $co))
-                          engine = [string]$ch.engine; code_id = [string](Get-OcModelId $co); code_sig = [string](Get-LlmSig $co) }
+                          code_id = [string](Get-OcModelId $co); code_sig = [string](Get-LlmSig $co) }
     $ModelCache.at = Get-Date
     return $ModelCache.value
 }
 
 # What's on disk (download .done markers). Only changes after a download, so re-checked at most every 30 s.
-$InstalledCache = @{ at = [DateTime]::MinValue; value = $null }
+$InstalledCache = @{ at = [DateTime]::MinValue; value = $null; wall = '' }   # wall: why Code is off although its program is here
 function Installed {
     if (((Get-Date) - $InstalledCache.at).TotalSeconds -lt 30 -and $InstalledCache.value) { return $InstalledCache.value }
     $v = @{}
@@ -159,7 +159,10 @@ function Installed {
     $v['speech'] = [bool](Test-Path "$Root\audio\speech\.venv\Scripts\python.exe")   # Talk: hearing + the Kokoro voice (CPU)
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['voice_model'] = [bool](VoiceModel-Ready); $v['music_model'] = [bool](MusicModel-Ready)   # a model picked for the engine (gw\picker-audio.ps1)
+    # Code counts as here only with a wall that held: a setup that stopped half way must not look finished.
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
+    $InstalledCache.wall = if ($v['code']) { Get-WallProblem (Get-CodeSettings) } else { '' }
+    if ($InstalledCache.wall) { $v['code'] = $false }
     $v['clip'] = [bool](Clip-Installed); $v['clip_model'] = [bool](Clip-HasWhisper)   # Whisper, fetched by setup-clip.ps1
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
@@ -198,14 +201,17 @@ function Status {
         ws = [bool]($run['code'] -and (Engine-Ready 'ws'))   # OpenCode runs (it needs no GPU): Code can be looked around without its model
         # Code's model by its OpenCode id, and whether the running llama-server really has it (a pick changes the setting first)
         code_id = $models.code_id; code_loaded = [bool]($lst -and $lst['sig'] -eq $models.code_sig)
-        chat_model = $models.chat; code_model = $models.code; same_model = $models.same; llm_engine = $models.engine   # llama | magnitude
+        chat_model = $models.chat; code_model = $models.code; same_model = $models.same
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -notin 'import', 'model' }).Count)   # imports and downloads use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $(Sync-Gallery; $Gallery.Count); cost = (Energy-Brief)
         answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
+        audio = (Audio-Names)   # the voice and music models' names (gw\picker-audio.ps1)
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
         downloads = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.kind2 -ne 'llm' -and $_.status -eq 'running' }).Count   # Studio says "downloading" only while one is
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
+        code_wall = [string]$InstalledCache.wall   # why Code is off although its program is here (Installed, above)
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
+        note = [string]$NorthstarCfg['engineNote']   # said once: which engine runs Chat now (gw\models.ps1 Move-FromMagnitude)
         agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
     }
 }
@@ -248,7 +254,7 @@ function Tick-Switch {
             if (Engine-Ready $cur.engine) {
                 if ($cur.engine -eq 'image' -and $cur.profile -and (Image-Profile) -ne $cur.profile) { Start-ProfileLoad }
                 else { $cur.stage = 'done'; Log "switch done: $($cur.engine) $($cur.profile) in $([int]$age)s" }
-            } elseif ($age -gt $(if ($cur.engine -in 'llm', 'code' -and (Model-Names).engine -eq 'magnitude') { [Math]::Max($EngineTimeout[$cur.engine], (Get-LlmEngine).loadTimeoutSec) } else { $EngineTimeout[$cur.engine] })) {
+            } elseif ($age -gt $EngineTimeout[$cur.engine]) {
                 $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"
             }
         }

@@ -12,8 +12,8 @@ function needFor(mode) {
 }
 // Fill model names in the static page from the configured labels (elements with data-label="edit|video|voice|music").
 function applyUiLabels() {
-  const L = Object.assign({}, ENGINE_LABEL, PROFILE_LABEL);
-  document.querySelectorAll('[data-label]').forEach(e => { const t = L[e.dataset.label]; if (t) e.textContent = t; });
+  const L = Object.assign({}, ENGINE_LABEL, { voice: audioName('voice'), music: audioName('music') }, PROFILE_LABEL);
+  document.querySelectorAll('[data-label]').forEach(e => { const t = L[e.dataset.label]; if (t && e.textContent !== t) e.textContent = t; });
 }
 function needLabel(n) { return n.profile ? PROFILE_LABEL[n.profile] : n.engine === 'image' ? 'the image engine' : ENGINE_LABEL[n.engine]; }
 function installed(mode) {
@@ -33,6 +33,20 @@ function isReady(n) {
   if (n.engine === 'talk') return st.engine === 'llm' && !!st.ready && !!st.talk_ready && !switching();   // Chat model + voice (mode.ps1 talk)
   return st.engine === n.engine && !!st.ready && (!n.profile || st.profile === n.profile) && !switching();
 }
+// For the words only: is the model this tab needs in the GPU now? Code can hold the very same model as Chat, and Chat
+// with voice holds the voice model beside its own.
+function isLoaded(n) {
+  const st = S.st; if (isReady(n)) return true;
+  if (!st || !S.reachable || !st.ready || switching()) return false;
+  return n.engine === 'llm' ? st.engine === 'code' && !!st.same_model && st.code_loaded !== false : n.engine === 'voice' && !!st.talk_ready;
+}
+function isLoading(n) {
+  const st = S.st, sw = switching() ? st.switching : null, p = S.pending;
+  if (sw) return sameNeed(sw, n) || (n.engine === 'llm' && sw.engine === 'code' && !!st.same_model);
+  return !!(p && sameNeed(p.need, n) && p.requested && !p.error) || (st.engine === n.engine && !st.ready && !n.profile);
+}
+// The voice or music model's name: the one that is loaded, or else the picked one (/gw/status audio).
+const audioName = e => (S.st && S.st.audio && S.st.audio[e]) || ENGINE_LABEL[e];
 const sameNeed = (a, b) => a && b && a.engine === b.engine && (a.profile || null) === (b.profile || null);
 
 // Made in turn from the list on your computer: nothing waits in this page, and nothing here needs the model to be ready.
@@ -46,11 +60,11 @@ async function ensure(need, label, run, mode) {
   await requestSwitch(false);
   pollStatusSoon();
 }
-async function requestSwitch(force) {
+async function requestSwitch(force, again) {
   const p = S.pending; if (!p) return;
   p.requested = true; p.askedAt = Date.now(); p.llm = false; p.error = null;
   try {
-    const r = await api.use(p.need.engine, p.need.profile, force); p.wait = false;
+    const r = await api.use(p.need.engine, p.need.profile, force, again); p.wait = false;
     if (r && r.ready) { await refreshStatus(); return; }
   } catch (e) {
     if (e.status === 409 && e.data && e.data.error === 'llm-busy') { p.llm = true; p.requested = false; }
@@ -59,11 +73,20 @@ async function requestSwitch(force) {
   }
   renderEngine();
 }
+// Being made right now: what waits in the line is not.
+const nowMade = st => ((st && st.running) || []).filter(w => JOB_WORD[w.kind] && w.state !== 'waiting');
+// What the graphics card is busy with, as a whole sentence.
+function waitsFor(st) {
+  const r = nowMade(st);
+  if (!r.length && st && st.answering) return st.engine === 'code' ? "Code's agent is still working." : 'An answer is still being written.';
+  if (!r.length && lineOn() && !(st.holds || []).length && !st.waiting) return 'The model that is loaded was used a moment ago.';
+  return `${runningWord(st)} is still being made.`;
+}
 // What is being made right now, in words: "A video and 1 more".
 const JOB_WORD = { img_gen: 'A picture', vid_gen: 'A video', upscale: 'An upscale', voice: 'Speech', music: 'A song', clip: 'A clip job', cad: 'A 3D model' };
 function runningWord(st) {
-  const r = ((st && st.running) || []).filter(w => JOB_WORD[w.kind]);
-  return r.length ? JOB_WORD[r[0].kind] + (r.length > 1 ? ` and ${r.length - 1} more` : '') : 'Another job';
+  const r = nowMade(st);
+  return r.length ? JOB_WORD[r[0].kind] + (r.length > 1 ? ` and ${r.length - 1} more` : '') : (st && st.waiting) ? 'What is in line before it' : 'Another job';
 }
 function onStatus() {
   const p = S.pending;
@@ -77,11 +100,10 @@ function onStatus() {
   const sw = S.st && S.st.switching;
   if (sw && sw.stage === 'error' && sw.engine === p.need.engine && (sw.profile || null) === (p.need.profile || null) && p.requested) {
     p.error = sw.error || 'The model did not load.'; p.requested = false;
-  } else if (p.requested && !switching() && S.reachable && S.st && (S.st.ready || S.st.engine === 'off') && !S.st.wish && Date.now() - p.askedAt > 4000) {
-    // It was on its way, and something else has the card now: say so. A message sent much later by itself is worse than none.
-    p.error = 'Something else needed the graphics card first.'; p.requested = false;
+  } else if (p.requested && lineOn() && Date.now() - p.askedAt > (switching() || S.st.wish ? 20000 : 3000)) {
+    requestSwitch(false, true);   // still waiting: said again, or it would be forgotten. The answer says what became of it.
   } else if (!p.requested && !p.llm && !p.error && !switching() && Date.now() > p.retryAt) {
-    requestSwitch(false);
+    requestSwitch(false, true);
   }
 }
 let statusTimer = null;
@@ -98,6 +120,7 @@ async function refreshStatus() {
   try {
     const st = await api.status();
     S.st = st; S.reachable = true; S.downN = 0;
+    if (st.note && st.note !== S.note) { S.note = st.note; toast(st.note, 'info', 60000, { label: 'OK', fn: () => post('/gw/models/note', {}).catch(() => {}) }); }   // said until its OK, once per page
     if (st.saved !== S.savedCount) { S.savedCount = st.saved; S.galleryIn = loadGallery(); }
     if (!S.autoWoke) {
       S.autoWoke = true;
@@ -157,12 +180,13 @@ function renderEngine() {
     else if (!st.ready) { state = 'starting'; a = 'Starting'; b = ' ' + (st.engine === 'image' ? 'images' : ENGINE_LABEL[st.engine]) + '…'; }
     else {
       state = 'ready';
-      const lbl = st.engine === 'image' ? (PROFILE_LABEL[st.profile] || 'Images') : ENGINE_LABEL[st.engine];
+      const lbl = st.engine === 'image' ? (PROFILE_LABEL[st.profile] || 'Images') : audioName(st.engine);
       a = '<b>' + lbl + '</b>'; b = ' · ready';
     }
   }
   e.dataset.state = state;
   txt.innerHTML = a + '<span class="long">' + b + '</span>';
+  applyUiLabels();
   renderGpuBtn();
   renderOverlay();
   syncGo();
@@ -195,7 +219,7 @@ async function gpuClick() {
       try { await api.unload(false); }
       catch (e) {
         if (!(e.status === 409 && e.data && e.data.error === 'in-use')) throw e;
-        if (!confirm('Something is still running on the GPU (a job, a chat answer or a clip). Stop it and unload anyway?')) return;
+        if (!confirm(!lineOn() ? 'Something is still running on the GPU (a job, a chat answer or a clip). Stop it and unload anyway?' : lost() ? `Free the graphics card anyway? This stops ${lost()} for good.` : 'Free the graphics card anyway? What is being made goes back into the line and starts over when you go on. An answer that is being written stops.')) return;
         await api.unload(true);
       }
       toast('Unloading the model. The GPU is free in a few seconds.', 'info', 3200);
@@ -242,7 +266,7 @@ function renderOverlay() {
     // Never stopped by itself: the new job waits here, unless "Run now instead" is pressed.
     show = true;
     title.innerHTML = 'Waiting for <em>the GPU.</em>';
-    text.textContent = `${runningWord(st)} is still being made. Yours starts by itself after that, as long as this page stays open.${matchMedia('(pointer: coarse)').matches ? ' A phone that is locked or shows another app holds it up: then it starts when you come back.' : ''} ${lineOn() ? 'Run it now, and the other one starts over after yours.' : 'Running it now stops the other one, and it is lost.'}`;
+    text.textContent = `${waitsFor(st)} Yours starts by itself after that, as long as this page stays open.${matchMedia('(pointer: coarse)').matches ? ' A phone that is locked or shows another app holds it up: then it starts when you come back.' : ''} ${lineOn() && !lost() ? (nowMade(st).length ? 'Run it now, and what is being made starts over after yours.' : st.answering ? 'Running it now stops that answer.' : '') : `Running it now stops ${lost() || 'the other one'}, and ${/clips/.test(lost()) ? 'they are' : 'it is'} lost.`}`;
     $('#wakeLabel').textContent = 'Run now instead'; go.disabled = false;
     go.onclick = () => requestSwitch(true).then(pollStatusSoon);
   } else if (p && p.error) {
@@ -266,7 +290,7 @@ function renderOverlay() {
     cancel.textContent = p ? 'Cancel' : 'Hide';
   }
   cancel.onclick = () => {
-    if (S.pending) { const w = S.pending.wait; S.pending = null; toast(w ? 'Cancelled. The other job goes on.' : 'Cancelled. The model keeps loading in the background.', 'info', 2600); }
+    if (S.pending) { const w = S.pending.wait; S.pending = null; unwish(); toast(w ? 'Cancelled. The other job goes on.' : 'Cancelled. The model keeps loading in the background.', 'info', 2600); }
     else if (st && st.switching) S.dismissed = st.switching.engine + '/' + (st.switching.profile || '');
     renderEngine();
   };

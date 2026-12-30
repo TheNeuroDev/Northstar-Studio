@@ -36,14 +36,14 @@ function Get-PageConfig {
 }
 # Changes keys in northstar.json and keeps the rest. A file that exists but can't be read is left alone (it may hold
 # publicHost, which remote access depends on). Returns '' or what went wrong.
-function Set-NorthstarCfg($changes) {
+function Set-NorthstarCfg($changes) {   # $null takes a setting out
     $f = "$LlmCfgDir\northstar.json"; $cfg = [ordered]@{}
     if (Test-Path -LiteralPath $f) {
         $d = $null; try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($f)) } catch {}
         if ($d -isnot [System.Collections.IDictionary]) { return "config\northstar.json can't be read, so nothing was saved. Fix or rename that file first." }
         foreach ($k in $d.Keys) { $cfg[$k] = $d[$k] }
     }
-    foreach ($k in $changes.Keys) { $cfg[$k] = $changes[$k] }
+    foreach ($k in $changes.Keys) { if ($null -eq $changes[$k]) { $cfg.Remove($k) } else { $cfg[$k] = $changes[$k] } }
     New-Item -ItemType Directory -Force -Path $LlmCfgDir | Out-Null
     [IO.File]::WriteAllText("$f.tmp", ($cfg | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
     Move-Item -LiteralPath "$f.tmp" -Destination $f -Force
@@ -69,10 +69,11 @@ foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Fil
 function Setup-Checks {
     $i = Installed; $list = New-Object System.Collections.ArrayList
     $add = { param($key, $label, $engine, $about, $ok, $how, $model, $modelOk) [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; need = $key -eq 'llm'; how = $how; removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
-    $chat = Get-LlmCfg 'chat'; $chatModel = [bool](($chat.gguf -and (Test-Path -LiteralPath $chat.gguf)) -or $chat.mag_model)
+    $chat = Get-LlmCfg 'chat'; $chatModel = [bool]($chat.gguf -and (Test-Path -LiteralPath $chat.gguf))
     $imageModel = [bool](@($Profiles.Keys | Where-Object { $i[$_] }).Count)
     & $add 'llm' 'Chat' 'llama.cpp' 'Runs your model. Chat and Code both need it.' (Test-Path -LiteralPath $chat.server) 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into llama.cpp in the Northstar folder.' 'chat' $chatModel
     & $add 'code' 'Code' 'OpenCode' 'Lets your model write and run code in projects.' $i['code'] 'Run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder). Tailscale is only needed to use it from your phone or laptop.' 'uses-code' $null
+    if ($InstalledCache.wall) { $list[$list.Count - 1]['off'] = $InstalledCache.wall }   # its program is here, but its wall didn't hold: why it is off
     & $add 'image' 'Image and video' 'stable-diffusion.cpp' 'Makes, edits and upscales pictures, and makes short videos, in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into sd in the Northstar folder.' 'studio' $imageModel
     & $add 'voice' 'Voice' 'Chatterbox' 'Reads text aloud in your voice.' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.' 'studio' ([bool]$i['voice_model'])
     & $add 'music' 'Music' 'ACE-Step' 'Makes songs from a description.' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.' 'studio' ([bool]$i['music_model'])
@@ -206,7 +207,7 @@ function Test-OwnerHere($req) {
     return [bool]($procId -and [NsCaller]::Sid($procId) -eq $OwnSid)
 }
 # Switches that loosen the Code agent's wall (fence off, admin on, shell without asking, a folder it may reach, a program
-# on this PC as an add-on) or change which program the gateway starts with its own rights (Magnitude's .exe). The
+# on this PC as an add-on). The
 # gateway may run as admin, so from a phone, the laptop or another Windows user these would hand over the PC: only the
 # owner at this PC may turn them on. Turning them back off works from anywhere. To allow them from every device, set
 # "ownerOnlySwitches": false in config\northstar.json.

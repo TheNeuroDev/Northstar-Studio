@@ -14,7 +14,7 @@ const STATUS = { engine: 'llm', ready: true, image: 'off', llm: true, code: true
 const GB = 1073741824;
 
 function state() {
-  return { sent: [], downloads: [], fit: false, un: { here: true, admin: true }, engine: { engine: 'llama', magnitude: { exe: '', found: 'C:\\U\\Magnitude CLI\\magnitude.exe', chat: '', code: '', port: 10100, quitForGpu: true, loadTimeoutSec: 900 } }, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
+  return { sent: [], downloads: [], fit: false, un: { here: true, admin: true }, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
     llm: [{ path: 'chat-model-Q4_K_M.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
           { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
           { path: 'Renamed Vision.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
@@ -35,7 +35,7 @@ function gateway(S) {
       return route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
     }
     if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
-    if (p === '/gw/status') return json(STATUS);
+    if (p === '/gw/status') return json({ ...STATUS, note: S.note || '' });
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     // llmfit picks (gw\fit.ps1): not installed until "Get llmfit" is pressed.
     if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, weekly: S.weekly !== false, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
@@ -61,13 +61,7 @@ function gateway(S) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
       if (m === 'POST') S.sent.push({ p, body, q: Object.fromEntries(u.searchParams) });
       const list = k => (k === 'image' ? S.image : S.llm);
-      if (p === '/gw/models/magnitude') { S.magReads = (S.magReads || 0) + 1; return json({ models: [{ id: 'hf:o/r/M-Q4_K_M.gguf', name: 'Big Model (Q4)', ctx: 131072 }, { id: 'local:small:1', name: 'Small Model', ctx: 32768 }] }); }
-      if (p === '/gw/models/engine') {   // Chat & Code engine (gw\models.ps1 Handle-LlmEngine)
-        if (m !== 'POST') return json(S.engine);
-        if (body.engine === 'magnitude' && !(body.magnitude && body.magnitude.chat)) return json({ error: 'Pick a Magnitude model for Chat first.' }, 400);
-        S.engine = { engine: body.engine, magnitude: Object.assign({}, S.engine.magnitude, body.magnitude || {}) };
-        return json(Object.assign({ loaded: true }, S.engine));
-      }
+      if (p === '/gw/models/note') { S.note = ''; return json({ ok: true }); }
       if (p === '/gw/models') return json({ llm: { dir: 'C:\\E\\models', files: S.llm }, image: { dir: 'C:\\E\\image-models', folders: ['diffusion_models', 'vae'], files: S.image },
         free: 300 * GB, hf_token: false, downloads: S.downloads,
         engines: [{ key: 'music', label: 'Music engine models', path: 'C:\\E\\audio\\ace-step\\checkpoints', bytes: 10 * GB, used: 'Music', parts: S.musicParts },
@@ -104,6 +98,7 @@ function gateway(S) {
     const S = state(), ctx = await browser.newContext(ctxOpts);
     await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = [];
+    require('./settle')(page);
     page.on('pageerror', e => errs.push(e.message));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
     const last = () => S.sent[S.sent.length - 1] || {};
@@ -115,25 +110,16 @@ function gateway(S) {
     ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Manage opens Models & files`);
     ok((await page.locator('#mdStorage .md-row').count()) === 4 && /300 GB free/.test(await page.textContent('#mdStorage')), `${sz}: your files and free space are listed`);
     ok(/Open Gallery/.test(await page.textContent('#mdStorage')), `${sz}: Studio creations link to the Gallery`);
-    // Chat & Code engine: llama.cpp or Magnitude, with their pros and cons.
-    await page.waitForSelector('#mdLlmEngine .seg button');
-    ok(/llama\.cpp · in use/.test(await page.textContent('#mdLlmEngine .seg')) && /Loads fast/.test(await page.textContent('#mdLlmEngine')) && await page.locator('#mdEngSave').isDisabled(), `${sz}: the engine block shows llama.cpp in use, its pros and cons, nothing to save`);
-    await page.click('#mdLlmEngine .seg button[data-eng="magnitude"]');
-    ok(/twice as fast/.test(await page.textContent('#mdLlmEngine')) && !(await page.locator('#mdMagChat').count()) && await page.locator('#mdEngSave').isDisabled(), `${sz}: Magnitude shows its pros and cons, with no box to paste an ID in`);
-    await page.waitForSelector('#mdLlm .md-row');
-    ok((await page.locator('#mdLlm .md-row').count()) === 2 && !(await page.locator('#mdLlm .md-group').count()) && !(await page.locator('#mdLlm .md-inuse').count()), `${sz}: the model list shows Magnitude's models instead of the files, none in use yet`);
-    await page.locator('#mdLlm .md-row', { hasText: 'Big Model' }).getByText('Use for Chat').click(); await page.waitForTimeout(400);
-    ok(last().p === '/gw/models/engine' && last().body.engine === 'magnitude' && last().body.magnitude.chat === 'hf:o/r/M-Q4_K_M.gguf' && /Magnitude · in use/.test(await page.textContent('#mdLlmEngine .seg')), `${sz}: Use for Chat picks the model and the engine in one tap`);
-    ok(await page.locator('#mdLlm .md-row', { hasText: 'Big Model' }).locator('.md-inuse').textContent() === 'In use · Chat, Code', `${sz}: the picked model is tagged In use for both`);
-    await page.click('.toasts .t-act:has-text("Reload now")'); await page.waitForTimeout(300);
-    ok(last().p === '/gw/use' && last().body.engine === 'llm', `${sz}: Reload now loads the model again with the new engine`);
-    await page.locator('#mdLlm .md-row', { hasText: 'Small Model' }).getByText('Use for Code').click(); await page.waitForTimeout(400);
-    ok(last().body.magnitude.chat === 'hf:o/r/M-Q4_K_M.gguf' && last().body.magnitude.code === 'local:small:1' && await page.locator('#mdLlm .md-row', { hasText: 'Small Model' }).locator('.md-inuse').textContent() === 'In use · Code', `${sz}: Code can use another Magnitude model`);
-    await page.click('#mdLlmEngine .seg button[data-eng="llama"]'); await page.waitForSelector('#mdLlm .md-group');
-    ok(await page.locator('#mdEngSave').isEnabled() && (await page.textContent('#mdEngSave')) === 'Use llama.cpp', `${sz}: tapping llama.cpp shows the files again and offers to switch back (Use llama.cpp, not Save)`);
+    // Said by the gateway after the other engine went (gw\models.ps1 Move-FromMagnitude): until its OK, once per page.
+    ok(!(await page.locator('.toast', { hasText: 'no longer part' }).count()), `${sz}: nothing is said when nothing changed`);
+    S.note = 'Magnitude is no longer part of Northstar, so Chat and Code now run on llama.cpp (Test Chat).';
+    await page.waitForSelector('.toast:has-text("no longer part of Northstar")', { timeout: 20000 }); await page.waitForTimeout(4500);
+    ok((await page.locator('.toast', { hasText: 'no longer part' }).count()) === 1, `${sz}: a changed engine is said once, and stays`);
+    await page.click('.toast:has-text("no longer part") .t-act'); await page.waitForTimeout(400);
+    ok(S.sent.some(x => x.p === '/gw/models/note') && !(await page.locator('.toast:not(.out)', { hasText: 'no longer part' }).count()), `${sz}: OK takes it away for good`);
     // Files sit under the model they belong to, models in use first with a green tag, the rest under "Not currently used".
     ok(!(await page.$$eval('#modelsSheet details.md-group', ds => ds.some(d => d.open))), `${sz}: models start folded`);
-    ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'For llama.cpp · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model; with Magnitude in use it's tagged For llama.cpp, not In use`);
+    ok(await grp('chat-model').locator('summary .md-inuse').textContent() === 'In use · Chat, Code' && (await grp('chat-model').locator('.md-row').count()) === 2, `${sz}: a model and its vision file (even renamed) are one model, tagged In use`);
     ok(await grp('chat-model').locator('summary .md-vision').textContent() === 'can see images', `${sz}: a model with a vision file is tagged "can see images"`);
     ok(!(await grp('example-35B-A3B-instruct-quantized-spare-model').locator('summary .md-vision').count()), `${sz}: a model without a vision file has no such tag`);
     const llmOrder = await page.$$eval('#mdLlm > *', ns => ns.map(n => n.classList.contains('md-sub') ? 'SUB' : n.dataset.name));
@@ -251,8 +237,6 @@ function gateway(S) {
     ok(await page.$eval('#mdSetup', b => b.getBoundingClientRect().width < b.closest('section').getBoundingClientRect().width * .6) && await page.$eval('#mdSetup', b => !!b.closest('.md-uninstall')),
       `${sz}: Run setup again is a normal-size button beside Uninstall, not a bar across the sheet`);
     ok(await page.textContent('#mdVersion') === 'Version v1.0.0 (abc1234)', `${sz}: the version is at the bottom of Manage`);
-    ok(await page.$eval('#mdLlmEngine', e => !!e.querySelector('.md-eng-card .seg') && !!e.querySelector('.md-eng-card .md-eng-about') && !!e.querySelector('.md-eng-card #mdEngSave')),
-      `${sz}: the engine's description and Save sit inside the engine choice's card`);
     await page.click('#mdUninstall'); await page.waitForSelector('#unPlan:not([hidden])');
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)) && await page.locator('#uninstallSheet').evaluate(d => d.open), `${sz}: the button opens the uninstall sheet`);
     const over2 = await page.evaluate(() => { const s = document.querySelector('#uninstallSheet'); return s.scrollWidth - s.clientWidth; });

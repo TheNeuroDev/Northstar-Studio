@@ -57,13 +57,6 @@ Copy `desktop\config\chat-model.example.json` to `C:\Northstar\Engine\config\cha
 - If Chat and Code have identical settings they share one llama-server, so switching is instant.
 - **Without these files the code falls back to a placeholder path that won't exist on your machine, and the LLM will fail to start.** Create them before first use.
 
-### Chat / Code engine: llama.cpp or Magnitude
-llama.cpp is the default. [Magnitude](https://magnitude.dev) is an optional second engine: often faster to answer on big mixture-of-experts models (it streams experts from RAM and the SSD and tunes the model for your GPU), but slower to load. Choose in the page: **Manage > Chat & Code engine**, which also lists the pros and cons. It applies the next time Chat or Code loads its model (the page offers **Reload now**); the gateway needs no restart.
-- Install Magnitude yourself (its own installer, or its CLI) and get a model in it. Magnitude runs models from its own list, named by a **Magnitude model ID** (`magnitude models list` on the host computer, or its Models page): `hf:owner/repo/file.gguf` or `local:...`. A GGUF you already have can be added with `magnitude models folders add <folder>`. **Manage > Chat & Code models** shows Magnitude's models once you tap Magnitude: **Use for Chat** or **Use for Code** picks the model and the engine together, so there is no ID to paste. Vision files are not used by Magnitude.
-- Northstar starts `magnitude serve` when neither it nor the Magnitude app is running, and `tools\magnitude-bridge.ps1` on llama-server's port (8099), so Chat, Code and Clip need no other change. The first load of a model can take minutes (Magnitude tunes it); later loads about 40 s.
-- Magnitude tunes models on the GPU while it waits. With **Quit Magnitude when Studio needs the GPU** on (the default), Northstar quits it completely before any other engine starts, including a Magnitude app you opened yourself. Off: only its model is unloaded. If you registered `magnitude serve` as a service that restarts itself, it will come back: turn that off, or the switch.
-- Saved in `C:\Northstar\Engine\config\northstar.json`: `"llmEngine": "llama" | "magnitude"` and a `"magnitude"` block (`chat`, `code`, `exe`, `port`, `quitForGpu`, `loadTimeoutSec`); see `desktop\llm-config.ps1`.
-
 ### Image / video
 Video takes the most GPU memory of anything in Northstar, and how much depends on the model and clip size you pick. stable-diffusion.cpp's [video guide](https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/wan.md) notes that even ~12 GB cards need `--vae-tiling` for some video models.
 

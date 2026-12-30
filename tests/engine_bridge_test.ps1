@@ -16,8 +16,8 @@ Put-StandIns $Root $StandIn
 function JsonBody($obj) { return (New-Object System.Net.Http.StringContent($Json.Serialize($obj), $Utf8, 'application/json')) }
 function Log($t) { "  log: $t" | Out-Host }
 $Quick = New-Object System.Net.Http.HttpClient; $Quick.Timeout = [TimeSpan]::FromSeconds(2)
-$Tasks = @{}; $EnergySync = @{ on = $true }; $SpeechStart = @{ error = $null }; $Code = 'http://127.0.0.1:1'
-function Get-LlmCfg($r) { $r }; function Get-LlmSig($c) { "sig-$c" }; function Ping($u) { 0 }; function Get-OwnProcess($n) { @() }
+$Tasks = @{}; $EnergySync = @{ on = $true }; $SpeechStart = @{ error = $null }; $ReadyCache = @{}; $Code = 'http://127.0.0.1:1'
+function Get-LlmCfg($r) { $r }; function Get-LlmSig($c) { "sig-$c" }; function Ping($u) { 0 }; function Code-Of($t) { if ($t.Status -eq 'RanToCompletion') { [int]$t.Result.StatusCode } else { 0 } }; function Get-OwnProcess($n) { @() }
 function AgentJob-Fail($j, $m) { $j.stage = 'returning'; $j.error = $m }; function AgentJob-Done($j, $rels) { $j.files = $rels; $j.stage = 'returning' }
 $script:bad = 0
 function T($n, $c, $got = '') { if ($c) { "  ok   $n" } else { "  FAIL $n   $got"; $script:bad++ } }
@@ -55,6 +55,28 @@ try {
     Start-Switch 'image' 'gone'; [void](Until { Tick-Switch; $script:Switch.next = [DateTime]::MinValue; $script:Switch.stage -in 'done', 'error' } 8); T 'a model that is not there is an error with a reason' ($script:Switch.stage -eq 'error' -and $script:Switch.error) $script:Switch.stage
     $w = [Net.WebRequest]::Create("$EngineRoom/state".Replace($EngineRoom.Split('/')[3], '0' * 64)); $code = try { $w.GetResponse().Dispose(); 200 } catch { [int]$_.Exception.InnerException.Response.StatusCode }
     T 'nobody else gets in without the word' ($code -in 401, 403, 404) $code
+    # The agent's picture asked for twice, because no answer came the first time: one job.
+    $j = @{ mode = 'image'; image = @{ body = @{ prompt = 'only one of these'; width = 64; height = 48; batch_count = 1; sample_params = @{ sample_steps = 4 } }; meta = @{ mode = 'create' } }; profile = 'fast'; job = $null; stage = 'running'; nextPoll = [DateTime]::MinValue; files = @() }
+    AgentJob-Inside $j; $first = $j.job; $j.job = $null; $j.nextPoll = [DateTime]::MinValue; AgentJob-Inside $j
+    T 'an ask without an answer is not a second job' ($first -and $j.job -eq $first) "$first $($j.job)"
+    [void](Until { AgentJob-Inside $j; $j.nextPoll = [DateTime]::MinValue; $j.stage -ne 'running' } 40); T 'and is made' (@($j.files).Count -eq 1) $j.error
+    # Code's model after it. A model that can't load is tried once, and the agent hears why.
+    $starts = { @(Get-Content "$Root\llama.cpp\stand-in.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'starts' }).Count }
+    Set-StandIns $Root @{ refuse = 'CUDA error: out of memory' }; $n = & $starts
+    Start-Switch 'code' $null; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' }); T 'a model that can''t load is an error with its reason' ($script:Switch.stage -eq 'error' -and $script:Switch.error -match 'memory') "$($script:Switch.stage) $($script:Switch.error)"
+    1..8 | ForEach-Object { Tick-Switch; Start-Sleep -Milliseconds 250 }; T 'after one try' ((& $starts) - $n -eq 1) ((& $starts) - $n)
+    # The power button while Code's model loads: it stays off, however often the gateway looks.
+    Set-StandIns $Root @{ load_ms = 60000 }; Start-Switch 'code' $null; Tick-Switch; [void](Until { $InsideCache.at = [DateTime]::MinValue; (Inside-State)['stage'] -eq 'loading' })
+    [void](Inside-Ask 'POST' '/free' @{ force = $true }); $n = & $starts; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' } 10); $InsideCache.at = [DateTime]::MinValue
+    T 'a card that was freed stays free' ($script:Switch.stage -eq 'error' -and (Inside-State)['stage'] -eq 'off' -and (& $starts) -eq $n) "$($script:Switch.stage) $((Inside-State)['stage'])"
+    # The agent's job is stopped while its model comes back: the load ends.
+    Start-Switch 'code' $null; Tick-Switch; [void](Until { $InsideCache.at = [DateTime]::MinValue; (Inside-State)['stage'] -eq 'loading' }); Stop-Switch
+    T 'a load that nobody waits for any more ends' (Until { $InsideCache.at = [DateTime]::MinValue; (Inside-State)['stage'] -eq 'off' } 15) (Inside-State)['stage']
+    Set-StandIns $Root @{ load_ms = 200 }
+    # OpenCode takes the call and says nothing: looking at it again must not hold up the gateway.
+    $deaf = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $deaf.Start(); $Code = "http://127.0.0.1:$($deaf.LocalEndpoint.Port)"; $ReadyCache.Clear(); [void](Engine-Ready 'ws')
+    $t = [Diagnostics.Stopwatch]::StartNew(); 1..6 | ForEach-Object { [void](Engine-Ready 'ws'); Start-Sleep -Milliseconds 500 }; $deaf.Stop(); $Code = 'http://127.0.0.1:1'
+    T 'a workspace that hangs holds nothing up' ($t.Elapsed.TotalMilliseconds -lt 4000) "$([int]$t.Elapsed.TotalMilliseconds) ms"
     # A crash: no engine is left behind.
     Start-Switch 'llm' $null; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' })
     $mine = { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Root) }) }

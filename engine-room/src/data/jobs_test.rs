@@ -59,7 +59,8 @@ fn a_job_cut_off_while_loading_or_running_waits_again_at_its_place_but_not_for_e
         let mut d = h.open();
         for n in 1..=2 { ask(&d, n); }
         for round in 1..=3 {
-            d.move_job("j_00000001", state, |j| { let n = j.tries() + 1; j.body.insert("tries".into(), n.into()); }).unwrap().unwrap();
+            // A load is only counted once it was cut off.
+            d.move_job("j_00000001", state, |j| if state == State::Running { let n = j.tries() + 1; j.body.insert("tries".into(), n.into()); }).unwrap().unwrap();
             d = cut(&h, d);
             d.pick_up_jobs(None).unwrap();
             let j = d.job("j_00000001").unwrap().unwrap();
@@ -86,7 +87,7 @@ fn a_job_that_gives_way_goes_right_behind_the_other_and_that_is_no_crash() {
 fn cut_off_while_saving_it_is_in_the_gallery_once_or_made_again() {
     let (a, b) = ("2026-12/a.png", "2026-12/b.png");
     // What is on the disk: nothing, half of it, one of two, both. And whether it counts as made.
-    for (disk, made) in [(vec![], false), (vec![(a, "who")], false), (vec![(a, "whole a")], false), (vec![(a, "whole a"), (b, "")], false), (vec![(a, "whole a"), (b, "whole b")], true)] {
+    for (disk, made) in [(vec![], false), (vec![(a, "who")], false), (vec![(a, "whole a")], false), (vec![(a, "whole a"), (b, "")], false), (vec![(b, "whole b")], false), (vec![(a, "whole a"), (b, "who")], false), (vec![(a, "who"), (b, "whole b")], false), (vec![(a, "whole a"), (b, "whole b")], true)] {
         let h = home();
         let mut d = h.open();
         ask(&d, 1);
@@ -104,6 +105,17 @@ fn cut_off_while_saving_it_is_in_the_gallery_once_or_made_again() {
         assert_eq!(h.read("Studio/2026-12/other.png"), "somebody else's");
         assert_eq!(std::fs::read_to_string(h.0.join("Studio/gallery.jsonl")).map_or(0, |t| t.lines().count()), usize::from(made), "the old list has it too");
     }
+}
+#[test]
+fn another_program_that_writes_is_waited_for() {
+    let h = home();
+    let d = h.open();
+    let other = rusqlite::Connection::open(h.0.join("Data/northstar.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(600)); other.execute_batch("COMMIT").unwrap(); });
+    ask(&d, 1); // not refused at once
+    t.join().unwrap();
+    assert_eq!(ids(&d), ["1"]);
 }
 #[test]
 fn a_file_that_cant_be_read_now_is_no_reason_to_make_it_again() {
