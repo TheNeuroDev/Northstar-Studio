@@ -251,6 +251,9 @@ fn the_report_names_what_it_does_not_take() {
     File::options().write(true).open(h.0.join("Chats/c_normal0001.json")).unwrap().set_modified(UNIX_EPOCH - Duration::from_secs(100_000)).unwrap(); // a wrong clock
     let (t, ok) = import::run(h.places(), true).unwrap();
     for part in ["Not taken over (3)", "Chats\\c_normal0001.sync-conflict-2026", "Chats\\.trash\\c_normal0001 (1).json", "Studio\\gallery.sync-conflict", "the deleted ones: 1."] { assert!(ok && t.contains(part), "{part}: {t}"); }
+    import::run(h.places(), false).unwrap();
+    let copy = list(&h.0.join("Data/before")).unwrap().remove(0);
+    for f in ["Chats/c_normal0001.sync-conflict-20261212-101010-ABCDEFG.json", "Chats/.trash/c_normal0001 (1).json", "Studio/gallery.sync-conflict-20261212-101010-ABCDEFG.jsonl"] { assert!(copy.join(f).exists(), "{f}"); }
     let s = shut(h.0.join("Chats/c_normal0001.json"));
     assert!(import::run(h.places(), true).is_err());
     drop(s);

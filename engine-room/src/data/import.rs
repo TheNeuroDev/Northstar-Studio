@@ -25,7 +25,7 @@ fn copy(from: &Path, to: &Path, want: &dyn Fn(&str) -> bool) -> Res<usize> {
 }
 /// The full copy. The pictures, videos and songs of Studio are not in it: they stay where they are and nothing touches them.
 fn keep_all(p: &Places, to: &Path) -> Res<usize> {
-    let list = |n: &str| matches!(n, "gallery.jsonl" | "deleted.jsonl");
+    let list = |n: &str| n.contains(".jsonl"); // the lists, and copies of them
     let config = |n: &str| n.ends_with(".json");
     let n = copy(&p.chats, &to.join("Chats"), &|_| true)? + copy(&p.studio, &to.join("Studio"), &list)? + copy(&p.config, &to.join("config"), &config)?;
     Ok(n + copy(&p.voices, &to.join("cloned voices"), &|_| true)?) // an uninstall of today's version deletes them
