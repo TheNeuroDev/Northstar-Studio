@@ -11,7 +11,7 @@ pub async fn keep(door: Arc<Door>, port: u16, ready: tokio::sync::oneshot::Sende
         let begun = Instant::now();
         let script = door.settings.root.join("gateway.ps1");
         let mut c = tokio::process::Command::new(if cfg!(windows) { "powershell.exe" } else { "pwsh" });
-        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).env("NORTHSTAR_DOOR_KEY", &door.key).stdin(std::process::Stdio::null()).kill_on_drop(true);
         platform::hide(&mut c);
         match c.spawn() {
             Ok(mut child) => {

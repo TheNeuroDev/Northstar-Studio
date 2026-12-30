@@ -136,8 +136,9 @@ fn account(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool)
         Trace::Ssh => Ok(Caller::Owner),
         Trace::User { id, .. } if rules.own_user.as_ref() == Some(id) => Ok(Caller::Owner),
         Trace::User { id, .. } if rules.agent_user.as_ref() == Some(id) => Ok(Caller::Agent),
-        // With the agent's account set up, a program whose account can't be read may be the agent: it gets no more than that.
-        Trace::Unreadable { .. } if rules.agent_user.is_some() && !rules.other_users => Ok(Caller::Agent),
+        // With the agent's account set up, a program whose account can't be read may be the agent: it gets no more than that,
+        // allowOtherWindowsUsers or not.
+        Trace::Unreadable { .. } if rules.agent_user.is_some() => Ok(Caller::Agent),
         Trace::User { program, .. } | Trace::Unreadable { program } => if rules.other_users { Ok(Caller::Other) } else { Err(no(OTHER_USER, format!("another account or a system program ({program})"))) },
         Trace::NoOne => Err(no("Northstar could not tell which program is asking. Try again.", "no program holds this connection")),
         // Not on this system yet: what tailscale serve adds still counts, so another tailnet account stays out.

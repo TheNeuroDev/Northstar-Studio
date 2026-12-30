@@ -62,7 +62,7 @@ try {
     $r = Ask nsagent POST '/gw/notify/send'; Say ($r -match '\|503$') 'but reaches its own few addresses' $r
 
     # Its tricks: the tailnet name with a made-up login, Tailscale's program name, and the owner's port number.
-    $me = 'Tailscale-User-Login: friend@example.test'; $far = 'X-Forwarded-For: 100.64.0.9'
+    $me = 'Tailscale-User-Login: friend@example.test'; $far = 'X-Forwarded-For: 203.0.113.9'
     $r = Ask nsagent GET '/gw/whoami' @($tail, $me, $far); Say ($r -match '\|403$') 'a made-up Tailscale login does not help it' $r
     $r = Ask nsagent GET '/gw/whoami' @($tail, $me, $far) 1250 "$dir\tailscaled.exe"; Say ($r -match '\|403$') 'nor does calling itself tailscaled.exe' $r
     $c = New-Object Net.Sockets.TcpClient('127.0.0.1', 1250); $port = $c.Client.LocalEndPoint.Port

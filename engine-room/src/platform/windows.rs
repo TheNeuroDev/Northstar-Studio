@@ -9,7 +9,7 @@ use windows::{
         Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
         System::{
             Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
-            JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject},
+            JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject},
             Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
             Threading::{GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject},
         },
@@ -133,7 +133,8 @@ pub fn trace(e: Ends) -> Trace {
 pub fn own_user() -> Option<String> { user_of(unsafe { GetCurrentProcess() }) }
 pub fn tailscale() -> Option<PathBuf> { std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Tailscale\\tailscale.exe")).filter(|p| p.is_file()) }
 
-/// Programs put in here end when this one does, however it ends.
+/// Programs put in here end when this one does, however it ends. What they start does not: a model that is loaded stays
+/// loaded when the gateway restarts, as before.
 pub struct Together(Owned);
 unsafe impl Send for Together {}
 unsafe impl Sync for Together {}
@@ -142,7 +143,7 @@ impl Together {
         unsafe {
             let job = Owned(CreateJobObjectW(None, PCWSTR::null()).ok()?);
             let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
             SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const i).cast(), size_of_val(&i) as u32).ok()?;
             Some(Together(job))
         }

@@ -123,15 +123,19 @@ fn main() -> ExitCode {
 async fn run(a: Args) -> Result<(), String> {
     if !a.root.join("web").join("index.html").is_file() { return Err(format!("{} is not Northstar's Engine folder", a.root.display())); }
     // Port 0: any free one (the tests).
-    let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, a.port)).await.map_err(|e| format!("port {}: {e}", a.port))?;
+    let mut v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, a.port)).await;
+    for _ in 0..12 { if v4.is_ok() { break; } tokio::time::sleep(Duration::from_millis(250)).await; v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, a.port)).await; } // the last one may still be closing
+    let v4 = v4.map_err(|e| format!("port {}: {e}", a.port))?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
     let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await.ok(); // localhost can mean this one: without it Windows waits first
     let behind = a.beside.unwrap_or(if port == 1240 { 1241 } else { port.wrapping_add(1).max(1024) });
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|e| e.to_string())?;
     let key = sha256_hex(&raw);
-    let secrets = a.root.join("secrets");
-    std::fs::create_dir_all(&secrets).and_then(|()| std::fs::write(secrets.join("door-key.txt"), &key)).map_err(|e| format!("secrets\\door-key.txt: {e}"))?;
+    if a.beside.is_some() { // the gateway this program starts gets the key from it directly; one that runs already looks here
+        let secrets = a.root.join("secrets");
+        std::fs::create_dir_all(&secrets).and_then(|()| std::fs::write(secrets.join("door-key.txt"), &key)).map_err(|e| format!("secrets\\door-key.txt: {e}"))?;
+    }
     let mut http = HttpConnector::new();
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
@@ -142,19 +146,20 @@ async fn run(a: Args) -> Result<(), String> {
     });
     settings::refresh_owner(&door.settings).await; // before the first request
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
-    println!("listening on {port}");
     let app = Router::new().fallback(enter).with_state(door.clone());
+    // Until the gateway answers, a page that is opened waits for it instead of showing an error.
+    if a.beside.is_none() {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(gateway::keep(door, behind, tx));
+        if !rx.await.unwrap_or(false) { return Err("the gateway did not come up behind the front door".into()); }
+    }
     for l in [Some(v4), v6].into_iter().flatten() {
         let app = app.clone();
         tokio::spawn(async move { let _ = axum::serve(l, app.into_make_service_with_connect_info::<Conn>()).await; });
     }
     let gone = async { match a.parent { Some(p) => { let _ = tokio::task::spawn_blocking(move || platform::wait_for_end(p)).await; } None => std::future::pending().await } };
     let stop = async { let _ = tokio::signal::ctrl_c().await; };
-    if a.beside.is_none() {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        tokio::spawn(gateway::keep(door, behind, tx));
-        if !rx.await.unwrap_or(false) { return Err("the gateway did not come up behind the front door".into()); }
-    }
+    println!("listening on {port}");
     tokio::select! { () = gone => log::line("what started it has ended: ending too"), () = stop => {} }
     Ok(())
 }
