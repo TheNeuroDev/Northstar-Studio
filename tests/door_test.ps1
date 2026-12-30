@@ -40,9 +40,10 @@ try {
     $door = (Children $g.proc.Id 'northstar.exe')[0]
     [void](Ask "$b/gw/code/new" POST $page '{"name":"Big files"}'); $file = "$($g.tmp)\big.bin"
     $f = [IO.File]::Create($file); $junk = New-Object byte[] 1048576; (New-Object Random 1).NextBytes($junk); foreach ($i in 1..300) { $f.Write($junk, 0, $junk.Length) }; $f.Close()
+    $was = [Math]::Round((Get-Process -Id $door.ProcessId).PeakWorkingSet64 / 1MB)   # the 12 MB chat above: with the data in the store the program reads it itself
     $r = & curl.exe -s -w '|%{http_code}' -X POST -H "Origin: $b" -H 'Content-Type: application/octet-stream' -H 'Expect:' -T $file "$b/gw/code/upload?project=Big%20files&path=big.bin"
     $there = "$($g.tmp)\Code\Big files\big.bin"; Say ($r -match '\|200$' -and (Test-Path $there) -and (Get-FileHash $there).Hash -eq (Get-FileHash $file).Hash) 'an upload of 300 MB arrives as it was' $r
-    $peak = [Math]::Round((Get-Process -Id $door.ProcessId).PeakWorkingSet64 / 1MB); Say ($peak -lt 90) "the program needed $peak MB at most" $peak
+    $peak = [Math]::Round((Get-Process -Id $door.ProcessId).PeakWorkingSet64 / 1MB); Say ($peak -lt 90 -or ($peak - $was -lt 30 -and $peak -lt 150)) "the program needed $peak MB at most ($was before the upload)" "$peak, $was before the upload"
 
     # The gateway stops: the program starts it again. Until then the page still opens.
     $inner = (Children $door.ProcessId 'powershell.exe')[0]
