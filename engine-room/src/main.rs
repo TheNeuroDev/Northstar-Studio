@@ -227,7 +227,7 @@ async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str
     let mut http = HttpConnector::new();
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
-    let http = Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(4)).build(http);
+    let http = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(0).build(http); // a connection for each question: an engine may close one it has answered on just as the next question goes out, and what was asked can't be sent twice
     let open = gateway::code_opener(a.root.clone(), inside.model(), inside.key.clone());
     let (e, heard) = engines::Engines::start(a.root.clone(), data, http, card, watts, open).map_err(|e| e.0)?;
     Ok((e, inside, l, heard))
