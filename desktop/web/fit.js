@@ -62,7 +62,7 @@ const Suggest = (() => {
   // so there it comes back after eight seconds (that server refuses the same file twice).
   const OPEN = new Set(['waiting', 'looking', 'getting', 'checking', 'finishing', 'paused']);
   const going = new Map(); let list = null, off = null;   // what was pressed -> { id, at }; at 0: still asking
-  function paint(b) { const g = going.get(b.dataset.get); b.disabled = !!g || !!b.dataset.off; b.textContent = !g ? b.dataset.text : g.at ? 'Downloading' : 'Starting…'; }
+  function paint(b) { const g = going.get(b.dataset.get); b.disabled = !!g || !!b.dataset.off; b.textContent = !g ? b.dataset.text : g.at ? 'Downloading' : 'Starting…'; b.setAttribute('aria-label', `${b.textContent === 'Try anyway' ? 'Try anyway: download' : b.textContent} ${b.dataset.name}`); }
   const paintAll = () => { for (const b of $$('[data-get]')) paint(b); };
   function check() {
     for (const [k, g] of going) {
@@ -84,8 +84,8 @@ const Suggest = (() => {
   }
   // key: what it gets, the same one in every list. text: "Download", "Get" or "Try anyway".
   function button(key, text, name, fn, primary) {
-    const b = el('button', primary ? 'btn primary' : 'btn'); b.type = 'button'; b.dataset.get = key; b.onclick = fn;
-    b.say = t => { b.dataset.text = t; b.setAttribute('aria-label', `${t === 'Try anyway' ? 'Try anyway: download' : t} ${name}`); paint(b); };
+    const b = el('button', primary ? 'btn primary' : 'btn'); b.type = 'button'; b.dataset.get = key; b.dataset.name = name; b.onclick = fn;
+    b.say = t => { b.dataset.text = t; paint(b); };
     b.say(text); return b;
   }
   const verb = (state, good = 'Download') => state === 'slowly' || state === 'no' ? 'Try anyway' : good;

@@ -81,10 +81,10 @@ const Models = (() => {
   // "Press again to stop". Which buttons there are: the server's `can`. A download of an older server has only Cancel.
   const Down = (() => {
     const box = $('#mdDownloads'), rows = new Map(), says = el('div', 'sr-only'), note = el('small', 'md-note', 'The connection to your computer dropped. Trying again…');
-    says.setAttribute('role', 'status'); box.before(says);
+    says.setAttribute('role', 'status'); sheet.append(says);
     const OPEN = ['waiting', 'looking', 'getting', 'checking', 'finishing'], NAMES = { chat: 'Chat', code: 'Code' };
     const ACTS = { pause: ['Pause', 'Pausing…'], 'go-on': ['Go on', 'Going on…'], stop: ['Stop', 'Stopping…'], clear: ['Clear', 'Clearing…'] };
-    const open = d => OPEN.includes(d.state), of = d => d.bytes ? `${size(d.have || 0)} of ${size(d.bytes)}` : d.have ? size(d.have) + ' so far' : '';
+    const open = d => OPEN.includes(d.state), of = d => d.bytes ? (d.have ? `${size(d.have)} of ` : '') + size(d.bytes) : d.have ? size(d.have) + ' so far' : '';
     const left = s => s < 60 ? 'less than a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} hours left`;
     const dot = (...bits) => bits.filter(Boolean).join(' · ');
     function words(d) {
