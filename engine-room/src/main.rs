@@ -61,7 +61,8 @@ impl Connected<IncomingStream<'_, AtOnce>> for Conn {
     }
 }
 
-async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Conn>, req: Request) -> Response<Body> {
+async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Conn>, mut req: Request) -> Response<Body> {
+    req.extensions_mut().insert(data::chats::Turn::next());
     let mut r = handle(&door, &conn, req).await;
     let h = r.headers_mut();
     // No other site may show these pages in a frame (a hidden Delete), and links out carry no address of this computer.

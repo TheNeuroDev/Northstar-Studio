@@ -114,3 +114,44 @@ async fn many_devices_at_once() {
     for a in all { assert_eq!(a.await.unwrap(), 200); }
     assert_eq!((r.get("/gw/memory").await.1["items"].as_array().unwrap().len(), r.get("/gw/chats").await.1["chats"].as_array().unwrap().len()), (20, 20));
 }
+/// A chat with photos is on its way from a slow phone, and is saved again without them meanwhile: the later one stays, although the first
+/// one is only whole after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_save_never_wins_over_a_later_one() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let r = room();
+    let save = |n: usize, text: &str| json!({ "id": "c_order0001", "updated": n, "messages": [{ "id": format!("m{n}"), "role": "user", "text": text }] }).to_string();
+    for deleted in [false, true] {
+        let first = save(1, &"with photos ".repeat(50_000));
+        let mut slow = tokio::net::TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+        slow.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{0}\r\nOrigin: http://127.0.0.1:{0}\r\nConnection: close\r\nContent-Length: {1}\r\n\r\n", r.port, first.len()).as_bytes()).await.unwrap();
+        slow.write_all(&first.as_bytes()[..1000]).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await; // it is surely in by now
+        if deleted { r.post("/gw/chats/delete", json!({ "ids": ["c_order0001"] })).await; } else { assert_eq!(r.ask("POST", "/gw/chats/save", &[], save(2, "without")).await.0, 200); }
+        slow.write_all(&first.as_bytes()[1000..]).await.unwrap();
+        let mut answer = String::new();
+        slow.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        let (code, v) = r.get("/gw/chats/c_order0001").await;
+        assert!(if deleted { code == 404 } else { v["updated"] == 2 && v["messages"][0]["text"] == "without" }, "{code} {}", v["updated"]);
+    }
+}
+/// The same new pictures in three saves at once: all are answered, and every chat is whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn the_same_new_picture_in_saves_at_once() {
+    let r = std::sync::Arc::new(room());
+    for i in 0..12 {
+        let photo = format!("data:image/png;base64,{}", "QUJD".repeat(700_000 + i));
+        let chat = |k: usize| json!({ "id": format!("c_both{i:03}{k}"), "messages": [{ "role": "user", "text": "", "images": [photo] }] });
+        let l: Vec<_> = (0..3).map(|k| { let (r, c) = (r.clone(), chat(k).to_string()); tokio::spawn(async move { r.ask("POST", "/gw/chats/save", &[], c).await.0 }) }).collect();
+        for t in l { assert_eq!(t.await.unwrap(), 200); }
+        for k in 0..3 { assert_eq!(r.get(&format!("/gw/chats/c_both{i:03}{k}")).await.1, chat(k)); }
+    }
+}
+/// The old gateway doesn't tell capital letters apart. It must not answer here: it would change the old files behind the store's back.
+#[tokio::test(flavor = "multi_thread")]
+async fn capital_letters_reach_the_store_too() {
+    let r = room();
+    assert_eq!(r.post("/GW/Chats/Save", json!({ "id": "c_CapItal01", "title": "T" })).await.0, 200);
+    assert_eq!((r.get("/Gw/chats/c_CapItal01").await.1["title"].clone(), r.get("/GW/CHATS").await.1["chats"][0]["id"].clone(), r.get("/gw/chats/c_capital01").await.0), (json!("T"), json!("c_CapItal01"), 404));
+}
