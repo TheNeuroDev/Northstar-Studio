@@ -108,7 +108,7 @@ Check 'also when it does not say what it is a repack of (ModelScope never does)'
 $fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['tags'] = @("base_model:quantized:$big"); $fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['cardData'] = @{ license = 'apache-2.0' }; $p9 = & $k9
 Check 'a repack that states a freer license than its original does not get it' ($p9.nc -and $p9.license -eq 'flux-non-commercial-license')
 $fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['cardData'] = @{}; $fakeRepos.Remove($big); $p9 = & $k9
-Check 'an original that can''t be read leaves the license open, and the pick stays' ($p9 -and -not $p9.nc -and $p9.license -eq '')
+Check 'an original that can''t be read leaves the license open, and the pick stays' ($p9 -and -not $p9.nc -and -not $p9.license)
 Check 'a license of its own stays when the original is not known' ($q8.license -eq 'apache-2.0' -and -not $q8.nc)
 Check 'no rating from anyone is kept or sent' (-not @($rules['families'] | Where-Object { $_.ContainsKey('score') }).Count -and -not $r.families[0].Contains('score'))
 
