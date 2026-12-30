@@ -73,6 +73,8 @@ impl Room {
     }
     async fn stream(&self, id: &str, from: usize) -> Vec<String> { let v = self.get(&format!("/gw/llm/stream/{id}?from={from}&c=p1")).await.1; v.as_str().unwrap_or_else(|| panic!("{v}")).lines().filter(|l| l.starts_with("data:")).map(str::to_string).collect() }
     fn log(&self) -> String { std::fs::read_to_string(self.r.0.join("logs/front-door.log")).unwrap_or_default() }
+    /// Until the model itself has begun with that many answers: one that is stopped before never reaches it, and nothing is there to be told.
+    async fn heard(&self, n: usize) { for _ in 0..400 { if self.did("answers") >= n { return; } tokio::time::sleep(Duration::from_millis(25)).await; } panic!("the model never began: {:?}", self.r.log()); }
     fn did(&self, what: &str) -> usize { self.r.log().iter().filter(|l| l.contains(what)).count() }
     /// The door for programs: its port, the key that they have, and the start of the gateway's own addresses.
     fn inside(&self) -> (u16, String, String) {
@@ -220,6 +222,7 @@ async fn a_job_survives_a_crash_and_is_made_once() {
     let mut l: Vec<String> = g["items"].as_array().unwrap().iter().map(|e| e["prompt"].as_str().unwrap().into()).collect();
     l.sort();
     assert_eq!(l, ["p1", "p2", "p3"]);
+    assert_eq!(g["items"][0]["seed"], "3", "as text: a browser would round a long number");
 }
 async fn begin(m: &Room, id: &str, chat: &str) -> u16 { m.ask("POST", &format!("/gw/llm/start?id={id}"), &[("x-northstar-chat", chat)], json!({ "stream": true, "messages": [{ "role": "user", "content": "hi" }] })).await.0 }
 #[tokio::test(flavor = "multi_thread")]
@@ -237,14 +240,14 @@ async fn an_answer_goes_on_without_the_page() {
     m.r.do_this(&json!({ "words": 2000, "word_ms": 60 }));
     // The same chat asks again: the older answer ends. Another chat's goes on.
     begin(&m, "s_bbbbbbbbbb", "c_chat0001").await;
-    m.until("/gw/status", "it writes", |s| s["answering"] == 1).await;
+    m.heard(2).await;
     begin(&m, "s_cccccccccc", "c_chat0001").await;
     assert!(m.stream("s_bbbbbbbbbb", 0).await.len() < 1000);
     // Stop is stop, also for the model.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    m.heard(3).await;
     m.post("/gw/llm/stop", json!({ "id": "s_cccccccccc" })).await;
     assert!(m.stream("s_cccccccccc", 0).await.last().unwrap().ends_with("[DONE]"));
-    for _ in 0..40 { if m.did("hung up") >= 2 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    for _ in 0..200 { if m.did("hung up") >= 2 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
     assert!(m.did("hung up") >= 2, "the model was told to stop");
     // A crash in the middle: what was written is kept, and says so.
     begin(&m, "s_dddddddddd", "c_chat0002").await;
@@ -343,4 +346,53 @@ async fn the_door_for_programs() {
     assert_eq!(m.post("/llm/v1/chat/completions", json!({ "stream": false })).await.1["choices"][0]["message"]["content"], "a title");
     m.crash_and_start();
     assert_eq!(m.inside().1, key, "the key that OpenCode's settings hold stays right");
+}
+/// The engines can't be run from here at this start: the old gateway does it, says so, and nobody has to switch back.
+#[tokio::test(flavor = "multi_thread")]
+async fn when_the_engines_cant_start_the_old_way_goes_on() {
+    let mut m = room(json!({})).await;
+    m.door.kill().unwrap();
+    m.door.wait().unwrap();
+    let key = m.r.0.join("secrets/model-key.txt");
+    std::fs::remove_file(&key).unwrap();
+    std::fs::create_dir(&key).unwrap();
+    (m.door, m.port) = start(&m.r, &m.to, m.old_port);
+    assert_eq!(m.get("/gw/energy").await.1["old"], "/gw/energy", "the old gateway answers");
+    assert_eq!(m.get("/api/v1/engines").await.0, 404, "how mode.ps1 knows that the engines are its own");
+    let d = m.get("/api/v1/data").await.1;
+    assert!(d["notices"][0].as_str().is_some_and(|t| t.contains("the old way for now")), "{d}");
+}
+/// A page and a program of the old gateway can take back what they wait for. The same job asked for twice is one.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_waits_can_take_it_back() {
+    let m = room(json!({ "job_ms": 60_000 })).await;
+    m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("long")).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "it runs", |v| v["status"] == "generating").await;
+    let wish = async || { tokio::time::sleep(Duration::from_millis(200)).await; m.get("/api/v1/engines").await.1["wish"].clone() };
+    m.post("/gw/use", json!({ "engine": "voice", "page": "p1" })).await;
+    assert_eq!(wish().await["engine"], "voice");
+    m.post("/gw/use", json!({ "cancel": true, "page": "p2" })).await;
+    assert_eq!(wish().await["engine"], "voice", "another page has no say in it");
+    m.post("/gw/use", json!({ "cancel": true, "page": "p1" })).await;
+    assert_eq!(wish().await, Value::Null);
+    m.gateway("POST", "/use", json!({ "engine": "code", "holder": "agent" })).await;
+    assert_eq!(wish().await["engine"], "code");
+    m.gateway("POST", "/use", json!({ "cancel": true, "holder": "agent" })).await;
+    assert_eq!(wish().await, Value::Null);
+    let ask = json!({ "id": "j_agent0001", "kind": "image", "ask": picture("for the agent"), "meta": { "profile": "fast", "mode": "create" } });
+    for _ in 0..2 { assert_eq!(m.gateway("POST", "/job", ask.clone()).await.1["id"], "j_agent0001"); }
+    assert_eq!(m.get("/api/v1/jobs").await.1["jobs"].as_array().unwrap().len(), 2);
+}
+/// A program (or a phone on a bad line) that sends half a question and stops: the model is not kept for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn half_a_question_holds_nothing() {
+    use std::io::Write;
+    let m = room(json!({})).await;
+    let (port, key, _) = m.inside();
+    m.gateway("POST", "/use", json!({ "engine": "code" })).await;
+    for _ in 0..200 { if m.gateway("GET", "/state", Value::Null).await.1["stage"] == "ready" { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let half = |port: u16, path: &str, more: &str| { let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap(); write!(c, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}Content-Type: application/json\r\nContent-Length: 900\r\n\r\n{{\"stream\":").unwrap(); c };
+    let _open = (half(port, "/v1/chat/completions", &format!("Authorization: Bearer {key}\r\n")), half(m.port, "/llm/v1/chat/completions", &format!("Origin: http://127.0.0.1:{}\r\n", m.port)));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(m.gateway("GET", "/state", Value::Null).await.1["answering"], 0);
 }
