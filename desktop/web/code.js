@@ -374,8 +374,7 @@ const Code = (() => {
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
     const grid = $('#projGrid'); grid.innerHTML = '';
-    const nb = el('button', 'proj new'); nb.type = 'button'; nb.innerHTML = `<span class="ic">${IC.plus}</span><div><b>New project</b><small>empty, from files, or GitHub</small></div>`;
-    nb.onclick = newProject; grid.append(nb);
+    if (data && !(data.projects || []).length) grid.innerHTML = '<div class="pane-empty"><b>No projects yet</b>New project makes the first one.</div>';
     for (const p of (data && data.projects) || []) {
       const a = el('a', 'proj'); const pu = projUrl(p); if (pu) { a.href = pu; a.target = '_blank'; a.rel = 'noopener'; }
       // A plain click opens it in the embedded workspace; Ctrl/middle-click still gets a new tab.
@@ -787,6 +786,7 @@ const Code = (() => {
     $('#agWebsearch').checked = ag.websearch; $('#agWebfetch').checked = ag.webfetch; $('#agFetchFree').checked = ag.webfetch_ask === false; $('#agFetchFreeRow').hidden = !ag.webfetch; $('#agBash').checked = ag.bash === 'allow'; $('#agExplain').checked = ag.explain !== false; $('#agNoFence').checked = ag.fence === false;
     $('#agHabits').checked = ag.habits !== false; $('#agBigJobs').checked = ag.bigjobs !== false; $('#agLoop').checked = ag.loopguard !== false; $('#agFresh').checked = ag.freshsummary !== false;
     $('#agLoopReads').value = ag.loop_reads || 3; $('#agLoopCompactions').value = ag.loop_compactions || 3; $('#agLoopLimits').hidden = ag.loopguard === false;
+    $('#agMcpShare').value = ag.mcp_share ?? 5;
     $('#agAboutPc').checked = ag.aboutpc !== false; $('#agPastChats').checked = ag.pastchats !== false; $('#agStudio').checked = ag.studio !== false;
     // The wall: with the agent user set up (tools\setup-agent-user.ps1) Windows keeps the agent in the Code folder.
     const wall = !!ag.sandbox, open = ag.fence === false;
@@ -815,8 +815,10 @@ const Code = (() => {
       rm.onclick = () => { if (rm.classList.contains('armed')) agSave({ folders: folders.filter((_, j) => j !== i) }); else { rm.classList.add('armed'); rm.title = 'Tap again to remove'; setTimeout(() => rm.classList.remove('armed'), 2600); } };
       l.append(sp, w, el('span', 'switch')); row.append(l, rm); fl.append(row);
     });
+    // What an add-on's tools take of the model's context, as Code last measured it (tools\northstar-tools.js).
+    const toolSize = t => !t ? '' : `${t.tools} tool${t.tools === 1 ? '' : 's'}, about ${(+(+t.tokens).toPrecision(t.tokens < 1000 ? 2 : 3)).toLocaleString('en-US')} tokens` + (t.shown ? ' in every message' : ': over your limit, so the model searches for them');
     const gh = $('#agGithub'); gh.checked = ag.github && ag.github_token;
-    $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only. · token set'
+    $('#agGithubNote').textContent = ag.github_token ? 'Read repos, files, issues and PRs without cloning. Read-only. · token set' + (ag.github && ag.github_tools ? ' · ' + toolSize(ag.github_tools) : '')
       : 'Read repos, files, issues and PRs without cloning. Read-only. Needs a GitHub token: switching it on asks for one.';
     $('#agGithubKey').hidden = !ag.github_token;
     const box = $('#agMcp'); box.innerHTML = '';
@@ -824,7 +826,7 @@ const Code = (() => {
     for (const x of ag.mcp || []) {
       const row = el('div', 'ag-row'), l = el('label', 'toggle'), s = el('span');
       const where = x.kind === 'local' ? 'Program on this computer: ' + (x.command || '') : (x.host || 'remote');
-      s.append(el('b', null, x.title || x.name), el('small', null, [where, x.asks ? 'asks before each use' : '', x.token ? 'key set' : ''].filter(Boolean).join(' · ')));
+      s.append(el('b', null, x.title || x.name), el('small', null, [where, x.asks ? 'asks before each use' : '', x.token ? 'key set' : '', x.enabled ? toolSize(x.tools) : ''].filter(Boolean).join(' · ')));
       const i = el('input'); i.type = 'checkbox'; i.checked = x.enabled;
       i.onchange = async () => { if (i.checked && !await askOutside(x.title || x.name, x.host || 'a program on this computer')) { i.checked = false; return; } agSave({ mcp: { [x.name]: i.checked } }); };
       const rm = el('button', 'icon-btn ag-rm'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + (x.title || x.name)); rm.innerHTML = IC.x;
@@ -986,6 +988,7 @@ const Code = (() => {
   for (const [id, key] of [['#agLoopReads', 'loop_reads'], ['#agLoopCompactions', 'loop_compactions']]) {
     $(id).onchange = e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 99) agSave({ [key]: n }); else { toast('Use a whole number from 1 to 99.', 'error'); renderAgent(); } };
   }
+  $('#agMcpShare').onchange = e => { const n = Number(e.target.value); if (e.target.value !== '' && Number.isInteger(n) && n >= 0 && n <= 100) agSave({ mcp_share: n }); else { toast('Use a whole number from 0 to 100.', 'error'); renderAgent(); } };
   $('#agAboutPc').onchange = e => agSave({ aboutpc: e.target.checked });
   $('#agPastChats').onchange = e => agSave({ pastchats: e.target.checked });
   // The gateway reads this switch on every job, so it needs no workspace restart.

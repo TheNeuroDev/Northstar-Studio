@@ -32,6 +32,7 @@ export default {
     await ctx.tool.transform((editor) => {
       editor.add({
         name: TOOL,
+        options: { codemode: false },   // in the model's own tool list; without it OpenCode 2 hides the tool behind a search
         description: 'Make an image, speech (text to speech) or music with Northstar\'s Studio models. The job runs after you end your turn: ' +
           'you are unloaded meanwhile, the result lands in this project\'s studio/ folder, and you get a message with the file names and your note, then carry on. ' +
           'Use it only when the user wants such media made. One call per job; queue several by calling it several times.',

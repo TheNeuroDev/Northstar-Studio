@@ -4,7 +4,8 @@
 // gateway (gw\search.ps1), which takes these two requests from the agent's Windows user only while the setting and
 // Code's Web search / Read web pages switches allow them. The gateway's helper searches through SearXNG on this PC and
 // opens pages with no cookies or JavaScript, both sent out through Tor (or the route the user picked). Whether each call
-// asks the user first is OpenCode's permission for the tool (mode.ps1: 'preview' in config\search.json).
+// asks the user first is OpenCode's permission for the tool (mode.ps1: 'preview' in config\search.json). OpenCode does not
+// look at that rule for a plugin's tool by itself (checked on 2.5.1), so approve() below asks before anything goes out.
 const GATEWAY = 'http://127.0.0.1:1240';   // the gateway's fixed port (gateway.ps1 $Port)
 const WAIT_MS = 90000;                     // the helper starting (Tor can take up to a minute the first time)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -47,21 +48,28 @@ export async function open(url, fetchImpl = fetch, wait, pause) {
   return head + '\n\n' + (data.text || '(no text on this page)') + (data.truncated ? '\n\n(The page was longer: only the start is shown.)' : '');
 }
 
+// The approve card, when the tool's rule says 'ask'. Refused: it throws, and nothing has gone out. Without 'save' the card
+// offers no "Allow always": the user's switch says each search is shown.
+const approve = (ctx, action, what, input, c) => ctx.permission.assert({ sessionID: c.sessionID, agent: c.agent, action, resources: [what], metadata: { input },
+  source: { type: 'tool', messageID: c.messageID, id: c.id } });
+
 export default {
   id: 'northstar-search',
   async setup(ctx) {
     await ctx.tool.transform((editor) => {
       editor.add({
         name: 'web_search',
+        options: { codemode: false },   // in the model's own tool list; without it OpenCode 2 hides the tool behind a search
         description: "Search the web privately (the user's own search engine, sent out through Tor). Returns titles, addresses and short snippets. The search engines still see the words, so never put the user's name, personal details, keys or private code in a query: keep it to the topic.",
         input: { type: 'object', properties: { query: { type: 'string', description: 'A short search query about the topic, a few words.' } }, required: ['query'], additionalProperties: false },
-        execute: async (input) => ({ content: await search(input && input.query) }),
+        execute: async (input, c) => { await approve(ctx, 'web_search', input.query, input, c); return { content: await search(input.query) }; },
       });
       editor.add({
         name: 'web_fetch',
+        options: { codemode: false },
         description: "Read one web page privately as plain text (no cookies, no JavaScript, sent out through Tor). For pages from search results or links the user gave. The site still sees the address, so never put the user's details or private text in it.",
         input: { type: 'object', properties: { url: { type: 'string', description: 'The full http or https address.' } }, required: ['url'], additionalProperties: false },
-        execute: async (input) => ({ content: await open(input && input.url) }),
+        execute: async (input, c) => { await approve(ctx, 'web_fetch', input.url, input, c); return { content: await open(input.url) }; },
       });
     });
   },

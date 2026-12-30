@@ -4,7 +4,8 @@
 //   node tests\page_start_e2e.js [--shots]   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
 // Checks, on every frame from the first one: your color is on, and the star loading screen stands in for the page until the
 // status, the gallery (Studio), the chats (Chat) or the projects (Code) are in; a gateway that answers 503, or never answers
-// a list, doesn't keep the loading screen up; no script errors.
+// a list, doesn't keep the loading screen up; the star turns 45 degrees right, back, 45 left, back, on the spot (still with
+// reduced motion); no script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path'), http = require('http');
@@ -68,6 +69,16 @@ const WATCH = () => { window.__f = []; const t0 = performance.now();
         check(f.length > 10 && !plain.length, `${sz} ${view}: your color from the first frame (${plain.length} of ${f.length} frames in other colors)`);
         check(f[0].up && f[0].mark === RGB && !empty.length && gone, `${sz} ${view}: the star stands in for the page until your own things are in, at ${gone} ms (status ${told} ms, list ${(f.find(x => x.data[view]) || {}).t} ms; ${empty.length} empty frames)`);
         check(!errs.length, `${sz} ${view}: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
+      }
+      {   // The star's turn, read at fixed moments of its animation. Its own middle must not move: a wrong turning point makes it wobble.
+        const turn = async motion => { mode = 'stuck'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: motion }), page = await ctx.newPage(); await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForSelector('.splash svg path', { state: 'attached' });
+          const r = await page.evaluate(() => { const svg = document.querySelector('.splash svg'), a = svg.getAnimations()[0]; if (!a) return []; a.pause(); const D = a.effect.getComputedTiming().duration;
+            return [0, .125, .25, .5, .75, .875, .9999].map(k => { a.currentTime = D * k; const s = getComputedStyle(svg), m = new DOMMatrix(s.transform), b = svg.querySelector('path').getBoundingClientRect(); return { k, deg: Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI), x: b.x + b.width / 2, y: b.y + b.height / 2, D }; }); });
+          await ctx.close(); return r; };
+        const t = await turn('no-preference'), deg = t.map(x => x.deg), off = Math.max(...t.map(x => Math.hypot(x.x - t[0].x, x.y - t[0].y)));
+        check(deg[0] === 0 && deg[1] > 0 && deg[2] === 45 && deg[3] === 0 && deg[4] === -45 && deg[5] < 0 && deg[6] === 0, `${sz}: the star turns right, center, left, center (${deg.join(', ')} degrees, ${t[0].D / 1000} s)`);
+        check(off < 0.5, `${sz}: and stays on the spot (moves ${off.toFixed(2)} px)`);
+        const still = await turn('reduce'); check(!still.length || still.every(x => x.deg === 0) || still[0].D < 1, `${sz}: still with reduced motion`);
       }
       const down = await visit('down', 'studio', 'down');
       check(down.told && down.gone - down.told < 1500, `${sz}: gateway answers 503: the page shows at once instead of loading on (${down.gone - down.told} ms after the answer)`);

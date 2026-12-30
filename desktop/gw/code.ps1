@@ -586,7 +586,7 @@ function Rename-CodeProject($from, $to) {
 }
 
 # ---------------- Code settings: what the agent may do (C:\Northstar\Engine\config\code-settings.json, llm-config.ps1) ----------------
-#   GET  /gw/code/settings   {websearch, webfetch, webfetch_ask, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token}],
+#   GET  /gw/code/settings   {websearch, webfetch, webfetch_ask, bash, explain, fence, github, github_token, mcp:[{name, enabled, kind, host, builtin, asks, token, tools:{tools, tokens, shown}|null}], mcp_share, github_tools,
 #                             catalog:[{id, title, about, sends, who, added}], skills:[{name, source, editable, overrides, description}], workspace}
 #   POST /gw/code/settings   {websearch?, webfetch?, webfetch_ask?, bash?, explain?, fence?, github?, mcp?:{name: on}, mcp_remove?:name,
 #                             mcp_add?:{catalog} | {name, url, key?} | {name, command, key_env?, key?},
@@ -597,7 +597,7 @@ function Rename-CodeProject($from, $to) {
 #   POST /gw/code/settings/apply   rewrites OpenCode's config and restarts the workspace if it runs (mode.ps1 ocsync)
 #   GET  /gw/code/skill?name=   one of your own skills' text (for editing); 404 if it isn't yours
 function Code-SettingsOut {
-    $cs = Get-CodeSettings
+    $cs = Get-CodeSettings; $sizes = Get-McpSizes $cs   # what each add-on's tools take of the context, once Code has run with it
     $list = New-Object System.Collections.ArrayList
     foreach ($k in $cs.mcp.Keys) {
         $e = $cs.mcp[$k]
@@ -607,16 +607,16 @@ function Code-SettingsOut {
             host = $host_; builtin = $builtin; asks = -not $builtin; token = [bool](Test-Path -LiteralPath (Get-McpTokenFile $k))
             title = $(if ($builtin) { $CodeMcpCatalog[$k].title } else { [string]$k })
             command = $(if ($e['type'] -eq 'local') { (@($e['command']) | ForEach-Object { if ("$_" -match '\s') { "`"$_`"" } else { "$_" } }) -join ' ' } else { '' })
-            key_env = [string]$e['key_env'] })
+            key_env = [string]$e['key_env']; tools = $sizes[$k] })
     }
     $cat = New-Object System.Collections.ArrayList
     foreach ($k in $CodeMcpCatalog.Keys) { $c = $CodeMcpCatalog[$k]; [void]$cat.Add([ordered]@{ id = $k; title = $c.title; about = $c.about; sends = $c.sends; who = $c.who; added = $cs.mcp.Contains($k) }) }
     $fo = New-Object System.Collections.ArrayList   # a foreach statement: dictionaries from a pipeline come out PSObject-wrapped
     foreach ($f in @($cs.folders)) { if ($f) { [void]$fo.Add([ordered]@{ path = [string]$f.path; write = [bool]$f.write; exists = [bool](Test-Path -LiteralPath $f.path -PathType Container) }) } }
     return [ordered]@{
-        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; webfetch_ask = [bool]$cs.webfetch_ask; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; bigjobs = [bool]$cs.bigjobs; loopguard = [bool]$cs.loopguard; loop_reads = [int]$cs.loop_reads; loop_compactions = [int]$cs.loop_compactions; freshsummary = [bool]$cs.freshsummary; aboutpc = [bool]$cs.aboutpc; pastchats = [bool]$cs.pastchats; studio = [bool]$cs.studio; github = [bool]$cs.github
+        websearch = [bool]$cs.websearch; webfetch = [bool]$cs.webfetch; webfetch_ask = [bool]$cs.webfetch_ask; bash = [string]$cs.bash; explain = [bool]$cs.explain; fence = [bool]$cs.fence; admin = [bool]$cs.admin; habits = [bool]$cs.habits; bigjobs = [bool]$cs.bigjobs; loopguard = [bool]$cs.loopguard; loop_reads = [int]$cs.loop_reads; loop_compactions = [int]$cs.loop_compactions; mcp_share = [int]$cs.mcp_share; freshsummary = [bool]$cs.freshsummary; aboutpc = [bool]$cs.aboutpc; pastchats = [bool]$cs.pastchats; studio = [bool]$cs.studio; github = [bool]$cs.github
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
-        mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
+        github_tools = $sizes['github']; mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
         gwadmin = [bool]$IsAdmin   # gw\setup.ps1: whether Northstar itself has admin rights (the agent's admin switch needs them)
         sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray(); skills = @(Get-Skills)
         applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
@@ -696,6 +696,10 @@ function Handle-CodeSettings($ctx, $m, $path) {
             if ($data[$k] -isnot [int] -or $data[$k] -lt 1 -or $data[$k] -gt 99) { Send-Json $ctx 400 @{ error = 'The loop breaker limits are whole numbers from 1 to 99.' }; return $true }
             $cs[$k] = $data[$k]
         }
+        if ($data.ContainsKey('mcp_share')) {
+            if ($data['mcp_share'] -isnot [int] -or $data['mcp_share'] -lt 0 -or $data['mcp_share'] -gt 100) { Send-Json $ctx 400 @{ error = 'The share for add-ons is a whole number from 0 to 100.' }; return $true }
+            $cs.mcp_share = $data['mcp_share']
+        }
         if ($data['folders'] -is [array]) {
             $fl = New-Object System.Collections.ArrayList
             foreach ($x in $data['folders']) {
@@ -764,7 +768,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
             Log "code settings: skill deleted: $sn"
         }
         try { Save-CodeSettings $cs } catch { Send-Json $ctx 500 @{ error = "Couldn't save the settings: $($_.Exception.Message)" }; return $true }
-        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch)/ask=$($cs.webfetch_ask) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) bigjobs=$($cs.bigjobs) loopguard=$($cs.loopguard)/$($cs.loop_reads)/$($cs.loop_compactions) freshsummary=$($cs.freshsummary) aboutpc=$($cs.aboutpc) pastchats=$($cs.pastchats) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"
+        Log "code settings: websearch=$($cs.websearch) webfetch=$($cs.webfetch)/ask=$($cs.webfetch_ask) bash=$($cs.bash) explain=$($cs.explain) fence=$($cs.fence) admin=$($cs.admin) habits=$($cs.habits) bigjobs=$($cs.bigjobs) loopguard=$($cs.loopguard)/$($cs.loop_reads)/$($cs.loop_compactions) mcp_share=$($cs.mcp_share) freshsummary=$($cs.freshsummary) aboutpc=$($cs.aboutpc) pastchats=$($cs.pastchats) studio=$($cs.studio) folders=$(@($cs.folders).Count) github=$($cs.github)"
         Send-Json $ctx 200 (Code-SettingsOut); return $true
     }
     # apply: a short PowerShell run, off the main loop (the page polls GET until 'workspace' is back)

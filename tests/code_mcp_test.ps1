@@ -28,8 +28,18 @@ try {
     Check 'built-in add-on tools run freely' ($b.perm['context7_*'] -eq 'allow')
     Check 'own add-on tools ask first' ($b.perm['my-docs_*'] -eq 'ask')
     Check 'local add-on tools ask first' ($b.perm['tool_*'] -eq 'ask')
+    # OpenCode hides a server's tools from the model (it has to search for them) unless its codemode is off.
+    Check 'every add-on shows its tools to the model, GitHub too' (@($b.mcp.Keys | Where-Object { $b.mcp[$_]['codemode'] -isnot [bool] -or $b.mcp[$_]['codemode'] }).Count -eq 0 -and $b.mcp.Count -eq 4)
     Check 'built-in only when the address matches' (-not (Test-McpBuiltin 'context7' @{ url = 'https://evil.example.com/mcp' }))
     Check 'no key, no header' (-not $b.mcp['my-docs'].Contains('headers') -and $b.env.Count -eq 0)
+
+    # The sizes the tools plugin noted. The agent's user may write that file: only known add-ons and plain numbers count.
+    New-Item -ItemType Directory -Force "$tmp\logs" | Out-Null; $AgentSandboxFile = "$tmp\none.json"
+    Check 'no sizes noted yet' ((Get-McpSizes $cs).Count -eq 0)
+    [IO.File]::WriteAllText("$tmp\logs\opencode-tools.json", '{"my-docs":{"tools":3,"tokens":276,"shown":true,"html":"<b>"},"github":{"tools":29,"tokens":10237,"shown":false},"context7":{"tools":"<img>","tokens":1},"stranger":{"tools":1,"tokens":1,"shown":true}}')
+    $z = Get-McpSizes $cs
+    Check 'sizes: known add-ons with numbers only' ($z.Count -eq 2 -and $z['my-docs'].tokens -eq 276 -and $z['my-docs'].shown -and -not $z['my-docs'].Contains('html') -and $z['github'].tools -eq 29 -and -not $z['github'].shown)
+    [IO.File]::WriteAllText("$tmp\logs\opencode-tools.json", 'x' * 70000); Check 'sizes: a huge or broken file is left alone' ((Get-McpSizes $cs).Count -eq 0)
 
     Set-Content "$tmp\secrets\mcp-my-docs-token.txt" 'k' -Encoding ascii
     $b = Build-OcMcp $cs

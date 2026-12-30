@@ -9,7 +9,17 @@ const check = (name, ok) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${name}`); 
 (async () => {
   const m = await import(file);
   const tools = {};
-  await m.default.setup({ tool: { transform: async (f) => f({ add: (t) => { tools[t.name] = t; } }) } });
+  const asked = []; let yes = true;
+  await m.default.setup({ tool: { transform: async (f) => f({ add: (t) => { tools[t.name] = t; } }) }, permission: { assert: async (x) => { asked.push(x); if (!yes) throw new Error('refused'); } } });
+  { // OpenCode checks no 'ask' rule for a plugin's tool by itself: the tool has to ask, before anything goes out.
+    const real = globalThis.fetch, out = [], call = { sessionID: 'ses_1', agent: 'build', messageID: 'msg_1', id: 'call_1' };
+    globalThis.fetch = async (u) => { out.push([String(u), asked.length]); return { ok: true, status: 200, json: async () => ({ results: [], route: 'tor' }) }; };
+    await tools.web_search.execute({ query: 'pine trees' }, call); await tools.web_fetch.execute({ url: 'https://example.com/a' }, call);
+    check('each search and page asks first, by its own rule and with what goes out', asked.length === 2 && out.length === 2 && out[0][1] === 1 && out[1][1] === 2 && asked[0].action === 'web_search' && asked[0].resources[0] === 'pine trees' && asked[0].sessionID === 'ses_1' && asked[1].action === 'web_fetch' && asked[1].resources[0] === 'https://example.com/a');
+    check('"Allow always" is not offered: the switch says each one is shown', !asked[0].save && !asked[1].save);
+    yes = false; const no = await tools.web_search.execute({ query: 'x' }, call).then(() => 'went on', e => e.message);
+    check('refused: nothing goes out', no === 'refused' && out.length === 2);
+    globalThis.fetch = real; }
   check('registers web_search and web_fetch', tools.web_search && tools.web_fetch && tools.web_search.input.required[0] === 'query' && tools.web_fetch.input.required[0] === 'url');
   check('tool descriptions warn to keep personal details out', /never put the user's name/.test(tools.web_search.description) && /never put the user's details/.test(tools.web_fetch.description));
 

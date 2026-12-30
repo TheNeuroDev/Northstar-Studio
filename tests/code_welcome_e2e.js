@@ -1,5 +1,6 @@
 // The Code start page shows its welcome (title + one line on what Code does) on phones too, like Studio's start page,
-// and New project still sits on the first screen. The welcome is centered, like Chat's. After scrolling to the end of the
+// and New project still sits on the first screen, once: the project list doesn't repeat it, also in a half-width window and
+// with no project yet. The welcome is centered, like Chat's. After scrolling to the end of the
 // project list the tab bar (phones) / side rail (desktop) still ends at the bottom of the screen. Fake gateway, no desktop, no GPU. Phone and desktop.
 //   node tests\code_welcome_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\code-welcome-*.png
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
@@ -17,7 +18,7 @@ const STATUS = { engine: 'code', ready: true, profile: 'fast', profile_label: 'T
   installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, code: true, clip: true } };
 const PROJECTS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ name: 'project-' + i, git: i === 1, modified: 1765000000000 - i * 864e5 }));
 
-function gateway() {
+function gateway(projects = PROJECTS) {
   return async route => {
     const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
@@ -32,7 +33,7 @@ function gateway() {
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/memory') return json({ enabled: true, items: [] });
-    if (p === '/gw/code/projects') return json({ root: 'C:\\Northstar\\Code', port: 8443, projects: PROJECTS, publicHost: 'northstar.test' });
+    if (p === '/gw/code/projects') return json({ root: 'C:\\Northstar\\Code', port: 8443, projects, publicHost: 'northstar.test' });
     if (p === '/gw/code/models') return json({ models: [{ file: 'test.gguf', name: 'Test Chat', bytes: 2e10 }], current: 'test.gguf', chat: 'test.gguf', chat_name: 'Test Chat' });
     if (p === '/gw/code/chats') return json({ chats: [] });
     if (p === '/gw/voice/voices') return json({ voices: [] });
@@ -81,6 +82,15 @@ const state = () => {
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-welcome-${sz}-scrolled.png`) });
     check(Math.abs(bar.bottom - bar.vh) <= 1, `${sz}: scrolled to the end (${bar.y} px), the tab bar still ends at the bottom of the screen (${bar.bottom} of ${bar.vh})`);
     check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  for (const [sz, dev] of Object.entries({ phone: sizes.phone, 'half-width window': { viewport: { width: 760, height: 900 } }, desktop: sizes.desktop })) for (const projects of [PROJECTS, []]) {
+    const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.route('**/*', gateway(projects));
+    const page = await ctx.newPage(); await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-welcome-${sz.split(' ')[0]}-${projects.length}-projects.png`) });
+    const s = await page.evaluate(state), buttons = await page.evaluate(() => [...document.querySelectorAll('#codeView button, #codeView a')].filter(b => b.offsetParent && /^New project/.test(b.textContent.trim())).map(b => b.id)), list = await page.innerText('#projGrid');
+    check(s.goOnScreen && buttons.join() === 'codeNew', `${sz}, ${projects.length} projects: one New project button, on the first screen (${buttons.join() || 'none'}; bottom ${s.goBottom} of ${s.vh})`);
+    check(projects.length ? (await page.locator('#projGrid > *').count()) === projects.length : /No projects yet/.test(list), `${sz}, ${projects.length} projects: the list ${projects.length ? 'holds only projects' : 'says so'}`);
     await ctx.close();
   }
   await browser.close();

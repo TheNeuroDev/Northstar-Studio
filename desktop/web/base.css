@@ -37,13 +37,13 @@ html.away *, html.away *::before, html.away *::after { animation-play-state: pau
 /* The loading screen (index.html #splash): a star in your color on the page's own star field, the rest of the page hidden.
    main.js ends it once the page shows your data; without it (a script that failed) it ends by itself after 15 seconds. */
 .splash { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; animation: splash-out .3s 15s forwards; }
-.splash svg { width: 72px; height: 72px; fill: var(--rose); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--rose) 75%, transparent)); animation: splash-star 1.8s ease-in-out infinite; }
+.splash svg { width: 72px; height: 72px; fill: var(--rose); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--rose) 75%, transparent)); transform-origin: 50% 45.83%; animation: splash-star 3.6s ease-in-out infinite; }   /* the star's middle is at 12,11 of its 24 by 24 box */
 .splash:not(.done) ~ * { animation: splash-hold 1ms 15s backwards; }
 .splash.done { display: none; }
 .splash.done ~ .shell { animation: fade .3s var(--ease); }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 @keyframes splash-hold { from { visibility: hidden; } to { visibility: hidden; } }
-@keyframes splash-star { 50% { transform: scale(.86) rotate(12deg); opacity: .65; } }
+@keyframes splash-star { 0%, 50%, 100% { transform: none; opacity: 1; } 25% { transform: rotate(45deg) scale(.86); opacity: .65; } 75% { transform: rotate(-45deg) scale(.86); opacity: .65; } }   /* right, center, left, center */
 
 /* ---------- header ---------- */
 .top.scrolled { border-bottom-color: var(--line); }

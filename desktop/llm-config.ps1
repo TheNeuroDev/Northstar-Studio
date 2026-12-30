@@ -273,6 +273,8 @@ function Get-ModelsCfg {
 #   loopguard  true|false      loop breaker (tools\northstar-loop.js): refuses reading the same code again and again,
 #                              and stops a run that keeps compacting without changing a file              default true
 #   loop_reads, loop_compactions   1-99  its limits: reads of the same code, compactions without a change   default 3, 3
+#   mcp_share  0-100           an add-on shows its tools to the model while they take at most this share (%) of its context;
+#                              a bigger one is searched instead (tools\northstar-tools.js). 0 = always searched  default 5
 #   freshsummary true|false    a full chat is summarized when it is full, so it keeps up with the work so far. Off =
 #                              OpenCode writes it early, in the background: no pause, but it misses newer work   default true
 #   aboutpc    true|false      tell the agent about this PC and itself (model, context, GPU, RAM, OS)          default true
@@ -355,12 +357,13 @@ function Get-SkillText($name) {
     try { return @{ text = [IO.File]::ReadAllText($m); error = '' } } catch { return @{ text = ''; error = "Couldn't read the skill: $($_.Exception.Message)" } }
 }
 function Get-CodeSettings {
-    $c = [ordered]@{ websearch = $true; webfetch = $true; webfetch_ask = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; freshsummary = $true; aboutpc = $true; pastchats = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
+    $c = [ordered]@{ websearch = $true; webfetch = $true; webfetch_ask = $true; bash = 'ask'; explain = $true; fence = $true; admin = $false; habits = $true; bigjobs = $true; loopguard = $true; loop_reads = 3; loop_compactions = 3; mcp_share = 5; freshsummary = $true; aboutpc = $true; pastchats = $true; studio = $true; github = $false; folders = @(); mcp = [ordered]@{} }
     if (Test-Path -LiteralPath $CodeSettingsFile) {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($CodeSettingsFile))
             foreach ($k in 'websearch', 'webfetch', 'webfetch_ask', 'explain', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'freshsummary', 'aboutpc', 'pastchats', 'studio', 'github') { if ($d -and $d.ContainsKey($k) -and $null -ne $d[$k]) { $c[$k] = [bool]$d[$k] } }
             foreach ($k in 'loop_reads', 'loop_compactions') { if ($d -and $d[$k] -is [int] -and $d[$k] -ge 1 -and $d[$k] -le 99) { $c[$k] = $d[$k] } }
+            if ($d -and $d['mcp_share'] -is [int] -and $d['mcp_share'] -ge 0 -and $d['mcp_share'] -le 100) { $c.mcp_share = $d['mcp_share'] }
             if ($d -and $d['bash'] -in 'ask', 'allow') { $c.bash = [string]$d['bash'] }
             if ($d -and $d['folders'] -is [array]) {
                 $c.folders = @(foreach ($x in $d['folders']) { if ($x -is [System.Collections.IDictionary] -and [string]$x['path']) { [ordered]@{ path = [string]$x['path']; write = [bool]$x['write'] } } })
@@ -421,17 +424,20 @@ function Set-McpKey($name, [string]$value) {
 }
 # OpenCode's MCP servers ("mcp": {"servers": ...}), the add-on permission rules and the key variables, from
 # code-settings.json. code-settings.json keeps the page's "enabled"; OpenCode 2 wants its inverse, "disabled".
+# codemode off: OpenCode 2 puts the tools in the model's own list. On (its default), the model only hears that they exist
+# and must search for them. tools\northstar-tools.js turns it on again for an add-on that takes too much of the context.
 #   returns @{ mcp = {name: entry}; perm = {"name_*": 'allow'|'ask'}; env = {VAR: token file} }
 function Build-OcMcp($cs) {
     $mcp = [ordered]@{}; $perm = [ordered]@{}; $vars = [ordered]@{}
     # GitHub add-on: GitHub's own MCP server, read-only, token from the environment. Off without a token.
     $mcp['github'] = [ordered]@{
-        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; disabled = -not ($cs.github -and (Test-Path -LiteralPath $CodeGithubToken))
+        type = 'remote'; url = 'https://api.githubcopilot.com/mcp/'; disabled = -not ($cs.github -and (Test-Path -LiteralPath $CodeGithubToken)); codemode = $false
         oauth = $false; headers = [ordered]@{ Authorization = 'Bearer {env:NORTHSTAR_GITHUB_TOKEN}'; 'X-MCP-Readonly' = 'true'; 'X-MCP-Toolsets' = 'repos,issues,pull_requests' }
     }
     foreach ($k in $cs.mcp.Keys) {
         $e = [ordered]@{}; foreach ($f in $cs.mcp[$k].Keys) { if ($f -notin 'enabled', 'key_env') { $e[$f] = $cs.mcp[$k][$f] } }
         $e['disabled'] = ($cs.mcp[$k].Contains('enabled') -and -not $cs.mcp[$k]['enabled'])
+        $e['codemode'] = $false
         if ($e['type'] -eq 'remote' -and (Test-Path -LiteralPath (Get-McpTokenFile $k))) {
             $h = [ordered]@{}; if ($e['headers'] -is [System.Collections.IDictionary]) { foreach ($f in $e['headers'].Keys) { $h[$f] = $e['headers'][$f] } }
             if (-not $h.Contains('Authorization')) { $h['Authorization'] = 'Bearer {env:' + (Get-McpTokenEnv $k) + '}'; $vars[(Get-McpTokenEnv $k)] = Get-McpTokenFile $k }
@@ -448,6 +454,19 @@ function Build-OcMcp($cs) {
         $perm["${k}_*"] = $(if (Test-McpBuiltin $k $e) { 'allow' } else { 'ask' })
     }
     return @{ mcp = $mcp; perm = $perm; env = $vars }
+}
+# How big each add-on's tools are, as tools\northstar-tools.js noted it inside OpenCode: { name: { tools, tokens, shown } }.
+# The agent's user can write that file, so only numbers and switches for add-ons that exist are taken from it.
+function Get-McpSizesFile { if (Get-AgentSandbox) { return "$AgentHome\northstar-tools.json" } return "$NorthstarRoot\logs\opencode-tools.json" }
+function Get-McpSizes($cs) {
+    $out = @{}; $f = Get-Item -LiteralPath (Get-McpSizesFile) -ErrorAction SilentlyContinue
+    if (-not $f -or $f.Length -gt 65536 -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $out }
+    try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($f.FullName)) } catch { return $out }
+    foreach ($k in @('github') + @($cs.mcp.Keys)) {
+        $x = if ($d -is [System.Collections.IDictionary]) { $d[$k] }
+        if ($x -is [System.Collections.IDictionary] -and $x['tools'] -is [int] -and $x['tokens'] -is [int]) { $out[$k] = [ordered]@{ tools = $x['tools']; tokens = $x['tokens']; shown = ($x['shown'] -eq $true) } }
+    }
+    return $out
 }
 function Save-CodeSettings($c) {
     $tmp = "$CodeSettingsFile.tmp"
