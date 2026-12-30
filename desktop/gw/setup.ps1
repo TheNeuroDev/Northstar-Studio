@@ -15,9 +15,21 @@ function Test-FirstStart {
 # The page to open on: Studio until one is picked; '' = the view this device had open last ("Where I left off").
 function Get-StartView { if (@($NorthstarCfg.Keys) -contains 'startView') { return [string]$NorthstarCfg['startView'] }; return 'studio' }
 # Everything the page gets at load (/gw/ui.js): image models and name, the view to open, and the first start.
+# Which Northstar this is: 'v1.0.0 (abc1234)' or 'abc1234', '' when nothing says. From whichever came last: deploy.ps1's
+# DEPLOYED.txt, or the VERSION file (GitHub fills it in when it makes a ZIP, install.ps1 when it runs from a git folder).
+function Get-Version {
+    $f = @("$Root\DEPLOYED.txt", "$Root\VERSION" | Where-Object { Test-Path -LiteralPath $_ } | Get-Item | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object FullName)
+    foreach ($x in $f) {
+        $t = try { [IO.File]::ReadAllText($x) } catch { '' }
+        if ($t -match '^commit ([0-9a-f]{7,40})\b') { return $Matches[1] }
+        if ($t -match '^([0-9a-f]{7,40})\b(?:.*?tag: (v?\d[\w.-]*))?') { return $(if ($Matches[2]) { "$($Matches[2]) ($($Matches[1]))" } else { $Matches[1] }) }
+    }
+    return ''
+}
 function Get-PageConfig {
     $r = Get-UiConfig
     $r.startView = Get-StartView
+    $r.version = [string](Get-Version)                  # Manage shows it, for a bug report
     $r.setup = [bool](Test-FirstStart)                  # the welcome screen opens by itself
     $r.skipped = @($NorthstarCfg['skipped'] | Where-Object { $_ } | ForEach-Object { [string]$_ })   # Studio hides these modes while they have no model
     return $r
