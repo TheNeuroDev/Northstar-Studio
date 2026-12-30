@@ -4,7 +4,7 @@ const range = () => ({ wh: 100, cents: 1.8, jobs_wh: 60, jobs_c: 1.1, idle_wh: 4
 exports.energy = () => ({ rate: { price_c: 18, enabled: true, count: 'work', total_c: 18 }, power: { gpu_measured: true, cpu_counter: true, doing: 'idle' }, today: range(), week: range(), month: range(), all: range(), since: '2026-12-01' });
 exports.energyDetails = () => ({ range: 'month', rate_c: 18, total: range(), studio: [], chats: [], other: [] });
 exports.codeSettings = () => ({ websearch: false, webfetch: false, webfetch_ask: true, gwadmin: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3,
-  freshsummary: true, aboutpc: true, pastchats: true, studio: true, sandbox: false, folders: [], github: false, github_token: false, workspace: false, applying: false, skills: [], mcp: [],
+  freshsummary: true, aboutpc: true, pastchats: true, studio: true, sandbox: false, wall_open: [], folders: [], github: false, github_token: false, workspace: false, applying: false, skills: [], mcp: [],
   catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
 // What only the owner at the computer may switch on (Get-RiskyCodeChange, gw\code.ps1): the gateway answers a phone with 403.
 exports.ownerOnly = (b, now) => 'fence' in b && !b.fence && now.fence || 'admin' in b && b.admin && !now.admin || b.bash === 'allow' && now.bash !== 'allow' || 'webfetch_ask' in b && !b.webfetch_ask && now.webfetch_ask

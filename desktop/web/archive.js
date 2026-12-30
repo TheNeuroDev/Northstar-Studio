@@ -63,7 +63,7 @@ function showProgress(w) {
     setChips(chips);
     $('#strip').innerHTML = '';
   } else {
-    const t = w, secs = (Date.now() - t.t0) / 1000;
+    const t = w, secs = (Date.now() - (t.startedAt || t.t0)) / 1000;
     const est = t.kind === 'voice' ? estimateTask('voice', t.title) : t.kind === 'music' ? estimate('music') : 30;
     pct = t.kind === 'clip' || t.kind === 'cad' ? 3 + 95 * Math.max(0, Math.min(1, +t.pct || 0)) : Math.min(92, 6 + 86 * (est ? secs / est : 0.5));
     if (t.kind === 'cad') { label = `<strong>Modeling</strong> · ${esc(t.progress || 'Starting')}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; return; }
@@ -99,8 +99,12 @@ $('#cancelBtn').onclick = async () => {
   if (ct && ct.kind === 'clip') { ct.progress = 'Cancelling…'; if ($('#clipJob')) renderClipJob(ct); toast('Cancelling the clip job…', 'info', 2200); try { await api.clipCancel(id); } catch (e) { toast(e.message, 'error'); } return; }
   if (ct) {   // upscale, voice, music: the page stops at once; the gateway drops the result
     S.tasks.delete(id); afterWork(); pickActive(); renderQueue(); syncGo();
-    toast('Cancelled.', 'info', 2000);
-    try { await api.taskCancel(id); } catch (e) { if (e.status !== 404) toast(e.message, 'error'); }
+    try { await api.taskCancel(id); toast('Cancelled.', 'info', 2000); }
+    catch (e) {
+      if (e.status) { if (e.status !== 404) toast(e.message, 'error'); return; }
+      // Nobody heard it: it is still being made there.
+      S.tasks.set(id, ct); pickActive(); renderQueue(); syncGo(); pump(); toast("Your computer can't be reached, so this goes on.", 'error', 4000);
+    }
     return;
   }
   if (!id || !S.jobs.has(id)) return;
@@ -783,20 +787,29 @@ $('#lbView').addEventListener('touchend', e => {
 }, { passive: true });
 
 /* ---------------- misc ---------------- */
+let queueWas = '';
 function renderQueue() {
-  const q = $('#queue'); q.innerHTML = '';
+  const q = $('#queue'), a = activeWork(), paused = a && lineOn() && S.st.parked && (a.state === 'waiting' || a.stage === 'waiting');
+  // Drawn again only when it changed: a button that is replaced under your finger never hears the press.
+  const is = JSON.stringify([lineOn(), S.activeId, paused, [...S.jobs.values()].map(j => [j.id, j.body.prompt, j.state === 'loading']), [...S.tasks.values()].map(t => [t.id, t.label, t.title, t.stage === 'loading'])]);
+  if (is === queueWas && q.childElementCount) return;
+  queueWas = is; q.innerHTML = '';
   // On the engine room's list every waiting one can be put first, or taken off.
-  const now = (it, id) => {
-    if (!lineOn()) return;
-    const b = el('button', 'now', 'Run now'); b.type = 'button'; b.title = 'Put this one first. What is being made now starts over after it.';
-    b.onclick = async () => { b.disabled = true; try { await api.jobNow(id); } catch (e) { if (e.status !== 404) toast(e.message, 'error'); } };
+  const now = (it, id, loading) => {
+    if (!lineOn() || loading) return;   // its model is loading: it is the next one
+    const b = el('button', 'now', 'Run now'); b.type = 'button'; b.title = 'Put this one first. A picture, video or song that is being made starts over after it.';
+    b.onclick = async () => {
+      if (lost() && !confirm(`Run this now? It stops ${lost()} for good.`)) return;
+      b.disabled = true;
+      try { await api.jobNow(id); } catch (e) { toast(e.message, e.status === 404 ? 'info' : 'error'); }
+      b.disabled = false;
+    };
     it.append(b);
   };
-  const a = activeWork();
-  if (a && lineOn() && S.st.parked && (a.state === 'waiting' || a.stage === 'waiting')) { const it = el('div', 'qitem'); it.append(el('span', null, a.title || a.body.prompt)); now(it, a.id); q.append(it); }
+  if (paused) { const it = el('div', 'qitem'); it.append(el('span', null, a.title || a.body.prompt)); now(it, a.id); q.append(it); }
   for (const j of S.jobs.values()) {
     if (j.id === S.activeId) continue;
-    const it = el('div', 'qitem'); it.append(el('span', null, j.body.prompt)); now(it, j.id);
+    const it = el('div', 'qitem'); it.append(el('span', null, j.body.prompt)); now(it, j.id, j.state === 'loading');
     const x = el('button'); x.type = 'button'; x.setAttribute('aria-label', 'Remove from queue'); x.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.onclick = async () => { try { await api.cancel(j.id); } catch (e) { toast(e.message, 'error'); } };
     it.append(x); q.append(it);
@@ -805,7 +818,7 @@ function renderQueue() {
     if (t.id === S.activeId) continue;
     const it = el('div', 'qitem'); it.append(el('span', null, `${t.label}: ${t.title}`));
     if (lineOn() && IN_LINE.includes(t.kind)) {
-      now(it, t.id);
+      now(it, t.id, t.stage === 'loading');
       const x = el('button'); x.type = 'button'; x.setAttribute('aria-label', 'Remove from queue'); x.innerHTML = IC.x;
       x.onclick = async () => { x.disabled = true; try { await api.taskCancel(t.id); } catch (e) { if (e.status !== 404) toast(e.message, 'error'); } };
       it.append(x);

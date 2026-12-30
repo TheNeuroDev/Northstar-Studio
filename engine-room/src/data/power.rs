@@ -96,7 +96,7 @@ impl Data {
     }
 
     /// Takes in what the old list has beyond what was put into it from here. It is looked at before it is first written, and again when the old
-    /// gateway changed it. Err: it can't be read. Then nothing changed, and it is not written either.
+    /// gateway changed it. A list that the old gateway had to begin anew takes nothing away. Err: it can't be read. Then nothing changed, and it is not written either.
     pub fn take_ledger(&self, p: &Path) -> Res<bool> {
         let Some(b) = there(p, |p| std::fs::read(p))? else { return Ok(false) };
         let (l, hash) = (rows_of(&ledger(&b)?), crate::sha256_hex(&b));
@@ -112,7 +112,7 @@ impl Data {
             t.execute(if there { "UPDATE power_old SET given = want" } else { "UPDATE power_old SET want = given" }, [])?;
         }
         for ((name, kind), (sum, body)) in &l {
-            t.prepare_cached("INSERT INTO power_old(owner, name, kind, old, body) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(owner, name, kind) DO UPDATE SET old = max(0, ?4 - given), body = CASE WHEN ?5 = 'null' THEN body ELSE ?5 END")?.execute((ME, name, kind, sum, json::write(body)))?;
+            t.prepare_cached("INSERT INTO power_old(owner, name, kind, old, body) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(owner, name, kind) DO UPDATE SET old = max(old, ?4 - given), body = CASE WHEN ?5 = 'null' THEN body ELSE ?5 END")?.execute((ME, name, kind, sum, json::write(body)))?;
         }
         old::saw(&t, NAME, &hash)?;
         t.commit()?;

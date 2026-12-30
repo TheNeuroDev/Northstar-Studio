@@ -274,6 +274,12 @@ const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Ob
 // The waiting list on the computer (the engine room): what you ask for is written down there at once and made in turn, also with this
 // page closed. The page names each ask, so sending it again after a lost connection never makes it twice.
 const lineOn = () => !!(S.st && S.st.queue);
+// This page's name on that computer. Everybody who waits for a model has one wish there: it is said again every few seconds while this page
+// waits (`again`: the same press, not a new one), and taken back when you change your mind.
+const PAGE_ID = [...crypto.getRandomValues(new Uint8Array(12))].map(n => 'abcdefghijklmnopqrstuvwxyz012345'[n & 31]).join('');
+const unwish = () => { if (lineOn()) post('/gw/use', { cancel: true, page: PAGE_ID }).catch(() => {}); };
+// Clip and 3D models can't be put back into the line: whoever takes the card from them ends them for good.
+const lost = () => { const h = lineOn() && (S.st.holds || [])[0]; return h ? ({ clip: 'the clips being made', mesh: 'the 3D model being made', cad: 'the 3D model being made' }[h] || 'the work of another program') : ''; };
 async function ask(url, body, headers = {}) {
   const h = Object.assign({ 'X-Northstar-Ask': 'j_' + [...crypto.getRandomValues(new Uint8Array(20))].map(n => 'abcdefghijklmnopqrstuvwxyz012345'[n & 31]).join('') }, headers);
   for (let n = 0; ; n++) {
@@ -307,12 +313,13 @@ const Dbg = (() => {
 })();
 const api = {
   status: () => req('/gw/status'),
-  use: (engine, profile, force) => post('/gw/use', { engine, profile: profile || '', force: !!force }),
+  use: (engine, profile, force, again) => post('/gw/use', { engine, profile: profile || '', force: !!force, page: PAGE_ID, again: !!again }),
   unload: force => post('/gw/unload', { force: !!force }),
   gallery: () => req('/gw/gallery'),
   remove: ids => post('/gw/delete', { ids }),
   restore: ids => post('/gw/restore', { ids }),
-  submit: (kind, body, meta) => ask('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}) }),
+  // A header carries plain letters only: any other one in a model's name goes as \uXXXX, which JSON reads the same.
+  submit: (kind, body, meta) => ask('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}).replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) }),
   job: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id)),
   cancel: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }),
   upscale: (id, repeats) => ask('/gw/upscale', { id, repeats: repeats || 1 }),

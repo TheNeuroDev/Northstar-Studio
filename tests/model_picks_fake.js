@@ -58,7 +58,6 @@ function make(o = {}) {
     if (p === '/gw/picker') return [200, Object.assign({ source: 'huggingface', vram_gb: 12, free: S.free, skipped: [], families: [{ id: 'f', label: 'Example', ok: true }], picks: strip(S.picks[q.get('feature')] || []) }, S.old ? {} : { open_first: S.open })];
     if (p === '/gw/models/cancel') { S.downloads = S.downloads.filter(d => d.id !== b.task); return [200, { ok: true }]; }
     if (p === '/gw/models') return [200, { llm: { dir: '', files: [{ path: 'Example-4B-Q4_K_M.gguf', bytes: 3 * GB, parts: 1, vision: false, complete: true, used: ['Chat'] }] }, image: { dir: '', folders: ['vae'], files: [] }, free: S.free, storage: [], engines: [], hf_token: true, downloads: S.downloads.map(oldTask) }];
-    if (p === '/gw/models/engine') return [200, { engine: 'llama', magnitude: { exe: '', found: '', chat: '', code: '', port: 10100, quitForGpu: true, loadTimeoutSec: 900 } }];
     if (p === '/gw/setup') return [200, { first: false, gpu: 'Example GPU', vram_gb: 12, ram_gb: 32, free: S.free, ctx: 32768, cpu_moe: -1, appName: 'Northstar', accent: '', density: '', startView: 'studio', checks: [] }];
     if (p === '/gw/status') return [200, { engine: 'off', ready: false, llm: false, code: false, chat_model: 'Example', code_model: 'Example', busy: 0, tasks: 0, saved: 0, running: [], installed: {} }];
     if (p === '/gw/gallery') return [200, { items: [], count: 0 }];

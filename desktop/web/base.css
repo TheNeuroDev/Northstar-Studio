@@ -138,15 +138,15 @@ html.away *, html.away *::before, html.away *::after { animation-play-state: pau
 .hero { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; z-index: 2; container-type: inline-size; transition: opacity .5s var(--ease), transform .6s var(--ease); }
 .canvas.has-frame .hero { opacity: 0; transform: scale(.98); pointer-events: none; }
 .hero-inner { max-width: 640px; min-width: 0; }
-.eyebrow { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
-.eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--grad); }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px; border-radius: 18px; text-wrap: balance; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
+.eyebrow i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--grad); }
 /* Sized by the canvas (cqi), not the window, so the longest welcome line always fits the canvas it sits in. */
 .hero h1 { margin: 22px 0 14px; font-weight: 600; font-size: clamp(28px, 9.5cqi, 76px); overflow-wrap: break-word; line-height: .98; letter-spacing: -.045em; }
 .hero h1 em { font-family: var(--serif); font-weight: 400; font-style: italic; letter-spacing: -.02em;
   background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
 .hero p { margin: 0 auto; max-width: 460px; color: var(--muted); font-size: 16px; }
 .ideas { margin-top: 28px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.idea { border: 1px solid var(--line); background: var(--surface); color: var(--muted); padding: 8px 14px; border-radius: 999px; font-size: 13px; max-width: 290px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s, border-color .2s, background .2s, transform .2s; }
+.idea { border: 1px solid var(--line); background: var(--surface); color: var(--muted); padding: 8px 14px; border-radius: 18px; font-size: 13px; line-height: 1.4; max-width: 100%; text-wrap: balance; transition: color .2s, border-color .2s, background .2s, transform .2s; }
 .idea:hover { color: var(--text); border-color: var(--line-2); background: var(--surface-2); transform: translateY(-1px); }
 
 /* offline card */
@@ -213,16 +213,16 @@ textarea#prompt::placeholder { color: var(--faint); }
 .seg button { height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; transition: color .2s, background .2s, box-shadow .2s; }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 4px 14px -6px rgba(0,0,0,.8); }
-.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 12px; }
+.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; }
 .row2 > * { min-width: 0; }
 .stepper { display: flex; align-items: center; height: 42px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .stepper button { width: 40px; height: 100%; border: 0; background: transparent; color: var(--muted); font-size: 18px; }
 .stepper button:hover { color: var(--text); }
 .stepper output { flex: 1; text-align: center; font-family: var(--mono); font-size: 14px; }
-.seed { display: flex; align-items: center; gap: 4px; height: 42px; padding: 0 4px 0 12px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+.seed { display: flex; align-items: center; height: 42px; padding: 0 4px 0 12px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .seed input { flex: 1; width: 0; min-width: 0; border: 0; outline: 0; background: transparent; font-family: var(--mono); font-size: 13px; }
 .seed input::placeholder { color: var(--faint); }
-.seed button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--faint); transition: color .2s, background .2s; }
+.seed button { flex: none; width: 30px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--faint); transition: color .2s, background .2s; }
 .seed button:hover { color: var(--text); background: var(--surface-2); }
 .seed button[aria-pressed="true"] { color: var(--amber); }
 .seed svg { width: 15px; height: 15px; }
@@ -352,7 +352,6 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
 @media (min-width: 641px) and (max-width: 900px) {
   .studio { grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
   .hero { padding: 20px; }
-  .idea { max-width: 100%; }
 }
 @media (max-width: 900px) {
   .engine { height: 32px; padding: 0 12px 0 10px; font-size: 12.5px; }
@@ -373,7 +372,6 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
   .studio { grid-template-columns: minmax(0, 1fr); gap: var(--g2); padding: var(--g1) var(--g3) var(--g3); }
   .chips::-webkit-scrollbar { display: none; }
   .ideas { flex-direction: column; align-items: center; }
-  .idea { max-width: 100%; }
   .canvas { height: auto; min-height: 0; }
   .canvas.is-empty { min-height: 340px; }
   .hero { position: relative; padding: 40px 20px; }

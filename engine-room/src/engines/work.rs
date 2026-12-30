@@ -11,8 +11,11 @@ use tokio_util::sync::CancellationToken;
 const LET_GO: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 /// An engine that says nothing for this long during a job hangs.
 const SILENT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 90 });
-/// The longest that one answer may take: an upscale or a long text is made within one request.
-const LONG: Duration = Duration::from_secs(3600);
+/// The longest that something made within one request may take. No sign of life comes in between, so an engine that hangs holds the card
+/// for as long. Generous: for speech five minutes and a third of a second for each letter.
+const UPSCALE: u64 = 1800;
+const LYRICS: u64 = 900;
+fn speech(text: &str) -> u64 { 300 + text.chars().count() as u64 / 3 }
 
 pub enum End {
     Made(Vec<Made>),
@@ -42,8 +45,8 @@ fn plain(what: &str, why: &str) -> String {
 }
 
 /// One request that the engine works on until it answers. When it is stopped it gets a moment to come back.
-async fn whole(at: &At, path: &str, body: &Value, what: &str, stop: &CancellationToken) -> Result<Vec<u8>, End> {
-    let ask = at.ask(Method::POST, path, Some(body), LONG);
+async fn whole(at: &At, path: &str, body: &Value, what: &str, most: u64, stop: &CancellationToken) -> Result<Vec<u8>, End> {
+    let ask = at.ask(Method::POST, path, Some(body), Duration::from_secs(if cfg!(test) { 8 } else { most }));
     tokio::pin!(ask);
     let r = tokio::select! { r = &mut ask => r, () = stop.cancelled() => return Err(End::Stopped { clean: tokio::time::timeout(LET_GO, ask).await.is_ok_and(|r| r.is_ok()) }) };
     match r { Ok((StatusCode::OK, b)) => Ok(b.to_vec()), Ok((c, b)) => Err(refused(what, c, &b)), Err(e) => Err(End::Hangs(format!("{what} broke off ({e})."))) }
@@ -135,7 +138,7 @@ async fn upscale(d: &Data, ask: &Value, at: &At, stop: &CancellationToken) -> Go
     let with = json::text(ask.get("upscaler"));
     if !with.is_empty() && let Some(o) = body.as_object_mut() { o.insert("upscaler".into(), with.into()); }
     let t = Instant::now();
-    let v = read(&whole(at, "/sdcpp/v1/upscale", &body, WHAT, stop).await?, WHAT)?;
+    let v = read(&whole(at, "/sdcpp/v1/upscale", &body, WHAT, UPSCALE, stop).await?, WHAT)?;
     let ms = t.elapsed().as_millis() as i64;
     let b = bytes(v.get("images").and_then(|i| i.get(0)).and_then(|i| i.get("b64_json")), WHAT)?;
     let times = n(v.get("scale")).unwrap_or(4) * n(v.get("repeats")).unwrap_or(1);
@@ -145,7 +148,7 @@ async fn upscale(d: &Data, ask: &Value, at: &At, stop: &CancellationToken) -> Go
 async fn voice(ask: &Value, at: &At, model: &str, stop: &CancellationToken) -> Got {
     const WHAT: &str = "The voice engine";
     let who = json::text(ask.get("voice"));
-    let v = read(&whole(at, "/tts", ask, WHAT, stop).await?, WHAT)?;
+    let v = read(&whole(at, "/tts", ask, WHAT, speech(json::text(ask.get("text"))), stop).await?, WHAT)?;
     let ms = n(v.get("ms")).unwrap_or(0);
     let e = json!({ "kind": "voice", "mime": "audio/wav", "prompt": json::text(ask.get("text")), "voice": if who.is_empty() { "Default" } else { who }, "duration": v.get("seconds"), "model": model, "format": "wav", "ms": ms });
     Ok(vec![Made { bytes: bytes(v.get("wav"), WHAT)?, ext: "wav".into(), entry: object(e), face: None }])
@@ -159,14 +162,14 @@ async fn song(ask: &Value, at: &At, model: &str, p: &Progress, stop: &Cancellati
         // ACE-Step's own writer turns the style into a description, words, speed and key. Only the length stays the person's.
         say(p, "stage", "writing");
         let long = n(body.get("audio_duration")).unwrap_or(60);
-        let v = read(&whole(at, "/v1/create_sample", &json!({ "query": format!("{} (a {long}-second song)", wants("prompt")), "instrumental": false, "vocal_language": "en" }), WHAT, stop).await?, WHAT)?;
+        let v = read(&whole(at, "/v1/create_sample", &json!({ "query": format!("{} (a {long}-second song)", wants("prompt")), "instrumental": false, "vocal_language": "en" }), WHAT, LYRICS, stop).await?, WHAT)?;
         let s = v.get("data").unwrap_or(&Value::Null);
         if json::text(s.get("lyrics")).is_empty() { return Err(End::Failed(format!("{WHAT} could not write the words. {}", words(json::write(&v).as_bytes()).chars().take(120).collect::<String>()))); }
         if let Some(o) = body.as_object_mut() { for (from, to) in [("caption", "prompt"), ("lyrics", "lyrics"), ("bpm", "bpm"), ("keyscale", "key_scale"), ("timesignature", "time_signature")] { if let Some(v) = s.get(from).filter(|v| json::yes(Some(v))) { o.insert(to.into(), v.clone()); } } }
     }
     say(p, "stage", "composing");
     // Stopped while it takes the song: it may be composing already, and it has no way to stop in the middle. Its engine goes then.
-    let taken = whole(at, "/release_task", &body, WHAT, stop).await.map_err(|e| if let End::Stopped { .. } = e { End::Stopped { clean: false } } else { e })?;
+    let taken = whole(at, "/release_task", &body, WHAT, LYRICS, stop).await.map_err(|e| if let End::Stopped { .. } = e { End::Stopped { clean: false } } else { e })?;
     let v = read(&taken, WHAT)?;
     let id = json::text(v.get("data").and_then(|d| d.get("task_id"))).to_string();
     if id.is_empty() { return Err(End::Failed(format!("{WHAT} did not take the song. {}", words(json::write(&v).as_bytes())))); }
