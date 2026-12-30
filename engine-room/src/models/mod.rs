@@ -1,5 +1,7 @@
 //! The models on this computer: where they lie, and what has to happen so that one is used. What fetches them is src\fetch.
 pub mod config;
+pub mod fit;
+pub mod gguf;
 
 use crate::{data::downloads::{Download, Part}, files};
 use serde_json::Value;
