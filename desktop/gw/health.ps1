@@ -52,7 +52,7 @@ function Health {
     # Helper processes with no job to belong to (a cancel or crash that didn't clean up).
     $strays = @()
     if (-not (Clip-Running)) {
-        $strays = @(Get-CimInstance Win32_Process -Filter "Name='yt-dlp.exe' OR Name='ffmpeg.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
+        $strays = @(Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -ne 'python.exe' -or $_.CommandLine -like '*clip_run.py*' } |
             ForEach-Object { "$($_.Name) pid $($_.ProcessId), started $(if ($_.CreationDate) { $_.CreationDate.ToString('MMM d HH:mm') })" })
         # ffmpeg is also used by the music engine while it saves a song
