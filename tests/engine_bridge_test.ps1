@@ -55,6 +55,7 @@ try {
     Start-Switch 'image' 'gone'; [void](Until { Tick-Switch; $script:Switch.next = [DateTime]::MinValue; $script:Switch.stage -in 'done', 'error' } 8); T 'a model that is not there is an error with a reason' ($script:Switch.stage -eq 'error' -and $script:Switch.error) $script:Switch.stage
     $w = [Net.WebRequest]::Create("$EngineRoom/state".Replace($EngineRoom.Split('/')[3], '0' * 64)); $code = try { $w.GetResponse().Dispose(); 200 } catch { [int]$_.Exception.InnerException.Response.StatusCode }
     T 'nobody else gets in without the word' ($code -in 401, 403, 404) $code
+    $HoldsAt.next = [DateTime]::MinValue; Tick-Holds; T 'and gives it back' (Until { $InsideCache.at = [DateTime]::MinValue; @((Inside-State)['holds']).Count -eq 0 })
     # The agent's picture asked for twice, because no answer came the first time: one job.
     $j = @{ mode = 'image'; image = @{ body = @{ prompt = 'only one of these'; width = 64; height = 48; batch_count = 1; sample_params = @{ sample_steps = 4 } }; meta = @{ mode = 'create' } }; profile = 'fast'; job = $null; stage = 'running'; nextPoll = [DateTime]::MinValue; files = @() }
     AgentJob-Inside $j; $first = $j.job; $j.job = $null; $j.nextPoll = [DateTime]::MinValue; AgentJob-Inside $j

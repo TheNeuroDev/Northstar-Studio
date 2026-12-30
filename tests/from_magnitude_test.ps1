@@ -21,32 +21,32 @@ function Send-Json($ctx, [int]$code, $obj) { $script:code = $code; $script:answe
 function Put($f, $t) { [IO.File]::WriteAllText("$tmp\$f", $t, $Utf8) }
 function Cfg { return $LlmSer.DeserializeObject([IO.File]::ReadAllText("$cfgDir\northstar.json")) }
 $OLD = '{"publicHost":"pc.example.ts.net","_engine_readme":"x","llmEngine":"magnitude","magnitude":{"chat":"hf:a/b/Mag-Q4.gguf","quitForGpu":true}}'
-function Move($settings) { Put 'config\northstar.json' $settings; $script:NorthstarCfg = Get-NorthstarCfg; $script:logged = ''; Move-FromMagnitude }
+function Go($settings) { Put 'config\northstar.json' $settings; $script:NorthstarCfg = Get-NorthstarCfg; $script:logged = ''; Move-FromMagnitude }
 function Models([string]$chat, [string]$code) { foreach ($r in @('chat', $chat), @('code', $code)) { if ($r[1]) { Put "config\$($r[0])-model.json" (@{ gguf = $r[1]; ctx = 65536 } | ConvertTo-Json) } else { Remove-Item "$cfgDir\$($r[0])-model.json" -ErrorAction SilentlyContinue } } }
 function Gguf($role) { (Get-LlmCfg $role).gguf }
 $procs = @(); $a = "$tmp\models\A.gguf"; $b = "$tmp\models\B.gguf"
 try {
     Put 'llama.cpp\llama-server.exe' ''; foreach ($f in 'A.gguf', 'B.gguf') { Put "models\$f" 'model'; Put "models\$f.done" '' }; (Get-Item $a).LastWriteTime = (Get-Date).AddDays(-3)
 
-    Models $a $b; Move '{"publicHost":"pc.example.ts.net"}'
+    Models $a $b; Go '{"publicHost":"pc.example.ts.net"}'
     Check 'nothing happens on a computer that never had it' (-not $logged -and -not (Cfg)['engineNote'] -and (Cfg)['publicHost'])
-    Move '{"llmEngine":"llama","magnitude":{"chat":""}}'; Check 'or that had llama.cpp chosen' (-not (Cfg)['engineNote'])
+    Go '{"llmEngine":"llama","magnitude":{"chat":""}}'; Check 'or that had llama.cpp chosen' (-not (Cfg)['engineNote'])
 
     # What each role runs before the move is made: an old setting has no say in it.
     Put 'config\northstar.json' $OLD; $c = Get-LlmCfg 'chat'; Check 'an old setting changes no model' ($c.gguf -eq $a -and (Get-LlmSig $c) -like "*|$a|*" -and $c.ctx -eq 65536)
-    Move $OLD; $n = Cfg
+    Go $OLD; $n = Cfg
     Check 'your own models stay' ((Gguf 'chat') -eq $a -and (Gguf 'code') -eq $b)
     Check 'one plain sentence, with the model that runs now' ($n['engineNote'] -eq 'Magnitude is no longer part of Northstar, so Chat and Code now run on llama.cpp (A).') $n['engineNote']
     Check 'the old settings are out, the rest is kept' (-not $n.ContainsKey('llmEngine') -and -not $n.ContainsKey('magnitude') -and -not $n.ContainsKey('_engine_readme') -and $n['publicHost'] -eq 'pc.example.ts.net')
     $script:logged = ''; Move-FromMagnitude; Check 'only once' (-not $logged)
     [void](Handle-Models $null 'POST' '/gw/models/note'); Check 'and gone with the OK' ($script:code -eq 200 -and -not (Cfg).ContainsKey('engineNote') -and (Cfg)['publicHost'])
 
-    Models '' $b; Move $OLD; Check 'no model for Chat: Code''s' ((Gguf 'chat') -eq $b -and (Cfg)['engineNote'] -match '\(B\)')
-    Models $a ''; Move $OLD; Check 'no model for Code: Chat''s' ((Gguf 'code') -eq $a)
-    Models '' ''; Move $OLD; Check 'neither: the one that was downloaded last' ((Gguf 'chat') -eq $b -and (Gguf 'code') -eq $b)
-    Models "$tmp\models\gone.gguf" "$tmp\models\gone.gguf"; Remove-Item "$b.done"; Put 'models\B.gguf.part' ''; Move $OLD; Check 'a file that is gone, and one that is half there' ((Gguf 'chat') -eq $a) (Gguf 'chat')
-    Get-ChildItem "$tmp\models" | Remove-Item; Models '' ''; Move $OLD; Check 'no model at all: it says what to do' ((Cfg)['engineNote'] -match 'Add a model for Chat in Manage')
-    Remove-Item "$tmp\llama.cpp\llama-server.exe"; Move $OLD; Check 'no llama.cpp: it says what to do' ((Cfg)['engineNote'] -match 'Install\.cmd')
+    Models '' $b; Go $OLD; Check 'no model for Chat: Code''s' ((Gguf 'chat') -eq $b -and (Cfg)['engineNote'] -match '\(B\)')
+    Models $a ''; Go $OLD; Check 'no model for Code: Chat''s' ((Gguf 'code') -eq $a)
+    Models '' ''; Go $OLD; Check 'neither: the one that was downloaded last' ((Gguf 'chat') -eq $b -and (Gguf 'code') -eq $b)
+    Models "$tmp\models\gone.gguf" "$tmp\models\gone.gguf"; Remove-Item "$b.done"; Put 'models\B.gguf.part' ''; Go $OLD; Check 'a file that is gone, and one that is half there' ((Gguf 'chat') -eq $a) (Gguf 'chat')
+    Get-ChildItem "$tmp\models" | Remove-Item; Models '' ''; Go $OLD; Check 'no model at all: it says what to do' ((Cfg)['engineNote'] -match 'Add a model for Chat in Manage')
+    Remove-Item "$tmp\llama.cpp\llama-server.exe"; Go $OLD; Check 'no llama.cpp: it says what to do' ((Cfg)['engineNote'] -match 'Install\.cmd')
 
     # What still runs from before.
     foreach ($f in 'magnitude.exe', 'away\magnitude.exe') { Copy-Item "$env:SystemRoot\System32\PING.EXE" "$tmp\$f" }
@@ -54,11 +54,11 @@ try {
     $run = { param($exe, $x) $p = Start-Process $exe -ArgumentList $x -WindowStyle Hidden -PassThru; $script:procs += $p; $p }
     $bridge = & $run 'powershell.exe' "-NoProfile -ExecutionPolicy Bypass -File `"$tmp\tools\magnitude-bridge.ps1`""; $theirs = & $run 'powershell.exe' "-NoProfile -ExecutionPolicy Bypass -File `"$tmp\away\magnitude-bridge.ps1`""
     $mag = & $run "$tmp\magnitude.exe" '-n 300 127.0.0.1'; Put 'logs\magnitude-started.txt' (Get-Date).ToString('s'); Start-Sleep -Seconds 1
-    Move '{"llmEngine":"llama"}'; Start-Sleep -Seconds 1
+    Go '{"llmEngine":"llama"}'; Start-Sleep -Seconds 1
     Check 'what Northstar started is ended, also when llama.cpp was chosen since' ($bridge.HasExited -and $mag.HasExited) "$($bridge.HasExited) $($mag.HasExited)"
     Check 'the same name from elsewhere is not' (-not $theirs.HasExited)
     Check 'once: the mark is gone' (-not (Test-Path "$tmp\logs\magnitude-started.txt"))
-    $own = & $run "$tmp\away\magnitude.exe" '-n 300 127.0.0.1'; Put 'logs\magnitude-started.txt' (Get-Date).AddHours(-5).ToString('s'); Move $OLD; Start-Sleep -Seconds 1
+    $own = & $run "$tmp\away\magnitude.exe" '-n 300 127.0.0.1'; Put 'logs\magnitude-started.txt' (Get-Date).AddHours(-5).ToString('s'); Go $OLD; Start-Sleep -Seconds 1
     Check 'one that you opened yourself stays open, and the page says so' (-not $own.HasExited -and (Cfg)['engineNote'] -match 'still open on your computer') (Cfg)['engineNote']
 } finally { foreach ($p in $procs) { if (-not $p.HasExited) { $p.Kill() } }; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 if ($fails) { "from_magnitude_test: $fails failed"; exit 1 } else { 'from_magnitude_test: all passed'; exit 0 }
