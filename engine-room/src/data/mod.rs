@@ -157,7 +157,7 @@ impl Data {
                 for end in ["", "-wal", "-shm"] { let from = places.data.join(format!("northstar.db{end}")); if from.exists() { at(&from, std::fs::rename(&from, places.data.join(format!("{aside}{end}"))))?; } }
                 if copy.is_some() { at(&half, std::fs::rename(&half, &db))?; }
                 notices.push(format!("The database was damaged ({e}). It was put aside as {aside}, and {}.", copy.map_or("a new one was started".into(), |p| format!("the copy {} took its place", p.file_name().unwrap_or_default().display()))));
-                match good(&db) { Ok(c) => c, Err(Bad::Now(e)) => return Err(e), Err(Bad::Damaged(e)) => return Err(Fault(format!("database: {e}"))) }
+                if copy.is_none() { connect(&db)? } else { match good(&db) { Ok(c) => c, Err(Bad::Now(e)) => return Err(e), Err(Bad::Damaged(e)) => return Err(Fault(format!("database: {e}"))) } }
             }
         };
         if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
