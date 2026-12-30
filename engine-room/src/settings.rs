@@ -62,7 +62,7 @@ impl Settings {
         let chats = self.folder("chats", "Chats")?;
         let data = self.config("paths.json").get("data").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from).or_else(|| { let up = chats.parent()?; Some(up.join(if up.parent().is_some() { "Data" } else { "Northstar Data" })) })?;
         let studio = self.studio()?;
-        Some(crate::data::Places { data, config: self.root.join("config"), chats, pictures: studio.clone(), studio, voices: self.root.join("audio").join("voices") })
+        Some(crate::data::Places { data, config: self.root.join("config"), chats, feed: studio.join("gallery-new.jsonl"), pictures: studio.clone(), studio, voices: self.root.join("audio").join("voices") })
     }
     /// Where the pictures, videos and songs are (config\paths.json).
     pub fn studio(&self) -> Option<PathBuf> {

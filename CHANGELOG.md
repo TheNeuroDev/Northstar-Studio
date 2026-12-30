@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-30: **The gallery's list, delete and Undo can come from the store** (in a test copy so far). When one file is in use, only that item stays; the others still go, with Undo. A delete that was cut off is finished at the next start. In a test copy the real pictures are never moved.
 - 2026-12-30: **Chats and memory can come from the store** (only in a test copy so far: `northstar.exe serve --beside 1240 --data <folder>`). A save writes only what is new, two devices at once lose nothing, and a chat with a bad date no longer spoils the list. Deleted chats and notes wait 30 days.
 - 2026-12-30: **Moving your data into the store, with a trial run first** (`northstar.exe data import [--trial]`). It makes a full copy of the old files, reads chats, memory, settings and the gallery's list in, and holds every item against its original. Pictures inside chats become files. Broken files are reported and kept, never dropped. The old files are only read, and running it again gives no doubles.
 - 2026-12-30: **A store for your data, not used yet.** The front door (`engine-room\src\data`) can keep chats, memory, settings and the gallery's list in one database that is checked at every start and copied once a day. Settings nobody knows are kept and listed, and a settings file broken by a slip gets its last good content back. The Code agent's wall, the uninstaller and the backup know the new `Data` folder.

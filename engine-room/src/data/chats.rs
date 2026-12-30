@@ -41,6 +41,8 @@ pub fn write_whole(path: &Path, b: &[u8]) -> Res<()> {
     for wait in [20, 50, 100, 200, 400] { if std::fs::rename(&half, path).is_ok() { return Ok(()); } std::thread::sleep(std::time::Duration::from_millis(wait)); }
     at(path, std::fs::rename(&half, path)).inspect_err(|_| { let _ = std::fs::remove_file(&half); })
 }
+/// What a write left behind that was cut off. Only at a start: nobody else writes then.
+pub fn no_halves(dir: &Path) -> Res<()> { for p in super::list(dir)?.iter().filter(|p| p.extension().is_some_and(|e| e == "half")) { let _ = std::fs::remove_file(p); } Ok(()) }
 /// Every text in a value, changed where `f` gives another.
 fn texts(v: &mut Value, f: &mut impl FnMut(&str) -> Res<Option<String>>) -> Res<()> {
     match v {
@@ -86,7 +88,9 @@ impl Data {
                 let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
                 let path = self.picture_file(&file);
                 let whole = || std::fs::metadata(&path).map(|m| m.len()).ok() == Some(raw.len() as u64);
-                if !whole() && let Err(e) = write_whole(&path, &raw) && !whole() { return Err(e); } // another save may have written the same one meanwhile
+                if !whole() { if let Err(e) = write_whole(&path, &raw) && !whole() { return Err(e); } } // another save may have written the same one meanwhile
+                // Today's date, so that it isn't cleaned away before the chat that takes it is saved.
+                else { let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
                 let new = format!("{MARK}{file}:data:{before};base64,");
                 if !pictures.iter().any(|p: &Picture| p.file == file) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
                 Ok(Some(new))
@@ -127,6 +131,8 @@ impl Data {
     pub fn undelete(&self, t: &Connection, id: &str) -> Res<()> { t.execute("DELETE FROM deleted WHERE kind = 'chats' AND item = (SELECT n FROM chats WHERE owner = ?1 AND id = ?2)", (ME, id))?; Ok(()) }
     fn turns(&self) -> Res<std::sync::MutexGuard<'_, Turns>> { self.turns.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     /// What today's page sends at every save. False: that is no chat.
+    #[cfg(test)]
+    pub fn save_chat(&self, raw: &[u8]) -> Res<bool> { self.save_chat_at(raw, Turn::next()) }
     /// `turn`: when the request came in. The result is as if every save and delete of a chat had waited for the one before it.
     pub fn save_chat_at(&self, raw: &[u8], turn: Turn) -> Res<bool> {
         let Some((v @ Value::Object(_), _)) = json::read(raw) else { return Ok(false) };
@@ -144,6 +150,8 @@ impl Data {
         Ok(true)
     }
     /// They wait in Recently deleted for 30 days.
+    #[cfg(test)]
+    pub fn delete_chats(&self, ids: &[String]) -> Res<()> { self.delete_chats_at(ids, Turn::next()) }
     pub fn delete_chats_at(&self, ids: &[String], turn: Turn) -> Res<()> {
         let mut c = self.db()?;
         let ids: Vec<&String> = { let l = self.turns()?; ids.iter().filter(|i| l.get(*i).is_none_or(|(saved, _)| *saved < turn.0)).collect() };
@@ -153,6 +161,8 @@ impl Data {
         { let mut l = self.turns()?; for id in ids.into_iter().filter(|i| good_id(i)) { l.entry(id.clone()).or_default().1 = turn.0; } }
         Ok(())
     }
+    /// It came back: a slower save from before the delete doesn't delete it again.
+    pub fn came_back(&self, id: &str) -> Res<()> { if let Some(t) = self.turns()?.get_mut(id) { t.1 = 0; } Ok(()) }
     /// The list, the newest first. A chat whose date is no date comes last, instead of spoiling the list (review problem 223).
     pub fn chat_list(&self) -> Res<String> {
         let c = self.db()?;

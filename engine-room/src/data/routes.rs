@@ -1,4 +1,5 @@
-//! The addresses that the store answers: today's page's own (/gw/chats, /gw/memory) and the new ones (/api/v1/data, /api/v1/settings).
+//! The addresses that the store answers: today's page's own (/gw/chats, /gw/memory, /gw/gallery, /gw/delete,
+//! /gw/restore) and the new ones (/api/v1/data, /api/v1/settings, /api/v1/deleted).
 //! Without a store none of them is ours, and the old gateway answers as before.
 use super::{Data, Fault, Res, chats::Turn, json, memory::No};
 use crate::{Door, access::Caller, files, log};
@@ -15,7 +16,7 @@ fn no(code: u16, why: &str) -> Res<Say> { Ok(Say::No(code, why.into())) }
 pub fn mine(door: &Door, path: &str) -> Option<Arc<Data>> {
     let path = path.to_ascii_lowercase(); // the old gateway doesn't tell /GW/chats from /gw/chats, and must not answer here behind the store's back
     let under = |p: &str| path.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'));
-    door.data.clone().filter(|_| ["/gw/chats", "/gw/memory", "/api/v1/data", "/api/v1/settings"].iter().any(|p| under(p)))
+    door.data.clone().filter(|_| ["/gw/chats", "/gw/memory", "/gw/gallery", "/gw/delete", "/gw/restore", "/api/v1/data", "/api/v1/settings", "/api/v1/deleted"].iter().any(|p| under(p)))
 }
 pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request<Body>) -> Response<Body> {
     let path = req.uri().path().to_string();
@@ -55,12 +56,30 @@ fn answer(d: &Data, asked: &str, post: bool, body: &[u8], turn: Turn, agent: boo
     let low = asked.to_ascii_lowercase();
     let path = low.as_str();
     let ask = || if body.is_empty() { Some(Value::Object(Default::default())) } else { json::read(body).map(|v| v.0) };
+    let ids = |a: &Value| -> Vec<String> { let mut l: Vec<String> = Vec::new(); for i in a.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) { if !l.iter().any(|x| x == i) { l.push(i.into()); } } l };
     match (post, path) {
+        (false, "/gw/gallery") => {
+            d.take_new()?;
+            let l = d.gallery()?;
+            return Ok(Say::Json(format!("{{\"items\":[{}],\"count\":{}}}", l.join(","), l.len())));
+        }
+        (true, "/gw/delete") => {
+            let Some(a) = ask() else { return no(400, "that is no list") };
+            d.take_new()?;
+            let (gone, stay) = d.delete_items(&ids(&a))?;
+            return ok(&serde_json::json!({ "removed": gone.len(), "ids": gone, "failed": stay }));
+        }
+        (true, "/gw/restore" | "/api/v1/deleted/restore") => {
+            let Some(a) = ask() else { return no(400, "that is no list") };
+            let back = d.restore(if path == "/gw/restore" { "gallery" } else { json::text(a.get("kind")) }, &ids(&a))?;
+            return ok(&serde_json::json!({ "restored": back.len(), "ids": back }));
+        }
+        (false, "/api/v1/deleted") => return ok(&serde_json::json!({ "items": d.deleted()? })),
         (false, "/gw/chats") => return Ok(Say::Json(d.chat_list()?)),
         (true, "/gw/chats/save") => return if d.save_chat_at(body, turn)? { ok(&serde_json::json!({ "ok": true })) } else { no(400, "bad chat") },
         (true, "/gw/chats/delete") => {
             let Some(a) = ask() else { return no(400, "that is no list of chats") };
-            d.delete_chats_at(&a.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>(), turn)?;
+            d.delete_chats_at(&ids(&a), turn)?;
             return ok(&serde_json::json!({ "ok": true }));
         }
         (false, "/gw/memory") => return ok(&d.memory()?),

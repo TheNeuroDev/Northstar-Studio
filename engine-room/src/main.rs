@@ -180,7 +180,7 @@ async fn run(a: Args) -> Result<(), String> {
     http.set_connect_timeout(Some(Duration::from_secs(3)));
     let settings = settings::Settings::new(a.root);
     let data = match (&a.data, settings.places()) {
-        (Some(to), Some(p)) if a.beside.is_some() => { let d = data::Data::open(p.copy(to)).map_err(|e| e.0)?; log::line(&format!("chats, memory and the gallery's list come from the test copy in {}", to.display())); Some(Arc::new(d)) }
+        (Some(to), Some(p)) if a.beside.is_some() => { let d = data::Data::open(p.copy(to)).and_then(|d| { d.begin()?; Ok(d) }).map_err(|e| e.0)?; log::line(&format!("chats, memory and the gallery's list come from the test copy in {}", to.display())); Some(Arc::new(d)) }
         _ => None,
     };
     let door = Arc::new(Door {

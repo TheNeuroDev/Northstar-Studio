@@ -194,7 +194,9 @@ fn a_save_changes_only_the_branch_that_is_showing() {
     save(&c);
     assert_eq!(rows().into_iter().map(|r| r.1).collect::<Vec<_>>(), ["m0", "m1", "other"]);
 }
-fn pictures(h: &Home) -> Vec<PathBuf> { list(&h.0.join("Data/attachments")).unwrap().iter().flat_map(|d| list(d).unwrap()).collect() }
+pub fn pictures(h: &Home) -> Vec<PathBuf> { list(&h.0.join("Data/attachments")).unwrap().iter().flat_map(|d| list(d).unwrap()).collect() }
+/// Older than a day, so that the clean-up may take them.
+pub fn age(h: &Home) { for p in pictures(h) { File::options().write(true).open(p).unwrap().set_modified(SystemTime::now() - Duration::from_secs(2 * 86_400)).unwrap(); } }
 fn with_picture(id: &str, p: Value) -> Value { let mut c = chat(id, &["one", "two"]); c["messages"][0]["images"] = p; c }
 fn put(d: &Data, c: &Value) { d.put(&d.db().unwrap(), c["id"].as_str().unwrap(), d.prepare(c.clone()).unwrap()).unwrap(); }
 
