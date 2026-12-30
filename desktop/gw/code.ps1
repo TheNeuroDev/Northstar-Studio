@@ -618,7 +618,7 @@ function Code-SettingsOut {
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         github_tools = $sizes['github']; mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
         gwadmin = [bool]$IsAdmin   # gw\setup.ps1: whether Northstar itself has admin rights (the agent's admin switch needs them)
-        sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray(); skills = @(Get-Skills)
+        sandbox = [bool](Get-AgentSandbox); wall_open = @(@(if ($aw = Get-AgentWall) { $aw['open'] }) | Where-Object { $_ } | ForEach-Object { [string]$_ }); folders = $fo.ToArray(); skills = @(Get-Skills)
         applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
     }
 }
@@ -775,6 +775,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'Your computer is switching models. Try again in a moment.' }; return $true }
     # start: OpenCode alone, no model and no GPU change, so Code can be looked around (it is off after a reboot).
     if ($path -eq '/gw/code/settings/start') {
+        $w = Get-WallProblem (Get-CodeSettings); if ($w) { Send-Json $ctx 409 @{ error = $w }; return $true }
         if (-not (Engine-Ready 'ws') -and -not (Test-CodeApplying)) { Start-CodeApply 'workspace' }
         Send-Json $ctx 202 @{ ok = $true }; return $true
     }

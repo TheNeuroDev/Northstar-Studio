@@ -20,7 +20,7 @@ function gateway(S) {
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, how: '', removable: false, model: 'chat', model_ok: false },
-                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: true, how: '', removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
+                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, how: '', removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
                  { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, how: 'Run the voice setup.', removable: false, model: 'studio', model_ok: false },
                  { key: 'music', label: 'Music', engine: 'ACE-Step', about: 'Makes songs.', ok: !S.musicGone, how: 'Run the music setup.', removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB, model: 'studio', model_ok: !S.musicGone },
@@ -97,6 +97,7 @@ function gateway(S) {
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
+    require('./settle')(page);
     const load = async () => { await page.goto(ORIGIN + '/'); await page.waitForTimeout(900); };
     const sent = (p, k) => S.sent.filter(x => x.p === p && (!k || k in x.body)).map(x => x.body);
     const next = () => page.click('.wc-foot .btn.primary');
@@ -148,8 +149,10 @@ function gateway(S) {
     await page.click('[data-part="music"] button:has-text("Remove")'); await page.waitForTimeout(200);
     ok(!sent('/gw/setup/remove').length && /Free 6\.2 GB\?/.test(await page.textContent('[data-part="music"] .wc-rm')), `${sz}: the first tap on Remove only asks, saying what it frees`);
     await shot('2-pc-remove');
+    S.wallOff = 'Code is off because its wall failed its test.';   // the list is read again after a removal
     await page.click('[data-part="music"] .wc-rm'); await page.waitForTimeout(400);
-    ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.waitForTimeout(150);
+    ok(/Switched off/.test(await page.textContent('[data-part="code"] .wc-tag')) && await page.isVisible('[data-part="code"] .wc-how') && /wall failed its test/.test(await page.textContent('[data-part="code"] .wc-how')) && !(await page.locator('[data-part="code"] button').count()), `${sz}: Code without a wall that held isn't called installed: Switched off, and why`);
+    ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.brief(150);
     ok(/Pick your Chat and Code model/.test(await page.textContent('#wcTitle')) && /Studio's pictures, video, music and voice get their own models in the next step/.test(await page.textContent('.wc-note')), `${sz}: the model step says it is the Chat and Code model, apart from Studio's`);
     ok(await page.isVisible('.fit-scan .fit-dial') && /Checking what fits this computer/.test(await page.textContent('.fit-scan')), `${sz}: while it checks, a moving dial and a large line say so`);
     await shot('3-model-checking'); await page.waitForSelector('.fit-fail');
@@ -196,7 +199,7 @@ function gateway(S) {
     await page.waitForSelector('.pk-scan');
     ok(await page.isVisible('.pk-scan .pk-orbit .pk-star') && (await page.locator('.pk-scan .pk-trail i').count()) === 14 && /Finding image models that fit your computer/.test(await page.textContent('.pk-scan'))
       && await page.getAttribute('.pk-scan', 'role') === 'status', `${sz}: while a Studio search runs, an orbiting star, a row of twinkling stars and a line say it's working`);
-    await page.waitForTimeout(1300);
+    await page.brief(1300);
     ok(/\d+ s so far/.test(await page.textContent('.pk-secs')), `${sz}: and it counts the seconds`);
     await shot('3b-studio-searching');
     await page.waitForSelector('.pk-row');

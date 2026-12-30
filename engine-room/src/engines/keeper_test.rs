@@ -281,8 +281,10 @@ async fn what_a_person_opens_and_what_goes_wrong_with_it() {
     assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Ready);
     assert_eq!((m.did("starts"), m.e.now().loaded.clone()), (2, Some(Need::Chat)));
     // Another model was picked: what is loaded isn't it any more.
+    let page = keeper::By::person("page:a");
+    assert_eq!(m.e.want(Need::Chat, false, page.clone()).await, UseSay::Ready);
     m.r.set("chat-model.json", &json!({ "gguf": m.r.0.join("models/chat.gguf") }));
-    assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Coming);
+    assert_eq!(m.e.want(Need::Chat, false, page.clone()).await, UseSay::Coming, "loaded a moment ago for this very page: nothing to wait for");
     m.until("the new model", |s| s.stage == Stage::Ready && s.same.contains("chat.gguf")).await;
     // Talk: the voice first, the Chat model beside it. Chat goes on in it.
     m.e.want(Need::Talk, false, None).await;
@@ -295,8 +297,8 @@ async fn what_a_person_opens_and_what_goes_wrong_with_it() {
     assert!(matches!(m.e.want(Need::Code, false, None).await, UseSay::No(t) if t.contains("file is missing")));
     assert_eq!(m.e.now().loaded, Some(Need::Talk), "what works stays");
     m.r.do_this(&json!({ "refuse": "CUDA error: out of memory" }));
-    m.e.want(Need::Voice, false, None).await; // the voice is there already: Talk
-    assert_eq!(m.e.want(image("fast"), false, None).await, UseSay::Coming);
+    m.e.want(Need::Voice, false, page.clone()).await; // the voice is there already: Talk
+    assert_eq!(m.e.want(image("fast"), false, page).await, UseSay::Coming);
     let s = m.until("it says why", |s| s.trouble.is_some() && s.stage == Stage::Off).await;
     assert!(s.trouble.as_ref().unwrap().why.contains("too big"), "{:?}", s.trouble);
     assert!(s.wish.is_none(), "it isn't tried for ever");
@@ -562,4 +564,95 @@ async fn a_card_that_stops_reporting_is_not_guessed_at() {
     m.e.end().await;
     let c = m.e.cost();
     assert!(n.load(std::sync::atomic::Ordering::SeqCst) > 2 && m.e.data.power("").unwrap().kinds.is_empty() && c["w"].is_null() && !c.is_null(), "{c}");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn hold_and_free_ask_first() {
+    let m = room(json!({ "job_ms": 1500, "load_ms": 800, "words": 40, "word_ms": 50 }));
+    m.ask(1, "fast").await;
+    m.until("it loads", |s| s.stage == Stage::Loading).await;
+    assert!(!m.e.hold("clip".into(), None).await, "an engine is loading");
+    m.runs(1).await;
+    assert!(!m.e.hold("clip".into(), None).await, "a picture is being made");
+    assert_eq!(m.ends(1).await.state, State::Done);
+    m.quiet().await;
+    m.e.want(Need::Chat, false, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    let t = m.e.talking("chat:x", CancellationToken::new());
+    assert_eq!(m.e.free(false, None).await, FreeSay::Busy, "an answer is being written");
+    assert!(!t.stop.is_cancelled());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tries_are_counted_and_a_hung_engine_is_replaced() {
+    let m = room(json!({ "job_ms": 3000 }));
+    m.ask(1, "fast").await;
+    m.runs(1).await;
+    assert_eq!(m.job(1).tries(), 1);
+    m.r.do_this(&json!({ "hang": true }));
+    m.ends(1).await;
+    m.r.do_this(&json!({}));
+    m.ask(2, "fast").await;
+    m.ends(2).await;
+    assert_eq!(m.did("starts"), 2, "the engine that hung is not used again");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_song_that_fails_and_one_that_is_stopped_in_the_middle() {
+    let m = room(json!({ "fail": "something new" }));
+    m.e.add(id(1), "music", Need::Music, Map::new(), json!({ "body": { "prompt": "x" } })).await.unwrap();
+    let j = m.ends(1).await;
+    assert!(j.state == State::Failed && j.text("why").contains("something new"), "{j:?}");
+    m.r.do_this(&json!({ "job_ms": 60_000 }));
+    m.e.add(id(2), "music", Need::Music, Map::new(), json!({ "body": { "prompt": "x" } })).await.unwrap();
+    for _ in 0..400 { if m.e.progress.lock().unwrap().contains_key("text") { break; } tokio::time::sleep(Duration::from_millis(20)).await; }
+    m.e.stop_job(id(2)).await.unwrap();
+    m.ends(2).await;
+    m.until("its engine is gone", |s| s.stage == Stage::Off).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_file_that_came_since_the_engine_started() {
+    let m = room(json!({ "unknown": true }));
+    m.ask(1, "fast").await;
+    assert_eq!((m.ends(1).await.state, m.did("looks again")), (State::Done, 1));
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_on_a_waiting_job_leaves_the_load_alone_and_force_keeps_the_place() {
+    let m = room(json!({ "job_ms": 1500, "load_ms": 1000 }));
+    for n in 1..=3 { m.ask(n, "fast").await; }
+    m.until("it loads", |s| s.stage == Stage::Loading).await;
+    tokio::time::sleep(Duration::from_millis(400)).await; // the engine's program runs by now
+    m.e.stop_job(id(3)).await.unwrap();
+    m.runs(1).await;
+    assert_eq!(m.did("starts"), 1);
+    m.e.want(Need::Chat, true, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    assert_eq!(m.e.data.line().unwrap().iter().map(|j| j.id.clone()).collect::<Vec<_>>(), [id(1), id(2)]);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_is_kept_while_it_is_written_and_says_when_it_was_cut_off() {
+    let m = room(json!({ "words": 80, "word_ms": 50 }));
+    let ask = async |i: &str| answers::start(&m.e, i.into(), None, axum::body::Body::from("{\"stream\":true}"), 1 << 20).await;
+    ask("s_aaaaaaaaaa").await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let (l, over) = m.e.data.answer("s_aaaaaaaaaa").unwrap().unwrap();
+    assert!(!over && l.len() > 5, "{} lines are kept so far", l.len());
+    m.e.answers.stop("s_aaaaaaaaaa");
+    m.r.do_this(&json!({ "die": "answer" }));
+    ask("s_bbbbbbbbbb").await;
+    for _ in 0..200 { if m.e.data.answer("s_bbbbbbbbbb").unwrap().unwrap().1 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let (l, _) = m.e.data.answer("s_bbbbbbbbbb").unwrap().unwrap();
+    assert!(l.len() == 3 && l[2].contains("stopped before finishing"), "{l:?}");
+}
+#[test]
+fn only_this_computer_and_nothing_online() {
+    let r = root();
+    for (n, open) in [(Need::Chat, "--host"), (image("fast"), "--listen-ip"), (Need::Music, "--host")] {
+        for s in spec::of(&r.0, &no_card(), &n).unwrap() {
+            let i = s.args.iter().rposition(|a| a == open).unwrap();
+            assert_eq!(s.args[i + 1], "127.0.0.1", "{}", s.name);
+            for k in ["HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"] { assert!(s.env.iter().any(|(a, b)| a == k && b == "1"), "{}", s.name); }
+        }
+    }
+    let before = spec::same(&spec::of(&r.0, &no_card(), &Need::Chat).unwrap());
+    r.set("chat-model.json", &json!({ "name": "Made up", "gguf": r.0.join("models/chat.gguf"), "extra_args": "--host 0.0.0.0", "ctx": 8192 }));
+    assert_ne!(before, spec::same(&spec::of(&r.0, &no_card(), &Need::Chat).unwrap()));
 }

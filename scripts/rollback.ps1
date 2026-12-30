@@ -46,6 +46,7 @@ foreach (`$d in 'web', 'gw', 'tools', 'audio', 'skills') { if (Test-Path "`$b\`$
 Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { `$_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }
 Start-Sleep -Seconds 2
+for (`$i = 0; `$i -lt 440 -and (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); `$i++) { Start-Sleep -Milliseconds 250 }   # the front door ends its engines first, and has the port until then
 Start-ScheduledTask -TaskName 'Northstar Gateway'
 for (`$i = 0; `$i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); `$i++) { Start-Sleep -Seconds 1 }
 "restored $Backup; gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)

@@ -71,6 +71,7 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   .stage:has(.canvas.is-empty) .meta { display: none; }
   .ideas { margin-top: 0; flex-direction: row; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .ideas::-webkit-scrollbar { display: none; }
+  .idea { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one row to swipe: the prompt box stays on the first screen */
   .hero .idea { flex: none; max-width: 230px; }
   .go-wrap { bottom: var(--tab-h); }
   .siderail, .sel-bar, .toasts { translate: 0 var(--vv-b, 0px); }   /* follow the screen when iOS offsets the layout viewport (views.js) */

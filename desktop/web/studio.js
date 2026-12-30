@@ -140,12 +140,21 @@ function surprise(mode) {
   ta.value = p; ta.dispatchEvent(new Event('input'));
 }
 
-// The pill over Studio's welcome line: which model this mode runs on. 3D Models (and any mode with no label of its own)
-// runs on the Chat model; a missing name never shows as "undefined".
+// The pill over Studio's welcome line: which model this tab runs on, and whether it is loaded now (the last status
+// check). syncGo calls it, so it changes with every check, tab and pick. Clip and 3D Models run on the Chat model, or a
+// mesh model that is loaded only while it makes something; a missing name never shows as "undefined".
 function heroEyebrow() {
-  const mode = cfg.mode, n = needFor(mode);
-  const name = n.profile ? PROFILE_LABEL[n.profile] : mode === 'cad' ? chatModelName() : ENGINE_LABEL[mode] || (n.engine === 'llm' ? chatModelName() : '');
-  $('#heroEyebrow').textContent = name ? name + ' · running on your computer' : 'Running on your computer';
+  const mode = cfg.mode, n = needFor(mode), st = S.st, mesh = mode === 'cad' && cfg.cad.kind === 'mesh', mm = mesh && cadMeshPick();
+  const name = (mesh ? mm && mm.name : n.profile ? PROFILE_LABEL[n.profile] : n.engine === 'llm' ? chatModelName() : audioName(n.engine)) || 'Your model';
+  const none = st && ModelStates.missing(mode, st.installed || {});
+  let t;
+  if (none) t = none.title;
+  else if (!st || !S.reachable || (mesh && !mm)) t = name + ' · on your computer';
+  else if (mesh ? !mm.ready : !installed(mode)) t = name + " · isn't on your computer yet";
+  else if (mesh ? cadTask() : isLoaded(n)) t = name + ' · running on your computer';
+  else if (!mesh && isLoading(n)) t = name + ' · loading';
+  else t = `${name} · not loaded, starts when you press ${mode === 'cad' && !mesh && cadFrom() ? 'Change 3D model' : MODES.find(m => m.key === mode).go}`;
+  const e = $('#heroEyebrow'); if (e.textContent !== t) e.textContent = t;
 }
 function setMode(mode, user) {
   cfg.mode = mode; save();
@@ -153,7 +162,6 @@ function setMode(mode, user) {
   for (const p of $$('.panel')) p.classList.toggle('on', p.dataset.panel === mode);
   const [h, t] = HERO[mode];
   $('#heroTitle').innerHTML = h; $('#heroText').textContent = t;
-  heroEyebrow();
   buildIdeas();
   if (mode === 'voice' && !S.voicesLoaded && S.st && S.st.engine === 'voice' && S.st.ready) loadVoices();
   syncComposer();
@@ -239,6 +247,7 @@ function syncGo() {
   } else sub = '+ load model';
   go.disabled = disabled; $('#goWhy').hidden = !sub.startsWith('≈');
   $('#goLabel').textContent = label; $('#goSub').textContent = sub;
+  heroEyebrow();
 }
 
 /* ---------------- sources (edit / animate) ---------------- */
@@ -695,7 +704,7 @@ function addTask(id, kind, label, title, source) {
 function activeWork() { return (S.activeId && (S.jobs.get(S.activeId) || S.tasks.get(S.activeId))) || null; }
 function pickActive() {
   let pick = null;
-  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick) pick = j; }
+  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick || (lineOn() && (j.queue || 0) < (pick.queue || 0))) pick = j; }
   const task = [...S.tasks.values()].sort((a, b) => (a.queue || 0) - (b.queue || 0))[0];
   if (task && (!pick || (lineOn() && pick.status !== 'generating' && (task.queue || 0) < (pick.queue || 0)))) pick = task;
   S.activeId = pick ? pick.id : null;
@@ -727,7 +736,7 @@ async function pump() {
         try {
           const d = await api.task(t.id);
           t.errors = 0; t.queue = d.queue_position || 0;
-          if (t.stage === 'waiting' && d.stage !== 'waiting') t.startedAt = Date.now();
+          if (['waiting', 'loading'].includes(t.stage) && !['waiting', 'loading'].includes(d.stage)) t.startedAt = Date.now();   // the time in line is not the time it took
           t.stage = d.stage || t.stage; t.progress = d.progress || ''; t.pct = d.pct;
           if (t.kind === 'clip' && d.title && !/^https?:/.test(d.title)) t.title = d.title;
           if (d.status === 'done') { S.tasks.delete(t.id); await onTaskDone(t, d.entry, d); }
@@ -781,5 +790,5 @@ async function onTaskDone(t, entry, d) {
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
   if (t.kind === 'cad') cadAfterDone(it);   // the next prompt changes this part
   const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: '3D model' }[t.kind] || 'Result';
-  toast(`${what} saved to your computer · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
+  toast(`${what} saved to your computer · ${fmtMs(Date.now() - (t.startedAt || t.t0))}`, 'ok', 2800);
 }

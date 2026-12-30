@@ -37,16 +37,16 @@ const Cost = (() => {
     const model = st.engine === 'image' ? st.profile_label || ENGINE.image : st.engine === 'llm' ? st.chat_model || ENGINE.llm
       : st.engine === 'code' ? st.code_model || ENGINE.code : st.engine && st.engine !== 'off' ? engName(st.engine) : '';
     const use = st.engine === 'llm' && st.talk ? 'Chat and Voice' : USE[st.engine] || '';
-    const jobs = [...new Set((st.running || []).map(w => WORK[w.kind]).filter(Boolean))];
+    const line = st.waiting || 0, jobs = [...new Set((st.running || []).filter(w => w.state !== 'waiting').map(w => WORK[w.kind]).filter(Boolean))];   // what waits uses nothing
     if (st.answering) jobs.unshift(st.engine === 'code' ? 'Code is answering' : 'Answering in Chat');
     if (st.agent_job) jobs.push('Code is making something in Studio');
-    if (jobs.length || st.busy) return { state: 'working', head: `Running: ${jobs.length ? jobs.join(' · ') : 'Working'}${model ? ' - ' + model : ''}`, sub: 'It uses the GPU until this is done.' };
+    if (jobs.length || st.busy > line) return { state: 'working', head: `Running: ${jobs.length ? jobs.join(' · ') : 'Working'}${model ? ' - ' + model : ''}`, sub: 'It uses the GPU until this is done.' };
     const sw = st.switching;
     if (sw && !['done', 'error'].includes(sw.stage)) return { state: 'loading', head: `Loading Model: ${engName(sw.engine)}`, sub: 'Nothing is being made yet.' };
     if (st.engine && st.engine !== 'off') return st.ready
       ? { state: 'loaded', head: `Idle: ${use || 'Loaded'}${model ? ' - ' + model : ''}`, sub: 'Waiting for you, not working on anything. It holds GPU memory until you free it (the power button at the top).' }
       : { state: 'loading', head: `Loading Model: ${model || 'a model'}`, sub: 'Nothing is being made yet.' };
-    return { state: 'idle', head: 'Idle: nothing loaded', sub: st.parked ? 'The GPU was freed. The computer itself is still on.' : 'Nothing loaded and nothing running. The computer itself is still on.' };
+    return { state: 'idle', head: 'Idle: nothing loaded', sub: st.parked ? `The GPU was freed. ${line ? `${line} in line, paused until you go on.` : 'The computer itself is still on.'}` : 'Nothing loaded and nothing running. The computer itself is still on.' };
   }
   function live(st) {
     const box = $('#costLive'); if (!box) return;
@@ -58,7 +58,7 @@ const Cost = (() => {
     pill.hidden = !c; if (!c) return;
     const all = c.count === 'all';
     $('#costPillVal').textContent = money(all ? c.all_c : c.today_c);
-    pill.classList.toggle('live', !!(st.busy || (st.switching && st.switching.stage !== 'done')));
+    pill.classList.toggle('live', !!(st.busy > (st.waiting || 0) || (st.switching && st.switching.stage !== 'done')));
     pill.title = (all ? `Today ${money(c.all_c)} in all · ${BRAND.appName} work ${money(c.today_c)}` : `${BRAND.appName} work today ${money(c.today_c)} · idle ${money(c.idle_c)}`) + (c.w ? ` · ${Math.round(c.w)} W now` : '');
   }
   async function load() {
