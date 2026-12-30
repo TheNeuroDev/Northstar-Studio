@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), http = require('http'), { spawn } = require('child_process');
 const WEB = path.join(__dirname, '..', 'desktop', 'web'), UI = { labels: { fast: 'Test' }, picker: [['fast', 'Fast', 'test']], steps: { fast: [4, 12, 8, ''] }, engines: {}, startView: 'studio', defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast' };
 const STATUS = { engine: 'off', ready: false, profile: null, image: 'off', llm: false, code: false, ws: false, chat_model: 'Test', code_model: 'Test', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 1, answering: 0, clip: null, parked: true, running: [], installed: { fast: true, code: true, edit: true, video: true, voice: true, music: true, clip: true } };
-// faults: slowOpen (the gallery takes 1.4 s), slowPress (every press works for 150 ms), jank (every scroll works for 70 ms), oneLoop (a slow reader holds everyone up)
+// faults: slowOpen (the gallery takes 1.4 s), slowPress (every press works for 150 ms), jank (every scroll works for 70 ms), oneLoop (from the first slow reader on, everyone waits)
 const start = fault => new Promise(done => {
   const posts = []; let held = 0; const huge = JSON.stringify({ items: [], count: 0, pad: 'x'.repeat(2e7) });
   const bad = { slowPress: `addEventListener('pointerdown', () => { const t = performance.now(); while (performance.now() - t < 150); });`, jank: `addEventListener('scroll', () => { const t = performance.now(); while (performance.now() - t < 70); }, true);` }[fault] || '';
@@ -14,7 +14,7 @@ const start = fault => new Promise(done => {
     const f = path.join(WEB, p.slice(1)); if (/^\/[\w-]+\.(js|css|webmanifest)$/.test(p) && fs.existsSync(f)) return send(p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : 'application/json', fs.readFileSync(f));
     if (p === '/gw/status') return json(STATUS, held ? 700 : 0);
     if (p === '/gw/health') return json({ deployed: 'commit test / x' });
-    if (p === '/gw/gallery') { if (q.headers['accept-encoding']) return q.headers['user-agent'].includes('Mozilla') ? json({ items: [], count: 0 }, fault === 'slowOpen' ? 1400 : 0) : send('application/json', huge); if (fault === 'oneLoop') { held++; q.socket.on('close', () => held--); } return send('application/json', huge); }
+    if (p === '/gw/gallery') { if (q.headers['accept-encoding']) return q.headers['user-agent'].includes('Mozilla') ? json({ items: [], count: 0 }, fault === 'slowOpen' ? 1400 : 0) : send('application/json', huge); if (fault === 'oneLoop') { held = 1; } return send('application/json', huge); }
     if (p === '/gw/chats') return json({ chats: [] });
     return p.startsWith('/gw/') ? json({}) : (r.writeHead(404), r.end());
   });
