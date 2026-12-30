@@ -1,0 +1,157 @@
+//! Windows: who opened a connection, the job object that keeps child programs with this one, hidden console windows.
+use super::{Ends, Trace};
+use std::{ffi::c_void, net::IpAddr, path::PathBuf};
+use windows::{
+    Win32::{
+        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, LocalFree},
+        NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
+        Networking::WinSock::{AF_INET, AF_INET6},
+        Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
+        System::{
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+            JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject},
+            Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
+            Threading::{GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+        },
+    },
+    core::{PCWSTR, PWSTR, w},
+};
+
+struct Owned(HANDLE);
+impl Drop for Owned {
+    fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } }
+}
+
+/// The connection table of this computer, one address family. Another connection can open between asking for its size and
+/// reading it, so a table that no longer fits is asked for again.
+fn table(family: u32) -> Option<Vec<u32>> {
+    let mut size = 0u32;
+    for _ in 0..5 {
+        let mut buf = vec![0u32; (size as usize + 4096).div_ceil(4)]; // u32: the rows need 4-byte alignment
+        size = (buf.len() * 4) as u32;
+        let r = unsafe { GetExtendedTcpTable(Some(buf.as_mut_ptr().cast::<c_void>()), &mut size, false, family, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) };
+        if r == 0 { return Some(buf); }
+        if r != ERROR_INSUFFICIENT_BUFFER.0 { return None; }
+    }
+    None
+}
+fn port(raw: u32) -> u16 { u16::from_be((raw & 0xffff) as u16) }
+fn rows<T: Copy>(buf: &[u32]) -> Vec<T> {
+    let n = buf.first().copied().unwrap_or(0) as usize;
+    let fits = (buf.len() * 4).saturating_sub(4) / size_of::<T>();
+    let first = unsafe { buf.as_ptr().add(1).cast::<T>() };
+    (0..n.min(fits)).map(|i| unsafe { first.add(i).read_unaligned() }).collect()
+}
+/// The process at the caller's end: the row whose own end is the caller and whose other end is ours, address and port both.
+/// (Ports alone are not enough: a program can use the browser's port number on another loopback address.)
+fn pid_of(e: Ends) -> Result<Option<u32>, ()> {
+    match (e.caller.ip(), e.here.ip()) {
+        (IpAddr::V4(c), IpAddr::V4(h)) => {
+            let (c, h) = (u32::from_ne_bytes(c.octets()), u32::from_ne_bytes(h.octets()));
+            let t = table(AF_INET.0 as u32).ok_or(())?;
+            Ok(rows::<MIB_TCPROW_OWNER_PID>(&t).iter().find(|r| r.dwLocalAddr == c && port(r.dwLocalPort) == e.caller.port() && r.dwRemoteAddr == h && port(r.dwRemotePort) == e.here.port()).map(|r| r.dwOwningPid))
+        }
+        (IpAddr::V6(c), IpAddr::V6(h)) => {
+            let (c, h) = (c.octets(), h.octets());
+            let t = table(AF_INET6.0 as u32).ok_or(())?;
+            Ok(rows::<MIB_TCP6ROW_OWNER_PID>(&t).iter().find(|r| r.ucLocalAddr == c && port(r.dwLocalPort) == e.caller.port() && r.ucRemoteAddr == h && port(r.dwRemotePort) == e.here.port()).map(|r| r.dwOwningPid))
+        }
+        _ => Ok(None),
+    }
+}
+/// The account a process runs as, as Windows writes it (S-1-5-...). None: this program may not read it.
+fn user_of(process: HANDLE) -> Option<String> {
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
+        let token = Owned(token);
+        let mut buf = [0u64; 32]; // a SID is 68 bytes at most
+        let mut len = 0;
+        GetTokenInformation(token.0, TokenUser, Some(buf.as_mut_ptr().cast()), size_of_val(&buf) as u32, &mut len).ok()?;
+        let user = &*buf.as_ptr().cast::<TOKEN_USER>();
+        let mut text = PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut text).ok()?;
+        let s = text.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+        s
+    }
+}
+/// The process of a Windows service. Any account may ask.
+fn service_pid(name: PCWSTR) -> Option<u32> {
+    unsafe {
+        let m = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT).ok()?;
+        let s = OpenServiceW(m, name, SERVICE_QUERY_STATUS);
+        let mut st = SERVICE_STATUS_PROCESS::default();
+        let mut need = 0;
+        let ok = s.as_ref().is_ok_and(|s| {
+            let b = std::slice::from_raw_parts_mut((&raw mut st).cast::<u8>(), size_of::<SERVICE_STATUS_PROCESS>());
+            QueryServiceStatusEx(*s, SC_STATUS_PROCESS_INFO, Some(b), &mut need).is_ok()
+        });
+        if let Ok(s) = s { let _ = CloseServiceHandle(s); }
+        let _ = CloseServiceHandle(m);
+        (ok && st.dwProcessId != 0).then_some(st.dwProcessId)
+    }
+}
+/// (process, its parent, its file name), for every process. Any account may ask.
+fn processes() -> Vec<(u32, u32, String)> {
+    let mut out = Vec::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let snap = Owned(snap);
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snap.0, &mut e).is_ok();
+        while more {
+            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            out.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(e.szExeFile.get(..n).unwrap_or_default())));
+            more = Process32NextW(snap.0, &mut e).is_ok();
+        }
+    }
+    out
+}
+
+pub fn trace(e: Ends) -> Trace {
+    let mut pid = None;
+    for _ in 0..3 {
+        match pid_of(e) { Err(()) => return Trace::NotHere, Ok(Some(p)) => { pid = Some(p); break; } Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)) }
+    }
+    let Some(pid) = pid.filter(|p| *p != 0) else { return Trace::NoOne };
+    // By its service, not by name or account: a standard account may not read a system service's account, and anyone can
+    // give a program the name tailscaled.
+    if service_pid(w!("Tailscale")) == Some(pid) { return Trace::Tailscale; }
+    let all = processes();
+    let program = all.iter().find(|p| p.0 == pid).map(|p| p.2.clone()).unwrap_or_default();
+    let id = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok().map(Owned).and_then(|h| user_of(h.0));
+    if program.eq_ignore_ascii_case("sshd.exe") && id.as_deref().is_none_or(|i| i == "S-1-5-18") && let Some(service) = service_pid(w!("sshd")) {
+        let mut at = pid; // the service itself, or one of the processes it starts per connection
+        for _ in 0..4 {
+            if at == service { return Trace::Ssh; }
+            match all.iter().find(|p| p.0 == at) { Some(p) if p.1 != 0 => at = p.1, _ => break }
+        }
+    }
+    match id { Some(id) => Trace::User { id, program }, None => Trace::Unreadable { program } }
+}
+pub fn own_user() -> Option<String> { user_of(unsafe { GetCurrentProcess() }) }
+pub fn tailscale() -> Option<PathBuf> { std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Tailscale\\tailscale.exe")).filter(|p| p.is_file()) }
+
+/// Programs put in here end when this one does, however it ends.
+pub struct Together(Owned);
+unsafe impl Send for Together {}
+unsafe impl Sync for Together {}
+impl Together {
+    pub fn new() -> Option<Self> {
+        unsafe {
+            let job = Owned(CreateJobObjectW(None, PCWSTR::null()).ok()?);
+            let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const i).cast(), size_of_val(&i) as u32).ok()?;
+            Some(Together(job))
+        }
+    }
+    pub fn add(&self, c: &tokio::process::Child) -> bool { c.raw_handle().is_some_and(|h| unsafe { AssignProcessToJobObject(self.0.0, HANDLE(h)) }.is_ok()) }
+}
+pub fn hide(c: &mut tokio::process::Command) { c.creation_flags(0x0800_0000); } // CREATE_NO_WINDOW
+pub fn wait_for_end(pid: u32) {
+    if let Ok(h) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } { let h = Owned(h); unsafe { WaitForSingleObject(h.0, INFINITE); } }
+}
+/// A link or junction: it could lead out of a folder.
+pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
