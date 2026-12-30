@@ -1,6 +1,6 @@
 //! Deleting and restoring, with files that are in use, and what the old gateway makes meanwhile.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{tests::{Home, home}, *};
+use super::{import_test::{age, chat, picture, pictures}, tests::{Home, home}, *};
 use serde_json::{Value, json};
 
 fn line(i: usize) -> Value { json!({ "id": format!("j{i}-0"), "kind": "image", "file": format!("2026-12/p{i}.png"), "thumb": format!(".thumbs/2026-12/p{i}.jpg"), "prompt": format!("picture {i}"), "created": now() + i as i64 }) }
@@ -87,4 +87,71 @@ fn new_pictures_come_in_as_the_old_gateway_makes_them() {
     let d = h.open();
     d.begin().unwrap();
     assert_eq!(ids(&d), "754321");
+}
+/// The same picture sent as PNG and as JPEG in one message is two files, and the clean-up knows both.
+#[test]
+fn the_same_bytes_under_two_types_survive_the_clean_up() {
+    let h = home();
+    let d = h.open();
+    let a = picture(3000, 1);
+    let mut c = chat("c_twotypes1", &["x"]);
+    c["messages"][0]["images"] = json!([a, a.replace("image/png", "image/jpeg")]);
+    d.save_chat(c.to_string().as_bytes()).unwrap();
+    age(&h);
+    d.prune().unwrap();
+    assert_eq!((pictures(&h).len(), d.chat("c_twotypes1", false).unwrap().unwrap()), (2, (c, vec![])));
+    assert_eq!(d.db().unwrap().query_row("SELECT count(*) FROM attachments", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    // A picture that only the text of a message still names is kept as well.
+    d.db().unwrap().execute("DELETE FROM attachments", []).unwrap();
+    d.prune().unwrap();
+    assert_eq!(pictures(&h).len(), 2);
+}
+/// A line that can't be read is kept, and what you wrote isn't in the log.
+#[test]
+fn a_broken_line_from_the_old_gateway_is_set_aside() {
+    let h = home();
+    let d = five(&h);
+    let bad = r#"{"id":"j6-0","file":"2026-12/p6.png","prompt":"my private words","x":nul}"#;
+    h.write("Studio/2026-12/p7.png", "image 7");
+    h.write("Studio/gallery-new.jsonl", format!("{bad}\r\n{}\r\n{}", line(7), &line(8).to_string()[..30]));
+    d.take_new().unwrap();
+    assert!(ids(&d) == "754321" && d.notices().len() == 1 && !d.notices()[0].contains("private"), "{:?}", d.notices());
+    drop(d);
+    let d = h.open();
+    d.begin().unwrap();
+    let kept: Vec<String> = list(&h.0.join("Data/unreadable")).unwrap().iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
+    assert!(kept.contains(&bad.to_string()) && kept.contains(&line(8).to_string()[..30].to_string()), "{kept:?}");
+    assert!(!h.0.join("Studio/gallery-new.jsonl").exists() && ids(&d) == "754321");
+}
+/// Its last line has no end, and is whole: it counts at a start.
+#[test]
+fn the_last_line_counts_at_a_start() {
+    let h = home();
+    let d = five(&h);
+    h.write("Studio/2026-12/p6.png", "image 6");
+    h.write("Studio/gallery-new.jsonl", line(6).to_string());
+    assert_eq!(d.take_new().unwrap(), 0);
+    d.begin().unwrap();
+    assert_eq!(ids(&d), "654321");
+}
+#[test]
+fn saves_and_deletes_count_in_the_order_they_came_in() {
+    use chats::Turn;
+    let h = home();
+    let d = h.open();
+    let v = |t: &str| chat("c_order0001", &[t]).to_string();
+    let now = || d.chat("c_order0001", false).unwrap().map(|c| c.0["messages"][0]["text"].as_str().unwrap().to_string());
+    let turns: Vec<Turn> = (0..9).map(|_| Turn::next()).collect();
+    assert!(d.save_chat_at(v("second").as_bytes(), turns[1]).unwrap() && d.save_chat_at(v("first").as_bytes(), turns[0]).unwrap());
+    assert_eq!(now().as_deref(), Some("second"));
+    // Deleted after a save that is still on its way: that one doesn't bring it back, but its content is what an Undo gives.
+    d.delete_chats_at(&say(&["c_order0001"]), turns[3]).unwrap();
+    d.save_chat_at(v("third").as_bytes(), turns[2]).unwrap();
+    assert_eq!(now(), None);
+    d.restore("chats", &say(&["c_order0001"])).unwrap();
+    assert_eq!(now().as_deref(), Some("third"));
+    // Saved again after a delete that arrives late: it stays.
+    d.save_chat_at(v("last").as_bytes(), turns[5]).unwrap();
+    d.delete_chats_at(&say(&["c_order0001"]), turns[4]).unwrap();
+    assert_eq!(now().as_deref(), Some("last"));
 }

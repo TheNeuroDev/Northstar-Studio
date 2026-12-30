@@ -5,6 +5,7 @@
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
 //!                   ... --data <folder>                      with a store and lists of its own (data import --copy-to made it)
 //!   northstar data check --root ...                      looks over the store of chats, memory, settings and the gallery's list
+//!   northstar data old-files --root ...                  writes what the old files still lack, before the way back
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
@@ -61,7 +62,8 @@ impl Connected<IncomingStream<'_, AtOnce>> for Conn {
     }
 }
 
-async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Conn>, req: Request) -> Response<Body> {
+async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Conn>, mut req: Request) -> Response<Body> {
+    req.extensions_mut().insert(data::chats::Turn::next());
     let mut r = handle(&door, &conn, req).await;
     let h = r.headers_mut();
     // No other site may show these pages in a frame (a hidden Delete), and links out carry no address of this computer.
@@ -129,16 +131,18 @@ fn args() -> Result<Args, String> {
     Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data })
 }
 
-enum Do { Check, Import(bool), Copy(PathBuf) }
+enum Do { Check, Old, Import(bool), Copy(PathBuf) }
 /// `northstar data ...`: for a person or a script.
 fn data_command() -> ExitCode {
     let mut a: Vec<String> = std::env::args().skip(2).collect();
     let root = a.iter().position(|x| x == "--root").and_then(|i| { a.remove(i); (i < a.len()).then(|| a.remove(i)) });
-    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), _ => None }) else { println!("usage: northstar data check --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
-    let Some(places) = settings::Settings::new(root.clone().into()).places() else { println!("{root} is not Northstar's Engine folder"); return ExitCode::from(1) };
+    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
+    let places = match settings::Settings::new(root.into()).places() { Ok(p) => p, Err(e) => { println!("{e}"); return ExitCode::from(1) } };
     let r = match what {
         Do::Import(trial) => data::import::run(places, trial),
         Do::Copy(to) => data::import::copy_to(places, &to),
+        // Before the way back, while Northstar is stopped: whatever the old files still lack.
+        Do::Old => data::Data::open(places).and_then(|d| { d.write_old()?; let l = d.waiting()?; Ok((if l.is_empty() { "The old files are current.".into() } else { format!("{} old files could not be written: {}", l.len(), l.join(", ")) }, l.is_empty())) }),
         Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((format!("{:#}\n{}", d.counts()?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }
@@ -162,13 +166,18 @@ async fn port_behind(port: u16) -> Option<u16> {
 /// old gateway answers as before. Its files are current, so nothing is missing.
 fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, String> {
     let open = |p: data::Places| data::Data::open(p).and_then(|d| { if a.data.is_none() { d.read_settings(true)?; if !data::import::done(&d)? { return Err(data::Fault("your data has not been moved into the store yet (northstar data import)".into())); } } d.begin()?; Ok(Arc::new(d)) });
-    match (&a.data, s.places()) {
-        (Some(to), Some(p)) if a.beside.is_some() => { log::line(&format!("a test copy with its own data in {}", to.display())); open(p.copy(to)).map(Some).map_err(|e| e.0) }
-        (None, Some(p)) if a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new") => Ok(match open(p) {
-            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); Some(d) }
-            Err(e) => { log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); None }
-        }),
-        _ => Ok(None),
+    let wanted = a.data.is_none() && a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new");
+    if !wanted && (a.data.is_none() || a.beside.is_none()) { return Ok(None); }
+    let no = |e: &dyn std::fmt::Display| { log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); Ok(None) };
+    let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
+    let places = match s.places() { Ok(p) => p, Err(e) => return if wanted { no(&e) } else { Err(e) } };
+    if wanted && !places.data.join("northstar.db").exists() && !places.data.join("backups").exists() { return no(&"your data has not been moved into the store yet (northstar data import)"); }
+    match &a.data {
+        Some(to) => { log::line(&format!("a test copy with its own data in {}", to.display())); open(places.copy(to)).map(Some).map_err(|e| e.0) }
+        None => match open(places) {
+            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); if let Some(m) = mended { d.notice(m); } Ok(Some(d)) }
+            Err(e) => no(&e),
+        },
     }
 }
 /// Old files that could not be written at once, and once a day what is due.

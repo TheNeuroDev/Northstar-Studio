@@ -1,6 +1,6 @@
 //! The move into the store, on made-up data that is as untidy as real data gets.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{tests::{Home, home}, *};
+use super::{tests::{Home, home, shut}, *};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use serde_json::{Value, json};
 
@@ -63,7 +63,7 @@ fn a_thousand_chats_and_everything_else_come_over_and_are_the_same() {
     let (text, ok) = import::run(h.places(), false).unwrap();
     println!("{text}\n{:?}", t.elapsed());
     assert!(ok && old(&h) == before, "{text}");
-    for part in ["1003", "everything is the same", "c_broken01: the file is broken", "c_broken02", "c_broken03", "c_garbled1: some letters", "c_made000001: an older copy", "a note without a text", "job_39-0: its file is missing", "gallery.jsonl: a line can't be read (60 letters)", "deleted.jsonl: a line can't be read", "myOwn in northstar.json", "config\\talk.json can't be read"] { assert!(text.contains(part), "{part}: {text}"); }
+    for part in ["1003", "everything that can be read is the same", "Chat files found, with the deleted ones: 1007.", "c_broken01: the file is broken", "c_broken02", "c_broken03", "c_garbled1: some letters", "c_made000001: an older copy", "a note without a text", "job_39-0: its file is missing", "gallery.jsonl: a line can't be read (60 letters)", "deleted.jsonl: a line can't be read", "myOwn in northstar.json", "config\\talk.json can't be read"] { assert!(text.contains(part), "{part}: {text}"); }
     // The full copy, byte by byte, with the cloned voices.
     let copy = std::fs::read_dir(h.0.join("Data/before")).unwrap().next().unwrap().unwrap().path();
     let same = |a: &str, b: &str| all(&h.0.join(a)).into_iter().map(|x| x.1).collect::<Vec<_>>() == all(&copy.join(b)).into_iter().map(|x| x.1).collect::<Vec<_>>();
@@ -81,13 +81,13 @@ fn a_thousand_chats_and_everything_else_come_over_and_are_the_same() {
     assert_eq!(when, ms(std::fs::metadata(h.0.join("Chats/.trash/c_deleted1.json")).unwrap().modified().unwrap()));
     assert_eq!(std::fs::read_dir(h.0.join("Data/unreadable")).unwrap().count(), 6);
     drop(d);
-    // Once more: no doubles, and no second full copy.
+    // Once more: no doubles, and a full copy of its own, with one of the store.
     let (text, ok) = import::run(h.places(), false).unwrap();
     let d = h.open();
     let mut again = d.counts().unwrap();
-    again["bytes"] = c["bytes"].clone();
+    for k in ["bytes", "copies"] { again[k] = c[k].clone(); }
     assert!(ok && again == c, "{text}");
-    assert_eq!(std::fs::read_dir(h.0.join("Data/before")).unwrap().count(), 1);
+    assert_eq!((std::fs::read_dir(h.0.join("Data/before")).unwrap().count(), copies(&d.places).unwrap().len()), (2, 1));
 }
 #[test]
 fn a_chat_with_a_literal_mark_or_a_strange_picture_comes_back_as_it_was() {
@@ -128,6 +128,7 @@ fn a_later_look_takes_over_what_changed_in_the_old_files() {
     h.write("Chats/c_made000005.json", c.to_string());
     h.write("Chats/c_brandnew1.json", chat("c_brandnew1", &["new"]).to_string());
     std::fs::rename(h.0.join("Chats/c_made000006.json"), h.0.join("Chats/.trash/c_made000006.json")).unwrap();
+    std::fs::rename(h.0.join("Chats/.trash/c_deleted1.json"), h.0.join("Chats/c_deleted1.json")).unwrap(); // and one put back
     let whole = h.read("Chats/c_made000007.json");
     h.write("Chats/c_made000007.json", &whole[..40]);
     // A note is taken out and one comes in; the switch is turned.
@@ -142,6 +143,7 @@ fn a_later_look_takes_over_what_changed_in_the_old_files() {
     h.write("Studio/deleted.jsonl", json!({ "at": 1_766_000_000_001i64, "pos": 2, "entry": serde_json::from_str::<Value>(gone).unwrap(), "moved": [] }).to_string());
     let look = d.catch_up().unwrap();
     assert_eq!(d.chat("c_made000005", false).unwrap().unwrap().0, c);
+    assert!(d.chat("c_deleted1", false).unwrap().is_some());
     assert!(d.chat("c_brandnew1", false).unwrap().is_some() && d.chat("c_made000006", false).unwrap().is_none() && d.chat("c_made000006", true).unwrap().is_some());
     assert_eq!(json::write(&d.chat("c_made000007", false).unwrap().unwrap().0), json::write(&json::read(whole.as_bytes()).unwrap().0));
     assert!(look.parts[0].problems.iter().any(|p| p.contains("c_made000007") && p.contains("still has the chat")), "{look:?}");
@@ -192,4 +194,126 @@ fn a_save_changes_only_the_branch_that_is_showing() {
     c["messages"] = json!([]);
     save(&c);
     assert_eq!(rows().into_iter().map(|r| r.1).collect::<Vec<_>>(), ["m0", "m1", "other"]);
+}
+pub fn pictures(h: &Home) -> Vec<PathBuf> { list(&h.0.join("Data/attachments")).unwrap().iter().flat_map(|d| list(d).unwrap()).collect() }
+/// Older than a day, so that the clean-up may take them.
+pub fn age(h: &Home) { for p in pictures(h) { File::options().write(true).open(p).unwrap().set_modified(SystemTime::now() - Duration::from_secs(2 * 86_400)).unwrap(); } }
+fn with_picture(id: &str, p: Value) -> Value { let mut c = chat(id, &["one", "two"]); c["messages"][0]["images"] = p; c }
+fn put(d: &Data, c: &Value) { d.put(&d.db().unwrap(), c["id"].as_str().unwrap(), d.prepare(c.clone()).unwrap()).unwrap(); }
+
+/// Each part of the comparison, taken out, makes this fail.
+#[test]
+fn the_comparison_sees_every_kind_of_difference() {
+    let h = home();
+    untidy(&h, 60);
+    import::run(h.places(), false).unwrap();
+    let d = h.open();
+    assert_eq!(d.compare().unwrap().1, Vec::<String>::new());
+    let sees = |change: &str, undo: &str, says: &str| {
+        assert_eq!(d.db().unwrap().execute(change, []).unwrap(), 1, "{change}");
+        let off = d.compare().unwrap().1;
+        assert!(off.len() == 1 && off[0].contains(says), "{change}: {off:?}");
+        d.db().unwrap().execute(undo, []).unwrap();
+        assert_eq!(d.compare().unwrap().1, Vec::<String>::new());
+    };
+    sees("UPDATE memory SET body = replace(body, 'short', 'long') WHERE n = 1", "UPDATE memory SET body = replace(body, 'long', 'short') WHERE n = 1", "memory notes are not the same");
+    sees("UPDATE memory SET owner = 1, id = 'x', body = replace(body, '0123456789ac', '0123456789ad') WHERE n = 2", "UPDATE memory SET body = replace(body, '0123456789ad', '0123456789ac') WHERE n = 2", "memory notes are not the same");
+    sees("UPDATE deleted SET at = at + 1 WHERE kind = 'gallery'", "UPDATE deleted SET at = at - 1 WHERE kind = 'gallery'", "the deleted item job_50-0 or its date");
+    sees("UPDATE gallery SET hash = 'x' || hash WHERE id = 'job_50-0'", "UPDATE gallery SET hash = substr(hash, 2) WHERE id = 'job_50-0'", "the deleted item job_50-0");
+    sees("UPDATE gallery SET body = replace(body, 'image', 'video') WHERE id = 'job_3-0'", "UPDATE gallery SET body = replace(body, 'video', 'image') WHERE id = 'job_3-0'", "the gallery's list is not the same");
+    sees("UPDATE settings SET value = 'false' WHERE name = 'myOwn'", "UPDATE settings SET value = 'true' WHERE name = 'myOwn'", "the setting myOwn in northstar.json");
+    sees("UPDATE settings SET value = 'true' WHERE file = 'memory' AND name = 'auto'", "UPDATE settings SET value = 'false' WHERE file = 'memory' AND name = 'auto'", "the setting auto in memory.json");
+    sees("UPDATE settings SET value = '{}' WHERE file = 'memory' AND name = 'later'", "UPDATE settings SET value = '{\"x\":1}' WHERE file = 'memory' AND name = 'later'", "the setting later in memory.json");
+    // One letter of a picture in the store.
+    let p = pictures(&h).remove(0);
+    let was = std::fs::read(&p).unwrap();
+    let mut b = was.clone();
+    b[100] ^= 1;
+    std::fs::write(&p, &b).unwrap();
+    assert!(d.compare().unwrap().1.iter().any(|l| l.starts_with("chat c_made")));
+    std::fs::write(&p, &was).unwrap();
+    // A picture that is gone from the store comes back from the old file. If that can't be written, nothing is called the same.
+    std::fs::remove_file(&p).unwrap();
+    assert!(d.compare().unwrap().1.is_empty() && std::fs::read(&p).unwrap() == was);
+    std::fs::remove_file(&p).unwrap();
+    std::fs::create_dir_all(p.join("in the way")).unwrap();
+    assert!(d.compare().is_err());
+    std::fs::remove_dir_all(&p).unwrap();
+    // A chat that no file knows.
+    put(&d, &chat("c_nofile001", &["x"]));
+    assert!(d.compare().unwrap().1[0].contains("c_nofile001 is in the store and has no file"));
+}
+/// Nothing is passed over in silence, and what can't be listed is no empty folder.
+#[test]
+fn the_report_names_what_it_does_not_take() {
+    let h = home();
+    h.write("Chats/c_normal0001.json", chat("c_normal0001", &["a"]).to_string());
+    h.write("Chats/c_normal0001.sync-conflict-20261212-101010-ABCDEFG.json", "{}");
+    h.write("Chats/.trash/c_normal0001 (1).json", "{}");
+    h.write("Studio/gallery.sync-conflict-20261212-101010-ABCDEFG.jsonl", "{}");
+    File::options().write(true).open(h.0.join("Chats/c_normal0001.json")).unwrap().set_modified(UNIX_EPOCH - Duration::from_secs(100_000)).unwrap(); // a wrong clock
+    let (t, ok) = import::run(h.places(), true).unwrap();
+    for part in ["Not taken over (3)", "Chats\\c_normal0001.sync-conflict-2026", "Chats\\.trash\\c_normal0001 (1).json", "Studio\\gallery.sync-conflict", "the deleted ones: 1."] { assert!(ok && t.contains(part), "{part}: {t}"); }
+    let s = shut(h.0.join("Chats/c_normal0001.json"));
+    assert!(import::run(h.places(), true).is_err());
+    drop(s);
+    #[cfg(unix)]
+    { let _s = shut(h.0.join("Chats")); assert!(import::run(h.places(), true).is_err()); }
+}
+#[test]
+fn a_picture_that_can_not_be_read_now_is_an_error_and_never_empty() {
+    let h = home();
+    let c = with_picture("c_moment001", json!([picture(3000, 1)]));
+    h.write("Chats/c_moment001.json", c.to_string());
+    import::run(h.places(), false).unwrap();
+    let d = h.open();
+    let s = shut(pictures(&h).remove(0));
+    assert!(d.chat("c_moment001", false).is_err());
+    drop(s);
+    // Gone from the store's folder: the old file has it.
+    std::fs::remove_file(pictures(&h).remove(0)).unwrap();
+    assert_eq!((d.chat("c_moment001", false).unwrap().unwrap(), pictures(&h).len()), ((c, vec![]), 1));
+    // Gone on both sides: the chat still opens, and says so.
+    std::fs::remove_file(pictures(&h).remove(0)).unwrap();
+    std::fs::remove_file(h.0.join("Chats/c_moment001.json")).unwrap();
+    let (v, missing) = d.chat("c_moment001", false).unwrap().unwrap();
+    assert_eq!((v["messages"][0]["images"][0].as_str(), missing.len()), (Some(""), 1));
+}
+#[test]
+fn a_copied_chat_file_never_writes_over_the_original() {
+    let h = home();
+    h.write("Chats/c_first00001.json", chat("c_first00001", &["the original", "with", "more"]).to_string());
+    h.write("Chats/c_first00001copy.json", chat("c_first00001", &["an early copy"]).to_string());
+    h.write("Chats/c_nonumber01.json", r#"{"title":"no number at all","messages":[]}"#);
+    let (t, ok) = import::run(h.places(), false).unwrap();
+    assert!(ok, "{t}");
+    let d = h.open();
+    assert_eq!((d.chat("c_first00001copy", false).unwrap().unwrap().0["id"].clone(), d.chat("c_nonumber01", false).unwrap().unwrap().0["id"].clone()), (json!("c_first00001copy"), json!("c_nonumber01")));
+}
+#[test]
+fn a_list_that_can_not_be_read_now_is_no_empty_list() {
+    let h = home();
+    untidy(&h, 3);
+    import::run(h.places(), false).unwrap();
+    for f in ["Studio/gallery.jsonl", "Studio/deleted.jsonl", "Chats/memory.json"] {
+        let d = h.open();
+        h.write(f, h.read(f) + "\r\n");
+        let s = shut(h.0.join(f));
+        assert!(d.catch_up().is_err() && d.compare().is_err(), "{f}");
+        drop(s);
+        d.catch_up().unwrap();
+        assert_eq!(d.compare().unwrap().1, Vec::<String>::new());
+    }
+}
+#[test]
+fn the_same_new_picture_written_twice_at_once() {
+    let h = home();
+    let d = h.open();
+    for i in 0..60u8 {
+        let c = with_picture("c_twice00001", json!([picture(400_000, i)]));
+        let b = std::sync::Barrier::new(4);
+        std::thread::scope(|s| for _ in 0..4 { s.spawn(|| { b.wait(); d.prepare(c.clone()).unwrap(); }); });
+        put(&d, &c);
+        assert_eq!(d.chat("c_twice00001", false).unwrap().unwrap(), (c, vec![]));
+    }
 }

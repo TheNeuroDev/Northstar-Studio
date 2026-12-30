@@ -46,24 +46,27 @@ impl Data {
     fn ends(&self, rel: &str, trash: &str) -> Option<(std::path::PathBuf, std::path::PathBuf)> { Some((disk::inside(&self.places.studio, rel)?, disk::inside(&self.places.studio.join(".trash"), trash)?)) }
 
     /// What the old gateway made since the last look: it writes each new picture, video or song as a line into a file of its own.
-    pub fn take_new(&self) -> Res<usize> {
+    pub fn take_new(&self) -> Res<usize> { self.take_new_to(false) }
+    /// `end`: at a start, before the old gateway runs. Then the last line is as whole as it will ever be.
+    pub fn take_new_to(&self, end: bool) -> Res<usize> {
         let mut from = self.fed.lock().map_err(|_| Fault("the store is not usable any more".into()))?;
-        let Ok(mut f) = std::fs::File::open(&self.places.feed) else { *from = 0; return Ok(0) };
+        let Some(mut f) = super::there(&self.places.feed, |p| std::fs::File::open(p))? else { *from = 0; return Ok(0) };
         let len = f.metadata()?.len();
         if len < *from { *from = 0; } // written anew
         if len == *from { return Ok(0); }
         f.seek(SeekFrom::Start(*from))?;
         let mut b = Vec::new();
         f.take(len - *from).read_to_end(&mut b)?;
-        b.truncate(b.iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1)); // the last line may not be whole yet
+        if !end { b.truncate(b.iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1)); } // the last line may not be whole yet
         let (new, bad) = old::lines(&b);
-        for l in bad { self.notice(format!("a new gallery line can't be read: {}", l.chars().take(120).collect::<String>())); }
+        for l in bad { self.set_aside("gallery-new.jsonl.txt", l.as_bytes())?; self.notice(format!("A new line of the gallery's list can't be read ({} letters). A copy is in the store's folder \"unreadable\".", l.chars().count())); }
         let mut c = self.db()?;
         let t = c.transaction()?;
         let mut n = 0;
         for v in &new {
-            if t.query_row("SELECT 1 FROM gallery WHERE owner = ?1 AND id = ?2 AND (hash = ?3 OR json_extract(body, '$.file') = ?4)", (ME, id(v), hash(v), v.get("file").and_then(Value::as_str)), |_| Ok(())).optional()?.is_some() { continue; }
-            let here = v.get("file").and_then(Value::as_str).and_then(|f| disk::inside(&self.places.pictures, f)).is_some_and(|p| p.exists());
+            let have = t.prepare_cached("SELECT hash, body FROM gallery WHERE owner = ?1 AND id = ?2")?.query_map((ME, id(v)), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+            if have.iter().any(|(h, body)| *h == hash(v) || v.get("file").is_some_and(|f| json::read(body.as_bytes()).is_some_and(|(w, _)| w.get("file") == Some(f)))) { continue; }
+            let here = v.get("file").and_then(Value::as_str).is_some_and(|f| self.has_file(f));
             // An old line without its file: deleted, and gone for good since.
             if !here && json::number(v.get("created")).is_some_and(|c| (c as i64) < now() - KEEP) { continue; }
             add(&t, v)?;
@@ -137,6 +140,7 @@ impl Data {
             t.execute("DELETE FROM deleted WHERE kind = ?1 AND item = ?2", (kind, n))?;
             self.behind(&t, &match kind { "chats" => format!("chats/{want}"), "memory" => "memory.json".into(), _ => "gallery.jsonl".into() })?;
             t.commit()?;
+            if kind == "chats" { self.came_back(want)?; }
             back.push(want.clone());
         }
         self.write_old()?;
@@ -175,7 +179,8 @@ impl Data {
         for d in std::fs::read_dir(self.places.data.join(chats::PLACE)).into_iter().flatten().flatten() { for e in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
             let name = format!("{}/{}", d.file_name().to_string_lossy(), e.file_name().to_string_lossy());
             // A day old: one that was just written may belong to a save that is still under way.
-            if old_file(&e.path(), 1) && c.query_row("SELECT 1 FROM attachments WHERE file = ?1", [&name], |_| Ok(())).optional()?.is_none() { let _ = std::fs::remove_file(e.path()); }
+            // The second look is slow and rarely needed: a picture is only thrown away when no message says its name either.
+            if old_file(&e.path(), 1) && c.query_row("SELECT 1 FROM attachments WHERE file = ?1", [&name], |_| Ok(())).optional()?.is_none() && c.query_row("SELECT 1 FROM messages WHERE instr(body, ?1) LIMIT 1", [&name], |_| Ok(())).optional()?.is_none() { let _ = std::fs::remove_file(e.path()); }
         } }
         Ok(old.len())
     }

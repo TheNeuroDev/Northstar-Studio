@@ -58,7 +58,27 @@ impl Settings {
     }
     /// Where the store and what it is made from are. The store lies beside the chats, never in the Engine folder: that one goes with an
     /// uninstall. The same rule stands in llm-config.ps1 (Get-NorthstarPaths), for the scripts.
-    pub fn places(&self) -> Option<crate::data::Places> {
+    pub fn places(&self) -> Result<crate::data::Places, String> {
+        // Anything else counts as empty when it can't be read. This one doesn't: an empty store would appear in the usual place.
+        match self.paths_file()? { Some(t) if paths(&t).is_none() => return Err("config\\paths.json can't be read, so it isn't clear where your data is. Mend that file first.".into()), _ => {} }
+        self.found().ok_or_else(|| format!("{} is not Northstar's Engine folder", self.root.display()))
+    }
+    fn paths_file(&self) -> Result<Option<Vec<u8>>, String> { crate::data::read_file(&self.root.join("config").join("paths.json")).map_err(|e| e.0) }
+    /// Before the store is opened: paths.json with a slip in it gets its last good content back, because it says where the store is. The
+    /// good content is kept beside it, in paths.good. What to tell the person, if anything was mended.
+    pub fn mend_paths(&self) -> Result<Option<String>, String> {
+        let dir = self.root.join("config");
+        let (file, good) = (dir.join("paths.json"), dir.join("paths.good"));
+        let say = |e: crate::data::Fault| e.0;
+        let Some(now) = self.paths_file()? else { return Ok(None) };
+        let had = crate::data::read_file(&good).map_err(say)?;
+        if paths(&now).is_some() { if had.as_ref() != Some(&now) { crate::data::chats::write_whole(&good, &now).map_err(say)?; } return Ok(None); }
+        let Some(had) = had.filter(|h| paths(h).is_some()) else { return Ok(None) };
+        let aside = format!("paths.json.broken-{}", crate::data::now());
+        crate::data::chats::write_whole(&dir.join(&aside), &now).and_then(|()| crate::data::chats::write_whole(&file, &had)).map_err(say)?;
+        Ok(Some(format!("config\\paths.json could not be read, so its last good content is back. The file as it was: config\\{aside}.")))
+    }
+    fn found(&self) -> Option<crate::data::Places> {
         let chats = self.folder("chats", "Chats")?;
         let data = self.config("paths.json").get("data").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from).or_else(|| { let up = chats.parent()?; Some(up.join(if up.parent().is_some() { "Data" } else { "Northstar Data" })) })?;
         let studio = self.studio()?;
@@ -69,6 +89,9 @@ impl Settings {
         self.folder("studio", "Studio")
     }
 }
+
+/// The content of paths.json, when it is what it should be.
+fn paths(b: &[u8]) -> Option<Value> { serde_json::from_slice(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b)).ok().filter(Value::is_object) }
 
 /// The account this computer is signed in to Tailscale with. Empty: signed out, or a tagged device, which belongs to nobody.
 pub fn read_owner(status: &str) -> String {
@@ -117,6 +140,15 @@ mod tests {
         let of = |t: &str| { std::fs::write(root.join("config/paths.json"), t).unwrap(); s.places().unwrap().data };
         let up = root.parent().unwrap();
         assert_eq!((of("{}"), of(r#"{"chats":"/x/y/Chats"}"#), of(r#"{"chats":"/Chats", "z":1}"#), of(r#"{"chats":"/Chats","data":"/z/D"}"#)), (up.join("Data"), "/x/y/Data".into(), "/Northstar Data".into(), "/z/D".into()));
+        // A slip in it: no guess, and at a start the last good one is back.
+        let good = r#"{"chats":"/x/y/Chats"}"#;
+        std::fs::write(root.join("config/paths.json"), good).unwrap();
+        assert_eq!((s.mend_paths(), std::fs::read_to_string(root.join("config/paths.good")).unwrap().as_str()), (Ok(None), good));
+        std::fs::write(root.join("config/paths.json"), r#"{"chats":"D:\x"}"#.replace("\\\\", "\\")).unwrap();
+        assert!(s.places().is_err_and(|e| e.contains("Mend that file first")));
+        assert!(s.mend_paths().unwrap().unwrap().contains("last good content is back"));
+        assert_eq!(s.places().unwrap().data, PathBuf::from("/x/y/Data"));
+        assert!(std::fs::read_dir(root.join("config")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("paths.json.broken-")));
         let top = Settings::new("/Engine".into());
         assert_eq!((top.studio(), top.places().unwrap().data), (Some("/Northstar/Studio".into()), "/Northstar/Data".into()));
         assert!(s.is_here("127.0.0.1") && s.is_here("::ffff:127.0.0.1") && !s.is_here("203.0.113.9") && !s.is_here("x"));

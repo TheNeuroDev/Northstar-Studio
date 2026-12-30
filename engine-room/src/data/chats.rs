@@ -4,11 +4,11 @@
 //!
 //! Every field of a chat and of a message is kept as it came. Pictures (and other files) inside a message become files of their own, and
 //! are put back when the chat is asked for, so what the page gets is what it once sent.
-use super::{Data, Fault, HERE, ME, Res, at, json, now};
+use super::{Data, Fault, HERE, ME, Res, at, json, now, read_file};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
-use std::{io::Write, path::{Path, PathBuf}};
+use std::{collections::HashMap, io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering::Relaxed}};
 
 /// Stands where a picture was: this, its content's hash, ":" and what came before the content. No page writes such a text; one
 /// that starts like it is kept with one more ":".
@@ -20,19 +20,29 @@ pub const PLACE: &str = "attachments";
 pub fn good_id(id: &str) -> bool { id.strip_prefix("c_").is_some_and(|r| (6..=40).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
 
 struct Picture { hash: String, bytes: usize, file: String }
-struct Message { id: Option<String>, role: Option<String>, body: String, pictures: Vec<Picture> }
+pub struct Message { pub id: Option<String>, role: Option<String>, pub body: String, pictures: Vec<Picture> }
 /// A chat ready to be written: its pictures are on the disk already.
-pub struct Chat { head: Value, listed: bool, preview: String, messages: Vec<Message> }
+pub struct Chat { pub head: Value, listed: bool, preview: String, pub messages: Vec<Message> }
+
+/// In which order requests came in. A save with photos takes longer than the one that follows it: without this the older one would win.
+#[derive(Clone, Copy)]
+pub struct Turn(u64);
+impl Turn { pub fn next() -> Turn { static N: AtomicU64 = AtomicU64::new(1); Turn(N.fetch_add(1, Relaxed)) } }
+/// For each chat the newest save and the newest delete.
+pub type Turns = HashMap<String, (u64, u64)>;
 
 /// Writes a file so that it is either there and whole, or not there at all.
 pub fn write_whole(path: &Path, b: &[u8]) -> Res<()> {
     if let Some(d) = path.parent() { at(d, std::fs::create_dir_all(d))?; }
-    let half = path.with_file_name(format!("{}.half", path.file_name().unwrap_or_default().to_string_lossy()));
+    static N: AtomicU64 = AtomicU64::new(0); // a name for each: two may write the same file at once
+    let half = path.with_file_name(format!("{}.{}-{}.half", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id(), N.fetch_add(1, Relaxed)));
     at(&half, std::fs::File::create(&half).and_then(|mut f| { f.write_all(b)?; f.sync_all() }))?;
     // On Windows a file that is just being read (a backup, a virus scanner) can't be replaced: a moment later it can.
     for wait in [20, 50, 100, 200, 400] { if std::fs::rename(&half, path).is_ok() { return Ok(()); } std::thread::sleep(std::time::Duration::from_millis(wait)); }
     at(path, std::fs::rename(&half, path)).inspect_err(|_| { let _ = std::fs::remove_file(&half); })
 }
+/// What a write left behind that was cut off. Only at a start: nobody else writes then.
+pub fn no_halves(dir: &Path) -> Res<()> { for p in super::list(dir)?.iter().filter(|p| p.extension().is_some_and(|e| e == "half")) { let _ = std::fs::remove_file(p); } Ok(()) }
 /// Every text in a value, changed where `f` gives another.
 fn texts(v: &mut Value, f: &mut impl FnMut(&str) -> Res<Option<String>>) -> Res<()> {
     match v {
@@ -46,8 +56,16 @@ fn texts(v: &mut Value, f: &mut impl FnMut(&str) -> Res<Option<String>>) -> Res<
 /// The first 120 letters of the first thing you wrote, for the list. Counted as the page counts, and never half an emoji.
 fn preview(messages: &[Value]) -> String {
     let first = messages.iter().find(|m| m.get("role").and_then(Value::as_str) == Some("user")).map_or("", |m| json::text(m.get("text")));
-    let mut left = 120;
-    first.chars().take_while(|c| { let n = c.len_utf16(); let fits = left >= n; left = left.saturating_sub(n); fits }).collect()
+    let (mut left, mut out, mut l) = (120, String::new(), first.chars());
+    while let Some(c) = l.next() {
+        let half = if c == json::SIGN { l.next() } else { None }; // half an emoji is kept as two characters (json.rs)
+        let n = if half.is_some_and(|h| h != json::SIGN) { 1 } else { c.len_utf16() };
+        if left < n { break; }
+        left -= n;
+        out.push(c);
+        out.extend(half);
+    }
+    out
 }
 
 impl Data {
@@ -69,11 +87,12 @@ impl Data {
                 let end = match before.split(';').next().unwrap_or_default() { "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", _ => "bin" };
                 let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
                 let path = self.picture_file(&file);
-                if std::fs::metadata(&path).map(|m| m.len()).ok() != Some(raw.len() as u64) { write_whole(&path, &raw)?; }
+                let whole = || std::fs::metadata(&path).map(|m| m.len()).ok() == Some(raw.len() as u64);
+                if !whole() { if let Err(e) = write_whole(&path, &raw) && !whole() { return Err(e); } } // another save may have written the same one meanwhile
                 // Today's date, so that it isn't cleaned away before the chat that takes it is saved.
                 else { let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
                 let new = format!("{MARK}{file}:data:{before};base64,");
-                if !pictures.iter().any(|p: &Picture| p.hash == hash) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
+                if !pictures.iter().any(|p: &Picture| p.file == file) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
                 Ok(Some(new))
             })?;
             let of = |k: &str| m.get(k).and_then(Value::as_str).map(str::to_string);
@@ -107,33 +126,47 @@ impl Data {
             last = Some(row);
         }
         t.execute("UPDATE chats SET shown = ?2 WHERE n = ?1", (n, last))?;
-        t.execute("DELETE FROM deleted WHERE kind = 'chats' AND item = ?1", [n])?; // still open on another device, and saved there again
         Ok(())
     }
+    pub fn undelete(&self, t: &Connection, id: &str) -> Res<()> { t.execute("DELETE FROM deleted WHERE kind = 'chats' AND item = (SELECT n FROM chats WHERE owner = ?1 AND id = ?2)", (ME, id))?; Ok(()) }
+    fn turns(&self) -> Res<std::sync::MutexGuard<'_, Turns>> { self.turns.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     /// What today's page sends at every save. False: that is no chat.
-    pub fn save_chat(&self, raw: &[u8]) -> Res<bool> {
+    #[cfg(test)]
+    pub fn save_chat(&self, raw: &[u8]) -> Res<bool> { self.save_chat_at(raw, Turn::next()) }
+    /// `turn`: when the request came in. The result is as if every save and delete of a chat had waited for the one before it.
+    pub fn save_chat_at(&self, raw: &[u8], turn: Turn) -> Res<bool> {
         let Some((v @ Value::Object(_), _)) = json::read(raw) else { return Ok(false) };
         let id = json::text(v.get("id")).to_string();
         if !good_id(&id) { return Ok(false); }
         let chat = self.prepare(v)?;
         let mut c = self.db()?;
+        let (saved, gone) = self.turns()?.get(&id).copied().unwrap_or_default();
+        if turn.0 < saved { return Ok(true); } // a later one is in already, and it is the whole chat
         let t = c.transaction()?;
         self.put(&t, &id, chat)?;
+        if turn.0 > gone { self.undelete(&t, &id)?; } // still open on another device, and saved there again
         self.behind(&t, &format!("chats/{id}"))?;
         t.commit()?;
+        self.turns()?.insert(id, (turn.0, gone));
         drop(c);
         self.write_old()?;
         Ok(true)
     }
     /// They wait in Recently deleted for 30 days.
-    pub fn delete_chats(&self, ids: &[String]) -> Res<()> {
+    #[cfg(test)]
+    pub fn delete_chats(&self, ids: &[String]) -> Res<()> { self.delete_chats_at(ids, Turn::next()) }
+    pub fn delete_chats_at(&self, ids: &[String], turn: Turn) -> Res<()> {
         let mut c = self.db()?;
+        let ids: Vec<&String> = { let l = self.turns()?; ids.iter().filter(|i| l.get(*i).is_none_or(|(saved, _)| *saved < turn.0)).collect() };
         let t = c.transaction()?;
-        for id in ids { if t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))? > 0 { self.behind(&t, &format!("chats/{id}"))?; } }
+        for id in &ids { if t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))? > 0 { self.behind(&t, &format!("chats/{id}"))?; } }
         t.commit()?;
+        { let mut l = self.turns()?; for id in ids.into_iter().filter(|i| good_id(i)) { l.entry(id.clone()).or_default().1 = turn.0; } }
         drop(c);
         self.write_old()
     }
+    /// It came back: a slower save from before the delete doesn't delete it again.
+    pub fn came_back(&self, id: &str) -> Res<()> { if let Some(t) = self.turns()?.get_mut(id) { t.1 = 0; } Ok(()) }
     /// The list, the newest first. A chat whose date is no date comes last, instead of spoiling the list (review problem 223).
     pub fn chat_list(&self) -> Res<String> {
         let c = self.db()?;
@@ -142,7 +175,13 @@ impl Data {
         let of = |(id, head, count, preview): (String, String, i64, String)| { let h = json::read(head.as_bytes()).map(|v| v.0).unwrap_or_default(); serde_json::json!({ "id": id, "title": json::text(h.get("title")), "created": h.get("created"), "updated": h.get("updated"), "count": count, "preview": preview }) };
         Ok(json::write(&serde_json::json!({ "chats": l.into_iter().map(of).collect::<Vec<_>>() })))
     }
-    /// A chat as the page sent it. The second: pictures whose file is gone (their place stays empty).
+    /// A picture whose file is gone from the store's folder is still in the old chat file: what that holds is written into the folder again.
+    fn refill(&self, id: &str) -> Res<()> {
+        for p in [self.places.chats.join(format!("{id}.json")), self.places.chats.join(".trash").join(format!("{id}.json"))] { if let Some((v @ Value::Object(_), _)) = read_file(&p)?.and_then(|b| json::read(&b)) { self.prepare(v)?; } }
+        Ok(())
+    }
+    /// A chat as the page sent it. The second: pictures that are gone here and in the old file (their place stays empty). One that only
+    /// can't be read right now is an error: the page would save its empty place for good.
     pub fn chat(&self, id: &str, gone_too: bool) -> Res<Option<(Value, Vec<String>)>> {
         let c = self.db()?;
         let Some((n, head, listed, shown, gone)) = c.query_row("SELECT n, head, listed, shown, EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = n) FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, bool>(4)?))).optional()? else { return Ok(None) };
@@ -152,6 +191,7 @@ impl Data {
         let parse = |t: &str| json::read(t.as_bytes()).map(|v| v.0).ok_or_else(|| Fault(format!("chat {n}: a row that can't be read")));
         let mut v = parse(&head)?;
         let mut missing = Vec::new();
+        let mut looked = false;
         if listed {
             let mut list = Vec::with_capacity(rows.len());
             for (_, _, body) in &rows {
@@ -160,7 +200,10 @@ impl Data {
                     let Some(rest) = s.strip_prefix(MARK) else { return Ok(None) };
                     if let Some(kept) = rest.strip_prefix(':') { return Ok(Some(kept.to_string())); }
                     let Some((file, before)) = rest.split_once(':') else { return Ok(None) };
-                    match std::fs::read(self.picture_file(file)) { Ok(b) => { let mut s = String::with_capacity(before.len() + b.len() * 4 / 3 + 4); s.push_str(before); B64.encode_string(b, &mut s); Ok(Some(s)) } Err(_) => { missing.push(file.to_string()); Ok(Some(String::new())) } }
+                    let p = self.picture_file(file);
+                    let mut b = read_file(&p)?;
+                    if b.is_none() && !looked { looked = true; self.refill(id)?; b = read_file(&p)?; }
+                    match b { Some(b) => { let mut s = String::with_capacity(before.len() + b.len() * 4 / 3 + 4); s.push_str(before); B64.encode_string(b, &mut s); Ok(Some(s)) } None => { missing.push(file.to_string()); Ok(Some(String::new())) } }
                 })?;
                 list.push(m);
             }

@@ -11,8 +11,9 @@
 # Your data (chats, memory, settings, the gallery's list), once the front door is in use:
 #   ... data-trial             tries the move into the front door's store and compares every item. Changes nothing
 #   ... try -Data              the test copy gets a copy of your data of its own: change what you like in it (try-stop deletes it)
-#   ... data-new               makes a full copy, moves your data into the store and uses it. The old files stay current beside it
-#   ... data-old               the way back: the old gateway answers for your data again, with everything from the days in between
+#   ... data-new               makes a full copy each time, moves your data into the store and uses it. The old files stay current beside it
+#   ... data-old               the way back: the old gateway answers for your data again, with everything from the days in between.
+#                              It switches nothing while an old file still lacks something
 param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Force)
 $ErrorActionPreference = 'Stop'
 $Task = 'Northstar Gateway'; $Live = 'http://127.0.0.1:1240'
@@ -47,6 +48,13 @@ function Stop-Northstar {
     for ($i = 0; $i -lt 40 -and (Get-Process northstar -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }); $i++) { Start-Sleep -Milliseconds 250 }   # it ends with its parent
 }
 function Go-Old { Set-Choice 'old'; return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } }
+# Before the old gateway answers for your data again, the old files must have all of it. It runs while Northstar is stopped, so nothing
+# is added meanwhile. $script:owed stays 1 when something could not be written: then nothing is switched (unless -Force).
+function Finish-OldFiles {
+    $script:owed = 0; if ((Get-Choice 'data') -ne 'new') { return }
+    & $Exe data old-files --root $Root | Out-Host; if ($LASTEXITCODE) { $script:owed = 1 }
+}
+function Stop-WhenOwed { if ($script:owed -and -not $Force) { throw 'Some old files do not have your newest changes yet (see above), so nothing was switched and your data stays in the store. Close what uses them and try again. -Force switches all the same: those changes then wait in the store until data-new.' } }
 
 switch ($Do) {
     'status' {
@@ -133,13 +141,16 @@ switch ($Do) {
         throw "the store did not work here, so the old gateway answers for your data as before$(if (-not $b) { ', but that does not answer either' }). See $Root\logs\front-door.log."
     }
     'data-old' {
-        Test-Idle; Set-Choice 'old' 'data'
-        $s = Restart-Northstar { (Ask "$Live/gw/chats") -and -not (Store) } 150
+        Test-Idle
+        $s = Restart-Northstar { (Ask "$Live/gw/chats") -and (($script:owed -and -not $Force) -or -not (Store)) } 150 { Finish-OldFiles; if (-not $script:owed -or $Force) { Set-Choice 'old' 'data' } }
+        Stop-WhenOwed
         if (-not $s) { throw "Northstar does not answer: see $Root\logs\front-door.log and gateway.log" }
         "The old gateway answers for your data again, $s seconds after the restart began. Everything from the days in between is in the old files."
     }
     'old' {
-        Test-Idle; $s = Go-Old
+        Test-Idle
+        $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if (-not $script:owed -or $Force) { Set-Choice 'old' } }
+        Stop-WhenOwed
         if (-not $s) { throw "the gateway does not answer: see $Root\logs\gateway.log" }
         "Northstar is back to the gateway alone, $s seconds after the restart began."
     }

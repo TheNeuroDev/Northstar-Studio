@@ -15,6 +15,7 @@ $odd = [string][char]0x6F22 + [char]0xE9 + [char]::ConvertFromUtf32(0x1F600)
 function Chat($id, $n) { return '{"id":"' + $id + '","title":"' + $odd + '","updated":' + $n + ',"messages":[' + ((1..3 | ForEach-Object { '{"id":"m' + $_ + '","role":"user","text":"' + $odd + " $id $_" + '"}' }) -join ',') + ',{"id":"p","role":"user","text":"","images":["data:image/png;base64,' + ('QUJD' * 2000) + '"]}],"mine":{"b":1.50,"a":null}}' }
 foreach ($i in 1..60) { Put "$dir\Chats\c_made$('{0:d4}' -f $i).json" (Chat "c_made$('{0:d4}' -f $i)" $i) }
 Put "$dir\Chats\c_broken001.json" '{"id":"c_bro'
+Put "$dir\Chats\c_made0001.sync-conflict-20261212-101010-ABCDEFG.json" '{}'
 Put "$dir\Chats\memory.json" '{"enabled":true,"auto":true,"items":[{"id":"m_0123456789ab","text":"Likes short answers","at":5,"from":"chat","topic":"prefs"}]}'
 function Entry($i) { Put "$dir\Studio\2026-12\p$i.png" "image $i"; return '{"id":"j' + $i + '-0","kind":"image","file":"2026-12/p' + $i + '.png","thumb":"2026-12/p' + $i + '.png","prompt":"' + $odd + '","created":' + (1000 + $i) + '}' }
 Put "$dir\Studio\gallery.jsonl" (((1..5 | ForEach-Object { Entry $_ }) -join "`r`n") + "`r`n")
@@ -28,11 +29,11 @@ function Ids { ([regex]'"id":"(j\d+)-0"').Matches((Get-It '/gw/gallery')) | ForE
 try {
     $o = Room new; Say ($o -match 'The front door is in use') 'the front door runs' $o
     $before = Files
-    $o = Room data-trial; Say ($o -match 'everything is the same' -and $o -match 'c_broken001' -and (Files) -eq $before -and -not (Test-Path "$dir\Data\northstar.db")) 'the trial compares every item and changes nothing' $o
+    $o = Room data-trial; Say ($o -match 'everything that can be read is the same' -and $o -match 'c_broken001' -and $o -match 'sync-conflict' -and (Files) -eq $before -and -not (Test-Path "$dir\Data\northstar.db")) 'the trial compares every item and changes nothing' $o
     $old = @{}; foreach ($p in '/gw/chats', '/gw/chats/c_made0007', '/gw/memory', '/gw/gallery') { $old[$p] = Get-It $p }
     $o = Room data-new; Say ($o -match 'Your data is in the store: 60 chats, 1 notes, 5 gallery items') 'the move' $o
     foreach ($p in $old.Keys) { $n = Get-It $p; $same = (ConvertTo-Json ($n | ConvertFrom-Json) -Depth 9) -eq (ConvertTo-Json ($old[$p] | ConvertFrom-Json) -Depth 9); Say $same "$p answers as before" "$($n.Substring(0, [Math]::Min(200, $n.Length))) / $($old[$p].Substring(0, [Math]::Min(200, $old[$p].Length)))" }
-    Say (@(Get-ChildItem "$dir\Data\before\*\Chats\*.json").Count -eq 62) 'a full copy of the old files is there'
+    Say (@(Get-ChildItem "$dir\Data\before\*\Chats\*.json").Count -eq 63) 'a full copy of the old files is there'
     $o = Room status; Say ($o -match 'your data: the front door''s store \(60 chats') 'status says so' $o
 
     # ---- days with the store: every kind of change, and a picture that the old gateway makes ----
@@ -42,12 +43,25 @@ try {
     $r = Post-It '/gw/delete' '{"ids":["j2-0"]}'; Say ($r -match '"removed":1' -and (Test-Path "$dir\Studio\.trash\2026-12_p2.png")) 'a picture is deleted' $r
     $s = (Get-It '/gw/status' | ConvertFrom-Json).saved; Say ($s -eq 5) 'the old gateway counts the same pictures, so other devices notice' $s
 
+    # ---- a slip of the hand in paths.json, which says where all of it is: it is mended before the store is opened ----
+    $good = [IO.File]::ReadAllText("$root\config\paths.json"); Put "$root\config\paths.json" '{ "chats": "C:\ns-data\Chats" }'
+    $o = Room new; $d = try { Get-It '/api/v1/data' | ConvertFrom-Json } catch { $null }
+    Say ($d.chats -eq 60 -and [IO.File]::ReadAllText("$root\config\paths.json") -eq $good -and (Test-Path "$root\config\paths.json.broken-*") -and -not (Test-Path 'C:\Northstar\Data')) 'a slip in paths.json is mended at the start, and the data is there' $o
+
+    # ---- the way back, while a file is in use: nothing is switched, and nothing is lost ----
+    $held = [IO.File]::Open("$dir\Chats\c_made0008.json", 'Open', 'Read', 'None')
+    $r = Post-It '/gw/chats/save' (Chat 'c_made0008' 890); Say ($r -match '"ok":true' -and (Get-It '/api/v1/data' | ConvertFrom-Json).behind -eq 1) 'a save counts while its old file is in use' $r
+    $o = Room data-old; Say ($o -match 'nothing was switched' -and $o -match 'c_made0008' -and (Get-It '/api/v1/data' | ConvertFrom-Json).behind -eq 1) 'the way back waits for it' $o
+    $o = Room old; Say ($o -match 'nothing was switched' -and (Get-It '/api/v1/data') -notmatch '^error') 'and so does the gateway alone' $o
+    $held.Dispose()
+
     # ---- the way back ----
     $o = Room data-old; $sec = if ($o -match 'again, ([\d.]+) seconds') { [double]$Matches[1] } else { 999 }
     Say ($sec -lt 60) "the way back takes less than a minute ($sec seconds)" $o
     Say ((Get-It '/api/v1/data') -match '^error') 'and the store is out of use'
     $c = (Get-It '/gw/chats' | ConvertFrom-Json).chats; Say ($c.Count -eq 60 -and $c[0].id -eq 'c_new00001' -and $c[0].title -ceq $odd -and -not ($c | Where-Object { $_.id -eq 'c_made0003' })) 'the old gateway has the new chat, and not the deleted one' "$($c.Count) $($c[0].id)"
     Say ((Get-It '/gw/chats/c_new00001' | ConvertFrom-Json).messages[3].images[0].Length -eq 8022) 'with its picture'
+    Say ((Get-It '/gw/chats/c_made0008' | ConvertFrom-Json).updated -eq 890) 'and the change whose file was in use'
     Say ((Get-It '/gw/memory') -match 'From the store') 'and the new note'
     Say ((Ids) -join ' ' -eq 'j6 j5 j4 j3 j1' -and -not (Test-Path "$dir\Studio\gallery-new.jsonl")) 'and the gallery as it was' ((Ids) -join ' ')
     $r = Post-It '/gw/restore' '{"ids":["j2-0"]}'; Say ($r -match '"restored":1' -and (Ids) -contains 'j2') 'Undo works for what the store deleted' $r
@@ -56,6 +70,7 @@ try {
 
     # ---- forward again ----
     $o = Room data-new; Say ($o -match 'Your data is in the store: 60 chats, 3 notes, 5 gallery items') 'forward again, with all of it' $o
+    Say (@(Get-ChildItem "$dir\Data\before").Count -eq 2) 'with a full copy of its own'
     $c = (Get-It '/gw/chats' | ConvertFrom-Json).chats; Say ($c[0].id -eq 'c_old00001' -and -not ($c | Where-Object { $_.id -in 'c_made0003', 'c_made0004' })) 'the chats of both times' $c[0].id
     Say ((Ids) -join ' ' -eq 'j6 j4 j3 j2 j1') 'the pictures of both times' ((Ids) -join ' ')
     $d = Get-It '/api/v1/data' | ConvertFrom-Json; Say ($d.deleted -eq 3 -and $d.behind -eq 0) 'three things wait in Recently deleted' ($d | ConvertTo-Json -Compress)

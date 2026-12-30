@@ -1,7 +1,7 @@
 //! The addresses that the store answers: today's page's own (/gw/chats, /gw/memory, /gw/gallery, /gw/delete,
 //! /gw/restore) and the new ones (/api/v1/data, /api/v1/settings, /api/v1/deleted).
 //! Without a store none of them is ours, and the old gateway answers as before.
-use super::{Data, Fault, Res, json, memory::No};
+use super::{Data, Fault, Res, chats::Turn, json, memory::No};
 use crate::{Door, access::Caller, files, log};
 use axum::{body::{Body, Bytes}, http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
@@ -14,12 +14,14 @@ fn no(code: u16, why: &str) -> Res<Say> { Ok(Say::No(code, why.into())) }
 
 /// The store, when this address is one that it answers.
 pub fn mine(door: &Door, path: &str) -> Option<Arc<Data>> {
+    let path = path.to_ascii_lowercase(); // the old gateway doesn't tell /GW/chats from /gw/chats, and must not answer here behind the store's back
     let under = |p: &str| path.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'));
     door.data.clone().filter(|_| ["/gw/chats", "/gw/memory", "/gw/gallery", "/gw/delete", "/gw/restore", "/api/v1/data", "/api/v1/settings", "/api/v1/deleted"].iter().any(|p| under(p)))
 }
 pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request<Body>) -> Response<Body> {
     let path = req.uri().path().to_string();
     let agent = *who == Caller::Agent;
+    let turn = req.extensions().get::<Turn>().copied().unwrap_or_else(Turn::next);
     let (p, body) = req.into_parts();
     let program = !p.headers.contains_key(header::ORIGIN); // the agent's tools send none, and the page always does
     let most = door.settings.config("northstar.json").get("bodyMaxMb").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(64.0) * 1024.0 * 1024.0;
@@ -27,9 +29,10 @@ pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request
     let body = if post { match Limited::new(body, most as usize).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") } } else { Bytes::new() };
     let gzip = files::takes_gzip(&p.headers);
     let what = format!("{} {path}", p.method);
-    let notes = post && (path.starts_with("/gw/memory/") || path == "/api/v1/deleted/restore") && data.places.studio == data.places.pictures; // not in a test copy
+    let low = path.to_ascii_lowercase();
+    let notes = post && (low.starts_with("/gw/memory/") || low == "/api/v1/deleted/restore") && data.places.studio == data.places.pictures; // not in a test copy
     let done = tokio::task::spawn_blocking(move || {
-        let say = answer(&data, &path, post, &body, agent, program).unwrap_or_else(|e| { log::line(&format!("{what}: {e}")); trouble(&e) });
+        let say = answer(&data, &path, post, &body, turn, agent, program).unwrap_or_else(|e| { log::line(&format!("{what}: {e}")); trouble(&e) });
         match say {
             Say::No(code, why) => files::problem(code, &why),
             Say::Json(t) => {
@@ -53,7 +56,9 @@ fn trouble(e: &Fault) -> Say {
     if full { Say::No(507, "Your computer's disk is full, so this could not be saved. What was saved before is safe.".into()) } else { Say::No(500, "Northstar could not save or read this. What was saved before is safe. The log (front-door.log) says more.".into()) }
 }
 
-fn answer(d: &Data, path: &str, post: bool, body: &[u8], agent: bool, program: bool) -> Res<Say> {
+fn answer(d: &Data, asked: &str, post: bool, body: &[u8], turn: Turn, agent: bool, program: bool) -> Res<Say> {
+    let low = asked.to_ascii_lowercase();
+    let path = low.as_str();
     let ask = || if body.is_empty() { Some(Value::Object(Default::default())) } else { json::read(body).map(|v| v.0) };
     let ids = |a: &Value| -> Vec<String> { let mut l: Vec<String> = Vec::new(); for i in a.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) { if !l.iter().any(|x| x == i) { l.push(i.into()); } } l };
     match (post, path) {
@@ -75,10 +80,10 @@ fn answer(d: &Data, path: &str, post: bool, body: &[u8], agent: bool, program: b
         }
         (false, "/api/v1/deleted") => return ok(&serde_json::json!({ "items": d.deleted()? })),
         (false, "/gw/chats") => return Ok(Say::Json(d.chat_list()?)),
-        (true, "/gw/chats/save") => return if d.save_chat(body)? { ok(&serde_json::json!({ "ok": true })) } else { no(400, "bad chat") },
+        (true, "/gw/chats/save") => return if d.save_chat_at(body, turn)? { ok(&serde_json::json!({ "ok": true })) } else { no(400, "bad chat") },
         (true, "/gw/chats/delete") => {
             let Some(a) = ask() else { return no(400, "that is no list of chats") };
-            d.delete_chats(&ids(&a))?;
+            d.delete_chats_at(&ids(&a), turn)?;
             return ok(&serde_json::json!({ "ok": true }));
         }
         (false, "/gw/memory") => return ok(&d.memory()?),
@@ -86,7 +91,7 @@ fn answer(d: &Data, path: &str, post: bool, body: &[u8], agent: bool, program: b
         (false, "/api/v1/settings") => { d.read_settings(false)?; return ok(&serde_json::json!({ "settings": d.settings()? })); }
         _ => {}
     }
-    if let (false, Some(id)) = (post, path.strip_prefix("/gw/chats/").filter(|i| super::chats::good_id(i))) {
+    if let (false, Some(id)) = (post, asked.get("/gw/chats/".len()..).filter(|i| path.starts_with("/gw/chats/") && super::chats::good_id(i))) {
         return match d.chat(id, false)? {
             Some((v, missing)) => { if !missing.is_empty() { d.notice(format!("chat {id}: {} of its pictures are missing in the store's folder", missing.len())); } ok(&v) }
             None => no(404, "not found"),

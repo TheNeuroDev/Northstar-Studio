@@ -1,6 +1,6 @@
 //! Going back: the old files say the same as the store after every change, and going forward again finds what the old gateway did.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{import_test::{chat, picture}, tests::{Home, home}, *};
+use super::{import_test::{chat, picture, pictures}, tests::{Home, home, shut}, *};
 use serde_json::{Value, json};
 
 fn say(l: &[&str]) -> Vec<String> { l.iter().map(|s| s.to_string()).collect() }
@@ -52,14 +52,16 @@ fn every_change_is_in_the_old_files_too() {
 fn an_old_file_that_can_not_be_written_now_is_written_later() {
     let h = home();
     let d = moved(&h);
-    // A folder stands where the half-written file goes: as if another program held it.
-    let block = h.0.join("Chats/c_first0001.json.half");
-    std::fs::create_dir(&block).unwrap();
+    // A folder stands where the file goes: as if another program held it.
+    let (block, older) = (h.0.join("Chats/c_first0001.json"), h.0.join("older"));
+    std::fs::rename(&block, &older).unwrap();
+    std::fs::create_dir_all(block.join("x")).unwrap();
     let c = chat("c_first0001", &["one", "two", "three"]);
     assert!(d.save_chat(c.to_string().as_bytes()).unwrap(), "the save itself counts");
     assert_eq!((d.waiting().unwrap(), d.counts().unwrap()["behind"].as_i64()), (say(&["chats/c_first0001"]), Some(1)));
     drop(d);
-    std::fs::remove_dir(&block).unwrap();
+    std::fs::remove_dir_all(&block).unwrap();
+    std::fs::rename(&older, &block).unwrap();
     // The next start does it, and doesn't take the older file for a newer one.
     let d = h.open();
     d.begin().unwrap();
@@ -189,4 +191,138 @@ fn a_picture_that_is_taken_again_is_not_cleaned_away() {
     d.prune().unwrap();
     { let c = d.db().unwrap(); d.put(&c, "c_again00001", ready).unwrap(); }
     assert_eq!(d.chat("c_again00001", false).unwrap().unwrap(), (c, vec![]));
+}
+/// As if the program ended right after the store was changed, before the old file was written.
+fn only_store(d: &Data, v: &Value) { let id = v["id"].as_str().unwrap(); let mut c = d.db().unwrap(); let t = c.transaction().unwrap(); d.put(&t, id, d.prepare(v.clone()).unwrap()).unwrap(); d.behind(&t, &format!("chats/{id}")).unwrap(); t.commit().unwrap(); }
+fn and(c: &Value, id: &str, text: &str) -> Value { let mut c = c.clone(); c["messages"].as_array_mut().unwrap().push(json!({ "id": id, "role": "user", "text": text })); c }
+fn old(h: &Home, name: &str) -> Value { json::read(h.read(name).as_bytes()).unwrap().0 }
+/// Every message in the store, whichever chat or branch it is in.
+fn everything(d: &Data) -> String { d.db().unwrap().prepare("SELECT body FROM messages").unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>().join("\n") }
+
+/// The picture can't be read while the old file is written: the old file stays whole and counts as behind until it can.
+#[test]
+fn an_old_file_is_never_written_without_its_picture() {
+    let h = home();
+    let d = moved(&h);
+    let c = old(&h, "Chats/c_first0001.json");
+    let n = and(&c, "new", "the new message");
+    let s = shut(pictures(&h).remove(0));
+    only_store(&d, &n);
+    d.write_old().unwrap();
+    assert_eq!((old(&h, "Chats/c_first0001.json"), d.waiting().unwrap()), (c.clone(), say(&["chats/c_first0001"])));
+    drop(s);
+    d.write_old().unwrap();
+    assert_eq!(old(&h, "Chats/c_first0001.json"), n);
+    current(&d);
+    // Gone from the store's folder: it comes back from the old file, also when the chat is deleted.
+    std::fs::remove_file(pictures(&h).remove(0)).unwrap();
+    d.delete_chats(&say(&["c_first0001"])).unwrap();
+    assert_eq!(old(&h, "Chats/.trash/c_first0001.json"), n);
+    std::fs::remove_file(pictures(&h).remove(0)).unwrap();
+    d.restore("chats", &say(&["c_first0001"])).unwrap();
+    assert_eq!((old(&h, "Chats/c_first0001.json"), pictures(&h).len()), (n, 1));
+    current(&d);
+}
+#[test]
+fn an_answer_that_was_longer_in_the_store_is_kept() {
+    let h = home();
+    let d = moved(&h);
+    let base = chat("c_longer0001", &["question", "a begin"]);
+    let longer = |t: &str| { let mut c = base.clone(); c["messages"][1]["text"] = json!(t); c };
+    let mut other = chat("c_longer0002", &["question", "a begin"]);
+    let mut named = chat("c_longer0003", &["x"]);
+    for c in [&base, &other, &named] { d.save_chat(c.to_string().as_bytes()).unwrap(); }
+    only_store(&d, &longer("a begin and the whole long answer"));
+    h.write("Chats/c_longer0001.json", and(&base, "n", "next").to_string());
+    // The other way round it is one answer that went on: no second version.
+    only_store(&d, &other);
+    other["messages"][1]["text"] = json!("a begin and more");
+    h.write("Chats/c_longer0002.json", other.to_string());
+    // Only the title is different.
+    named["title"] = json!("My title");
+    only_store(&d, &named);
+    h.write("Chats/c_longer0003.json", and(&chat("c_longer0003", &["x"]), "n", "next").to_string());
+    drop(d);
+    let d = h.open();
+    d.begin().unwrap();
+    assert!(everything(&d).contains("whole long answer"));
+    let l = d.chat_list().unwrap();
+    assert_eq!((l.matches("(other version)").count(), l.contains("My title (other version)")), (2, true), "{l}");
+    current(&d);
+}
+/// A title that ends in half an emoji, on both sides: the list still opens.
+#[test]
+fn half_an_emoji_in_the_title_and_two_versions() {
+    let h = home();
+    let d = moved(&h);
+    let raw = |id: &str| format!(r#"{{"id":"c_halfemoji1","title":"cut \ud83d","updated":3,"messages":[{{"id":"a","role":"user","text":"x"}},{{"id":"{id}","role":"user","text":"{id}"}}]}}"#);
+    d.save_chat(raw("store").as_bytes()).unwrap();
+    d.behind(&d.db().unwrap(), "chats/c_halfemoji1").unwrap();
+    h.write("Chats/c_halfemoji1.json", raw("old"));
+    drop(d);
+    let d = h.open();
+    d.begin().unwrap();
+    assert!(d.chat_list().unwrap().contains(r#""title":"cut \ud83d (other version)""#));
+    current(&d);
+}
+/// The old gateway clears its trash after 30 days. A chat that went that way stays deleted; one whose file only got lost comes back.
+#[test]
+fn a_chat_deleted_in_the_old_gateway_long_ago_stays_deleted() {
+    let h = home();
+    let d = moved(&h);
+    for long in [false, true] {
+        std::fs::remove_file(h.0.join("Chats/c_first0001.json")).unwrap();
+        if long { settings::set(&d.db().unwrap(), "store", "in use", &json!(now() - 31 * DAY)).unwrap(); }
+        d.begin().unwrap();
+        assert_eq!((d.chat("c_first0001", false).unwrap().is_none(), h.0.join("Chats/c_first0001.json").exists(), d.chat("c_first0001", true).unwrap().is_some()), (long, !long, true));
+        current(&d);
+    }
+    // It waits in Recently deleted like any other.
+    d.restore("chats", &say(&["c_first0001"])).unwrap();
+    current(&d);
+    // Changed in the store and never written: that is no deleted chat, however long ago.
+    only_store(&d, &chat("c_unwritten1", &["x"]));
+    settings::set(&d.db().unwrap(), "store", "in use", &json!(now() - 31 * DAY)).unwrap();
+    d.begin().unwrap();
+    assert!(d.chat("c_unwritten1", false).unwrap().is_some());
+    current(&d);
+}
+#[test]
+fn notes_and_switches_that_changed_on_both_sides() {
+    let h = home();
+    let d = moved(&h);
+    let note = |t: &str| json!({ "id": "m_0123456789ab", "text": t, "at": 5, "from": "chat", "topic": "prefs", "mine": 1 });
+    { let c = d.db().unwrap(); memory::put_note(&c, &note("Store")).unwrap(); settings::set(&c, "memory", "enabled", &json!(false)).unwrap(); d.behind(&c, "memory.json").unwrap(); }
+    h.write("Chats/memory.json", json!({ "enabled": true, "auto": true, "items": [note("Old")] }).to_string());
+    d.begin().unwrap();
+    let mut t: Vec<String> = d.notes().unwrap().iter().map(|n| n["text"].as_str().unwrap().to_string()).collect();
+    t.sort();
+    assert_eq!((t, d.memory().unwrap()["enabled"].clone()), (say(&["Old", "Store"]), json!(false)));
+    current(&d);
+    // The file is lost: the notes are not.
+    std::fs::remove_file(h.0.join("Chats/memory.json")).unwrap();
+    d.begin().unwrap();
+    assert_eq!(old(&h, "Chats/memory.json")["items"].as_array().unwrap().len(), 2);
+}
+/// A chat deleted in the old gateway while the store still had more of it: both stay deleted.
+#[test]
+fn deleted_on_one_side_and_changed_on_the_other() {
+    let h = home();
+    let d = moved(&h);
+    let c = old(&h, "Chats/c_first0001.json");
+    only_store(&d, &and(&c, "more", "only in the store"));
+    std::fs::rename(h.0.join("Chats/c_first0001.json"), h.0.join("Chats/.trash/c_first0001.json")).unwrap();
+    d.begin().unwrap();
+    assert_eq!((d.chat_list().unwrap().as_str(), d.deleted().unwrap().as_array().unwrap().len()), (r#"{"chats":[]}"#, 2));
+    assert!(everything(&d).contains("only in the store"));
+    current(&d);
+}
+/// What a write left behind that was cut off is cleared at a start.
+#[test]
+fn halves_are_cleared() {
+    let h = home();
+    let d = moved(&h);
+    for f in ["Chats/c_first0001.json.1-1.half", "Chats/.trash/x.half", "Studio/gallery.jsonl.1-2.half"] { h.write(f, "x"); }
+    d.begin().unwrap();
+    assert!(!h.0.join("Chats/c_first0001.json.1-1.half").exists() && !h.0.join("Chats/.trash/x.half").exists() && !h.0.join("Studio/gallery.jsonl.1-2.half").exists());
 }

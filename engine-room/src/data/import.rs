@@ -1,7 +1,7 @@
 //! `northstar data import`: the one-time move of your data into the store. First a full copy of the old files, checked byte by byte.
 //! Then everything is read in and held against the originals, item by item. A trial (`--trial`) does the same into a folder that is
 //! thrown away afterwards. The old files are only read.
-use super::{Data, Fault, Places, Res, at, now, settings};
+use super::{Data, Fault, Places, Res, at, list, now, settings, there};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -10,14 +10,13 @@ const LONGEST: usize = 40;
 /// Copies a folder's files that `want` picks, and reads each copy back. The number of files.
 fn copy(from: &Path, to: &Path, want: &dyn Fn(&str) -> bool) -> Res<usize> {
     let mut n = 0;
-    let Ok(dir) = std::fs::read_dir(from) else { return Ok(0) };
-    for e in dir.flatten() {
-        let (p, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
-        let kind = at(&p, e.file_type())?;
+    for p in list(from)? {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let Some(kind) = there(&p, |p| std::fs::metadata(p))? else { continue };
         if kind.is_dir() && want(&name) { n += copy(&p, &to.join(&name), want)?; }
         if !kind.is_file() || !want(&name) { continue; }
         at(to, std::fs::create_dir_all(to))?;
-        let new = to.join(&name);
+        let new = to.join(p.file_name().unwrap_or_default());
         at(&p, std::fs::copy(&p, &new))?; // keeps its date on Windows; the date of a deleted chat is read from the original
         if at(&p, std::fs::read(&p))? != at(&new, std::fs::read(&new))? { return Err(Fault(format!("the copy of {} is not the same", p.display()))); }
         n += 1;
@@ -56,7 +55,9 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     let mut say = |t: String| { o.push_str(&t); o.push('\n'); };
     say(format!("{} of Northstar's data into its store\n", if trial { "A trial run" } else { "The move" }));
     say(format!("From:  {}\n       {}\n       {}\nTo:    {}\n", p.chats.display(), p.studio.display(), p.config.display(), real.display()));
-    if !trial && !done(&d)? {
+    let again = done(&d)?;
+    if !trial {
+        if again { super::copy_of(&*d.db()?, &p)?; } // the store as it was, too
         let to = p.data.join("before").join(now().to_string());
         let n = keep_all(&p, &to)?;
         say(format!("A full copy of the old files first: {n} files, each read back and the same. It stays until you delete it:\n       {}\n", to.display()));
@@ -64,6 +65,7 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     let lost = d.read_settings(false)?;
     if lost.iter().any(|f| f == "paths.json") { return Err(Fault("config\\paths.json can't be read, so it isn't clear where your data is. Mend that file first.".into())); }
     let look = d.catch_up()?;
+    if again { d.write_old()?; } // what the store still owed the old files
     let (counts, off) = d.compare()?;
     say("What is in the store now:".into());
     for (k, v) in counts.as_object().into_iter().flatten() { say(format!("  {k:<26}{v}")); }
@@ -78,10 +80,18 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
         for k in known.iter().take(LONGEST) { say(format!("  - {k}")); }
         if known.len() > LONGEST { say(format!("  - and {} more of the same kind", known.len() - LONGEST)); }
     }
+    let left: Vec<&String> = look.parts.iter().flat_map(|p| &p.left).collect();
+    if !left.is_empty() {
+        say(format!("\nNot taken over ({}). Northstar never read these files, and they stay where they are:", left.len()));
+        for l in left.iter().take(LONGEST) { say(format!("  - {l}")); }
+        if left.len() > LONGEST { say(format!("  - and {} more", left.len() - LONGEST)); }
+    }
+    let files = look.parts.first().map_or(0, |p| p.found);
+    say(format!("\nChat files found, with the deleted ones: {files}."));
     let ok = off.is_empty();
-    say(if ok { "\nCompared item by item with the old files: everything is the same.".into() } else { format!("\nNOT THE SAME as the old files ({}):", off.len()) });
+    say(if ok { "\nCompared item by item with the old files: everything that can be read is the same.".into() } else { format!("\nNOT THE SAME as the old files ({}):", off.len()) });
     for l in off.iter().take(LONGEST) { say(format!("  - {l}")); }
-    say(format!("\n{:.1} seconds. The old files were only read.{}", begun.elapsed().as_secs_f64(), if trial { " Nothing was kept from this run." } else { "" }));
+    say(format!("\n{:.1} seconds. {}", begun.elapsed().as_secs_f64(), if trial { "The old files were only read. Nothing was kept from this run." } else if again { "" } else { "The old files were only read." }));
     if ok && !trial { settings::set(&*d.db()?, "store", "imported", &json!(now()))?; }
     drop(d);
     drop(bin);

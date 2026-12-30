@@ -46,23 +46,22 @@ impl Data {
         let (live, trash) = (self.places.chats.join(format!("{id}.json")), self.places.chats.join(".trash").join(format!("{id}.json")));
         let (name, gone_name) = (format!("chats/{id}"), format!("chats/{id} deleted"));
         let (gone, ours): (Option<i64>, bool) = { let c = self.db()?; (c.query_row("SELECT d.at FROM deleted d JOIN chats c ON c.n = d.item WHERE d.kind = 'chats' AND c.owner = ?1 AND c.id = ?2", (ME, id), |r| r.get(0)).optional()?, c.query_row("SELECT 1 FROM old_files WHERE name = ?1", [&gone_name], |_| Ok(())).optional()?.is_some()) };
-        let Some((v, missing)) = self.chat(id, true)? else { // gone for good
+        let Some((v, _)) = self.chat(id, true)? else { // gone for good
             if ours && trash.exists() { at(&trash, std::fs::remove_file(&trash))?; }
             self.db()?.execute("DELETE FROM old_files WHERE name = ?1", [&gone_name])?;
             return Ok(Vec::new());
         };
         let to = if gone.is_some() { &trash } else { &live };
-        // The old file may still have a picture that the store's folder lost: then it stays as it is.
-        if missing.is_empty() || !to.exists() { write_whole(to, json::write(&v).as_bytes())?; }
+        write_whole(to, json::write(&v).as_bytes())?; // a picture that can't be read is an error above, and then the old file stays as it is
         if let Some(t) = gone { date(to, t); if live.exists() { at(&live, std::fs::remove_file(&live))?; } } else if ours && trash.exists() { at(&trash, std::fs::remove_file(&trash))?; }
         self.db()?.execute("DELETE FROM old_files WHERE name = ?1 AND stale = 0", [if gone.is_some() { &name } else { &gone_name }])?;
-        Ok(vec![(if gone.is_some() { gone_name } else { name }, old::stamp(to).unwrap_or_default())])
+        Ok(vec![(if gone.is_some() { gone_name } else { name }, old::stamp(to)?.unwrap_or_default())])
     }
     fn write_memory(&self) -> Res<Vec<(String, String)>> {
         let path = self.places.chats.join("memory.json");
         let v = { let c = self.db()?; let mut v = memory::all(&c)?; if let Some(o) = v.as_object_mut() { for (k, x) in more(&c)? { if !o.contains_key(&k) { o.insert(k, x); } } } v };
         write_whole(&path, json::write(&v).as_bytes())?;
-        Ok(vec![("memory.json".into(), old::stamp(&path).unwrap_or_default())])
+        Ok(vec![("memory.json".into(), old::stamp(&path)?.unwrap_or_default())])
     }
     fn write_gallery(&self) -> Res<Vec<(String, String)>> {
         let mut list = self.gallery()?;
@@ -77,30 +76,44 @@ impl Data {
         [("deleted.jsonl", notes), ("gallery.jsonl", list)].into_iter().map(|(n, l)| {
             let p = self.places.studio.join(n);
             write_whole(&p, l.iter().flat_map(|x| [x.as_str(), "\r\n"]).collect::<String>().as_bytes())?;
-            Ok((n.to_string(), old::stamp(&p).unwrap_or_default()))
+            Ok((n.to_string(), old::stamp(&p)?.unwrap_or_default()))
         }).collect()
     }
     /// At a start, before the old gateway runs: its file of new things is in gallery.jsonl now, so it can begin an empty one.
     pub fn close_feed(&self) -> Res<()> {
         if self.places.studio != self.places.pictures || !self.places.feed.exists() { return Ok(()); }
+        self.take_new_to(true)?; // with a last line that was cut off: it is set aside, not thrown away
         self.behind(&*self.db()?, "gallery.jsonl")?;
         self.write_old()?;
         if self.waiting()?.iter().all(|n| n != "gallery.jsonl") { at(&self.places.feed, std::fs::remove_file(&self.places.feed))?; *self.fed.lock().map_err(|_| Fault("the store is not usable any more".into()))? = 0; }
         Ok(())
     }
     /// The old file and the store both have something new (the program ended before the old file was written, and then the old gateway went
-    /// on alone). The old file was last, so it counts; when the store has messages that it lacks, they stay as a chat of their own.
-    pub fn keep_other_version(&self, t: &Connection, id: &str, file: &Value) -> Res<bool> {
-        let Some((row, shown)) = t.query_row("SELECT n, shown FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get::<_, i64>(0)?, r.get(1)?))).optional()? else { return Ok(false) };
+    /// on alone). The old file was last, so it counts; when the store has anything that it lacks, that stays as a chat of its own.
+    pub fn keep_other_version(&self, t: &Connection, id: &str, file: &Value, deleted: bool) -> Res<bool> {
+        let Some((row, shown, head)) = t.query_row("SELECT n, shown, head FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get::<_, String>(2)?))).optional()? else { return Ok(false) };
+        let Some((mut head, _)) = json::read(head.as_bytes()) else { return Err(Fault(format!("chat {id}: a row that can't be read"))) };
+        let theirs = self.prepare(file.clone())?;
         let ours = super::chats::branch(t, shown)?;
-        let theirs: Vec<Option<&str>> = file.get("messages").and_then(Value::as_array).into_iter().flatten().map(|m| m.get("id").and_then(Value::as_str)).collect();
-        if ours.iter().all(|(_, id, _)| id.is_some() && theirs.contains(&id.as_deref())) || ours.len() <= theirs.len() && ours.iter().all(|m| m.1.is_none()) { return Ok(false); }
+        let same_head = head.as_object().is_some_and(|o| o.iter().all(|(k, v)| k == "updated" || k == "messages" || theirs.head.get(k) == Some(v)));
+        let there = ours.iter().enumerate().all(|(i, (_, id, body))| {
+            let m = if id.is_some() { theirs.messages.iter().find(|m| m.id == *id) } else { theirs.messages.get(i) };
+            m.is_some_and(|m| m.body == *body || grew(body, &m.body))
+        });
+        if same_head && there { return Ok(false); }
         let other = format!("c_kept{:x}r{row}", now()); // many can come in the same millisecond
-        t.execute("UPDATE chats SET id = ?3, head = json_set(head, '$.id', ?3, '$.title', coalesce(json_extract(head, '$.title'), '') || ' (other version)') WHERE owner = ?1 AND id = ?2", (ME, id, &other))?;
+        if let Some(o) = head.as_object_mut() { let title = format!("{} (other version)", json::text(o.get("title"))); o.insert("id".into(), other.as_str().into()); o.insert("title".into(), title.into()); }
+        t.execute("UPDATE chats SET id = ?2, head = ?3 WHERE n = ?1", (row, &other, json::write(&head)))?;
+        if deleted { super::gallery::mark_deleted(t, "chats", row, now(), &json!({}))?; }
         self.behind(t, &format!("chats/{other}"))?;
         self.notice(format!("{id} was changed in two places at once. Both are kept: the other one is called \"(other version)\"."));
         Ok(true)
     }
+}
+/// An answer that went on: the same message, with more text at its end.
+fn grew(from: &str, to: &str) -> bool {
+    let (Some((a, _)), Some((b, _))) = (json::read(from.as_bytes()), json::read(to.as_bytes())) else { return false };
+    a.as_object().is_some_and(|a| a.iter().all(|(k, v)| if k == "text" { v.as_str().zip(b.get(k).and_then(Value::as_str)).is_some_and(|(v, w)| w.starts_with(v)) } else { b.get(k) == Some(v) }))
 }
 /// What else was in memory.json.
 fn more(c: &Connection) -> Res<Map<String, Value>> { super::settings::last_good(c, "memory") }
