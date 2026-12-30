@@ -23,5 +23,8 @@ window.NorthstarKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDu
   while (!S.st && !S.downN && performance.now() < until) await sleep(100);   // opened in the background: status is asked once it shows
   await inTime(Promise.all([V.data, S.galleryIn, ...stylesAgain]));
   $('#splash').classList.add('done');
+  // How long opening took, from asking for the page to the frame that shows your own things: the mark tests\measure.js
+  // reads, and one line in logs\chat-debug.log, which is how a phone's own times are measured.
+  if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const m = performance.mark('northstar-ready'); Dbg.log(`opened ${Math.round(m.startTime)} ms view=${V.view} touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight}`); }));
 })();
 if (UI.setup) Setup.open();   // first start (gw\setup.ps1)

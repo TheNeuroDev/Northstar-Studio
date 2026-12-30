@@ -22,8 +22,8 @@ function Wait-Engine($engine, $sec) {
 
 $before = Get '/gw/status'
 if ($before.busy -or $before.answering -or $before.clip) { Write-Host 'Northstar is busy; try later.'; exit 2 }
-$was = $before.engine
-Write-Host "engine before: $was"
+. (Join-Path $PSScriptRoot 'put_back.ps1'); $was = Get-Loaded
+Write-Host "loaded before: $($was.engine) $($was.profile)"
 try {
     [void](Post '/gw/use' @{ engine = 'image'; profile = $Profile; force = $true })
     Check (Wait-Engine 'image' 300) "image engine ready ($Profile)"
@@ -48,10 +48,7 @@ try {
     Check ([bool]$item) 'result saved to the archive'
     if ($item) { [void](Post '/gw/delete' @{ ids = @($item.id) }); Write-Host "  moved test image $($item.id) to the trash" }
 } finally {
-    if ($was -and $was -ne 'image' -and $was -ne 'off') {
-        [void](Post '/gw/use' @{ engine = $was; force = $true })
-        Check (Wait-Engine $was 400) "put back the $was engine"
-    }
+    $why = Restore-Loaded $was; Check (-not $why) "what was loaded before is back ($($was.engine) $($was.profile))$(if ($why) { ": $why" })"
 }
 if ($fail) { Write-Host "$fail check(s) failed"; exit 1 }
 Write-Host 'all ok'

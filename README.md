@@ -128,7 +128,7 @@ A promise is only worth something if it's exact, so here is everything that can 
 
 | What | Where it goes |
 | --- | --- |
-| Prompts, chats, creations, uploads, memory, logins | Stay on your computer (and your own laptop, if you turn on the mirror) |
+| Prompts, chats, creations, uploads, memory, logins | Stay on your computer |
 | Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list. A Hugging Face token, if you use one, goes only to huggingface.co |
 | Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your computer and never sent |
 | Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your computer |
@@ -176,7 +176,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 | `desktop/tools/` | Setup and download scripts, Code sign-in gate. |
 | `desktop/config/` | Model settings + `*.example.json` templates. |
 | `Install.cmd`, `Uninstall.cmd` | Install or update Northstar, and remove it (`scripts/install.ps1`, `desktop/tools/uninstall.ps1`). |
-| `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Second-PC mirror and backup: `scripts/extras/`. |
+| `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Backup to a second PC: `scripts/extras/`. |
 | `tests/` | `tests\run.ps1 fast` runs the checks that need no running host computer; `smoke` and `live` run against your host computer. |
 | `NorthstarLauncher.pyw` | Laptop launcher (private app window). |
 | `laptop/code/opencode.json` | Example OpenCode client config pointing at your host computer's model. |

@@ -16,7 +16,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ACCENT = '#22c55e', RGB = 'rgb(34, 197, 94)';
 const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] }, engines: {}, startView: 'studio',
   defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast', brand: { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', accent: ACCENT } };
-const STATUS = { engine: 'image', ready: true, profile: null, image: 'fast', llm: false, code: false, ws: true, chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0,
+const STATUS = { engine: 'image', ready: true, profile: null, image: 'ready', llm: false, code: false, ws: true, chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0,
   saved: 3, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: true, running: [], installed: { edit: true, upscale: true, video: true, voice: true, music: true, fast: true, code: true, clip: true } };
 const ITEMS = [3, 2, 1].map(i => ({ id: `job${i}-0`, job: `job${i}`, kind: 'image', mode: 'generate', file: `x${i}.png`, thumb: `t${i}.jpg`, prompt: `picture ${i}`, width: 512, height: 512, created: 1765000000000 + i }));
 let mode = 'slow';   // slow | down (503) | stuck (the gallery never answers) | css (stylesheets take 1.5 s) | drop (code.css fails twice) | gone (code.css never comes) | nojs (no main.js)

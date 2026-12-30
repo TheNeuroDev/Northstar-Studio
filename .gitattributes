@@ -1,0 +1,4 @@
+# Every file with the line endings the repo has, whatever Git for Windows is set to: some tests read code out of the page
+# with patterns written for them. .cmd files need Windows line endings to run.
+* text=auto eol=lf
+*.cmd text eol=crlf

@@ -1,0 +1,37 @@
+# Dot-sourced by the tests that need the real gateway.ps1 running: a copy of it on a free port, with empty folders of its own.
+#   . (Join-Path $PSScriptRoot 'scratch_gateway.ps1'); $g = Start-ScratchGateway 'contract'; ... ; Stop-ScratchGateway $g
+# Safe next to a running Northstar: own port, own folders, no leftover-process clean-up (Get-CimInstance is replaced), no
+# power sampler. ProgramData and the user's home are scratch folders too, because a change to the models makes the gateway
+# rewrite Code's settings, and those live in ProgramData, outside Northstar's own folder.
+function Free-Port { $l = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); $p }
+# $swap: more text to replace in gateway.ps1, @{ 'old' = 'new' }. $config: files for its config folder, @{ 'northstar.json' = '{...}' }.
+function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$port = (Free-Port)) {
+    $u8 = New-Object Text.UTF8Encoding $false; $tmp = Join-Path $env:TEMP "ns-$tag-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; $root = "$tmp\Engine"
+    New-Item -ItemType Directory -Force $tmp, "$tmp\ProgramData", "$tmp\Home" | Out-Null
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop') -Destination $root -Recurse
+    Get-ChildItem -LiteralPath "$root\config" -Filter '*.json' | Remove-Item
+    [IO.File]::WriteAllText("$root\config\paths.json", (@{ code = "$tmp\Code"; studio = "$tmp\Studio"; chats = "$tmp\Chats" } | ConvertTo-Json), $u8)
+    foreach ($k in $config.Keys) { [IO.File]::WriteAllText("$root\config\$k", $config[$k], $u8) }
+    $src = [IO.File]::ReadAllText("$root\gateway.ps1"); $first = "`$ErrorActionPreference = 'Stop'"
+    $all = [ordered]@{ '$Port   = 1240' = "`$Port   = $port"; '"http://+:$Port/"' = '"http://127.0.0.1:$Port/"' }; foreach ($k in $swap.Keys) { $all[$k] = $swap[$k] }
+    foreach ($k in $all.Keys) { if (-not $src.Contains($k)) { throw "gateway.ps1 no longer has: $k" }; $src = $src.Replace($k, $all[$k]) }
+    [IO.File]::WriteAllText("$root\gateway.ps1", $src.Insert($src.IndexOf($first), "function Get-CimInstance { }`r`n"), $u8)
+    $en = [IO.File]::ReadAllText("$root\gw\energy.ps1"); $go = '$EnergyHandle = $EnergyPs.BeginInvoke()'
+    if (-not $en.Contains($go)) { throw "energy.ps1 no longer has: $go" }
+    [IO.File]::WriteAllText("$root\gw\energy.ps1", $en.Replace($go, ''), $u8)
+    $keep = @{ ProgramData = $env:ProgramData; USERPROFILE = $env:USERPROFILE }
+    try {
+        $env:ProgramData = "$tmp\ProgramData"; $env:USERPROFILE = "$tmp\Home"
+        $proc = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$root\gateway.ps1`"" -RedirectStandardOutput "$tmp\out.txt" -RedirectStandardError "$tmp\err.txt" -WindowStyle Hidden -PassThru
+    } finally { foreach ($k in $keep.Keys) { Set-Item "env:$k" $keep[$k] } }
+    $g = @{ tmp = $tmp; root = $root; port = $port; base = "http://127.0.0.1:$port"; proc = $proc; up = $false; why = '' }
+    $until = (Get-Date).AddSeconds(90)   # /gw/whoami answers in one step, whatever is set up
+    while (-not $g.up -and (Get-Date) -lt $until -and -not $proc.HasExited) { try { $g.up = [bool](Invoke-WebRequest -UseBasicParsing "$($g.base)/gw/whoami" -TimeoutSec 10) } catch { Start-Sleep -Milliseconds 400 } }
+    if (-not $g.up) { $g.why = "the gateway did not start: $([IO.File]::ReadAllText("$tmp\err.txt"))" }
+    return $g
+}
+function Stop-ScratchGateway($g) {
+    if (-not $g) { return }
+    if ($g.proc -and -not $g.proc.HasExited) { cmd /c "taskkill /PID $($g.proc.Id) /T /F >nul 2>&1" }   # only the one started here, and its children
+    Start-Sleep -Milliseconds 500; Remove-Item -Recurse -Force $g.tmp -ErrorAction SilentlyContinue
+}

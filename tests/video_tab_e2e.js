@@ -11,7 +11,7 @@ const WEB = path.join(__dirname, '..', 'desktop', 'web');
 const ORIGIN = 'http://northstar.test';
 const BASE = { labels: { fast: 'Test Fast', video: 'Test Video' }, picker: [['fast', 'Fast', '']], steps: { fast: [4, 12, 8, ''] },
   defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
-const STATUS = { engine: 'image', ready: true, profile: 'video', profile_label: 'Test Video', image: 'video', llm: false, code: false,
+const STATUS = { engine: 'image', ready: true, profile: 'video', profile_label: 'Test Video', image: 'ready', llm: false, code: false,
   chat_model: '', code_model: '', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 0, answering: 0, clip: null, parked: false, running: [],
   installed: { fast: true, edit: true, video: true, upscale: true, voice: true, music: true, code: true, clip: true } };
 

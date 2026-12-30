@@ -9,7 +9,7 @@ const WEB = path.join(__dirname, '..', 'desktop', 'web');
 const SHOTS = process.env.SHOTS ? path.join(__dirname, 'shots') : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'http://northstar.test';
-const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
+const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow', video: 'Test Video' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
   steps: { fast: [4, 12, 8, ''], slow: [10, 40, 20, ''] }, engines: { voice: 'Test Voice', music: 'Test Music' },
   defaultModel: 'fast', editProfile: 'slow', fallbackProfile: 'fast', preloadProfile: 'fast' };
 const STATUS = { engine: 'llm', ready: true, profile: null, profile_label: null, image: 'off', llm: true, code: true,
@@ -99,7 +99,8 @@ const measure = async () => {
       await page.click('#goBtn').catch(() => {});
       await page.waitForTimeout(1200);
       const on = await page.evaluate(() => !!document.querySelector('#sleep.on'));
-      if (!on) { console.log(`skip ${sz} ${pk} ${mode} (no notice: Clip runs on the chat model)`); runs--; continue; }
+      if (mode === 'clip') { if (on) { fails++; console.log(`FAIL ${sz} ${pk} clip: asks for the GPU, but it runs on the chat model that is loaded`); } continue; }
+      if (!on) { fails++; console.log(`FAIL ${sz} ${pk} ${mode}: no notice, though Chat holds the GPU`); continue; }
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `notice-${sz}-${pk}-${mode}.png`) });
       const res = await page.evaluate(measure);
       const ok = res.seen && res.inside && res.taps.length && res.taps.every(t => t.ok);

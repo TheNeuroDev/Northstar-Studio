@@ -10,7 +10,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'http://localhost:5999';   // localhost counts as secure, so the browser allows the (fake) microphone; every request is answered by the fake gateway below
 const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] },
   engines: { voice: 'Test Voice', music: 'Test Music' }, defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
-const STATUS = { engine: 'voice', ready: true, profile: 'fast', profile_label: 'Test Fast', image: 'fast', llm: false, code: false,
+const STATUS = { engine: 'voice', ready: true, profile: 'fast', profile_label: 'Test Fast', image: 'ready', llm: false, code: false,
   chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 0,
   cost: { today_c: 1.2, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: false, running: [],
   installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, code: true, clip: true } };
@@ -118,12 +118,13 @@ const MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stre
     // No time limit: recording runs until Stop, past the engine's 15 s (and the old 20 s auto-stop), and says when it's enough.
     const note = await page.evaluate(() => document.querySelector('#vSampleNote').textContent);
     check(/6.15 s is plenty/.test(note), `${sz}: the sample note uses what the engine reports ("${note}")`);
-    await page.click('#vRecBtn'); await page.waitForTimeout(21500);
+    const t0 = Date.now(); await page.click('#vRecBtn'); await page.waitForTimeout(21500);
     const run = await page.evaluate(() => ({ live: document.querySelector('#vRec').classList.contains('live'), time: document.querySelector('#vRecTime').textContent }));
     check(run.live && /enough, tap Stop/.test(run.time), `${sz}: still recording after 21 s, with a nudge (${run.time})`);
-    await page.click('#vRecBtn'); await page.waitForTimeout(500);
+    await page.click('#vRecBtn'); const took = (Date.now() - t0) / 1000; await page.waitForTimeout(500);   // a busy test machine presses Stop late
     const done = await page.evaluate(() => document.querySelector('#vRecTime').textContent);
-    check(/Recorded 2[12]\.\d/.test(done), `${sz}: Stop ends it and keeps all of it (${done})`);
+    const kept = parseFloat((/Recorded ([\d.]+)s/.exec(done) || [])[1]);
+    check(kept >= Math.max(21, parseFloat(/[\d.]+/.exec(run.time)[0])) && kept <= took + .5, `${sz}: Stop ends it and keeps all of it (${done}, ${took.toFixed(1)} s from Record to Stop)`);
     check(await page.evaluate(() => !document.querySelector('#vMax')), `${sz}: no recording-length slider`);
     check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();

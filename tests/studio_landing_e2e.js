@@ -13,7 +13,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'http://northstar.test';
 const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] },
   engines: { voice: 'Test Voice', music: 'Test Music' }, defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
-const STATUS = { engine: 'image', ready: true, profile: 'fast', profile_label: 'Test Fast', image: 'fast', llm: false, code: false,
+const STATUS = { engine: 'image', ready: true, profile: 'fast', profile_label: 'Test Fast', image: 'ready', llm: false, code: false,
   chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0, saved: 0,
   cost: { today_c: 1.2, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: false, running: [],
   installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, code: true, clip: true } };

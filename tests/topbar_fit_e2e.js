@@ -29,7 +29,7 @@ const gateway = engine => async route => {
   if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
   if (p === '/gw/status') return json(status(engine));
   if (p === '/gw/gallery') return json({ items: [], count: 0 });
-  if (p === '/gw/energy') return json({ today_c: 175.4, w: 420, live: true });
+  if (p === '/gw/energy') return json(require('./mock.js').energy());
   if (p === '/gw/notify') return json({ on: true, topic: 'x', server: 'https://ntfy.test' });
   if (p.startsWith('/gw/') || p.startsWith('/llm/')) return json({});
   return route.fulfill({ status: 404, body: '' });

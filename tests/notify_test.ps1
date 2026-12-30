@@ -22,7 +22,7 @@ try {
     Check 'quiet hours across midnight' ((Test-QuietNow $q ([datetime]'2026-01-01 23:30')) -and (Test-QuietNow $q ([datetime]'2026-01-01 06:59')) -and -not (Test-QuietNow $q ([datetime]'2026-01-01 12:00')))
     Check 'quiet hours in one day' ((Test-QuietNow @{ on = $true; from = '13:00'; to = '14:00' } ([datetime]'2026-01-01 13:30')) -and -not (Test-QuietNow @{ on = $false; from = '13:00'; to = '14:00' } ([datetime]'2026-01-01 13:30')))
     # A local stand-in for ntfy that records what arrives.
-    $port = Get-Random -Minimum 20000 -Maximum 40000
+    $port = $(. (Join-Path $PSScriptRoot 'scratch_gateway.ps1'); Free-Port)
     $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
     $n.on = $true; $n.server = "http://127.0.0.1:$port"; Save-Notify $n
     $recv = { $c = $l.GetContextAsync(); if (-not $c.Wait(5000)) { return $null }; $x = $c.Result

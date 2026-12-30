@@ -4,7 +4,6 @@
 
 Writes (paths from the repo root):
     northstar-icon.ico              16, 24, 32, 48, 64, 128, 256 px: the Start menu and desktop shortcuts
-    northstar-icon-preview.png      256 px
     desktop/web/favicon.ico         16, 24, 32, 48 px: the browser tab
     desktop/web/icon.svg            the tab icon in browsers that take SVG (a copy of the master)
     desktop/web/icon-192.png, icon-512.png, apple-touch-icon.png (180): the app manifest and phone home screens,
@@ -69,7 +68,6 @@ def main() -> None:
     tile = {s: render(variant(src, s <= 24, False), s) for s in (16, 24, 32, 48, 64, 128, 256)}
     ico = [tile[s] for s in (16, 24, 32, 48, 64, 128, 256)]
     ico[-1].save(ROOT / "northstar-icon.ico", format="ICO", sizes=[i.size for i in ico], append_images=ico[:-1])
-    tile[256].save(ROOT / "northstar-icon-preview.png")
     fav = [tile[s] for s in (16, 24, 32, 48)]
     fav[-1].save(WEB / "favicon.ico", format="ICO", sizes=[i.size for i in fav], append_images=fav[:-1])
     square = variant(src, False, True)

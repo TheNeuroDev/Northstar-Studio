@@ -18,7 +18,7 @@ const which = c => { try { return execFileSync(process.platform === 'win32' ? 'w
 const BUN = process.env.BUN || (process.versions.bun && process.execPath) ||
   [process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun.exe'), process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun')].find(f => f && fs.existsSync(f)) || which('bun') ||
   (process.env.NORTHSTAR_GATE_EXE && fs.existsSync(process.env.NORTHSTAR_GATE_EXE) ? process.env.NORTHSTAR_GATE_EXE : '');   // the desktop's gate binary (Bun when BUN_BE_BUN=1; tests\run.ps1 sets it)
-if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm i bun, or set BUN)'); process.exit(0); }
+if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm i bun, or set BUN)'); process.exit(3); }
 
 const KEY = crypto.randomBytes(16).toString('hex'), USER = 'tester', PASS = crypto.randomBytes(12).toString('hex');
 let hits = [];   // API calls that reached the fake OpenCode

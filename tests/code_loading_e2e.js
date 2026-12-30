@@ -18,7 +18,7 @@ const SHOTS = process.env.SHOTS ? path.join(__dirname, 'shots') : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'https://northstar.test', WS = ORIGIN + ':8443';
 const BUN = process.env.BUN || [process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun.exe'), process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun')].find(f => f && fs.existsSync(f));
-if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm i bun, or set BUN)'); process.exit(0); }
+if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm i bun, or set BUN)'); process.exit(3); }
 
 // ---- fake OpenCode: a page that preloads two big files, then fetches its chat view and shows a message box ----
 const KEY = crypto.randomBytes(16).toString('hex'), USER = 'tester', PASS = crypto.randomBytes(12).toString('hex');
@@ -118,6 +118,7 @@ const watch = () => new Promise(done => {
   const upPort = await listen(upstream), gatePort = await freePort();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ns-gate-test-')); fs.mkdirSync(path.join(root, 'secrets'));
   for (const [f, v] of [['opencode-username.txt', USER], ['opencode-password.txt', PASS], ['opencode-server-key.txt', KEY]]) fs.writeFileSync(path.join(root, 'secrets', f), v);
+  fs.mkdirSync(path.join(root, 'config')); fs.writeFileSync(path.join(root, 'config', 'northstar.json'), JSON.stringify({ publicHost: 'northstar.test', allowedTailnetUsers: ['*'] }));   // who may come in has a test of its own
   const gate = spawn(BUN, [GATE], { env: { ...process.env, NORTHSTAR_ROOT: root, NORTHSTAR_GATE_PORT: String(gatePort), NORTHSTAR_GATE_UPSTREAM: `http://127.0.0.1:${upPort}` }, stdio: ['ignore', 'pipe', 'pipe'] });
   let gateErr = ''; gate.stderr.on('data', d => { gateErr += d; });
   let browser;

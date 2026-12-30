@@ -20,6 +20,9 @@ const type = v => Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v;
 const shape = (o, want) => Object.entries(want).filter(([k, t]) => !o || !(k in o) || !(type(o[k]) === t.replace('?', '') || (t.endsWith('?') && o[k] === null))).map(([k, t]) => `${k} should be ${t}, is ${o && k in o ? type(o[k]) : 'missing'}`);
 const has = (o, want, name) => { const bad = shape(o, want); ok(!bad.length, name, bad.join('; ')); };
 const part = (name, run) => [name, run];
+// Every key a page test's fake answer has (mock.js) is in the real one, with the same type. Lists: the first entry.
+const like = (real, fake, at = '') => type(fake) !== type(real) ? [`${at || 'it'} is ${type(real)}, the page tests say ${type(fake)}`] : Array.isArray(fake) ? (fake.length && real.length ? like(real[0], fake[0], at + '[0]') : []) : fake && typeof fake === 'object' ? Object.keys(fake).flatMap(k => k in real ? like(real[k], fake[k], at ? `${at}.${k}` : k) : [`${at ? at + '.' : ''}${k} is not there`]) : [];
+const mock = require('./mock.js'), asTested = (real, fake, name) => { const bad = like(real, fake); ok(!bad.length, `${name} looks as the page tests think`, bad.join('; ')); };
 
 const PARTS = [
   part('The page and its files', async () => {
@@ -110,6 +113,7 @@ const PARTS = [
     r = (await post('/gw/code/delete', { names: [name, '..'] })).json; ok(r.ok && r.deleted.join() === name && !(await get('/gw/code/projects')).json.projects.length, 'it can be deleted, and nothing outside it', r);
     ok((await post('/gw/code/import', { url: 'https://example.com/x' })).code === 400 && (await post('/gw/code/import', { url: 'a/b/tree/../x' })).code === 400, 'only a GitHub address can be imported');
     r = (await get('/gw/code/settings')).json; ok(r && JSON.stringify(r).includes('"fence"') && JSON.stringify(r).includes('"bash"'), '/gw/code/settings');
+    asTested(r, mock.codeSettings(), '/gw/code/settings');
     r = (await get('/gw/code/models')).json; has(r, { models: 'array', current: 'string', chat: 'string' }, '/gw/code/models');
   }),
   part('Setup and settings', async () => {
@@ -122,7 +126,7 @@ const PARTS = [
     await post('/gw/setup', { startView: 'studio', accent: '' });
     r = (await get('/gw/energy')).json; has(r, { rate: 'object', power: 'object', today: 'object', month: 'object', all: 'object' }, '/gw/energy');
     r = (await post('/gw/energy/rate', { price_c: 17.5, count: 'all' })).json; ok(r.rate.price_c === 17.5 && r.rate.count === 'all' && (await post('/gw/energy/rate', { price_c: 'x' })).code === 400 && (await post('/gw/energy/rate', {})).code === 400, 'the electricity price is saved, a wrong one refused');
-    r = (await get('/gw/energy/details?range=week')).json; has(r, { range: 'string', studio: 'array', chats: 'array', other: 'array' }, '/gw/energy/details');
+    r = (await get('/gw/energy/details?range=week')).json; has(r, { range: 'string', studio: 'array', chats: 'array', other: 'array' }, '/gw/energy/details'); asTested(r, mock.energyDetails(), 'it'); asTested((await get('/gw/energy')).json, mock.energy(), '/gw/energy');
     r = (await get('/gw/notify')).json; ok(r && r.on === false, 'phone pings start off', r);
     r = (await get('/gw/voice-control')).json; ok(r && r.key === false && Array.isArray(r.computers), 'Voice Control starts with no key', r);
   }),
