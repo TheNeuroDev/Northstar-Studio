@@ -16,6 +16,7 @@ mod data;
 mod engines;
 mod files;
 mod gateway;
+mod live;
 mod log;
 mod page;
 mod pass;
@@ -46,6 +47,8 @@ pub struct Door {
     /// The engines, when they are run here. None: the old gateway runs them.
     engines: Option<Arc<engines::Engines>>,
     inside: Option<engines::inside::Inside>,
+    /// What changes by itself, for every open page.
+    pub live: Arc<live::Live>,
 }
 pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
 
@@ -96,6 +99,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
+    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
     if path == "/gw/whoami" { return whoami(&who, &rules); }
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
@@ -268,7 +272,7 @@ async fn run(a: Args) -> Result<(), String> {
     }
     let (engines, inside, heard) = match room { Some((e, i, l, h)) => (Some(e), Some(i), Some((l, h))), None => (None, None, None) };
     let door = Arc::new(Door {
-        data, engines, inside, settings, page: page::Page::default(),
+        data, engines, inside, live: live::Live::new(), settings, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
