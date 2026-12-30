@@ -1,0 +1,74 @@
+# Builds the engine room (engine-room\, the Rust program every request goes through) on Windows and on a Mac, and runs its
+# tests there. The program itself is kept with each run: scripts\engine-room.ps1 fetches it from the newest run on main.
+name: Engine room
+
+on:
+  pull_request:
+    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', '.github/workflows/engine-room.yml']
+  push:
+    branches: [main, 'ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-room-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: engine-room
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, exe: northstar.exe }
+          - { name: Mac, os: macos-latest, exe: northstar }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml says which version; rustup is on both images.
+      - name: Rust
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Check the code
+        shell: bash
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Its own tests
+        shell: bash
+        run: cargo test --locked
+
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --locked --release
+          mkdir ../built && cp "target/release/${{ matrix.exe }}" ../built/
+          cd ../built && ./${{ matrix.exe }} version && ls -l
+          (sha256sum ${{ matrix.exe }} || shasum -a 256 ${{ matrix.exe }}) > SHA256SUMS.txt
+
+      # Real accounts and a real Windows service: what a pretend caller can't show.
+      - name: Who may come in
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
+
+      - name: Keep the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: northstar-${{ matrix.name }}
+          path: built/
+          if-no-files-found: error
+          retention-days: 90

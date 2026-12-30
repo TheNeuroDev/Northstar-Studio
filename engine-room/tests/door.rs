@@ -1,0 +1,218 @@
+//! The whole program, started as it is started for real, in front of a pretend gateway that answers one request at a time
+//! like the real one.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+use axum::{body::{Body, Bytes}, http::{HeaderMap, Request, Response, StatusCode}};
+use http_body_util::BodyExt;
+use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
+use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}}, time::{Duration, Instant}};
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::{TcpListener, TcpStream}};
+
+const BIG: usize = 24 * 1024 * 1024;
+struct Room { root: PathBuf, door: Child, port: u16, seen: Arc<AtomicUsize>, stream_open: Arc<AtomicUsize>, gateway: tokio::task::JoinHandle<()> }
+impl Drop for Room { fn drop(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); self.gateway.abort(); let _ = std::fs::remove_dir_all(&self.root); } }
+
+fn folder() -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!("ns-door-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
+    for d in ["Engine/web", "Engine/config", "Studio/2026-12", "Studio/.trash"] { std::fs::create_dir_all(root.join(d)).unwrap(); }
+    let w = root.join("Engine/web");
+    std::fs::write(w.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<link rel=\"stylesheet\" href=\"/base.css\"><a href=\"/files\"></a><script src=\"/gw/ui.js\"></script><script src=\"/core.js\"></script></html>").unwrap();
+    std::fs::write(w.join("base.css"), "body{}".repeat(500)).unwrap();
+    std::fs::write(w.join("core.js"), "'use strict';\n").unwrap();
+    std::fs::write(w.join("icon-192.png"), "png").unwrap();
+    std::fs::write(w.join("manifest.webmanifest"), r#"{"name":"x","short_name":"x","icons":[]}"#).unwrap();
+    std::fs::write(root.join("Studio/2026-12/a b.mp4"), (0..100u8).collect::<Vec<_>>()).unwrap();
+    std::fs::write(root.join("Studio/.trash/gone.png"), "gone").unwrap();
+    root
+}
+fn start(root: &std::path::Path, more: &[&str]) -> (Child, Option<u16>) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(root.join("Engine")).args(more).stdout(Stdio::piped()).spawn().unwrap();
+    let mut out = String::new();
+    let o = c.stdout.as_mut().unwrap();
+    let mut b = [0u8; 1];
+    while !out.ends_with('\n') { if o.read(&mut b).unwrap() == 0 { break; } out.push(b[0] as char); }
+    let port = out.trim().strip_prefix("listening on ").map(|p| p.parse().unwrap());
+    (c, port)
+}
+/// One request at a time, written out whole before the next one: gateway.ps1's way.
+async fn gateway(l: TcpListener, key: Arc<PathBuf>, seen: Arc<AtomicUsize>, stream_open: Arc<AtomicUsize>) {
+    let one = Arc::new(tokio::sync::Mutex::new(()));
+    loop {
+        let (s, _) = l.accept().await.unwrap();
+        let (one, key, seen, stream_open) = (one.clone(), key.clone(), seen.clone(), stream_open.clone());
+        tokio::spawn(async move {
+            let (r, mut w) = s.into_split();
+            let mut r = tokio::io::BufReader::new(r);
+            loop {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { match r.read_u8().await { Ok(b) => head.push(b), Err(_) => return } }
+                let head = String::from_utf8(head).unwrap();
+                let field = |n: &str| head.lines().find_map(|l| l.split_once(": ").filter(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.to_string()));
+                let mut body = vec![0; field("content-length").map_or(0, |n| n.parse().unwrap())];
+                r.read_exact(&mut body).await.unwrap();
+                seen.fetch_add(1, SeqCst);
+                let path = head.split(' ').nth(1).unwrap().to_string();
+                if field("x-northstar-door").as_deref() != Some(std::fs::read_to_string(&*key).unwrap().as_str()) { w.write_all(b"HTTP/1.1 403 No\r\nContent-Length: 0\r\n\r\n").await.unwrap(); continue; }
+                let turn = one.lock().await;
+                let send = |kind: &str, b: Vec<u8>| { let mut o = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nETag: \"t\"\r\nContent-Length: {}\r\n\r\n", b.len()).into_bytes(); o.extend(b); o };
+                if path == "/gw/ui.js" { w.write_all(&send("text/javascript", br##"window.NORTHSTAR_UI = {"brand":{"accent":"#a1b2c3","appName":"Nova","shortName":"Nv"},"model":"</script><b>"};"##.to_vec())).await.unwrap(); }
+                else if path == "/gw/big" { if w.write_all(&send("application/json", vec![b' '; BIG])).await.is_err() { return; } }
+                else if path == "/gw/video" { if w.write_all(&send("video/mp4", vec![7; BIG])).await.is_err() { return; } }
+                else if path == "/gw/stream" {
+                    drop(turn);
+                    w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n").await.unwrap();
+                    stream_open.store(1, SeqCst);
+                    loop { if w.write_all(b"8\r\ndata: x\n\r\n").await.is_err() { stream_open.store(2, SeqCst); return; } tokio::time::sleep(Duration::from_millis(100)).await; }
+                }
+                else { let sum: u64 = body.iter().map(|b| u64::from(*b)).sum(); w.write_all(&send("text/plain", format!("{head}|{}|{sum}", body.len()).into_bytes())).await.unwrap(); }
+            }
+        });
+    }
+}
+async fn room() -> Room {
+    let root = folder();
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let up = l.local_addr().unwrap().port().to_string();
+    let (seen, stream_open) = (Arc::<AtomicUsize>::default(), Arc::<AtomicUsize>::default());
+    let gateway = tokio::spawn(gateway(l, Arc::new(root.join("Engine/secrets/door-key.txt")), seen.clone(), stream_open.clone()));
+    let (door, port) = start(&root, &["--port", "0", "--beside", &up]);
+    Room { root, door, port: port.expect("a port"), seen, stream_open, gateway }
+}
+fn client() -> Client<HttpConnector, Body> { Client::builder(TokioExecutor::new()).build_http() }
+impl Room {
+    async fn raw(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Vec<u8>) -> Response<hyper::body::Incoming> {
+        let mut r = Request::builder().method(method).uri(format!("http://127.0.0.1:{}{path}", self.port));
+        for (k, v) in headers { r = r.header(*k, *v); }
+        client().request(r.body(Body::from(body)).unwrap()).await.unwrap()
+    }
+    async fn ask(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Vec<u8>) -> (StatusCode, HeaderMap, Bytes) {
+        let (p, b) = self.raw(method, path, headers, body).await.into_parts();
+        (p.status, p.headers, b.collect().await.unwrap().to_bytes())
+    }
+    async fn get(&self, path: &str, headers: &[(&str, &str)]) -> (StatusCode, HeaderMap, Bytes) { self.ask("GET", path, headers, Vec::new()).await }
+}
+fn text(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
+fn unzip(b: &[u8]) -> Vec<u8> { let mut o = Vec::new(); flate2::read::GzDecoder::new(b).read_to_end(&mut o).unwrap(); o }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_and_its_files() {
+    let mut r = room().await;
+    let (s, h, b) = r.get("/", &[]).await;
+    let page = text(&b);
+    assert_eq!((s.as_u16(), h["cache-control"].to_str().unwrap(), h["x-frame-options"].to_str().unwrap()), (200, "no-cache", "SAMEORIGIN"));
+    assert!(page.contains("data-accent style=\"--accent:#a1b2c3\"") && page.contains("window.NORTHSTAR_UI = {") && page.contains("\\u003c/script>") && !page.contains("/gw/ui.js") && page.contains("href=\"/files\""), "{page}");
+    // Its scripts are kept for good under the address the page gives, and compressed; under another address they are not kept.
+    let css = page.split("href=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    assert!(css.starts_with("/base.css?v=") && css.len() == 24, "{css}");
+    let (_, h, b) = r.get(&css, &[("accept-encoding", "gzip")]).await;
+    assert!(h["cache-control"].to_str().unwrap().contains("immutable") && h["content-encoding"] == "gzip" && unzip(&b) == "body{}".repeat(500).into_bytes());
+    let tag = h["etag"].to_str().unwrap().to_string();
+    assert_eq!(r.get("/base.css", &[]).await.1["cache-control"], "no-cache");
+    assert_eq!(r.get(&css, &[("accept-encoding", "gzip"), ("if-none-match", &tag)]).await.0, 304);
+    // A deploy counts at the next opening.
+    std::fs::write(r.root.join("Engine/web/base.css"), "a{}").unwrap();
+    let page2 = text(&r.get("/index.html", &[]).await.2);
+    assert!(!page2.contains(&css) && text(&r.get("/base.css", &[]).await.2) == "a{}");
+    assert!(text(&r.get("/manifest.webmanifest", &[]).await.2).contains("Nova Studio"));
+    assert_eq!(text(&r.get("/icon-192.png", &[]).await.2), "png");
+    // The settings are asked for once, and again after a change.
+    let n = r.seen.load(SeqCst);
+    r.get("/", &[]).await;
+    assert_eq!(r.seen.load(SeqCst), n);
+    let own = format!("http://127.0.0.1:{}", r.port);
+    r.ask("POST", "/gw/prefs", &[("origin", &own)], b"{}".to_vec()).await;
+    r.get("/", &[]).await;
+    assert_eq!(r.seen.load(SeqCst), n + 2);
+    // With the gateway gone the page still opens, and the rest says what is up.
+    r.gateway.abort();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let _ = std::fs::write(r.root.join("Engine/config/northstar.json"), "{}");
+    let t = Instant::now();
+    let _ = r.door.try_wait();
+    let (s, _, b) = r.get("/", &[]).await;
+    assert!(s == 200 && text(&b).contains("#a1b2c3") && t.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_goes_through_unchanged() {
+    let r = room().await;
+    let own = format!("http://127.0.0.1:{}", r.port);
+    let (s, h, b) = r.ask("POST", "/gw/a%2Fb%20c?x=1+2&y=%26&e=", &[("origin", &own), ("x-thing", "kept"), ("x-northstar-caller", "owner-made-up"), ("x-northstar-door", "made-up"), ("x-northstar-login", "me@example.test"), ("accept-encoding", "gzip")], vec![1; 3_000_000]).await;
+    let t = text(&if h.contains_key("content-encoding") { unzip(&b) } else { b.to_vec() });
+    assert_eq!(s, 200);
+    assert!(t.starts_with("POST /gw/a%2Fb%20c?x=1+2&y=%26&e= HTTP/1.1") && t.ends_with("|3000000|3000000"), "{t}");
+    assert!(t.contains("x-thing: kept") && !t.contains("made-up") && !t.contains("me@example.test") && t.matches("x-northstar-caller: ").count() == 1 && t.contains(&format!("x-northstar-host: 127.0.0.1:{}", r.port)), "{t}");
+    assert_eq!(h.get_all("set-cookie").iter().count(), 2);
+    let (_, h, b) = r.get("/gw/long", &[("accept-encoding", "gzip"), ("x-pad", &"p".repeat(2000)), ("if-none-match", "W/\"t\"")]).await;
+    assert!(h["etag"] == "W/\"t\"" && text(&unzip(&b)).contains("if-none-match: \"t\""));
+    if cfg!(windows) { assert!(t.contains("x-northstar-caller: owner\r"), "{t}"); }
+    // Who may not come in
+    assert_eq!(r.get("/gw/x", &[("host", "evil.test")]).await.0, 403);
+    assert_eq!(r.ask("POST", "/gw/x", &[("origin", "http://evil.test")], vec![]).await.0, 403);
+    assert_eq!(r.ask("POST", "/gw/x", &[], vec![]).await.0, 403);
+    assert_eq!(r.get("/api/v1/helper/x", &[("authorization", "Bearer nsh_abc")]).await.0, 401);
+    assert_eq!(r.get("/api/v1/helper/x", &[]).await.0, 404);
+    assert!(text(&r.get("/api/v1/version", &[]).await.2).contains(env!("CARGO_PKG_VERSION")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_device_slows_nobody() {
+    let r = room().await;
+    for path in ["/gw/big", "/gw/video"] {
+        // It asks, then reads nothing at all. (/gw/video is larger than what is read ahead, so only that one keeps its turn.)
+        let mut slow = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+        slow.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        if path == "/gw/big" {
+            let t = Instant::now();
+            assert_eq!(r.get("/gw/quick", &[]).await.0, 200);
+            assert!(t.elapsed() < Duration::from_millis(500), "waited {:?} for a slow device", t.elapsed());
+        }
+        let mut b = vec![0; 1 << 20];
+        let mut n = 0;
+        while n < BIG { let k = slow.read(&mut b).await.unwrap(); assert!(k > 0); n += k; } // and it still gets all of it
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_arrives_at_once_and_ends_when_the_device_leaves() {
+    let r = room().await;
+    let t = Instant::now();
+    let mut s = r.raw("GET", "/gw/stream", &[("accept-encoding", "gzip")], vec![]).await;
+    assert!(!s.headers().contains_key("content-encoding"));
+    assert_eq!(&s.body_mut().frame().await.unwrap().unwrap().into_data().unwrap()[..], b"data: x\n");
+    assert!(t.elapsed() < Duration::from_secs(1));
+    drop(s);
+    for _ in 0..50 { if r.stream_open.load(SeqCst) == 2 { return; } tokio::time::sleep(Duration::from_millis(100)).await; }
+    panic!("the gateway was not told");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_and_videos_come_from_the_disk() {
+    let r = room().await;
+    let n = r.seen.load(SeqCst);
+    let (s, h, b) = r.get("/gw/file/2026-12/a%20b.mp4", &[("range", "bytes=10-19")]).await;
+    assert_eq!((s.as_u16(), h["content-range"].to_str().unwrap(), &b[..]), (206, "bytes 10-19/100", &(10..20u8).collect::<Vec<_>>()[..]));
+    let (_, h, b) = r.get("/gw/file/2026-12/a%20b.mp4", &[]).await;
+    assert!(b.len() == 100 && h["cache-control"].to_str().unwrap().starts_with("private") && h["content-type"] == "video/mp4");
+    for bad in ["/gw/file/.trash/gone.png", "/gw/file/.TRASH/gone.png", "/gw/file/..%2F..%2FEngine%2Fweb%2Findex.html", "/gw/file/%2e%2e/Engine/web/core.js", "/gw/file/none.png", "/gw/file/", "/gw/file/2026-12"] { assert_eq!(r.get(bad, &[]).await.0, 404, "{bad}"); }
+    assert_eq!(r.seen.load(SeqCst), n);
+}
+
+#[test]
+fn it_says_when_it_cannot_start_and_ends_with_its_parent() {
+    let root = folder();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (mut c, port) = start(&root, &["--port", &taken.local_addr().unwrap().port().to_string(), "--beside", "1"]);
+    assert_eq!((port, c.wait().unwrap().code()), (None, Some(75)));
+    if !cfg!(windows) { std::fs::remove_dir_all(root).unwrap(); return; } // elsewhere only its real parent counts, and that is this test
+    let mut parent = Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+    let (mut c, port) = start(&root, &["--port", "0", "--beside", "1", "--parent", &parent.id().to_string()]);
+    assert!(port.is_some());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(c.try_wait().unwrap().is_none());
+    parent.kill().unwrap(); parent.wait().unwrap();
+    let t = Instant::now();
+    while c.try_wait().unwrap().is_none() { assert!(t.elapsed() < Duration::from_secs(5), "still there"); std::thread::sleep(Duration::from_millis(50)); }
+    std::fs::remove_dir_all(root).unwrap();
+}
