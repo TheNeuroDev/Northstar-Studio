@@ -19,6 +19,8 @@ mod settings;
 mod tests;
 #[cfg(test)]
 mod import_test;
+#[cfg(test)]
+mod gallery_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
@@ -53,12 +55,14 @@ pub struct Places {
     pub studio: PathBuf,
     /// The pictures, videos and songs themselves. The same folder as `studio`, except in a test copy.
     pub pictures: PathBuf,
+    /// Where the old gateway writes a line for each new picture, video or song.
+    pub feed: PathBuf,
     /// Voices you cloned.
     pub voices: PathBuf,
 }
 impl Places {
     /// A test copy: the store and the old lists are in a folder of their own, the pictures are the real ones and are never moved.
-    pub fn copy(self, to: &Path) -> Places { Places { data: to.into(), chats: to.join("Chats"), studio: to.join("Studio"), ..self } }
+    pub fn copy(self, to: &Path) -> Places { Places { feed: self.pictures.join("gallery.jsonl"), data: to.into(), chats: to.join("Chats"), studio: to.join("Studio"), ..self } }
     fn db(&self) -> PathBuf { self.data.join("northstar.db") }
     fn backups(&self) -> PathBuf { self.data.join("backups") }
 }
@@ -68,6 +72,8 @@ pub struct Data {
     db: Mutex<Connection>,
     /// What the person should know: a broken file that was replaced, a chat that can't be read.
     notices: Mutex<Vec<String>>,
+    /// How far `feed` was read.
+    fed: Mutex<u64>,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
 }
@@ -142,8 +148,16 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), _mine: mine })
     }
+    /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
+    pub fn begin(&self) -> Res<()> {
+        for p in self.catch_up()?.parts { for t in p.problems { log::line(&format!("{}: {t}", p.what)); } }
+        self.settle()?;
+        self.take_new()?;
+        self.daily()
+    }
+    pub fn daily(&self) -> Res<()> { let n = self.prune()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }

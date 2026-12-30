@@ -1,4 +1,5 @@
-//! The addresses that the store answers: today's page's own (/gw/chats, /gw/memory) and the new ones (/api/v1/data, /api/v1/settings).
+//! The addresses that the store answers: today's page's own (/gw/chats, /gw/memory, /gw/gallery, /gw/delete,
+//! /gw/restore) and the new ones (/api/v1/data, /api/v1/settings, /api/v1/deleted).
 //! Without a store none of them is ours, and the old gateway answers as before.
 use super::{Data, Fault, Res, json, memory::No};
 use crate::{Door, access::Caller, files, log};
@@ -14,7 +15,7 @@ fn no(code: u16, why: &str) -> Res<Say> { Ok(Say::No(code, why.into())) }
 /// The store, when this address is one that it answers.
 pub fn mine(door: &Door, path: &str) -> Option<Arc<Data>> {
     let under = |p: &str| path.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'));
-    door.data.clone().filter(|_| ["/gw/chats", "/gw/memory", "/api/v1/data", "/api/v1/settings"].iter().any(|p| under(p)))
+    door.data.clone().filter(|_| ["/gw/chats", "/gw/memory", "/gw/gallery", "/gw/delete", "/gw/restore", "/api/v1/data", "/api/v1/settings", "/api/v1/deleted"].iter().any(|p| under(p)))
 }
 pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request<Body>) -> Response<Body> {
     let path = req.uri().path().to_string();
@@ -51,13 +52,30 @@ fn trouble(e: &Fault) -> Say {
 
 fn answer(d: &Data, path: &str, post: bool, body: &[u8], agent: bool, program: bool) -> Res<Say> {
     let ask = || if body.is_empty() { Some(Value::Object(Default::default())) } else { json::read(body).map(|v| v.0) };
+    let ids = |a: &Value| -> Vec<String> { let mut l: Vec<String> = Vec::new(); for i in a.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) { if !l.iter().any(|x| x == i) { l.push(i.into()); } } l };
     match (post, path) {
+        (false, "/gw/gallery") => {
+            d.take_new()?;
+            let l = d.gallery()?;
+            return Ok(Say::Json(format!("{{\"items\":[{}],\"count\":{}}}", l.join(","), l.len())));
+        }
+        (true, "/gw/delete") => {
+            let Some(a) = ask() else { return no(400, "that is no list") };
+            d.take_new()?;
+            let (gone, stay) = d.delete_items(&ids(&a))?;
+            return ok(&serde_json::json!({ "removed": gone.len(), "ids": gone, "failed": stay }));
+        }
+        (true, "/gw/restore" | "/api/v1/deleted/restore") => {
+            let Some(a) = ask() else { return no(400, "that is no list") };
+            let back = d.restore(if path == "/gw/restore" { "gallery" } else { json::text(a.get("kind")) }, &ids(&a))?;
+            return ok(&serde_json::json!({ "restored": back.len(), "ids": back }));
+        }
+        (false, "/api/v1/deleted") => return ok(&serde_json::json!({ "items": d.deleted()? })),
         (false, "/gw/chats") => return Ok(Say::Json(d.chat_list()?)),
         (true, "/gw/chats/save") => return if d.save_chat(body)? { ok(&serde_json::json!({ "ok": true })) } else { no(400, "bad chat") },
         (true, "/gw/chats/delete") => {
             let Some(a) = ask() else { return no(400, "that is no list of chats") };
-            let ids: Vec<String> = a.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|i| super::chats::good_id(i)).map(str::to_string).collect();
-            d.delete_chats(&ids)?;
+            d.delete_chats(&ids(&a))?;
             return ok(&serde_json::json!({ "ok": true }));
         }
         (false, "/gw/memory") => return ok(&d.memory()?),

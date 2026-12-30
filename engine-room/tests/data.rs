@@ -114,3 +114,24 @@ async fn many_devices_at_once() {
     for a in all { assert_eq!(a.await.unwrap(), 200); }
     assert_eq!((r.get("/gw/memory").await.1["items"].as_array().unwrap().len(), r.get("/gw/chats").await.1["chats"].as_array().unwrap().len()), (20, 20));
 }
+/// In a test copy the real pictures show, the live Northstar's new ones too, and deleting there never moves one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_test_copy_never_touches_the_real_pictures() {
+    let r = room();
+    assert_eq!(r.get("/gw/gallery").await, (200, json!({ "items": [], "count": 0 })));
+    std::fs::create_dir_all(r.root.join("Studio/2026-12")).unwrap();
+    std::fs::write(r.root.join("Studio/2026-12/a.png"), "real").unwrap();
+    let a = json!({ "id": "j1-0", "file": "2026-12/a.png", "prompt": "é", "created": 1.50 });
+    std::fs::write(r.root.join("Studio/gallery.jsonl"), format!("{a}\r\n")).unwrap();
+    assert_eq!(r.get("/gw/gallery").await.1, json!({ "items": [a], "count": 1 }));
+    assert_eq!(r.ask("GET", "/gw/file/2026-12/a.png", &[], "").await.1, "real");
+    assert_eq!(r.post("/gw/delete", json!({ "ids": ["j1-0", "j1-0", "nope"] })).await.1, json!({ "removed": 1, "ids": ["j1-0"], "failed": [] }));
+    assert_eq!((r.get("/gw/gallery").await.1["count"].clone(), r.get("/api/v1/deleted").await.1["items"][0]["name"].clone()), (json!(0), json!("é")));
+    assert_eq!(std::fs::read_to_string(r.root.join("Studio/2026-12/a.png")).unwrap(), "real");
+    assert_eq!(r.post("/gw/restore", json!({ "ids": ["j1-0"] })).await.1, json!({ "restored": 1, "ids": ["j1-0"] }));
+    assert_eq!(r.get("/gw/gallery").await.1["count"], 1);
+    r.post("/gw/chats/save", json!({ "id": "c_goneback1", "title": "T" })).await;
+    r.post("/gw/chats/delete", json!({ "ids": ["c_goneback1"] })).await;
+    assert_eq!(r.post("/api/v1/deleted/restore", json!({ "kind": "chats", "ids": ["c_goneback1"] })).await.1["restored"], 1);
+    assert_eq!(r.get("/gw/chats/c_goneback1").await.1["title"], "T");
+}
