@@ -185,6 +185,24 @@ function Save-LlmState($s) {
     New-Item -ItemType Directory -Force -Path (Split-Path $LlmStateFile) | Out-Null
     [IO.File]::WriteAllText($LlmStateFile, $LlmSer.Serialize($s))
 }
+# Northstar's own llama-server, sd-server or opencode: out of its Engine folder, or the llama-server that the settings name or mode.ps1
+# started. One with the same name from anywhere else is yours or another app's: it is never counted and never ended.
+function Get-RealFolder([string]$p) {   # Windows names a program by its real place, also when this folder is reached through a link
+    $rest = ''; $d = $p
+    while ($d) {
+        $t = @((Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue).Target)[0]
+        if ($t) { return $(if ($rest) { Join-Path $t $rest } else { $t }) }
+        $leaf = Split-Path -Leaf $d; $rest = if ($rest) { Join-Path $leaf $rest } else { $leaf }; $d = Split-Path -Parent $d
+    }
+    return $p
+}
+$NorthstarHomes = @(@($NorthstarRoot, (Get-RealFolder $NorthstarRoot)) | Select-Object -Unique | ForEach-Object { $_.TrimEnd('\') + '\' })
+function Get-OwnProcess([string]$name) {
+    $all = @(Get-Process $name -ErrorAction SilentlyContinue); if (-not $all.Count) { return @() }
+    $exes = @(); $started = 0
+    if ($name -eq 'llama-server') { $exes = @(foreach ($r in 'chat', 'code', 'freefall') { (Get-LlmCfg $r).server }); $s = Get-LlmState; if ($s) { $started = [int]$s['pid'] } }
+    return @($all | Where-Object { $p = $_.Path; -not $p -or $_.Id -eq $started -or $p -in $exes -or @($NorthstarHomes | Where-Object { $p.StartsWith($_, 'OrdinalIgnoreCase') }).Count })
+}
 function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; Save-LlmState $s } }
 
 # Where Northstar keeps its files: C:\Northstar\Engine\config\paths.json {code, studio, chats, data} (every field optional).

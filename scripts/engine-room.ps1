@@ -171,6 +171,7 @@ switch ($Do) {
         throw "the store did not work here, so the old gateway answers for your data as before$(if (-not $b) { ', but that does not answer either' }).$(Left-Behind) See $Root\logs\front-door.log."
     }
     'engines-new' {
+        if (-not (Running-Door)) { throw 'the front door has to be in use first: engine-room.ps1 new' }
         if (-not (Store)) { throw 'your data has to be in the store first (the waiting list is in it): engine-room.ps1 data-new' }
         if (Room) { 'The front door runs the engines already.'; break }
         . "$Root\llm-config.ps1"; if ((Get-LlmEngine).engine -eq 'magnitude') { throw 'Magnitude is chosen for Chat and Code, and the front door runs llama.cpp. Choose llama.cpp in Manage > Chat & Code engine first' }

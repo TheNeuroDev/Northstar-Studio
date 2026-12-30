@@ -11,11 +11,11 @@ function Engine-Running {
     $py = @(if (-not $vo -and -not $mu -and (Get-Process python, uv -ErrorAction SilentlyContinue)) {
         Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe'" -ErrorAction SilentlyContinue })
     $v = [ordered]@{
-        llm   = [bool]((Get-Process llama-server -ErrorAction SilentlyContinue) -or (Port-Listening $Llm))   # Magnitude: its bridge holds the port
-        image = [bool](Get-Process sd-server -ErrorAction SilentlyContinue)
+        llm   = [bool]((Get-OwnProcess llama-server) -or (Port-Listening $Llm))   # Magnitude: its bridge holds the port
+        image = [bool](Get-OwnProcess sd-server)
         voice = [bool]($vo -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\voice\*" -or $_.CommandLine -like '*voice_server.py*' }))
         music = [bool]($mu -or ($py | Where-Object { $_.ExecutablePath -like "$Root\audio\ace-step\*" -or $_.CommandLine -like '*acestep-api*' }))
-        code  = [bool](Get-Process opencode -ErrorAction SilentlyContinue)
+        code  = [bool](Get-OwnProcess opencode)
     }
     $EngineCache.at = Get-Date; $EngineCache.value = $v
     return $v

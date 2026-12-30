@@ -50,7 +50,7 @@ try {
     $o = Room status; Say ($o -match 'the AI engines: the front door runs them') 'status says so' $o
     $s = Get-It '/gw/status' | ConvertFrom-Json; Say ($s.queue -and $s.engine -eq 'off' -and $s.installed.fast -ne $false) 'the page hears of the waiting list'
     $id = Ask-Picture 'the first'; Say ((Until { Finished $id }) -and (In-Gallery $id) -eq 1 -and @(Get-ChildItem "$dir\Studio\20*" -Recurse -Filter *.png).Count -eq 1) 'a picture is made and kept' (Get-It "/sdcpp/v1/jobs/$id")
-    $r = Post-It '/gw/voice/tts' '{"text":"Hello"}'; $t = ($r | ConvertFrom-Json).task; Say (Until { (Get-It "/gw/task/$t") -match '"status":"done"' }) 'speech' (Get-It "/gw/task/$t")
+    $r = Post-It '/gw/voice/tts' '{"text":"Hello"}'; $sp = ($r | ConvertFrom-Json).task; Say (Until { (Get-It "/gw/task/$sp") -match '"status":"done"' }) 'speech' (Get-It "/gw/task/$sp")
     $r = Post-It '/gw/llm/start?id=s_testtest01' '{"stream":true,"messages":[{"role":"user","content":"hi"}]}' @{ 'X-Northstar-Chat' = 'c_made0001' }; Say (Until { (Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1') -match 'finish_reason|DONE' }) 'an answer in Chat, after its model was loaded by itself' "$r $(Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1')"
     Say ((Post-It '/gw/models/engine' '{"engine":"magnitude","magnitude":{"chat":"x"}}') -match '^error') 'Magnitude can''t be picked meanwhile'
 
@@ -61,7 +61,7 @@ try {
         'ready'          = { [void](Post-It '/gw/use' '{"engine":"image","profile":"fast"}'); [void](Until { (State).stage -eq 'ready' }) }
         'a load that failed' = { Set-StandIns $root @{ refuse = 'CUDA error: out of memory' }; [void](Post-It '/gw/use' '{"engine":"llm"}'); [void](Until { (State).trouble }) }
         'a job runs, another waits' = { Set-StandIns $root @{ job_ms = 60000 }; $script:job = Ask-Picture 'cut off'; $script:job2 = Ask-Picture 'behind it'; [void](Until { (State).working }) }
-        'an answer is being written' = { Set-StandIns $root @{ job_ms = 60000 }; [void](Post-It '/gw/llm/start?id=s_testtest02' '{"stream":true,"messages":[{"role":"user","content":"hi"}]}'); [void](Until { (State).answering -gt 0 }) }
+        'an answer is being written' = { Set-StandIns $root @{ words = 600; word_ms = 100 }; [void](Post-It '/gw/llm/start?id=s_testtest02' '{"stream":true,"messages":[{"role":"user","content":"hi"}]}'); [void](Until { (State).answering -gt 0 }) }
         'the program crashed' = { Set-StandIns $root @{ job_ms = 60000 }; $script:job = Ask-Picture 'cut off by a crash'; [void](Until { (State).working }); Get-Process northstar | Stop-Process -Force; [void](Until { (Get-It '/gw/whoami') -notmatch '^error' }) }
         'the program is gone' = { [void](Post-It '/gw/use' '{"engine":"image","profile":"fast"}'); [void](Until { (State).stage -eq 'ready' }); Move-Item "$root\northstar.exe" "$dir\other\northstar.away" }
         'the old cost list is locked' = { New-Item -ItemType Directory -Force "$root\energy" | Out-Null; Put "$root\energy\ledger.json" '{"v":1,"items":{},"days":{"2026-12-01":{"wh":7,"idle":0,"jobs":7,"image":7}}}'; $script:held = [IO.File]::Open("$root\energy\ledger.json", 'Open', 'Read', 'None') }
@@ -70,11 +70,11 @@ try {
         "`n$name"; $script:job = ''; $script:job2 = ''; $script:held = $null
         if (-not (State)) { $o = Room engines-new; Say ($o -match 'The front door runs the AI engines') "$name (forward again)" $o }
         . $states[$name]
-        if ($name -in 'a job runs, another waits', 'an answer is being written') { $o = Room engines-old; Say ($o -match 'working on something' -and (State)) 'refused while something is being made' $o; $o = Room engines-old, -Force } else { $o = Room engines-old }
+        if ($name -in 'loading', 'a job runs, another waits', 'an answer is being written') { $o = Room engines-old; Say ($o -match 'working on something' -and (State)) 'refused while something is being made' $o; $o = Room engines-old, -Force } else { $o = Room engines-old }
         Say ($o -match 'mode.ps1 runs the AI engines again') 'the way back' $o
         Make-Sure $name
         if ($script:held) { $script:held.Dispose(); Start-Sleep -Seconds 65; Say ([IO.File]::ReadAllText("$root\energy\ledger.json") -match '"image":7[,}.]') 'and the cost list still has what it had' ([IO.File]::ReadAllText("$root\energy\ledger.json")) }
-        if ($name -eq 'the program is gone') { Move-Item "$dir\other\northstar.away" "$root\northstar.exe" }
+        if ($name -eq 'the program is gone') { Move-Item "$dir\other\northstar.away" "$root\northstar.exe"; $o = Room new; Say ($o -match 'The front door is in use') 'and with the program back, the front door too' $o }
         Set-StandIns $root @{ load_ms = 200; job_ms = 300 }
         if ($script:job) {
             if ($name -like 'a job*') { Say ($o -match '2 jobs wait in the store') 'it says what waits' $o }
@@ -88,7 +88,7 @@ try {
     $o = Room data-old; Say ($o -match 'The old gateway answers for your data again') 'the data goes back, and the engines with it' $o; Make-Sure 'data-old'
     [void](Room data-new); [void](Room engines-new); [void](Post-It '/gw/use' '{"engine":"image","profile":"fast"}'); [void](Until { (State).stage -eq 'ready' })
     $o = Room old; Say ($o -match 'gateway alone, [\d.]+ seconds') 'the gateway alone' $o; Make-Sure 'old'
-    Say ([IO.File]::ReadAllText("$root\config\engine-room.json") -notmatch 'new') 'nothing is left on new' ([IO.File]::ReadAllText("$root\config\engine-room.json"))
+    Say ([IO.File]::ReadAllText("$root\config\engine-room.json") -notmatch '"(door|engines)":\s*"new"') 'nothing is left on new' ([IO.File]::ReadAllText("$root\config\engine-room.json"))
     [void](Room new); [void](Room data-new); [void](Room engines-new); [void](Post-It '/gw/use' '{"engine":"image","profile":"fast"}'); [void](Until { (State).stage -eq 'ready' })
     Put "$root\config\engine-room.json" '{ "door": "ne'; Stop-ScheduledTask 'Northstar Gateway'; [void](Until { -not (Get-Process northstar -ErrorAction SilentlyContinue) }); Start-ScheduledTask 'Northstar Gateway'
     [void](Until { (Get-It '/gw/whoami') -notmatch '^error' } 60); Make-Sure 'a broken switch file'
