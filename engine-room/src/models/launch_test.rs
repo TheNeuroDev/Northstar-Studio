@@ -15,26 +15,22 @@ fn worked_out_from_what_is_free() {
     let h = big().read();
     let m = model("");
     let w = |free: f64| work_out(&h, &m, 0, gb(free), gb(32.0));
-    // 11 GB free of 12: all experts in the memory, the card keeps 7 GB of them, and 2048 words are read at once.
+    // 11 GB free of 12: all experts in the memory, the card keeps 8 GB of them, and 1024 words are read at once.
     let x = w(11.0).unwrap();
-    assert_eq!((x.aside, x.batch, x.cache_mib % 64), (40, Some(2048), 0));
-    assert!((6500..8200).contains(&x.cache_mib), "{x:?}");
+    assert_eq!((x.aside, x.batch, x.cache_mib % 64), (40, Some(1024), 0));
+    assert!((7600..9000).contains(&x.cache_mib), "{x:?}");
     assert_eq!(x.arguments()[..5], ["--n-cpu-moe".to_string(), "40".into(), "--moe-cache-mib".into(), x.cache_mib.to_string(), "-ub".into()]);
-    // Whatever it says fits into what is free, with a gigabyte left over, and less room never means more.
+    // Whatever it says fits into what is free, with what a browser needs left over, and less room never means more.
     let mut last = u64::MAX;
     for i in (0..=240).rev() {
         let Some(x) = w(f64::from(i) / 10.0) else { last = 0; continue };
         assert!(last > 0, "a gap at {i}");
         let n = fit::needs(&h, Way { ctx: 32_768, kept: Kept::Q8, batch: x.batch.unwrap(), aside: x.aside });
-        assert!(n.card() + (x.cache_mib << 20) + assumed::CUDA + GB <= gb(f64::from(i) / 10.0), "{i}: {x:?}");
-        assert!((x.cache_mib << 20) >= h.expert_bytes() / 11 && x.batch.unwrap() <= 2048);
-        assert!(n.card() + (x.cache_mib << 20) <= last || x.batch != Some(2048));
+        assert!(n.card() + (x.cache_mib << 20) + assumed::CUDA + table::LEFT <= gb(f64::from(i) / 10.0), "{i}: {x:?}");
+        assert!((x.cache_mib << 20) >= h.expert_bytes() / 11 && x.batch.unwrap() <= 1024);
+        assert!(n.card() + (x.cache_mib << 20) <= last);
         last = n.card() + (x.cache_mib << 20);
     }
-    // Little room beside a smaller model: fewer words at once, so that the experts keep three quarters of it.
-    let (small, long) = (made().remove(1).1.read(), Model { ctx: 131_072, ..m.clone() });
-    let l: Vec<u64> = (80..160).filter_map(|i| work_out(&small, &long, 0, gb(f64::from(i) / 10.0), gb(32.0))?.batch).collect();
-    assert!(l.is_sorted() && l[0] < 2048 && l.last() == Some(&2048), "{l:?}");
     assert_eq!((w(5.0), w(0.0), w(48.0)), (None, None, None), "no room, and room for everything");
     assert_eq!(work_out(&h, &m, 0, gb(11.0), gb(16.0)), None, "the memory can't hold the experts");
     assert!(work_out(&h, &m, gb(1.0), gb(11.0), gb(32.0)).unwrap().cache_mib + 1300 < x.cache_mib, "the file for pictures needs room too");
@@ -49,9 +45,9 @@ fn what_a_person_wrote_wins() {
     let usual = w("").unwrap();
     assert_eq!(w("--temp 0.3 --cache-ram 2048 -t 8").unwrap(), usual);
     for own in ["--n-cpu-moe 30", "-ncmoe 30", "-cmoe", "--moe-cache-mib 4000", "-ngl 20", "-ot \"exps=CPU\"", "-c 8192", "--fit on", "-ctk f16", "-ub nonsense", "-ub", "-b 0", "--moe-cache-fit"] { assert_eq!(w(own), None, "{own}"); }
-    let x = w("-ub 1024").unwrap();
+    let x = w("-ub 512").unwrap();
     assert_eq!((x.batch, x.arguments().iter().any(|a| a == "-ub")), (None, false));
-    assert!(x.cache_mib > usual.cache_mib, "the room that 2048 would have taken");
+    assert!(x.cache_mib > usual.cache_mib, "the room that 1024 would have taken");
     assert_eq!((w("--ubatch-size 512").unwrap().batch, w("-b 1024").unwrap().batch, w("--batch-size 256").unwrap().batch), (None, Some(1024), Some(256)));
     // No option twice, whatever stands there.
     for extra in ["", "-ub 1024", "-b 1024", "--temp 0.3"] {
@@ -202,4 +198,29 @@ async fn not_sure_means_todays() {
     r.write("models/chat.gguf", "model");
     let m = begin(home(), r, no_card(), true);
     assert!(is_old(&m.loads().await[0]));
+}
+/// Voice chat with a voice on the card: whatever the cache was set to for Chat alone, there it leaves room for the voice.
+#[tokio::test(flavor = "multi_thread")]
+async fn beside_a_voice_the_cache_is_smaller() {
+    let cache = |a: &[String]| after(a, "--moe-cache-mib").and_then(|n| n.parse::<u64>().ok());
+    async fn talks(m: &Room) -> Vec<String> {
+        m.e.free(true, None).await;
+        m.until(Stage::Off).await;
+        let had = m.starts().len();
+        m.e.want(Need::Talk, false, None).await;
+        m.until(Stage::Ready).await;
+        m.starts().split_off(had).into_iter().find(|a| after(a, "-m").is_some()).unwrap()
+    }
+    let m = begin(home(), files(json!(true), json!({})), no_card(), true);
+    let (alone, beside) = (cache(&m.loads().await[0]).unwrap(), cache(&talks(&m).await).unwrap());
+    assert!(beside + 700 < alone && beside > 2000, "{alone} {beside}");
+    // Set by hand, as on the desktop: Chat alone gets just that, Voice chat doesn't.
+    for on in [true, false] {
+        let r = files(json!(on), json!({}));
+        r.set("chat-model.json", &json!({ "name": "Made up", "gguf": "models/chat.gguf", "cpu_moe": 99, "extra_args": "-ub 1024 --moe-cache-mib 4864 --jinja" }));
+        let m = begin(home(), r, no_card(), true);
+        assert_eq!(cache(&m.loads().await[0]), Some(4864));
+        let t = talks(&m).await;
+        assert!(cache(&t) == on.then_some(cache(&t).unwrap_or(0)) && cache(&t) != Some(4864) && t.iter().filter(|a| *a == "-ub").count() == 1 && t.iter().any(|a| a == "--jinja"), "{on}: {t:?}");
+    }
 }

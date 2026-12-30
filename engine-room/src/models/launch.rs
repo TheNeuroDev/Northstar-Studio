@@ -1,6 +1,6 @@
 //! Launch settings for a language model that does not fit on the card, worked out from the memory that is free at that moment. Only for a
 //! mixture of experts on an NVIDIA card: all experts lie in the computer's memory, and the ones that are used most are kept on the card as
-//! well (llama.cpp's --moe-cache-mib). What room is left lets it read more words at once (-ub).
+//! well (llama.cpp's --moe-cache-mib). More words are read at once than usual (-ub), as far as measured.
 //!
 //! Off until "tuneMixtures": true stands in config\northstar.json. It counts when a model is loaded the next time. Anything that isn't
 //! sure (an old llama-server, a card that doesn't say what is free, settings of the person's own) means exactly today's settings. When a
@@ -14,25 +14,27 @@ use tokio_util::sync::CancellationToken;
 
 /// Every number of the rule, and where it comes from.
 mod table {
-    /// Words read at once, the best first. Measured on one computer (a 12 GB card, 32 GB of memory, a mixture of 33 GB, llama.cpp b13132, each once):
-    /// with 2048 and a cache of 5.5 GB together it wrote 62, 60 and 54 words a second after a question of 1,000, 8,000 and 24,000 words, with the
-    /// usual settings 27 each time, and the first word after 8,000 came in 13 seconds instead of 30.
-    pub const BATCHES: [u64; 3] = [2048, 1024, USUAL];
+    /// Words read at once. All measured on one computer (a 12 GB card, 32 GB of memory, a mixture of 33 GB, llama.cpp b13132, each
+    /// once). With 1024, after a question of 8,000 words, by the size of the cache: 5120 MB wrote 59 words a second, 4608 57, 4352 47, 4096 47; the
+    /// usual settings 27. 2048 with 5632 MB wrote 60, but it needs more room itself and left the card almost full.
+    pub const BATCH: u64 = 1024;
+    /// What llama.cpp does by itself.
     pub const USUAL: u64 = 512;
-    /// Reading more at once may take this part of the room for the experts, not more (llama.cpp's own --moe-cache-fit does the same).
-    pub const READING: u64 = 4;
     /// The answers of Code were as good as before in 19 of 20 easy tasks, with both settings. Chat's, harder tasks and other cards are not tried:
     /// that is why this is off at first. With less than a tenth of the experts on the card, most words would wait for others: then it isn't done.
     pub const TENTH: u64 = 10;
-    /// Kept free on top of what is worked out, in bytes. llama.cpp leaves 1 GB when it decides itself. The measured 5.5 GB left only 290 MB of the
-    /// card, too little for a browser or a film beside it, so this is half as much again.
-    pub const LEFT: u64 = 3 << 29;
+    /// Kept free on top of what is worked out, in bytes. That computer is used with 0.5 to 0.8 GB free: enough for a browser beside it. With 0.3 it
+    /// was too full, with 1 it was no quicker than with 0.8.
+    pub const LEFT: u64 = 3 << 28;
+    /// The same again when a voice is on the card too (Voice chat): it takes more while it speaks. How much is a guess; seen was only that
+    /// Voice chat gets slow, 7 to 13 words a second, when 0.1 GB is free.
+    pub const VOICE: u64 = 3 << 28;
     /// After this many days it is tried again.
     pub const DAYS: i64 = 30;
     pub const KEPT: usize = 50;
 }
 const SWITCH: &str = "tuneMixtures";
-const CACHE: &str = "--moe-cache-mib";
+pub const CACHE: &str = "--moe-cache-mib";
 const READ: [&str; 2] = ["-ub", "--ubatch-size"];
 const READ_MOST: [&str; 2] = ["-b", "--batch-size"];
 /// Who says one of these (without --no-host the experts lie where the cache can read them) decides himself what lies where, or changes what the sum is made of.
@@ -63,11 +65,8 @@ pub fn work_out(h: &Head, m: &Model, eyes: u64, free: u64, ram: u64) -> Option<W
     let room = free.checked_sub(beside)?;
     // It fits as it is, or it is no mixture. And the memory has to be able to hold every expert.
     if !h.is_mixture() || fit::needs(h, way(own.unwrap_or(table::USUAL), 0)).card() <= room || h.expert_bytes() > ram { return None; }
-    let needs = |b: u64| fit::needs(h, way(b, all)).card();
-    let least = own.unwrap_or(table::USUAL).min(most);
-    let left = room.checked_sub(needs(least))?;
-    let batch = own.unwrap_or_else(|| table::BATCHES.into_iter().find(|b| *b <= most && needs(*b).saturating_sub(needs(least)) <= left / table::READING).unwrap_or(least)).min(most);
-    let cache = room.checked_sub(needs(batch))?.min(h.expert_bytes());
+    let batch = own.unwrap_or(table::BATCH).min(most);
+    let cache = room.checked_sub(fit::needs(h, way(batch, all)).card())?.min(h.expert_bytes());
     if cache < h.expert_bytes() / table::TENTH { return None; }
     Some(Worked { aside: all, cache_mib: (cache >> 20) / 64 * 64, batch: own.is_none().then_some(batch) })
 }
@@ -109,7 +108,7 @@ pub fn remember(e: &Engines, key: &str, why: &str) {
 }
 
 /// The same engine with settings worked out for this moment, or None: today's.
-async fn tuned(e: &Engines, s: &Spec) -> Option<Spec> {
+async fn tuned(e: &Engines, s: &Spec, voice: bool) -> Option<Spec> {
     let (m, names) = s.talks.as_ref()?;
     let on = spec::settings(&e.root, "northstar.json").ok().flatten().is_some_and(|o| o.get(SWITCH) == Some(&Value::Bool(true)));
     if !on { if !failed(e).is_empty() { write(e, Map::new()); } return None; }
@@ -119,16 +118,18 @@ async fn tuned(e: &Engines, s: &Spec) -> Option<Spec> {
     if !h.is_mixture() { return None; }
     let eyes = match &m.mmproj { Some(p) => std::fs::metadata(p).ok()?.len(), None => 0 };
     let Some((used, all)) = e.memory.fresh() else { log::line("the usual settings: the graphics card doesn't say how much of its memory is free"); return None };
-    let w = work_out(&h, m, eyes, all - used, *e.knows.ram.get_or_init(|| platform::ram().map_or(0, |r| r.1)))?;
+    let free = all.saturating_sub(used);
+    let w = work_out(&h, m, eyes, if voice { free.saturating_sub(table::VOICE) } else { free }, *e.knows.ram.get_or_init(|| platform::ram().map_or(0, |r| r.1)))?;
     if !knows(e, &m.server).await { return None; }
     let key = format!("{}\n{}\n{} {}\n{}", stamp(&m.gguf)?, stamp(&m.server)?, e.card.uuid, e.card.name, m.same());
     if let Some(v) = failed(e).get(&key) && (0..table::DAYS * 86_400_000).contains(&(now() - when(v))) { log::line("the usual settings: the ones worked out for this model did not work before"); return None; }
-    log::line(&format!("settings worked out for {} MB free on the card: {}", (all - used) >> 20, w.arguments().join(" ")));
+    log::line(&format!("settings worked out for {} MB free on the card: {}", free >> 20, w.arguments().join(" ")));
     Some(Spec { args: spec::arguments(&e.card, m, names, Some(&w)), tuned: Some(key), ..s.clone() })
 }
 /// Starts an engine: a language model with settings worked out for this moment if there are any, and with today's if it doesn't load with those.
-pub async fn start(e: &Engines, s: &Spec, stop: &CancellationToken) -> Result<Running, String> {
-    let Some(t) = tuned(e, s).await else { return run::start(s, &e.http, stop).await };
+/// `voice`: one is on the card already, for Voice chat.
+pub async fn start(e: &Engines, s: &Spec, voice: bool, stop: &CancellationToken) -> Result<Running, String> {
+    let Some(t) = tuned(e, s, voice).await else { return run::start(s, &e.http, stop).await };
     let why = match run::start(&t, &e.http, stop).await { Ok(r) => return Ok(r), Err(why) => why };
     if stop.is_cancelled() || why.contains(run::STAYS) { return Err(why); }
     log::line(&format!("it did not load with these settings ({why}): once more with the usual ones"));
