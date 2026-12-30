@@ -170,3 +170,36 @@ async fn bring_your_own_model() {
     let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("upload") || n.contains("short") || n.contains("page")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
+/// From "which model?" to "Studio uses it", with a made-up Hugging Face.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_is_found_fetched_and_set_up() {
+    let m = room().await;
+    const HF: &str = "/huggingface.co";
+    let page = |v: Value| Made::of(v.to_string().as_bytes());
+    let sum = |b: &[u8]| { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect::<String>() };
+    let (main, text, vae) = (model(300_000, 1), model(200_000, 2), [9u64.to_le_bytes().as_slice(), b"{\"a\":\"b\"}", &[0; 90_000]].concat());
+    m.site.put(&format!("{HF}/api/models/stabilityai/stable-diffusion-xl-base-1.0"), page(json!({ "id": "stabilityai/stable-diffusion-xl-base-1.0" })));
+    for (repo, file, b) in [("leejet/Z-Image-Turbo-GGUF", "z_image_turbo-Q4_K_M.gguf", &main), ("unsloth/Qwen3-4B-Instruct-2507-GGUF", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", &text), ("Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors", &vae)] {
+        m.site.put(&format!("{HF}/api/models/{repo}"), page(json!({ "id": repo, "sha": "abc", "downloads": 9000, "cardData": { "license": "apache-2.0" } })));
+        m.site.put(&format!("{HF}/api/models/{repo}/tree/abc?recursive=true"), page(json!([{ "type": "file", "path": file, "size": 130, "lfs": { "oid": sum(b), "size": b.len() } }])));
+        m.site.put(&format!("{HF}/{repo}/resolve/abc/{file}"), Made { sha: Some(sum(b)), cut: Some(70_000), ..Made::of(b) });
+    }
+    let l = m.get("/gw/picker?feature=image").await;
+    let p = l["picks"].as_array().unwrap().iter().find(|p| p["family"] == "z-image-turbo").unwrap_or_else(|| panic!("{l:#}")).clone();
+    assert!(p["runs"].is_string() && p["why"].is_string() && p["bytes"] == json!(main.len() + text.len() + vae.len()) && p["open"] == false && l["open_first"] == false, "{p:#}");
+    let (c, a) = m.post("/gw/picker/install", json!({ "id": p["id"], "feature": "image" })).await;
+    assert_eq!((c, &a["tasks"][0]), (202, &a["id"]), "{a}");
+    let d = m.state(a["id"].as_str().unwrap(), "done").await;
+    assert_eq!((&d["feature"], &d["files"]), (&json!("image"), &json!(3)));
+    // It is one of Studio's models now, and the engine that Part 3 runs takes it.
+    let c: Value = serde_json::from_slice(&m.file("config/models.json").unwrap()).unwrap();
+    let (key, prof) = c["profiles"].as_object().unwrap().iter().find(|(_, p)| p["recipe"] == "z-image-turbo").unwrap();
+    assert_eq!((prof["models"].as_object().unwrap().len(), c["profiles"].get("fast").is_some()), (3, true), "the ones from before stay");
+    assert_eq!(m.post("/gw/use", json!({ "engine": "image", "profile": key })).await.0 / 100, 2);
+    let row = m.get("/gw/models").await["image"]["files"].as_array().unwrap().iter().find(|f| f["path"].as_str().unwrap().ends_with("z_image_turbo-Q4_K_M.gguf")).cloned().unwrap();
+    assert!(!row["used"].as_array().unwrap().is_empty(), "{row}");
+    // Uncensored first is remembered, for every kind of model.
+    assert_eq!(m.post("/api/v1/models/open", json!({ "open": true })).await.0, 200);
+    assert_eq!(m.get("/gw/picker?feature=image").await["open_first"], true);
+    assert_eq!((m.post("/api/v1/models/open", json!({ "open": "x" })).await.0, m.post("/api/v1/downloads", json!({ "pick": "made up" })).await.0, m.get("/gw/models/fit").await["installed"].clone()), (400, 404, json!(false)));
+}

@@ -46,7 +46,6 @@ use assumed::*;
 pub enum Runs { Well, Slowly, No }
 impl Runs {
     pub fn word(self) -> &'static str { match self { Runs::Well => "well", Runs::Slowly => "slowly", Runs::No => "no" } }
-    pub fn say(self) -> &'static str { match self { Runs::Well => "Runs well", Runs::Slowly => "Runs, but slowly", Runs::No => "Not recommended" } }
 }
 /// What this computer has, all of it. Bytes; 0: not known, and for `card` also: there is none that this can use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +183,8 @@ pub fn chat(room: Room, h: &Head, eyes: u64, w: Way) -> Fits {
     let (card, ram) = (n.card() - over + look + CUDA, n.ram + n.ram_work + over + SERVER);
     if ram > room.in_ram() { return Fits { card, ..too_much(ram, room) }; }
     if over == 0 && aside == 0 { return Fits { runs: Runs::Well, card, ram, why: "All of it fits on your graphics card.".into() }; }
+    // Little of a plain model is left over (a layer or two of a 4B model on a 6 GB card): the memory gives that in no time.
+    if aside == 0 && !h.is_mixture() && over * WELL * 2 <= READS && over <= room.card / 20 { return Fits { runs: Runs::Well, card, ram, why: "Nearly all of it fits on your graphics card, and the small rest works from memory.".into() }; }
     let experts: u64 = h.layers.iter().take(aside).map(|l| l.experts).sum();
     let word = per_word(h, experts) + over;
     // A mixture asks only a few of its experts for each word, so the memory can keep up, if it holds them with room to spare. But a long

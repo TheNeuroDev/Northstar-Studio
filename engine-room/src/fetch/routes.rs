@@ -30,6 +30,9 @@ pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, req: Request<Body>) -> Respo
         "/gw/models/cancel" => act(&f, json::text(a.get("task")), Act::Stop).await,
         HERE | "/gw/models/download" => {
             f.net.allow_home(door.settings.config("northstar.json").get("downloadAllowLan") == Some(&Value::Bool(true)));
+            if low == HERE && let (Some(id), Some(find)) = (a.get("pick"), &door.finder) {
+                return match crate::models::routes::pick(find, &f, json::text(Some(id)), &Value::Object(a.clone())).await { Ok((id, _)) => say(202, &json!({ "id": id })), Err((c, e)) => files::problem(c, &e) };
+            }
             let (o, set) = match linked(&a) { Ok(o) => o, Err(e) => return files::problem(400, e) };
             let rel = o.parts.first().map(|p| p.rel.clone()).unwrap_or_default();
             match f.add(o, set).await { Ok(id) => say(202, &json!({ "id": id, "task": id, "path": rel })), Err((code, e)) => files::problem(code, &e) }

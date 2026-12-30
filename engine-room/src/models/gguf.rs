@@ -1,6 +1,5 @@
 //! Reads what a language model's file says about itself (the head of a GGUF), without reading the model. Enough to work out how much memory
 //! it takes. A file from the internet can say anything, so every count and length has a limit, and nothing is set aside before it is there.
-use crate::fetch::net::{Fail, Got, Net};
 use std::{collections::HashMap, io::Read, path::{Path, PathBuf}};
 
 /// The word list is the long part: 5 to 20 MB in the models of today.
@@ -240,25 +239,6 @@ pub fn read(p: &Path) -> Result<Head, String> {
     let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let first = read_one(p, None)?;
     let rest = parts(&name).iter().skip(1).map(|n| read_one(&p.with_file_name(n), Some(&first))).collect::<Result<Vec<_>, _>>()?;
-    Ok(join(first, rest))
-}
-async fn fetch_one(net: &Net, url: &str, first: Option<&Head>) -> Got<Head> {
-    let (mut b, mut to) = (Vec::new(), FIRST);
-    loop {
-        let from = b.len();
-        let more = net.bytes(url, Some((from as u64, Some(to as u64 - 1))), to - from, "Looking at a model").await?;
-        let end = more.len() < to - from;
-        b.extend(more);
-        match parse(&b, first) { Ok(h) => return Ok(h), Err(No::Bad(t)) => return Err(Fail::new("wrong", t)), Err(No::Short) if end || to >= MOST => return Err(Fail::new("wrong", "This file's description of itself doesn't end.")), Err(No::Short) => to = (to * 2).min(MOST) }
-    }
-}
-/// A model on the internet, before it is downloaded: the addresses of its file, or of all its parts in order. Reads some megabytes.
-pub async fn fetch(net: &Net, urls: &[String]) -> Got<Head> {
-    let Some((one, more)) = urls.split_first() else { return Err(Fail::new("wrong", "There is no file to look at.")) };
-    if more.len() >= PARTS as usize { return Err(Fail::new("wrong", ODD)); }
-    let first = fetch_one(net, one, None).await?;
-    let mut rest = Vec::new();
-    for u in more { rest.push(fetch_one(net, u, Some(&first)).await?); }
     Ok(join(first, rest))
 }
 /// The heads of the models on this computer, read once for as long as a file stays the same. Reading one takes some milliseconds.

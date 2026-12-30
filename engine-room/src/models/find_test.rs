@@ -191,6 +191,18 @@ async fn find_something_for_a_small_card() {
     // The owner's desktop, 12 GB, keeps the good one.
     assert!(part(by(&picks(&finder(&d, &m, card(12.0), TURNS), "image").await, "file", "z_image_turbo-Q8_0.gguf"), "llm").contains("Q8_0"));
 }
+/// The same laptop with the real rule: every kind has something, honestly labelled, and nothing calls a big chat model quick.
+#[tokio::test]
+async fn find_for_the_laptop_with_the_real_rule() {
+    let (d, mut m) = (dir(), studio());
+    m.repo("city96/t5-v1_1-xxl-encoder-gguf", json!({}), &[("t5-v1_1-xxl-encoder-Q4_K_M.gguf", 2.9), ("t5-v1_1-xxl-encoder-Q3_K_S.gguf", 2.1)]).repo("QuantStack/FLUX.1-Kontext-dev-GGUF", json!({ "downloads": 900 }), &[("flux1-kontext-dev-Q4_K_M.gguf", 6.9), ("flux1-kontext-dev-Q2_K.gguf", 4.0)]);
+    let six = Room { card: gb(6.0), ram: gb(16.0) };
+    let f = finder(&d, &Arc::new(m), six, Judge { picture: fit::picture, together: fit::together });
+    for (feature, runs) in [("image", vec!["well", "slowly"]), ("edit", vec!["slowly"]), ("video", vec!["well", "slowly"])] {
+        let l = picks(&f, feature).await;
+        assert!(l.iter().any(|p| runs.contains(&p["runs"].as_str().unwrap())) && l.iter().all(|p| !p["why"].as_str().unwrap().is_empty()), "{feature}: {:#?}", l.iter().map(|p| format!("{} {} {} {}", p["label"], p["quant"], p["runs"], p["why"])).collect::<Vec<_>>());
+    }
+}
 #[tokio::test]
 async fn find_use_my_own() {
     let (d, m) = (dir(), Arc::new(studio()));

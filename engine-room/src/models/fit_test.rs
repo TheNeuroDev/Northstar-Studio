@@ -130,7 +130,7 @@ fn a_big_chat_model_is_not_promised_to_a_small_card() {
         assert!(l.iter().all(|c| c.fits.runs != Runs::Well), "{ram}: {l:?}");
         assert_eq!(l[0].fits.runs, if (1.0..24.0).contains(&ram) { Runs::No } else { Runs::Slowly }, "{ram}: {l:?}");
     }
-    for r in [Runs::Well, Runs::Slowly, Runs::No] { assert!(!r.say().contains("Fast")); }
+
 }
 fn show(l: &[Context]) -> Vec<(&'static str, &'static str, bool)> { l.iter().map(|c| (c.name, c.fits.runs.word(), c.best)).collect() }
 #[test]
@@ -151,8 +151,8 @@ fn labels_on_every_kind_of_computer() {
     let big = big.read();
     assert!((30.0..35.0).contains(&(big.bytes() as f64 / GB as f64)), "{}", big.bytes() >> 30);
     assert_eq!((chat(room(12.0, 32.0), &big, 0, Way::usual(32_768)).runs, chat(room(12.0, 24.0), &big, 0, Way::usual(32_768)).runs, chat(room(24.0, 64.0), &big, 0, Way::usual(32_768)).runs), (Runs::Slowly, Runs::No, Runs::Well));
-    // Dense and far too big: two words a second is the least.
-    assert_eq!((on("phi4-14b", 6.0, 64.0)[0].1, on("phi4-14b", 12.0, 32.0)[0].1), ("slowly", "slowly"));
+    // Dense and far too big: two words a second is the least. A layer or two too big: the memory gives those in 25 thousandths of a second.
+    assert_eq!((on("phi4-14b", 6.0, 64.0)[0].1, on("phi4-14b", 12.0, 32.0)[0].1), ("slowly", "well"));
     assert_eq!(chat(room(12.0, 128.0), &guess(gb(40.0), 70.0, 0.0, 131_072), 0, Way::usual(32_768)).runs, Runs::No);
     // No card at all.
     let tiny = guess(gb(1.1), 1.7, 0.0, 40_960);

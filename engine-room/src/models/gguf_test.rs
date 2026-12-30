@@ -190,35 +190,3 @@ fn a_file_that_lies_does_no_harm() {
     for n in (0..good.len()).step_by(97) { assert!(matches!(parse(&good[..n], None), Err(No::Short)), "{n}"); }
     for n in (0..good.len()).step_by(13) { for x in [0xff, 0x80, 0x01] { let mut b = good.clone(); b[n] ^= x; if let Ok(h) = parse(&b, None) { let _ = (h.bytes(), h.keeps(0), crate::models::fit::contexts(crate::models::fit::Room { card: 12 << 30, ram: 32 << 30 }, &h, 0)); } } }
 }
-/// Before a download only the head is fetched, in steps, whatever else the file holds.
-#[tokio::test]
-async fn a_head_from_the_internet() {
-    use axum::{Router, body::Body, extract::{Request, State}, response::Response};
-    use std::sync::{Arc, Mutex};
-    type Site = (Arc<Vec<u8>>, Arc<Mutex<Vec<String>>>);
-    async fn site(State((b, asked)): State<Site>, r: Request) -> Response<Body> {
-        let range = r.headers().get("range").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
-        asked.lock().unwrap().push(range.clone());
-        let (x, y) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
-        let (x, y) = (x.parse::<usize>().unwrap(), y.parse::<usize>().unwrap().min(b.len() - 1));
-        if r.uri().path().ends_with("page.gguf") { return Response::new(Body::from("<html>sign in</html>")); }
-        if x >= b.len() { return Response::builder().status(416).body(Body::empty()).unwrap(); }
-        Response::builder().status(206).header("content-range", format!("bytes {x}-{y}/{}", b.len())).body(Body::from(b[x..=y].to_vec())).unwrap()
-    }
-    let mut m = made().remove(0).1;
-    m.kv.push(("tokenizer.ggml.tokens".into(), V::Words(300_000)));
-    let head = m.head();
-    let mut file = head.clone();
-    file.resize(20 << 20, 0);
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let at = l.local_addr().unwrap();
-    tokio::spawn(axum::serve(l, Router::new().fallback(site).with_state((Arc::new(file), asked.clone()))).into_future());
-    let h = crate::data::tests::home();
-    let net = Net::new(&h.0, Arc::new(h.open()), Some(format!("http://{at}"))).unwrap();
-    let url = |n: &str| [format!("https://huggingface.co/made/up/resolve/main/{n}")];
-    assert_eq!(fetch(&net, &url("m.gguf")).await.unwrap(), m.read());
-    let l = asked.lock().unwrap().clone();
-    assert_eq!(l, ["bytes=0-2097151", "bytes=2097152-4194303", "bytes=4194304-8388607"], "no more than twice what was needed: {}", head.len());
-    assert_eq!((fetch(&net, &url("page.gguf")).await.unwrap_err().say, fetch(&net, &[]).await.unwrap_err().code), ("This is not a model file (GGUF).".into(), "wrong"));
-}

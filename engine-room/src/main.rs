@@ -52,6 +52,8 @@ pub struct Door {
     inside: Option<engines::inside::Inside>,
     /// Fetches models, when that is done here. None: the old gateway does.
     fetch: Option<Arc<fetch::Fetch>>,
+    /// Finds models, wherever they are fetched from here.
+    finder: Option<Arc<models::find::Finder>>,
     /// What was read of the model files on this computer.
     shelf: models::files::Shelf,
     /// What changes by itself, for every open page.
@@ -105,6 +107,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     };
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, req).await; }
+    if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
     if models::files::mine(door, &path) { return models::files::serve(door, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
@@ -306,8 +309,9 @@ async fn run(a: Args) -> Result<(), String> {
         (Some(d), Some(e)) if wanted => match fetcher(&settings, e.card.clone(), d.clone(), live.clone()) { Ok((f, ends)) => (Some(f), Some(ends)), Err(e) => { log::line(&format!("models can't be fetched from here, so the old gateway does it: {e}")); (None, None) } },
         _ => (None, None),
     };
+    let finder = fetch.as_ref().zip(engines.as_ref()).map(|(f, e)| Arc::new(models::routes::finder(&settings.root, f.net.clone(), &e.card)));
     let door = Arc::new(Door {
-        data, engines, inside, fetch, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(),
+        data, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });

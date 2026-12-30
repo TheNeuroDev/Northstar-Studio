@@ -13,7 +13,7 @@ const RELEASES: &str = "https://github.com/AlexsJones/llmfit/releases";
 const MOST: u64 = 160 << 20;
 
 /// What is known of a language model before it is here.
-pub struct About<'a> { pub name: &'a str, /// Of its files; a guess from its size and quantization as long as `exact` is false.
+pub struct About { /// Of its files; a guess from its size and quantization as long as `exact` is false.
     pub bytes: u64, pub exact: bool, pub params_b: f64, /// Of a mixture of experts: so many billions work on each word (A3B: 3). 0: all of them.
     pub active: f64, /// The longest context it was made for, in tokens. 0: not known.
     pub ctx: u64, /// Its file for pictures. 0: none, or not known yet.
@@ -111,8 +111,7 @@ impl Model {
     /// Works out the label. `files`: how big its files are, and the one for pictures.
     pub fn suit(&mut self, room: Room, rule: Rule, files: Option<(u64, u64)>) {
         let bytes = files.map(|f| f.0);
-        let name = json::text(self.shown.get("name")).to_string();
-        let s = rule(room, &About { name: &name, bytes: bytes.unwrap_or_else(|| guess(self.params_b, &self.quant)), exact: bytes.is_some(), params_b: self.params_b, active: self.active, ctx: self.ctx, eyes: files.map_or(0, |f| f.1) });
+        let s = rule(room, &About { bytes: bytes.unwrap_or_else(|| guess(self.params_b, &self.quant)), exact: bytes.is_some(), params_b: self.params_b, active: self.active, ctx: self.ctx, eyes: files.map_or(0, |f| f.1) });
         if let Some(o) = self.shown.as_object_mut() { o.insert("runs".into(), s.runs.word().into()); o.insert("why".into(), s.why.into()); o.insert("bytes".into(), json!(bytes)); o.insert("contexts".into(), s.contexts.into()); }
     }
 }
