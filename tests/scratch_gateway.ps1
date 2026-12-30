@@ -3,6 +3,7 @@
 # Safe next to a running Northstar: own port, own folders, no leftover-process clean-up (Get-CimInstance is replaced), no
 # power sampler. ProgramData and the user's home are scratch folders too, because a change to the models makes the gateway
 # rewrite Code's settings, and those live in ProgramData, outside Northstar's own folder.
+# With NORTHSTAR_TEST_DOOR set to a built northstar.exe the copy runs behind the front door, so the same test tests both.
 function Free-Port { $l = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); $p }
 # $swap: more text to replace in gateway.ps1, @{ 'old' = 'new' }. $config: files for its config folder, @{ 'northstar.json' = '{...}' }.
 function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$port = (Free-Port)) {
@@ -11,6 +12,7 @@ function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$po
     Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop') -Destination $root -Recurse
     Get-ChildItem -LiteralPath "$root\config" -Filter '*.json' | Remove-Item
     [IO.File]::WriteAllText("$root\config\paths.json", (@{ code = "$tmp\Code"; studio = "$tmp\Studio"; chats = "$tmp\Chats" } | ConvertTo-Json), $u8)
+    if ($env:NORTHSTAR_TEST_DOOR) { Copy-Item -LiteralPath $env:NORTHSTAR_TEST_DOOR "$root\northstar.exe"; if (-not $config['engine-room.json']) { $config = $config.Clone(); $config['engine-room.json'] = '{ "door": "new" }' } }
     foreach ($k in $config.Keys) { [IO.File]::WriteAllText("$root\config\$k", $config[$k], $u8) }
     $src = [IO.File]::ReadAllText("$root\gateway.ps1"); $first = "`$ErrorActionPreference = 'Stop'"
     $all = [ordered]@{ '$Port   = 1240' = "`$Port   = $port"; '"http://+:$Port/"' = '"http://127.0.0.1:$Port/"' }; foreach ($k in $swap.Keys) { $all[$k] = $swap[$k] }
@@ -28,6 +30,7 @@ function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$po
     $until = (Get-Date).AddSeconds(90)   # /gw/whoami answers in one step, whatever is set up
     while (-not $g.up -and (Get-Date) -lt $until -and -not $proc.HasExited) { try { $g.up = [bool](Invoke-WebRequest -UseBasicParsing "$($g.base)/gw/whoami" -TimeoutSec 10) } catch { Start-Sleep -Milliseconds 400 } }
     if (-not $g.up) { $g.why = "the gateway did not start: $([IO.File]::ReadAllText("$tmp\err.txt"))" }
+    elseif ($env:NORTHSTAR_TEST_DOOR -and $config['engine-room.json'] -match 'new') { try { [void](Invoke-WebRequest -UseBasicParsing "$($g.base)/api/v1/version" -TimeoutSec 10) } catch { $g.up = $false; $g.why = "it runs without the front door: $((Get-Content "$root\logs\front-door.log", "$root\logs\gateway.log" -ErrorAction SilentlyContinue) -join ' | ')" } }
     return $g
 }
 function Stop-ScratchGateway($g) {

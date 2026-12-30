@@ -46,6 +46,8 @@ if ($Layer -eq 'fast') {
         $bad = 0
         foreach ($f in Get-ChildItem (Join-Path $Repo 'desktop'), (Join-Path $Repo 'scripts'), $PSScriptRoot -Recurse -File -Filter *.ps1) {
             $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
+            # Without a byte-order mark Windows PowerShell reads a script in the PC's own code page: on Chinese or Korean Windows one special character can swallow the quote after it.
+            $b = [IO.File]::ReadAllBytes($f.FullName); $n = 1; if ($b.Length -gt 2 -and $b[0] -ne 0xEF) { foreach ($x in $b) { if ($x -eq 10) { $n++ } elseif ($x -gt 127) { $bad++; Write-Host "  $($f.Name) line $n`: only plain letters in a .ps1 (write [char]0x2026, not the character)"; break } } }
             if ($e) { $bad++; $e | ForEach-Object { Write-Host "  $($f.Name) line $($_.Extent.StartLineNumber): $($_.Message)" } }
         }
         $global:LASTEXITCODE = [int]($bad -gt 0)

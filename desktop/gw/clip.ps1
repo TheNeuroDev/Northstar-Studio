@@ -198,7 +198,7 @@ function Tick-Clip($t) {
         $t.stage = [string]$s['stage']; $t.progress = [string]$s['message']; $t.pct = [double]$s['progress']
         if ($s['title']) { $t.prompt = [string]$s['title'] }
     }
-    if ($t.cancelAt) { $t.progress = 'Cancelling…' }   # not the last download line: the page shows the cancel took
+    if ($t.cancelAt) { $t.progress = "Cancelling$([char]0x2026)" }   # not the last download line: the page shows the cancel took
     if ($s -and $s['status'] -eq 'done') {
         $entries = Clip-Save $t $s
         if (-not $entries.Count) { Fail-Task $t 'autoclip finished but no clip files were found.'; return }
@@ -293,7 +293,7 @@ function Handle-Clip($ctx, $m, $path) {
         $t = $Tasks[[string]$data['task']]
         if (-not $t -or $t.kind -ne 'clip') { Send-Json $ctx 404 @{ error = 'unknown task' }; return $true }
         if ($t.status -eq 'running' -and -not $t.cancelAt) {
-            [IO.File]::WriteAllText("$($t.status_file).cancel", 'cancel'); $t.cancelAt = Get-Date; $t.progress = 'Cancelling…'
+            [IO.File]::WriteAllText("$($t.status_file).cancel", 'cancel'); $t.cancelAt = Get-Date; $t.progress = "Cancelling$([char]0x2026)"
             Log "clip $($t.id): cancel requested"
         }
         Send-Json $ctx 200 @{ ok = $true }; return $true

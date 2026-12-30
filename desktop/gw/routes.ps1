@@ -23,7 +23,7 @@ function Handle($ctx) {
     # agent's plugins send no Origin, and without the agent user set up (or with the fence off) they run as you.
     if ($m -notin 'GET', 'HEAD', 'OPTIONS' -and -not $fromAgent) {
         $o = $req.Headers['Origin']
-        $ok = if ($o) { Same-Origin $o $req.UserHostName } else { (Test-AgentMemoryAdd $m $path) -or (Test-AgentNotify $m $path) -or (Test-AgentJobCall $m $path) -or (Test-AgentSearchCall $m $path) }
+        $ok = if ($o) { [bool](Get-DoorWord $req) -or (Same-Origin $o $req.UserHostName) } else { (Test-AgentMemoryAdd $m $path) -or (Test-AgentNotify $m $path) -or (Test-AgentJobCall $m $path) -or (Test-AgentSearchCall $m $path) }
         if (-not $ok) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }

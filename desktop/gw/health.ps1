@@ -60,6 +60,8 @@ function Health {
     }
     if ($strays.Count) { [void]$problems.Add("$($strays.Count) leftover helper process(es): $($strays -join '; ')") }
 
+    if ($DoorWhy) { [void]$problems.Add("the front door is not in use: $DoorWhy") }
+
     $logs = [ordered]@{}
     foreach ($n in 'gateway.log', 'chat-debug.log') { $p = "$LogDir\$n"; $logs[$n] = [double]$(if (Test-Path -LiteralPath $p) { [Math]::Round((Get-Item -LiteralPath $p).Length / 1MB, 1) } else { 0 }) }
     if ($logs['gateway.log'] -gt 12) { [void]$problems.Add('gateway.log is not being rotated') }

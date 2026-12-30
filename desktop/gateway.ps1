@@ -1,7 +1,7 @@
 # C:\Northstar\Engine\gateway.ps1 - always-on front door for Northstar Studio (images, edits, upscales, video, voice, music).
 # Video is an experimental placeholder.
 #
-# Listens on port 1240 and only answers requests from this PC (tailscale serve and the laptop's
+# Listens on port 1240 (or on 1241 behind the front door: gw\door.ps1) and only answers requests from this PC (tailscale serve and the laptop's
 # SSH tunnel both arrive from 127.0.0.1). It:
 #   - serves the studio page from C:\Northstar\Engine\web
 #   - passes /sdcpp/*, /v1/*, /sdapi/* through to sd-server (127.0.0.1:1234)
@@ -72,6 +72,11 @@ $ProgressPreference = 'SilentlyContinue'
 # The Northstar folder is wherever this file lives (C:\Northstar\Engine unless you deploy elsewhere: desktopRoot in northstar.config.json).
 $Root   = $PSScriptRoot
 if (-not $Root) { throw 'Start gateway.ps1 with -File so it knows its own folder.' }
+# Anything that stops the start-up below (a port in use, a drive that isn't there yet) says so in the log.
+trap { try { New-Item -ItemType Directory -Force "$Root\logs" | Out-Null; Add-Content -LiteralPath "$Root\logs\gateway.log" -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') the gateway failed and stopped: $_ ($($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber))" -Encoding UTF8 } catch {}; break }
+$Port   = 1240
+. "$Root\gw\door.ps1"   # the front door: northstar.exe on $Port with this gateway behind it, when config\engine-room.json says so
+Enter-Door $Port
 $env:NORTHSTAR_ROOT = $Root   # passed down to mode.ps1, the sign-in gate, the clip and voice engines
 $Web    = "$Root\web"
 # A file still streaming in.
@@ -92,7 +97,6 @@ $Trash  = "$Out\.trash"
 $Index  = "$Out\gallery.jsonl"
 $DeletedIndex = "$Out\deleted.jsonl"   # notes for Undo / restore of trashed archive items (pruned with the trash)
 $LogDir = "$Root\logs"
-$Port   = 1240
 $Sd     = 'http://127.0.0.1:1234'
 $Voice  = 'http://127.0.0.1:8002'
 $Speech = 'http://127.0.0.1:8003'   # Talk's CPU speech server: hearing + the Kokoro voice (gw\talk.ps1)
@@ -235,7 +239,7 @@ $LlmScript = {
             $ms = New-Object IO.MemoryStream; $cbuf = New-Object byte[] 262144; $total = [long]0
             while (($n = $req.InputStream.Read($cbuf, 0, $cbuf.Length)) -gt 0) {
                 $total += $n
-                if ($total -gt $max) { throw 'That request is too big.' }   # a lying Content-Length is cut off here
+                if ($total -gt $max) { $res.StatusCode = 413; $eb = [Text.Encoding]::UTF8.GetBytes('{"error":"That request is too big."}'); $res.ContentType = 'application/json; charset=utf-8'; $res.OutputStream.Write($eb, 0, $eb.Length); return }   # no length given, or a wrong one
                 $ms.Write($cbuf, 0, $n)
             }
             $body = $ms.ToArray()
@@ -343,10 +347,10 @@ $nextPrune = (Get-Date).AddDays(1)
 
 # ---------------- main loop ----------------
 $listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add("http://+:$Port/")   # any Host header; non-local callers are refused in Handle
+$listener.Prefixes.Add($(if ($BehindDoor) { "http://127.0.0.1:$BehindDoor/" } else { "http://+:$Port/" }))   # by itself: any Host header; non-local callers are refused in Handle
 $listener.IgnoreWriteExceptions = $true
 $listener.Start()
-Log "gateway listening on $Port ($($Gallery.Count) saved items)"
+Log "gateway listening on $(if ($BehindDoor) { "$BehindDoor, behind the front door" } else { $Port }) ($($Gallery.Count) saved items)"
 try { if ((Installed)['code']) { Update-OcModels } } catch { Log "model list for Code: $_" }   # models copied in or removed while the gateway was off
 $task = $listener.GetContextAsync()
 $nextPoll = Get-Date
@@ -354,7 +358,9 @@ $nextPoll = Get-Date
 $Lap = [Diagnostics.Stopwatch]::StartNew()
 function Lap-Check($what) { if ($Lap.ElapsedMilliseconds -ge 1500) { Log "slow: $what took $($Lap.ElapsedMilliseconds) ms (every page waited)" }; $Lap.Restart() }
 while ($listener.IsListening) {
-    if ($task.Wait($(if ($Waits.Count) { 25 } else { 250 }))) {
+    # One request that Windows could not hand over is logged and passed by: it may not end the gateway and all that runs in it.
+    $came = $false; try { $came = $task.Wait($(if ($Waits.Count) { 25 } else { 250 })) } catch { Log "a request could not be taken: $_"; Start-Sleep -Milliseconds 200; $task = $listener.GetContextAsync() }
+    if ($came) {
         $ctx = $task.Result
         $task = $listener.GetContextAsync()
         $Lap.Restart()
