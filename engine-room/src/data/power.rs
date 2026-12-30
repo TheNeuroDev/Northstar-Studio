@@ -129,7 +129,7 @@ impl Data {
             INSERT OR IGNORE INTO power_old(owner, name, kind, body) SELECT owner, item, '', json_object('kind', kind, 'sub', max(sub), 'start', min(first), 'end', max(last), 'status', 'done') FROM power WHERE item <> '' GROUP BY owner, item;
             UPDATE power_old SET want = coalesce((SELECT sum(wh) FROM power w WHERE w.owner = power_old.owner AND w.day = power_old.name AND w.kind = power_old.kind), 0) WHERE kind <> '';
             UPDATE power_old SET want = coalesce((SELECT sum(wh) FROM power w WHERE w.owner = power_old.owner AND w.item = power_old.name), given) WHERE kind = '';
-            UPDATE power_old SET body = json_set(body, '$.end', max(coalesce(json_extract(body, '$.end'), 0), (SELECT max(last) FROM power w WHERE w.item = power_old.name))) WHERE kind = '' AND want <> given;")?;
+            UPDATE power_old SET body = json_set(body, '$.end', max(coalesce(json_extract(body, '$.end'), 0), (SELECT max(last) FROM power w WHERE w.owner = power_old.owner AND w.item = power_old.name))) WHERE kind = '' AND want <> given;")?;
         if !t.query_row("SELECT EXISTS(SELECT 1 FROM power_old WHERE want <> given)", [], |r| r.get::<_, bool>(0))? { return Ok(()); }
         let text = json::write(&made(&t)?);
         let hash = crate::sha256_hex(text.as_bytes());
