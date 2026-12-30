@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-30: **An honest label for every model, not used yet.** Northstar works out what a model needs from its own file, within 1% of llama.cpp's numbers for seven kinds of models, and compares it with your card and memory: Runs well, Runs, but slowly, or Not recommended. A picture model's parts take turns on the card and are no longer added up, so a 6 GB card gets picture and video models again. The card's memory in use shows on AMD cards too.
 - 2026-12-30: **Downloads that go on where they stopped, not used yet.** The front door can fetch models itself: a dropped connection, a restart, a crash or a pause costs seconds instead of the whole download, every file is compared with the checksum that its site publishes, and the space is checked for the whole set before anything is fetched. Two run at a time, and none of them holds up the page any more. A link never leads into your own computer or home network.
 - 2026-12-30: **One live stream per page** (`/api/v1/live`), not used yet: progress and changes come by themselves, and a page that was cut off is right again at once.
 - 2026-12-30: Fix: **an AI program of your own is left alone.** Loading a model in Northstar ended every `llama-server`, `sd-server` and `opencode` on the computer, also one you had started yourself from another folder. Now it ends only those out of its own folder, or the one its settings name.
