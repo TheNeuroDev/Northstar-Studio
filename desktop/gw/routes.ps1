@@ -179,7 +179,7 @@ function Handle($ctx) {
         # A running job is never stopped unless the person says so (force): another engine, or another model for Chat and
         # Code, takes the GPU from it. The page waits and asks again, with a "Run now instead" button. The image engine's own
         # models don't count: it finishes its jobs before it changes model.
-        if (-not $data['force'] -and ($toLlm -or $st.engine -ne $engine) -and (Gpu-Jobs) -gt 0) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
+        if (-not $data['force'] -and ($toLlm -or $st.engine -ne $engine) -and (Gpu-Jobs $st.engine) -gt 0) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
         if ($busySwitch) {
             if ($script:Switch.engine -eq $engine -and $script:Switch.profile -eq $profile) { Send-Json $ctx 202 @{ ok = $true; switching = $true }; return }
             Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return

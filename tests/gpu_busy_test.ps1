@@ -27,7 +27,9 @@ $cases = @(
     @('a clip is cut with Chat''s model: Code, another model, waits', 'llm', @(), @($clip), 'code', $false, 'media-busy'),
     @('the picture is done: Voice starts', 'image', @(@{ status = 'completed' }), @(@{ status = 'done'; kind = 'upscale' }), 'voice', $false, ''),
     @('only a download and an import run: Voice starts', 'image', @(), @(@{ status = 'running'; kind = 'model' }, @{ status = 'running'; kind = 'import' }), 'voice', $false, ''),
-    @('nothing runs: Voice starts', 'image', @(), @(), 'voice', $false, '')
+    @('nothing runs: Voice starts', 'image', @(), @(), 'voice', $false, ''),
+    @('a picture stopped with "Run now instead" a moment ago: Music, next, does not wait for it', 'voice', @($pic), @(), 'music', $false, ''),
+    @('the image engine crashed over a picture: Voice starts', 'off', @($pic), @(), 'voice', $false, '')
 )
 foreach ($c in $cases) {
     $Pending = @{}; $Tasks = @{}; $k = 0; foreach ($x in $c[2]) { $Pending["j$k"] = $x; $k++ }; foreach ($x in $c[3]) { $Tasks["t$k"] = $x; $k++ }
