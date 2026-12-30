@@ -420,3 +420,14 @@ async fn run_now_goes_before_a_page_that_waits() {
     m.ends(2).await;
     assert_eq!(m.did("voice_server"), 0, "the voice was loaded first:\n{}", m.now());
 }
+/// The card is freed while a job's model loads: the job waits, and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_load_was_called_off_waits() {
+    let m = room(json!({ "load_ms": 60_000 }));
+    m.ask(1, "fast").await;
+    m.until("loading", |s| s.stage == Stage::Loading).await;
+    m.e.free(false, None).await;
+    m.until("off", |s| s.stage == Stage::Off).await;
+    ms(300).await;
+    assert_eq!(m.job(1), State::Waiting, "{}", m.now());
+}

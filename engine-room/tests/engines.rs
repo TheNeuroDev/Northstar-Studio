@@ -317,3 +317,37 @@ async fn when_the_engines_cant_start_the_old_way_goes_on() {
     let d = m.get("/api/v1/data").await.1;
     assert!(d["notices"][0].as_str().is_some_and(|t| t.contains("the old way for now")), "{d}");
 }
+/// A page and a program of the old gateway can take back what they wait for. The same job asked for twice is one.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_waits_can_take_it_back() {
+    let m = room(json!({ "job_ms": 60_000 })).await;
+    m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("long")).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "it runs", |v| v["status"] == "generating").await;
+    let wish = async || { tokio::time::sleep(Duration::from_millis(200)).await; m.get("/api/v1/engines").await.1["wish"].clone() };
+    m.post("/gw/use", json!({ "engine": "voice", "page": "p1" })).await;
+    assert_eq!(wish().await["engine"], "voice");
+    m.post("/gw/use", json!({ "cancel": true, "page": "p2" })).await;
+    assert_eq!(wish().await["engine"], "voice", "another page has no say in it");
+    m.post("/gw/use", json!({ "cancel": true, "page": "p1" })).await;
+    assert_eq!(wish().await, Value::Null);
+    m.gateway("POST", "/use", json!({ "engine": "code", "holder": "agent" })).await;
+    assert_eq!(wish().await["engine"], "code");
+    m.gateway("POST", "/use", json!({ "cancel": true, "holder": "agent" })).await;
+    assert_eq!(wish().await, Value::Null);
+    let ask = json!({ "id": "j_agent0001", "kind": "image", "ask": picture("for the agent"), "meta": { "profile": "fast", "mode": "create" } });
+    for _ in 0..2 { assert_eq!(m.gateway("POST", "/job", ask.clone()).await.1["id"], "j_agent0001"); }
+    assert_eq!(m.get("/api/v1/jobs").await.1["jobs"].as_array().unwrap().len(), 2);
+}
+/// A program (or a phone on a bad line) that sends half a question and stops: the model is not kept for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn half_a_question_holds_nothing() {
+    use std::io::Write;
+    let m = room(json!({})).await;
+    let (port, key, _) = m.inside();
+    m.gateway("POST", "/use", json!({ "engine": "code" })).await;
+    for _ in 0..200 { if m.gateway("GET", "/state", Value::Null).await.1["stage"] == "ready" { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let half = |port: u16, path: &str, more: &str| { let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap(); write!(c, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}Content-Type: application/json\r\nContent-Length: 900\r\n\r\n{{\"stream\":").unwrap(); c };
+    let _open = (half(port, "/v1/chat/completions", &format!("Authorization: Bearer {key}\r\n")), half(m.port, "/llm/v1/chat/completions", &format!("Origin: http://127.0.0.1:{}\r\n", m.port)));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(m.gateway("GET", "/state", Value::Null).await.1["answering"], 0);
+}
