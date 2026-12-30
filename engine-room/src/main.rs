@@ -258,8 +258,14 @@ async fn run(a: Args) -> Result<(), String> {
     let data = store(&a, &settings)?;
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("engines").and_then(serde_json::Value::as_str) == Some("new") } else { a.engines };
     let room = match &data { Some(d) if wanted => match room(&a, &settings, d.clone(), &key).await { Ok(r) => Some(r), Err(e) => { log::line(&format!("the engines can't be run from here, so the old gateway runs them: {e}")); d.notice(format!("Northstar runs the AI engines the old way for now: {e}")); None } }, _ => None };
-    // The old gateway counts the cost itself then, and goes on from what was measured here.
-    if let (None, Some(d)) = (&room, &data) { let d = d.clone(); if let Ok(Err(e)) = tokio::task::spawn_blocking(move || d.write_ledger(&d.places.ledger())).await { log::line(&format!("the cost history: {e}")); } }
+    // Without them the old gateway counts the cost itself, and goes on from what was measured here. A picture that was just being saved is finished.
+    if let (None, Some(d)) = (&room, &data) {
+        let d = d.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(e) = d.pick_up_jobs(None) { log::line(&format!("the waiting list: {e}")); }
+            if let Err(e) = d.write_ledger(&d.places.ledger()) { log::line(&format!("the cost history: {e}")); }
+        }).await;
+    }
     let (engines, inside, heard) = match room { Some((e, i, l, h)) => (Some(e), Some(i), Some((l, h))), None => (None, None, None) };
     let door = Arc::new(Door {
         data, engines, inside, settings, page: page::Page::default(),

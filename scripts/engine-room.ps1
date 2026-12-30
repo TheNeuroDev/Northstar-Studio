@@ -14,9 +14,14 @@
 #   ... data-new               makes a full copy each time, moves your data into the store and uses it. The old files stay current beside it
 #   ... data-old               the way back: the old gateway answers for your data again, with everything from the days in between.
 #                              It switches nothing while an old file still lacks something
-# Both ways back (data-old, old) first make a full copy of the old files, and read what is new in them before anything is written there.
+#
+# The AI engines and what waits for the graphics card, once your data is in the store:
+#   ... try -Data -Engines     the test copy runs engines of its own (Chat and Studio). Only while the live one has no model loaded
+#   ... engines-new            the front door starts, watches and ends the engines, and keeps the waiting list
+#   ... engines-old            the way back: mode.ps1 runs them as before. What still waits stays in the store for the next time
+# Both ways back (data-old, old) set the engines back too. They first make a full copy of the old files, and read what is new in them before anything is written there.
 # Whatever goes wrong on the way, Northstar is started again.
-param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Force)
+param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old', 'engines-new', 'engines-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Engines, [switch]$Force)
 $ErrorActionPreference = 'Stop'
 $Task = 'Northstar Gateway'; $Live = 'http://127.0.0.1:1240'
 if (-not $Root) { $Root = try { (. (Join-Path $PSScriptRoot 'northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' } }
@@ -26,9 +31,14 @@ $Exe = "$Root\northstar.exe"; $Choice = "$Root\config\engine-room.json"; $Copy =
 function Ask($url, [int]$sec = 5) { try { return [string](Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec $sec).Content } catch { return $null } }
 function Running-Door($base = $Live) { $v = Ask "$base/api/v1/version"; if ($v) { try { return ($v | ConvertFrom-Json) } catch {} }; return $null }
 function Get-Choice($what) { try { return [string]([IO.File]::ReadAllText($Choice) | ConvertFrom-Json).$what } catch { return '' } }
-function Set-Choice($word, $what = 'door') { $c = [ordered]@{ door = Get-Choice 'door'; data = Get-Choice 'data' }; $c[$what] = $word; foreach ($k in 'door', 'data') { if (-not $c[$k]) { $c[$k] = 'old' } }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
+function Set-Choice($word, $what = 'door') { $c = [ordered]@{ door = Get-Choice 'door'; data = Get-Choice 'data'; engines = Get-Choice 'engines' }; $c[$what] = $word; foreach ($k in 'door', 'data', 'engines') { if (-not $c[$k]) { $c[$k] = 'old' } }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
 # The store's own word on what is in it, or $null when the old gateway answers for your data.
 function Store { $d = Ask "$Live/api/v1/data" 20; if ($d) { try { return ($d | ConvertFrom-Json) } catch {} }; return $null }
+# What the front door's engines are doing, or $null when mode.ps1 runs them.
+function Room { $d = Ask "$Live/api/v1/engines"; if ($d) { try { return ($d | ConvertFrom-Json) } catch {} }; return $null }
+# How many jobs wait in the store. The way back leaves them there.
+function Count-Waiting { $d = Ask "$Live/api/v1/jobs" 20; if ($d) { try { return @(($d | ConvertFrom-Json).jobs).Count } catch {} }; return 0 }
+function Say-Waiting([int]$n) { if ($n) { " $n $(if ($n -eq 1) { 'job waits' } else { 'jobs wait' }) in the store until the front door runs the engines again." } }
 function Copy-Folder { . "$Root\llm-config.ps1"; return "$((Get-NorthstarPaths).data)-try" }
 function Test-Idle {
     $s = Ask "$Live/gw/status" 10; if (-not $s) { return }
@@ -63,7 +73,7 @@ function Finish-OldFiles {
         if ($c -in 0, 1) { $script:owed = $c } elseif ($c -eq 3) { $script:why = 'The store can''t be used (see above).' } else { $script:why = "northstar.exe fell over (code $c), so the store can't be read." }
     } catch { $script:why = "northstar.exe does not run, so the store can't be read: $(("$($_.Exception.Message)" -split "`n")[0] -replace '\.?At .*$', '.')" }
 }
-function Go-Old { return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } 120 { Finish-OldFiles; Set-Choice 'old' } }
+function Go-Old { return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } 120 { Finish-OldFiles; Set-Choice 'old' 'engines'; Set-Choice 'old' } }
 # What the old files may lack after a way back without the store.
 function Left-Behind { if ($script:owed) { " $(if ($why) { $why } else { 'Not every old file could be brought up to date (see above).' }) Nothing was written over. If the store has something that the old files lack, it stays there until the store is used again (new, or data-new)." } }
 function Say-Broken([string]$what) { if ($script:broke) { throw "$what did not work, so nothing was switched: $broke $(Who-Answers)" } }
@@ -75,6 +85,7 @@ switch ($Do) {
         "chosen: $(if ($want -eq 'new') { 'the front door (new)' } else { 'the gateway alone (old)' })"
         "in use: $(if ($on) { "the front door $($on.version) ($($on.commit))" } elseif (Ask "$Live/gw/whoami") { 'the gateway alone' } else { 'nothing answers on port 1240' })"
         "your data: $(if ($s = Store) { "the front door's store ($($s.chats) chats, $($s.memory) notes, $($s.gallery) gallery items$(if ($s.behind) { ", $($s.behind) old files still to be written" }))" } else { 'the old files' })"
+        "the AI engines: $(if ($e = Room) { "the front door runs them ($(if ($e.loaded) { "$($e.loaded.engine) is loaded" } else { 'nothing is loaded' }), $(Count-Waiting) in the waiting list)" } else { 'mode.ps1 runs them, as before' })"
         foreach ($n in @($s.notices)) { if ($n) { "  $n" } }
         "northstar.exe: $(if (Test-Path -LiteralPath $Exe) { & $Exe version } else { 'not here yet (engine-room.ps1 get)' })"
         if ($want -eq 'new' -and -not $on) { "why: $(Get-Content "$Root\logs\gateway.log" -Tail 300 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'front door failed' } | Select-Object -Last 1)" }
@@ -116,13 +127,18 @@ switch ($Do) {
             & $Copy data import --copy-to $to --root $Root; if ($LASTEXITCODE) { throw 'the copy of your data is not the same as the original: see above' }
             $more = '--data', "`"$to`""; $where = "It has a copy of your data ($to): what you change in it stays in it, and the real pictures are never moved."
         }
+        if ($Engines) {
+            if (-not $Data) { throw 'the waiting list needs a store: engine-room.ps1 try -Data -Engines' }
+            $st = Ask "$Live/gw/status" 10 | ConvertFrom-Json; if ($st.engine -ne 'off' -or $st.llm) { throw 'a model is loaded in the live Northstar, and the graphics card holds one: free it there first (the power button)' }
+            $more += '--engines', 'new'; $where += ' Chat, pictures, songs and speech use engines of its own: leave the live one alone until try-stop.'
+        }
         $p = Start-Process $Copy -ArgumentList (@('serve', '--root', "`"$Root`"", '--port', $Port, '--beside', '1240') + $more) -WindowStyle Hidden -PassThru
         for ($i = 0; $i -lt 40 -and -not $p.HasExited -and -not (Ask "http://127.0.0.1:$Port/gw/status"); $i++) { Start-Sleep -Milliseconds 500 }
         if (-not (Ask "http://127.0.0.1:$Port/gw/status")) { if (-not $p.HasExited) { $p.Kill() }; throw "the test copy does not answer: see $Root\logs\front-door.log" }
         "The test copy runs: http://127.0.0.1:$Port (the live one stays on $Live). $where"
     }
     'try-stop' {
-        Get-Process northstar-try -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500
+        Get-Process northstar-try -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500   # its engines end with it
         Remove-Item -LiteralPath $Copy, "$Root\secrets\door-key.txt" -Force -ErrorAction SilentlyContinue
         $to = Copy-Folder; if (Test-Path -LiteralPath "$to\northstar.db") { Remove-Item -LiteralPath $to -Recurse -Force }   # only a folder that "try -Data" made
         'The test copy is gone.'
@@ -154,21 +170,41 @@ switch ($Do) {
         $b = Restart-Northstar { Ask "$Live/gw/status" } 150 { Finish-OldFiles; Set-Choice 'old' 'data' }
         throw "the store did not work here, so the old gateway answers for your data as before$(if (-not $b) { ', but that does not answer either' }).$(Left-Behind) See $Root\logs\front-door.log."
     }
+    'engines-new' {
+        if (-not (Store)) { throw 'your data has to be in the store first (the waiting list is in it): engine-room.ps1 data-new' }
+        if (Room) { 'The front door runs the engines already.'; break }
+        . "$Root\llm-config.ps1"; if ((Get-LlmEngine).engine -eq 'magnitude') { throw 'Magnitude is chosen for Chat and Code, and the front door runs llama.cpp. Choose llama.cpp in Manage > Chat & Code engine first' }
+        Test-Idle
+        $s = Restart-Northstar { Ask "$Live/gw/status" } 150 { Set-Choice 'new' 'engines' }
+        Say-Broken 'The switch'
+        if ($s -and (Room)) { "The front door runs the AI engines. Northstar was away for $s seconds.$(Say-Waiting (Count-Waiting)) The way back: engine-room.ps1 engines-old"; break }
+        $why = @((Store).notices | Where-Object { $_ -match 'engines the old way' })[0]
+        $b = Restart-Northstar { Ask "$Live/gw/status" } 150 { Set-Choice 'old' 'engines' }
+        throw "the engines could not be run from the front door here, so mode.ps1 runs them as before$(if (-not $b) { ', but Northstar does not answer' }). $why See $Root\logs\front-door.log."
+    }
+    'engines-old' {
+        if (-not (Room) -and (Get-Choice 'engines') -ne 'new') { 'mode.ps1 runs the engines already.'; break }
+        Test-Idle; $n = Count-Waiting
+        $s = Restart-Northstar { (Ask "$Live/gw/status") -and -not (Room) } 150 { Set-Choice 'old' 'engines' }
+        Say-Broken 'The way back'
+        if (-not $s) { throw "Northstar does not answer: see $Root\logs\front-door.log and gateway.log" }
+        "mode.ps1 runs the AI engines again, $s seconds after the restart began.$(Say-Waiting $n)"
+    }
     'data-old' {
-        Test-Idle; $script:owed = 1
-        $s = Restart-Northstar { (Ask "$Live/gw/chats") -and (($script:owed -and -not $Force) -or -not (Store)) } 150 { Finish-OldFiles; if (-not $script:owed -or $Force) { Set-Choice 'old' 'data' } }
+        Test-Idle; $script:owed = 1; $n = Count-Waiting
+        $s = Restart-Northstar { (Ask "$Live/gw/chats") -and (($script:owed -and -not $Force) -or -not (Store)) } 150 { Finish-OldFiles; if (-not $script:owed -or $Force) { Set-Choice 'old' 'engines'; Set-Choice 'old' 'data' } }
         Say-Broken 'The way back'
         if ($owed -and -not $Force) {
             if ($owed -eq 2) { throw "Nothing was switched, and nothing was written over. $why $(Who-Answers) To run without the front door until that is mended: engine-room.ps1 old" }
             throw "Nothing was switched, and nothing was written over: not everything could be read or written now (see above). $(Who-Answers) Close what uses those files and try again."
         }
         if (-not $s) { throw "Northstar does not answer: see $Root\logs\front-door.log and gateway.log" }
-        "The old gateway answers for your data again, $s seconds after the restart began.$(Left-Behind)"
+        "The old gateway answers for your data again, $s seconds after the restart began.$(Left-Behind)$(Say-Waiting $n)"
     }
     'old' {
         # Without the store or the program this still works: it is what's left when nothing else does.
         Test-Idle; $script:owed = 1
-        $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -eq 1 -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if ($script:owed -ne 1 -or $Force) { Set-Choice 'old' } }
+        $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -eq 1 -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if ($script:owed -ne 1 -or $Force) { Set-Choice 'old' 'engines'; Set-Choice 'old' } }
         Say-Broken 'The way back'
         if ($owed -eq 1 -and -not $Force) { throw "Nothing was switched, and nothing was written over: not everything could be read or written now (see above). $(Who-Answers) Close what uses those files and try again." }
         if (-not $s) { throw "the gateway does not answer: see $Root\logs\gateway.log" }

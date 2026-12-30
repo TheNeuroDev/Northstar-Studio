@@ -149,3 +149,18 @@ fn what_ended_is_forgotten_after_a_while_and_what_waits_never_is() {
     let old = |days: i64| { d.db().unwrap().execute("UPDATE jobs SET changed = ?1", [now() - days * 86_400_000]).unwrap(); d.prune_jobs().unwrap(); (d.ended_jobs(0).unwrap().len(), ids(&d).len()) };
     assert_eq!((old(6), old(8), old(31)), ((3, 1), (1, 1), (0, 1)));
 }
+#[test]
+fn the_way_back_finishes_a_picture_that_was_just_being_saved() {
+    let h = home();
+    {
+        let d = h.open();
+        d.begin().unwrap();
+        d.add_job("j_00000001", "img_gen", &Need::Image("fast".into()), Map::new(), &json!({ "prompt": "made up" })).unwrap();
+        saving(&d, "j_00000001", &[("2026-12/x.png", "pixels")]);
+        h.write("Studio/2026-12/x.png", "pixels");
+        d.add_job("j_00000002", "img_gen", &Need::Image("fast".into()), Map::new(), &json!({ "prompt": "later" })).unwrap();
+    }
+    for _ in 0..2 { import::way_back(h.places()); }
+    assert_eq!(h.read("Studio/gallery.jsonl").matches("2026-12/x.png").count(), 1);
+    assert_eq!(h.open().line().unwrap().iter().map(|j| (j.id.clone(), j.state)).collect::<Vec<_>>(), [("j_00000002".to_string(), State::Waiting)]);
+}
