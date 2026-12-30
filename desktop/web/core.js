@@ -375,6 +375,7 @@ const PLAIN_ERRORS = [
   [/llama-server exited|chat model stopped while answering/i, 'The chat model stopped unexpectedly. Press Regenerate to try again.'],
   [/not enough space|no space left|disk (is )?full/i, "Your computer's disk is full. Free some space, then try again."],
   [/no connection could be made|actively refused|connection refused|econnrefused|unable to connect to the remote server/i, "The model isn't running right now. Load it (open its mode, or the power button), then try again."],
+  [/^(media-busy|mesh-job|agent-job)$/, 'Your computer is still making something. Let it finish or cancel it, then try again.'],
   [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on your computer. Try again. If it keeps happening, the details are in the Northstar log.'],
 ];
 function plainError(msg) { const s = String(msg || ''); for (const [re, say] of PLAIN_ERRORS) if (re.test(s)) return say; return s; }

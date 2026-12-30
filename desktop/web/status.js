@@ -47,14 +47,20 @@ async function requestSwitch(force) {
   const p = S.pending; if (!p) return;
   p.requested = true; p.llm = false; p.error = null;
   try {
-    const r = await api.use(p.need.engine, p.need.profile, force);
+    const r = await api.use(p.need.engine, p.need.profile, force); p.wait = false;
     if (r && r.ready) { await refreshStatus(); return; }
   } catch (e) {
     if (e.status === 409 && e.data && e.data.error === 'llm-busy') { p.llm = true; p.requested = false; }
-    else if (e.status === 409) { p.requested = false; p.retryAt = Date.now() + 2500; }
-    else { p.error = e.message; }
+    else if (e.status === 409) { p.requested = false; p.retryAt = Date.now() + 2500; p.wait = ['media-busy', 'mesh-job'].includes(e.data && e.data.error); }   // a job has the GPU: wait for it
+    else { p.error = e.message; p.wait = false; }
   }
   renderEngine();
+}
+// What is being made right now, in words: "A video and 1 more".
+const JOB_WORD = { img_gen: 'A picture', vid_gen: 'A video', upscale: 'An upscale', voice: 'Speech', music: 'A song', clip: 'A clip job', cad: 'A 3D model' };
+function runningWord(st) {
+  const r = ((st && st.running) || []).filter(w => JOB_WORD[w.kind]);
+  return r.length ? JOB_WORD[r[0].kind] + (r.length > 1 ? ` and ${r.length - 1} more` : '') : 'Another job';
 }
 function onStatus() {
   const p = S.pending;
@@ -220,8 +226,15 @@ function renderOverlay() {
   } else if (p && p.llm) {
     show = true;
     title.innerHTML = 'The GPU is busy with <em>Chat.</em>';
-    text.textContent = `Your computer runs one model at a time. Switching stops Chat (and Code) so ${p.label} can load.`;
+    text.textContent = `Your computer runs one model at a time. Switching stops Chat (and Code) so ${p.label} can load.${st && st.clip ? ' The clips being made are lost.' : ''}`;
     $('#wakeLabel').textContent = 'Stop Chat and switch'; go.disabled = false;
+    go.onclick = () => requestSwitch(true).then(pollStatusSoon);
+  } else if (p && p.wait) {
+    // Never stopped by itself: the new job waits here, unless "Run now instead" is pressed.
+    show = true;
+    title.innerHTML = 'Waiting for <em>the GPU.</em>';
+    text.textContent = `${runningWord(st)} is still being made. Yours starts by itself after that, as long as this page stays open. Running it now stops the other one, and it is lost.`;
+    $('#wakeLabel').textContent = 'Run now instead'; go.disabled = false;
     go.onclick = () => requestSwitch(true).then(pollStatusSoon);
   } else if (p && p.error) {
     show = true;
@@ -244,7 +257,7 @@ function renderOverlay() {
     cancel.textContent = p ? 'Cancel' : 'Hide';
   }
   cancel.onclick = () => {
-    if (S.pending) { S.pending = null; toast('Cancelled. The model keeps loading in the background.', 'info', 2600); }
+    if (S.pending) { const w = S.pending.wait; S.pending = null; toast(w ? 'Cancelled. The other job goes on.' : 'Cancelled. The model keeps loading in the background.', 'info', 2600); }
     else if (st && st.switching) S.dismissed = st.switching.engine + '/' + (st.switching.profile || '');
     renderEngine();
   };

@@ -22,7 +22,7 @@ Get-Content C:\Northstar\Engine\logs\gateway.log -Tail 40
 | Broke right after a deploy | Bad deploy | Roll back from the newest `C:\Northstar\Engine\archive\deploy-*` (below). |
 | Page unstyled | Extension rewriting CSS, stale cache | Clean app window, hard refresh. |
 | Stuck loading a mode | Engine slow/failed, VRAM held | `/gw/status` → `switching`; tail the engine log; `nvidia-smi`. `mode.ps1 stop`, then pick the mode again. |
-| 409 `media-busy` | A Studio job is running | Wait, or force (the job is lost). |
+| "Waiting for the GPU." (409 `media-busy`) | Another Studio job is running | It starts by itself when that job ends. **Run now instead** stops the other job, and it is lost. |
 | Task result missing after a restart | Gateway restart forgets running tasks | Re-run. |
 | Code sign-in fails | Wrong login, gate down | Reset with `set-opencode-login.ps1`; `mode.ps1 gate`; `code-gate.log`. |
 | Chat won't load with Magnitude as the engine | Magnitude not installed or not found, wrong model ID, first load still tuning, or 8099 taken | The switch error says which. `C:\Northstar\Engine\logs\magnitude-bridge.log`, `magnitude-serve.log`, Magnitude's own `%USERPROFILE%\.magnitude\logs\`; check the model is still listed in Manage > Chat & Code models; raise the load time limit in Manage > Chat & Code engine > More. Back to llama.cpp there if needed. |

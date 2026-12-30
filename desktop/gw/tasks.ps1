@@ -19,6 +19,12 @@ function Running-Work {
     }
     return ,$out.ToArray()
 }
+# How many jobs hold or wait for the GPU: pictures and videos (queued ones too), upscales, speech, songs, clips. Another engine
+# would stop them, so /gw/use asks first. Not downloads and imports (no GPU), nor a CAD part (the Chat model's own ask covers it).
+function Gpu-Jobs {
+    $n = @($Pending.Values | Where-Object { [string]$_.status -notin 'completed', 'failed', 'cancelled' }).Count
+    return $n + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -in 'upscale', 'voice', 'music', 'clip' }).Count
+}
 function New-Task($kind, $extra) {
     $t = @{ id = (NewId $kind); kind = $kind; status = 'running'; stage = 'starting'; started = Get-Date
             http = $null; entry = $null; error = $null; nextPoll = [DateTime]::MinValue

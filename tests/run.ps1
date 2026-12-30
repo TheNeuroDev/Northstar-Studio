@@ -91,6 +91,7 @@ if ($Layer -eq 'fast') {
     if ($searchPy) { Step 'Private web search helper: settings, blocked addresses, page text, key, limits (search_helper_test.py)' { & $searchPy (Join-Path $PSScriptRoot 'search_helper_test.py') } }
     else { Write-Host '== skipped search_helper_test.py: no Python found' }
     Step 'Private web search settings: off and Tor by default, bad values fall back (search_settings_test.ps1)' { & $ps 'search_settings_test.ps1' }
+    Step 'A running job is never stopped by itself: another engine waits, only force takes the GPU (gpu_busy_test.ps1)' { & $ps 'gpu_busy_test.ps1' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
         Step 'Code loop breaker: refuses re-reads, stops a stuck run (loop_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'loop_plugin_test.js') }
@@ -112,6 +113,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone (page_start_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_start_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
+        if ($hasPw) { Step 'A new job waits for the running one, with Run now instead, desktop + phone (gpu_wait_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_wait_e2e.js') } }
         if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }
         if ($hasPw) { Step 'Studio with no model, one or several, per mode, Edit switch (model_states_e2e.js)' { & node (Join-Path $PSScriptRoot 'model_states_e2e.js') } }
         if ($hasPw) { Step 'Video tab follows its model: fps, frames, Quality, starting image, desktop + phone (video_tab_e2e.js)' { & node (Join-Path $PSScriptRoot 'video_tab_e2e.js') } }
