@@ -285,7 +285,7 @@ const Fit = (() => {
       const line = el('small', 'fit-size'), say = () => Suggest.sizeLine(line, m.bytes, [Suggest.openTag(m), ...bits]);
       say(); if (typeof m.bytes === 'number') return line;
       line._ask = () => { asks = asks.then(() => line.isConnected ? source(m) : null).then(got => { if (got && got.bytes) { m.bytes = got.bytes; say(); } }, () => {}); };
-      if (eye) eye.observe(line); else line._ask();
+      if (eye && !opts.simple) eye.observe(line); else queueMicrotask(line._ask); // setup shows three at most: all their sizes at once
       return line;
     }
     const sees = m => m.caps.includes('vision') ? 'can see images' : '';

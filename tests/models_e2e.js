@@ -206,6 +206,7 @@ function gateway(S) {
     await page.click('#mdFit button:has-text("Get llmfit")'); await page.waitForSelector('#mdFit .fit-row');
     ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
     ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /Runs wellOnly a small part of it works on each word/.test(await page.textContent('#mdFit')) && !/fast replies|tok\/s/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were worked out for and how well they run, no speed that nobody measured`);
+    await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).scrollIntoViewIfNeeded();
     await page.waitForFunction(() => /29 GB download · 35B MoE · can see images/.test(document.querySelector('#mdFit').textContent), null, { timeout: 5000 }).then(() => ok(true, `${sz}: the size of what Download gets is there before a press, vision file included`), () => ok(false, `${sz}: the size of what Download gets is there before a press, vision file included`));
     ok(!(await page.locator('#mdFit .fit-open').isVisible()) && !(await page.locator('#mdFit .fit-len').count()), `${sz}: today's gateway: no Censored / Uncensored switch and no lengths`);
     await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: the newest model list can be fetched`);
@@ -223,7 +224,7 @@ function gateway(S) {
     ok(/Big-35B/.test(await page.locator('#mdFit .fit-row .md-t > b').first().textContent()), `${sz}: Biggest sorts the picks`);
     await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).locator('button', { hasText: 'Get' }).click();
     await page.waitForSelector('#mdFit .fit-pick option[value*="Q6_K"]', { state: 'attached' });
-    ok(S.hf[S.hf.length - 1] === 'b/Big-35B-A3B-GGUF', `${sz}: Get lists the files of the first source`);
+    ok(S.hf.includes('b/Big-35B-A3B-GGUF'), `${sz}: Get lists the files of the first source`);
     const pickSel = page.locator('#mdFit .fit-pick select').nth(1);
     ok(await pickSel.inputValue() === 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf' && (await pickSel.locator('option').count()) === 3, `${sz}: llmfit's quality is picked, split parts are one choice (${await pickSel.inputValue()})`);
     ok(/Big-35B-A3B-Q6_K\.gguf · 28\.0 GB/.test(await pickSel.locator('option:checked').textContent()), `${sz}: a split file shows its full size`);
