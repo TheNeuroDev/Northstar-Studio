@@ -17,8 +17,8 @@ fn copy(from: &Path, to: &Path, want: &dyn Fn(&str) -> bool) -> Res<usize> {
         if !kind.is_file() || !want(&name) { continue; }
         at(to, std::fs::create_dir_all(to))?;
         let new = to.join(p.file_name().unwrap_or_default());
-        at(&p, std::fs::copy(&p, &new))?; // keeps its date on Windows; the date of a deleted chat is read from the original
-        if at(&p, std::fs::read(&p))? != at(&new, std::fs::read(&new))? { return Err(Fault(format!("the copy of {} is not the same", p.display()))); }
+        there(&p, |p| std::fs::copy(p, &new))?; // keeps its date on Windows; the date of a deleted chat is read from the original
+        if super::read_file(&p)? != super::read_file(&new)? { return Err(Fault(format!("the copy of {} is not the same", p.display()))); }
         n += 1;
     }
     Ok(n)
