@@ -48,7 +48,7 @@ function gateway(S) {
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'edit') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'k', label: 'FLUX.1 Kontext', ok: true }],
       picks: [Object.assign(pick('k1', 'FLUX.1 Kontext', 'Q4_K_M', 11, 'fits', true, true), { feature: 'edit', family: 'k' })] });
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'upscale') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'u', label: 'ESRGAN 4x', ok: true }],
-      picks: [Object.assign(pick('u1', 'RealESRGAN_x4plus', '', 1.06, 'fits', true), { feature: 'upscale', family: 'u', bytes: 67e6 })] });
+      picks: [Object.assign(pick('u1', 'RealESRGAN_x4plus', '', 1.1, 'fits', true), { feature: 'upscale', family: 'u', bytes: 67e6, source: 'github', about: 'For photos and most other pictures.' }), Object.assign(pick('u2', '4xNomos2_hq_mosr', '', 0.7, 'fits', true), { feature: 'upscale', family: 'u', bytes: 17e6, source: 'github' }), Object.assign(pick('u3', '4x-UltraSharp', '', 1.1, 'fits', true, true), { feature: 'upscale', family: 'u', bytes: 67e6 })] });
     // Video's picks (feature=video): one that fits, the big A14B pair that doesn't.
     if (p === '/gw/picker' && !route.__counted) { route.__counted = true; S.searches = (S.searches || 0) + 1; }   // how many Studio searches ran
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'video' && !S.videoFailed) { S.videoFailed = true; return json({ error: 'test failure' }, 500); }   // the first video search fails
@@ -228,6 +228,9 @@ function gateway(S) {
     ok(sent('/gw/picker/skip').some(b => b.feature === 'edit') && /Skipped/.test(await edit.locator(':scope > summary').textContent()) && !(await up.evaluate(d => d.open)), `${sz}: Skip on Edit remembers it and opens nothing else`);
     await openSec('upscale'); await up.locator('.pk-row').first().waitFor();
     ok(/one small file/.test(await up.textContent()) && /RealESRGAN_x4plus/.test(await up.textContent()), `${sz}: Upscale lists upscalers by file name`);
+    ok(await up.locator('.pk-row > .md-t > b').evaluateAll(bs => bs.map(b => b.textContent).join('|')) === 'Best for this computer · RealESRGAN_x4plus|Lighter · 4xNomos2_hq_mosr|Also good · 4x-UltraSharp', `${sz}: the best one for this computer first, a lighter one and another good one`);
+    ok(/For photos and most other pictures\. Fits in your graphics card's memory/.test(await up.locator('.pk-row').first().textContent()) && /64 MB download · License: apache-2\.0/.test(await up.locator('.pk-row').first().textContent()) && /Non-commercial/.test(await up.locator('.pk-row').nth(2).textContent()), `${sz}: each says what it is for, its size and its license`);
+    ok(/Use for Upscale/.test(await up.locator('.pk-own').textContent()), `${sz}: and where a file of your own goes`);
     await up.locator('.pk-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install').some(b => b.id === 'u1' && b.feature === 'upscale'), `${sz}: an upscaler installs by its id`);
     const vid = page.locator('.pk-feature[data-feature="video"]');

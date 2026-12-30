@@ -135,6 +135,47 @@ subject to the following conditions:
 
 Each build of `northstar.exe` (`engine-room/`) comes with a copy of this file that also holds the license texts of every Rust library in it. `scripts/rust-notices.py` collects them.
 
+## Upscalers offered in setup (not included)
+
+Northstar doesn't contain these files. Setup lists them, and your computer downloads the one you pick from its maker's own
+release page, with its license:
+
+- Real-ESRGAN x4plus and x4plus anime 6B, by Xintao Wang (https://github.com/xinntao/Real-ESRGAN), BSD 3-Clause:
+
+```
+BSD 3-Clause License
+
+Copyright (c) 2021, Xintao Wang
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+- 4xNomos2_hq_mosr, by Philip Hofmann (https://github.com/Phhofm/models), Creative Commons Attribution (CC BY).
+
 ## Engines and models
 
 The engines, tools and models that Northstar downloads or that you add (llama.cpp, stable-diffusion.cpp, OpenCode, autoclip and others) are not in this repo. Each comes from its own project under its own license.

@@ -69,9 +69,20 @@ check(tie(true).map(x => x.m.id).join() === 'paid,nc', 'of two that fit equally 
 check(tie(false)[0].m.id === 'nc', 'with the same freedom to use both, size decides again');
 check(studio([P('paid4', 'Z-Image Turbo', 'z-image-turbo', 'Q4_K_M', 6.1, [4, 20, 9]), Object.assign(P('nc8', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q8_0', 20.2, [2, 12, 4]), { nc: true })], 24, FAMS)[0].m.id === 'nc8', 'the license only breaks a tie: more detail still comes first');
 check(studio([P('k4', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q4_0', 14.3, [2, 12, 4]), P('k8', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q8_0', 10.3, [2, 12, 4])], 16, FAMS)[0].m.id === 'k8', 'full detail comes before a bigger model that had to be compressed a lot');
-check(studio([P('v', 'Wan', 'wan', 'Q8_0', 11, [])], 12, []) === null && studio([P('m', 'ACE-Step', 'ace-step', '', 9)], 12, []) === null, 'Video, Music, Voice and upscalers have no step list, so size order is kept (null)');
+check(studio([P('v', 'Wan', 'wan', 'Q8_0', 11, [])], 12, []) === null && studio([P('m', 'ACE-Step', 'ace-step', '', 9)], 12, []) === null, 'Video, Music and Voice have no step list, so size order is kept (null)');
 check(studio(pk, 0, FAMS)[0].reason === 'Quick, photo-like pictures. This download keeps full detail.', 'with the GPU memory unknown it says nothing about fitting');
 check(studioSpeed(pk[0]) === 'Moderate' && studioSpeed(pk[3]) === 'Quick', 'speed per picture follows model size times its steps');
+
+// Upscale: like every other model. The makers' own files first, a light one beside the best, and every license in the list.
+const U = (id, mb, license, o = {}) => ({ id, label: id, family: 'esrgan-4x', repo: 'x/' + id, quant: '', need_gb: 1.1, bytes: mb * 1048576, parts: [], steps: [], fit: 'fits', license, nc: false, feature: 'upscale', ...o });
+const UF = [{ id: 'esrgan-4x', about: 'Makes a picture 4 times bigger.' }], GH = { source: 'github' };
+const ups = [U('x4plus', 63.9, 'bsd-3-clause', GH), U('mosr', 16.4, 'cc-by', { ...GH, need_gb: 0.7, about: 'For photos. A small, quick file.' }), U('anime', 17.1, 'bsd-3-clause', { ...GH, about: 'For drawings and anime.' }),
+  U('sharp', 63.9, 'cc-by-nc-sa-4.0', { nc: true }), U('plain', 63.95, '')];
+r = studio(ups, 8, UF);
+check(r.map(x => x.label + ':' + x.m.id).join() === 'Best for this computer:x4plus,Lighter:mosr,Also good:anime', `upscalers: the best for this computer, a light one and another good one (${r.map(x => x.label + ':' + x.m.id)})`);
+check(r[1].reason === 'For photos. A small, quick file. Fits in your graphics card\'s memory with about 7.3 GB to spare.' && /^Makes a picture 4 times bigger\./.test(r[0].reason), `each says what it is for and why it fits (${r[1].reason})`);
+check(studio(ups.slice(3), 8, UF).map(x => x.m.id).join() === 'plain,sharp', 'among the rest a non-commercial one comes last, and is still offered');
+check(studio(ups.slice(1), 1, UF)[0].m.id === 'mosr', 'where the full one does not fit, the light one is the best');
 
 // gw\picker-families.json: nobody's scores in it; every about is plain enough to show.
 const famText = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'gw', 'picker-families.json'), 'utf8'), fams = JSON.parse(famText).families;
