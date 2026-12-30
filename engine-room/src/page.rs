@@ -2,7 +2,7 @@
 //! the hash of its content, so a browser keeps it for good and asks only for this page. The color and settings go inside
 //! the page, so its first picture is already the owner's.
 use crate::{Door, files, sha256_hex};
-use axum::{body::{Body, Bytes}, http::{HeaderMap, Method, Response}};
+use axum::{body::{Body, Bytes}, http::{HeaderMap, Method, Response, StatusCode, header}};
 use serde_json::Value;
 use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
 
@@ -30,7 +30,7 @@ fn picture_name(path: &str) -> Option<&str> {
 pub async fn serve(door: &Door, method: &Method, path: &str, query: Option<&str>, h: &HeaderMap) -> Option<Response<Body>> {
     if method != Method::GET && method != Method::HEAD { return None; }
     let web = door.settings.root.join("web");
-    if matches!(path, "/" | "/index.html") { return page(door, &web, h).await; }
+    if matches!(path, "/" | "/index.html") { return page(door, &web, query.unwrap_or_default(), h).await; }
     if path == "/manifest.webmanifest" { return manifest(door, &web, h).await; }
     if let Some(n) = picture_name(path) { let f = web.join(n); return if f.is_file() { Some(files::send(&f, method, h, "public, max-age=86400").await) } else { None }; }
     let n = asset_name(path)?;
@@ -67,26 +67,57 @@ async fn look(door: &Door) -> Option<Arc<Value>> {
         None => last.map(|l| l.ui),
     }
 }
-async fn page(door: &Door, web: &Path, h: &HeaderMap) -> Option<Response<Body>> {
-    let html = tokio::fs::read_to_string(web.join("index.html")).await.ok()?;
+/// Which page "/" is: today's, or the new frame with today's page inside it. config\engine-room.json, read at every opening:
+/// "frame": "old" (today's, for everyone), "try" (today's, and Manage offers the new one to each device), "new" (the other way round).
+/// What a device chose is in a cookie from here: one that a script sets is gone from an iPhone after seven days.
+pub fn frame_word(door: &Door) -> &'static str {
+    match door.settings.config("engine-room.json").get("frame").and_then(Value::as_str) { Some("new") => "new", Some("try") => "try", _ => "old" }
+}
+const CHOICE: &str = "northstar-frame";
+fn in_frame(word: &str, query: &str, h: &HeaderMap) -> bool {
+    // inside: the page that the frame opens in itself. full: Studio or Code as a page of its own.
+    if word == "old" || query.split('&').any(|q| matches!(q.split_once('=').map_or(q, |q| q.0), "inside" | "full")) { return false; }
+    let chose = h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(CHOICE)?.strip_prefix('='));
+    match chose { Some("new") => true, Some("old") => false, _ => word == "new" }
+}
+/// POST /api/v1/frame {"use": "new" | "old"}: what this device wants from now on.
+pub fn choose(door: &Door, body: &[u8]) -> Response<Body> {
+    let to = serde_json::from_slice::<Value>(body).ok().and_then(|v| match v.get("use").and_then(Value::as_str) { Some("new") => Some("new"), Some("old") => Some("old"), _ => None });
+    let Some(to) = to else { return files::problem(400, "use: new or old") };
+    if frame_word(door) == "old" { return files::problem(409, "The new look is switched off on this computer.") }
+    files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::SET_COOKIE, &format!("{CHOICE}={to}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly"))], "{\"ok\":true}")
+}
+/// The frame has the head of today's page, so there is one of it.
+fn with_head(frame: &str, index: &str) -> Option<String> {
+    let head = index.split_once("<head>")?.1.split_once("<!-- end of what frame.html takes over -->")?.0;
+    let (before, rest) = frame.split_once("<!-- The head of index.html")?;
+    Some([before, head, rest.split_once("-->")?.1].concat())
+}
+async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Response<Body>> {
+    let word = frame_word(door);
+    let mut html = tokio::fs::read_to_string(web.join("index.html")).await.ok()?;
+    if in_frame(word, query, h) {
+        match tokio::fs::read_to_string(web.join("frame.html")).await.ok().and_then(|f| with_head(&f, &html)) { Some(f) => html = f, None => crate::log::line("web\\frame.html can't be used, so today's page goes out") }
+    }
     let mut out = String::with_capacity(html.len() + 8192);
-    // href="/base.css" and src="/core.js" get ?v=<hash>
+    // href="/base.css", src="/core.js" and "kit": "/frame-kit.js" get ?v=<hash>
     let mut rest = html.as_str();
-    while let Some(i) = rest.find("=\"/") {
-        let (before, after) = rest.split_at(i + 2);
+    while let Some(i) = rest.find("\"/") {
+        let (before, after) = rest.split_at(i + 1);
         out.push_str(before);
         let name = after.split_once('"').map(|(n, _)| n).unwrap_or_default();
         rest = after;
-        if (before.ends_with("href=\"") || before.ends_with("src=\"")) && let Some(n) = asset_name(name) && let Some(a) = asset(door, web, n).await {
+        if ["href=\"", "src=\"", "\": \""].iter().any(|w| before.ends_with(w)) && let Some(n) = asset_name(name) && let Some(a) = asset(door, web, n).await {
             out.push_str(name); out.push_str("?v="); out.push_str(a.hash.get(..12)?);
             rest = after.get(name.len()..)?;
         }
     }
     out.push_str(rest);
+    if word != "old" { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-frame=\"{word}\""), 1); }
     if let Some(ui) = look(door).await {
         out = out.replacen("<script src=\"/gw/ui.js\"></script>", &format!("<script>window.NORTHSTAR_UI = {};</script>", ui.to_string().replace('<', "\\u003c")), 1); // no "</script>" from a model's name
         let accent = ui.pointer("/brand/accent").and_then(Value::as_str).unwrap_or_default();
-        if accent.len() == 7 && accent.strip_prefix('#').is_some_and(|c| c.bytes().all(|b| b.is_ascii_hexdigit())) { out = out.replacen("<html lang=\"en\">", &format!("<html lang=\"en\" data-accent style=\"--accent:{accent}\">"), 1); } // as setAccent does (core.js)
+        if accent.len() == 7 && accent.strip_prefix('#').is_some_and(|c| c.bytes().all(|b| b.is_ascii_hexdigit())) { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-accent style=\"--accent:{accent}\""), 1); } // as setAccent does (core.js)
     } // without them the page asks /gw/ui.js itself
     let tag = sha256_hex(out.as_bytes());
     let packed = takes(h, &out);
@@ -117,7 +148,27 @@ pub async fn made(door: &Door, method: &Method, path: &str, h: &HeaderMap) -> Op
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
+    #[test]
+    fn who_gets_the_new_frame() {
+        let c = |v: &str| { let mut h = HeaderMap::new(); if !v.is_empty() { h.insert(header::COOKIE, v.parse().unwrap()); } h };
+        for (word, query, cookie, new) in [
+            ("old", "", "", false), ("old", "", "northstar-frame=new", false), ("try", "", "", false), ("try", "", "a=b; northstar-frame=new", true), ("new", "", "", true), ("new", "", "northstar-frame=old", false), ("new", "", "northstar-frame=else", true),
+            ("new", "inside=1", "", false), ("try", "full=1", "northstar-frame=new", false), ("new", "v=2&full", "", false), ("new", "insider=1", "", true), ("try", "", "x-northstar-frame=new", false),
+        ] { assert_eq!(in_frame(word, query, &c(cookie)), new, "{word} {query} {cookie}"); }
+    }
+    #[test]
+    fn the_frame_takes_the_head_of_todays_page() {
+        let index = "<html><head><title>x</title><!-- end of what frame.html takes over --><link></head>";
+        assert_eq!(with_head("<head>\n<!-- The head of index.html, here -->\n<script></script>", index).unwrap(), "<head>\n<title>x</title>\n<script></script>");
+        assert!(with_head("<head></head>", index).is_none() && with_head("<!-- The head of index.html -->", "<head></head>").is_none());
+        // the real ones
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop/web");
+        let read = |n: &str| std::fs::read_to_string(web.join(n)).unwrap();
+        let t = with_head(&read("frame.html"), &read("index.html")).unwrap();
+        for w in ["<title>", "manifest.webmanifest", "importmap", "/frame.js"] { assert_eq!(t.matches(w).count(), 1, "{w}"); }
+    }
     #[test]
     fn names() {
         for n in ["/core.js", "/clip-ai.js", "/fonts.css", "/occt2.js"] { assert!(asset_name(n).is_some(), "{n}"); }

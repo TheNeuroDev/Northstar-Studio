@@ -134,6 +134,38 @@ async fn the_page_and_its_files() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_new_frame_is_there_only_when_it_is_switched_on() {
+    let r = room().await;
+    let web = r.root.join("Engine/web");
+    std::fs::write(web.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<head><title>today</title><!-- end of what frame.html takes over --></head><body>todays page<script src=\"/gw/ui.js\"></script></body></html>").unwrap();
+    std::fs::write(web.join("frame.html"), "<!doctype html>\n<html lang=\"en\">\n<head>\n<!-- The head of index.html -->\n<script type=\"importmap\">{ \"imports\": { \"kit\": \"/core.js\" } }</script></head><body>the frame<script src=\"/gw/ui.js\"></script></body></html>").unwrap();
+    let set = |w: &str| std::fs::write(r.root.join("Engine/config/engine-room.json"), format!(r#"{{"door":"new","frame":"{w}"}}"#)).unwrap();
+    let own = format!("http://127.0.0.1:{}", r.port);
+    let page = async |path: &str, cookie: &str| { let h: Vec<(&str, &str)> = if cookie.is_empty() { vec![] } else { vec![("cookie", cookie)] }; text(&r.get(path, &h).await.2) };
+    let use_it = async |body: &str| r.ask("POST", "/api/v1/frame", &[("origin", &own), ("content-type", "application/json")], body.as_bytes().to_vec()).await;
+    // Without a word in the settings, and with "old": as before, also for a device that chose the new one once.
+    assert!(page("/", "northstar-frame=new").await.contains("todays page") && !page("/", "").await.contains("data-frame"));
+    assert_eq!(use_it(r#"{"use":"new"}"#).await.0, 409);
+    // "try": each device decides, and a script can't lose that choice.
+    set("try");
+    assert!(page("/", "").await.contains("todays page") && page("/", "").await.contains("<html lang=\"en\" data-accent style=\"--accent:#a1b2c3\" data-frame=\"try\">"));
+    let (s, h, _) = use_it(r#"{"use":"new"}"#).await;
+    let cookie = h["set-cookie"].to_str().unwrap().to_string();
+    assert!(s == 200 && cookie.starts_with("northstar-frame=new; ") && cookie.contains("Max-Age=31536000") && cookie.contains("HttpOnly"), "{cookie}");
+    let t = page("/", "a=b; northstar-frame=new").await;
+    assert!(t.contains("the frame") && t.contains("<title>today</title>") && t.contains("\"kit\": \"/core.js?v=") && t.contains("window.NORTHSTAR_UI = {") && t.contains("--accent:#a1b2c3"), "{t}");
+    // Today's page inside it, and as the way out.
+    for q in ["/?inside=1", "/?full=1"] { assert!(page(q, "northstar-frame=new").await.contains("todays page"), "{q}"); }
+    assert_eq!(use_it(r#"{"use":"else"}"#).await.0, 400);
+    // "new": everybody, but for who chose the old one.
+    set("new");
+    assert!(page("/", "").await.contains("the frame") && page("/", "northstar-frame=old").await.contains("todays page"));
+    // A frame that can't be used is no reason to show nothing.
+    std::fs::write(web.join("frame.html"), "<html lang=\"en\">").unwrap();
+    assert!(page("/", "").await.contains("todays page"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_request_goes_through_unchanged() {
     let r = room().await;
     let own = format!("http://127.0.0.1:{}", r.port);

@@ -1,0 +1,167 @@
+// Northstar's frame: Status (what is loaded, free the graphics card, today's cost) and Activity (what is being made, what waits,
+// downloads, what went wrong), each a button in the top bar on every page. Map: AGENTS.md "Code map".
+import { $, el, icon, button, get, sheet } from 'kit';
+import { live } from 'live';
+import { say, question } from 'say';
+import { moves } from 'look';
+
+let to = { go: () => {}, act: () => {} };
+const WHAT = { img_gen: 'Picture', vid_gen: 'Video', upscale: 'Larger picture', voice: 'Speech', music: 'Song', clip: 'Clips', cad: '3D model', mesh: '3D model' };
+const what = j => j.mode === 'edit' ? 'Edited picture' : WHAT[j.kind] || 'Job';
+const ENGINE = { image: 'Studio', llm: 'Chat', code: 'Code', voice: 'Voice', music: 'Music', talk: 'Voice chat', freefall: 'Voice Control' };
+const bad = e => say(e.status ? e.message : 'Your computer didn\'t answer. Nothing was changed.', { kind: 'error', details: e.message });
+
+/* ---------------- Status ---------------- */
+// One truth for the dot, the words beside it and the window: from what your computer says, never a guess.
+export function stand(st, up) {
+  if (up === false) return ['offline', 'Offline', 'Your computer doesn\'t answer'];
+  if (!st) return ['unknown', 'Connecting', 'Connecting to your computer'];
+  const sw = st.switching, loads = sw && !['done', 'error'].includes(sw.stage), on = st.engine && st.engine !== 'off', name = ENGINE[st.engine] || 'A model';
+  if (loads) return sw.engine === 'stop' ? ['busy', 'Freeing', 'Freeing the graphics card'] : ['busy', 'Loading', `Loading ${ENGINE[sw.engine] || 'a model'}`];
+  if (st.answering) return ['busy', 'Answering', `${name} is writing an answer`];
+  const now = (st.running || []).find(j => j.state !== 'waiting');
+  if (now) return ['busy', 'Working', `Making: ${what(now).toLowerCase()}`];
+  if (st.busy && !(st.running || []).length) return ['busy', 'Working', 'Your computer is working'];
+  if (on && !st.ready) return ['busy', 'Starting', `${name} is starting`];
+  if (sw && sw.stage === 'error') return ['trouble', 'Didn\'t load', `${ENGINE[sw.engine] || 'The model'} didn't load`];
+  if (on) return ['ready', 'Ready', `${name} is loaded and ready`];
+  return ['idle', 'Idle', 'Nothing is loaded. The graphics card is free'];
+}
+const money = c => c >= 100 ? '$' + (c / 100).toFixed(2) : (c >= 10 ? c.toFixed(1) : c.toFixed(2)) + '¢';
+const GB = b => (b / 2 ** 30).toFixed(b >= 10 * 2 ** 30 ? 0 : 1);
+const status = sheet('status', 'Status', 'side');
+function drawStatus() {
+  const st = live.status, [state, word, line] = stand(st, live.up), b = $('#statusBtn');
+  b.dataset.state = state; $('#statusText').textContent = word; b.setAttribute('aria-label', 'Status: ' + line); b.title = line;
+  if (!status.d.open) return;
+  const top = el('div', 'stand'); top.dataset.state = state; top.append(el('i', 'dot'), el('b', null, line));
+  const list = [top];
+  if (st && live.up) {
+    const model = st.engine === 'image' ? st.profile_label : st.engine === 'code' ? st.code_model : st.engine === 'llm' ? st.chat_model : '';
+    if (model && st.engine !== 'off') list.push(fact('Model', model));
+    if (st.switching && st.switching.stage === 'error') list.push(el('p', 'note', st.switching.error || ''));
+    if (st.memory && st.memory.total) { const f = fact('Graphics memory', `${GB(st.memory.used)} of ${GB(st.memory.total)} GB`), m = el('div', 'meter'), i = el('i'); i.style.width = Math.min(100, st.memory.used / st.memory.total * 100) + '%'; m.append(i); f.append(m); list.push(f); }
+    if (st.engine !== 'off' || st.llm) list.push(button('btn wide', 'Free the graphics card', free, '<path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/>'));
+    if (st.cost) { const c = button('row', 'Today\'s cost', () => { status.close(); to.act('cost'); }); c.append(el('b', null, money((st.cost.count === 'all' ? st.cost.all_c : st.cost.today_c) || 0)), chev()); list.push(c); }
+  }
+  keep(status.body, list);
+}
+const chev = () => icon('<path d="M9 6l6 6-6 6"/>');
+function fact(name, value) { const f = el('div', 'fact'); f.append(el('span', null, name), el('b', null, value)); return f; }
+async function free() {
+  try {
+    try { await get('/gw/unload', { body: { force: false } }); }
+    catch (e) {
+      if (e.status !== 409) throw e;
+      if (!await question('Stop what is running?', 'Something still uses the graphics card. A job that is being made goes back into the line. An answer that is being written ends here.', 'Stop and free it', 'Leave it', { danger: true })) return;
+      await get('/gw/unload', { body: { force: true } });
+    }
+    live.soon();
+  } catch (e) { bad(e); }
+}
+// Draws a list anew without losing the place of somebody who is on it with the keyboard.
+function keep(box, nodes) {
+  const all = () => [...box.querySelectorAll('button')], at = all().indexOf(document.activeElement), key = document.activeElement && document.activeElement.dataset.key;
+  box.replaceChildren(...nodes);
+  if (at >= 0) (key && all().find(b => b.dataset.key === key) || all()[Math.min(at, all().length - 1)] || box.closest('dialog').querySelector('button')).focus();
+}
+
+/* ---------------- Activity ---------------- */
+const act = sheet('activity', 'Activity', 'side');
+let seen = Date.now();   // what was ready before this page opened is no news
+// How far a job is, 0 to 1, or null when its engine doesn't say.
+export function far(j) {
+  const p = j.progress && (j.progress.progress || j.progress); if (!p || typeof p !== 'object') return null;
+  if (p.stage === 'vae_decode' || p.stage === 'encoding') return .95;
+  return p.stage === 'sampling' && p.total ? .05 + .87 * (p.completed || 0) / p.total : null;
+}
+export function lists() {
+  const line = live.jobs.jobs || [], known = new Set(line.map(j => j.id));
+  const old = ((live.status && live.status.running) || []).filter(j => !known.has(j.id) && !(j.id || '').startsWith('j_')).map(j => ({ ...j, state: j.state || 'running', old: true }));
+  const all = [...line, ...old], down = (live.downloads && live.downloads.list) || [];
+  return {
+    now: all.filter(j => j.state !== 'waiting'), wait: all.filter(j => j.state === 'waiting'), stopped: live.jobs.stopped,
+    failed: (live.jobs.ended || []).filter(j => j.state === 'failed'), done: (live.jobs.ended || []).filter(j => j.state === 'done'),
+    down: down.filter(d => !['done', 'stopped', 'failed'].includes(d.state)), downBad: down.filter(d => d.state === 'failed'), downDone: down.filter(d => d.state === 'done'),
+  };
+}
+function drawActivity() {
+  const l = lists(), moving = l.down.filter(d => d.state !== 'paused'), b = $('#actBtn'), ring = $('#ring');
+  // The ring: the job that is being made, else the downloads together. It turns when nobody can say how far it is.
+  const f = l.now.length ? far(l.now[0]) : moving.some(d => d.bytes) ? moving.reduce((n, d) => n + (d.have || 0), 0) / moving.reduce((n, d) => n + (d.bytes || 0), 0) : null;
+  const on = l.now.length + moving.length > 0, wrong = l.failed.length + l.downBad.length, news = l.done.filter(j => j.changed > seen).length + l.downDone.filter(d => d.changed > seen).length;
+  b.dataset.state = on ? (f == null ? 'turns' : 'fills') : 'rests'; ring.style.strokeDasharray = `${Math.round((f == null ? .28 : Math.max(.03, f)) * 100)} 100`;
+  const count = $('#actCount'); count.hidden = !(wrong || l.wait.length || news); count.className = 'count' + (wrong ? ' wrong' : !l.wait.length && news ? ' news' : '');
+  count.textContent = wrong ? '!' : l.wait.length || news || '';
+  const words = [on && `${l.now.length ? what(l.now[0]) : 'Download'} under way${f == null ? '' : `, ${Math.round(f * 100)} percent`}`, l.wait.length && `${l.wait.length} waiting`, wrong && `${wrong} didn't work`, news && `${news} ready`].filter(Boolean).join(', ');
+  b.setAttribute('aria-label', 'Activity' + (words ? ': ' + words : '')); b.title = words || 'Activity';
+  if (act.d.open) keep(act.body, draw(l));
+}
+function draw(l) {
+  const out = [], group = (name, rows, end) => { if (!rows.length) return; const s = el('section'), h = el('div', 'group-head'); h.append(el('h3', null, name)); if (end) h.append(end); s.append(h, ...rows); out.push(s); };
+  if (l.stopped && l.wait.length) { const s = el('div', 'stand'); s.append(el('b', null, 'The list waits for you.'), button('small main', 'Go on', () => press('/api/v1/jobs/go-on'))); out.push(s); }
+  group('Now', l.now.map(job));
+  group(l.wait.length > 1 ? `Next, ${l.wait.length} waiting` : 'Next', l.wait.map(job));
+  group('Downloads', [...l.down, ...l.downBad, ...l.downDone].map(download), l.downDone.length ? button('small', 'Clear finished', () => press('/api/v1/downloads/clear')) : null);
+  group('Didn\'t work', l.failed.map(job), button('small', 'Clear', () => press('/api/v1/jobs/clear')));
+  group('Ready', l.done.slice(0, 6).map(job));
+  if (!out.length) out.push(el('p', 'empty', 'Nothing is being made or downloaded. What you start shows here, and it goes on when you close the page.'));
+  const p = button('row', 'Phone pings', () => { act.close(); to.act('pings'); }, '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/>'); p.append(chev()); out.push(p);
+  return out;
+}
+async function press(url, body = {}) { try { await get(url, { body }); live.soon(); } catch (e) { if (e.status !== 404) bad(e); live.soon(); } }
+const cross = '<path d="M6 6l12 12M18 6L6 18"/>';
+function key(b, k) { b.dataset.key = k; return b; }
+function sign(name, k, run, d) { const b = key(button('ib', '', run, d), k); b.setAttribute('aria-label', name); b.title = name; return b; }
+const long = s => s < 50 ? 'less than a minute' : s < 5400 ? `about ${Math.round(s / 60) || 1} minute${Math.round(s / 60) > 1 ? 's' : ''}` : `about ${Math.round(s / 3600)} hours`;
+function job(j) {
+  const r = el('div', 'job'), t = el('div', 'job-t'), title = j.title || (j.body && j.body.prompt) || '';
+  const f = far(j), began = j.started || j.asked, run = began && f > .12 ? (Date.now() - began) / 1000 : 0;
+  const line = { waiting: 'Waiting', loading: 'Loading its model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || 'Being made' : `${Math.round(f * 100)}%${run > 5 ? ', ' + long(run * (1 - f) / f) + ' left, based on your compute' : ''}`, saving: 'Saving', done: 'Ready', failed: j.why || 'It didn\'t work.', stopped: 'Stopped' }[j.state] || '';
+  t.append(el('b', null, what(j) + (j.agent ? ', for Code' : '')), ...(title ? [el('span', 'job-of', title)] : []), el('small', null, line));
+  if (['running', 'loading', 'saving'].includes(j.state)) t.append(bar(j.state === 'saving' ? 1 : j.state === 'loading' ? null : f));
+  r.append(t);
+  const at = '/api/v1/jobs/' + encodeURIComponent(j.id);
+  if (j.state === 'waiting' && !j.old) r.append(key(button('small', 'Run now', () => press(at + '/now')), 'now' + j.id));
+  if (['waiting', 'running', 'loading'].includes(j.state)) r.append(sign(j.state === 'waiting' ? 'Take it off the list' : 'Stop', 'stop' + j.id, () => j.old ? stopOld(j) : press(at + '/stop'), cross));
+  if (j.state === 'done') r.append(key(button('small', 'Show', () => { act.close(); to.go('gallery'); }), 'show' + j.id));
+  return r;
+}
+// Made by today's gateway, which has an address per kind.
+const stopOld = j => j.kind.endsWith('_gen') ? press(`/sdcpp/v1/jobs/${encodeURIComponent(j.id)}/cancel`) : press(j.kind === 'clip' ? '/gw/clip/cancel' : j.kind === 'cad' ? '/gw/cad/cancel' : '/gw/task/cancel', { task: j.id });
+function bar(f) { const b = el('div', 'meter' + (f == null ? ' turns' : '')), i = el('i'); if (f != null) i.style.width = Math.round(f * 100) + '%'; b.append(i); return b; }
+function download(d) {
+  const r = el('div', 'job'), t = el('div', 'job-t'), f = d.bytes ? (d.have || 0) / d.bytes : null, at = '/api/v1/downloads/' + encodeURIComponent(d.id), can = d.can || [];
+  const size = d.bytes ? `${GB(d.have || 0)} of ${GB(d.bytes)} GB` : '';
+  const line = d.trying ? `${d.trying.why} It goes on by itself.` : { waiting: 'Waiting', looking: 'Looking at its size', getting: [size, d.speed && `${(d.speed / 2 ** 20).toFixed(1)} MB a second`, d.left && long(d.left) + ' left'].filter(Boolean).join(', '), checking: 'Checking that it arrived whole', finishing: 'Setting it up', done: 'Ready to use', paused: 'Paused' + (size ? ', ' + size : ''), failed: d.why || 'It didn\'t work.' }[d.state] || '';
+  t.append(el('b', null, d.name || 'Download'), el('small', null, line));
+  if (['getting', 'looking', 'checking', 'finishing', 'paused'].includes(d.state)) t.append(bar(d.state === 'looking' ? null : ['checking', 'finishing'].includes(d.state) ? 1 : f));
+  r.append(t);
+  if (can.includes('pause')) r.append(sign('Pause', 'pause' + d.id, () => press(at + '/pause'), '<path d="M9 6v12M15 6v12"/>'));
+  if (can.includes('go-on')) r.append(key(button('small', d.state === 'failed' ? 'Try again' : 'Go on', () => press(at + '/go-on')), 'on' + d.id));
+  if (can.includes('stop')) r.append(sign('Stop and delete what arrived', 'stop' + d.id, async () => { if (await question('Stop this download?', 'What has arrived so far is deleted.', 'Stop it', 'Keep it', { danger: true })) press(at + '/stop'); }, cross));
+  else if (can.includes('clear')) r.append(sign('Take it off the list', 'clear' + d.id, () => press(at + '/clear'), cross));
+  return r;
+}
+
+/* ---------------- into the line ---------------- */
+// The button you pressed flies to Activity as a small copy, and Activity lights up in your color. With less motion only the light.
+export function fly(from, words) {
+  const b = $('#actBtn'), light = () => { b.classList.remove('lit'); void b.offsetWidth; b.classList.add('lit'); setTimeout(() => b.classList.remove('lit'), 1200); };
+  if (!from || !moves()) return light();
+  const page = $('#old').getBoundingClientRect(), k = page.width / ($('#old').clientWidth || page.width), to = b.getBoundingClientRect(), c = el('div', 'fly', words);
+  const x = page.left + from.left * k, y = page.top + from.top * k, w = from.width * k, h = from.height * k;
+  Object.assign(c.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }); document.body.append(c);
+  const dx = to.left + to.width / 2 - x - w / 2, dy = to.top + to.height / 2 - y - h / 2;
+  c.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${dx * .35}px, ${dy * .55 - 24}px) scale(.6)`, opacity: .95, offset: .5 }, { transform: `translate(${dx}px, ${dy}px) scale(${Math.min(.12, 26 / w)}, ${Math.min(.5, 26 / h)})`, opacity: .4 }], { duration: 620, easing: 'cubic-bezier(.45,.05,.3,1)' })
+    .finished.catch(() => {}).then(() => { c.remove(); light(); });
+}
+
+export function start(how) {
+  to = how;
+  $('#statusBtn').onclick = () => { status.open(); drawStatus(); };
+  $('#actBtn').onclick = () => { act.open(); drawActivity(); };
+  act.d.addEventListener('close', () => { seen = Date.now(); drawActivity(); });
+  live.on(() => { drawStatus(); drawActivity(); });
+  drawStatus(); drawActivity();
+}

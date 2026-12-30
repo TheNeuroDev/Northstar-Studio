@@ -23,6 +23,13 @@ try {
     [void](Room try-stop); Say (-not (Test-Path "$root\secrets\door-key.txt") -and -not (Get-Process northstar-try -ErrorAction SilentlyContinue)) 'and leaves nothing behind'
     $o = Room new; Say ($o -match 'in use, [\d.]+ seconds') 'the switch to the front door' $o
     $o = Room status; Say ($o -match 'in use: the front door 1\.') 'status says so' $o
+    # The new look: per device first, then for all, then back. No restart.
+    function Page { [string](Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/' -TimeoutSec 20).Content }
+    Say ((Page) -notmatch 'data-frame') 'the page is as before'
+    $o = Room frame-try; $p = Page; Say ($o -match 'Manage > Try the new look' -and $p -match 'data-frame="try"' -and $p -notmatch 'id="sections"') 'frame-try: today''s look, and Manage offers the new one' $o
+    $o = Room frame-new; $p = Page; Say ($o -match 'new look is on' -and $p -match 'id="sections"' -and $p -match 'NORTHSTAR_UI = ') 'frame-new: the new look for everyone' $o
+    $o = Room status; Say ($o -match 'the page: the new look' -and $o -match 'in use: the front door') 'status says so' $o
+    $o = Room frame-old; Say ($o -match 'back for every device' -and (Page) -notmatch 'data-frame') 'frame-old: as before' $o
     Say ((Room get, -From, $built) -match 'is in place') 'a newer build can be put in place while it runs'
     $o = Room old; $s = if ($o -match 'alone, ([\d.]+) seconds') { [double]$Matches[1] } else { 999 }; Say ($s -lt 60) "the way back takes less than a minute ($s seconds)" $o
     Start-Sleep -Seconds 1; Say (-not (Get-Process northstar -ErrorAction SilentlyContinue)) 'and the front door is gone'
