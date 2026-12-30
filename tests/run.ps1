@@ -130,6 +130,7 @@ if ($Layer -eq 'fast') {
             'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone|voice_script_e2e.js',
             'Studio top bar: mode tabs never run into the pills, phone to wide desktop|topbar_fit_e2e.js',
             'Studio welcome: every mode names its model and its line fits the canvas|studio_hero_e2e.js',
+            'Studio: every tab says whether its own model is loaded, example prompts and Random show whole|studio_status_e2e.js',
             'Gallery viewer: page behind stays still, whole picture with details under it|viewer_scroll_e2e.js',
             'Studio card titles and labels stay on one line in a narrow composer|studio_titles_e2e.js',
             'Layouts: phone, tablet (half-screen window), desktop, and the Size setting|tablet_layout_e2e.js',
