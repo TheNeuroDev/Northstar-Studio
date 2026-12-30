@@ -501,11 +501,10 @@ function cadPreviewStart(mm, prompt, key) {
   const pre = cadPre;
   ensure({ engine: 'image', profile: engProfile(key) }, PROFILE_LABEL[key] || 'the image engine', async () => {
     if (cadPre !== pre) return;   // Edit prompt was pressed while the image model loaded
-    const id = await submitSd('img_gen', body, { model: PROFILE_LABEL[key], mode: 'create' }, 'image');
+    const id = await submitSd('img_gen', body, { model: PROFILE_LABEL[key], profile: engProfile(key), mode: 'create' }, 'image');
     if (cadPre !== pre) return;
     if (id) pre.job = id; else { cadPre = null; cadPreviewShow(); }
-  });
-  if (S.pending) S.pending.mode = 'cad';
+  }, lineOn() ? 'image' : 'cad');
   syncGo();
 }
 function cadPreviewDone(job, item) {

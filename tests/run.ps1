@@ -141,6 +141,7 @@ if ($Layer -eq 'fast') {
             'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone|page_start_e2e.js',
             'a streaming answer redraws a few times a second, desktop + phone|chat_stream_e2e.js',
             'Studio GPU notice fits the media window, desktop + phone|gpu_notice_fit_e2e.js',
+            'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
             'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
             'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',

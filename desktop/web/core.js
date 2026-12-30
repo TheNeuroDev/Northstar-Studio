@@ -271,6 +271,16 @@ async function req(url, opts = {}) {
   return d;
 }
 const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body || {}) });
+// The waiting list on the computer (the engine room): what you ask for is written down there at once and made in turn, also with this
+// page closed. The page names each ask, so sending it again after a lost connection never makes it twice.
+const lineOn = () => !!(S.st && S.st.queue);
+async function ask(url, body, headers = {}) {
+  const h = Object.assign({ 'X-Northstar-Ask': 'j_' + [...crypto.getRandomValues(new Uint8Array(20))].map(n => 'abcdefghijklmnopqrstuvwxyz012345'[n & 31]).join('') }, headers);
+  for (let n = 0; ; n++) {
+    try { return await post(url, body, h); }
+    catch (e) { if (e.status || !lineOn() || n > 4) throw e; await sleep(700 * (n + 1)); }
+  }
+}
 // Debug log: what this page saw (drops, retries, sleep/wake), never message text. Kept in localStorage until
 // the desktop has it, so events from a lost connection arrive later. Ends up in logs\chat-debug.log.
 const Dbg = (() => {
@@ -302,18 +312,19 @@ const api = {
   gallery: () => req('/gw/gallery'),
   remove: ids => post('/gw/delete', { ids }),
   restore: ids => post('/gw/restore', { ids }),
-  submit: (kind, body, meta) => post('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}) }),
+  submit: (kind, body, meta) => ask('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}) }),
   job: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id)),
   cancel: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }),
-  upscale: (id, repeats) => post('/gw/upscale', { id, repeats: repeats || 1 }),
-  tts: body => post('/gw/voice/tts', body),
+  upscale: (id, repeats) => ask('/gw/upscale', { id, repeats: repeats || 1 }),
+  tts: body => ask('/gw/voice/tts', body),
   voices: () => req('/gw/voice/voices'),
   addVoice: (name, wav) => post('/gw/voice/voices', { name, wav }),
   delVoice: name => post('/gw/voice/delete', { name }),
-  music: body => post('/gw/music', body),
+  music: body => ask('/gw/music', body),
   task: id => req('/gw/task/' + encodeURIComponent(id)),
   clip: body => post('/gw/clip', body),
   clipCancel: task => post('/gw/clip/cancel', { task }),
+  jobNow: id => post('/api/v1/jobs/' + encodeURIComponent(id) + '/now'),
   taskCancel: task => post('/gw/task/cancel', { task }),
   clipDiscard: upload => post('/gw/clip/discard', { upload }),
   cad: body => post('/gw/cad', body),
@@ -405,7 +416,7 @@ function downloadName(it) {
 }
 function itemTitle(it) { return (it.prompt || '').trim() || (kindOf(it) === 'music' ? 'Untitled song' : 'Untitled'); }
 
-/* ---------------- time estimates (learned from the archive) ---------------- */
+/* ---------------- time estimates (learned from the archive, so from this computer's own runs) ---------------- */
 const FALLBACK_RATE = { edit: 2500, voice: 45, upscale: null };   // ms per unit, from first benchmarks
 function median(a) { if (!a.length) return null; a.sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; }
 function rateFor(test, unit) {
@@ -432,7 +443,7 @@ function estimate(mode) {
     u = mp(d.w, d.h) * cfg.edit.steps;
   } else if (mode === 'video') {
     const { w, h } = vidDims();
-    r = rateFor(g => kindOf(g) === 'video', g => mp(g.width, g.height) * (g.frames || 49) * (g.steps || 20));
+    r = rateFor(g => kindOf(g) === 'video' && g.mode !== 'clip', g => mp(g.width, g.height) * (g.frames || 49) * (g.steps || 20));
     u = mp(w, h) * vidFrames() * cfg.video.steps;
   } else if (mode === 'voice') {
     r = rateFor(g => kindOf(g) === 'voice', g => (g.prompt || '').length) || FALLBACK_RATE.voice;

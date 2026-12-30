@@ -23,6 +23,16 @@ window.addEventListener('resize', layoutStage);
 function frameOn(ar) { stageAR = ar || 1; canvas.classList.add('has-frame'); canvas.classList.remove('is-empty', 'audio-mode'); $('#audioStage').classList.remove('on'); layoutStage(); }
 function stopStageMedia() { finalVid.pause(); finalVid.classList.remove('on'); for (const a of $$('#audioStage audio')) a.pause(); }
 
+// Why something in the line has not begun yet.
+function waitWord(n, state) {
+  const st = S.st || {};
+  if (state === 'loading') return '<strong>Loading its model</strong>';
+  if (n > 0) return `<strong>In line</strong> · ${n} ahead`;
+  if (st.parked) return '<strong>Paused</strong> · you freed the graphics card';
+  if ((st.holds || []).length) return '<strong>In line</strong> · after the ' + ({ clip: 'clips', mesh: '3D model', cad: '3D model' }[st.holds[0]] || 'work') + ' being made';
+  if (st.answering) return '<strong>In line</strong> · after the answer being written';
+  return '<strong>Starting</strong>';
+}
 function showProgress(w) {
   const isTask = S.tasks.has(w.id);
   if (!S.pending) $('#sleep').classList.remove('on');   // a job that waits for this one keeps its notice (Run now instead, Cancel)
@@ -34,7 +44,7 @@ function showProgress(w) {
     frameOn(j.body.width / j.body.height);
     $('#ph').style.display = '';
     finalImg.classList.remove('on', 'instant'); finalImg.style.opacity = 0;
-    if (j.status === 'queued') label = j.queue > 0 ? `<strong>Queued</strong> · ${j.queue} ahead` : '<strong>Starting</strong>';
+    if (j.status === 'queued') label = lineOn() ? waitWord(j.queue, j.state) : j.queue > 0 ? `<strong>Queued</strong> · ${j.queue} ahead` : '<strong>Starting</strong>';
     else if (p.stage === 'sampling' && p.total) { pct = 8 + 82 * (p.completed || 0) / p.total; label = `<strong>${j.kind === 'vid_gen' ? 'Rendering' : 'Developing'}</strong> · step ${Math.min(p.total, (p.completed || 0) + 1)} of ${p.total}`; }
     else if (p.stage === 'vae_decode' || p.stage === 'encoding') { pct = 95; label = '<strong>Finishing</strong>'; }
     else if (j.status === 'generating') { pct = 6; label = j.mode === 'edit' ? '<strong>Studying your image</strong>' : '<strong>Reading your prompt</strong>'; }
@@ -59,9 +69,10 @@ function showProgress(w) {
     if (t.kind === 'cad') { label = `<strong>Modeling</strong> · ${esc(t.progress || 'Starting')}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; return; }
     if (t.kind === 'clip') { const pc = Math.round((+t.pct || 0) * 100); label = `<strong>Clipping</strong> · ${esc(plainProgress(t.progress) || 'Starting')}${pc > 0 ? ' · ' + pc + '%' : ''}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; renderClipJob(t); return; }
     label = `<strong>${t.label}</strong>`;
+    if (['waiting', 'loading'].includes(t.stage)) { label = waitWord(t.queue, t.stage); pct = 4; }
     const say = plainProgress(t.progress);
     if (say) { if (say.toLowerCase() !== String(t.label).toLowerCase()) label += ' · ' + esc(say); }
-    else if (t.stage && !['starting', 'speaking', 'upscaling'].includes(t.stage)) label += ' · ' + esc(t.stage);
+    else if (t.stage && !['starting', 'speaking', 'upscaling', 'waiting', 'loading'].includes(t.stage)) label += ' · ' + esc(t.stage);
   }
   $('#bar').classList.add('on'); $('#bar').style.width = pct + '%';
   $('#hud').classList.add('on'); $('#hudText').innerHTML = label;
@@ -774,16 +785,32 @@ $('#lbView').addEventListener('touchend', e => {
 /* ---------------- misc ---------------- */
 function renderQueue() {
   const q = $('#queue'); q.innerHTML = '';
+  // On the engine room's list every waiting one can be put first, or taken off.
+  const now = (it, id) => {
+    if (!lineOn()) return;
+    const b = el('button', 'now', 'Run now'); b.type = 'button'; b.title = 'Put this one first. What is being made now starts over after it.';
+    b.onclick = async () => { b.disabled = true; try { await api.jobNow(id); } catch (e) { if (e.status !== 404) toast(e.message, 'error'); } };
+    it.append(b);
+  };
+  const a = activeWork();
+  if (a && lineOn() && S.st.parked && (a.state === 'waiting' || a.stage === 'waiting')) { const it = el('div', 'qitem'); it.append(el('span', null, a.title || a.body.prompt)); now(it, a.id); q.append(it); }
   for (const j of S.jobs.values()) {
     if (j.id === S.activeId) continue;
-    const it = el('div', 'qitem'); it.append(el('span', null, j.body.prompt));
+    const it = el('div', 'qitem'); it.append(el('span', null, j.body.prompt)); now(it, j.id);
     const x = el('button'); x.type = 'button'; x.setAttribute('aria-label', 'Remove from queue'); x.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.onclick = async () => { try { await api.cancel(j.id); } catch (e) { toast(e.message, 'error'); } };
     it.append(x); q.append(it);
   }
   for (const t of S.tasks.values()) {
     if (t.id === S.activeId) continue;
-    const it = el('div', 'qitem'); it.append(el('span', null, `${t.label}: ${t.title}`)); q.append(it);
+    const it = el('div', 'qitem'); it.append(el('span', null, `${t.label}: ${t.title}`));
+    if (lineOn() && IN_LINE.includes(t.kind)) {
+      now(it, t.id);
+      const x = el('button'); x.type = 'button'; x.setAttribute('aria-label', 'Remove from queue'); x.innerHTML = IC.x;
+      x.onclick = async () => { x.disabled = true; try { await api.taskCancel(t.id); } catch (e) { if (e.status !== 404) toast(e.message, 'error'); } };
+      it.append(x);
+    }
+    q.append(it);
   }
 }
 function buildIdeas() {
