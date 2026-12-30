@@ -8,6 +8,7 @@ use windows::{
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
         Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
+        Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumePathNameW},
         System::{
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
             Power::{PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest},
@@ -292,6 +293,19 @@ pub fn end_program(p: &Program) -> bool {
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "Scripts\\python.exe";
 /// What this computer calls itself.
+/// Which disk a folder is on (or will be), and how much of it is free for this user.
+pub fn space(folder: &std::path::Path) -> Option<(String, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    let at = folder.ancestors().find(|p| p.exists())?;
+    let wide: Vec<u16> = at.as_os_str().encode_wide().chain([0]).collect();
+    let mut volume = [0u16; 512];
+    let mut free = 0u64;
+    unsafe {
+        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None).ok()?;
+        GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut volume).ok()?;
+    }
+    Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free))
+}
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
 
 #[cfg(test)]
