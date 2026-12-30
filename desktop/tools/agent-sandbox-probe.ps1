@@ -5,12 +5,12 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions
 $P = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'probe.json')))
 $fails = 0
-function Try-It([scriptblock]$b) { try { & $b | Out-Null; return $true } catch { return $false } }
+function Try-It([scriptblock]$b) { $script:why = ''; try { & $b | Out-Null; return $true } catch { $script:why = $_.Exception.GetBaseException().GetType().Name + ': ' + $_.Exception.GetBaseException().Message; return $false } }
 function Want($expect, $name, [scriptblock]$b) {
     $ok = Try-It $b
     $good = ($expect -eq 'allow') -eq $ok
     if (-not $good) { $script:fails++ }
-    "$(if ($good) { 'PASS' } else { 'FAIL' })  $expect  $name"
+    "$(if ($good) { 'PASS' } else { 'FAIL' })  $expect  $name$(if (-not $good -and $script:why) { " ($script:why)" })"
 }
 $x = "northstar-probe-$([guid]::NewGuid().ToString('N').Substring(0, 8)).txt"
 function WriteDel($dir) { $f = Join-Path $dir $x; [IO.File]::WriteAllText($f, 'probe'); Remove-Item -LiteralPath $f -Force }
