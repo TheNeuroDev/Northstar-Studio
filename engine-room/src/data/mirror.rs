@@ -91,11 +91,11 @@ impl Data {
     /// The old file and the store both have something new (the program ended before the old file was written, and then the old gateway went
     /// on alone). The old file was last, so it counts; when the store has messages that it lacks, they stay as a chat of their own.
     pub fn keep_other_version(&self, t: &Connection, id: &str, file: &Value) -> Res<bool> {
-        let rows = t.query_row("SELECT shown FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| r.get(0)).optional()?;
-        let ours = super::chats::branch(t, rows.flatten())?;
+        let Some((row, shown)) = t.query_row("SELECT n, shown FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get::<_, i64>(0)?, r.get(1)?))).optional()? else { return Ok(false) };
+        let ours = super::chats::branch(t, shown)?;
         let theirs: Vec<Option<&str>> = file.get("messages").and_then(Value::as_array).into_iter().flatten().map(|m| m.get("id").and_then(Value::as_str)).collect();
         if ours.iter().all(|(_, id, _)| id.is_some() && theirs.contains(&id.as_deref())) || ours.len() <= theirs.len() && ours.iter().all(|m| m.1.is_none()) { return Ok(false); }
-        let other = format!("c_kept{:x}", now());
+        let other = format!("c_kept{:x}r{row}", now()); // many can come in the same millisecond
         t.execute("UPDATE chats SET id = ?3, head = json_set(head, '$.id', ?3, '$.title', coalesce(json_extract(head, '$.title'), '') || ' (other version)') WHERE owner = ?1 AND id = ?2", (ME, id, &other))?;
         self.behind(t, &format!("chats/{other}"))?;
         self.notice(format!("{id} was changed in two places at once. Both are kept: the other one is called \"(other version)\"."));

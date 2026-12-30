@@ -155,3 +155,23 @@ fn after_thirty_days_the_old_files_forget_it_too() {
     d.begin().unwrap();
     assert_eq!((d.gallery().unwrap().len(), d.counts().unwrap()["chats"].as_i64()), (2, Some(0)));
 }
+/// Many chats at once: each other version gets a number of its own, and the start doesn't fail.
+#[test]
+fn thirty_chats_that_changed_on_both_sides() {
+    let h = home();
+    let d = moved(&h);
+    for i in 0..30 {
+        let id = format!("c_both{i:04}");
+        d.save_chat(chat(&id, &["one", "store"]).to_string().as_bytes()).unwrap();
+        let mut c = chat(&id, &["one"]);
+        c["messages"].as_array_mut().unwrap().push(json!({ "id": "other", "role": "user", "text": "old gateway" }));
+        h.write(&format!("Chats/{id}.json"), c.to_string());
+    }
+    for i in 0..30 { d.behind(&d.db().unwrap(), &format!("chats/c_both{i:04}")).unwrap(); } // as if the program ended before it wrote any of them
+    drop(d);
+    let d = h.open();
+    d.begin().unwrap();
+    let list: Value = serde_json::from_str(&d.chat_list().unwrap()).unwrap();
+    assert_eq!((list["chats"].as_array().unwrap().len(), list["chats"].as_array().unwrap().iter().filter(|c| c["title"] == "Made up (other version)").count()), (61, 30));
+    current(&d);
+}
