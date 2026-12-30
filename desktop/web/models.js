@@ -7,7 +7,7 @@
 // server's sign of life, every 20 seconds) and 'up' (true or false: the stream stands). A stream that says nothing for 45 seconds is dead
 // and is opened again. Nothing is open while nobody listens or the page is hidden. A server without the stream (404) is asked once each
 // time that somebody starts to listen or the page is shown again.
-window.Live = typeof Live !== 'undefined' ? Live : (() => {
+window.Live = window.Live || (() => {
   const QUIET = 45000, fns = new Map(), last = new Map();
   let es = null, heard = new Set(), quiet = 0, later = 0, tries = 0, known = false, up = null;
   const tell = (k, v) => { last.set(k, v); for (const f of [...(fns.get(k) || [])]) try { f(v); } catch (e) { console.error(e); } };
@@ -168,10 +168,10 @@ const Models = (() => {
   // While the sheet is open: the stream instead of asking. A download that ended brings new files, so the lists are read again.
   function watch(on) {
     for (const f of offs) f(); offs = []; live = null; Down.line(true); if (!on) return;
-    offs = [Live.on('downloads', v => {
+    offs = [window.Live.on('downloads', v => {
       const now = v && Array.isArray(v.list) ? v.list : [], was = live || []; live = now; clearTimeout(poll); Down.draw(now);
       if (now.some(d => d.state === 'done' && was.some(x => x.id === d.id && x.state !== 'done'))) load();
-    }), Live.on('up', Down.line)];
+    }), window.Live.on('up', Down.line)];
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && sheet.open && !live) load(); });
   // A model is often several files (split parts, a vision file, an image model's text encoder and VAE), so files are

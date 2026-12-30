@@ -81,7 +81,7 @@ const Suggest = (() => {
       if (id === null) { going.delete(key); paintAll(); return true; }   // it was here already
       g.id = id || ''; g.at = Date.now();
     } catch (e) { going.delete(key); paintAll(); toast(e.message, 'error', 6000); return false; }
-    if (g.id && !off && window.Live) off = Live.on('downloads', v => { list = v && v.list || []; check(); });
+    if (g.id && !off && window.Live) off = window.Live.on('downloads', v => { list = v && v.list || []; check(); });
     setTimeout(check, 8100); paintAll(); return true;
   }
   // key: what it gets, the same one in every list. text: "Download", "Get" or "Try anyway".

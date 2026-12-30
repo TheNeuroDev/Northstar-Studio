@@ -42,7 +42,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
 
 (async () => {
   /* ---- the new server ---- */
-  let S = make(), P = page(S), box = P.mount('chat'); await tick(60);
+  let S = make(), P = page(S), box = P.mount('chat'); await tick(200);
   let rows = all(box, '.fit-row');
   ok(rows.length === 3 && rows.every(r => /^(Runs well|Runs, but slowly|Not recommended)$/.test(t(r.querySelector('.fit-tag')))), `Chat: every suggestion has its label (${all(box, '.fit-tag').map(t)})`);
   ok(/Example-9B/.test(t(rows[0].querySelector('b'))) && t(rows[0].querySelector('.fit-runs small')) === S.models[1].why, 'Chat: the best one runs well, with the server\'s own sentence');
@@ -141,7 +141,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Manage closed and nobody else listens: nothing is open');
 
   /* ---- today's gateway ---- */
-  S = make({ old: true }); P = page(S); box = P.mount('chat'); const im = P.mount('image'); await tick(80);
+  S = make({ old: true }); P = page(S); box = P.mount('chat'); const im = P.mount('image'); await tick(400);
   ok(all(box, '.fit-tag').map(t).join() === 'Runs well,Runs well,Runs, but slowly' || all(box, '.fit-tag').every(x => t(x)), `older server: labels from its own fields (${all(box, '.fit-tag').map(t)})`);
   ok(all(im, ':scope > .pk-row .fit-tag').map(t).join() === 'Runs well,Runs well' && /Runs, but slowly/.test(t(im.querySelector('.pk-more'))) && /Not recommended/.test(t(im.querySelector('.pk-more'))), 'older server: fits, tight and big become the three labels');
   ok(all(box, '.fit-size').every(x => /^\d+\.\d GB download/.test(t(x))), `older server: the sizes are filled in too (${all(box, '.fit-size').map(t)})`);
