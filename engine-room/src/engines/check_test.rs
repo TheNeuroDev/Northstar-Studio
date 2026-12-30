@@ -398,3 +398,13 @@ async fn codes_model_stays_longer_between_two_questions() {
     ms(1200).await;
     assert!(m.e.talks.busy(None));
 }
+/// Now means now: a slow load for something else is not waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_for_now_ends_the_load_of_another() {
+    let m = room(json!({ "image": { "load_ms": 60_000 } }));
+    m.ask(1, "fast").await;
+    m.until("loading", |s| s.stage == Stage::Loading).await;
+    m.e.want(Need::Voice, true, None).await;
+    m.until("the voice", |s| s.stage == Stage::Ready && s.loaded == Some(Need::Voice)).await;
+    assert_eq!(m.job(1), State::Waiting, "and that one waits on");
+}
