@@ -12,7 +12,8 @@ struct Me { what: &'static str, key: String, home: PathBuf, born: Instant, jobs:
 impl Me {
     fn set(&self, name: &str) -> Value { std::fs::read(self.home.join("stand-in.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| v.get(self.what).and_then(|w| w.get(name)).or(v.get(name)).cloned().unwrap_or_default()).unwrap_or_default() }
     fn ms(&self, name: &str, usual: u64) -> u64 { self.set(name).as_u64().unwrap_or(usual) }
-    fn note(&self, t: &str) { let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.home.join("stand-in.log")).unwrap(); writeln!(f, "{} {} {t}", self.what, std::process::id()).unwrap(); }
+    /// The whole line at once: two that write at the same moment would tear each other's apart, and a test would miss one.
+    fn note(&self, t: &str) { let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.home.join("stand-in.log")).unwrap(); f.write_all(format!("{} {} {t}\n", self.what, std::process::id()).as_bytes()).unwrap(); }
     fn dies(&self, when: &str) { if self.set("die") == when { self.note("dies"); eprintln!("error: made up trouble during {when}"); std::process::exit(9); } }
 }
 fn wav(seconds: u32) -> Vec<u8> { let n = 8000 * seconds; let mut b = b"RIFF".to_vec(); b.extend((36 + n).to_le_bytes()); b.extend(b"WAVEfmt "); b.extend(16u32.to_le_bytes()); b.extend([1, 0, 1, 0]); b.extend(8000u32.to_le_bytes()); b.extend(8000u32.to_le_bytes()); b.extend([1, 0, 8, 0]); b.extend(b"data"); b.extend(n.to_le_bytes()); b.resize(44 + n as usize, 128); b }
@@ -67,13 +68,11 @@ fn talk(me: &Me, w: &mut TcpStream, ask: &Value) -> std::io::Result<()> {
     me.note("answers");
     let (n, each) = (me.ms("words", 5), me.ms("word_ms", 20));
     if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": "a title" } }] })); }
-    // Gone before the first word counts too: on a Mac the first write to a closed connection fails, elsewhere the second.
-    let gone = |e: std::io::Error| { me.note("hung up"); e };
-    write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n").map_err(gone)?;
+    write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")?;
     let mut chunk = |t: String| -> std::io::Result<()> { write!(w, "{:x}\r\n{t}\r\n", t.len())?; w.flush() };
     for i in 0..n {
         if i == 2 { me.dies("answer"); }
-        if let Err(e) = chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": format!("word{i} ") } }] }))) { return Err(gone(e)); }
+        if let Err(e) = chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": format!("word{i} ") } }] }))) { me.note("hung up"); return Err(e); }
         std::thread::sleep(Duration::from_millis(each));
     }
     chunk("data: [DONE]\n\n".into())?;
