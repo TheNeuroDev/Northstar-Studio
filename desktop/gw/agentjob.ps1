@@ -161,7 +161,7 @@ function Tick-AgentJob {
             if ((Get-Date) -lt $j.nextPoll) { return }
             $j.nextPoll = (Get-Date).AddSeconds(1)
             $st = Status
-            if ($script:Parked) { $j.wait = 'the GPU was freed on purpose; load any model to let it run'; return }
+            if ($script:Parked -or ($EngineRoom -and (Inside-State)['stopped'])) { $j.wait = 'the GPU was freed on purpose; load any model to let it run'; return }
             if (($script:Switch -and $script:Switch.stage -notin 'done', 'error') -or $st.busy -gt 0 -or $st.answering -gt 0 -or $st.clip) { $j.wait = 'for other GPU work to finish'; return }
             if ($EngineRoom) { AgentJob-Stage $j 'running'; return }   # it gets in line there, and its engine is loaded when its turn comes
             if ($st.engine -eq $j.engine -and $st.ready -and (-not $j.profile -or $st.profile -eq $j.profile)) { AgentJob-Stage $j 'running'; return }

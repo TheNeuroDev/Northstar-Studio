@@ -344,6 +344,28 @@ async fn who_waits_can_take_it_back() {
     for _ in 0..2 { assert_eq!(m.gateway("POST", "/job", ask.clone()).await.1["id"], "j_agent0001"); }
     assert_eq!(m.get("/api/v1/jobs").await.1["jobs"].as_array().unwrap().len(), 2);
 }
+/// The card was freed, and pictures wait. What the old gateway asks for (Clip, Voice chat, Code's agent) is no press of a person: the line
+/// stays stopped, whatever the ask says about itself. A press in the page starts it.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_persons_press_starts_a_line_that_was_stopped() {
+    let m = room(json!({ "job_ms": 60_000 })).await;
+    m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("one")).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "it runs", |v| v["status"] == "generating").await;
+    m.post("/gw/unload", json!({ "force": true })).await;
+    m.until("/api/v1/engines", "free", |v| v["stage"] == "off" && v["stopped"] == true).await;
+    let starts = m.did("starts");
+    for more in [json!({}), json!({ "holder": "clip" }), json!({ "force": true }), json!({ "holder": "agent", "again": true }), json!({ "page": "p1", "person": true })] {
+        let mut ask = json!({ "engine": "code" });
+        ask.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        assert_eq!(m.gateway("POST", "/use", ask.clone()).await.1["is"], "no", "{ask}");
+    }
+    m.gateway("POST", "/job", json!({ "id": "j_agent0001", "kind": "image", "ask": picture("for the agent"), "meta": { "profile": "fast", "mode": "create" } })).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let now = m.get("/api/v1/engines").await.1;
+    assert!(now["stopped"] == true && now["stage"] == "off" && m.did("starts") == starts, "{now}");
+    m.post("/gw/use", json!({ "engine": "image", "profile": "fast", "page": "p1" })).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "it goes on", |v| v["status"] == "generating").await;
+}
 /// A program (or a phone on a bad line) that sends half a question and stops: the model is not kept for it.
 #[tokio::test(flavor = "multi_thread")]
 async fn half_a_question_holds_nothing() {
