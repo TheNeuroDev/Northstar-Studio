@@ -51,7 +51,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          cargo test --locked --test engines --no-run
+          cargo build --locked --example stand_in && cargo test --locked --test engines --no-run
           bad=0
           for i in $(seq 30); do cargo test -q --locked --test engines > out.txt 2>&1 || { bad=$((bad + 1)); echo "== $i"; grep -v "^$" out.txt | cut -c1-1500 | tail -60; }; [ $bad = 3 ] && break; done
           rm out.txt; exit $bad
