@@ -66,6 +66,7 @@ async fn all_kinds_of_work_one_after_the_other_whoever_asks() {
     assert_eq!((&of(3)[0]["mode"], &of(3)[0]["model"], &of(3)[0]["parent"]), (&json!("upscale"), &json!("up4 8x"), &json!("x-0")));
     assert_eq!((&of(4)[0]["voice"], &of(4)[0]["model"]), (&json!("Default"), &json!("Chatterbox Turbo")));
     assert_eq!((&of(5)[0]["prompt"], &of(5)[0]["lyrics"], &of(5)[0]["duration"], &of(5)[0]["seed"]), (&json!("calm"), &json!("la la"), &json!(12.0), &json!("5")));
+    m.quiet().await; // the store has it a moment before the others hear of it
     assert_eq!(m.events().iter().filter(|e| e.starts_with("made")).count(), 6);
     #[cfg(target_os = "linux")]
     assert!(both.lock().unwrap().is_empty(), "two engines at once: {:?}", both.lock().unwrap());
