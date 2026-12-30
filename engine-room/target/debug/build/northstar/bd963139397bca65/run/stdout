@@ -1,0 +1,3 @@
+cargo:rustc-env=NORTHSTAR_COMMIT=02b63e9
+cargo:rerun-if-changed=../.git/HEAD
+cargo:rerun-if-changed=../.git/index

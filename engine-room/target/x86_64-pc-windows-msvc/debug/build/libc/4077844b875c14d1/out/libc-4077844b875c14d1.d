@@ -1,0 +1,13 @@
+/home/claude/northstar-studio/engine-room/target/x86_64-pc-windows-msvc/debug/build/libc/4077844b875c14d1/out/libc-4077844b875c14d1.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/macros.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/common/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/ucrt/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/primitives.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/windows/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/windows/msvc/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/types.rs
+
+/home/claude/northstar-studio/engine-room/target/x86_64-pc-windows-msvc/debug/build/libc/4077844b875c14d1/out/liblibc-4077844b875c14d1.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/macros.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/common/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/ucrt/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/primitives.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/windows/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/windows/msvc/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/types.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/macros.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/common/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/new/ucrt/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/primitives.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/windows/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/windows/msvc/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.192/src/types.rs:
