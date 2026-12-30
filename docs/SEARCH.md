@@ -14,7 +14,7 @@ Off by default. When it's on, Chat and Code search the web through a search engi
 
 1. On the host computer, in PowerShell: `powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-search.ps1`. It installs SearXNG (a pinned commit) in its own Python 3.11 environment and the Tor Expert Bundle, checks both downloads against their SHA-256, then runs a self-test: one search, and one page through Tor that `check.torproject.org` confirms is Tor. About 200 MB in `C:\Northstar\Engine\search`. Needs uv (`setup-audio.ps1` installs it). `-Remove` deletes it.
 2. Chat settings or Code > Settings > **Web search** > **Private web search** on. Turning it on asks first ("Leave private mode?").
-3. Code: press **Restart workspace** once, so OpenCode picks up the new tools.
+3. If Code is running, press **Restart Code** under the switch (a reply in progress stops). Until then Code keeps its usual web search, and the page says it is not private yet.
 
 ## How it works
 

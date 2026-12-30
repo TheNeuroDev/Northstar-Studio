@@ -13,7 +13,7 @@
 #   1. core       the engine folder <Folder>\Engine with this repo's desktop\ copied into it, its logs, secrets, models
 #                 and image-models folders, and the Studio, Chats and Code folders beside it. Everything is in <Folder>.
 #                 An older setup's C:\AI (a plain folder or a link) is used as it is, so an update never moves it.
-#   2. engines    the newest Windows CUDA 12 builds of llama.cpp (Chat, Code) and stable-diffusion.cpp (Image), with
+#   2. engines    Windows CUDA 12 builds of llama.cpp (Chat, Code: the newest) and stable-diffusion.cpp (Image), with
 #                 their CUDA runtime, checked against the SHA-256 GitHub lists for each file
 #   3. tools      uv (Python manager) and ffmpeg (tools\install-ffmpeg.ps1), used by voice, music and Clip
 #   4. audio      voice and music engines (tools\setup-audio.ps1); their models are picked in setup's Your Studio step
@@ -40,11 +40,13 @@ $Utf8 = New-Object Text.UTF8Encoding($false)
 function Select-ReleaseAsset($assets, [string]$pattern) {
     @($assets | Where-Object { $_.name -match $pattern } | Sort-Object { $_.name.Length }) | Select-Object -First 1
 }
-# Engines Northstar downloads: the newest release of each, Windows x64, CUDA 12 (CUDA 13 builds need a newer driver).
+# Engines Northstar downloads, Windows x64, CUDA 12 (CUDA 13 builds need a newer driver): the newest release, or the one in
+# 'tag'. stable-diffusion.cpp has a tag because later releases (from 2026-11-24) have no /sdcpp/v1/models/load and
+# /sdcpp/v1/upscale, which Northstar uses for every picked model and for Upscale. Move it only together with gw\engines.ps1.
 $Engines = @(
     [ordered]@{ name = 'llama.cpp'; repo = 'ggml-org/llama.cpp'; dir = 'llama.cpp'; exe = 'llama-server.exe'; check = '--version'
                 main = '^llama-.*-bin-win-cuda-?12[\d.]*-x64\.zip$'; runtime = '^cudart-llama-bin-win-cuda-?12[\d.]*-x64\.zip$' },
-    [ordered]@{ name = 'stable-diffusion.cpp'; repo = 'leejet/stable-diffusion.cpp'; dir = 'sd'; exe = 'sd-server.exe'; check = '--help'
+    [ordered]@{ name = 'stable-diffusion.cpp'; repo = 'leejet/stable-diffusion.cpp'; dir = 'sd'; exe = 'sd-server.exe'; check = '--help'; tag = 'master-1117-0d71f96'
                 main = '^sd-.*-bin-win-cuda-?12[\d.]*-x64\.zip$'; runtime = '^cudart-sd-bin-win-cu(da-?)?12[\d.]*-x64\.zip$' }
 )
 # Skip names: "clip,code" arrives as one string from Install.cmd, several from PowerShell.
@@ -84,7 +86,13 @@ function Get-Json($url) {
 }
 # The newest release of $repo with an asset that matches $pattern: @{ rel; main }, or $null. GitHub's "latest" alone is
 # not enough: llama.cpp's is a version number (v1.2.0) without Windows builds, which are on its numbered builds (b12939).
-function Find-Release([string]$repo, [string]$pattern) {
+# With $tag: that release and no other.
+function Find-Release([string]$repo, [string]$pattern, [string]$tag = '') {
+    if ($tag) {
+        $rel = Get-Json "https://api.github.com/repos/$repo/releases/tags/$tag"
+        $main = Select-ReleaseAsset $rel.assets $pattern
+        return $(if ($main) { @{ rel = $rel; main = $main } } else { $null })
+    }
     $rel = Get-Json "https://api.github.com/repos/$repo/releases/latest"
     $main = Select-ReleaseAsset $rel.assets $pattern
     if ($main) { return @{ rel = $rel; main = $main } }
@@ -196,8 +204,8 @@ else {
         if (Test-Path -LiteralPath "$dir\$($e.exe)") { Result $e.name 'ok' 'already installed (kept)'; continue }
         $tmp = Join-Path $env:TEMP "northstar-$($e.dir)-$(Get-Random)"
         try {
-            $found = Find-Release $e.repo $e.main
-            if (-not $found) { throw "$($e.name)'s last releases have no Windows CUDA 12 build. docs\INSTALL.md step 4 says how to add one by hand." }
+            $found = Find-Release $e.repo $e.main $e.tag
+            if (-not $found) { throw "$($e.name)$(if ($e.tag) { " $($e.tag) has" } else { "'s last releases have" }) no Windows CUDA 12 build. docs\INSTALL.md step 4 says how to add one by hand." }
             $rel = $found.rel; $main = $found.main
             $rt = Select-ReleaseAsset $rel.assets $e.runtime
             New-Item -ItemType Directory -Force -Path "$tmp\main", "$tmp\rt", $dir | Out-Null

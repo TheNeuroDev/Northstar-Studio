@@ -61,8 +61,8 @@ function applyView(v) {
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
   requestAnimationFrame(setTopH);
-  if (v === 'chat') { Chat.show(); }
-  if (v === 'code') { Code.load(); VoiceControl.tick(); }
+  if (v === 'chat') V.data = Chat.show();   // V.data: the view's own list is in (main.js waits for it before the loading screen goes)
+  if (v === 'code') { V.data = Code.load(); VoiceControl.tick(); }
   if (v === 'studio') { layoutStage(); window.scrollTo({ top: 0 }); }
 }
 // A click on Studio / Chat / Code. Every view opens right away: Generate, a chat message or a Code prompt loads the model
@@ -88,21 +88,22 @@ function isSwitchingTo(v) {
 // Loads the model Chat or Code needs. Asks first when that would stop something, unless force.
 async function startLoad(v, force) {
   const st = S.st, n = VIEW_NEED[v];
-  const L = V.load = { view: v, state: 'loading', t0: Date.now(), error: null, retryAt: 0, sawSwitch: false };
+  const L = V.load = { view: v, force, state: 'loading', t0: Date.now(), error: null, retryAt: 0, sawSwitch: false };
   clearInterval(V.loadTimer); V.loadTimer = setInterval(renderLoad, 1000);
   if (!force && !isSwitchingTo(v)) {
     // Leaving Chat stops the answer it is writing (one stray tap used to cut it off).
-    if (v === 'code' && onLlm(st) && !(st.same_model && st.code_loaded !== false) && (Chat.streaming || st.answering)) L.state = 'ask';
+    if (v === 'code' && onLlm(st) && !(st.same_model && st.code_loaded !== false) && (Chat.streaming || st.answering || st.clip)) L.state = 'ask';
     if (st && (st.busy || S.jobs.size + S.tasks.size) && !onLlm(st)) L.state = 'ask';
   }
   renderLoad();
   if (L.state === 'ask') return;
   try {
-    // Asked for and nothing in the way (or confirmed): take the GPU from whatever runs.
-    const r = await api.use(n.engine, n.profile, true);
+    // Only a confirmed "Stop it and load" (force) may stop a job. The status above can be seconds old, so the gateway has the last word.
+    const r = await api.use(n.engine, n.profile, force);
     if (r && r.ready) await refreshStatus();
   } catch (e) {
     if (e.status === 409 && /switching/i.test(e.message)) L.retryAt = Date.now() + 2500;
+    else if (e.status === 409 && ['media-busy', 'mesh-job', 'agent-job'].includes(e.data && e.data.error)) L.state = 'ask';
     else { L.state = 'error'; L.error = e.message; }
   }
   pollStatusSoon(); renderLoad();
@@ -122,9 +123,9 @@ function renderLoad() {
       if (switching()) L.sawSwitch = true;
       if (sw && sw.stage === 'error' && L.sawSwitch) { L.state = 'error'; L.error = sw.error; }
       // The desktop was busy switching to something else: ask again once it is done.
-      else if (!switching() && L.retryAt && Date.now() > L.retryAt) { startLoad(v, true); return; }
+      else if (!switching() && L.retryAt && Date.now() > L.retryAt) { startLoad(v, L.force); return; }
       // Another Code model was picked while the last one was loading: load that one now.
-      else if (!switching() && L.sawSwitch && v === 'code' && st.engine === 'code' && st.ready && st.code_loaded === false) { startLoad(v, true); return; }
+      else if (!switching() && L.sawSwitch && v === 'code' && st.engine === 'code' && st.ready && st.code_loaded === false) { startLoad(v, L.force); return; }
       // Loaded, then taken over by another device: stop saying "loading".
       else if (!switching() && L.sawSwitch && !L.retryAt && Date.now() - L.t0 > 15000) { V.load = L = null; }
     }
@@ -136,11 +137,11 @@ function renderLoad() {
       const s = switching() ? sw.elapsed : L ? Math.round((Date.now() - L.t0) / 1000) : 0; if (s > 1) secs = s + ' s';
       if (queued) no = ["Don't send", cancelLoad];
     } else if (state === 'ask') {
-      text = L.text || (onLlm(st) ? `Chat is still writing an answer. Loading ${model} stops it.` : `Studio is still making something. Loading ${model} stops it.`);
+      text = L.text || (onLlm(st) && st.clip ? `A clip job is still running. Loading ${model} stops it.` : onLlm(st) ? `Chat is still writing an answer. Loading ${model} stops it.` : `Studio is still making something. Loading ${model} stops it.`);
       go = ['Stop it and load', L.run || (() => startLoad(v, true))]; no = ['Not now', cancelLoad];
     } else if (state === 'error') {
       text = `Couldn't load ${model}. ` + (plainError((L ? L.error : sw.error) || '') || 'The model did not load.');
-      go = ['Try again', () => startLoad(v, true)]; if (queued) no = ["Don't send", cancelLoad];
+      go = ['Try again', () => startLoad(v, false)]; if (queued) no = ["Don't send", cancelLoad];
     } else {
       const other = st.engine && st.engine !== 'off' && runName(st) !== VIEW_COPY[v].name && !(onLlm(st) && st.same_model) ? ` and stops ${runName(st)}` : '';
       text = `${model} isn't loaded. Sending a message loads it first${other}.`;

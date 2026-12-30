@@ -156,7 +156,7 @@ function Handle($ctx) {
             $mt = Mesh-Running; [IO.File]::WriteAllText("$($mt.status_file).cancel", 'cancel'); $mt.cancelAt = Get-Date; Log "mesh $($mt.id): cancelled, the GPU was needed"
         }
         $script:Parked = $false
-        if ($engine -ne 'image') { $profile = $null } elseif (-not $profile) { $profile = 'turbo' }
+        if ($engine -ne 'image') { $profile = $null } elseif (-not $profile -and $Profiles.Contains('turbo')) { $profile = 'turbo' }   # no profile asked for (Upscale): setup's models have other names
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
         $st = Status
         $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
@@ -164,7 +164,6 @@ function Handle($ctx) {
         if (-not $busySwitch -and $engine -in 'talk', 'llm' -and $st.talk_ready -and $st.engine -eq 'llm') { Send-Json $ctx 200 @{ ok = $true; ready = $true }; return }
         $toLlm = $engine -in 'llm', 'code', 'talk', 'freefall'   # Talk reloads the Chat model, so it needs no "switch away from Chat?" ask
         if ($st.llm -and -not $toLlm -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'llm-busy'; status = $st }; return }
-        if ($toLlm -and $st.busy -gt 0 -and $st.engine -notin 'llm', 'code', 'freefall' -and -not $data['force']) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
         # OpenCode is (re)starting on its own right now: both would start it. The page asks again in a moment.
         if ($engine -eq 'code' -and (Test-CodeApplying)) { Send-Json $ctx 409 @{ error = 'Still switching: the workspace is starting. Try again in a moment.' }; return }
         if ($engine -in 'llm', 'code' -and -not $busySwitch -and $st.engine -in 'llm', 'code' -and (Engine-Ready 'llm')) {
@@ -177,6 +176,10 @@ function Handle($ctx) {
                 Send-Json $ctx 200 @{ ok = $true; ready = $true }; return
             }
         }
+        # A running job is never stopped unless the person says so (force): another engine, or another model for Chat and
+        # Code, takes the GPU from it. The page waits and asks again, with a "Run now instead" button. The image engine's own
+        # models don't count: it finishes its jobs before it changes model.
+        if (-not $data['force'] -and ($toLlm -or $st.engine -ne $engine) -and (Gpu-Jobs $st.engine) -gt 0) { Send-Json $ctx 409 @{ error = 'media-busy'; status = $st }; return }
         if ($busySwitch) {
             if ($script:Switch.engine -eq $engine -and $script:Switch.profile -eq $profile) { Send-Json $ctx 202 @{ ok = $true; switching = $true }; return }
             Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return

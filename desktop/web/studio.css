@@ -57,7 +57,8 @@
 
 /* toggles */
 .toggles { display: flex; flex-direction: column; gap: 8px; }
-.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; color: var(--muted); }
+/* relative: the hidden checkbox stays inside its row. Without it, giving it focus scrolled the whole Code window out of its frame. */
+.toggle { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; color: var(--muted); }
 .toggle[hidden] { display: none; }
 .toggle > span:first-child { min-width: 0; }
 .toggle b { display: block; color: var(--text); font-weight: 550; font-size: 13.5px; line-height: 1.3; }

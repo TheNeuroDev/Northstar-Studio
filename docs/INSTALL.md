@@ -43,8 +43,8 @@ Download release builds, unzip, and copy **all** files from the zip into the fol
 | Engine | From | Into | Must exist |
 |---|---|---|---|
 | llama.cpp, Windows x64 **CUDA 12** build (plus the matching `cudart` zip if the build asks for it) | github.com/ggml-org/llama.cpp/releases | `C:\Northstar\Engine\llama.cpp\` | `llama-server.exe` |
-| stable-diffusion.cpp, Windows x64 **CUDA 12** build | github.com/leejet/stable-diffusion.cpp/releases | `C:\Northstar\Engine\sd\` | `sd-server.exe` |
-Pick the newest release whose asset names say `win`, `x64` and `cuda12`/`cu12`. If the sd.cpp release has no `sd-server.exe`, say so and ask the user (it may need a newer release or a build). Check: `& C:\Northstar\Engine\llama.cpp\llama-server.exe --version` and `& C:\Northstar\Engine\sd\sd-server.exe --help` both print without a missing-DLL error.
+| stable-diffusion.cpp **master-1117-0d71f96**, Windows x64 **CUDA 12** build and its `cudart` zip | github.com/leejet/stable-diffusion.cpp/releases/tag/master-1117-0d71f96 | `C:\Northstar\Engine\sd\` | `sd-server.exe` |
+llama.cpp: pick the newest release whose asset names say `win`, `x64` and `cuda12`/`cu12`. stable-diffusion.cpp: use the release named here, not a newer one. Releases from 2026-11-24 on dropped the calls Northstar loads a picked model and upscales with. Check: `& C:\Northstar\Engine\llama.cpp\llama-server.exe --version` and `& C:\Northstar\Engine\sd\sd-server.exe --help` both print without a missing-DLL error.
 
 ### Step 5. Choose and install models
 **Research first, don't copy.** Follow `docs/INSTALL-MODELS.md` section 2: ask the user about hardware and priorities, search the web for the current best options per slot, filter by runtime support / VRAM fit / license, present 2-3 candidates with trade-offs, let the user choose. Then download from the model's official or trusted repository (check sizes), write `C:\Northstar\Engine\config\chat-model.json` and `code-model.json` from the `*.example.json` files, and write `C:\Northstar\Engine\config\models.json` from `models.example.json` for any image models (INSTALL-MODELS section 3). `tools\download-gguf.ps1` downloads the GGUF files you chose (resumable).
@@ -121,7 +121,7 @@ Only for users who deploy or back up from another Windows PC.
 ### Known sharp edges for installers
 - Older setups keep the engine at `C:\AI` (a plain folder or a link to `C:\Northstar\Engine`). That still works: every script uses the folder it is in, and `Install.cmd` updates `C:\AI` in place when it holds Northstar. Never delete a link with a recursive delete (it can delete the real folder).
 - The first image or music load is slow (model load); the loading screen is normal.
-- Image mode starts the model named under `preload` in `C:\Northstar\Engine\config\models.json`, and the gateway's profiles come from the same file. Without it, image mode fails with a message saying so.
+- Image mode loads the profile that was picked (setup adds profiles to `C:\Northstar\Engine\config\models.json`). `preload` in that file is optional: a model sd-server already loads at start. With no profile, no `preload` and no upscaler, image mode says that there is no image model yet.
 - Port 8080 is avoided on purpose; Northstar uses 1240, 1234, 8099, 4096, 4097, 8001, 8002, 8003, 8443.
 
 ## Uninstall

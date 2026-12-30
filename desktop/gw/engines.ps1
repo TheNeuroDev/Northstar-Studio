@@ -271,7 +271,13 @@ function Tick-Switch {
                 if ($code -eq 200) { $cur.stage = 'done'; Log "profile $($cur.profile) loaded in $([int]$age)s"; return }
                 $body = $r.Content.ReadAsStringAsync().Result
                 if ($code -eq 409 -and $age -lt 900) { $cur.task = $null; $cur.retryAt = (Get-Date).AddSeconds(3); return }  # jobs still running
+                # sd-server lists the model files when it starts: one downloaded since is unknown to it until it looks again (once).
+                if ($code -eq 400 -and $body -match 'unknown model' -and -not $cur.refreshed) {
+                    $cur.refreshed = $true; [void]$Http.PostAsync("$Sd/sdcpp/v1/models/refresh", (JsonBody @{})); $cur.task = $null; $cur.retryAt = (Get-Date).AddSeconds(1); return
+                }
                 $msg = try { ($Json.DeserializeObject($body))['error'] } catch { $body }
+                # stable-diffusion.cpp dropped models/load (and upscale) on 2026-11-24: scripts\install.ps1 pins the last release that has them.
+                if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and run Install.cmd again: it gets the version that works" }
                 $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed ($code): $body"
             } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)" }
         }

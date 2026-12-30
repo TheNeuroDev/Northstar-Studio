@@ -4,7 +4,7 @@
 #   llm    llama-server with the model named in chat-model.json                      127.0.0.1:8099   (Chat)
 #          or, with "llmEngine": "magnitude" in northstar.json, Magnitude (its own port) behind tools\magnitude-bridge.ps1 on 8099
 #   code   llm + OpenCode web workspace (thread folders: paths.json 'code')                        127.0.0.1:4096
-#   image  sd-server (preloads the model in $ImgArgs; Northstar loads other profiles on demand)       127.0.0.1:1234
+#   image  sd-server (preloads the model in $ImgArgs, if any; Northstar loads the profiles on demand)       127.0.0.1:1234
 #   voice  voice server (desktop\audio\voice_server.py)  127.0.0.1:8002
 #   music  music engine REST API (setup-audio.ps1)      127.0.0.1:8001
 #   talk   Talk mode: the voice server first, then the Chat model beside it (llama.cpp fits it into the VRAM
@@ -48,7 +48,7 @@ $OcSys = "$env:ProgramData\opencode"
 $ImgExe   = "$root\sd\sd-server.exe"
 $ImgPort  = 1234
 $ImgDir   = "$root\image-models"
-# The image model sd-server preloads comes from C:\Northstar\Engine\config\models.json ("preload": diffusion_model, vae, llm, paths
+# The image model sd-server preloads, if any, comes from C:\Northstar\Engine\config\models.json ("preload": diffusion_model, vae, llm, paths
 # relative to image-models; see config\models.example.json and docs/INSTALL-MODELS.md). --model-dir lets the Northstar
 # gateway load other profiles at runtime; --hires-upscalers-dir provides the ESRGAN upscaler for /sdcpp/v1/upscale.
 $ModelsCfg = Get-ModelsCfg
@@ -278,9 +278,9 @@ function Sync-AgentRules($cs, $dir) {
     $shellRule = if ($cs.bash -eq 'allow') { '- Shell commands run without asking. Keep them few, stay in the project folder, and never delete anything outside it.' }
                  else { '- Shell commands ask the user first. Keep them few.' }
     # The user may not read code: every command comes with plain words in the chat (setting 'explain', on by default).
-    # OpenCode's approve/deny card shows only the command, so the reply text is the only place; Sync-OcPlugins
-    # installs the plugin that enforces it.
-    if ($cs.explain) { $shellRule += "`n- Right before each shell command, tell the user in one or two plain sentences what it does, what it changes on`n  their computer, and whether it uses the internet. Write them as normal reply text, not only in your thinking:`n  Northstar refuses a shell command that comes without them." }
+    # OpenCode's approve/deny card shows only the command, so the reply text is the only place. It is a request, never a
+    # condition: a command without the words still reaches the card (a plugin used to refuse it, and small models got stuck).
+    if ($cs.explain) { $shellRule += "`n- Right before each shell command, tell the user in one or two plain sentences what it does, what it changes on`n  their computer, and whether it uses the internet. Write them as normal reply text, not only in your thinking." }
     $fenceRule = if ($cs.fence) { "- Work only inside the current project folder (the folder this session was opened in). Create every file`n  there, in sub-folders if useful. Never read, write or list anything outside it." }
                  else { "- Create new files inside the current project folder. You may read and change files elsewhere on this computer only`n  when the user asks for it." }
     if ($cs.fence -and (Get-AgentSandbox)) { $fenceRule += "`n- You run as the Windows user $AgentUser. Windows lets you change only the projects in the Code folder (and any`n  folders the user added in Code > Settings > Advanced); everything else is blocked on purpose. Don't try to get`n  around it: if a task needs another folder, tell the user where to add it." }
@@ -413,15 +413,13 @@ function Sync-OcSkills($dir) {
 }
 # Northstar's OpenCode plugins (tools\northstar-*.js), copied into the config folder's plugins\ (OpenCode loads every
 # .js there; a policy lets only these run). OpenCode loads plugins when it starts, so returns $true when one changed.
-#   northstar-shell-explain.js: a shell command runs only after plain words the user can see (house rule above;
-#   removed when the user turns the 'explain' setting off).
 #   northstar-loop.js: the loop breaker (setting 'loopguard'); its limits go to northstar-loop.json in the config folder.
 function Sync-OcPlugins($cs, $dir) {
     $lim = [ordered]@{ reads = $cs.loop_reads; compactions = $cs.loop_compactions } | ConvertTo-Json   # read at each check: no restart needed
     [IO.File]::WriteAllText((Join-Path $dir 'northstar-loop.json'), $lim, (New-Object Text.UTF8Encoding $false))
     $dir = Join-Path $dir 'plugins'
     $changed = $false
-    $want = @{ 'northstar-shell-explain.js' = [bool]$cs.explain; 'northstar-loop.js' = [bool]$cs.loopguard; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
+    $want = @{ 'northstar-loop.js' = [bool]$cs.loopguard; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
     $want['northstar-search.js'] = [bool](Get-SearchSettings).enabled   # Private web search's web_search and web_fetch tools
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.js' -File -ErrorAction SilentlyContinue)) {
         if (-not $want.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force; $changed = $true }   # only Northstar's own
@@ -518,7 +516,7 @@ function Sync-OpenCodeConfig {
     $allow = { param($a, $on) [ordered]@{ action = $a; resource = '*'; effect = $(if ($on) { 'allow' } else { 'deny' }) } }
     # Permissions: OpenCode applies the last rule that matches, and this file's come after a project's.
     $perm = New-Object System.Collections.ArrayList
-    $ss = Get-SearchSettings
+    $ss = Get-SearchSettings; $script:OcSearch = Get-SearchCodeSig $ss
     if ($ss.enabled) {
         # Private web search (config\search.json, off by default): OpenCode's own search (an outside service) and its page
         # reads are off, and Northstar's web_search and web_fetch tools (tools\northstar-search.js) go through SearXNG and
@@ -544,7 +542,6 @@ function Sync-OpenCodeConfig {
     foreach ($p in @(@('provider.use', '*', 'deny'), @('provider.use', 'northstar', 'allow'), @('plugin.use', '*', 'deny'), @('mcp.use', '*', 'deny'))) {
         [void]$pol.Add([ordered]@{ action = $p[0]; resource = $p[1]; effect = $p[2] })
     }
-    if ($cs.explain) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-shell-explain.js'); effect = 'allow' }) }
     if ($cs.loopguard) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-loop.js'); effect = 'allow' }) }
     foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     if ($ss.enabled) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-search.js'); effect = 'allow' }) }
@@ -561,7 +558,13 @@ function Sync-OpenCodeConfig {
         providers = $om.providers
         instructions = @((Join-Path $dir 'northstar-rules.md'))
         # The chat's summary: written when the context is full, or ahead of time (then it misses the work done since).
-        compaction = [ordered]@{ background = (-not $cs.freshsummary) }
+        # buffer: OpenCode's own reserve is a flat 16,000 tokens from a 32,000 context up, half of a 32,768 one, so it
+        # compacted at 16,768. Here about 8,000 stay free for the summary and any thinking: 25% at 32,768, down to OpenCode's
+        # own 15% from about 54,000 (and below 32,000, where OpenCode uses 15% itself). keep: the newest messages left word for word next to the summary. OpenCode's
+        # 15,000 would nearly fill a small context again right after a compaction, so at most 15% of the context.
+        compaction = [ordered]@{ background = (-not $cs.freshsummary)
+            buffer = "$(if ($cfg.ctx -lt 32000) { 15 } else { [math]::Max(15, [math]::Min(25, [math]::Ceiling(819200 / $cfg.ctx))) })%"
+            keep = [ordered]@{ tokens = [int][math]::Min(15000, [math]::Floor($cfg.ctx * 0.15)) } }
         skills = $skills.paths
         mcp = [ordered]@{ servers = $b.mcp }
         permissions = $perm.ToArray()
@@ -682,6 +685,7 @@ function Start-OpenCode {
         Start-ScheduledTask -TaskName $(if ($how -eq 'agent') { $AgentTask } else { $AgentTaskOwner })
     }
     [IO.File]::WriteAllText("$logs\opencode-launch.txt", $how)
+    [IO.File]::WriteAllText("$logs\opencode-search.txt", [string]$script:OcSearch)   # set by Sync-OpenCodeConfig, which runs before every start
     # Only report a restart once the workspace answers.
     for ($i = 0; $i -lt 60 -and -not (Test-Listening $CodePort); $i++) { Start-Sleep -Milliseconds 500 }
     if (-not (Test-Listening $CodePort)) { Fail "OpenCode did not start (see $log)" }
@@ -765,7 +769,9 @@ switch ($Mode) {
     'image' {
         Ensure 'image' $ImgPort {
             if (-not (Test-Path $ImgExe)) { Fail "sd-server not found at $ImgExe" }
-            if (-not $ModelsCfg.preload.diffusion_model) { Fail "no image model configured: copy desktop\config\models.example.json to $root\config\models.json and set preload (see docs/INSTALL-MODELS.md)" }
+            # A preloaded model is optional: sd-server starts empty and the gateway loads the profile that was picked (setup only
+            # adds profiles). Nothing at all to run: say so instead of starting an engine that can't do anything.
+            if (-not $pre.diffusion_model -and -not $ModelsCfg.profiles.Count -and -not (Get-ChildItem "$ImgDir\upscale_models\*.done" -ErrorAction SilentlyContinue)) { Fail 'no image model yet: pick one in Manage' }
         } { Start-Detached "`"$ImgExe`" $ImgArgs" "$logs\sd-server.log" }
     }
     'voice' {

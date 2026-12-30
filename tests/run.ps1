@@ -61,6 +61,8 @@ if ($Layer -eq 'fast') {
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'phone and laptop access: Tailscale status, links, saved tailnet name, who may start a step (remote_test.ps1)' { & $ps 'remote_test.ps1' }
     Step 'Studio model picks: Image, Edit, Upscale and Video on canned search answers, what a pick writes to models.json (picker_test.ps1)' { & $ps 'picker_test.ps1' }
+    Step 'A model picked in setup runs on a fresh install: profile, engine start, load (image_start_test.ps1)' { & $ps 'image_start_test.ps1' }
+    Step 'A model is switched on however long its download takes (long_download_test.ps1)' { & $ps 'long_download_test.ps1' }
     Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
@@ -91,9 +93,9 @@ if ($Layer -eq 'fast') {
     if ($searchPy) { Step 'Private web search helper: settings, blocked addresses, page text, key, limits (search_helper_test.py)' { & $searchPy (Join-Path $PSScriptRoot 'search_helper_test.py') } }
     else { Write-Host '== skipped search_helper_test.py: no Python found' }
     Step 'Private web search settings: off and Tor by default, bad values fall back (search_settings_test.ps1)' { & $ps 'search_settings_test.ps1' }
+    Step 'A running job is never stopped by itself: another engine waits, only force takes the GPU (gpu_busy_test.ps1)' { & $ps 'gpu_busy_test.ps1' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }
-        Step 'Code shell commands need plain words first (shell_explain_test.js)' { & node (Join-Path $PSScriptRoot 'shell_explain_test.js') }
         Step 'Code loop breaker: refuses re-reads, stops a stuck run (loop_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'loop_plugin_test.js') }
         Step 'Code remember tool saves to shared memory (memory_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'memory_plugin_test.js') }
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
@@ -110,8 +112,10 @@ if ($Layer -eq 'fast') {
         Step 'Chat microphone types what you say (dictate_logic_test.js)' { & node (Join-Path $PSScriptRoot 'dictate_logic_test.js') }
         Step 'Phone tab bar stays put while iOS rubber-bands the page (tabbar_pin_test.js)' { & node (Join-Path $PSScriptRoot 'tabbar_pin_test.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
+        if ($hasPw) { Step 'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone (page_start_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_start_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
+        if ($hasPw) { Step 'A new job waits for the running one, with Run now instead, desktop + phone (gpu_wait_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_wait_e2e.js') } }
         if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }
         if ($hasPw) { Step 'Studio with no model, one or several, per mode, Edit switch (model_states_e2e.js)' { & node (Join-Path $PSScriptRoot 'model_states_e2e.js') } }
         if ($hasPw) { Step 'Video tab follows its model: fps, frames, Quality, starting image, desktop + phone (video_tab_e2e.js)' { & node (Join-Path $PSScriptRoot 'video_tab_e2e.js') } }
@@ -122,6 +126,7 @@ if ($Layer -eq 'fast') {
         if ($hasPw) { Step 'Studio card titles and labels stay on one line in a narrow composer (studio_titles_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_titles_e2e.js') } }
         if ($hasPw) { Step 'Layouts: phone, tablet (half-screen window), desktop, and the Size setting (tablet_layout_e2e.js)' { & node (Join-Path $PSScriptRoot 'tablet_layout_e2e.js') } }
         if ($hasPw) { Step 'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone (code_edit_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_edit_e2e.js') } }
+        if ($hasPw) { Step 'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone (code_settings_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_settings_e2e.js') } }
         if ($hasPw) { Step 'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
         if ($hasPw) { Step 'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone (setup_e2e.js)' { & node (Join-Path $PSScriptRoot 'setup_e2e.js') } }
         if ($hasPw) { Step 'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone (cost_e2e.js)' { & node (Join-Path $PSScriptRoot 'cost_e2e.js') } }

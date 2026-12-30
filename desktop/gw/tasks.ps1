@@ -19,6 +19,14 @@ function Running-Work {
     }
     return ,$out.ToArray()
 }
+# How many jobs hold or wait for the GPU: pictures and videos (queued ones too), upscales, speech, songs, clips. Another engine
+# would stop them, so /gw/use asks first. Not downloads and imports (no GPU), nor a CAD part (the Chat model's own ask covers it).
+# $engine: the one running now. Pictures and videos count only while it is the image engine: once that was stopped or crashed they are
+# lost, but stay in $Pending for up to an hour (Poll-Pending), and nothing should wait for them.
+function Gpu-Jobs([string]$engine) {
+    $n = if ($engine -eq 'image') { @($Pending.Values | Where-Object { [string]$_.status -notin 'completed', 'failed', 'cancelled' }).Count } else { 0 }
+    return $n + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -in 'upscale', 'voice', 'music', 'clip' }).Count
+}
 function New-Task($kind, $extra) {
     $t = @{ id = (NewId $kind); kind = $kind; status = 'running'; stage = 'starting'; started = Get-Date
             http = $null; entry = $null; error = $null; nextPoll = [DateTime]::MinValue
@@ -50,11 +58,21 @@ function Http-Error($r) {
     return "HTTP $([int]$r.StatusCode) $body"
 }
 
+# A model of several files is switched on when its last file ends, by counting the files (Use-FinishedModel,
+# Finish-PickerInstall, Finish-AudioPick). So a finished file stays in $Tasks while another one of its pick still downloads.
+function Dl-GroupRuns($t) {
+    if ($t.kind -ne 'model') { return $false }
+    foreach ($k in 'group', 'picker', 'apicker') {
+        $g = [string]$t[$k]
+        if ($g -and @($Tasks.Values | Where-Object { $_.status -eq 'running' -and [string]$_[$k] -eq $g }).Count) { return $true }
+    }
+    return $false
+}
 function Tick-Tasks {
     foreach ($id in @($Tasks.Keys)) {
         $t = $Tasks[$id]
         if ($t.status -ne 'running') {
-            if (((Get-Date) - $t.finished).TotalMinutes -gt 30) { $Tasks.Remove($id) }
+            if (((Get-Date) - $t.finished).TotalMinutes -gt 30 -and -not (Dl-GroupRuns $t)) { $Tasks.Remove($id) }
             continue
         }
         try {

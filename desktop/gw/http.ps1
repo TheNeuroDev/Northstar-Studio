@@ -107,6 +107,14 @@ function Send-Page($ctx) {
         param($x) $f = Join-Path $Web $x.Groups[1].Value
         if (Test-Path -LiteralPath $f -PathType Leaf) { "$($x.Value)?v=$(Asset-Hash $f)" } else { $x.Value }
     })
+    # Your color and the page's settings go inside the page, so its first paint is already yours. As a script of its own
+    # (/gw/ui.js, still there for a page saved earlier) they came last, and a phone showed the plain colors until then.
+    try {
+        $cfg = Get-PageConfig
+        $js = (ConvertTo-Json -InputObject $cfg -Depth 12 -Compress).Replace('<', '\u003c')   # no "</script>" from a model's name
+        $html = $html.Replace('<script src="/gw/ui.js"></script>', "<script>window.NORTHSTAR_UI = $js;</script>")
+        if ([string]$cfg.brand.accent -match '^#[0-9a-fA-F]{6}$') { $html = $html.Replace('<html lang="en">', "<html lang=`"en`" data-accent style=`"--accent:$($cfg.brand.accent)`">") }   # as setAccent does (core.js)
+    } catch { Log "page settings: $_" }   # the page then asks /gw/ui.js itself
     $b = $Utf8.GetBytes($html)
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $etag = '"' + ([BitConverter]::ToString($sha.ComputeHash($b), 0, 8) -replace '-', '').ToLower() + $(if ($b.Length -ge $GzMin -and (Accepts-Gzip $ctx)) { '-gz' }) + '"' } finally { $sha.Dispose() }   # Send gzips it: another tag than the plain copy

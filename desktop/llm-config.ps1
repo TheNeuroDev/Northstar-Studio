@@ -262,7 +262,7 @@ function Get-ModelsCfg {
 #                              address itself can carry what it read to that site)                  default true
 #   bash       'ask'|'allow'   shell commands ask the user first, or run without asking             default 'ask'
 #                              ('allow' also lets commands reach files outside the project: the fence only covers file tools)
-#   explain    true|false      the agent must explain each shell command in plain words first     default true
+#   explain    true|false      the agent is asked to explain each shell command (never blocks one)  default true
 #   fence      true|false      the agent stays in the Code folder. With the agent user set up (tools\setup-agent-user.ps1)
 #                              Windows enforces it for everything the agent runs, shell included; without it only the
 #                              file tools are fenced (external_directory). Off = the agent runs as you        default true
@@ -498,6 +498,9 @@ function Get-SearchSettings {
     }
     return $s
 }
+# What of these settings Code's OpenCode is started with ('usual' = its own web search). mode.ps1 notes it at each start in
+# logs\opencode-search.txt, so the page can say where the running workspace really searches (gw\search.ps1).
+function Get-SearchCodeSig($s) { if ($s.enabled) { "private preview=$([bool]$s.preview) fetch=$([bool]$s.fetch)" } else { 'usual' } }
 function Save-SearchSettings($s) {
     $f = Get-SearchSettingsPath
     [IO.File]::WriteAllText("$f.tmp", $LlmSer.Serialize($s), (New-Object Text.UTF8Encoding $false))

@@ -15,5 +15,13 @@ buildComposer(); buildFilters(); layoutStage();
 }
 // clip-ai.js (Clip > Instructions for AI) builds on these
 window.NorthstarKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor };
-tickStatus();
+// The loading screen (#splash) stays until this page shows your own things: the first status answer, then what the open
+// view lists. A gateway that is off or slow doesn't hold it: the page says so itself, and it never stays past 8 s from opening the page.
+(async () => {
+  const until = Math.max(8000, performance.now() + 2000), inTime = p => Promise.race([Promise.resolve(p).catch(() => {}), sleep(until - performance.now())]);
+  await inTime(tickStatus());
+  while (!S.st && !S.downN && performance.now() < until) await sleep(100);   // opened in the background: status is asked once it shows
+  await inTime(Promise.all([V.data, S.galleryIn]));
+  $('#splash').classList.add('done');
+})();
 if (UI.setup) Setup.open();   // first start (gw\setup.ps1)

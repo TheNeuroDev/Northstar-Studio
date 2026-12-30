@@ -33,6 +33,8 @@
 </head>
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
+<!-- Shown first, in your color, until your own data is in (main.js). Goes by itself if a script fails (base.css). -->
+<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></div>
 
 <div class="shell">
   <nav class="siderail" id="siderail" aria-label="Sections">
@@ -764,7 +766,7 @@
             <div class="ag-addons">
               <div class="ag-addons-head"><span><b>Advanced</b><small>Safety switches. The red ones are dangerous: read what they do first.</small></span></div>
               <div class="toggles">
-                <label class="toggle"><span><b>Explain every shell command</b><small>The agent says in plain words what a command does before you approve it. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Explain every shell command</b><small>Asks the agent to say in plain words what a command does before it runs. A command that comes without them is not blocked. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
                 <label class="toggle danger"><span><b id="agNoFenceTitle">Let file tools work outside the project</b><small id="agNoFenceNote">Dangerous. The agent's file tools can read and edit files anywhere on this computer. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
                 <label class="toggle danger" id="agAdminRow" hidden><span><b>Give the agent administrator rights</b><small id="agAdminNote">Most dangerous. With the switch above on, the agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.</small></span><input type="checkbox" id="agAdmin"><span class="switch"></span></label>
                 <label class="toggle danger" id="agFetchFreeRow"><span><b>Open web pages without asking</b><small>Dangerous. The agent opens pages and links without your OK. A page can carry instructions that trick it, and the address it opens can carry what it read to that site.</small></span><input type="checkbox" id="agFetchFree"><span class="switch"></span></label>
