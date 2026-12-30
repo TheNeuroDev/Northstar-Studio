@@ -9,10 +9,10 @@
 //!
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
+pub mod answers;
 pub mod chats;
 pub mod gallery;
 pub mod import;
-#[allow(dead_code)] // see mod engines in main.rs
 pub mod jobs;
 pub mod json;
 pub mod memory;
@@ -108,7 +108,7 @@ pub struct Data {
 }
 
 /// One step per version, never changed once it is out. A new version adds a step.
-const STEPS: [&str; 2] = ["
+const STEPS: [&str; 3] = ["
     CREATE TABLE owners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE devices(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, key_hash TEXT, folders TEXT NOT NULL DEFAULT '[]', seen INTEGER, off INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE chats(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, device INTEGER NOT NULL REFERENCES devices,
@@ -131,6 +131,8 @@ const STEPS: [&str; 2] = ["
     ALTER TABLE jobs ADD COLUMN place REAL NOT NULL DEFAULT 0;
     ALTER TABLE jobs ADD COLUMN ask TEXT NOT NULL DEFAULT '{}';
     CREATE INDEX jobs_state ON jobs(state);
+", "
+    CREATE TABLE answers(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, chat TEXT NOT NULL, asked INTEGER NOT NULL, ended INTEGER, body TEXT NOT NULL DEFAULT '', UNIQUE(owner, id));
 "];
 
 /// Why a database can't be used. Only the first is damage: a full disk or a busy file passes, and then the good database is still there.
@@ -214,7 +216,7 @@ impl Data {
         self.close_feed()?;
         settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
     }
-    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; self.prune_answers()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }

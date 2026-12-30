@@ -119,7 +119,7 @@ impl Keeper {
                 if busy && !force { let _ = say.send(FreeSay::Busy); return; }
                 if holder.is_none() { self.set_stopped(true).await; }
                 self.wish = None;
-                if force { self.after(After::Off); self.e.talks.stop_all(); if !mine { self.let_go(); } }
+                if force { self.after(After::Off); self.e.talks.stop_all(); if !mine && !self.holds.is_empty() { self.let_go(); } }
                 if let Some(m) = &self.moving { m.stop.cancel(); }
                 let off = self.running.is_empty() && self.moving.is_none();
                 // A job that was just stopped gives its engine back first (`worked`).
@@ -362,10 +362,13 @@ impl Keeper {
         let stage = match self.card() { Card::Off => Stage::Off, Card::Moving => match &self.moving { Some(Moving { to: Some(_), .. }) => Stage::Loading, _ => Stage::Stopping }, Card::Ready => Stage::Ready, Card::Stuck => Stage::Stuck };
         let busy = self.working.is_some() || stage == Stage::Loading || self.e.talks.now() > 0 || self.e.keep_awake.load(std::sync::atomic::Ordering::SeqCst);
         if !busy { self.awake = None; } else if self.awake.is_none() { self.awake = platform::Awake::new("Northstar is making something"); }
+        // The job at work wrote that down by itself: the list here is from before.
+        let mut line = self.line.clone();
+        if let Some(j) = self.working.as_ref().and_then(|w| line.iter_mut().find(|j| j.id == w.id)) && j.state != State::Saving { j.state = State::Running; }
         let s = Seen {
             stage, loaded: self.loaded.clone(), to: self.moving.as_ref().and_then(|m| Some((m.to.clone()?, m.since))), wish: self.wish.as_ref().map(|w| w.need.clone()),
             at: self.running.iter().map(|r| (r.name, r.at.clone())).collect::<HashMap<_, _>>(), speech_at: self.speech.as_ref().map(|r| r.at.clone()), speech: self.speech_say.clone(), models: self.running.iter().map(|r| (r.name, r.model.clone())).collect(), pids: self.running.iter().chain(&self.speech).flat_map(|r| r.pids().into_iter().map(|p| (p, r.name))).collect(),
-            same: self.same(), working: self.working.as_ref().map(|w| (w.id.clone(), w.need.clone())), holds: self.holds.clone(), stopped: self.stopped, trouble: self.trouble.clone(), line: self.line.clone(),
+            same: self.same(), working: self.working.as_ref().map(|w| (w.id.clone(), w.need.clone())), holds: self.holds.clone(), stopped: self.stopped, trouble: self.trouble.clone(), line,
         };
         self.seen.send_replace(Arc::new(s));
     }

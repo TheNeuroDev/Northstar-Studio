@@ -82,6 +82,11 @@ impl Data {
         let mut q = c.prepare_cached("SELECT body FROM gallery g WHERE owner = ?1 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'gallery' AND item = g.n) ORDER BY n DESC")?;
         Ok(q.query_map([ME], |r| r.get(0))?.collect::<Result<_, _>>()?)
     }
+    pub fn gallery_entry(&self, want: &str) -> Res<Option<Value>> {
+        let t: Option<String> = self.db()?.query_row("SELECT body FROM gallery g WHERE owner = ?1 AND id = ?2 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'gallery' AND item = g.n) ORDER BY n DESC LIMIT 1", (ME, want), |r| r.get(0)).optional()?;
+        Ok(t.and_then(|t| json::read(t.as_bytes())).map(|v| v.0))
+    }
+    pub fn gallery_count(&self) -> Res<i64> { Ok(self.db()?.query_row("SELECT count(*) FROM gallery g WHERE owner = ?1 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'gallery' AND item = g.n)", [ME], |r| r.get(0))?) }
     /// Each one is all or nothing: when one of its files can't be moved, that entry stays whole and the others still go (review
     /// problem 34). The numbers of those that went, and why the others didn't.
     pub fn delete_items(&self, ids: &[String]) -> Res<(Vec<String>, Vec<Value>)> {

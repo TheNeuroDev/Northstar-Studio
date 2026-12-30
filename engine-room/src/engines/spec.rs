@@ -106,6 +106,9 @@ impl Models {
     pub fn label(&self, name: &str) -> String { self.profile(name).map(|p| json::text(p.get("label")).to_string()).filter(|l| !l.is_empty()).unwrap_or_else(|| name.into()) }
     pub fn upscaler(&self) -> String { json::text(self.part("ui").and_then(|u| u.get("upscaler"))).to_string() }
     fn preload(&self) -> Vec<(&'static str, String)> { [("diffusion_model", "--diffusion-model"), ("vae", "--vae"), ("llm", "--llm")].into_iter().filter_map(|(k, flag)| Some((flag, json::text(self.part("preload")?.get(k)).to_string())).filter(|(_, v)| !v.is_empty())).collect() }
+    /// What the page calls the one that the engine gets at its start.
+    pub fn first(&self) -> String { if self.preload().is_empty() { return "none".into(); } Some(json::text(self.part("ui").and_then(|u| u.get("preloadProfile"))).to_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| "turbo".into()) }
+    pub fn known(&self, name: &str) -> bool { self.profile(name).is_some() || self.first() == name }
     /// This model is one that the engine gets at its start, not one that it loads afterwards.
     pub fn at_start(&self, name: &str) -> bool { self.profile(name).is_none() }
     /// What the engine is asked to load, once every file is there.

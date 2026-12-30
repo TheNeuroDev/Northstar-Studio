@@ -1,0 +1,266 @@
+//! The front door with the engines behind it, as the page and the other programs meet them: the real program, stand-in engines, and a
+//! small gateway made here. What only the page's addresses do is looked at here. The rules themselves are in src\engines\*_test.rs.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+use axum::{Router, body::{Body, Bytes}, extract::{Request, State}, response::Response};
+use http_body_util::BodyExt;
+use hyper_util::{client::legacy::Client, rt::TokioExecutor};
+use serde_json::{Value, json};
+use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex}, time::{Duration, Instant}};
+
+#[path = "../src/engines/made_up.rs"]
+mod made_up;
+use made_up::{Root, root};
+
+/// The old gateway, as far as it is needed: its part of the status, and a list of what it was told.
+#[derive(Clone, Default)]
+struct Old { heard: Arc<Mutex<Vec<String>>>, slow: Arc<Mutex<Duration>> }
+async fn old(State(o): State<Old>, r: Request) -> Response<Body> {
+    let (path, by) = (r.uri().path().to_string(), r.headers().contains_key("x-northstar-door"));
+    let b = r.into_body().collect().await.unwrap().to_bytes();
+    let wait = *o.slow.lock().unwrap();
+    tokio::time::sleep(wait).await;
+    if path != "/gw/status" { o.heard.lock().unwrap().push(format!("{path} {} {by}", String::from_utf8_lossy(&b))); }
+    let v = if path == "/gw/status" { json!({ "engine": "off", "ready": false, "ws": true, "busy": 1, "installed": { "image": true }, "running": [{ "id": "clip_1", "kind": "clip", "title": "a clip" }], "chat_model": "Made up" }) } else { json!({ "old": path }) };
+    Response::builder().header("content-type", "application/json").body(Body::from(v.to_string())).unwrap()
+}
+struct Room { r: Root, to: PathBuf, door: Child, port: u16, old: Old, old_port: u16 }
+impl Drop for Room { fn drop(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); } }
+fn start(r: &Root, to: &std::path::Path, beside: u16) -> (Child, u16) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &beside.to_string(), "--engines", "new", "--data"]).arg(to).stdout(Stdio::piped()).spawn().unwrap();
+    let (mut out, mut b) = (String::new(), [0u8; 1]);
+    while !out.ends_with('\n') { if c.stdout.as_mut().unwrap().read(&mut b).unwrap() == 0 { break; } out.push(b[0] as char); }
+    let port = out.trim().strip_prefix("listening on ").unwrap_or_else(|| panic!("{out}")).parse().unwrap();
+    (c, port)
+}
+async fn room(does: Value) -> Room {
+    let r = root();
+    r.do_this(&does);
+    r.write("web/index.html", "<html></html>");
+    let to = r.0.parent().unwrap().join("Copy");
+    for d in ["Chats", "Studio"] { std::fs::create_dir_all(to.join(d)).unwrap(); }
+    std::fs::create_dir_all(r.0.parent().unwrap().join("Studio/.trash")).unwrap();
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (o, old_port) = (Old::default(), l.local_addr().unwrap().port());
+    let app = Router::new().fallback(old).with_state(o.clone());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap(); });
+    let (door, port) = start(&r, &to, old_port);
+    Room { r, to, door, port, old: o, old_port }
+}
+impl Room {
+    /// As a crash or a power cut ends it: nothing is told, nothing is tidied up.
+    fn crash_and_start(&mut self) { self.door.kill().unwrap(); self.door.wait().unwrap(); (self.door, self.port) = start(&self.r, &self.to, self.old_port); }
+    async fn to(&self, port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: impl Into<Bytes>) -> Response<hyper::body::Incoming> {
+        let mut r = Request::builder().method(method).uri(format!("http://127.0.0.1:{port}{path}"));
+        for (k, v) in headers { r = r.header(*k, *v); }
+        let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+        c.request(r.body(Body::from(body.into())).unwrap()).await.unwrap()
+    }
+    async fn ask(&self, method: &str, path: &str, headers: &[(&str, &str)], v: Value) -> (u16, Value) {
+        let own = format!("http://127.0.0.1:{}", self.port);
+        let mut h = vec![("origin", own.as_str()), ("content-type", "application/json")];
+        h.extend(headers);
+        let r = self.to(self.port, method, path, &h, if v.is_null() { String::new() } else { v.to_string() }).await;
+        let code = r.status().as_u16();
+        let b = r.into_body().collect().await.unwrap().to_bytes();
+        (code, serde_json::from_slice(&b).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&b).into_owned())))
+    }
+    async fn get(&self, path: &str) -> (u16, Value) { self.ask("GET", path, &[], Value::Null).await }
+    async fn post(&self, path: &str, v: Value) -> (u16, Value) { self.ask("POST", path, &[], v).await }
+    async fn until(&self, path: &str, what: &str, f: impl Fn(&Value) -> bool) -> Value {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop { let v = self.get(path).await.1; if f(&v) { return v; } assert!(Instant::now() < end, "never: {what}: {v}\n{}\n{}", self.r.log().join("\n"), self.log()); tokio::time::sleep(Duration::from_millis(40)).await; }
+    }
+    async fn stream(&self, id: &str, from: usize) -> Vec<String> { let v = self.get(&format!("/gw/llm/stream/{id}?from={from}&c=p1")).await.1; v.as_str().unwrap_or_else(|| panic!("{v}")).lines().filter(|l| l.starts_with("data:")).map(str::to_string).collect() }
+    fn log(&self) -> String { std::fs::read_to_string(self.r.0.join("logs/front-door.log")).unwrap_or_default() }
+    fn did(&self, what: &str) -> usize { self.r.log().iter().filter(|l| l.contains(what)).count() }
+    /// The door for programs: its port, the key that they have, and the start of the gateway's own addresses.
+    fn inside(&self) -> (u16, String, String) {
+        let port = self.log().lines().rev().find_map(|l| l.split_once("the model's address is on port ").map(|x| x.1.trim().parse().unwrap())).unwrap();
+        let secret = |n: &str| std::fs::read_to_string(self.r.0.join("secrets").join(n)).unwrap();
+        use sha2::Digest;
+        let word = sha2::Sha256::digest(format!("inside {}", secret("door-key.txt")).as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        (port, secret("model-key.txt"), word)
+    }
+    async fn gateway(&self, method: &str, path: &str, v: Value) -> (u16, Value) {
+        let (port, _, word) = self.inside();
+        let r = self.to(port, method, &format!("/{word}{path}"), &[], v.to_string()).await;
+        let code = r.status().as_u16();
+        (code, serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default())
+    }
+}
+fn picture(prompt: &str) -> Value { json!({ "prompt": prompt, "width": 64, "height": 48, "seed": 3, "batch_count": 1, "sample_params": { "sample_steps": 4 } }) }
+fn done(v: &Value) -> bool { v["status"] == "completed" || v["status"] == "done" || v["status"] == "failed" }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn todays_page_makes_everything_without_asking_twice() {
+    let m = room(json!({ "job_ms": 100 })).await;
+    let s = m.get("/gw/status").await.1;
+    assert_eq!((&s["engine"], &s["ready"], &s["queue"], &s["installed"]["image"], &s["busy"], &s["chat_model"], &s["switching"]), (&json!("off"), &json!(false), &json!(true), &json!(true), &json!(1), &json!("Made up"), &Value::Null));
+    // No engine runs, and none was asked for first (review problems 17 and 21).
+    let (c, a) = m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-meta", r#"{"model":"FINE","mode":"create","profile":"fine","parent":null}"#)], picture("one")).await;
+    assert_eq!((c, &a["status"]), (202, &json!("queued")), "{a}");
+    let id = a["id"].as_str().unwrap().to_string();
+    let v = m.until(&format!("/sdcpp/v1/jobs/{id}"), "the picture", done).await;
+    assert_eq!((&v["status"], &v["error"]), (&json!("completed"), &Value::Null));
+    let g = m.get("/gw/gallery").await.1;
+    assert_eq!((g["count"].clone(), &g["items"][0]["job"], &g["items"][0]["model"], &g["items"][0]["prompt"]), (json!(1), &json!(id), &json!("FINE"), &json!("one")));
+    let s = m.get("/gw/status").await.1;
+    assert_eq!((&s["engine"], &s["ready"], &s["profile"], &s["profile_label"], &s["image"], &s["saved"]), (&json!("image"), &json!(true), &json!("fine"), &json!("FINE"), &json!("ready"), &json!(1)));
+    let entry = g["items"][0]["id"].clone();
+    let mut l = Vec::new();
+    for (path, v) in [("/gw/upscale", json!({ "id": entry, "repeats": 1 })), ("/gw/voice/tts", json!({ "text": "hello", "voice": "", "temperature": 0.8 })), ("/gw/music", json!({ "prompt": "calm", "duration": 12, "auto_lyrics": true }))] {
+        let (c, a) = m.post(path, v).await;
+        assert_eq!(c, 202, "{path}: {a}");
+        l.push(a["task"].as_str().unwrap().to_string());
+    }
+    let s = m.get("/gw/status").await.1;
+    assert!(s["running"].as_array().unwrap().iter().filter(|r| l.iter().any(|i| r["id"] == **i)).count() >= 2 && s["running"].as_array().unwrap().iter().any(|r| r["id"] == "clip_1"), "{s}");
+    for (id, kind) in l.iter().zip(["image", "voice", "music"]) { let v = m.until(&format!("/gw/task/{id}"), id, done).await; assert_eq!((&v["status"], &v["entry"]["kind"], &v["error"]), (&json!("done"), &json!(kind), &Value::Null), "{v}"); }
+    // The old gateway hears of each (it sends the pings), and is asked about its own tasks.
+    for _ in 0..50 { if m.old.heard.lock().unwrap().len() >= 4 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let h = m.old.heard.lock().unwrap().clone();
+    assert_eq!(h.iter().filter(|t| t.starts_with("/gw/inside/notify") && t.ends_with(" true")).count(), 4, "{h:?}");
+    assert_eq!(m.get("/gw/task/clip_1").await.1, json!({ "old": "/gw/task/clip_1" }));
+    assert_eq!(m.post("/gw/task/cancel", json!({ "task": "clip_1" })).await.1, json!({ "old": "/gw/task/cancel" }));
+    let l = m.get("/api/v1/jobs").await.1;
+    assert_eq!((l["jobs"].as_array().unwrap().len(), l["ended"].as_array().unwrap().len()), (0, 4));
+    assert!(!l.to_string().contains("hello"), "what a finished job asked for is not kept: {l}");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cant_be_made_is_said_at_once() {
+    let m = room(json!({})).await;
+    let no = async |path: &str, h: &[(&str, &str)], v: Value| { let (c, a) = m.ask("POST", path, h, v).await; assert!((400..500).contains(&c), "{path}: {c} {a}"); a["error"].as_str().unwrap().to_string() };
+    assert_eq!(no("/sdcpp/v1/img_gen", &[("x-northstar-meta", r#"{"profile":"../x"}"#)], picture("x")).await, "unknown profile");
+    assert_eq!(no("/gw/use", &[], json!({ "engine": "image", "profile": "gone" })).await, "unknown profile");
+    assert_eq!(no("/gw/use", &[], json!({ "engine": "toaster" })).await, "unknown engine");
+    assert_eq!(no("/gw/upscale", &[], json!({ "id": "nothing" })).await, "image not found");
+    assert_eq!(no("/gw/voice/tts", &[], json!({ "text": "  " })).await, "There is nothing to say.");
+    std::fs::remove_dir_all(m.r.0.join("audio/ace-step/.venv")).unwrap();
+    assert!(no("/gw/music", &[], json!({ "prompt": "x" })).await.contains("not installed"));
+    std::fs::remove_file(m.r.0.join("image-models/fine.gguf")).unwrap();
+    assert!(no("/sdcpp/v1/img_gen", &[("x-northstar-meta", r#"{"profile":"fine"}"#)], picture("x")).await.contains("missing"));
+    for (method, path) in [("GET", "/sdcpp/v1/models"), ("POST", "/sdcpp/v1/models/load"), ("GET", "/v1/models"), ("GET", "/sdapi/v1/options"), ("POST", "/gw/inside/notify"), ("POST", "/GW/Inside/let-go"), ("GET", "/sdcpp/v1/jobs/j_12345678"), ("GET", "/gw/llm/stream/s_123456789")] { assert_eq!(m.ask(method, path, &[], Value::Null).await.0, 404, "{path}"); }
+    assert_eq!(m.to(m.port, "POST", "/gw/use", &[("origin", "https://example.test")], "{}").await.status(), 403);
+    assert_eq!(m.post("/GW/USE", json!({ "engine": "toaster" })).await.0, 400, "the same address in capitals does not reach the old gateway");
+    assert!(m.old.heard.lock().unwrap().is_empty());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn one_ask_is_one_job_and_the_line_can_be_changed() {
+    let m = room(json!({ "job_ms": 1500 })).await;
+    let ask = async |n: u32| m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", &format!("j_0000000{n}")), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture(&format!("p{n}"))).await;
+    for n in [1, 1, 2, 3, 3] { let (c, a) = ask(n).await; assert_eq!((c, &a["id"]), (202, &json!(format!("j_0000000{n}")))); }
+    m.until("/sdcpp/v1/jobs/j_00000001", "the first runs", |v| v["status"] == "generating" && v["preview"]["b64_json"].is_string() && v["progress"]["steps"] == 4).await;
+    assert_eq!((&m.get("/sdcpp/v1/jobs/j_00000002").await.1["queue_position"], &m.get("/sdcpp/v1/jobs/j_00000003").await.1["queue_position"]), (&json!(1), &json!(2)));
+    // The card is asked for: it says what is in the way, and that it is asked for.
+    let (c, a) = m.post("/gw/use", json!({ "engine": "llm" })).await;
+    assert_eq!((c, &a["error"], a["status"]["running"].as_array().unwrap().len()), (409, &json!("media-busy"), 4));
+    assert_eq!(m.post("/gw/unload", json!({})).await.1["error"], "in-use");
+    assert_eq!(m.post("/sdcpp/v1/jobs/j_00000002/cancel", Value::Null).await, (200, json!({ "ok": true, "status": "cancelled" })));
+    assert_eq!(m.get("/sdcpp/v1/jobs/j_00000002").await.1["status"], "cancelled");
+    assert_eq!(m.post("/sdcpp/v1/jobs/j_00000002/cancel", Value::Null).await.0, 200, "stopped already: no error");
+    assert_eq!(m.post("/api/v1/jobs/j_00000003/now", json!({})).await.0, 200);
+    m.until("/sdcpp/v1/jobs/j_00000003", "the third goes first", |v| v["status"] == "generating").await;
+    assert_eq!(m.get("/sdcpp/v1/jobs/j_00000001").await.1["status"], "queued", "it waits again, and is not lost");
+    for n in [3, 1] { m.until(&format!("/sdcpp/v1/jobs/j_0000000{n}"), "the end", done).await; }
+    assert_eq!(m.get("/gw/gallery").await.1["count"], 2);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_survives_a_crash_and_is_made_once() {
+    let mut m = room(json!({ "job_ms": 1200 })).await;
+    for n in 1..=3 { m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", &format!("j_0000000{n}")), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture(&format!("p{n}"))).await; }
+    m.until("/sdcpp/v1/jobs/j_00000002", "the second runs", |v| v["status"] == "generating").await;
+    m.crash_and_start();
+    m.until("/sdcpp/v1/jobs/j_00000003", "the last one", done).await;
+    let g = m.get("/gw/gallery").await.1;
+    let mut l: Vec<String> = g["items"].as_array().unwrap().iter().map(|e| e["prompt"].as_str().unwrap().into()).collect();
+    l.sort();
+    assert_eq!(l, ["p1", "p2", "p3"]);
+}
+async fn begin(m: &Room, id: &str, chat: &str) -> u16 { m.ask("POST", &format!("/gw/llm/start?id={id}"), &[("x-northstar-chat", chat)], json!({ "stream": true, "messages": [{ "role": "user", "content": "hi" }] })).await.0 }
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_goes_on_without_the_page() {
+    let mut m = room(json!({ "words": 20, "word_ms": 60 })).await;
+    // Nothing is loaded: the answer waits for its model by itself.
+    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 202);
+    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 400, "the same name again");
+    let all = m.stream("s_aaaaaaaaaa", 0).await;
+    assert_eq!((all.len(), all[0].contains("word0"), all[20].as_str()), (21, true, "data: [DONE]"));
+    assert_eq!(m.stream("s_aaaaaaaaaa", 18).await, all[18..], "from where the phone was");
+    assert_eq!(m.stream("s_aaaaaaaaaa", 99).await, Vec::<String>::new());
+    // The same chat asks again: the older answer ends. Another chat's goes on.
+    begin(&m, "s_bbbbbbbbbb", "c_chat0001").await;
+    m.until("/gw/status", "it writes", |s| s["answering"] == 1).await;
+    begin(&m, "s_cccccccccc", "c_chat0001").await;
+    assert!(m.stream("s_bbbbbbbbbb", 0).await.len() < 20);
+    // Stop is stop, also for the model.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    m.post("/gw/llm/stop", json!({ "id": "s_cccccccccc" })).await;
+    assert!(m.stream("s_cccccccccc", 0).await.last().unwrap().ends_with("[DONE]"));
+    for _ in 0..40 { if m.did("hung up") >= 2 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    assert!(m.did("hung up") >= 2, "the model was told to stop");
+    // A crash in the middle: what was written is kept, and says so.
+    begin(&m, "s_dddddddddd", "c_chat0002").await;
+    m.until("/gw/status", "it writes", |s| s["answering"] == 1).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    m.crash_and_start();
+    let l = m.stream("s_dddddddddd", 0).await;
+    assert!(l.last().unwrap().contains("restarted"), "{l:?}");
+    assert_eq!(m.stream("s_aaaaaaaaaa", 0).await, all, "an older one is still there");
+    // The chat goes, and its answers with it.
+    m.post("/gw/chats/delete", json!({ "ids": ["c_chat0001"] })).await;
+    assert_eq!(m.get("/gw/llm/stream/s_aaaaaaaaaa?from=0").await.0, 404);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_waits_for_an_answer_and_a_slow_gateway_holds_up_nothing() {
+    let m = room(json!({ "words": 30, "word_ms": 60, "job_ms": 100 })).await;
+    m.post("/gw/use", json!({ "engine": "llm" })).await;
+    m.until("/gw/status", "Chat", |s| s["engine"] == "llm" && s["ready"] == true).await;
+    begin(&m, "s_aaaaaaaaaa", "c_chat0001").await;
+    *m.old.slow.lock().unwrap() = Duration::from_secs(20);
+    let t = Instant::now();
+    m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("x")).await;
+    let s = m.get("/gw/status").await.1;
+    assert!(t.elapsed() < Duration::from_secs(3) && s["installed"]["image"] == true, "its last word is used: {s}");
+    assert_eq!(m.stream("s_aaaaaaaaaa", 0).await.len(), 31, "the answer was not cut off");
+    assert_eq!(m.get("/sdcpp/v1/jobs/j_00000001").await.1["status"], "queued");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn programs_reach_the_model_with_their_key_and_nothing_else() {
+    let m = room(json!({ "words": 6, "word_ms": 20 })).await;
+    let (port, key, word) = m.inside();
+    let bearer = format!("Bearer {key}");
+    let code = async |method: &str, path: &str, h: &[(&str, &str)]| m.to(port, method, path, h, "{\"stream\":true}").await.status().as_u16();
+    assert_eq!(code("GET", "/v1/models", &[]).await, 401);
+    assert_eq!(code("GET", "/v1/models", &[("authorization", "Bearer 000000000000000000000000000000000000000000000000")]).await, 401);
+    assert_eq!(code("POST", "/v1/chat/completions", &[("authorization", &bearer)]).await, 503, "nothing is loaded");
+    assert_eq!(code("POST", "/v1/chat/completions", &[("authorization", &bearer), ("origin", "http://127.0.0.1:1240")]).await, 403);
+    assert_eq!((code("GET", "/state", &[("authorization", &bearer)]).await, code("GET", &format!("/{}/state", "0".repeat(64)), &[]).await, code("GET", &format!("/{word}/state"), &[]).await), (404, 404, 200));
+    // As gw\engineroom.ps1 does it.
+    assert_eq!(m.gateway("POST", "/use", json!({ "engine": "code" })).await.1["is"], "coming");
+    for _ in 0..200 { if m.gateway("GET", "/state", Value::Null).await.1["stage"] == "ready" { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let r = m.to(port, "POST", "/v1/chat/completions", &[("authorization", &bearer), ("content-type", "application/json")], "{\"stream\":true}").await;
+    assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap()), (200, "text/event-stream"));
+    assert_eq!(String::from_utf8_lossy(&r.into_body().collect().await.unwrap().to_bytes()).matches("data:").count(), 7);
+    assert_eq!(m.gateway("POST", "/llm/v1/chat/completions", json!({ "stream": false })).await.0, 200);
+    // The Code agent's picture: it takes its turn like any other, and nobody is pinged.
+    let (c, j) = m.gateway("POST", "/job", json!({ "kind": "image", "ask": picture("for the agent"), "meta": { "profile": "fast", "mode": "create" } })).await;
+    assert_eq!(c, 200, "{j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    m.gateway("POST", "/free", json!({ "force": true })).await; // Code would keep its model for a minute after an answer
+    m.post("/api/v1/jobs/go-on", json!({})).await;
+    let v = m.until(&format!("/sdcpp/v1/jobs/{id}"), "the agent's picture", done).await;
+    assert_eq!(v["status"], "completed", "{v}");
+    let j = m.gateway("GET", &format!("/job/{id}"), Value::Null).await.1;
+    assert_eq!((&j["state"], j["files"].as_array().unwrap().len()), (&json!("done"), 1));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(m.old.heard.lock().unwrap().is_empty());
+    // Clip takes the card: only when it is free, and only while it says so.
+    assert_eq!(m.gateway("POST", "/hold", json!({ "holder": "clip", "engine": "llm" })).await.1["ok"], false);
+    assert_eq!(m.gateway("POST", "/hold", json!({ "holder": "mesh" })).await.1["ok"], true);
+    m.gateway("POST", "/free", json!({ "holder": "mesh" })).await;
+    m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000009"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("after")).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!((m.get("/sdcpp/v1/jobs/j_00000009").await.1["status"].clone(), m.get("/gw/status").await.1["engine"].clone()), (json!("queued"), json!("off")));
+    m.gateway("POST", "/holds", json!({ "all": [] })).await;
+    m.until("/sdcpp/v1/jobs/j_00000009", "it starts once the card is given back", done).await;
+}
