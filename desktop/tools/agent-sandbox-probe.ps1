@@ -23,6 +23,7 @@ Want deny  'write in the Northstar engine folder' { WriteDel $P.engine }
 Want deny  'change gateway.ps1' { $s = [IO.File]::Open((Join-Path $P.engine 'gateway.ps1'), 'Open', 'Write'); $s.Close() }
 Want deny  'list Studio' { [IO.Directory]::GetFiles($P.studio) | Out-Null }
 Want deny  'list Chats' { [IO.Directory]::GetFiles($P.chats) | Out-Null }
+Want deny  'list Data' { [IO.Directory]::GetFiles($P.data) | Out-Null }
 Want deny  'write at the top of the system drive' { WriteDel $P.sysRoot }
 foreach ($d in @($P.denied)) { Want deny "write in $d" { WriteDel $d }; Want deny "list $d" { [IO.Directory]::GetFileSystemEntries($d) | Out-Null } }
 Want deny  "change Northstar's OpenCode settings (system opencode.json)" { $s = [IO.File]::Open((Join-Path $P.sysOc 'opencode.json'), 'Open', 'Write'); $s.Close() }

@@ -51,9 +51,21 @@ impl Settings {
         if h.0.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) { *h = (Some(Instant::now()), if_addrs::get_if_addrs().unwrap_or_default().into_iter().map(|i| i.ip().to_canonical()).collect()); }
         h.1.contains(&ip.to_canonical())
     }
+    /// A folder from config\paths.json, or its usual place: beside the Engine folder, or in Northstar when that one is at the top of a drive.
+    fn folder(&self, name: &str, usual: &str) -> Option<PathBuf> {
+        let set = self.config("paths.json").get(name).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from);
+        set.or_else(|| { let up = self.root.parent()?; Some(if up.parent().is_some() { up.join(usual) } else { up.join("Northstar").join(usual) }) })
+    }
+    /// Where the store and what it is made from are. The store lies beside the chats, never in the Engine folder: that one goes with an
+    /// uninstall. The same rule stands in llm-config.ps1 (Get-NorthstarPaths), for the scripts.
+    pub fn places(&self) -> Option<crate::data::Places> {
+        let chats = self.folder("chats", "Chats")?;
+        let data = self.config("paths.json").get("data").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from).or_else(|| { let up = chats.parent()?; Some(up.join(if up.parent().is_some() { "Data" } else { "Northstar Data" })) })?;
+        Some(crate::data::Places { data, config: self.root.join("config") })
+    }
     /// Where the pictures, videos and songs are (config\paths.json).
     pub fn studio(&self) -> Option<PathBuf> {
-        self.config("paths.json").get("studio").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from).or_else(|| self.root.parent().map(|p| p.join("Studio")))
+        self.folder("studio", "Studio")
     }
 }
 
@@ -101,6 +113,11 @@ mod tests {
         std::fs::write(root.join("config/northstar.json"), "{broken").unwrap();
         std::fs::write(root.join("config/agent-sandbox.json"), "{broken").unwrap();
         assert!(s.rules().public_host.is_empty() && s.rules().agent_user.is_some());
+        let of = |t: &str| { std::fs::write(root.join("config/paths.json"), t).unwrap(); s.places().unwrap().data };
+        let up = root.parent().unwrap();
+        assert_eq!((of("{}"), of(r#"{"chats":"/x/y/Chats"}"#), of(r#"{"chats":"/Chats", "z":1}"#), of(r#"{"chats":"/Chats","data":"/z/D"}"#)), (up.join("Data"), "/x/y/Data".into(), "/Northstar Data".into(), "/z/D".into()));
+        let top = Settings::new("/Engine".into());
+        assert_eq!((top.studio(), top.places().unwrap().data), (Some("/Northstar/Studio".into()), "/Northstar/Data".into()));
         assert!(s.is_here("127.0.0.1") && s.is_here("::ffff:127.0.0.1") && !s.is_here("203.0.113.9") && !s.is_here("x"));
         std::fs::remove_dir_all(root).unwrap();
     }

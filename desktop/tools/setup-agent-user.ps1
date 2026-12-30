@@ -4,7 +4,7 @@
 # What it does (tools\uninstall.ps1 undoes all of it):
 #   1. a standard Windows user "NorthstarAgent" ("Northstar Agent"), hidden from the sign-in screen, random password
 #      nobody knows (the scheduled task keeps it), allowed to run scheduled tasks ("log on as a batch job")
-#   2. locks Northstar's folders (engine, Studio, Chats, Code and the folder that holds them) to SYSTEM,
+#   2. locks Northstar's folders (engine, Studio, Chats, Data, Code and the folder that holds them) to SYSTEM,
 #      Administrators and you: Windows' default lets every account on the PC change folders made at the top of a drive
 #   3. the agent may change only the Code folder's projects and its own folder (<engine>\agent\home); it may read
 #      OpenCode, its config (<engine>\agent\config) and Northstar's OpenCode settings (%ProgramData%\opencode),
@@ -59,7 +59,8 @@ Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorA
 $paths = Get-NorthstarPaths
 $eng = (Get-Item -LiteralPath $NorthstarRoot).FullName
 $t = (Get-Item -LiteralPath $NorthstarRoot).Target; if ($t) { $eng = @($t)[0] }   # an older setup's C:\AI may be a junction to the real folder
-$roots = @($eng, $paths.code, $paths.studio, $paths.chats) | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') } | Select-Object -Unique
+New-Item -ItemType Directory -Force -Path $paths.data | Out-Null   # made now: a folder that comes later would be open to the agent
+$roots = @($eng, $paths.code, $paths.studio, $paths.chats, $paths.data) | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') } | Select-Object -Unique
 $parent = Split-Path $roots[0]
 if ($parent -and ($roots | Where-Object { (Split-Path $_) -ne $parent }).Count -eq 0 -and $parent.Length -gt 3 -and $parent -notlike "$env:SystemDrive\Users*") { $roots = @($parent) }
 foreach ($r in $roots) {

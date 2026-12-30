@@ -87,7 +87,7 @@ try {
     $r = Ask nsagent GET '/gw/whoami' @() 41641; Say ($r -match '\|403$') "nor does going through Tailscale's service from here" $r
 
     # Through Tailscale's own service
-    $r = Ask '' GET '/gw/whoami' @($tail, $me, $far) 41641; Say ($r -match '"login":"friend@example.test".*"who":"tailnet".*\|200$') 'a listed account comes in through Tailscale' $r
+    $r = Ask '' GET '/gw/whoami' @($tail, $me, $far) 41641; Say ($r -match '"login":"friend@example.test"' -and $r -match '"who":"tailnet"' -and $r -match '\|200$') 'a listed account comes in through Tailscale' $r
     $r = Ask '' GET '/gw/whoami' @($tail, 'Tailscale-User-Login: stranger@example.test', $far) 41641; Say ($r -match '\|403$') 'another account of the tailnet does not' $r
     $r = Ask '' GET '/gw/whoami' @($tail, $far) 41641; Say ($r -match '\|403$') 'nor a device without an account' $r
     $here = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -ne '127.0.0.1' } | Select-Object -First 1).IPAddress

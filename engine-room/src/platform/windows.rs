@@ -177,3 +177,5 @@ pub fn wait_for_end(pid: u32) {
 }
 /// A link or junction: it could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
+/// What this computer calls itself.
+pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
