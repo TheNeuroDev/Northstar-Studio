@@ -2,13 +2,13 @@
 use super::{Ends, Trace};
 use std::{ffi::c_void, net::IpAddr, path::PathBuf};
 use windows::{
+    Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
     Win32::{
-        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, LocalFree},
+        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, LocalFree, STATUS_INFO_LENGTH_MISMATCH},
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
         Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
         System::{
-            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject},
             Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
             Threading::{GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject},
@@ -92,21 +92,47 @@ fn service_pid(name: PCWSTR) -> Option<u32> {
         (ok && st.dwProcessId != 0).then_some(st.dwProcessId)
     }
 }
-/// (process, its parent, its file name), for every process. Any account may ask.
-fn processes() -> Vec<(u32, u32, String)> {
+/// The start of a row in Windows' own list of processes (SYSTEM_PROCESS_INFORMATION).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ProcessRow { next: u32, _threads: u32, _private: i64, _faults: u32, _threads_at_most: u32, _cycles: u64, created: i64, _user: i64, _kernel: i64, name_bytes: u16, _name_room: u16, name: *const u16, _priority: i32, pid: usize, parent: usize }
+struct Process { pid: u32, parent: u32, created: i64, name: String }
+/// Every process. Any account may ask, also about processes it may not open.
+fn processes() -> Vec<Process> {
     let mut out = Vec::new();
-    unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
-        let snap = Owned(snap);
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut more = Process32FirstW(snap.0, &mut e).is_ok();
-        while more {
-            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-            out.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(e.szExeFile.get(..n).unwrap_or_default())));
-            more = Process32NextW(snap.0, &mut e).is_ok();
+    let mut size = 512 * 1024u32;
+    for _ in 0..5 {
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+        let room = (buf.len() * 8) as u32;
+        let r = unsafe { NtQuerySystemInformation(SystemProcessInformation, buf.as_mut_ptr().cast(), room, &mut size) };
+        if r == STATUS_INFO_LENGTH_MISMATCH { size += 64 * 1024; continue; }
+        if r.is_err() { return out; }
+        let (start, len) = (buf.as_ptr().cast::<u8>(), room as usize);
+        let mut at = 0usize;
+        while at + size_of::<ProcessRow>() <= len {
+            let row = unsafe { start.add(at).cast::<ProcessRow>().read_unaligned() };
+            let name = if row.name.is_null() { String::new() } else { String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(row.name, usize::from(row.name_bytes / 2)) }) };
+            out.push(Process { pid: row.pid as u32, parent: row.parent as u32, created: row.created, name });
+            if row.next == 0 { break; }
+            at += row.next as usize;
         }
+        return out;
     }
     out
+}
+/// Is this process that service, or started by it? Tailscale's service starts a second tailscaled that does the work, and
+/// the SSH service a process per connection. A process number is used again after its owner ended, so a parent only counts
+/// when it is older than its child.
+fn belongs_to(pid: u32, service: PCWSTR, all: &[Process]) -> bool {
+    let Some(service) = service_pid(service) else { return false };
+    let mut at = pid;
+    for _ in 0..4 {
+        if at == service { return true; }
+        let Some(p) = all.iter().find(|p| p.pid == at) else { return false };
+        if !all.iter().any(|q| q.pid == p.parent && q.created <= p.created) { return false; }
+        at = p.parent;
+    }
+    false
 }
 
 pub fn trace(e: Ends) -> Trace {
@@ -115,19 +141,14 @@ pub fn trace(e: Ends) -> Trace {
         match pid_of(e) { Err(()) => return Trace::NotHere, Ok(Some(p)) => { pid = Some(p); break; } Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)) }
     }
     let Some(pid) = pid.filter(|p| *p != 0) else { return Trace::NoOne };
+    let all = processes();
     // By its service, not by name or account: a standard account may not read a system service's account, and anyone can
     // give a program the name tailscaled.
-    if service_pid(w!("Tailscale")) == Some(pid) { return Trace::Tailscale; }
-    let all = processes();
-    let program = all.iter().find(|p| p.0 == pid).map(|p| p.2.clone()).unwrap_or_default();
+    if belongs_to(pid, w!("Tailscale"), &all) { return Trace::Tailscale; }
+    let program = all.iter().find(|p| p.pid == pid).map(|p| p.name.clone()).unwrap_or_default();
     let id = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok().map(Owned).and_then(|h| user_of(h.0));
-    if program.eq_ignore_ascii_case("sshd.exe") && id.as_deref().is_none_or(|i| i == "S-1-5-18") && let Some(service) = service_pid(w!("sshd")) {
-        let mut at = pid; // the service itself, or one of the processes it starts per connection
-        for _ in 0..4 {
-            if at == service { return Trace::Ssh; }
-            match all.iter().find(|p| p.0 == at) { Some(p) if p.1 != 0 => at = p.1, _ => break }
-        }
-    }
+    // A tunnel that the SSH service itself carries. (Mostly its part for the signed-in user does, and that has the user's account.)
+    if id.as_deref() == Some("S-1-5-18") && belongs_to(pid, w!("sshd"), &all) { return Trace::Ssh; }
     match id { Some(id) => Trace::User { id, program }, None => Trace::Unreadable { program } }
 }
 pub fn own_user() -> Option<String> { user_of(unsafe { GetCurrentProcess() }) }
