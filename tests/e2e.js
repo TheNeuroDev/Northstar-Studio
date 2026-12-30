@@ -14,7 +14,8 @@ const SHOTS = args.includes('--shots');
 const ALL = ['image', 'upscale', 'edit', 'voice', 'music'];   // video was cut 2026-11-15
 const jobs = args.filter(a => !a.startsWith('--'));
 const run = jobs.length ? jobs : (SHOTS ? [] : ALL);
-const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
+let failed = 0;
+const log = (...a) => { if (/^FAIL/.test(a[0])) failed++; console.log(new Date().toTimeString().slice(0, 8), ...a); };
 const errors = [];
 
 async function savedCount(page) {
@@ -59,12 +60,12 @@ async function go(page, label, maxSec) {
   return it;
 }
 async function checkFile(page, it) {
-  if (!it) return;
+  if (!it) return;   // waitSaved has said why
   const r = await page.evaluate(async f => {
     const res = await fetch('/gw/file/' + f, { headers: { Range: 'bytes=0-99' } });
     return { status: res.status, range: res.headers.get('content-range'), type: res.headers.get('content-type') };
   }, it.file);
-  log(`     file ${it.file}: ${r.status} ${r.type} ${r.range || ''}`);
+  log(`${r.status === 206 ? '    ' : 'FAIL'} file ${it.file}: ${r.status} ${r.type} ${r.range || ''}`);
 }
 
 const JOBS = {
@@ -157,4 +158,5 @@ async function shots(browser) {
     }
   } finally { await browser.close(); }
   log(errors.length ? 'page errors:\n  ' + errors.join('\n  ') : 'no page errors');
-})();
+  log(failed ? `${failed} failed` : 'all ok'); process.exit(failed || errors.length ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

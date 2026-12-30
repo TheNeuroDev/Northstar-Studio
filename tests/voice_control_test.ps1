@@ -1,16 +1,15 @@
 # Voice Control's gateway side on the real gateway.ps1, from a scratch copy on a spare port with a stand-in for llama-server:
 # who gets in with the key, what the key can't do, what the page sees, and the real bridge checking in.
 #   powershell -File tests\voice_control_test.ps1 [path to python.exe]
-# Safe next to a running Northstar: own port, own folders, no leftover-process clean-up, no power sampler (like gateway_start_test.ps1).
+# Safe next to a running Northstar (scratch_gateway.ps1).
 param([string]$Python = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
 $fails = 0
 function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
-function Free-Port { $l = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); $p }
-$tmp = Join-Path $env:TEMP "ns-voice-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-$root = "$tmp\Engine"; $u8 = New-Object Text.UTF8Encoding $false; $gwProc = $null; $llm = $null; $fake = $null
-$port = Free-Port; $llmPort = Free-Port; $base = "http://127.0.0.1:$port"
+. (Join-Path $PSScriptRoot 'scratch_gateway.ps1')
+$repo = Split-Path -Parent $PSScriptRoot; $u8 = New-Object Text.UTF8Encoding $false; $g = $null; $llm = $null; $fake = $null
+$llmPort = Free-Port; $port = Free-Port; $base = "http://127.0.0.1:$port"
 $http = New-Object Net.Http.HttpClient; $http.Timeout = [TimeSpan]::FromSeconds(20)
 # One request -> @{ code; body; json }
 function Call($method, $path, $body, $headers = @{}) {
@@ -22,17 +21,6 @@ function Call($method, $path, $body, $headers = @{}) {
     return @{ code = [int]$r.StatusCode; body = $t; json = $j }
 }
 try {
-    New-Item -ItemType Directory -Force $tmp | Out-Null
-    $repo = Split-Path -Parent $PSScriptRoot
-    Copy-Item -LiteralPath "$repo\desktop" -Destination $root -Recurse
-    Get-ChildItem -LiteralPath "$root\config" -Filter '*.json' | Remove-Item
-    [IO.File]::WriteAllText("$root\config\paths.json", (@{ code = "$tmp\Code"; studio = "$tmp\Studio"; chats = "$tmp\Chats" } | ConvertTo-Json), $u8)
-    $src = [IO.File]::ReadAllText("$root\gateway.ps1"); $first = "`$ErrorActionPreference = 'Stop'"
-    $swap = [ordered]@{ '$Port   = 1240' = "`$Port   = $port"; '"http://+:$Port/"' = '"http://127.0.0.1:$Port/"'; "'http://127.0.0.1:8099'" = "'http://127.0.0.1:$llmPort'" }
-    foreach ($k in $swap.Keys) { if (-not $src.Contains($k)) { throw "gateway.ps1 no longer has: $k" }; $src = $src.Replace($k, $swap[$k]) }
-    [IO.File]::WriteAllText("$root\gateway.ps1", $src.Insert($src.IndexOf($first), "function Get-CimInstance { }`r`n"), $u8)
-    $en = [IO.File]::ReadAllText("$root\gw\energy.ps1"); [IO.File]::WriteAllText("$root\gw\energy.ps1", $en.Replace('$EnergyHandle = $EnergyPs.BeginInvoke()', ''), $u8)
-
     # Stands in for llama-server: answers with the path and body it got, and whether it saw the key.
     $llm = New-Object Net.HttpListener; $llm.Prefixes.Add("http://127.0.0.1:$llmPort/"); $llm.Start()
     $fake = [PowerShell]::Create().AddScript({ param($l) while ($l.IsListening) { try { $c = $l.GetContext()
@@ -41,11 +29,11 @@ try {
         $c.Response.ContentType = 'application/json'; $c.Response.OutputStream.Write($o, 0, $o.Length); $c.Response.Close() } catch {} } }).AddArgument($llm)
     [void]$fake.BeginInvoke()
 
-    $gwProc = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$root\gateway.ps1`"" -RedirectStandardOutput "$tmp\out.txt" -RedirectStandardError "$tmp\err.txt" -WindowStyle Hidden -PassThru
-    $up = $false; $until = (Get-Date).AddSeconds(90)
-    while (-not $up -and (Get-Date) -lt $until -and -not $gwProc.HasExited) { try { $up = (Call GET '/gw/voice-control').code -eq 200 } catch { Start-Sleep -Milliseconds 400 } }
-    Check 'the gateway starts and answers' $up
-    if (-not $up) { [IO.File]::ReadAllText("$tmp\err.txt") -split "`r?`n" | Select-Object -First 8 | ForEach-Object { "       $_" }; throw 'no gateway' }
+    # The real one's Code settings stay as they are: the rename below makes the copy rewrite its own (scratch_gateway.ps1).
+    $realOc = "$env:ProgramData\opencode"; $stamp = { @(Get-ChildItem -LiteralPath $realOc -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|' }; $ocBefore = & $stamp
+    $g = Start-ScratchGateway 'voice' @{ "'http://127.0.0.1:8099'" = "'http://127.0.0.1:$llmPort'" } @{} $port; $root = $g.root; $tmp = $g.tmp
+    Check 'the gateway starts and answers' $g.up
+    if (-not $g.up) { $g.why; throw 'no gateway' }
 
     $page = @{ Origin = $base }; $chat = '/gw/voice-control/v1/chat/completions'; $hello = '/gw/voice-control/hello'; $me = '{"name":"Test laptop","freefall":true,"version":"0.2.0","locked":false}'
     $s = (Call GET '/gw/voice-control').json
@@ -110,9 +98,9 @@ try {
         Check 'and ends when the launcher does' $gone
     } else { '  skipped the real bridge: no Python given' }
     Check 'removing the key shuts it all' ((Call POST '/gw/voice-control/key' '{"remove":true}' $page).json.key -eq $false -and (Call POST $hello $me @{ Authorization = "Bearer $k2" }).code -eq 401 -and @((Call GET '/gw/voice-control').json.computers).Count -eq 0)
+    Check 'Code''s real settings on this computer were not touched' ((& $stamp) -eq $ocBefore)
 } catch { "  FAIL stopped: $_"; $fails++ } finally {
-    if ($gwProc -and -not $gwProc.HasExited) { & taskkill.exe /PID $gwProc.Id /T /F 2>$null | Out-Null }   # only the copy started here
     if ($llm) { $llm.Close() }; if ($fake) { $fake.Stop(); $fake.Dispose() }
-    Start-Sleep -Milliseconds 500; Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    Stop-ScratchGateway $g
 }
 if ($fails) { Write-Host "voice_control_test: $fails failed"; exit 1 } else { Write-Host 'voice_control_test: all passed'; exit 0 }

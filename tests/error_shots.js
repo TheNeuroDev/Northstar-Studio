@@ -1,10 +1,10 @@
 // Phone screenshots (iPhone 13) of every error screen, against a fake gateway: no desktop, no GPU.
-//   node tests\error_shots.js     (NODE_PATH=%TEMP%\northstar-e2e\node_modules) -> tests\shots\err-*.png
+//   node tests\error_shots.js [one scenario]   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\err-*.png
 // Each scenario also checks the page shows its message and throws no script errors.
 const { chromium, devices } = require('playwright-core');
 const fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '..', 'desktop', 'web');
-const SHOTS = path.join(__dirname, 'shots'); fs.mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.SHOTS ? path.join(__dirname, 'shots') : null; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'http://northstar.test';
 const UI = { labels: { fast: 'Test Fast', slow: 'Test Slow' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']],
   steps: { fast: [4, 12, 8, ''], slow: [10, 40, 20, ''] }, engines: { voice: 'Test Voice', music: 'Test Music' },
@@ -63,8 +63,8 @@ function gateway(sc) {
     if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
     if (p === '/gw/code/models') return json({ models: [], current: null });
     if (p === '/gw/code/chats') return json({ chats: [] });
-    if (p === '/gw/energy') return json({ rate: { price_c: 18, enabled: true, count: 'work' }, today_c: 1.2, month_c: 30 });
-    if (p.startsWith('/gw/energy/details')) return json({ studio: [], chat: [], code: [], days: [] });
+    if (p === '/gw/energy') return json(require('./mock.js').energy());
+    if (p.startsWith('/gw/energy/details')) return json(require('./mock.js').energyDetails());
     if (p === '/gw/voice/voices') return json({ voices: [] });
     if (p === '/gw/llm/start') return sc.stream500 ? json({ error: 'The chat model stopped while answering (llama-server exited).' }, 502) : json({ ok: true });
     if (p.startsWith('/gw/llm/stream/')) return json({ error: 'gone' }, 500);
@@ -77,9 +77,8 @@ function gateway(sc) {
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge' });
   let fails = 0;
-  const only = process.argv[2];
   for (const sc of SCENARIOS) {
-    if (only && sc.name !== only) continue;
+    if (process.argv[2] && sc.name !== process.argv[2]) continue;
     const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
     await ctx.route('**/*', gateway(sc));
     const page = await ctx.newPage(); const errs = [];
@@ -88,8 +87,8 @@ function gateway(sc) {
     await page.goto(ORIGIN + '/' + (sc.hash || ''), { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2500);
     if (sc.steps) { try { await sc.steps(page); } catch (e) { errs.push('step: ' + String(e).slice(0, 120)); } }
-    await page.screenshot({ path: path.join(SHOTS, `err-${sc.name}.png`) });
-    const text = await page.evaluate(() => document.body.innerText);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `err-${sc.name}.png`) });
+    const text = await page.evaluate(() => document.body.innerText); if (process.env.SAY) console.log(text.split('\n').filter(l => sc.expect.test(l)).join(' | '));
     const seen = sc.expect.test(text) && !(sc.noBoot && await page.evaluate(() => document.querySelector('#boot').classList.contains('on')));
     const toast = await page.evaluate(() => [...document.querySelectorAll('.toast span')].map(s => s.textContent).join(' | '));
     const ok = seen && !errs.length;

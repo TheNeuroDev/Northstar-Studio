@@ -1,6 +1,6 @@
 // Check the page's JavaScript before a deploy: syntax errors and names that are used but never defined
 // (a renamed constant that one place still uses breaks a feature silently, only when that path runs).
-//   node scripts/check-js.js [desktop folder]     exit code 0 = fine, 1 = problems found (listed), 2 = could not check
+//   node scripts/check-js.js [desktop folder]     exit code 0 = fine, 1 = problems found (listed), 3 = only the syntax was checked
 // Uses the TypeScript compiler as a checker only (nothing is compiled or changed). It looks for TypeScript in
 // node_modules first, then in a VS Code install (which ships one). Without either it falls back to a syntax check.
 // Node and Bun scripts in desktop\tools get the syntax check only.
@@ -64,4 +64,4 @@ if (!ts) {
   try { fs.unlinkSync(shim); } catch {}
 }
 console.log(problems ? `JavaScript check: ${problems} problem(s)` : `JavaScript check: ok (${pageJs.length + toolJs.length} files${ts ? ', names checked' : ''})`);
-process.exit(problems ? 1 : 0);
+process.exit(problems ? 1 : ts ? 0 : 3);   // 3: names were not checked (tests\run.ps1 lists it as skipped)

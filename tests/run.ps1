@@ -1,20 +1,39 @@
 # One command per test layer (see AGENTS.md "Tests").
-#   powershell -ExecutionPolicy Bypass -File tests\run.ps1 fast    # no desktop, no GPU, about 1 minute. deploy.ps1 runs this.
+#   powershell -ExecutionPolicy Bypass -File tests\run.ps1 fast    # no desktop, no GPU, about 10 minutes. deploy.ps1 runs this.
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 smoke   # live site, no GPU, under a minute
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 live    # live site WITH the GPU, 10-20 minutes; only when nobody is using Northstar
 # Node tests need playwright-core: cd %TEMP%\northstar-e2e && npm i playwright-core (uses the installed Microsoft Edge).
+# With jsdom, typescript and bun beside it, nothing is skipped but 3D Models (CadQuery).
+# A test that can't run here exits with 3: it counts as skipped, is listed at the end, and fails the run on GitHub, where
+# everything it needs is installed.
 # They run on Node, Bun, or on the desktop with OpenCode's binary as Bun (no Node needed there).
 param([ValidateSet('fast', 'smoke', 'live')][string]$Layer = 'fast')
 $ErrorActionPreference = 'Continue'
 $Repo = Split-Path -Parent $PSScriptRoot
-$fails = New-Object System.Collections.ArrayList
-function Step($name, [scriptblock]$run) {
-    Write-Host "== $name"
-    $t = Get-Date
-    & $run
-    $ok = $LASTEXITCODE -eq 0
-    Write-Host ("== {0} {1} ({2}s)" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name, [int]((Get-Date) - $t).TotalSeconds)
-    if (-not $ok) { [void]$fails.Add($name) }
+$fails = New-Object System.Collections.ArrayList; $skips = New-Object System.Collections.ArrayList
+function Done($name, [int]$code, $since) {
+    Write-Host ("== {0} {1} ({2}s)" -f $(if ($code -eq 0) { 'ok  ' } elseif ($code -eq 3) { 'SKIP' } else { 'FAIL' }), $name, [int]((Get-Date) - $since).TotalSeconds)
+    if ($code -eq 3) { [void]$skips.Add($name) } elseif ($code) { [void]$fails.Add($name) }
+}
+function Step($name, [scriptblock]$run) { Write-Host "== $name"; $t = Get-Date; & $run; Done $name $LASTEXITCODE $t }
+function Skip($name, $why) { Write-Host "== SKIP $name`: $why"; [void]$skips.Add("$name ($why)") }
+# Page tests, several at a time: each has its own browser and its own fake gateway. $list: 'what it checks|file.js', ...
+function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min(3, [Environment]::ProcessorCount - 1))) {
+    $todo = New-Object System.Collections.Queue (, $list); $on = New-Object System.Collections.ArrayList; $dir = Join-Path $env:TEMP "ns-pages-$PID"; New-Item -ItemType Directory -Force $dir | Out-Null
+    while ($todo.Count -or $on.Count) {
+        while ($todo.Count -and $on.Count -lt $at) {
+            $name, $file = ([string]$todo.Dequeue()) -split '\|'; $out = Join-Path $dir $file
+            $p = Start-Process $node -ArgumentList "`"$(Join-Path $PSScriptRoot $file)`"" -RedirectStandardOutput "$out.txt" -RedirectStandardError "$out.err.txt" -NoNewWindow -PassThru; $null = $p.Handle
+            [void]$on.Add(@{ p = $p; name = "$name ($file)"; out = $out; t = Get-Date })
+        }
+        foreach ($j in @($on | Where-Object { $_.p.HasExited -or ((Get-Date) - $_.t).TotalMinutes -gt 10 })) {
+            $late = -not $j.p.HasExited; if ($late) { cmd /c "taskkill /PID $($j.p.Id) /T /F >nul 2>&1" } else { $j.p.WaitForExit() }
+            Write-Host "== $($j.name)"; Get-Content -LiteralPath "$($j.out).txt", "$($j.out).err.txt" -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+            if ($late) { Write-Host 'stopped after 10 minutes' }; Done $j.name $(if ($late) { 1 } else { $j.p.ExitCode }) $j.t; $on.Remove($j)
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
 $pw = Join-Path $env:TEMP 'northstar-e2e\node_modules'
 if (-not $env:NODE_PATH -and (Test-Path "$pw\playwright-core")) { $env:NODE_PATH = $pw }
@@ -74,10 +93,10 @@ if ($Layer -eq 'fast') {
     $vcPy = foreach ($c in @(Get-Command python -All -ErrorAction SilentlyContinue)) { if ((& $c.Source -c 'import tomllib; print(1)' 2>$null) -eq '1') { $c.Source; break } }
     Step 'Voice Control: the key, what it opens, computers checking in, on the real gateway (voice_control_test.ps1)' { & $ps 'voice_control_test.ps1' @("$vcPy" | Where-Object { $_ }) }
     if ($vcPy) { Step 'Voice Control bridge: settings, dry runs, stops on a locked screen (voice_bridge_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'voice_bridge_test.py') } }
-    else { Write-Host '== skipped voice_bridge_test.py: no Python 3.11+ found' }
-    $cadPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe'
+    else { Skip 'voice_bridge_test.py' 'no Python 3.11 or newer' }
+    $cadPy = if ($env:NORTHSTAR_CAD_PY) { $env:NORTHSTAR_CAD_PY } else { Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe' }
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
-    else { Write-Host '== skipped cad_test.py: the Model engine is not installed (tools\setup-cad.ps1)' }
+    else { Skip 'cad_test.py' 'the 3D Models engine is not installed (tools\setup-cad.ps1), or NORTHSTAR_CAD_PY' }
     # Mesh models: the runner is standard library only, so CadQuery's Python or any Python 3.8+ on PATH runs its test.
     $meshPy = if (Test-Path -LiteralPath $cadPy) { $cadPy } else { (Get-Command python -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*WindowsApps*' } | Select-Object -First 1).Source }
     if ($meshPy) {
@@ -87,12 +106,12 @@ if ($Layer -eq 'fast') {
         Step '3D Models mesh models in the gateway: config, refusals, GPU freed first, saved, cancel (mesh_gateway_test.ps1)' { & $ps 'mesh_gateway_test.ps1' }
         Step 'Voice server loads the picked Chatterbox model, language, fallbacks (voice_server_pick_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'voice_server_pick_test.py') }
     }
-    else { Write-Host '== skipped mesh_test.py, voice_server_pick_test.py and cad_mesh_e2e.js: no Python found (install the 3D Models engine or Python 3.8+)' }
+    else { Skip 'mesh_test.py, cad_progress_test.py, mesh_gateway_test.ps1, voice_server_pick_test.py, cad_mesh_e2e.js' 'no Python (install the 3D Models engine or Python 3.8+)' }
     # Private web search's helper: its own venv when installed (page fetches are then tested too), else any Python.
     $searchPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'search\.venv\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $searchPy)) { $searchPy = $meshPy }
     if ($searchPy) { Step 'Private web search helper: settings, blocked addresses, page text, key, limits (search_helper_test.py)' { & $searchPy (Join-Path $PSScriptRoot 'search_helper_test.py') } }
-    else { Write-Host '== skipped search_helper_test.py: no Python found' }
+    else { Skip 'search_helper_test.py' 'no Python' }
     Step 'Private web search settings: off and Tor by default, bad values fall back (search_settings_test.ps1)' { & $ps 'search_settings_test.ps1' }
     Step 'A running job is never stopped by itself: another engine waits, only force takes the GPU (gpu_busy_test.ps1)' { & $ps 'gpu_busy_test.ps1' }
     if ($hasNode) {
@@ -102,7 +121,7 @@ if ($Layer -eq 'fast') {
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
         Step 'Code private web_search and web_fetch tools (search_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'search_plugin_test.js') }
         Step 'Code shows the model its own tools and the add-ons'' ones, a too big add-on is searched instead (tools_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'tools_plugin_test.js') }
-        Step 'Private web search page: settings, globe button, preview, results (search_page_test.js; skipped without jsdom)' { & node (Join-Path $PSScriptRoot 'search_page_test.js') }
+        Step 'Private web search page: settings, globe button, preview, results (search_page_test.js)' { & node (Join-Path $PSScriptRoot 'search_page_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
@@ -113,39 +132,43 @@ if ($Layer -eq 'fast') {
         Step 'Chat attachments: what goes to which model, text from files and PDFs (chat_attach_test.js)' { & node (Join-Path $PSScriptRoot 'chat_attach_test.js') }
         Step 'Chat microphone types what you say (dictate_logic_test.js)' { & node (Join-Path $PSScriptRoot 'dictate_logic_test.js') }
         Step 'Phone tab bar stays put while iOS rubber-bands the page (tabbar_pin_test.js)' { & node (Join-Path $PSScriptRoot 'tabbar_pin_test.js') }
-        if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
-        if ($hasPw) { Step 'phones: the page''s bars and gaps stay small, three iPhone sizes (phone_space_e2e.js)' { & node (Join-Path $PSScriptRoot 'phone_space_e2e.js') } }
-        if ($hasPw) { Step 'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone (page_start_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_start_e2e.js') } }
-        if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
-        if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }
-        if ($hasPw) { Step 'A new job waits for the running one, with Run now instead, desktop + phone (gpu_wait_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_wait_e2e.js') } }
-        if ($hasPw) { Step 'Studio opens on its start page, desktop + phone (studio_landing_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_landing_e2e.js') } }
-        if ($hasPw) { Step 'Studio with no model, one or several, per mode, Edit switch (model_states_e2e.js)' { & node (Join-Path $PSScriptRoot 'model_states_e2e.js') } }
-        if ($hasPw) { Step 'Video tab follows its model: fps, frames, Quality, starting image, desktop + phone (video_tab_e2e.js)' { & node (Join-Path $PSScriptRoot 'video_tab_e2e.js') } }
-        if ($hasPw) { Step 'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone (voice_script_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_script_e2e.js') } }
-        if ($hasPw) { Step 'Studio top bar: mode tabs never run into the pills, phone to wide desktop (topbar_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'topbar_fit_e2e.js') } }
-        if ($hasPw) { Step 'Studio welcome: every mode names its model and its line fits the canvas (studio_hero_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_hero_e2e.js') } }
-        if ($hasPw) { Step 'Gallery viewer: page behind stays still, whole picture with details under it (viewer_scroll_e2e.js)' { & node (Join-Path $PSScriptRoot 'viewer_scroll_e2e.js') } }
-        if ($hasPw) { Step 'Studio card titles and labels stay on one line in a narrow composer (studio_titles_e2e.js)' { & node (Join-Path $PSScriptRoot 'studio_titles_e2e.js') } }
-        if ($hasPw) { Step 'Layouts: phone, tablet (half-screen window), desktop, and the Size setting (tablet_layout_e2e.js)' { & node (Join-Path $PSScriptRoot 'tablet_layout_e2e.js') } }
-        if ($hasPw) { Step 'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone (code_edit_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_edit_e2e.js') } }
-        if ($hasPw) { Step 'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone (code_settings_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_settings_e2e.js') } }
-        if ($hasPw) { Step 'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone (models_e2e.js)' { & node (Join-Path $PSScriptRoot 'models_e2e.js') } }
-        if ($hasPw) { Step 'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone (setup_e2e.js)' { & node (Join-Path $PSScriptRoot 'setup_e2e.js') } }
-        if ($hasPw) { Step 'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone (cost_e2e.js)' { & node (Join-Path $PSScriptRoot 'cost_e2e.js') } }
-        if ($hasPw) { Step 'Studio progress pill stays on screen, desktop + phones (hud_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'hud_fit_e2e.js') } }
-        if ($hasPw) { Step 'Code loading screen + gate compression, desktop + phone (code_loading_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_loading_e2e.js') } }
-        if ($hasPw) { Step 'Code opens at http://127.0.0.1 without Tailscale, real ports and cookies; other local pages refused (code_local_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_local_e2e.js') } }
-        if ($hasPw) { Step 'Code start page shows its welcome, desktop + phones (code_welcome_e2e.js)' { & node (Join-Path $PSScriptRoot 'code_welcome_e2e.js') } }
-        if ($hasPw) { Step 'Code > Voice Control: chips, key, setup, pop-up on phones and tablets (voice_control_e2e.js)' { & node (Join-Path $PSScriptRoot 'voice_control_e2e.js') } }
-        if ($hasPw) { Step 'Chat typing stays fast in long chats, message box + Latest on phones (chat_typing_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_typing_e2e.js') } }
-        if ($hasPw) { Step 'Studio Model tab: make, 3D view, dimensions, Rebuild, gallery viewer, desktop + phone (cad_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_e2e.js') } }
-        if ($hasPw -and $meshPy) { Step 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone (cad_mesh_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_mesh_e2e.js') } }
-        if ($hasPw) { Step 'Studio 3D Models viewer: views, measure, section cut, open STL/OBJ/3MF/GLB/STEP, desktop + phone (cad_viewer_e2e.js)' { & node (Join-Path $PSScriptRoot 'cad_viewer_e2e.js') } }
-        if ($hasPw) { Step 'Chat and Code open before their model, Code''s chooser switches models, desktop + phone (load_bar_e2e.js)' { & node (Join-Path $PSScriptRoot 'load_bar_e2e.js') } }
-        if ($hasPw) { Step 'Chat model switcher: list, mid-chat switch, desktop + phone (chat_model_pick_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_model_pick_e2e.js') } }
-        else { Write-Host '== skipped page_mock_e2e.js: playwright-core not found (see the top of this file)' }
-    } else { Write-Host '== skipped the Node tests: no Node, Bun or OpenCode binary found' }
+        $pages = @(
+            'page with a fake gateway, desktop + phone|page_mock_e2e.js',
+            'phones: the page''s bars and gaps stay small, three iPhone sizes|phone_space_e2e.js',
+            'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone|page_start_e2e.js',
+            'a streaming answer redraws a few times a second, desktop + phone|chat_stream_e2e.js',
+            'Studio GPU notice fits the media window, desktop + phone|gpu_notice_fit_e2e.js',
+            'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
+            'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
+            'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',
+            'Video tab follows its model: fps, frames, Quality, starting image, desktop + phone|video_tab_e2e.js',
+            'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone|voice_script_e2e.js',
+            'Studio top bar: mode tabs never run into the pills, phone to wide desktop|topbar_fit_e2e.js',
+            'Studio welcome: every mode names its model and its line fits the canvas|studio_hero_e2e.js',
+            'Gallery viewer: page behind stays still, whole picture with details under it|viewer_scroll_e2e.js',
+            'Studio card titles and labels stay on one line in a narrow composer|studio_titles_e2e.js',
+            'Layouts: phone, tablet (half-screen window), desktop, and the Size setting|tablet_layout_e2e.js',
+            'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone|code_edit_e2e.js',
+            'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone|code_settings_e2e.js',
+            'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone|models_e2e.js',
+            'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone|setup_e2e.js',
+            'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone|cost_e2e.js',
+            'Studio progress pill stays on screen, desktop + phones|hud_fit_e2e.js',
+            'Code loading screen + gate compression, desktop + phone|code_loading_e2e.js',
+            'Code opens at http://127.0.0.1 without Tailscale, real ports and cookies; other local pages refused|code_local_e2e.js',
+            'Code start page shows its welcome, desktop + phones|code_welcome_e2e.js',
+            'Code > Voice Control: chips, key, setup, pop-up on phones and tablets|voice_control_e2e.js',
+            'Chat typing stays fast in long chats, message box + Latest on phones|chat_typing_e2e.js',
+            'Studio Model tab: make, 3D view, dimensions, Rebuild, gallery viewer, desktop + phone|cad_e2e.js',
+            'Studio 3D Models viewer: views, measure, section cut, open STL/OBJ/3MF/GLB/STEP, desktop + phone|cad_viewer_e2e.js',
+            'Chat and Code open before their model, Code''s chooser switches models, desktop + phone|load_bar_e2e.js',
+            'Chat model switcher: list, mid-chat switch, desktop + phone|chat_model_pick_e2e.js',
+            'Every error screen on a phone: says what is wrong, no script errors|error_shots.js'
+        )
+        if ($meshPy) { $pages += 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone|cad_mesh_e2e.js' }
+        if ($hasPw) { Pages $pages; Step 'The measuring kit measures what it says (measure_test.js)' { & node (Join-Path $PSScriptRoot 'measure_test.js') } }   # alone: it measures time
+        else { Skip "$($pages.Count + 1) page tests" 'playwright-core not found, see the top of this file' }
+    } else { Skip 'every Node and page test' 'no Node, Bun or OpenCode program' }
 }
 if ($Layer -eq 'smoke') {
     Step 'smoke (read-only endpoints)' { & $ps 'smoke.ps1' }
@@ -171,8 +194,9 @@ if ($Layer -eq 'live') {
         Step 'chat answers survive a dropped connection (chat_resume_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_resume_e2e.js') }
     }
     Write-Host '== Not run by this script (run by hand when that area changes): e2e.js (all Studio modes through the UI),'
-    Write-Host '   chat_e2e.js, clip_*_e2e.js, clip_cancel_test.ps1, code_*_e2e.js, switch_test.ps1,'
-    Write-Host '   error_shots.js (no desktop needed: phone screenshots of every error screen, about 1 minute)'
+    Write-Host '   chat_e2e.js, clip_*_e2e.js, clip_cancel_test.ps1, code_*_e2e.js, switch_test.ps1'
 }
+if ($skips.Count) { Write-Host "SKIPPED, so not checked: $($skips -join '; ')" }
+if ($skips.Count -and $env:GITHUB_ACTIONS) { [void]$fails.Add('tests were skipped, and on GitHub none may be') }
 if ($fails.Count) { Write-Host "FAILED: $($fails -join '; ')"; exit 1 }
-Write-Host "all $Layer tests ok"
+Write-Host "all $Layer tests ok$(if ($skips.Count) { ", $($skips.Count) skipped" })"

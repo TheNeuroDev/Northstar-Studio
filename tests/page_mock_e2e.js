@@ -26,8 +26,8 @@ const mkGallery = () => Array.from({ length: 60 }, (_, i) => ({ id: `job${60 - i
   file: `2026-12/img${60 - i}.png`, thumb: `thumbs/2026-12/img${60 - i}.jpg`, prompt: `test picture ${60 - i}`, width: 512, height: 512, created: 1765000000000 + (60 - i) * 1000 }));
 let GALLERY = mkGallery(), DELETED = [];
 // Fake Code settings with the built-in add-on list (the real one: gw\code.ps1 Code-SettingsOut).
-const mkAgent = () => ({ websearch: false, webfetch: false, webfetch_ask: true, gwadmin: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3, freshsummary: true, aboutpc: true, pastchats: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, mcp: [],
-  catalog: [{ id: 'context7', title: 'Library docs (Context7)', about: 'Current docs for libraries.', sends: 'Library names go to Context7.', who: 'Context7', added: false }] });
+const mock = require('./mock.js'), mkAgent = () => ({ ...mock.codeSettings(), workspace: true });
+let OWNER = false;   // is the page open at the computer itself? A phone may not loosen Code's wall (mock.js ownerOnly)
 let AGENT = mkAgent(), PROFILE = '', KEYS = {};   // KEYS: add-on keys the page sent (name -> value)
 
 // A small, generic image setup (the real one comes from C:\Northstar\Engine\config\models.json).
@@ -89,6 +89,7 @@ async function fakeGateway(route, mode) {
   if (m === 'GET' && p === '/gw/code/settings') return json(AGENT);
   if (m === 'POST' && p === '/gw/code/settings') {
     const b = route.request().postDataJSON() || {};
+    if (!OWNER && mock.ownerOnly(b, AGENT)) return json({ error: mock.OWNER_ONLY }, 403);
     for (const k of ['websearch', 'webfetch', 'webfetch_ask', 'github', 'explain', 'bash', 'fence', 'admin', 'habits', 'bigjobs', 'loopguard', 'loop_reads', 'loop_compactions', 'freshsummary', 'aboutpc', 'pastchats']) if (k in b) AGENT[k] = b[k];
     if (b.folders) AGENT.folders = b.folders.map(f => ({ path: f.path, write: !!f.write, exists: true }));
     if (b.mcp_add && b.mcp_add.catalog === 'context7') { AGENT.mcp.push({ name: 'context7', title: 'Library docs (Context7)', enabled: true, kind: 'remote', host: 'mcp.context7.com', builtin: true, asks: false, token: false }); AGENT.catalog[0].added = true; }
@@ -104,8 +105,8 @@ async function fakeGateway(route, mode) {
   if (p === '/gw/code/projects') return json({ projects: [], publicHost: 'northstar.test' });
   if (p === '/gw/code/models') return json({ models: [], current: null });
   if (p === '/gw/code/chats') return json({ chats: [] });
-  if (p === '/gw/energy') return json({ rate: { price_c: 18, enabled: true, count: 'work' }, today_c: 1.2, month_c: 30 });
-  if (p.startsWith('/gw/energy/details')) return json({ studio: [], chat: [], code: [], days: [] });
+  if (p === '/gw/energy') return json(mock.energy());
+  if (p.startsWith('/gw/energy/details')) return json(mock.energyDetails());
   if (p === '/gw/voice/voices') return json({ voices: [] });
   if (p === '/gw/llm/start') { LAST_START = route.request().postDataJSON(); return json({ ok: true }); }
   if (p.startsWith('/gw/llm/stream/')) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse() });
@@ -127,15 +128,16 @@ async function fakeGateway(route, mode) {
       const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${name}-${mode}-${tag}.png`) }); };
       await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(1500); await shot('studio');
-      const alive = async () => page.evaluate(() => 1).then(() => true, () => false);
       if (mode === 'down') {
-        check(await alive(), `${name}: page loads while the gateway answers 503`);
+        check(await page.waitForFunction(() => /can.t reach|unreachable/i.test(document.body.innerText), null, { timeout: 8000 }).then(() => true, () => false), `${name}: page loads while the gateway answers 503, and says it can't be reached`);
         check(errs.length === 0, `${name}, gateway down: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
         await ctx.close(); continue;
       }
       for (const v of ['chat', 'code', 'archive', 'studio']) {
-        await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900); await shot(v);
-        check(await alive(), `${name}: ${v} opens`);
+        if (v === 'archive') await page.evaluate(() => document.querySelector('#railArch').click()); else await page.goto(ORIGIN + '/#' + v, { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(900); await shot(v);
+        const at = await page.evaluate(() => document.body.dataset.view), own = { chat: '#chatInput', code: '#codeNew', archive: '#grid .tile', studio: '#canvas' }[v];
+        check(at === (v === 'archive' ? 'studio' : v) && await page.locator(own).first().isVisible(), `${name}: ${v} opens (${at})`);
         if (v === 'chat') { const hero = await page.textContent('#chatHero p'); check(!/with no filters/i.test(hero) && /depends on the model/.test(hero), `${name}: Chat's welcome says filtering depends on the model, not "no filters"`); }
       }
       // Phone pings: off by default; turning them on asks "Leave private mode?" first, then shows the setup.
@@ -158,7 +160,7 @@ async function fakeGateway(route, mode) {
       await shot('notify');
       await page.keyboard.press('Escape');
       // Code > Settings: anything that reaches the internet asks "Leave private mode?" first; add-ons add and remove.
-      AGENT = mkAgent();
+      AGENT = mkAgent(); OWNER = name === 'desktop';
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(700);
       // The fake desktop has no Code model loaded: show the workspace so the Settings tab is on screen.
       await page.evaluate(() => { document.querySelector('.codev').dataset.state = 'workspace'; document.querySelector('[data-tab="set"]').click(); });
@@ -202,6 +204,19 @@ async function fakeGateway(route, mode) {
       for (let i = 0; i < 30 && MEMAUTO; i++) await page.waitForTimeout(100);
       check(MEMAUTO === false && !(await page.isChecked('#agMemAuto')), `${name}: auto-save can be turned off from Code`);
       MEMAUTO = true;
+      if (!OWNER) {   // From a phone the gateway refuses what would loosen Code's wall. The page says so, and the switch goes back.
+        AGENT.sandbox = true; AGENT.webfetch = true; await page.evaluate(() => document.querySelector('#agExplain').click()); await page.waitForTimeout(700); AGENT.explain = true;
+        for (const [id, what, same] of [['agBash', 'run commands without asking', () => AGENT.bash === 'ask'], ['agFetchFree', 'open web pages without asking', () => AGENT.webfetch_ask === true], ['agNoFence', 'take the wall down', () => AGENT.fence === true]]) {
+          await page.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove())); await page.evaluate(i => document.getElementById(i).click(), id); await page.click('#dangerYes');
+          const told = await page.waitForFunction(i => !document.getElementById(i).checked && /only allowed at the computer/.test(document.body.innerText), id, { timeout: 4000 }).then(() => true, () => false);
+          check(told && same(), `${name}: a phone can't ${what}: it is refused, the page says so and the switch goes back`);
+        }
+        await page.fill('#agFolderNew', 'D:\\Photos'); await page.click('#agFolderAdd'); await page.waitForTimeout(600);
+        check(!AGENT.folders.length && !await page.locator('#agFolders .ag-row').count(), `${name}: nor give the agent another folder`);
+        // The rest of this run is a phone whose owner allowed it ("ownerOnlySwitches": false).
+        AGENT = mkAgent(); OWNER = true; await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForTimeout(700);
+        await page.evaluate(() => { document.querySelector('.codev').dataset.state = 'workspace'; document.querySelector('[data-tab="set"]').click(); }); await page.waitForFunction(() => document.querySelector('#agMcp .ag-empty'), null, { timeout: 5000 }).catch(() => {});
+      }
       // Advanced: explanations on by default; auto-approving shell commands is a red switch that asks first.
       check(await page.isChecked('#agExplain'), `${name}: Explain every shell command is on by default`);
       check(await page.evaluate(() => getComputedStyle(document.querySelector('.toggle.danger b')).color === 'rgb(248, 113, 113)'), `${name}: auto-approve switch is red`);

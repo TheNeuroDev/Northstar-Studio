@@ -18,7 +18,7 @@ const SHOTS = process.env.SHOTS ? path.join(__dirname, 'shots') : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'https://northstar.test', WS = ORIGIN + ':8443';
 const BUN = process.env.BUN || [process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun.exe'), process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun')].find(f => f && fs.existsSync(f));
-if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm i bun, or set BUN)'); process.exit(0); }
+if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm i bun, or set BUN)'); process.exit(3); }
 
 // ---- fake OpenCode: a page that preloads two big files, then fetches its chat view and shows a message box ----
 const KEY = crypto.randomBytes(16).toString('hex'), USER = 'tester', PASS = crypto.randomBytes(12).toString('hex');

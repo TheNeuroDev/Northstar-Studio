@@ -37,8 +37,8 @@ function Try-Cancel($kind, $start, $waitAfter) {
 
 $before = Get '/gw/status'
 if ($before.busy -or $before.answering -or $before.clip) { Write-Host 'Northstar is busy; try later.'; exit 2 }
-$was = $before.engine
-Write-Host "engine before: $was"
+. (Join-Path $PSScriptRoot 'put_back.ps1'); $was = Get-Loaded
+Write-Host "loaded before: $($was.engine) $($was.profile)"
 try {
     if ($Only -in '', 'voice') {
         [void](Post '/gw/use' @{ engine = 'voice'; force = $true })
@@ -52,10 +52,7 @@ try {
         Try-Cancel 'music' @{ path = '/gw/music'; body = @{ prompt = 'calm piano test'; duration = 20; instrumental = $true }; delay = 6 } 90
     }
 } finally {
-    if ($was -and $was -notin 'voice', 'music', 'off') {
-        [void](Post '/gw/use' @{ engine = $was; force = $true })
-        Check (Wait-Engine $was 400) "put back the $was engine"
-    }
+    $why = Restore-Loaded $was; Check (-not $why) "what was loaded before is back ($($was.engine) $($was.profile))$(if ($why) { ": $why" })"
 }
 if ($fail) { Write-Host "$fail check(s) failed"; exit 1 }
 Write-Host 'all ok'

@@ -23,11 +23,6 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      # Files as they are in the repo (LF). Windows runners turn line endings into CRLF on checkout by default, and a
-      # few tests read code out of the page's scripts with patterns written for the repo's own line endings.
-      - name: Keep the repo's line endings
-        run: git config --global core.autocrlf false
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -40,14 +35,20 @@ jobs:
         with:
           python-version: '3.12'
 
-      # The page tests drive the installed Microsoft Edge through playwright-core (no browser download).
-      - name: Install playwright-core
+      # Everything a test needs, so none skips itself: the page tests drive the installed Microsoft Edge through
+      # playwright-core (no browser download), Code's sign-in gate runs on Bun, 3D Models needs CadQuery.
+      - name: Install what the tests need
         shell: pwsh
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'northstar-e2e'
           New-Item -ItemType Directory -Force -Path $d | Out-Null
-          npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
+          npm install --prefix $d playwright-core@1 jsdom@26 typescript@5 bun@1 --no-audit --no-fund --loglevel=error
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pip install --quiet --disable-pip-version-check "cadquery==2.8.0"
+          if ($LASTEXITCODE) { exit 1 }
           "NODE_PATH=$d\node_modules" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BUN=$d\node_modules\bun\bin\bun.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "NORTHSTAR_CAD_PY=$((Get-Command python).Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Pre-push check (scripts parse, JSON valid, no secrets or personal values)
         shell: powershell

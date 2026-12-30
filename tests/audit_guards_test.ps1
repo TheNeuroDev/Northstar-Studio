@@ -104,7 +104,7 @@ try {
     Check 'the project list does not follow links' ($r.count -eq 1 -and $r.rows[0].p -eq 'sub/a.txt')
 
     # ---- model download targets (no request leaves this PC: each is refused first) ----
-    $l = New-Object Net.HttpListener; $port = Get-Random -Minimum 20000 -Maximum 40000; $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+    $l = New-Object Net.HttpListener; $port = $(. (Join-Path $PSScriptRoot 'scratch_gateway.ps1'); Free-Port); $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
     foreach ($h in '127.0.0.1', 'localhost', '[::1]', '[::ffff:127.0.0.1]', '0.0.0.0', '169.254.1.1', '10.0.0.1', '192.168.1.1', '100.100.0.0') {
         $s = [hashtable]::Synchronized(@{ bytes = [long]0; total = [long]0; error = $null; cancel = $false; stage = '' })
         & $ModelDownloadScript "http://${h}:$port/x.gguf" "$tmp\x.gguf" '' ([long]0) $s $false 5
