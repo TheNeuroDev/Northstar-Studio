@@ -36,3 +36,14 @@ pub struct Ends {
     pub here: SocketAddr,
     pub caller: SocketAddr,
 }
+
+/// A graphics card that the system has a driver for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Adapter {
+    /// The maker's PCI number, in small letters: 10de is NVIDIA, 1002 AMD, 8086 Intel.
+    pub vendor: String,
+    pub name: String,
+    /// Its own memory in bytes. 0: it has none, or doesn't say.
+    pub memory: u64,
+}

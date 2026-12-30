@@ -19,6 +19,7 @@ mod gateway;
 mod log;
 mod page;
 mod pass;
+#[allow(dead_code)] // see mod engines
 mod platform;
 mod settings;
 

@@ -1,6 +1,9 @@
 //! The engine room itself: which AI program has the graphics card, what waits for it, and what is being made.
 //! One task (keeper.rs) decides, one step at a time, so two devices that press at once are simply one after the other.
+pub mod card;
 pub mod plan;
+pub mod run;
+pub mod spec;
 
 use serde_json::{Value, json};
 

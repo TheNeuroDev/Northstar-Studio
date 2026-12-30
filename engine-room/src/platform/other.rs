@@ -1,5 +1,5 @@
 //! Macs (and Linux, for the tests). Tracing a caller and the job object come with the Mac version: until then they say so.
-use super::{Ends, Trace};
+use super::{Adapter, Ends, Trace};
 use std::path::PathBuf;
 
 pub fn trace(_: Ends) -> Trace { Trace::NotHere }
@@ -14,6 +14,26 @@ impl Together {
     pub fn new() -> Option<Self> { None }
     pub fn add(&self, _: &tokio::process::Child) -> bool { false }
 }
+/// One engine with everything it starts, as a process group. It ends with this value. When this program is cut off (a crash), the
+/// engine stays: ending it then too comes with the Mac version.
+pub struct Group(std::sync::atomic::AtomicI32);
+impl Group {
+    pub fn new() -> std::io::Result<Group> { Ok(Group(0.into())) }
+    pub fn start(&self, c: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+        let child = c.process_group(0).kill_on_drop(true).spawn()?;
+        self.0.store(child.id().and_then(|p| i32::try_from(p).ok()).unwrap_or(0), std::sync::atomic::Ordering::SeqCst);
+        Ok(child)
+    }
+    fn send(&self, signal: i32) -> bool { let g = self.0.load(std::sync::atomic::Ordering::SeqCst); g > 1 && unsafe { libc::kill(-g, signal) } == 0 }
+    pub fn end(&self) { self.send(libc::SIGKILL); }
+    /// The processes that still run: here only the first one's number, for as long as any of them does.
+    pub fn pids(&self) -> Option<Vec<u32>> { Some(if self.send(0) { vec![self.0.load(std::sync::atomic::Ordering::SeqCst).unsigned_abs()] } else { Vec::new() }) }
+}
+impl Drop for Group { fn drop(&mut self) { self.end(); } }
+pub fn adapters() -> Vec<Adapter> { Vec::new() }
+/// The computer doesn't go to sleep by itself while this lives: comes with the Mac version.
+pub struct Awake;
+impl Awake { pub fn new(_: &str) -> Option<Awake> { None } }
 pub fn hide(_: &mut tokio::process::Command) {}
 /// Waits until that process has ended.
 pub fn wait_for_end(pid: u32) {
@@ -22,5 +42,7 @@ pub fn wait_for_end(pid: u32) {
 }
 /// A link that could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { m.file_type().is_symlink() }
+/// Python's place in one of its environments.
+pub const PYTHON: &str = "bin/python";
 /// What this computer calls itself.
 pub fn name() -> String { std::process::Command::new("hostname").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }

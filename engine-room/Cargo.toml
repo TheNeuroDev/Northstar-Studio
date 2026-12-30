@@ -22,9 +22,17 @@ getrandom = "0.4"
 if-addrs = "0.16"
 rusqlite = { version = "0.44", features = ["bundled"] }
 base64 = "0.22"
+nvml-wrapper = "0.13"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
+windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemServices", "Win32_System_Services", "Win32_System_Threading"] }
+windows-link = "0.101"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [profile.release]
 opt-level = "s"
