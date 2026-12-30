@@ -66,13 +66,21 @@ try {
     Set-StandIns $Root @{ refuse = 'CUDA error: out of memory' }; $n = & $starts
     Start-Switch 'code' $null; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' }); T 'a model that can''t load is an error with its reason' ($script:Switch.stage -eq 'error' -and $script:Switch.error -match 'memory') "$($script:Switch.stage) $($script:Switch.error)"
     1..8 | ForEach-Object { Tick-Switch; Start-Sleep -Milliseconds 250 }; T 'after one try' ((& $starts) - $n -eq 1) ((& $starts) - $n)
+    # The agent's job is stopped while Code's model waits to come back: nobody asks for it any more. (A load that has begun goes on: nothing is lost by it.)
+    Set-StandIns $Root @{ load_ms = 60000 }; $wish = { $InsideCache.at = [DateTime]::MinValue; $w = (Inside-State)['wish']; if ($w) { [string]$w['engine'] } else { '' } }
+    Start-Switch 'code' $null; Tick-Switch; $was = & $wish; Stop-Switch
+    T 'what nobody waits for any more is not asked for' ($was -eq 'code' -and (Until { (& $wish) -eq '' } 5)) "$was, then $(& $wish)"
     # The power button while Code's model loads: it stays off, however often the gateway looks.
     Set-StandIns $Root @{ load_ms = 60000 }; Start-Switch 'code' $null; Tick-Switch; [void](Until { $InsideCache.at = [DateTime]::MinValue; (Inside-State)['stage'] -eq 'loading' })
     [void](Inside-Ask 'POST' '/free' @{ force = $true }); $n = & $starts; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' } 10); $InsideCache.at = [DateTime]::MinValue
     T 'a card that was freed stays free' ($script:Switch.stage -eq 'error' -and (Inside-State)['stage'] -eq 'off' -and (& $starts) -eq $n) "$($script:Switch.stage) $((Inside-State)['stage'])"
-    # The agent's job is stopped while its model comes back: the load ends.
-    Start-Switch 'code' $null; Tick-Switch; [void](Until { $InsideCache.at = [DateTime]::MinValue; (Inside-State)['stage'] -eq 'loading' }); Stop-Switch
-    T 'a load that nobody waits for any more ends' (Until { $InsideCache.at = [DateTime]::MinValue; (Inside-State)['stage'] -eq 'off' } 15) (Inside-State)['stage']
+    # A picture that Code's agent asked for just before: it waits for a press too, here and in the line.
+    $fn = [Management.Automation.Language.Parser]::ParseFile("$repo\desktop\gw\agentjob.ps1", [ref]$null, [ref]$null).Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Tick-AgentJob' }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text)); function Status { @{ busy = 0; answering = 0 } }; function AgentJob-Stage($j, $s) { $j.stage = $s }
+    $AgentJobs = @(@{ stage = 'waiting'; idle = $true; nextPoll = [DateTime]::MinValue; wait = '' }); Tick-AgentJob
+    T 'the agent''s job waits as well' ($AgentJobs[0].stage -eq 'waiting' -and $AgentJobs[0].wait -match 'freed on purpose') "$($AgentJobs[0].stage) $($AgentJobs[0].wait)"
+    $j.job = $null; $j.ask_id = $null; $j.stage = 'running'; $j.nextPoll = [DateTime]::MinValue; AgentJob-Inside $j; Start-Sleep -Milliseconds 1500; $InsideCache.at = [DateTime]::MinValue
+    T 'and starts nothing in the line' ($j.job -and (Inside-State)['stopped'] -and (Inside-State)['stage'] -eq 'off' -and (& $starts) -eq $n) "$($j.job) $((Inside-State)['stage']) $((Inside-State)['stopped'])"
     Set-StandIns $Root @{ load_ms = 200 }
     # OpenCode takes the call and says nothing: looking at it again must not hold up the gateway.
     $deaf = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $deaf.Start(); $Code = "http://127.0.0.1:$($deaf.LocalEndpoint.Port)"; $ReadyCache.Clear(); [void](Engine-Ready 'ws')
