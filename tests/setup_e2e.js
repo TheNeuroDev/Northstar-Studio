@@ -97,6 +97,7 @@ function gateway(S) {
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
     const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
+    require('./settle')(page);
     const load = async () => { await page.goto(ORIGIN + '/'); await page.waitForTimeout(900); };
     const sent = (p, k) => S.sent.filter(x => x.p === p && (!k || k in x.body)).map(x => x.body);
     const next = () => page.click('.wc-foot .btn.primary');
@@ -149,7 +150,7 @@ function gateway(S) {
     ok(!sent('/gw/setup/remove').length && /Free 6\.2 GB\?/.test(await page.textContent('[data-part="music"] .wc-rm')), `${sz}: the first tap on Remove only asks, saying what it frees`);
     await shot('2-pc-remove');
     await page.click('[data-part="music"] .wc-rm'); await page.waitForTimeout(400);
-    ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.waitForTimeout(150);
+    ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.brief(150);
     ok(/Pick your Chat and Code model/.test(await page.textContent('#wcTitle')) && /Studio's pictures, video, music and voice get their own models in the next step/.test(await page.textContent('.wc-note')), `${sz}: the model step says it is the Chat and Code model, apart from Studio's`);
     ok(await page.isVisible('.fit-scan .fit-dial') && /Checking what fits this computer/.test(await page.textContent('.fit-scan')), `${sz}: while it checks, a moving dial and a large line say so`);
     await shot('3-model-checking'); await page.waitForSelector('.fit-fail');
@@ -195,7 +196,7 @@ function gateway(S) {
     await page.waitForSelector('.pk-scan');
     ok(await page.isVisible('.pk-scan .pk-orbit .pk-star') && (await page.locator('.pk-scan .pk-trail i').count()) === 14 && /Finding image models that fit your computer/.test(await page.textContent('.pk-scan'))
       && await page.getAttribute('.pk-scan', 'role') === 'status', `${sz}: while a Studio search runs, an orbiting star, a row of twinkling stars and a line say it's working`);
-    await page.waitForTimeout(1300);
+    await page.brief(1300);
     ok(/\d+ s so far/.test(await page.textContent('.pk-secs')), `${sz}: and it counts the seconds`);
     await shot('3b-studio-searching');
     await page.waitForSelector('.pk-row');
