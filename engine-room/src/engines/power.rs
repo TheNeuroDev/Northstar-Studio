@@ -16,6 +16,8 @@ const EACH: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1000 })
 const AT_REST: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 5000 });
 /// Longer than this between two looks: the computer slept.
 const GAP: Duration = Duration::from_secs(15);
+/// How much of the time between two looks counts as work: not the night that the computer slept through.
+fn counts(t: Duration) -> Duration { if t > GAP { EACH } else { t } }
 const KEEP: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 30_000 });
 /// How often the old gateway's list gets what is new.
 const GIVE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 600_000 });
@@ -105,8 +107,7 @@ pub async fn measure(e: Arc<Engines>) {
             let w = if on && (was.is_some() || !works2.is_empty()) { e.meter.watts.as_ref().and_then(|w| w()) } else { None };
             let at = Instant::now();
             if let (Some((then, l)), Some(w)) = (&was, w) {
-                let t = at - *then;
-                let t = if t > GAP { EACH } else { t };
+                let t = counts(at - *then);
                 for k in l { e.meter.add(k, w * t.as_secs_f64() / 3600.0 / l.len() as f64, t.as_millis() as i64); }
             }
             if let Ok(mut n) = e.meter.last.lock() { *n = Some((w, works2.first().map_or("", |k| k.kind))); }
@@ -257,6 +258,12 @@ pub async fn serve(e: &Arc<Engines>, path: &str, range: String, set: Option<Map<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_night_asleep_is_not_work() {
+        assert_eq!(counts(Duration::from_millis(1300)), Duration::from_millis(1300));
+        assert_eq!(counts(GAP), GAP, "a computer that is slow, and awake");
+        assert_eq!(counts(Duration::from_secs(9 * 3600)), EACH);
+    }
     #[test]
     fn a_period_begins_on_the_right_day() {
         // Noon and one minute past midnight on the first of March, as this computer sees it.
