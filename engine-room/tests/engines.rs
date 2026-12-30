@@ -229,7 +229,7 @@ async fn a_picture_waits_for_an_answer_and_a_slow_gateway_holds_up_nothing() {
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn programs_reach_the_model_with_their_key_and_nothing_else() {
-    let m = room(json!({ "words": 6, "word_ms": 20 })).await;
+    let m = room(json!({ "words": 6, "word_ms": 20, "close_ms": 60 })).await;
     let (port, key, word) = m.inside();
     let bearer = format!("Bearer {key}");
     let code = async |method: &str, path: &str, h: &[(&str, &str)]| m.to(port, method, path, h, "{\"stream\":true}").await.status().as_u16();
