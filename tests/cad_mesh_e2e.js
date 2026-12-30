@@ -141,10 +141,11 @@ function gateway() {
     check(p1.mesh === 'test-box' && p1.prompt === 'a box to test with' && p1.size === 150 && p1.limit === 600 && p1.image === 'pv1-0' && !p1.image_data,
       `${sz}: Use this sends the mesh model, prompt, size, limit and the picture (${JSON.stringify(p1)})`);
     check(G.calls.length === loadsBefore, `${sz}: no Chat or image model is loaded for the mesh (the desktop frees the GPU)`);
-    s = await page.evaluate(() => ({ hud: document.querySelector('#hudText').textContent, go: document.querySelector('#goLabel').textContent }));
+    const hud = t => page.waitForFunction(t => document.querySelector('#hudText').textContent.includes(t), t, { timeout: 15000 }).catch(() => {});   // the page asks every second or two, later on a busy test machine
+    await hud('Freeing the GPU'); s = await page.evaluate(() => ({ hud: document.querySelector('#hudText').textContent, go: document.querySelector('#goLabel').textContent }));
     check(/Freeing the GPU/.test(s.hud) && s.go === 'Modeling…', `${sz}: progress shows ("${s.hud}")`);
     G.tasks.cad_t1 = { status: 'running', stage: 'run', progress: 'Making the shape', pct: 0.5 };
-    await page.waitForTimeout(2200);
+    await hud('Making the shape');
     s = await page.evaluate(() => document.querySelector('#hudText').textContent);
     check(/Making the shape/.test(s), `${sz}: the model's own progress shows ("${s}")`);
     G.gallery = [MESH, IMG]; G.tasks.cad_t1 = { status: 'done', entry: MESH }; G.running = [];
