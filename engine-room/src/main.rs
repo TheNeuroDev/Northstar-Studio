@@ -3,9 +3,11 @@
 //!
 //!   northstar serve --root C:\Northstar\Engine               on 127.0.0.1:1240, with the gateway behind it on 1241
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
+//!   northstar data check --root ...                      looks over the store of chats, memory, settings and the gallery's list
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
+mod data;
 mod files;
 mod gateway;
 mod log;
@@ -122,7 +124,25 @@ fn args() -> Result<Args, String> {
     Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent })
 }
 
+/// `northstar data check`: for a person or a script. Nothing is changed but what opening the store changes (a damaged one is put aside).
+fn data_command() -> ExitCode {
+    let a: Vec<String> = std::env::args().skip(2).collect();
+    let (["check", "--root", root] | ["--root", root, "check"]) = a.iter().map(String::as_str).collect::<Vec<_>>()[..] else { println!("usage: northstar data check --root <Northstar's Engine folder>"); return ExitCode::from(2) };
+    let s = settings::Settings::new(root.into());
+    let r = s.places().ok_or_else(|| data::Fault(format!("{root} is not Northstar's Engine folder"))).and_then(data::Data::open).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((d.counts()?, d.settings()?, lost)) });
+    match r {
+        Ok((counts, all, lost)) => {
+            println!("{}", serde_json::to_string_pretty(&counts).unwrap_or_default());
+            for s in all.as_array().into_iter().flatten().filter(|s| s.get("known") == Some(&serde_json::Value::Bool(false))) { println!("not known, kept: {} {}", data::json::text(s.get("file")), data::json::text(s.get("name"))); }
+            for f in lost { println!("can't be read: config\\{f}"); }
+            ExitCode::SUCCESS
+        }
+        Err(e) => { println!("{e}"); ExitCode::from(1) }
+    }
+}
+
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("data") { return data_command(); }
     let a = match args() { Ok(a) => a, Err(m) => { println!("{m}"); return if m.starts_with("northstar ") { ExitCode::SUCCESS } else { ExitCode::from(2) }; } };
     log::start(&a.root);
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };

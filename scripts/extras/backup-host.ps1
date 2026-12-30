@@ -1,4 +1,4 @@
-# Pull-only, versioned backup of the host PC's Northstar folder ({Studio,Chats,Code,Engine}) to this second PC.
+# Pull-only, versioned backup of the host PC's Northstar folder ({Studio,Chats,Data,Code,Engine}) to this second PC.
 # The host's folder is desktopDataRoot in northstar.config.json (default C:\Northstar).
 # Engine = the app itself: engines, settings, scripts. Left out: model weights (re-download them; the list is in
 # Engine\config\MODELS.md), secrets, logs, deploy backups, Python environments and download caches (setup scripts
@@ -37,8 +37,8 @@ try {
     $remote = @'
 $ErrorActionPreference='SilentlyContinue'; $ProgressPreference='SilentlyContinue'
 $sb = New-Object Text.StringBuilder
-$skip = '^Engine\\(secrets|logs|archive|code-home|dl|models|image-models)\\|^Engine\\clip\\hf\\|\.(safetensors|bin|pt|pth|ckpt|gguf|onnx)$|\\models--[^\\]+\\|^Engine\\tools\\uv-cache\\|^Engine\\clip\\(\.venv|home|uploads)\\|^Engine\\audio\\[^\\]+\\\.venv\\|\\__pycache__\\'
-foreach ($d in 'Studio','Chats','Code','Engine') {
+$skip = '^Data\\(northstar\.db|in-use)|^Engine\\(secrets|logs|archive|code-home|dl|models|image-models)\\|^Engine\\clip\\hf\\|\.(safetensors|bin|pt|pth|ckpt|gguf|onnx)$|\\models--[^\\]+\\|^Engine\\tools\\uv-cache\\|^Engine\\clip\\(\.venv|home|uploads)\\|^Engine\\audio\\[^\\]+\\\.venv\\|\\__pycache__\\'
+foreach ($d in 'Studio','Chats','Data','Code','Engine') {
   Get-ChildItem "__SRC__\$d" -Recurse -File -Force | ForEach-Object {
     $rel = $_.FullName.Substring(__SRCLEN__)   # strip '<host folder>\'
     if ($rel -match '(^|\\)secrets(\\|$)' -or $_.Name -like '.env*' -or $rel -match $skip) { return }

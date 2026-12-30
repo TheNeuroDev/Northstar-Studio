@@ -1,0 +1,166 @@
+//! Your data in one safe place: chats, memory notes, settings and the gallery's list in one database (SQLite), with a check
+//! at every start and a copy of it every day. Pictures inside chats are files beside it.
+//!
+//!   Data\northstar.db            the database
+//!   Data\attachments\ab\ab12...  pictures that belong to a chat, named after their content
+//!   Data\backups\                a copy for each of the last seven days it was used
+//!
+//! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
+//! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
+pub mod json;
+mod settings;
+#[cfg(test)]
+mod tests;
+
+use crate::{log, platform};
+use rusqlite::{Connection, OptionalExtension};
+use std::{fs::File, path::{Path, PathBuf}, sync::{Mutex, MutexGuard}, time::{Duration, SystemTime, UNIX_EPOCH}};
+
+/// The one person of 1.0, and this computer.
+pub const ME: i64 = 1;
+pub const HERE: i64 = 1;
+const DAY: i64 = 86_400_000;
+const COPIES: usize = 7;
+
+/// What went wrong, in words for the log.
+#[derive(Debug)]
+pub struct Fault(pub String);
+impl std::fmt::Display for Fault { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str(&self.0) } }
+impl From<rusqlite::Error> for Fault { fn from(e: rusqlite::Error) -> Self { Fault(format!("database: {e}")) } }
+impl From<std::io::Error> for Fault { fn from(e: std::io::Error) -> Self { Fault(e.to_string()) } }
+pub type Res<T> = Result<T, Fault>;
+pub fn at<T>(p: &Path, r: std::io::Result<T>) -> Res<T> { r.map_err(|e| Fault(format!("{}: {e}", p.display()))) }
+
+pub fn ms(t: SystemTime) -> i64 { t.duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_millis()).ok()).unwrap_or_default() }
+pub fn now() -> i64 { ms(SystemTime::now()) }
+
+/// Where things are.
+#[derive(Clone, Debug)]
+pub struct Places {
+    pub data: PathBuf,
+    pub config: PathBuf,
+}
+impl Places {
+    fn db(&self) -> PathBuf { self.data.join("northstar.db") }
+    fn backups(&self) -> PathBuf { self.data.join("backups") }
+}
+
+pub struct Data {
+    pub places: Places,
+    db: Mutex<Connection>,
+    /// What the person should know: a broken file that was replaced, a chat that can't be read.
+    notices: Mutex<Vec<String>>,
+    /// Held while this program runs, so that a second one never writes into the same database.
+    _mine: File,
+}
+
+/// One step per version, never changed once it is out. A new version adds a step.
+const STEPS: [&str; 1] = ["
+    CREATE TABLE owners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE devices(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, key_hash TEXT, folders TEXT NOT NULL DEFAULT '[]', seen INTEGER, off INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE chats(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, device INTEGER NOT NULL REFERENCES devices,
+        head TEXT NOT NULL, listed INTEGER NOT NULL, updated REAL NOT NULL, count INTEGER NOT NULL, preview TEXT NOT NULL, shown INTEGER, UNIQUE(owner, id));
+    CREATE TABLE messages(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE, parent INTEGER REFERENCES messages, id TEXT, role TEXT, body TEXT NOT NULL);
+    CREATE INDEX messages_chat ON messages(chat);
+    CREATE INDEX messages_parent ON messages(parent);
+    CREATE TABLE attachments(owner INTEGER NOT NULL REFERENCES owners, message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE, hash TEXT NOT NULL, bytes INTEGER NOT NULL,
+        device INTEGER NOT NULL REFERENCES devices, place TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(message, hash)) WITHOUT ROWID;
+    CREATE INDEX attachments_hash ON attachments(hash);
+    CREATE TABLE memory(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(owner, id));
+    CREATE TABLE settings(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, file TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, known INTEGER NOT NULL, changed INTEGER NOT NULL, UNIQUE(owner, file, name));
+    CREATE TABLE gallery(n INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, hash TEXT NOT NULL, created REAL NOT NULL, device INTEGER NOT NULL REFERENCES devices, place TEXT NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX gallery_id ON gallery(owner, id);
+    CREATE TABLE jobs(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, device INTEGER NOT NULL REFERENCES devices, id TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, asked INTEGER NOT NULL, changed INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(owner, id));
+    CREATE TABLE connections(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, at INTEGER NOT NULL, host TEXT NOT NULL, why TEXT NOT NULL);
+    CREATE TABLE deleted(owner INTEGER NOT NULL REFERENCES owners, kind TEXT NOT NULL, item INTEGER NOT NULL, at INTEGER NOT NULL, device INTEGER NOT NULL REFERENCES devices, note TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(kind, item)) WITHOUT ROWID;
+    CREATE TABLE old_files(name TEXT PRIMARY KEY, stamp TEXT NOT NULL DEFAULT '', stale INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+"];
+
+fn connect(p: &Path) -> Res<Connection> {
+    let c = Connection::open(p)?;
+    c.busy_timeout(Duration::from_secs(5))?;
+    // FULL: what was saved is still there after a power cut, not only whole.
+    c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
+    Ok(c)
+}
+/// SQLite's own look at every page, and at rows that point to nothing. Err says what it found.
+fn check(c: &Connection) -> Res<()> {
+    let said: String = c.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if said != "ok" { return Err(Fault(format!("database: {said}"))); }
+    if let Some(t) = c.query_row("PRAGMA foreign_key_check", [], |r| r.get::<_, String>(0)).optional()? { return Err(Fault(format!("database: a row in {t} points to nothing"))); }
+    Ok(())
+}
+fn version(c: &Connection) -> Res<usize> { Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize) }
+
+impl Data {
+    /// Opens the store, or makes it. A database that is damaged is put aside, never deleted, and the newest good copy takes its place.
+    pub fn open(places: Places) -> Res<Data> {
+        at(&places.data, std::fs::create_dir_all(&places.data))?;
+        let lock = places.data.join("in-use");
+        let mine = at(&lock, File::options().create(true).truncate(false).write(true).open(&lock))?;
+        mine.try_lock().map_err(|_| Fault(format!("{} is in use by another Northstar", places.data.display())))?;
+        let mut notices = Vec::new();
+        let good = |p: &Path| -> Res<Connection> { let c = connect(p)?; check(&c)?; if version(&c)? > STEPS.len() { return Err(Fault("this database comes from a newer Northstar".into())); } Ok(c) };
+        let db = places.db();
+        let mut c = match good(&db) {
+            Ok(c) => c,
+            Err(e) if e.0.contains("newer Northstar") => return Err(e),
+            Err(e) => {
+                let aside = format!("northstar.damaged-{}.db", now());
+                for end in ["", "-wal", "-shm"] { let from = places.data.join(format!("northstar.db{end}")); if from.exists() { at(&from, std::fs::rename(&from, places.data.join(format!("{aside}{end}"))))?; } }
+                let copy = copies(&places).into_iter().rev().find(|p| good(p).is_ok());
+                if let Some(p) = &copy { at(p, std::fs::copy(p, &db))?; }
+                notices.push(format!("The database was damaged ({e}). It was put aside as {aside}, and {}.", copy.map_or("a new one was started".into(), |p| format!("the copy {} took its place", p.file_name().unwrap_or_default().display()))));
+                good(&db)?
+            }
+        };
+        if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
+        for (i, step) in STEPS.iter().enumerate().skip(version(&c)?) {
+            let t = c.transaction()?;
+            t.execute_batch(step)?;
+            t.pragma_update(None, "user_version", (i + 1) as i64)?;
+            t.commit()?;
+        }
+        c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
+        c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
+        for n in &notices { log::line(n); }
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), _mine: mine })
+    }
+    pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
+    pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
+    pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }
+
+    /// A copy a day, the last seven. True when it made one.
+    pub fn back_up(&self) -> Res<bool> {
+        let newest = copies(&self.places).last().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).map_or(0, ms);
+        if (0..DAY * 5 / 6).contains(&(now() - newest)) { return Ok(false); }
+        copy_of(&Connection::open(self.places.db())?, &self.places)?; // its own connection: saving goes on meanwhile
+        Ok(true)
+    }
+    /// How much is in it.
+    pub fn counts(&self) -> Res<serde_json::Value> {
+        let c = self.db()?;
+        let n = |q: &str| -> Res<i64> { Ok(c.query_row(q, [], |r| r.get(0))?) };
+        let live = |t: &str| n(&format!("SELECT count(*) FROM {t} t WHERE NOT EXISTS(SELECT 1 FROM deleted d WHERE d.kind = '{t}' AND d.item = t.n)"));
+        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places).len(), "notices": self.notices() }))
+    }
+}
+/// Oldest first.
+fn copies(p: &Places) -> Vec<PathBuf> {
+    let mut l: Vec<PathBuf> = std::fs::read_dir(p.backups()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "db")).collect();
+    l.sort();
+    l
+}
+fn copy_of(c: &Connection, p: &Places) -> Res<()> {
+    let dir = p.backups();
+    at(&dir, std::fs::create_dir_all(&dir))?;
+    let to = dir.join(format!("northstar-{}.db", now()));
+    let half = to.with_extension("half"); // counts as a copy only once it is whole
+    let _ = std::fs::remove_file(&half);
+    c.execute("VACUUM INTO ?1", [half.to_str().ok_or_else(|| Fault(format!("{}: a folder name that can't be written", half.display())))?])?;
+    at(&half, File::options().write(true).open(&half).and_then(|f| f.sync_all()))?;
+    at(&to, std::fs::rename(&half, &to))?;
+    let all = copies(p);
+    for old in all.iter().take(all.len().saturating_sub(COPIES)) { let _ = std::fs::remove_file(old); }
+    Ok(())
+}

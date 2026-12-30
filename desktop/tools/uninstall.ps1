@@ -9,7 +9,7 @@
 # permission it was given, OpenCode's Northstar settings (%ProgramData%\opencode and the user's own, when they are
 # Northstar's), the engine folder (programs, settings, secrets, logs) and an older setup's C:\AI link, the test kit in %TEMP%,
 # the voice engine's model download in the user's Hugging Face cache, and the launcher's Desktop/Start menu shortcuts.
-# "Your files" = Studio creations, Chats, Code projects, models (in the engine folder) and Code's chat history.
+# "Your files" = Studio creations, Chats, the store in Data, Code projects, models (in the engine folder) and Code's chat history.
 # Without -DeleteMyFiles they stay where they are, with normal Windows permissions again, and models are moved out of
 # the engine folder first (to <Northstar folder>\models-kept). Not touched: programs Northstar didn't install
 # (Tailscale, NVIDIA driver, Python, Bun), other experiments next to it, and the repo itself.
@@ -41,7 +41,7 @@ if (Test-Path -LiteralPath "$Root\llm-config.ps1") { . "$Root\llm-config.ps1"; $
 else {
     $NorthstarRoot = Find-Engine
     $AgentUser = 'NorthstarAgent'; $sb = $null
-    $paths = [ordered]@{ code = 'C:\Northstar\Code'; studio = 'C:\Northstar\Studio'; chats = 'C:\Northstar\Chats' }
+    $paths = [ordered]@{ code = 'C:\Northstar\Code'; studio = 'C:\Northstar\Studio'; chats = 'C:\Northstar\Chats'; data = 'C:\Northstar\Data' }
 }
 $engItem = Get-Item -LiteralPath $NorthstarRoot -ErrorAction SilentlyContinue
 $eng = $null; $link = $null
@@ -52,7 +52,7 @@ elseif (Test-Path -LiteralPath 'C:\Northstar\Engine') { $eng = 'C:\Northstar\Eng
 # on this folder's whole tree (and delete it when it is empty). $null when both are at a drive root.
 function Test-DriveRoot($p) { $p = [string]$p; -not $p -or [IO.Path]::GetPathRoot($p).TrimEnd('\', '/') -eq $p.TrimEnd('\', '/') }
 $home2 = @($(if ($eng) { Split-Path $eng }), (Split-Path $paths.studio)) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
-$mine = @($paths.studio, $paths.chats, $paths.code)
+$mine = @($paths.studio, $paths.chats, $paths.data, $paths.code)
 $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Northstar*' })
 $fw = @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyContinue)
 $ocCfg = Join-Path $env:USERPROFILE '.config\opencode'

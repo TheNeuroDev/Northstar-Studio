@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-30: **A store for your data, not used yet.** The front door (`engine-room\src\data`) can keep chats, memory, settings and the gallery's list in one database that is checked at every start and copied once a day. Settings nobody knows are kept and listed, and a settings file broken by a slip gets its last good content back. The Code agent's wall, the uninstaller and the backup know the new `Data` folder.
 - 2026-12-30: Northstar says which version it is: at the bottom of Manage and in `/gw/health`. GitHub's ZIPs and releases carry it, `install.ps1` and `deploy.ps1` write it down.
 - 2026-12-30: **A front door in Rust, off until you switch it on** (`scripts\engine-room.ps1`: `get`, `try`, `new`, `old`). One small program (`engine-room\`, built and tested by GitHub on Windows and Mac) takes every request on port 1240, checks who is asking, serves the page and pictures itself and passes the rest to today's gateway. A device on a bad connection no longer holds up the others. If the program can't run, Northstar goes on without it. Also: the gateway starts on Chinese and Korean Windows, its log says why a start failed, and "Cancelling..." shows its dots properly.
 - 2026-12-30: Removed what nothing uses: the Syncthing mirror's three scripts (`scripts\extras`) and the icon preview picture. The backup to a second PC stays. A mirror you already set up keeps running: it belongs to Syncthing, not to Northstar.

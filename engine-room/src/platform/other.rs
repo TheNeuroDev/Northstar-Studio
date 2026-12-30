@@ -22,3 +22,5 @@ pub fn wait_for_end(pid: u32) {
 }
 /// A link that could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { m.file_type().is_symlink() }
+/// What this computer calls itself.
+pub fn name() -> String { std::process::Command::new("hostname").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }

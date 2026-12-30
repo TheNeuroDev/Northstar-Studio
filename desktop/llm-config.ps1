@@ -187,10 +187,11 @@ function Save-LlmState($s) {
 }
 function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; Save-LlmState $s } }
 
-# Where Northstar keeps its files: C:\Northstar\Engine\config\paths.json {code, studio, chats} (every field optional).
+# Where Northstar keeps its files: C:\Northstar\Engine\config\paths.json {code, studio, chats, data} (every field optional).
 #   code    Northstar Code thread folders (one folder per thread; OpenCode is fenced to the open one)
 #   studio  Studio outputs: images, video, voice, music, thumbnails, gallery.jsonl
 #   chats   Chat history (c_*.json)
+#   data    the front door's store of chats, memory, settings and the gallery's list; usually Data beside Chats (engine-room\src\settings.rs has the same rule)
 # Moving a folder = move it on disk, then point this file at the new place and restart the gateway.
 function Get-NorthstarPaths {
     $p = [ordered]@{ code = 'C:\Northstar\Code'; studio = 'C:\Northstar\Studio'; chats = 'C:\Northstar\Chats' }   # since 2026-11-18 (everything Northstar lives in C:\Northstar)
@@ -199,8 +200,10 @@ function Get-NorthstarPaths {
         try {
             $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($f))
             foreach ($k in @($p.Keys)) { if ($d -and $d.ContainsKey($k) -and [string]$d[$k]) { $p[$k] = ([string]$d[$k]).TrimEnd('\') } }
+            if ($d -and [string]$d['data']) { $p.data = ([string]$d['data']).TrimEnd('\') }
         } catch {}
     }
+    if (-not $p.Contains('data')) { $up = Split-Path $p.chats; $p.data = Join-Path $up $(if ($up -eq [IO.Path]::GetPathRoot($up)) { 'Northstar Data' } else { 'Data' }) }
     return $p
 }
 

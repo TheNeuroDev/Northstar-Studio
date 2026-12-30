@@ -12,7 +12,7 @@ $ownerName = $sb['owner'].Split('\')[-1]
 $proj = Get-ChildItem -LiteralPath $paths.code -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '.*' } | Select-Object -First 1
 $probe = [ordered]@{
     ownerHome = "$env:SystemDrive\Users\$ownerName"; secrets = "$NorthstarRoot\secrets"; config = $LlmCfgDir; engine = $NorthstarRoot
-    studio = $paths.studio; chats = $paths.chats; code = $paths.code; project = $(if ($proj) { $proj.FullName } else { '' })
+    studio = $paths.studio; chats = $paths.chats; data = $paths.data; code = $paths.code; project = $(if ($proj) { $proj.FullName } else { '' })
     sysRoot = $env:SystemDrive + '\'; denied = @($sb['denied'] | Where-Object { $_ -and (@($sb['undenied']) -notcontains $_) } | Select-Object -First 4)
     ocConfig = "$AgentConfigDir\opencode"; sysOc = "$env:ProgramData\opencode"; agentDir = $AgentDir; home = $AgentHome; opencodeExe = "$NorthstarRoot\tools\opencode\opencode.exe"
     gwPort = 1240; granted = @($sb['granted'])
