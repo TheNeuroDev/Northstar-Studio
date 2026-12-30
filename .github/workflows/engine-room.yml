@@ -65,6 +65,18 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
 
+      # Today's gateway with the program in front of it: everything the page may count on, Voice Control's key, a slow
+      # device, and what happens when either of the two stops.
+      - name: In front of today's gateway
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}   # one failed test hides no other
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          npm install --prefix "$env:TEMP\northstar-e2e" playwright-core@1 --no-audit --no-fund --loglevel=error; $env:NODE_PATH = "$env:TEMP\northstar-e2e\node_modules"   # the measuring kit opens the real page
+          $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path; $bad = 0
+          foreach ($t in 'door_test', 'door_switch_test', 'contract_test', 'voice_control_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
+          exit $bad
+
       - name: Keep the program
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

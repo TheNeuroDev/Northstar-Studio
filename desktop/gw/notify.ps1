@@ -51,7 +51,7 @@ function Notify($type, $short, $detail, $view, [switch]$Force) {
     $n = Get-Notify
     if (-not $Force -and (-not $n.on -or -not $n.types[$type])) { return $null }
     $text = [string]$short
-    if ($n.details -and $detail) { $d = ([string]$detail -replace '\s+', ' ').Trim(); if ($d.Length -gt 300) { $d = $d.Substring(0, 300) + '…' }; $text += ": $d" }
+    if ($n.details -and $detail) { $d = ([string]$detail -replace '\s+', ' ').Trim(); if ($d.Length -gt 300) { $d = $d.Substring(0, 300) + [char]0x2026 }; $text += ": $d" }
     $msg = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, ($n.server.TrimEnd('/') + '/' + $n.topic))
     $msg.Content = New-Object System.Net.Http.StringContent($text, $Utf8, 'text/plain')
     [void]$msg.Headers.TryAddWithoutValidation('Title', 'Northstar')

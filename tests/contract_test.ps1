@@ -20,6 +20,7 @@ try {
         $m = & $kit @('-RestMinutes', '0.2', '-Quick'); $p = & $kit @('-Phone')
         $want = 'open', 'open-first', 'open-chat', 'press', 'chat-open', 'scroll', 'crawl', 'rest-memory', 'rest-processor'; $none = @($want | Where-Object { $id = $_; -not @($m.rows | Where-Object { $_.id -eq $id -and $_.n -gt 0 }).Count })
         if ($none) { "  FAIL the measuring kit gave no number for: $($none -join ', ')"; $code = 1 } else { '  ok   the measuring kit fills every row' }
+        $crawl = @($m.rows | Where-Object { $_.id -eq 'crawl' })[0]; if ($env:NORTHSTAR_TEST_DOOR) { if ($crawl.ok) { "  ok   behind the front door a device held at a crawl slows nobody (others waited $($crawl.worst) ms at most)" } else { "  FAIL behind the front door a device held at a crawl slows nobody: $($crawl | ConvertTo-Json -Compress)"; $code = 1 } }
         $mem = @($m.rows | Where-Object { $_.id -eq 'rest-memory' })[0]; if ($mem.middle -gt 20 -and $mem.note -match 'powershell \d+') { '  ok   it counts the gateway''s own memory' } else { "  FAIL it counts the gateway's own memory: $($mem.middle) MB, $($mem.note)"; $code = 1 }
         if ($p.rows[0].worst -eq 1010 -and $p.rows[0].n -eq 10) { '  ok   and reads the times a phone wrote down' } else { "  FAIL it reads the times a phone wrote down: $($p.rows[0] | ConvertTo-Json -Compress)"; $code = 1 }
     }

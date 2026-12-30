@@ -188,6 +188,7 @@ $OwnSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $UninstallCmd = "powershell -ExecutionPolicy Bypass -File `"$Root\tools\uninstall.ps1`""
 function Test-OwnerHere($req) {
+    $d = Get-DoorWord $req; if ($d) { return $d.who -eq 'owner' }
     $ep = $req.RemoteEndPoint
     $procId = [NsCaller]::Pid($ep.Port, $req.LocalEndPoint.Port, $ep.AddressFamily -eq 'InterNetworkV6')
     return [bool]($procId -and [NsCaller]::Sid($procId) -eq $OwnSid)
