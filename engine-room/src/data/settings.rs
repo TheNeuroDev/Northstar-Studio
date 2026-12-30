@@ -1,7 +1,7 @@
 //! Every setting in one list, read from the files in config\. Those files stay the truth while the old gateway still writes them:
 //! the list follows. What it adds: settings nobody knows are kept and can be seen, and a file that was broken by a slip of
 //! the hand or a power cut gets its last good content back at the next start, instead of Northstar opening empty.
-use super::{Data, Fault, ME, Res, at, json, now};
+use super::{Data, Fault, ME, Res, json, list, now, read_file};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -38,20 +38,20 @@ fn last_good(c: &Connection, file: &str) -> Res<Map<String, Value>> {
 }
 
 impl Data {
+    pub fn settings_files(&self) -> Res<BTreeMap<String, std::path::PathBuf>> {
+        Ok(list(&self.places.config)?.into_iter().map(|p| (p.file_name().unwrap_or_default().to_string_lossy().into_owned(), p)).filter(|(n, _)| n.ends_with(".json") && !NOT_SETTINGS.contains(&n.as_str())).collect())
+    }
     /// Reads every settings file. `mend`: a file that can't be read gets its last good content back, and the broken one is kept beside it.
     /// Ok: the files that can't be read and have no good content to go back to.
     pub fn read_settings(&self, mend: bool) -> Res<Vec<String>> {
         let mut lost = Vec::new();
-        let dir = &self.places.config;
-        let mut files = BTreeMap::new();
-        for e in at(dir, std::fs::read_dir(dir))?.flatten() {
-            let n = e.file_name().to_string_lossy().into_owned();
-            if n.ends_with(".json") && !NOT_SETTINGS.contains(&n.as_str()) { files.insert(n, e.path()); }
-        }
+        let files = self.settings_files()?;
         let mut c = self.db()?;
         let t = c.transaction()?;
         for (n, path) in &files {
-            if let Some((Value::Object(o), false)) = std::fs::read(path).ok().and_then(|b| json::read(&b)) {
+            // Locked for the moment: not broken. The list keeps what it has, and the file stays as it is.
+            let b = match read_file(path) { Ok(Some(b)) => b, Ok(None) => continue, Err(e) => { self.notice(format!("config\\{n} can't be read right now ({e})")); lost.push(n.clone()); continue; } };
+            if let Some((Value::Object(o), false)) = json::read(&b) {
                 for (k, v) in &o { set(&t, n, k, v)?; }
                 let mut q = t.prepare("SELECT n, name FROM settings WHERE owner = ?1 AND file = ?2")?;
                 let gone: Vec<i64> = q.query_map((ME, n), |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?.into_iter().filter(|(_, k)| !o.contains_key(k)).map(|(i, _)| i).collect();
@@ -62,10 +62,11 @@ impl Data {
             if good.is_empty() { lost.push(n.clone()); continue; }
             if !mend { continue; }
             let aside = path.with_file_name(format!("{n}.broken-{}", now()));
-            let text = serde_json::to_string_pretty(&Value::Object(good)).map_err(|e| Fault(e.to_string()))?;
-            match std::fs::rename(path, &aside).and_then(|()| std::fs::write(path, text)) {
+            let text = json::give_halves_back(serde_json::to_string_pretty(&Value::Object(good)).map_err(|e| Fault(e.to_string()))?);
+            let half = path.with_file_name(format!("{n}.half"));
+            match std::fs::write(&half, text).and_then(|()| std::fs::rename(path, &aside)).and_then(|()| std::fs::rename(&half, path)) {
                 Ok(()) => self.notice(format!("config\\{n} could not be read, so its last good settings are back. The file as it was: config\\{}.", aside.file_name().unwrap_or_default().display())),
-                Err(e) => { let _ = std::fs::rename(&aside, path); self.notice(format!("config\\{n} can't be read, and putting its last good settings back failed: {e}")); }
+                Err(e) => { if !path.exists() { let _ = std::fs::rename(&aside, path); } let _ = std::fs::remove_file(&half); self.notice(format!("config\\{n} can't be read, and putting its last good settings back failed: {e}")); }
             }
         }
         // A file that is gone was taken away on purpose (the old gateway goes back to its defaults).
