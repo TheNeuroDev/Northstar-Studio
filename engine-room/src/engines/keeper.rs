@@ -391,7 +391,7 @@ async fn change(e: &Engines, running: &mut Vec<Running>, need: Option<&Need>, br
         if running.iter().any(|r| r.name == s.name) { continue; }
         let mut s = s.clone();
         s.env.extend(e.pin().await);
-        match launch::start(e, &s, stop).await { Ok(r) => { fresh.push(r.name); running.push(r); } Err(t) => { for r in running.drain(..) { let _ = r.stop().await; } return Err(t); } }
+        match launch::start(e, &s, running.iter().any(|r| r.name == "voice"), stop).await { Ok(r) => { fresh.push(r.name); running.push(r); } Err(t) => { for r in running.drain(..) { let _ = r.stop().await; } return Err(t); } }
     }
     let r = match need {
         Some(Need::Image(p)) if !p.is_empty() => picture_model(e, running, p, stop).await,

@@ -63,9 +63,13 @@ try {
     $r = Set-LlmModel 'code' $modelA
     Check 'picking the model attaches its (Vision) projector' ($r.mmproj -eq $modelV)
     Check 'the saved config records the projector' ((Read-LlmFile 'code')['mmproj'] -eq $modelV)
+    # What was tuned for the old model goes with it, its flags and its place: 99 layers in memory for a model that fits on the card is slow.
+    Set-LlmFileSetting 'code' 'cpu_moe' 99; Set-LlmFileSetting 'code' 'extra_args' '--moe-cache-mib 4352 -ub 1024'
+    $same = Set-LlmModel 'code' $modelA; Check 'picking the same model again keeps what was tuned' ($same.cpu_moe -eq 99 -and $same.extra_args -match '4352')
     # A different model must not borrow it: the other model shares only "ExampleChat" (11 characters) with the projector.
     $r2 = Set-LlmModel 'code' $otherA
     Check 'picking another model does not borrow a projector it does not share a name with' ($r2.mmproj -eq '')
+    Check 'another model starts without them: llama.cpp places it' ($r2.cpu_moe -eq -1 -and -not $r2.extra_args)
     Check 'the saved config clears the projector for the new model' (-not (Read-LlmFile 'code')['mmproj'])
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "models_vision_test: $fails failed"; exit 1 } else { Write-Host 'models_vision_test: all passed'; exit 0 }

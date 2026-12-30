@@ -49,6 +49,14 @@ pub fn split(line: &str) -> Vec<String> {
     if any || !word.is_empty() { out.push(word); }
     out
 }
+/// The line without one option and its value. A cache of experts that was set by hand fills the card as if the model were alone there: beside a
+/// voice both would crawl.
+fn without(line: &str, option: &str) -> String {
+    let l = split(line);
+    let Some(i) = l.iter().position(|a| a.split('=').next() == Some(option)) else { return line.into() };
+    let n = if l.get(i).is_some_and(|a| a.contains('=')) { 1 } else { 2 };
+    l.iter().enumerate().filter(|(k, _)| !(i..i + n).contains(k)).map(|(_, a)| if a.is_empty() || a.contains(char::is_whitespace) { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ")
+}
 fn exe(name: &str) -> String { format!("{name}{}", std::env::consts::EXE_SUFFIX) }
 fn shown(p: &Path) -> String { p.display().to_string() }
 fn missing(what: &str, p: &Path) -> Told<()> {
@@ -189,7 +197,7 @@ pub fn of(root: &Path, card: &Card, need: &Need) -> Told<Vec<Spec>> {
             vec![llm(root, card, &m, if both { "northstar-chat,northstar-code" } else if role == "code" { "northstar-code" } else { "northstar-chat" })?]
         }
         // The voice first. The Chat model then takes the room that is left on the card, as llama.cpp sees fit.
-        Need::Talk => { let v = voice(root)?; let mut m = model(root, card, "chat")?; m.cpu_moe = -1; vec![v, llm(root, card, &m, "northstar-chat")?] }
+        Need::Talk => { let v = voice(root)?; let mut m = model(root, card, "chat")?; m.cpu_moe = -1; m.extra = without(&m.extra, crate::models::launch::CACHE); vec![v, llm(root, card, &m, "northstar-chat")?] }
         Need::Image(p) => vec![image(root, card, &Models::read(root)?, p)?],
         Need::Voice => vec![voice(root)?],
         Need::Music if card.vendor.runs("music") == "no" => return Err("Songs don't run on an AMD card yet.".into()),
