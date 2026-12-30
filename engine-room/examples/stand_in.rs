@@ -75,6 +75,8 @@ fn talk(me: &Me, w: &mut TcpStream, ask: &Value) -> std::io::Result<()> {
     chunk("data: [DONE]\n\n".into())?;
     chunk(String::new())?;
     me.note("answered");
+    // Some servers close the connection after an answer without a word about it, and a moment late.
+    std::thread::sleep(Duration::from_millis(me.ms("close_ms", 0)));
     Ok(())
 }
 fn answer(me: &Me, post: bool, path: &str, ask: &Value) -> (u16, Value) {
