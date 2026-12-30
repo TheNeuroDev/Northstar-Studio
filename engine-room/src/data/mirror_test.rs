@@ -175,3 +175,18 @@ fn thirty_chats_that_changed_on_both_sides() {
     assert_eq!((list["chats"].as_array().unwrap().len(), list["chats"].as_array().unwrap().iter().filter(|c| c["title"] == "Made up (other version)").count()), (61, 30));
     current(&d);
 }
+/// A picture nobody uses any more is cleaned away, but not in the moment a new save takes it again.
+#[test]
+fn a_picture_that_is_taken_again_is_not_cleaned_away() {
+    let h = home();
+    let d = moved(&h);
+    let mut c = chat("c_again00001", &["look"]);
+    c["messages"][0]["images"] = json!([picture(3000, 7)]);
+    drop(d.prepare(c.clone()).unwrap()); // written, and then nobody took it
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
+    for a in std::fs::read_dir(h.places().data.join("attachments")).unwrap().flatten() { for f in std::fs::read_dir(a.path()).unwrap().flatten() { std::fs::File::options().write(true).open(f.path()).unwrap().set_modified(old).unwrap(); } }
+    let ready = d.prepare(c.clone()).unwrap();
+    d.prune().unwrap();
+    { let c = d.db().unwrap(); d.put(&c, "c_again00001", ready).unwrap(); }
+    assert_eq!(d.chat("c_again00001", false).unwrap().unwrap(), (c, vec![]));
+}

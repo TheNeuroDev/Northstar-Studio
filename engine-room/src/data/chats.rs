@@ -70,6 +70,8 @@ impl Data {
                 let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
                 let path = self.picture_file(&file);
                 if std::fs::metadata(&path).map(|m| m.len()).ok() != Some(raw.len() as u64) { write_whole(&path, &raw)?; }
+                // Today's date, so that it isn't cleaned away before the chat that takes it is saved.
+                else { let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
                 let new = format!("{MARK}{file}:data:{before};base64,");
                 if !pictures.iter().any(|p: &Picture| p.hash == hash) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
                 Ok(Some(new))
