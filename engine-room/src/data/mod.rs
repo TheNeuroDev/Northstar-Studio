@@ -13,6 +13,7 @@ pub mod import;
 pub mod json;
 pub mod memory;
 pub mod old;
+pub mod routes;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -56,6 +57,8 @@ pub struct Places {
     pub voices: PathBuf,
 }
 impl Places {
+    /// A test copy: the store and the old lists are in a folder of their own, the pictures are the real ones and are never moved.
+    pub fn copy(self, to: &Path) -> Places { Places { data: to.into(), chats: to.join("Chats"), studio: to.join("Studio"), ..self } }
     fn db(&self) -> PathBuf { self.data.join("northstar.db") }
     fn backups(&self) -> PathBuf { self.data.join("backups") }
 }

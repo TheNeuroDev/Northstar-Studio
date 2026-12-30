@@ -34,6 +34,17 @@ fn keep_all(p: &Places, to: &Path) -> Res<usize> {
 
 pub fn done(d: &Data) -> Res<bool> { Ok(settings::get(&*d.db()?, "store", "imported")?.is_some()) }
 
+/// A copy of everything for a test copy of Northstar: change what you like in it. Nothing in it is written back.
+pub fn copy_to(places: Places, to: &Path) -> Res<(String, bool)> {
+    if to.join("northstar.db").exists() { return Err(Fault(format!("{} is there already. Remove it first, or take another name.", to.display()))); }
+    for d in ["Chats", "Studio"] { at(to, std::fs::create_dir_all(to.join(d)))?; }
+    keep_all(&places, to)?;
+    let p = places.clone().copy(to);
+    let d = Data::open(p)?;
+    settings::set(&*d.db()?, "store", "imported", &json!(now()))?;
+    drop(d);
+    run(places.copy(to), false)
+}
 /// The report as text, and whether everything matched.
 pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     let begun = std::time::Instant::now();

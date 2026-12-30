@@ -42,6 +42,10 @@ fn give_halves_back(t: String) -> String {
 }
 
 pub fn text(v: Option<&Value>) -> &str { v.and_then(Value::as_str).unwrap_or_default() }
+/// What PowerShell's [bool] makes of it.
+pub fn yes(v: Option<&Value>) -> bool {
+    match v { None | Some(Value::Null) => false, Some(Value::Bool(b)) => *b, Some(Value::Number(n)) => n.as_f64() != Some(0.0), Some(Value::String(s)) => !s.is_empty(), Some(_) => true }
+}
 /// A number, also one that was written as text. None for anything else, so one bad date never spoils a whole list.
 pub fn number(v: Option<&Value>) -> Option<f64> { match v? { Value::Number(n) => n.as_f64(), Value::String(s) => s.trim().parse().ok(), _ => None }.filter(|n: &f64| n.is_finite()) }
 

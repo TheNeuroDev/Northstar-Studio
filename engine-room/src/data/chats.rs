@@ -4,7 +4,7 @@
 //!
 //! Every field of a chat and of a message is kept as it came. Pictures (and other files) inside a message become files of their own, and
 //! are put back when the chat is asked for, so what the page gets is what it once sent.
-use super::{Data, Fault, HERE, ME, Res, at, json};
+use super::{Data, Fault, HERE, ME, Res, at, json, now};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
@@ -107,6 +107,34 @@ impl Data {
         t.execute("UPDATE chats SET shown = ?2 WHERE n = ?1", (n, last))?;
         t.execute("DELETE FROM deleted WHERE kind = 'chats' AND item = ?1", [n])?; // still open on another device, and saved there again
         Ok(())
+    }
+    /// What today's page sends at every save. False: that is no chat.
+    pub fn save_chat(&self, raw: &[u8]) -> Res<bool> {
+        let Some((v @ Value::Object(_), _)) = json::read(raw) else { return Ok(false) };
+        let id = json::text(v.get("id")).to_string();
+        if !good_id(&id) { return Ok(false); }
+        let chat = self.prepare(v)?;
+        let mut c = self.db()?;
+        let t = c.transaction()?;
+        self.put(&t, &id, chat)?;
+        t.commit()?;
+        Ok(true)
+    }
+    /// They wait in Recently deleted for 30 days.
+    pub fn delete_chats(&self, ids: &[String]) -> Res<()> {
+        let mut c = self.db()?;
+        let t = c.transaction()?;
+        for id in ids { t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))?; }
+        t.commit()?;
+        Ok(())
+    }
+    /// The list, the newest first. A chat whose date is no date comes last, instead of spoiling the list (review problem 223).
+    pub fn chat_list(&self) -> Res<String> {
+        let c = self.db()?;
+        let mut q = c.prepare_cached("SELECT id, head, count, preview FROM chats c WHERE owner = ?1 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n) ORDER BY updated DESC, n DESC")?;
+        let l = q.query_map([ME], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+        let of = |(id, head, count, preview): (String, String, i64, String)| { let h = json::read(head.as_bytes()).map(|v| v.0).unwrap_or_default(); serde_json::json!({ "id": id, "title": json::text(h.get("title")), "created": h.get("created"), "updated": h.get("updated"), "count": count, "preview": preview }) };
+        Ok(json::write(&serde_json::json!({ "chats": l.into_iter().map(of).collect::<Vec<_>>() })))
     }
     /// A chat as the page sent it. The second: pictures whose file is gone (their place stays empty).
     pub fn chat(&self, id: &str, gone_too: bool) -> Res<Option<(Value, Vec<String>)>> {

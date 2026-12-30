@@ -1,0 +1,81 @@
+//! The addresses that the store answers: today's page's own (/gw/chats, /gw/memory) and the new ones (/api/v1/data, /api/v1/settings).
+//! Without a store none of them is ours, and the old gateway answers as before.
+use super::{Data, Fault, Res, json, memory::No};
+use crate::{Door, access::Caller, files, log};
+use axum::{body::{Body, Bytes}, http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header}};
+use http_body_util::{BodyExt, Limited};
+use serde_json::Value;
+use std::sync::Arc;
+
+enum Say { Json(String), No(u16, String) }
+fn ok(v: &Value) -> Res<Say> { Ok(Say::Json(json::write(v))) }
+fn no(code: u16, why: &str) -> Res<Say> { Ok(Say::No(code, why.into())) }
+
+/// The store, when this address is one that it answers.
+pub fn mine(door: &Door, path: &str) -> Option<Arc<Data>> {
+    let under = |p: &str| path.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'));
+    door.data.clone().filter(|_| ["/gw/chats", "/gw/memory", "/api/v1/data", "/api/v1/settings"].iter().any(|p| under(p)))
+}
+pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request<Body>) -> Response<Body> {
+    let path = req.uri().path().to_string();
+    let agent = *who == Caller::Agent;
+    let (p, body) = req.into_parts();
+    let program = !p.headers.contains_key(header::ORIGIN); // the agent's tools send none, and the page always does
+    let most = door.settings.config("northstar.json").get("bodyMaxMb").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(64.0) * 1024.0 * 1024.0;
+    let post = p.method == Method::POST;
+    let body = if post { match Limited::new(body, most as usize).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") } } else { Bytes::new() };
+    let gzip = files::takes_gzip(&p.headers);
+    let what = format!("{} {path}", p.method);
+    let done = tokio::task::spawn_blocking(move || {
+        let say = answer(&data, &path, post, &body, agent, program).unwrap_or_else(|e| { log::line(&format!("{what}: {e}")); trouble(&e) });
+        match say {
+            Say::No(code, why) => files::problem(code, &why),
+            Say::Json(t) => {
+                let mut h = HeaderMap::new();
+                for (k, v) in [(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::VARY, "Accept-Encoding")] { h.insert(k, HeaderValue::from_static(v)); }
+                let b = if gzip && files::worth_gzip(t.len()) { h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip")); files::gzip(t.as_bytes(), false) } else { t.into_bytes() };
+                let mut r = Response::new(Body::from(b));
+                *r.headers_mut() = h;
+                *r.status_mut() = StatusCode::OK;
+                r
+            }
+        }
+    }).await;
+    done.unwrap_or_else(|_| files::problem(500, "Northstar could not do that. Try again."))
+}
+/// The plain sentence for the person. The details are in the log.
+fn trouble(e: &Fault) -> Say {
+    let full = ["disk is full", "No space left", "not enough space", "os error 112"].iter().any(|t| e.0.contains(t));
+    if full { Say::No(507, "Your computer's disk is full, so this could not be saved. What was saved before is safe.".into()) } else { Say::No(500, "Northstar could not save or read this. What was saved before is safe. The log (front-door.log) says more.".into()) }
+}
+
+fn answer(d: &Data, path: &str, post: bool, body: &[u8], agent: bool, program: bool) -> Res<Say> {
+    let ask = || if body.is_empty() { Some(Value::Object(Default::default())) } else { json::read(body).map(|v| v.0) };
+    match (post, path) {
+        (false, "/gw/chats") => return Ok(Say::Json(d.chat_list()?)),
+        (true, "/gw/chats/save") => return if d.save_chat(body)? { ok(&serde_json::json!({ "ok": true })) } else { no(400, "bad chat") },
+        (true, "/gw/chats/delete") => {
+            let Some(a) = ask() else { return no(400, "that is no list of chats") };
+            let ids: Vec<String> = a.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|i| super::chats::good_id(i)).map(str::to_string).collect();
+            d.delete_chats(&ids)?;
+            return ok(&serde_json::json!({ "ok": true }));
+        }
+        (false, "/gw/memory") => return ok(&d.memory()?),
+        (false, "/api/v1/data") => return ok(&d.counts()?),
+        (false, "/api/v1/settings") => { d.read_settings(false)?; return ok(&serde_json::json!({ "settings": d.settings()? })); }
+        _ => {}
+    }
+    if let (false, Some(id)) = (post, path.strip_prefix("/gw/chats/").filter(|i| super::chats::good_id(i))) {
+        return match d.chat(id, false)? {
+            Some((v, missing)) => { if !missing.is_empty() { d.notice(format!("chat {id}: {} of its pictures are missing in the store's folder", missing.len())); } ok(&v) }
+            None => no(404, "not found"),
+        };
+    }
+    if let (true, Some(what)) = (post, path.strip_prefix("/gw/memory/")) {
+        // A program may only add a note, and only while the models may save by themselves.
+        if (agent || program) && !d.saves_by_itself()? { return no(403, if agent { "Not allowed from the Code agent." } else { "cross-origin request refused" }); }
+        let Some(a) = ask().filter(Value::is_object) else { return no(400, "that is no note") };
+        return match d.change_memory(what, &a, agent)? { Ok(v) => ok(&v), Err(No(code, why)) => no(code, why) };
+    }
+    no(404, "not found")
+}

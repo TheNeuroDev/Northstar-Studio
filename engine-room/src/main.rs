@@ -3,6 +3,7 @@
 //!
 //!   northstar serve --root C:\Northstar\Engine               on 127.0.0.1:1240, with the gateway behind it on 1241
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
+//!                   ... --data <folder>                      with a store and lists of its own (data import --copy-to made it)
 //!   northstar data check --root ...                      looks over the store of chats, memory, settings and the gallery's list
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
 //!   northstar version
@@ -36,6 +37,8 @@ pub struct Door {
     /// Made at each start. The gateway takes what this door says about a caller only together with it.
     key: String,
     asked_owner: std::sync::Mutex<Instant>,
+    /// The store, when chats, memory and the gallery's list come from it. None: the old gateway answers for them.
+    data: Option<Arc<data::Data>>,
 }
 pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
 
@@ -82,6 +85,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
             return files::problem(e.code, &e.say);
         }
     };
+    if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
     if path == "/gw/whoami" { return whoami(&who, &rules); }
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
@@ -112,28 +116,30 @@ impl Door {
     }
 }
 
-struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32> }
+struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32>, data: Option<PathBuf> }
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs>] [--parent <process>]\n       northstar version".into()) }
-    let (mut root, mut port, mut beside, mut parent) = (None, 1240, None, None);
+    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs> [--data <folder of a test copy>]] [--parent <process>]\n       northstar version".into()) }
+    let (mut root, mut port, mut beside, mut parent, mut data) = (None, 1240, None, None, None);
     while let Some(k) = a.next() {
         let v = a.next().ok_or_else(|| format!("{k} needs a value"))?;
         let bad = |_| format!("{k}: {v} is not a number");
-        match k.as_str() { "--root" => root = Some(PathBuf::from(&v)), "--port" => port = v.parse().map_err(bad)?, "--beside" => beside = Some(v.parse().map_err(bad)?), "--parent" => parent = Some(v.parse().map_err(bad)?), _ => return Err(format!("{k} is not known")) }
+        match k.as_str() { "--root" => root = Some(PathBuf::from(&v)), "--data" => data = Some(PathBuf::from(&v)), "--port" => port = v.parse().map_err(bad)?, "--beside" => beside = Some(v.parse().map_err(bad)?), "--parent" => parent = Some(v.parse().map_err(bad)?), _ => return Err(format!("{k} is not known")) }
     }
-    Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent })
+    Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data })
 }
 
+enum Do { Check, Import(bool), Copy(PathBuf) }
 /// `northstar data ...`: for a person or a script.
 fn data_command() -> ExitCode {
     let mut a: Vec<String> = std::env::args().skip(2).collect();
     let root = a.iter().position(|x| x == "--root").and_then(|i| { a.remove(i); (i < a.len()).then(|| a.remove(i)) });
-    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(None), ["import"] => Some(Some(false)), ["import", "--trial"] => Some(Some(true)), _ => None }) else { println!("usage: northstar data check --root <Northstar's Engine folder>\n       northstar data import [--trial] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
+    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), _ => None }) else { println!("usage: northstar data check --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
     let Some(places) = settings::Settings::new(root.clone().into()).places() else { println!("{root} is not Northstar's Engine folder"); return ExitCode::from(1) };
     let r = match what {
-        Some(trial) => data::import::run(places, trial),
-        None => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((format!("{:#}\n{}", d.counts()?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
+        Do::Import(trial) => data::import::run(places, trial),
+        Do::Copy(to) => data::import::copy_to(places, &to),
+        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((format!("{:#}\n{}", d.counts()?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }
 }
@@ -171,8 +177,13 @@ async fn run(a: Args) -> Result<(), String> {
     let mut http = HttpConnector::new();
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
+    let settings = settings::Settings::new(a.root);
+    let data = match (&a.data, settings.places()) {
+        (Some(to), Some(p)) if a.beside.is_some() => { let d = data::Data::open(p.copy(to)).map_err(|e| e.0)?; log::line(&format!("chats, memory and the gallery's list come from the test copy in {}", to.display())); Some(Arc::new(d)) }
+        _ => None,
+    };
     let door = Arc::new(Door {
-        settings: settings::Settings::new(a.root), page: page::Page::default(),
+        data, settings, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
