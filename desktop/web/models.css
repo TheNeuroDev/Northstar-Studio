@@ -99,6 +99,7 @@
 @media (max-width: 900px) {
   .fit-choice label > span { min-height: 40px; }
   .fit-row > .btn { height: 44px; }
+  .md-row > .md-acts .btn, .md-add .seg.seg button { height: 42px; }
   .fit-row .pk-link { display: inline-flex; align-items: center; align-self: flex-start; min-height: 40px; }
   .md-row.fit-row { flex-wrap: nowrap; }
   .md-row.fit-row > .md-t { flex-basis: 0; }
