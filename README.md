@@ -129,8 +129,8 @@ A promise is only worth something if it's exact, so here is everything that can 
 | What | Where it goes |
 | --- | --- |
 | Prompts, chats, creations, uploads, memory, logins | Stay on your computer |
-| Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list. A Hugging Face token, if you use one, goes only to huggingface.co |
-| Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your computer and never sent |
+| Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list (once a week by itself only if you turn that on in Manage > Add a model). A Hugging Face token, if you use one, goes only to huggingface.co |
+| Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). For the first few Chat and Code models it suggests, it asks Hugging Face how big their files are. Your GPU, disk and prompts are checked on your computer and never sent |
 | Clip links | A YouTube link you give Clip is downloaded from YouTube. Uploaded videos stay on your computer |
 | Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and only say what happened unless you turn on details |
 | Your phone and laptop | Off by default. Turned on in the welcome screen (Your way > Phone and laptop access), they reach the page over Tailscale, between your own devices; setting it up signs you in to Tailscale and, if asked, downloads its installer from tailscale.com |

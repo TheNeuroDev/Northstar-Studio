@@ -58,7 +58,9 @@ if (-not (Test-Path "$Ace\.env")) { "ACESTEP_LM_BACKEND=pt`r`nACESTEP_DOWNLOAD_S
 $pick = $null; try { $pick = [IO.File]::ReadAllText("$Root\config\music.json") | ConvertFrom-Json } catch {}
 if ($pick -and "$($pick.dit)" -match '^[\w.-]{1,80}$' -and "$($pick.lm)" -match '^[\w.-]{0,80}$') {
     $want = [ordered]@{ ACESTEP_CONFIG_PATH = "$($pick.dit)"; ACESTEP_LM_MODEL_PATH = "$($pick.lm)"; ACESTEP_INIT_LLM = $(if ("$($pick.lm)") { 'true' } else { 'false' }) }
-    $keep = @(Get-Content "$Ace\.env" | Where-Object { $_ -notmatch '^\s*(ACESTEP_CONFIG_PATH|ACESTEP_LM_MODEL_PATH|ACESTEP_INIT_LLM)\s*=' })
+    # A small graphics card: ACE-Step's parts take turns on it (written with the pick; docs/en/API.md there).
+    if ($pick.offload -eq $true) { $want['ACESTEP_OFFLOAD_TO_CPU'] = 'true'; $want['ACESTEP_OFFLOAD_DIT_TO_CPU'] = 'true' }
+    $keep = @(Get-Content "$Ace\.env" | Where-Object { -not ($_ -match '^\s*([A-Z0-9_]+)\s*=' -and $want.Contains($Matches[1])) })
     @($keep) + @(foreach ($k in $want.Keys) { "$k=$($want[$k])" }) | Set-Content -Encoding ascii "$Ace\.env"
     Log "music model: $($pick.dit) $($pick.lm) (config\music.json)"
 }

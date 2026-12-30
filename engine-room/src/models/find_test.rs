@@ -456,3 +456,33 @@ async fn find_chat_models() {
     assert_eq!((c, v), (200, json!({ "repo": "unsloth/Qwen3-4B-GGUF", "rev": "r1", "files": [{ "path": "Qwen3-4B-Q4_K_M.gguf", "bytes": gb(2.5), "sha": oid("Qwen3-4B-Q4_K_M.gguf") }, { "path": "Qwen3-4B-Q8_0.gguf", "bytes": gb(4.3), "sha": oid("Qwen3-4B-Q8_0.gguf") }, { "path": "mmproj-F16.gguf", "bytes": gb(0.6), "sha": oid("mmproj-F16.gguf") }] })));
     for (q, c) in [("repo=a", 400), ("repo=..%2Fx", 400), ("repo=a%2Fb%3Fc", 400), ("", 400), ("repo=not%2Fthere", 502)] { assert_eq!(f.answer("/gw/models/hf", q).await.0, c, "{q}"); }
 }
+/// llmfit as a visible download: the newest version that has a build for Windows, with its checksum. Through the real way out (net.rs).
+#[tokio::test]
+async fn find_llmfit_itself() {
+    fn sent<T: Send>(t: T) -> T { t } // the server may move it to another thread while it waits
+    use axum::{Router, http::{StatusCode, header}, response::IntoResponse};
+    let zip = "/github.com/AlexsJones/llmfit/releases/download/v1.4.1/llmfit-v1.4.1-x86_64-pc-windows-msvc.zip";
+    let app = Router::new().fallback(move |u: axum::http::Uri| async move {
+        let p = u.path();
+        if p == "/github.com/AlexsJones/llmfit/releases/latest" { (StatusCode::FOUND, [(header::LOCATION, "https://github.com/AlexsJones/llmfit/releases/tag/v1.4.2")]).into_response() }
+        else if p.ends_with("/tag/v1.4.2") { "<html>".into_response() }
+        else if p == zip { (StatusCode::PARTIAL_CONTENT, [(header::CONTENT_RANGE, "bytes 0-0/10485760")], "P").into_response() }
+        else if p == format!("{zip}.sha256") { format!("{}  llmfit.zip\n", "AB".repeat(32)).into_response() }
+        else if p.ends_with("hf_models.json") { format!("[{}]", vec!["{\"a\":1}"; 1200].join(",")).into_response() }
+        else { StatusCode::NOT_FOUND.into_response() }
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap(); });
+    let d = dir();
+    let data = Arc::new(crate::data::Data::open(crate::settings::Settings::new(d.0.join("Northstar/Engine")).places().unwrap()).unwrap());
+    let f = Finder::new(&d.0, Arc::new(Net::new(&d.0, data, Some(at)).unwrap()), card(12.0));
+    let o = sent(f.order("tool|llmfit", &json!({}))).await.unwrap();
+    assert_eq!(sent(f.answer("/gw/other", "")).await.0, 404);
+    assert_eq!((o.name.as_str(), o.feature.as_str(), o.then), ("llmfit 1.4.1", "tool", json!({ "do": "tool", "name": "llmfit" })));
+    let p = &o.parts[0];
+    assert!(p.url == format!("https:/{zip}") && p.kind == "tool" && p.rel == "llmfit/llmfit-v1.4.1.zip" && p.bytes == Some(10_485_760) && p.sha == "ab".repeat(32), "{p:?}");
+    assert!(place(&d.0, "tool", &p.rel).is_some());
+    assert_eq!(sent(f.get_list()).await, Ok(1200));
+    assert!(d.0.join("tools/llmfit/catalog.json").is_file());
+}

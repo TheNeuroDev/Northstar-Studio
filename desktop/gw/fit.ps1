@@ -7,8 +7,8 @@
 #   POST /gw/models/fit/install         downloads llmfit's newest signed Windows build into <engine>\tools\llmfit
 #   POST /gw/models/fit/catalog         gets llmfit's newest model list (its releases lag behind it) from its GitHub
 #                                       repo into <engine>\tools\llmfit\catalog.json; install does it too, and so does
-#                                       GET /gw/models/fit when the list is a week old or more (best effort, 20 s at most)
-#   POST /gw/models/fit/weekly {on}     that weekly update on or off (on by default; off = <engine>\tools\llmfit\no-weekly-list)
+#                                       GET /gw/models/fit when the list is a week old or more and a person turned that on (20 s at most)
+#   POST /gw/models/fit/weekly {on}     that weekly update on or off (off until you turn it on: <engine>\tools\llmfit\weekly-list; a no-weekly-list from before keeps it off)
 #   GET  /gw/models/hf?repo=owner/name  {files:[{path, bytes}]} the GGUF files of a Hugging Face repo
 # llmfit is found at <engine>\tools\llmfit\llmfit.exe, else on PATH (any copy you installed yourself, e.g. winget).
 # It reads the hardware only and sends nothing anywhere. The newer list is handed to it as its "custom models" file; if you
@@ -47,12 +47,13 @@ $FitScript = {
     }
     try {
         if ($op -eq 'recommend') {
-            # llmfit's model list a week old or more (or never fetched): get the newest first, so new models and their
+            # Turned on, and llmfit's model list is a week old or more (or never fetched): get the newest first, so new models and their
             # release dates show without a new Northstar or llmfit. Best effort and quick: offline, or a slow GitHub, keeps
             # the list you have, and it tries again a day later (catalog.tried). Your own custom_models.json is never replaced.
-            # Off (Manage > Add a model > Update the model list every week, the file no-weekly-list): only the button gets it.
+            # Off, as it is until a person turns it on (Manage > Add a model > Update the model list every week): only the button gets it.
+            $weekly = [IO.File]::Exists("$dir\weekly-list") -and -not [IO.File]::Exists("$dir\no-weekly-list")
             $old = { param($f, $days) -not [IO.File]::Exists($f) -or ([DateTime]::Now - [IO.File]::GetLastWriteTime($f)).TotalDays -ge $days }
-            if (-not $own -and -not [IO.File]::Exists("$dir\no-weekly-list") -and (& $old "$dir\catalog.json" 7) -and (& $old "$dir\catalog.tried" 1)) {
+            if (-not $own -and $weekly -and (& $old "$dir\catalog.json" 7) -and (& $old "$dir\catalog.tried" 1)) {
                 try { [void][IO.Directory]::CreateDirectory($dir); [IO.File]::WriteAllText("$dir\catalog.tried", '') } catch {}
                 try { $c = & $web; $c.Timeout = [TimeSpan]::FromSeconds(20); [void](& $getList $c) } catch {}
             }
@@ -88,7 +89,7 @@ $FitScript = {
                     license = [string]$m['license']; caps = [string[]]@($m['capability_ids']); repos = [string[]]$src
                     quality = $(if ($m['score_components']) { $m['score_components']['quality'] }); measured = $m['measured_tps'] })
             }
-            $out = [ordered]@{ installed = $true; listed = $listed; weekly = -not [IO.File]::Exists("$dir\no-weekly-list"); system = [ordered]@{ gpu = [string]$s['gpu_name']; vram_gb = $s['gpu_vram_gb']; ram_gb = $s['total_ram_gb']; backend = [string]$s['backend'] }
+            $out = [ordered]@{ installed = $true; listed = $listed; weekly = [bool]$weekly; system = [ordered]@{ gpu = [string]$s['gpu_name']; vram_gb = $s['gpu_vram_gb']; ram_gb = $s['total_ram_gb']; backend = [string]$s['backend'] }
                                models = $list.ToArray() }
         } elseif ($op -eq 'catalog') {
             if ($own) { $code = 409; throw 'You keep a custom model list for llmfit, so that one is used.' }
@@ -170,8 +171,9 @@ function Handle-Fit($ctx, $m, $path) {
         $data = Read-Json $ctx; $on = $data['on']
         if ($on -isnot [bool]) { Send-Json $ctx 400 @{ error = 'on must be true or false.' }; return $true }
         try {
-            $f = "$LlmfitDir\no-weekly-list"
-            if ($on) { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } } else { [void][IO.Directory]::CreateDirectory($LlmfitDir); [IO.File]::WriteAllText($f, '') }
+            $f = "$LlmfitDir\$(if ($on) { 'weekly-list' } else { 'no-weekly-list' })"; $gone = "$LlmfitDir\$(if ($on) { 'no-weekly-list' } else { 'weekly-list' })"
+            if ([IO.File]::Exists($gone)) { [IO.File]::Delete($gone) }
+            [void][IO.Directory]::CreateDirectory($LlmfitDir); [IO.File]::WriteAllText($f, '')
             Log "llmfit: weekly model list $(if ($on) { 'on' } else { 'off' })"
             Send-Json $ctx 200 ([ordered]@{ ok = $true; weekly = [bool]$on })
         } catch { Send-Json $ctx 500 @{ error = "Couldn't save that: $($_.Exception.Message)" } }
