@@ -59,7 +59,8 @@ fn a_job_cut_off_while_loading_or_running_waits_again_at_its_place_but_not_for_e
         let mut d = h.open();
         for n in 1..=2 { ask(&d, n); }
         for round in 1..=3 {
-            d.move_job("j_00000001", state, |j| { let n = j.tries() + 1; j.body.insert("tries".into(), n.into()); }).unwrap().unwrap();
+            // A load is only counted once it was cut off.
+            d.move_job("j_00000001", state, |j| if state == State::Running { let n = j.tries() + 1; j.body.insert("tries".into(), n.into()); }).unwrap().unwrap();
             d = cut(&h, d);
             d.pick_up_jobs(None).unwrap();
             let j = d.job("j_00000001").unwrap().unwrap();

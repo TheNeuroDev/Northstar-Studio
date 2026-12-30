@@ -1,6 +1,6 @@
 //! The page's own addresses for everything that needs the graphics card, answered here once the engines are in Rust. The page of
 //! today asks them as before. What is new for it: an ask is written down and waits its turn, so nothing says "not ready" any more.
-use super::{Engines, Need, Stage, answers, inside, keeper::{FreeSay, UseSay}, new_id, power, spec::{self, Models}};
+use super::{Engines, Need, Stage, answers, inside, keeper::{By, FreeSay, UseSay}, new_id, power, spec::{self, Models}};
 use crate::{Door, data::{Fault, jobs::{self, Job, State}, json, now}, files, log};
 use axum::{body::{Body, Bytes}, http::{HeaderMap, Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
@@ -31,10 +31,11 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Res
         (true, "/gw/llm/start") => return answers::start(&e, arg("id"), chat, req.into_body(), most).await,
         (false, p) if p.starts_with("/gw/llm/stream/") => return answers::read(&e, &last("/gw/llm/stream/"), arg("from").parse().unwrap_or(0), &arg("c")).await,
         (_, p) if p.starts_with("/llm/") => {
+            let req = match answers::whole(req, most).await { Ok(r) => r, Err(no) => return no };
             let Some(at) = answers::model_now(&e) else { return files::problem(503, "The chat model is not running.") };
             let talks = post.then(|| e.talking(&chat.map_or("chat".into(), |c| format!("chat:{c}")), CancellationToken::new()));
             let to = req.uri().path_and_query().and_then(|q| q.as_str().get(4..)).unwrap_or("/").to_string();
-            return answers::relay(&at, req.map(|b| Body::new(Limited::new(b, most))), &to, talks).await;
+            return answers::relay(&at, req, &to, talks).await;
         }
         (false, "/gw/energy" | "/gw/energy/details" | "/api/v1/connections") => return power::serve(&e, &low, arg("range"), None).await,
         (false, "/api/v1/engines") => return say(200, &inside::state(&e)),
@@ -128,10 +129,14 @@ pub async fn add(e: &Arc<Engines>, kind: &'static str, id: Option<String>, a: Ma
 
 async fn use_it(door: &Arc<Door>, e: &Arc<Engines>, a: &Map<String, Value>) -> Response<Body> {
     let (engine, profile) = (json::text(a.get("engine")), json::text(a.get("profile")));
+    // One wish for each page. What it says again while it waits is no new press, and it can take it back.
+    let page: String = json::text(a.get("page")).chars().filter(char::is_ascii_alphanumeric).take(40).collect();
+    let who = if page.is_empty() { page } else { format!("page:{page}") };
+    if json::yes(a.get("cancel")) { e.send(super::Msg::Unwish(who)); return say(200, &json!({ "ok": true })); }
     let Some(need) = Need::of(engine, profile) else { return files::problem(400, "unknown engine") };
     if let Need::Image(p) = &need && !p.is_empty() && !Models::read(&e.root).is_ok_and(|m| m.known(p)) { return files::problem(400, "unknown profile"); }
-    log::line(&format!("the graphics card is asked for: {engine} {profile}{}", if json::yes(a.get("force")) { ", now" } else { "" }));
-    match e.want(need, json::yes(a.get("force")), None).await {
+    if !json::yes(a.get("again")) { log::line(&format!("the graphics card is asked for: {engine} {profile}{}", if json::yes(a.get("force")) { ", now" } else { "" })); }
+    match e.want(need, json::yes(a.get("force")), By::person(who).again(json::yes(a.get("again")))).await {
         UseSay::Ready => say(200, &json!({ "ok": true, "ready": true })),
         UseSay::Coming => say(202, &json!({ "ok": true, "switching": true })),
         UseSay::Busy => say(409, &json!({ "error": "media-busy", "status": status(door, e).await })),

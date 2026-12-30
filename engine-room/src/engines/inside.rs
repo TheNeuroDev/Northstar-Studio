@@ -1,7 +1,7 @@
 //! A second door, for programs on this computer only. A language model has a port and a key of its own at every start, so everything that
 //! talks to it (Code's agent, Clip, 3D models) asks here, with one key that stays the same. The old gateway gets the rest: where the engines
 //! are, its turn on the graphics card for Clip and 3D models, and the Code agent's jobs. Its addresses begin with a word that only it knows.
-use super::{Engines, Need, Stage, answers, keeper::{FreeSay, Msg, UseSay}, routes::{self, say}, run};
+use super::{Engines, Need, Stage, answers, keeper::{By, FreeSay, Msg, UseSay}, routes::{self, say}, run};
 use crate::{Door, data::json, files, log};
 use axum::{Router, body::Body, extract::{Request, State}, http::{Method, Response, header}};
 use http_body_util::{BodyExt, Limited};
@@ -58,6 +58,7 @@ async fn enter(State((door, e)): State<(Arc<Door>, Arc<Engines>)>, req: Request)
     if !(path.starts_with("/v1/") || path == "/health" || path == "/props") { return files::problem(404, "not found"); }
     let given = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or_default();
     if !same(given, &i.key) { return files::problem(401, "This address needs Northstar's model key."); }
+    let req = match answers::whole(req, door.settings.body_most()).await { Ok(r) => r, Err(no) => return no };
     let Some(at) = answers::model_now(&e) else {
         // OpenCode asks again by itself after this.
         let mut r = files::problem(503, "Code's model isn't loaded: the graphics card is used for something else right now.");
@@ -66,8 +67,7 @@ async fn enter(State((door, e)): State<(Arc<Door>, Arc<Engines>)>, req: Request)
     };
     let who = if e.now().loaded == Some(Need::Code) { "code" } else { "program" };
     let talks = (req.method() == Method::POST).then(|| e.talking(who, CancellationToken::new()));
-    let most = door.settings.body_most();
-    answers::relay(&at, req.map(|b| Body::new(Limited::new(b, most))), &full, talks).await
+    answers::relay(&at, req, &full, talks).await
 }
 
 /// How things stand, short.
@@ -85,6 +85,7 @@ async fn gateway(e: &Arc<Engines>, req: Request, to: &str, most: usize) -> Respo
     // An engine's own addresses, with its key put in here.
     for (name, from) in [("llm", "/llm/"), ("voice", "/voice/"), ("speech", "/speech/")] {
         if path.starts_with(from) {
+            let req = match answers::whole(req, most).await { Ok(r) => r, Err(no) => return no };
             let s = e.now();
             let at = if name == "speech" { s.speech_at.clone() } else { s.at.get(name).cloned() }.filter(|_| name == "speech" || s.stage == Stage::Ready);
             let Some(at) = at else { return files::problem(503, "That engine is not running.") };
@@ -99,7 +100,7 @@ async fn gateway(e: &Arc<Engines>, req: Request, to: &str, most: usize) -> Respo
     let who = Some(json::text(a.get("holder")).to_string()).filter(|h| !h.is_empty());
     let need = || Need::of(json::text(a.get("engine")), json::text(a.get("profile")));
     match path.as_str() {
-        "/use" => { let Some(n) = need() else { return files::problem(400, "unknown engine") }; say(200, &match e.want(n, json::yes(a.get("force")), who).await { UseSay::Ready => json!({ "is": "ready" }), UseSay::Coming => json!({ "is": "coming" }), UseSay::Busy => json!({ "is": "busy" }), UseSay::No(t) => json!({ "is": "no", "why": t }) }) }
+        "/use" => { let Some(n) = need() else { return files::problem(400, "unknown engine") }; say(200, &match e.want(n, json::yes(a.get("force")), By::program(who.unwrap_or_else(|| "gateway".into())).again(json::yes(a.get("again")))).await { UseSay::Ready => json!({ "is": "ready" }), UseSay::Coming => json!({ "is": "coming" }), UseSay::Busy => json!({ "is": "busy" }), UseSay::No(t) => json!({ "is": "no", "why": t }) }) }
         "/free" => say(200, &json!({ "is": match e.free(json::yes(a.get("force")), who).await { FreeSay::Free => "ready", FreeSay::Coming => "coming", FreeSay::Busy => "busy" } })),
         "/hold" => match who { Some(w) => { let ok = e.hold(w, need()).await; say(200, &json!({ "ok": ok })) } None => files::problem(400, "who?") },
         "/holds" => { e.keep_awake.store(json::yes(a.get("awake")), std::sync::atomic::Ordering::SeqCst); e.send(Msg::Holds(a.get("all").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())); say(200, &json!({ "ok": true })) }
@@ -107,7 +108,7 @@ async fn gateway(e: &Arc<Engines>, req: Request, to: &str, most: usize) -> Respo
         "/job" => {
             let kind = match json::text(a.get("kind")) { "image" => "img_gen", "voice" => "voice", "music" => "music", _ => return files::problem(400, "unknown kind") };
             let part = |k: &str| if let Some(Value::Object(o)) = a.get(k) { o.clone() } else { Map::new() };
-            match routes::add(e, kind, None, part("ask"), &part("meta"), true).await { Ok(j) => say(200, &json!({ "id": j.id })), Err((c, t)) => files::problem(c, &t) }
+            match routes::add(e, kind, Some(json::text(a.get("id")).to_string()).filter(|i| crate::data::jobs::good_id(i)), part("ask"), &part("meta"), true).await { Ok(j) => say(200, &json!({ "id": j.id })), Err((c, t)) => files::problem(c, &t) }
         }
         p => match p.strip_prefix("/job/").and_then(|p| p.strip_suffix("/stop")) { Some(id) => say(200, &json!({ "ok": e.stop_job(id.into()).await.unwrap_or(false) })), None => files::problem(404, "not found") },
     }
