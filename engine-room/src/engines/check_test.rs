@@ -420,8 +420,17 @@ async fn run_now_goes_before_a_page_that_waits() {
     m.e.want(Need::Voice, true, None).await; // wants it now: before all that waits
     m.ask(2, "fast").await;
     m.e.job_now(id(2)).await.unwrap();
+    // What comes first from here on. (The voice starts right after the picture: on a slow computer sooner than a look at the end would see.)
+    let mut seen = m.e.watch();
+    seen.borrow_and_update();
+    let first = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            { let s = seen.borrow_and_update(); if s.working.as_ref().is_some_and(|w| w.0 == id(2)) { return "the picture"; } if s.stage == Stage::Ready && s.loaded == Some(Need::Voice) { return "the voice"; } }
+            seen.changed().await.unwrap();
+        }
+    }).await.unwrap_or("nothing");
+    assert_eq!(first, "the picture", "{}", m.now());
     m.ends(2).await;
-    assert_eq!(m.did("voice_server"), 0, "the voice was loaded first:\n{}", m.now());
 }
 /// The card is freed while a job's model loads: the job waits, and says so.
 #[tokio::test(flavor = "multi_thread")]
