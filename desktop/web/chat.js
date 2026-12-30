@@ -313,7 +313,7 @@ const Chat = (() => {
     c.messages.forEach((m, i) => msgs.append(msgNode(m, i, i === c.messages.length - 1)));
     $('#thinkBtn').setAttribute('aria-pressed', !!pref.think);
     renderCtx(); syncSend();
-    if (toBottom) requestAnimationFrame(() => toEnd(false));
+    if (toBottom) { if (c.messages.length) requestAnimationFrame(() => toEnd(false)); else { endRun++; thread.scrollTop = 0; } }   // the start screen opens at its top
     requestAnimationFrame(() => requestAnimationFrame(() => skim(g)));
   }
   // Lay every message out once, give each its measured height as its stand-in size, then let the browser skip the
@@ -414,7 +414,7 @@ const Chat = (() => {
     const stick = nearBottom(), before = input.offsetHeight;
     input.style.height = 'auto';
     const max = parseFloat(getComputedStyle(input).maxHeight) || 260;
-    input.style.height = Math.min(max, Math.max(54, input.scrollHeight)) + 'px';
+    input.style.height = Math.min(max, Math.max(parseFloat(getComputedStyle(input).minHeight) || 54, input.scrollHeight)) + 'px';
     if (stick && input.offsetHeight !== before) thread.scrollTop = thread.scrollHeight;
   }
   input.addEventListener('input', () => { autosizeIn(); syncSend(); store.set('chatDraft', input.value); });
@@ -558,7 +558,7 @@ const Chat = (() => {
     // Cancelled: the message stays in the box. Failed: nothing else is tried, and the message stays too.
     let web = null;
     if (text && PrivateSearch.armed()) {
-      const label = $('#searchBtnText'), stage = t => { label.textContent = t || 'Search'; syncSend(); };
+      const label = $('#searchBtnText'), stage = t => { label.textContent = t || 'Search'; label.classList.toggle('pill-t', !t); syncSend(); };   // phones: the word shows only while it says what is happening
       try { web = await PrivateSearch.forMessage(text, c.id, stage); }
       catch (e) { toast(e.message || 'The private search failed. Nothing was sent.', 'error', 6000); return; }
       if (!web) return;

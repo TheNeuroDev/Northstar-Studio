@@ -92,7 +92,7 @@ details.think .tt { padding: 2px 14px 12px; font-size: 13px; line-height: 1.6; c
 .md th, .md td { padding: 7px 12px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }
 .md th { background: var(--surface); font-weight: 600; }
 
-.chat-compose { position: relative; padding: 0 18px calc(14px + var(--safe-b)); }
+.chat-compose { position: relative; padding: 0 18px calc(14px + var(--page-b)); }
 .chat-compose .inner { max-width: 780px; margin: 0 auto; }
 .chat-box { background: rgba(10,10,14,.75); }
 .edit-chip { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: 12.5px; color: var(--muted); }

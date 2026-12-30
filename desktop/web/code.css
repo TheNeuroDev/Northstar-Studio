@@ -267,7 +267,7 @@
   .art-row .mt { display: none; }
 }
 @media (max-width: 900px) {
-  .codev[data-state="workspace"] { padding: 0 0 var(--safe-b); }
+  .codev[data-state="workspace"] { padding: 0 0 var(--page-b); }
   .codev[data-state="workspace"] > .code-ws { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; box-shadow: none; }
 }
 @media (max-width: 600px) {
@@ -295,7 +295,7 @@
   .chat-bar .chip { display: none; }
   .msgs { padding: 20px 16px 24px; gap: 22px; }
   .msg .acts { opacity: 1; }
-  .chat-compose { padding: 0 10px calc(10px + var(--safe-b)); }
+  .chat-compose { padding: 0 10px calc(10px + var(--page-b)); }
   .chat-foot { display: none; }
   #chatInput { font-size: 16px; }
   .chat-tools .send { margin-left: 0; }
