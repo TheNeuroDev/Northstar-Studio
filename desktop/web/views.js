@@ -85,32 +85,40 @@ function isSwitchingTo(v) {
   const sw = S.st && S.st.switching; if (!sw || !switching()) return false;
   return sw.engine === VIEW_NEED[v].engine || (v === 'chat' && sw.engine === 'code' && !!S.st.same_model);
 }
-// Loads the model Chat or Code needs. Asks first when that would stop something, unless force.
-async function startLoad(v, force) {
-  const st = S.st, n = VIEW_NEED[v];
-  const L = V.load = { view: v, force, state: 'loading', t0: Date.now(), error: null, retryAt: 0, sawSwitch: false };
+// What loading this would stop, as far as this page knows.
+function stops(v) {
+  const st = S.st; if (isSwitchingTo(v)) return false;
+  // Leaving Chat stops the answer it is writing (one stray tap used to cut it off).
+  if (v === 'code' && onLlm(st) && !(st.same_model && st.code_loaded !== false) && (Chat.streaming || st.answering || st.clip)) return true;
+  return !!(st && (st.busy || S.jobs.size + S.tasks.size) && !onLlm(st));
+}
+// Loads the model Chat or Code needs. Nothing is stopped for it unless force: with the waiting list it takes its turn there, and with
+// today's gateway the page asks first. again: this page still waits for the same press.
+async function startLoad(v, force, again) {
+  const n = VIEW_NEED[v], was = again && V.load;
+  const L = V.load = { view: v, force, state: (was && was.state) || 'loading', t0: (was && was.t0) || Date.now(), asked: 0, error: null, retryAt: 0, sawSwitch: !!(was && was.sawSwitch) };
   clearInterval(V.loadTimer); V.loadTimer = setInterval(renderLoad, 1000);
-  if (!force && !isSwitchingTo(v)) {
-    // Leaving Chat stops the answer it is writing (one stray tap used to cut it off).
-    if (v === 'code' && onLlm(st) && !(st.same_model && st.code_loaded !== false) && (Chat.streaming || st.answering || st.clip)) L.state = 'ask';
-    if (st && (st.busy || S.jobs.size + S.tasks.size) && !onLlm(st)) L.state = 'ask';
-  }
+  if (!force && !lineOn() && stops(v)) L.state = 'ask';
   renderLoad();
   if (L.state === 'ask') return;
   try {
     // Only a confirmed "Stop it and load" (force) may stop a job. The status above can be seconds old, so the gateway has the last word.
-    const r = await api.use(n.engine, n.profile, force);
+    const r = await api.use(n.engine, n.profile, force, again);
+    L.state = 'loading';
     if (r && r.ready) await refreshStatus();
   } catch (e) {
+    const busy = e.status === 409 && ['media-busy', 'mesh-job', 'agent-job'].includes(e.data && e.data.error);
     if (e.status === 409 && /switching/i.test(e.message)) L.retryAt = Date.now() + 2500;
-    else if (e.status === 409 && ['media-busy', 'mesh-job', 'agent-job'].includes(e.data && e.data.error)) L.state = 'ask';
+    else if (busy && lineOn()) { L.state = 'wait'; L.retryAt = Date.now() + 2500; }
+    else if (busy) L.state = 'ask';
     else { L.state = 'error'; L.error = e.message; }
   }
+  L.asked = Date.now();
   pollStatusSoon(); renderLoad();
 }
 // Something only the caller knows about would stop (the Code agent at work): ask in the same bar.
 function askLoad(v, text, run) { V.load = { view: v, state: 'ask', text, run }; renderLoad(); }
-function cancelLoad() { V.load = null; Chat.unqueue(); Code.unqueue(); renderLoad(); }
+function cancelLoad() { V.load = null; unwish(); Chat.unqueue(); Code.unqueue(); renderLoad(); }
 const VIEW_COPY = { studio: { name: 'Studio' }, chat: { name: 'Chat', model: chatModelName }, code: { name: 'Code', model: codeModelName } };
 const runName = st => st.engine === 'code' ? 'Code' : st.engine === 'llm' ? 'Chat' : st.engine === 'freefall' ? 'Voice Control' : 'Studio';
 // The load bar: one in Chat above the message box, one on Code's Projects page, one over its workspace.
@@ -119,23 +127,35 @@ function renderLoad() {
   let L = V.load, text = '', secs = '', go = null, no = null, state = '';
   if (v !== 'studio' && st && S.reachable && (!viewReady(v) || (L && L.state === 'ask'))) {
     const sw = st.switching, model = VIEW_COPY[v].model(), queued = v === 'chat' ? Chat.queued : Code.queued;
-    if (L && L.state === 'loading') {
+    // What was in the way is done by now: go on without another press.
+    if (L && L.state === 'ask' && !L.text && !stops(v) && Date.now() - L.t0 > 4000) { startLoad(v, false); return; }
+    if (L && (L.state === 'loading' || L.state === 'wait')) {
       if (switching()) L.sawSwitch = true;
-      if (sw && sw.stage === 'error' && L.sawSwitch) { L.state = 'error'; L.error = sw.error; }
-      // The desktop was busy switching to something else: ask again once it is done.
-      else if (!switching() && L.retryAt && Date.now() > L.retryAt) { startLoad(v, L.force); return; }
+      const age = L.asked ? Date.now() - L.asked : 0;
+      // The front door hears of a failed load at once, so the page may never have seen it under way: then it is this one's if it is younger.
+      if (sw && sw.stage === 'error' && (L.sawSwitch && !lineOn() || lineOn() && age && isFailFor(v, sw) && sw.elapsed * 1000 < Date.now() - L.t0)) { L.state = 'error'; L.error = sw.error; }
+      // The desktop was busy with something else: ask again once it is done.
+      else if ((L.state === 'wait' || !switching()) && L.retryAt && Date.now() > L.retryAt) { startLoad(v, L.force && !lineOn(), true); return; }
+      // It is on its way there. Said again now and then, or it would be forgotten, and the answer says what became of it.
+      else if (lineOn() && !L.retryAt && age > (switching() || st.wish ? 20000 : 3000)) { startLoad(v, false, true); return; }
       // Another Code model was picked while the last one was loading: load that one now.
       else if (!switching() && L.sawSwitch && v === 'code' && st.engine === 'code' && st.ready && st.code_loaded === false) { startLoad(v, L.force); return; }
       // Loaded, then taken over by another device: stop saying "loading".
-      else if (!switching() && L.sawSwitch && !L.retryAt && Date.now() - L.t0 > 15000) { V.load = L = null; }
+      else if (!lineOn() && !switching() && L.sawSwitch && !L.retryAt && Date.now() - L.t0 > 15000) { V.load = L = null; }
     }
     // A load that failed before this page was opened (or on another device).
     const failed = !L && sw && sw.stage === 'error' && isFailFor(v, sw);
-    state = L ? L.state : isSwitchingTo(v) ? 'loading' : failed ? 'error' : 'idle';
-    if (state === 'loading') {
+    // The question itself is in line there, and is answered when its turn comes, also with this page closed.
+    const inLine = !L && v === 'chat' && Chat.streaming && lineOn();
+    state = L ? L.state : isSwitchingTo(v) || inLine ? 'loading' : failed ? 'error' : 'idle';
+    if (inLine && !switching()) text = `Your question is in line. ${waitsFor(st)}`;
+    else if (state === 'loading') {
       text = `Loading ${model}…` + (queued ? ' Your message goes out when it is ready.' : '');
       const s = switching() ? sw.elapsed : L ? Math.round((Date.now() - L.t0) / 1000) : 0; if (s > 1) secs = s + ' s';
       if (queued) no = ["Don't send", cancelLoad];
+    } else if (state === 'wait') {
+      text = `${waitsFor(st)} ${model} loads after that${queued ? ', and your message goes out then' : ''}.` + (lost() ? ` Loading it now stops ${lost()}.` : '');
+      go = ['Load it now', () => startLoad(v, true)]; no = [queued ? "Don't send" : 'Not now', cancelLoad];
     } else if (state === 'ask') {
       text = L.text || (onLlm(st) && st.clip ? `A clip job is still running. Loading ${model} stops it.` : onLlm(st) ? `Chat is still writing an answer. Loading ${model} stops it.` : `Studio is still making something. Loading ${model} stops it.`);
       go = ['Stop it and load', L.run || (() => startLoad(v, true))]; no = ['Not now', cancelLoad];
@@ -177,7 +197,6 @@ function onViewStatus() {
   }
   $('#chatModel').textContent = chatModelName() + (llmUp() ? '' : ' · asleep');
   $('#chatEyebrow').textContent = chatModelName() + (llmUp() ? ' · running on your computer' : isSwitchingTo('chat') ? ' · loading' : ' · on your computer');   // the same truth as the load bar
-  if (cfg.mode === 'cad') heroEyebrow();   // 3D Models names the Chat model, which the status just told us
   $('#codeEyebrow').textContent = 'OpenCode · ' + chatModelName() + ' · on your computer';
   // Two status checks in a row failed: Chat and Code can't work, so say so instead of showing a box that can't send.
   if (S.reachable) showOffline(false); else if (V.view !== 'studio' && S.downN >= 2 && !Chat.streaming) showOffline(true);

@@ -21,7 +21,7 @@ function gateway(G) {
     if (G.down) return route.abort();
     if (p === '/gw/status') return json({ engine: 'llm', ready: true, profile: null, image: 'off', llm: true, chat_model: 'Test Chat', busy: G.line.length, pending: 0, tasks: 0, saved: 0, switching: null, queue: true, wish: null, holds: [], parked: false,
       answering: 1, running: G.line.map(j => ({ id: j.id, kind: j.kind, state: 'waiting', title: j.title })), installed: { music: true, edit: true, image: true, video: true, voice: true, fast: true, chat: true, clip: true }, ...G.st });
-    if (p === '/gw/use') { G.uses.push(JSON.parse(r.postData())); return json({ ok: true, switching: true }, 202); }
+    if (p === '/gw/use') { const b = JSON.parse(r.postData()); G.uses.push(b); if (b.cancel) return json({ ok: true }); return G.use ? json(...G.use(b)) : json({ ok: true, switching: true }, 202); }
     const kind = { '/sdcpp/v1/img_gen': 'img_gen', '/gw/voice/tts': 'voice', '/gw/music': 'music' }[p];
     if (kind && m === 'POST') {
       const id = r.headers()['x-northstar-ask'], b = JSON.parse(r.postData());
@@ -92,11 +92,57 @@ function gateway(G) {
     // What still needs its model ready first (Clip): its turn was taken by something else, so it says so instead of starting much later (21).
     G.st = { engine: 'image', profile: 'fast', ready: true, llm: false, answering: 0 };
     await page.evaluate(async () => { await refreshStatus(); ensure({ engine: 'llm', profile: null }, 'your Chat model', () => {}, 'clip'); });
-    ok('a load that lost its turn says so', await until(() => S.pending && S.pending.error), await page.evaluate(() => S.pending));
+    ok('one that lost its turn asks again, as the same page and not as a new press', await came(() => G.uses.length > 1) && G.uses[1].again && !G.uses[0].again && !!G.uses[0].page && G.uses[0].page === G.uses[1].page, G.uses);
+    G.use = () => [{ error: 'The graphics card is kept free until you ask again.' }, 400];
+    ok('and says what became of it', await until(() => S.pending && /kept free/.test(S.pending.error || '')), await page.evaluate(() => S.pending));
+    G.use = null;
     G.st = { engine: 'image', ready: true, profile: 'fast', wish: { engine: 'llm', profile: null } };
     await page.evaluate(async () => { S.pending = null; await refreshStatus(); ensure({ engine: 'llm', profile: null }, 'your Chat model', () => {}, 'clip'); });
     await page.waitForTimeout(5500);
     ok('one that is still in line does not', await page.evaluate(() => !!S.pending && !S.pending.error));
+    await page.evaluate(() => { S.pending = null; renderEngine(); });
+
+    // A clip can't be put back into the line: Run now asks first, and the notice says that it is lost.
+    G.line = [{ id: 'j_aaaaaaaaaaaaaaaaaaa1', kind: 'img_gen', title: 'one' }, { id: 'j_aaaaaaaaaaaaaaaaaaa2', kind: 'img_gen', title: 'two' }]; G.did = [];
+    G.st = { engine: 'llm', holds: ['clip'], answering: 0 };
+    await page.evaluate(() => refreshStatus());
+    const said = []; let yes = false; page.on('dialog', d => { said.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+    await page.click('.qitem button.now'); await page.waitForTimeout(300);
+    ok('Run now asks before it stops a clip for good', said.length === 1 && /stops the clips being made for good/.test(said[0]) && !G.did.length, { said, did: G.did });
+    yes = true; await page.click('.qitem button.now');
+    ok('and does it on a yes', await came(() => G.did.length === 1), G.did);
+    G.st.holds = []; await page.evaluate(() => refreshStatus()); await page.click('.qitem button.now'); await page.waitForTimeout(300);
+    ok('no question when nothing is lost', said.length === 2 && G.did.length === 2, { said, did: G.did });
+    const same = await page.evaluate(async () => { const b = document.querySelector('.qitem button.now'); await new Promise(r => setTimeout(r, 3000)); return b === document.querySelector('.qitem button.now'); });
+    ok('a button stays the same one while nothing changes, so no press gets lost', same);
+
+    // What waits uses nothing.
+    G.st = { engine: 'off', llm: false, ready: false, parked: true, waiting: 2, answering: 0 };
+    await page.evaluate(() => refreshStatus());
+    const cost = await page.evaluate(() => [document.querySelector('#costLiveHead').textContent, document.querySelector('#costLiveSub').textContent]);
+    ok('the cost window tells a paused line from work', /nothing loaded/.test(cost[0]) && /2 in line, paused/.test(cost[1]), cost);
+
+    // A model's name may have any letter. A header carries only plain ones.
+    G.asks = []; await page.evaluate(() => api.submit('img_gen', { prompt: 'x' }, { profile: 'fast', model: 'Mod\u00e8le \u00b7 \u901a' }));
+    ok('a model name with other letters arrives whole', G.asks[0] && G.asks[0].meta.model === 'Mod\u00e8le \u00b7 \u901a', G.asks[0]);
+
+    // Chat waits its turn, says for what, and goes on by itself. A model that fails at once says why.
+    const bar = () => page.evaluate(() => { const b = [...document.querySelectorAll('.loadbar')].find(b => !b.hidden); return b ? b.dataset.state + ': ' + b.innerText.replace(/\s+/g, ' ') : ''; });
+    const shows = async w => { for (let n = 0; n < 80 && !w.test(await bar()); n++) await page.waitForTimeout(100); return w.test(await bar()); };
+    G.st = { engine: 'image', profile: 'fast', ready: true, llm: false, answering: 0, waiting: 0, running: [{ id: 'other', kind: 'vid_gen', state: 'running', title: 'x' }], busy: 1 }; G.line = []; G.uses = [];
+    G.use = b => b.force ? [{ ok: true, switching: true }, 202] : [{ error: 'media-busy' }, 409];
+    await page.evaluate(() => { S.jobs.clear(); S.tasks.clear(); S.seen.add('other'); goView('chat'); }); await page.evaluate(() => refreshStatus());
+    await page.fill('#chatInput', 'and then?'); await page.click('#sendBtn');
+    ok('Chat says what it waits for', await shows(/^wait: A video is still being made\. .* loads after that, and your message goes out then\./), await bar());
+    ok('and asks again by itself, never with force', (await came(() => G.uses.length > 2) || await came(() => G.uses.length > 2)) && G.uses.every(u => !u.force) && !G.uses[0].again && G.uses.slice(1).every(u => u.again), G.uses);
+    await page.click('.loadbar:not([hidden]) .lb-no'); await page.waitForTimeout(300);
+    const n = G.uses.length; await page.waitForTimeout(3200);
+    ok("Don't send takes the wish back", G.uses.at(-1).cancel === true && G.uses.length === n && await page.inputValue('#chatInput') === 'and then?', G.uses.slice(-2));
+    G.use = () => { G.st = { engine: 'off', ready: false, llm: false, answering: 0, running: [], busy: 0, switching: { engine: 'llm', profile: null, stage: 'error', elapsed: 0, error: 'this model is newer than the engine that runs it' } }; return [{ ok: true, switching: true }, 202]; };
+    await page.click('#sendBtn');
+    ok('a model that is refused at once: the reason, not "Loading" for ever', await shows(/^error: Couldn't load .*newer than the engine/), await bar());
+    ok('and it is not loaded again for that', await page.waitForTimeout(3500).then(() => G.uses.length) === n + 1, G.uses.slice(n));
+    G.use = null; G.st = {}; await page.evaluate(() => { V.load = null; goView('studio'); }); await page.evaluate(() => refreshStatus());
     await page.evaluate(() => { S.pending = null; renderEngine(); });
 
     const est = await page.evaluate(() => { S.gallery = [{ id: '1', job: 'a', kind: 'video', mode: 'clip', ms: 9e6, width: 1024, height: 1024 }, { id: '2', job: 'b', kind: 'video', ms: 6e4, width: 1024, height: 1024, frames: 49, steps: 20 }];

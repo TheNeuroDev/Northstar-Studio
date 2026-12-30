@@ -188,7 +188,8 @@ async fn an_answer_goes_on_without_the_page() {
     let mut m = room(json!({ "words": 20, "word_ms": 60 })).await;
     // Nothing is loaded: the answer waits for its model by itself.
     assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 202);
-    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 400, "the same name again");
+    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 202, "the same question again: its first answer was lost on the way");
+    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0002").await, 400, "that name is taken");
     let all = m.stream("s_aaaaaaaaaa", 0).await;
     assert_eq!((all.len(), all[0].contains("word0"), all[20].as_str()), (21, true, "data: [DONE]"));
     assert_eq!(m.stream("s_aaaaaaaaaa", 18).await, all[18..], "from where the phone was");
@@ -285,4 +286,20 @@ async fn the_old_way_goes_on_with_the_cost_that_was_measured_here() {
     assert_eq!(l["days"]["2026-12-05"]["image"].as_f64(), Some(2.5));
     assert_eq!(m.get("/gw/energy").await.1["old"], "/gw/energy", "the old gateway answers");
     assert!(!m.r.0.join("energy/ledger.json").exists(), "a test copy leaves the real one alone");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_door_for_programs() {
+    let mut m = room(json!({ "words": 60, "word_ms": 50 })).await;
+    let (port, key, _) = m.inside();
+    // Any other address of this computer: Linux gives all of 127.x.x.x to it.
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() && std::net::TcpStream::connect(("127.0.0.2", port)).is_err(), "only on 127.0.0.1");
+    m.gateway("POST", "/use", json!({ "engine": "code" })).await;
+    for _ in 0..200 { if m.gateway("GET", "/state", Value::Null).await.1["stage"] == "ready" { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let _r = m.to(port, "POST", "/v1/chat/completions", &[("authorization", &format!("Bearer {key}")), ("content-type", "application/json")], "{\"stream\":true}").await;
+    assert_eq!(m.gateway("GET", "/state", Value::Null).await.1["answering"], 1, "Code's question counts as use");
+    assert_eq!(m.post("/gw/unload", json!({})).await.0, 409);
+    drop(_r);
+    assert_eq!(m.post("/llm/v1/chat/completions", json!({ "stream": false })).await.1["choices"][0]["message"]["content"], "a title");
+    m.crash_and_start();
+    assert_eq!(m.inside().1, key, "the key that OpenCode's settings hold stays right");
 }
