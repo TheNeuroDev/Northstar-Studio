@@ -92,12 +92,23 @@ $PickerCore = {
         if ($only -and $only['repo']) { $repos = New-Object System.Collections.Generic.List[string]; $repos.Add([string]$only['repo']); $exact[[string]$only['repo']] = $true }
         # What this family's files are repacks of, for a repack that doesn't say it itself.
         $famOrig = [string](@($fam['main']['search']) -match '^base_model:quantized:' | Select-Object -First 1) -replace '^base_model:quantized:', ''
+        # Files their makers release on GitHub, written down in the rules (size, SHA-256, license, and gb where one needs
+        # less working memory than its family): nothing to search. They come first, and a copy of the same file elsewhere (same SHA-256) is left out.
+        $relSha = @{}; $at = 0
+        if (-not ($only -and $only['repo'])) {
+            foreach ($x in @($fam['main']['releases'] | Where-Object { $_ })) {
+                $relSha[[string]$x['sha256']] = $true; $key = "github:$($x['repo'])/$($x['file'])"
+                $repoCache[$key] = @{ info = @{ cardData = @{ license = [string]$x['license'] } }; repo = [string]$x['repo']
+                    files = @(@{ path = [string]$x['file']; bytes = [long]$x['bytes']; sha = [string]$x['sha256']; rev = [string]$x['tag']; about = [string]$x['about']; gb = $x['gb'] }) }
+                $repos.Insert($at, $key); $at++
+            }
+        }
         $n = 0
         foreach ($r in $repos) {
             if (++$n -gt 8) { break }
             try { $rr = & $readRepo $r } catch { continue }
             $info = $rr.info
-            $mains = @($rr.files | Where-Object { $_.path -match [string]$fam['main']['files'] -and $_.path -notmatch '-\d{5}-of-\d{5}' -and "$r/$($_.path)" -notmatch $notMain })
+            $mains = @($rr.files | Where-Object { $_.path -match [string]$fam['main']['files'] -and $_.path -notmatch '-\d{5}-of-\d{5}' -and "$r/$($_.path)" -notmatch $notMain -and ($_.rev -or -not $_.sha -or -not $relSha[$_.sha]) })
             # A repack can't change the license of what is in it: the original's counts where it is known, and a repack that
             # states none has it too. Anything built on a non-commercial model is non-commercial, whatever its page says.
             $lic = & $licOf $info
@@ -105,6 +116,7 @@ $PickerCore = {
             $orig = & $licOfOrig $(if ($from) { $from } else { $famOrig })
             if ($orig -and ($from -or -not $lic)) { $lic = $orig }
             $created = [DateTime]::MinValue; [void][DateTime]::TryParse([string]$info['createdAt'], [ref]$created)
+            $gh = [bool]$rr.repo; if ($gh) { $r = $rr.repo }
             foreach ($f in $mains) {
                 # Wan 2.2 A14B: its second expert, the same file name with the words in swap changed. The two take turns
                 # on the GPU (sd-server runs with --offload-to-cpu), so only the bigger counts toward GPU memory.
@@ -127,16 +139,17 @@ $PickerCore = {
                     $chosen += @{ slot = $pt.slot; folder = $pt.folder; repo = $pt.repo; rev = $pt.rev; path = $pick.path; bytes = $pick.bytes; sha = $pick.sha }
                     $total += $pick.bytes; $onGpu += $pick.bytes
                 }
-                $need = [Math]::Round($onGpu / $gb + [double]$fam['gb'], 1)
+                $need = [Math]::Round($onGpu / $gb + [double]$(if ($f.gb) { $f.gb } else { $fam['gb'] }), 1)
                 $fit = if ($vramGb -le 0) { 'unknown' } elseif ($need -le $vramGb * 0.95) { 'fits' } elseif ($need -le $vramGb * 1.25) { 'tight' } else { 'big' }
                 $id = "$($fam['id'])|$r|$($f.path)"
                 $label = if ($fam['label_file']) { [IO.Path]::GetFileNameWithoutExtension(($f.path -replace '^.*/', '')) } else { [string]$fam['label'] }   # upscalers: one file each, no quant
                 [void]$picks.Add([ordered]@{ id = $id; feature = $feature; family = [string]$fam['id']; label = $label; recipe = [string]$fam['recipe']; video = $fam['video']
-                    repo = $r; rev = [string]$info['sha']; file = $f.path; sha = $f.sha; slot = [string]$fam['main']['slot']; folder = [string]$fam['main']['folder']
+                    repo = $r; rev = $(if ($gh) { $f.rev } else { [string]$info['sha'] }); file = $f.path; sha = $f.sha; slot = [string]$fam['main']['slot']; folder = [string]$fam['main']['folder']
                     quant = (& $quantOf $f.path); bytes = [long]$total; need_gb = $need; fit = $fit; disk_ok = [bool]($freeBytes -le 0 -or $total + 5GB -le $freeBytes)
                     license = $lic; nc = [bool]((& $isNc $lic) -or (& $isNc $orig)); gated = [bool](($info['gated'] -and "$($info['gated'])" -ne 'False') -or @($parts | Where-Object { $_.gated }).Count)
                     downloads = [long]$info['downloads']; updated = [string]$info['lastModified']; new = [bool]($created -gt $now.AddDays(-30))
-                    uploader = ($r -split '/')[0]; official = [bool]$exact[$r]; parts = $chosen; steps = @($fam['steps']) })
+                    uploader = ($r -split '/')[0]; official = [bool]($gh -or $exact[$r]); parts = $chosen; steps = @($fam['steps']) })
+                if ($gh) { $picks[$picks.Count - 1]['source'] = 'github'; $picks[$picks.Count - 1]['about'] = $f.about }
             }
         }
         if (-not @($picks | Where-Object { $_.family -eq $famOut.id }).Count) { $famOut.ok = $false; $famOut.why = 'No file found that this engine can load.' }
@@ -200,7 +213,7 @@ $PickerScript = {
                 error = "Couldn't reach Hugging Face or ModelScope. Check the computer's internet connection and try again." }
         } else {
             $at = Get-Date
-            foreach ($p in $res.picks) { $p['source'] = $source; $p['link'] = $(if ($source -eq 'huggingface') { "https://huggingface.co/$($p.repo)" } else { "https://modelscope.cn/models/$($p.repo)" }); $p['at'] = $at }
+            foreach ($p in $res.picks) { if (-not $p['source']) { $p['source'] = $source }; $p['link'] = $(if ($p.source -eq 'github') { "https://github.com/$($p.repo)" } elseif ($source -eq 'huggingface') { "https://huggingface.co/$($p.repo)" } else { "https://modelscope.cn/models/$($p.repo)" }); $p['at'] = $at }
             # A new search replaces this feature's picks only: another feature's (searched earlier) can still be installed.
             $pk = $cache['picks']; [Threading.Monitor]::Enter($pk.SyncRoot)   # another feature's search may run at the same time
             try {
@@ -227,6 +240,7 @@ $PickerScript = {
 # A download URL for one file of a pick, pinned to the revision that was searched.
 function Picker-Url($source, $repo, $rev, $path) {
     $p = ($path -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
+    if ($source -eq 'github') { return "https://github.com/$repo/releases/download/$rev/$p" }
     if ($source -eq 'modelscope') { return "https://modelscope.cn/models/$repo/resolve/master/$p" }
     return "https://huggingface.co/$repo/resolve/$(if ($rev) { $rev } else { 'main' })/$p"
 }
