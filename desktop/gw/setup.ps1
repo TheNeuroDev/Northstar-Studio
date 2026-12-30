@@ -14,7 +14,6 @@ function Test-FirstStart {
 }
 # The page to open on: Studio until one is picked; '' = the view this device had open last ("Where I left off").
 function Get-StartView { if (@($NorthstarCfg.Keys) -contains 'startView') { return [string]$NorthstarCfg['startView'] }; return 'studio' }
-# Everything the page gets at load (/gw/ui.js): image models and name, the view to open, and the first start.
 # Which Northstar this is: 'v1.0.0 (abc1234)' or 'abc1234', '' when nothing says. From whichever came last: deploy.ps1's
 # DEPLOYED.txt, or the VERSION file (GitHub fills it in when it makes a ZIP, install.ps1 when it runs from a git folder).
 function Get-Version {
@@ -26,6 +25,7 @@ function Get-Version {
     }
     return ''
 }
+# Everything the page gets at load (/gw/ui.js): image models and name, the view to open, and the first start.
 function Get-PageConfig {
     $r = Get-UiConfig
     $r.startView = Get-StartView
