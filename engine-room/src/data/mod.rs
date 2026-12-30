@@ -5,6 +5,8 @@
 //!   Data\attachments\ab\ab12...  pictures that belong to a chat, named after their content
 //!   Data\backups\                a copy for each of the last seven days it was used
 //!
+//! The old files stay current beside it (mirror.rs), so going back loses nothing.
+//!
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
 pub mod chats;
@@ -12,6 +14,7 @@ pub mod gallery;
 pub mod import;
 pub mod json;
 pub mod memory;
+mod mirror;
 pub mod old;
 pub mod routes;
 mod settings;
@@ -21,6 +24,8 @@ mod tests;
 mod import_test;
 #[cfg(test)]
 mod gallery_test;
+#[cfg(test)]
+mod mirror_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
@@ -74,6 +79,9 @@ pub struct Data {
     notices: Mutex<Vec<String>>,
     /// How far `feed` was read.
     fed: Mutex<u64>,
+    /// Which old file is behind, and how often it became so. One writer at a time.
+    marks: Mutex<mirror::Marks>,
+    writing: Mutex<()>,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
 }
@@ -148,16 +156,18 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
     pub fn begin(&self) -> Res<()> {
         for p in self.catch_up()?.parts { for t in p.problems { log::line(&format!("{}: {t}", p.what)); } }
         self.settle()?;
         self.take_new()?;
+        self.write_old()?;
+        self.close_feed()?;
         self.daily()
     }
-    pub fn daily(&self) -> Res<()> { let n = self.prune()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    pub fn daily(&self) -> Res<()> { let n = self.prune()?; self.write_old()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }
@@ -174,7 +184,7 @@ impl Data {
         let c = self.db()?;
         let n = |q: &str| -> Res<i64> { Ok(c.query_row(q, [], |r| r.get(0))?) };
         let live = |t: &str| n(&format!("SELECT count(*) FROM {t} t WHERE NOT EXISTS(SELECT 1 FROM deleted d WHERE d.kind = '{t}' AND d.item = t.n)"));
-        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places).len(), "notices": self.notices() }))
+        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places).len(), "behind": n("SELECT count(*) FROM old_files WHERE stale = 1")?, "notices": self.notices() }))
     }
 }
 /// Oldest first.

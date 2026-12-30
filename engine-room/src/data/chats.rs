@@ -117,16 +117,20 @@ impl Data {
         let mut c = self.db()?;
         let t = c.transaction()?;
         self.put(&t, &id, chat)?;
+        self.behind(&t, &format!("chats/{id}"))?;
         t.commit()?;
+        drop(c);
+        self.write_old()?;
         Ok(true)
     }
     /// They wait in Recently deleted for 30 days.
     pub fn delete_chats(&self, ids: &[String]) -> Res<()> {
         let mut c = self.db()?;
         let t = c.transaction()?;
-        for id in ids { t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))?; }
+        for id in ids { if t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))? > 0 { self.behind(&t, &format!("chats/{id}"))?; } }
         t.commit()?;
-        Ok(())
+        drop(c);
+        self.write_old()
     }
     /// The list, the newest first. A chat whose date is no date comes last, instead of spoiling the list (review problem 223).
     pub fn chat_list(&self) -> Res<String> {

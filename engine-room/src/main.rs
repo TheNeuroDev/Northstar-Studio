@@ -158,6 +158,30 @@ async fn port_behind(port: u16) -> Option<u16> {
     for p in port.checked_add(1).into_iter().chain(1241..1441).filter(|p| *p < 49152 && *p != port) { if TcpListener::bind((Ipv4Addr::LOCALHOST, p)).await.is_ok() { return Some(p); } }
     None
 }
+/// The store, when it is in use: always in a test copy that has one, else when config\engine-room.json says so. If it can't be used the
+/// old gateway answers as before. Its files are current, so nothing is missing.
+fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, String> {
+    let open = |p: data::Places| data::Data::open(p).and_then(|d| { if a.data.is_none() { d.read_settings(true)?; if !data::import::done(&d)? { return Err(data::Fault("your data has not been moved into the store yet (northstar data import)".into())); } } d.begin()?; Ok(Arc::new(d)) });
+    match (&a.data, s.places()) {
+        (Some(to), Some(p)) if a.beside.is_some() => { log::line(&format!("a test copy with its own data in {}", to.display())); open(p.copy(to)).map(Some).map_err(|e| e.0) }
+        (None, Some(p)) if a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new") => Ok(match open(p) {
+            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); Some(d) }
+            Err(e) => { log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); None }
+        }),
+        _ => Ok(None),
+    }
+}
+/// Old files that could not be written at once, and once a day what is due.
+async fn look_after(d: Arc<data::Data>) {
+    let mut minutes = 0u32;
+    loop {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        minutes += 1;
+        let d = d.clone();
+        let day = minutes.is_multiple_of(1440);
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || if day { d.daily() } else { d.write_old() }).await { log::line(&format!("the store: {e}")); }
+    }
+}
 async fn run(a: Args) -> Result<(), String> {
     if !a.root.join("web").join("index.html").is_file() { return Err(format!("{} is not Northstar's Engine folder", a.root.display())); }
     // Port 0: any free one (the tests).
@@ -177,16 +201,14 @@ async fn run(a: Args) -> Result<(), String> {
     let mut http = HttpConnector::new();
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
-    let settings = settings::Settings::new(a.root);
-    let data = match (&a.data, settings.places()) {
-        (Some(to), Some(p)) if a.beside.is_some() => { let d = data::Data::open(p.copy(to)).and_then(|d| { d.begin()?; Ok(d) }).map_err(|e| e.0)?; log::line(&format!("chats, memory and the gallery's list come from the test copy in {}", to.display())); Some(Arc::new(d)) }
-        _ => None,
-    };
+    let settings = settings::Settings::new(a.root.clone());
+    let data = store(&a, &settings)?;
     let door = Arc::new(Door {
         data, settings, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
+    if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
     settings::refresh_owner(&door.settings).await; // before the first request
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());

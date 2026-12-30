@@ -135,3 +135,62 @@ async fn a_test_copy_never_touches_the_real_pictures() {
     assert_eq!(r.post("/api/v1/deleted/restore", json!({ "kind": "chats", "ids": ["c_goneback1"] })).await.1["restored"], 1);
     assert_eq!(r.get("/gw/chats/c_goneback1").await.1["title"], "T");
 }
+/// The program is ended 200 times in the middle of saving, deleting and restoring. Every save that was answered is there, whole; the
+/// one that was not answered is there whole or not at all; and at the next start the old files say the same as the store.
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn ended_two_hundred_times_in_the_middle_of_a_save() {
+    use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
+    let mut r = room();
+    let copy = r.root.join("Copy");
+    let picture = |n: usize| format!("data:image/png;base64,{}", "QUJD".repeat(20_000 + n));
+    // What each chat was when the last answer came, and what was on its way after that.
+    let sure: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
+    let (mut saves, mut random, begun) = (0usize, 12345u64, Instant::now());
+    let chat = move |id: &str, n: usize| json!({ "id": id, "updated": n, "title": format!("v{n}"), "messages": (0..=n % 40).map(|k| json!({ "id": format!("m{k}"), "role": "user", "text": format!("{id} {n} é漢👩‍👧 {}", "x".repeat(n * 37 % 3000)), "images": if k == 0 { json!([picture(n % 7)]) } else { Value::Null } })).collect::<Vec<_>>() });
+    for round in 0..200usize {
+        let port = r.port;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let workers: Vec<_> = (0..3).map(|w| { let (sure, chat, stop) = (sure.clone(), chat, stop.clone()); tokio::spawn(async move {
+            let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+            let own = format!("http://127.0.0.1:{port}");
+            let say = async |path: &str, v: Value| matches!(c.request(axum::http::Request::post(format!("{own}{path}")).header("origin", &own).body(Body::from(v.to_string())).unwrap()).await, Ok(a) if a.status() == 200);
+            let mut done = 0;
+            for i in 0.. {
+                if stop.load(SeqCst) { break; }
+                let id = format!("c_kill{w}00{}", i % 3);
+                let n = round * 1000 + i;
+                if !say("/gw/chats/save", chat(&id, n)).await { break; }
+                sure.lock().unwrap().insert(id.clone(), n);
+                done += 1;
+                if i % 5 == 4 && (!say("/gw/chats/delete", json!({ "ids": [id] })).await || !say("/api/v1/deleted/restore", json!({ "kind": "chats", "ids": [id] })).await) { break; }
+                if i % 7 == 6 && !say("/gw/memory/add", json!({ "text": format!("{w} {n}") })).await { break; }
+            }
+            done
+        }) }).collect();
+        random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        tokio::time::sleep(Duration::from_millis(5 + (random >> 33) % 60)).await;
+        r.door.kill().unwrap(); r.door.wait().unwrap();
+        stop.store(true, SeqCst);
+        for w in workers { saves += w.await.unwrap(); }
+        let (door, port) = start(&r.root, &["--data", copy.to_str().unwrap()]);
+        (r.door, r.port) = (door, port);
+        let have = sure.lock().unwrap().clone();
+        for (id, n) in have {
+            // A delete that was answered or not may have come after the save: then the chat waits in the trash, whole.
+            let (code, v) = r.get(&format!("/gw/chats/{id}")).await;
+            let v = if code == 200 { v } else { assert_eq!(r.post("/api/v1/deleted/restore", json!({ "kind": "chats", "ids": [id] })).await.1["restored"], 1, "round {round}: {id} is gone"); r.get(&format!("/gw/chats/{id}")).await.1 };
+            let is = v["updated"].as_u64().unwrap() as usize;
+            assert!(is >= n && v == chat(&id, is), "round {round}: {id} is version {is}, {n} was answered");
+            let old: Value = serde_json::from_slice(&std::fs::read(copy.join(format!("Chats/{id}.json"))).unwrap()).unwrap();
+            assert!(old == v, "round {round}: the old file of {id} is not the same");
+        }
+        if round % 20 == 0 { // a note that is full stays full: make room
+            let items = r.get("/gw/memory").await.1["items"].clone();
+            r.post("/gw/memory/delete", json!({ "ids": items.as_array().unwrap().iter().map(|i| i["id"].clone()).collect::<Vec<_>>() })).await;
+        }
+        assert_eq!(r.get("/gw/memory").await.1["items"], serde_json::from_slice::<Value>(&std::fs::read(copy.join("Chats/memory.json")).unwrap_or(b"{\"items\":[]}".to_vec())).unwrap()["items"], "round {round}: the notes");
+    }
+    let n = r.get("/api/v1/data").await.1;
+    println!("200 ends, {saves} answered saves, {:?}: {n}", begun.elapsed());
+    assert!(saves > 400 && n["behind"] == 0 && n["notices"].as_array().unwrap().is_empty(), "{saves} {n}");
+}

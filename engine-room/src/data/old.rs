@@ -1,6 +1,7 @@
 //! The old files: Chats\c_*.json, Chats\memory.json, Studio\gallery.jsonl and Studio\deleted.jsonl, with their .trash folders. This
 //! reads in whatever changed in them since the last look. The first look is the import; a later one finds what the old gateway did
-//! while it was in charge again. Nothing in here writes to them, and nothing in the store is dropped because a file is missing.
+//! while it was in charge again. Nothing in here writes to them (mirror.rs
+//! does), and nothing in the store is dropped because a file is missing.
 use super::{Data, Fault, ME, Res, at, chats, gallery, json, memory, ms, now, settings};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -74,11 +75,14 @@ impl Data {
             let Some((v @ Value::Object(_), garbled)) = json::read(&b) else {
                 self.set_aside(&format!("{id}.json"), &b)?;
                 let have = t.query_row("SELECT 1 FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |_| Ok(())).optional()?.is_some();
+                if have { self.behind(&t, &format!("chats/{id}"))?; }
                 r.problems.push(format!("{id}: the file is broken and can't be read ({} bytes). {}", b.len(), if have { "The store still has the chat as it was." } else { "It stays where it is, and a copy is in the store's folder \"unreadable\"." }));
                 continue;
             };
             if garbled { r.problems.push(format!("{id}: some letters in the file were no letters any more. They show as \u{fffd}.")); }
             if v.get("id").and_then(Value::as_str) != Some(id) { r.problems.push(format!("{id}: the chat inside calls itself something else. It was taken under the file's name.")); }
+            let behind = t.query_row("SELECT 1 FROM old_files WHERE name = ?1 AND stale = 1", [format!("chats/{id}")], |_| Ok(())).optional()?.is_some();
+            if behind { self.keep_other_version(&t, id, &v)?; }
             let chat = self.prepare(v)?;
             self.put(&t, id, chat)?;
             if deleted { let n: i64 = t.query_row("SELECT n FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| r.get(0))?; gallery::mark_deleted(&t, "chats", n, std::fs::metadata(path).and_then(|m| m.modified()).map_or_else(|_| now(), ms), &json!({}))?; }
@@ -86,6 +90,10 @@ impl Data {
             saw(&t, &name, stamp)?;
             r.taken += 1;
         }
+        // In the store, but its file is nowhere: the store has it, so the file is written again.
+        let there: HashSet<&str> = live.iter().chain(&gone).map(|f| f.0.as_str()).collect();
+        let lost: Vec<String> = t.prepare("SELECT id FROM chats c WHERE owner = ?1 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n)")?.query_map([ME], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?.into_iter().filter(|i| !there.contains(i.as_str())).collect();
+        for id in lost { self.behind(&t, &format!("chats/{id}"))?; }
         t.commit()?;
         Ok(r)
     }
@@ -95,10 +103,12 @@ impl Data {
         let Some(stamp) = stamp(&path) else { return Ok(r) };
         let mut c = self.db()?;
         let t = c.transaction()?;
+        let behind = t.query_row("SELECT 1 FROM old_files WHERE name = 'memory.json' AND stale = 1", [], |_| Ok(())).optional()?.is_some();
         if seen(&t, "memory.json")?.as_deref() == Some(&stamp) { r.found = memory::notes(&t)?.len(); return Ok(r); }
         let b = at(&path, std::fs::read(&path))?;
         let Some((Value::Object(o), _)) = json::read(&b) else {
             self.set_aside("memory.json", &b)?;
+            if !memory::notes(&t)?.is_empty() { self.behind(&t, "memory.json")?; t.commit()?; }
             r.problems.push("memory.json can't be read. The notes in the store stay as they are, and a copy of the file is in the store's folder \"unreadable\".".into());
             return Ok(r);
         };
@@ -112,8 +122,9 @@ impl Data {
             if !had.iter().any(|h| h.1 == n) { memory::put_note(&t, &n)?; r.taken += 1; }
         }
         // Not in the file any more: deleted there. They wait in Recently deleted, in case the file was emptied by a mistake (review problem 33).
-        for (row, n) in &had { if !there.contains(json::text(n.get("id"))) { gallery::mark_deleted(&t, "memory", *row, now(), &json!({}))?; } }
+        for (row, n) in &had { if !behind && !there.contains(json::text(n.get("id"))) { gallery::mark_deleted(&t, "memory", *row, now(), &json!({}))?; } }
         saw(&t, "memory.json", &stamp)?;
+        if behind { self.behind(&t, "memory.json")?; } // both had something new: now they have all of it
         t.commit()?;
         Ok(r)
     }
@@ -143,6 +154,8 @@ impl Data {
         };
         for v in &live {
             match row_of(v, &gallery::id(v)) {
+                // Deleted in the store, and its file is in the trash: the program ended before this list was written again.
+                Some((_, true, _)) if v.get("file").and_then(Value::as_str).is_some_and(|f| !self.has_file(f)) => { self.behind(&t, "gallery.jsonl")?; continue; }
                 Some((n, gone, same)) => {
                     if !same { t.execute("UPDATE gallery SET body = ?2, hash = ?3 WHERE n = ?1", (n, json::write(v), gallery::hash(v)))?; }
                     if gone { t.execute("DELETE FROM deleted WHERE kind = 'gallery' AND item = ?1", [n])?; }
@@ -161,13 +174,16 @@ impl Data {
             r.taken += 1;
         }
         // In the store, but in neither file: a line that got lost, or something deleted so long ago that its note is gone too.
+        let mut again = false;
         for w in rows.iter().filter(|w| !w.gone && !used.contains(&w.n)) {
             let body: String = t.query_row("SELECT body FROM gallery WHERE n = ?1", [w.n], |r| r.get(0))?;
             let there = json::read(body.as_bytes()).is_some_and(|v| v.0.get("file").and_then(Value::as_str).is_some_and(|f| self.has_file(f)));
-            if there { r.problems.push(format!("{}: missing in gallery.jsonl, but its file is there. It stays in the list.", w.id)); }
+            if there { again = true; r.problems.push(format!("{}: missing in gallery.jsonl, but its file is there. It stays in the list.", w.id)); }
             else { gallery::mark_deleted(&t, "gallery", w.n, now(), &json!({}))?; r.taken += 1; }
         }
+        let behind = again || t.query_row("SELECT 1 FROM old_files WHERE name = 'gallery.jsonl' AND stale = 1", [], |_| Ok(())).optional()?.is_some();
         for (n, s) in names.iter().zip(&now_stamps) { saw(&t, n, s)?; }
+        if behind { self.behind(&t, "gallery.jsonl")?; }
         t.commit()?;
         Ok(r)
     }

@@ -2,12 +2,36 @@
 # Dot-sourced by gateway.ps1 at this point (shares its variables and functions). Map: AGENTS.md "Code map".
 
 # ---------------- gallery ----------------
+# With the front door's store in use ($DataNew, gw\door.ps1) this gateway still makes the pictures, videos and songs, but it no
+# longer writes the list: each new entry is a line in $Fresh, which the front door reads, and gallery.jsonl is the front door's.
 $Gallery = New-Object System.Collections.Generic.List[object]
-if (Test-Path $Index) {
-    foreach ($line in [IO.File]::ReadAllLines($Index, $Utf8)) {
-        if ($line.Trim()) { try { $Gallery.Add($Json.DeserializeObject($line)) } catch {} }
+$Fresh = "$Out\gallery-new.jsonl"
+$GalleryAt = @{ stamp = ''; fresh = @() }
+function Gallery-Stamp { $f = Get-Item -LiteralPath $Index -ErrorAction SilentlyContinue; if ($f) { return "$($f.LastWriteTimeUtc.Ticks)-$($f.Length)" }; return '' }
+function Read-Gallery {
+    $GalleryAt.stamp = Gallery-Stamp; $Gallery.Clear(); $new = New-Object System.Collections.Generic.List[string]
+    $have = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($f in $Index, $Fresh) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        # What is in $Fresh may be in the list by now, or deleted since.
+        if ($f -eq $Fresh -and (Test-Path -LiteralPath $DeletedIndex)) { foreach ($line in [IO.File]::ReadAllLines($DeletedIndex, $Utf8)) { try { [void]$have.Add([string]$Json.DeserializeObject($line)['entry']['id']) } catch {} } }
+        foreach ($line in [IO.File]::ReadAllLines($f, $Utf8)) {
+            if (-not $line.Trim()) { continue }
+            try { $e = $Json.DeserializeObject($line) } catch { continue }
+            $first = $have.Add([string]$e['id']); if ($first -or $f -eq $Index) { $Gallery.Add($e); if ($f -eq $Fresh) { $new.Add($line) } }
+        }
     }
+    $GalleryAt.fresh = $new.ToArray()
 }
+# One more line. A line that a power cut left half written would swallow it, so it starts on a new one.
+function Append-Line($f, $line) {
+    $cut = $false; if (Test-Path -LiteralPath $f) { $s = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite'); try { if ($s.Length) { [void]$s.Seek(-1, 'End'); $cut = $s.ReadByte() -ne 10 } } finally { $s.Dispose() } }
+    [IO.File]::AppendAllText($f, $(if ($cut) { "`r`n" }) + $line + "`r`n", $Utf8)
+}
+Read-Gallery
+if (-not $DataNew -and (Test-Path -LiteralPath $Fresh)) { foreach ($l in $GalleryAt.fresh) { Append-Line $Index $l }; Remove-Item -LiteralPath $Fresh -Force }   # this gateway is in charge again
+# The front door changed the list (a delete, an Undo): read it again. Cheap when nothing changed.
+function Sync-Gallery { if ($DataNew -and (Gallery-Stamp) -ne $GalleryAt.stamp) { try { Read-Gallery } catch { $GalleryAt.stamp = '' } } }   # just being written: next time
 $Pending = @{}   # sd-server job id -> @{ submitted; request; meta; kind; preview }
 $Saved = New-Object 'System.Collections.Generic.HashSet[string]'
 foreach ($g in $Gallery) { if ($g['job']) { [void]$Saved.Add([string]$g['job']) } }
@@ -20,16 +44,18 @@ function Rewrite-Index {
 }
 function Add-Entry($entry) {
     $Gallery.Add($entry)
-    [IO.File]::AppendAllText($Index, $Json.Serialize($entry) + "`r`n", $Utf8)
+    Append-Line $(if ($DataNew) { $Fresh } else { $Index }) $Json.Serialize($entry)
     return $entry
 }
-function Find-Entry($id) { foreach ($g in $Gallery) { if ([string]$g['id'] -eq [string]$id) { return $g } }; return $null }
+function Find-Entry($id) { Sync-Gallery; foreach ($g in $Gallery) { if ([string]$g['id'] -eq [string]$id) { return $g } }; return $null }
 
-# Writes bytes into outputs/<yyyy-MM>/<stamp>-<tag>.<ext>; returns the relative path.
+# Writes bytes into outputs/<yyyy-MM>/<stamp>-<tag>.<ext>; returns the relative path. The date is the usual one, whatever calendar
+# Windows shows (Thai Windows says 2569), and two that finish in the same second get a name each.
 function Save-Bytes([byte[]]$bytes, $tag, $ext) {
-    $month = Get-Date -Format 'yyyy-MM'
+    $ci = [Globalization.CultureInfo]::InvariantCulture; $now = Get-Date; $month = $now.ToString('yyyy-MM', $ci)
     New-Item -ItemType Directory -Force -Path "$Out\$month", "$Thumbs\$month" | Out-Null
-    $name = "$(Get-Date -Format 'yyyyMMdd-HHmmss')-$($tag -replace '[^A-Za-z0-9_-]', '').$ext"
+    $stem = "$($now.ToString('yyyyMMdd-HHmmss', $ci))-$($tag -replace '[^A-Za-z0-9_-]', '')"; $name = "$stem.$ext"
+    for ($i = 2; Test-Path -LiteralPath "$Out\$month\$name"; $i++) { $name = "$stem-$i.$ext" }
     [IO.File]::WriteAllBytes("$Out\$month\$name", $bytes)
     return "$month/$name"
 }

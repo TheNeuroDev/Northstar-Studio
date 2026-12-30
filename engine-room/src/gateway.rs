@@ -11,7 +11,7 @@ pub async fn keep(door: Arc<Door>, port: u16, ready: tokio::sync::oneshot::Sende
         let begun = Instant::now();
         let script = door.settings.root.join("gateway.ps1");
         let mut c = tokio::process::Command::new(if cfg!(windows) { "powershell.exe" } else { "pwsh" });
-        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).env("NORTHSTAR_DOOR_KEY", &door.key).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).env("NORTHSTAR_DOOR_KEY", &door.key).env("NORTHSTAR_DATA", if door.data.is_some() { "new" } else { "old" }).stdin(std::process::Stdio::null()).kill_on_drop(true);
         platform::hide(&mut c);
         match c.spawn() {
             Ok(mut child) => {
@@ -37,4 +37,13 @@ async fn answers(door: &Door) -> bool {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     false
+}
+/// Code's agent reads the memory notes from its house rules: mode.ps1 writes those again.
+pub fn rules_again(door: &Door) {
+    let script = door.settings.root.join("mode.ps1");
+    if !cfg!(windows) || !script.is_file() { return; }
+    let mut c = tokio::process::Command::new("powershell.exe");
+    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).arg("rules").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    platform::hide(&mut c);
+    match c.spawn() { Ok(mut p) => { tokio::spawn(async move { let _ = p.wait().await; }); } Err(e) => log::line(&format!("Code's house rules could not be written again: {e}")) }
 }

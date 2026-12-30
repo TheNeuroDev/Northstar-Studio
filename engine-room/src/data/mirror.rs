@@ -1,0 +1,106 @@
+//! The old files, kept current: whatever the store saves is also written the old way, before the page gets its answer. So going
+//! back is one word in a settings file, and nothing from the days in between is missing.
+//!
+//! What has to be written again is noted in the same step that changes the store. If the program ends in between, or a file is in use,
+//! the note is still there, and the next start (or the next minute) catches up.
+use super::{Data, Fault, ME, Res, at, chats::write_whole, json, log, memory, now, old};
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+
+/// chats/<id>, memory.json, gallery.jsonl (with deleted.jsonl).
+pub type Marks = HashMap<String, u64>;
+
+/// How long ago a deleted thing's file was put away: the old gateway counts its 30 days from the file's date.
+fn date(p: &std::path::Path, at: i64) { let _ = std::fs::File::options().write(true).open(p).and_then(|f| f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(at.max(0) as u64))); }
+
+impl Data {
+    /// Inside the step that changes the store: this old file is behind now.
+    pub fn behind(&self, t: &Connection, name: &str) -> Res<()> {
+        *self.marks.lock().map_err(|_| Fault("the store is not usable any more".into()))?.entry(name.into()).or_default() += 1;
+        t.execute("INSERT INTO old_files(name, stale) VALUES(?1, 1) ON CONFLICT(name) DO UPDATE SET stale = 1 WHERE stale <> 1", [name])?;
+        Ok(())
+    }
+    pub fn waiting(&self) -> Res<Vec<String>> { Ok(self.db()?.prepare_cached("SELECT name FROM old_files WHERE stale = 1 ORDER BY name")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?) }
+
+    /// Writes every old file that is behind. One that can't be written now is tried again later; the store has it in any case.
+    pub fn write_old(&self) -> Res<()> {
+        let _one = self.writing.lock().map_err(|_| Fault("the store is not usable any more".into()))?; // never an older version over a newer one
+        for name in self.waiting()? {
+            let mark = || self.marks.lock().map(|m| m.get(&name).copied().unwrap_or_default()).unwrap_or_default();
+            let before = mark();
+            let done = match name.strip_prefix("chats/") { Some(id) => self.write_chat(id), None if name == "memory.json" => self.write_memory(), None => self.write_gallery() };
+            match done {
+                Ok(stamps) => {
+                    let c = self.db()?;
+                    if mark() != before { continue; } // changed meanwhile: whoever changed it writes it again
+                    for (n, s) in stamps { old::saw(&c, &n, &s)?; }
+                    c.execute("UPDATE old_files SET stale = 0 WHERE name = ?1", [&name])?;
+                }
+                Err(e) => log::line(&format!("the old file for {name} could not be written now, it is tried again: {e}")),
+            }
+        }
+        Ok(())
+    }
+    fn write_chat(&self, id: &str) -> Res<Vec<(String, String)>> {
+        let (live, trash) = (self.places.chats.join(format!("{id}.json")), self.places.chats.join(".trash").join(format!("{id}.json")));
+        let (name, gone_name) = (format!("chats/{id}"), format!("chats/{id} deleted"));
+        let (gone, ours): (Option<i64>, bool) = { let c = self.db()?; (c.query_row("SELECT d.at FROM deleted d JOIN chats c ON c.n = d.item WHERE d.kind = 'chats' AND c.owner = ?1 AND c.id = ?2", (ME, id), |r| r.get(0)).optional()?, c.query_row("SELECT 1 FROM old_files WHERE name = ?1", [&gone_name], |_| Ok(())).optional()?.is_some()) };
+        let Some((v, missing)) = self.chat(id, true)? else { // gone for good
+            if ours && trash.exists() { at(&trash, std::fs::remove_file(&trash))?; }
+            self.db()?.execute("DELETE FROM old_files WHERE name = ?1", [&gone_name])?;
+            return Ok(Vec::new());
+        };
+        let to = if gone.is_some() { &trash } else { &live };
+        // The old file may still have a picture that the store's folder lost: then it stays as it is.
+        if missing.is_empty() || !to.exists() { write_whole(to, json::write(&v).as_bytes())?; }
+        if let Some(t) = gone { date(to, t); if live.exists() { at(&live, std::fs::remove_file(&live))?; } } else if ours && trash.exists() { at(&trash, std::fs::remove_file(&trash))?; }
+        self.db()?.execute("DELETE FROM old_files WHERE name = ?1 AND stale = 0", [if gone.is_some() { &name } else { &gone_name }])?;
+        Ok(vec![(if gone.is_some() { gone_name } else { name }, old::stamp(to).unwrap_or_default())])
+    }
+    fn write_memory(&self) -> Res<Vec<(String, String)>> {
+        let path = self.places.chats.join("memory.json");
+        let v = { let c = self.db()?; let mut v = memory::all(&c)?; if let Some(o) = v.as_object_mut() { for (k, x) in more(&c)? { if !o.contains_key(&k) { o.insert(k, x); } } } v };
+        write_whole(&path, json::write(&v).as_bytes())?;
+        Ok(vec![("memory.json".into(), old::stamp(&path).unwrap_or_default())])
+    }
+    fn write_gallery(&self) -> Res<Vec<(String, String)>> {
+        let mut list = self.gallery()?;
+        list.reverse(); // the oldest first
+        let notes: Vec<String> = {
+            let c = self.db()?;
+            let l = c.prepare_cached("SELECT d.at, d.note, g.body FROM deleted d JOIN gallery g ON g.n = d.item WHERE d.kind = 'gallery' AND d.owner = ?1 ORDER BY d.at, g.n")?.query_map([ME], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
+            let of = |t: &str| json::read(t.as_bytes()).map(|v| v.0).unwrap_or_default();
+            l.into_iter().map(|(at, note, body)| json::write(&json!({ "at": at, "pos": 0, "entry": of(&body), "moved": of(&note).get("moved").filter(|m| m.is_array()).cloned().unwrap_or_else(|| json!([])) }))).collect()
+        };
+        // Its notes first: between the two an entry is in both lists, never in neither.
+        [("deleted.jsonl", notes), ("gallery.jsonl", list)].into_iter().map(|(n, l)| {
+            let p = self.places.studio.join(n);
+            write_whole(&p, l.iter().flat_map(|x| [x.as_str(), "\r\n"]).collect::<String>().as_bytes())?;
+            Ok((n.to_string(), old::stamp(&p).unwrap_or_default()))
+        }).collect()
+    }
+    /// At a start, before the old gateway runs: its file of new things is in gallery.jsonl now, so it can begin an empty one.
+    pub fn close_feed(&self) -> Res<()> {
+        if self.places.studio != self.places.pictures || !self.places.feed.exists() { return Ok(()); }
+        self.behind(&*self.db()?, "gallery.jsonl")?;
+        self.write_old()?;
+        if self.waiting()?.iter().all(|n| n != "gallery.jsonl") { at(&self.places.feed, std::fs::remove_file(&self.places.feed))?; *self.fed.lock().map_err(|_| Fault("the store is not usable any more".into()))? = 0; }
+        Ok(())
+    }
+    /// The old file and the store both have something new (the program ended before the old file was written, and then the old gateway went
+    /// on alone). The old file was last, so it counts; when the store has messages that it lacks, they stay as a chat of their own.
+    pub fn keep_other_version(&self, t: &Connection, id: &str, file: &Value) -> Res<bool> {
+        let rows = t.query_row("SELECT shown FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| r.get(0)).optional()?;
+        let ours = super::chats::branch(t, rows.flatten())?;
+        let theirs: Vec<Option<&str>> = file.get("messages").and_then(Value::as_array).into_iter().flatten().map(|m| m.get("id").and_then(Value::as_str)).collect();
+        if ours.iter().all(|(_, id, _)| id.is_some() && theirs.contains(&id.as_deref())) || ours.len() <= theirs.len() && ours.iter().all(|m| m.1.is_none()) { return Ok(false); }
+        let other = format!("c_kept{:x}", now());
+        t.execute("UPDATE chats SET id = ?3, head = json_set(head, '$.id', ?3, '$.title', coalesce(json_extract(head, '$.title'), '') || ' (other version)') WHERE owner = ?1 AND id = ?2", (ME, id, &other))?;
+        self.behind(t, &format!("chats/{other}"))?;
+        self.notice(format!("{id} was changed in two places at once. Both are kept: the other one is called \"(other version)\"."));
+        Ok(true)
+    }
+}
+/// What else was in memory.json.
+fn more(c: &Connection) -> Res<Map<String, Value>> { super::settings::last_good(c, "memory") }

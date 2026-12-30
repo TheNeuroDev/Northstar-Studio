@@ -40,7 +40,7 @@ fn tidy(v: Option<&Value>) -> String { json::text(v).split_whitespace().collect:
 fn long(t: &str) -> bool { t.encode_utf16().count() > LONGEST }
 fn switch(c: &Connection, name: &str) -> Res<bool> { Ok(settings::get(c, "memory", name)?.is_none_or(|v| json::yes(Some(&v)))) }
 fn is_id(id: &str) -> bool { id.strip_prefix("m_").is_some_and(|r| r.len() == 12 && r.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) }
-fn all(c: &Connection) -> Res<Value> { Ok(json!({ "enabled": switch(c, "enabled")?, "auto": switch(c, "auto")?, "items": notes(c)?.into_iter().map(|n| n.1).collect::<Vec<_>>() })) }
+pub fn all(c: &Connection) -> Res<Value> { Ok(json!({ "enabled": switch(c, "enabled")?, "auto": switch(c, "auto")?, "items": notes(c)?.into_iter().map(|n| n.1).collect::<Vec<_>>() })) }
 
 impl Data {
     pub fn notes(&self) -> Res<Vec<Value>> { Ok(notes(&*self.db()?)?.into_iter().map(|n| n.1).collect()) }
@@ -107,7 +107,10 @@ impl Data {
         }
         let mut o = all(&t)?;
         if let (Some(i), Some(o)) = (item, o.as_object_mut()) { o.insert("item".into(), i); }
+        self.behind(&t, "memory.json")?;
         t.commit()?;
+        drop(c);
+        self.write_old()?;
         Ok(Ok(o))
     }
 }

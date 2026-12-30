@@ -27,6 +27,7 @@ pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request
     let body = if post { match Limited::new(body, most as usize).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") } } else { Bytes::new() };
     let gzip = files::takes_gzip(&p.headers);
     let what = format!("{} {path}", p.method);
+    let notes = post && (path.starts_with("/gw/memory/") || path == "/api/v1/deleted/restore") && data.places.studio == data.places.pictures; // not in a test copy
     let done = tokio::task::spawn_blocking(move || {
         let say = answer(&data, &path, post, &body, agent, program).unwrap_or_else(|e| { log::line(&format!("{what}: {e}")); trouble(&e) });
         match say {
@@ -42,7 +43,9 @@ pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request
             }
         }
     }).await;
-    done.unwrap_or_else(|_| files::problem(500, "Northstar could not do that. Try again."))
+    let r = done.unwrap_or_else(|_| files::problem(500, "Northstar could not do that. Try again."));
+    if notes && r.status() == StatusCode::OK { crate::gateway::rules_again(door); }
+    r
 }
 /// The plain sentence for the person. The details are in the log.
 fn trouble(e: &Fault) -> Say {

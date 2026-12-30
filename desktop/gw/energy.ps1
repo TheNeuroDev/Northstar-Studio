@@ -289,7 +289,7 @@ function Sort-NewestFirst($list) {
 }
 function Energy-Details($range) {
     $days = Range-Days $range
-    $gal = @{}; foreach ($g in $Gallery) { $gal[[string]$g['id']] = $g }
+    Sync-Gallery; $gal = @{}; foreach ($g in $Gallery) { $gal[[string]$g['id']] = $g }
     $studio = New-Object System.Collections.ArrayList
     $chatRows = New-Object System.Collections.ArrayList
     $other = @{}
@@ -313,7 +313,7 @@ function Energy-Details($range) {
                     thumb = $(if ($g) { [string]$g['thumb'] } else { $null }); entry = [string]$eid; batch = $ents.Count })
             }
         } elseif ($kind -eq 'chat') {
-            $cid = [string]$it['chat']; $meta = $ChatIndex[$cid]
+            $cid = [string]$it['chat']; $meta = Chat-Row $cid
             [void]$chatRows.Add([ordered]@{ key = $key; chat = $cid; label = $(if ($meta -and $meta['title']) { [string]$meta['title'] } elseif ($meta) { [string]$meta['preview'] } else { '' })
                 exists = [bool]$meta; messages = $(if ($meta) { [int]$meta['count'] } else { 0 }); wh = [Math]::Round($wh, 3); cents = Cents $wh; at = $it['end'] })
         } else {

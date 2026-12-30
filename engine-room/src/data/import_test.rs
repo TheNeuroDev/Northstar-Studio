@@ -136,6 +136,7 @@ fn a_later_look_takes_over_what_changed_in_the_old_files() {
     let g = h.read("Studio/gallery.jsonl");
     let del = h.read("Studio/deleted.jsonl");
     let gone = g.lines().nth(2).unwrap();
+    std::fs::rename(h.0.join("Studio/.trash/2026-12_p50.png"), h.0.join("Studio/2026-12/p50.png")).unwrap();
     let back: Value = serde_json::from_str(del.lines().next().unwrap()).unwrap();
     h.write("Studio/gallery.jsonl", g.lines().filter(|l| *l != gone).collect::<Vec<_>>().join("\r\n") + &back["entry"].to_string() + "\r\n");
     h.write("Studio/deleted.jsonl", json!({ "at": 1_766_000_000_001i64, "pos": 2, "entry": serde_json::from_str::<Value>(gone).unwrap(), "moved": [] }).to_string());
@@ -159,7 +160,7 @@ fn an_emptied_memory_file_leaves_the_notes_in_recently_deleted() {
     import::run(h.places(), false).unwrap();
     let d = h.open();
     h.write("Chats/memory.json", "{\"enab");
-    d.catch_up().unwrap();
+    d.begin().unwrap();
     assert_eq!(d.notes().unwrap().len(), 2, "a file that can't be read changes nothing");
     h.write("Chats/memory.json", r#"{"enabled":true,"auto":true,"items":[]}"#);
     d.catch_up().unwrap();

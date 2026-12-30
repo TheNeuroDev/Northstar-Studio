@@ -96,6 +96,7 @@ impl Data {
             let note = json!({ "moved": list });
             let t = c.transaction()?;
             mark_deleted(&t, "gallery", n, now(), &note)?;
+            self.behind(&t, "gallery.jsonl")?;
             t.commit()?;
             if let Err((rel, e)) = self.to_trash(&note) {
                 for (rel, name) in moved(&note) { if let Some((f, t)) = self.ends(&rel, &name) && t.exists() && !f.exists() { let _ = move_file(&t, &f); } }
@@ -106,6 +107,7 @@ impl Data {
             }
             gone.push(want.clone());
         }
+        self.write_old()?;
         Ok((gone, stay))
     }
     /// Its files into the trash, with today's date. Those that are there already are fine.
@@ -123,17 +125,21 @@ impl Data {
         let table = match kind { "gallery" | "chats" | "memory" => kind, _ => return Ok(Vec::new()) };
         let mut back = Vec::new();
         for want in ids {
-            let c = self.db()?;
+            let mut c = self.db()?;
             let live = c.query_row(&format!("SELECT 1 FROM {table} g WHERE owner = ?1 AND id = ?2 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = '{table}' AND item = g.n)"), (ME, want), |_| Ok(())).optional()?.is_some();
             let row = c.query_row(&format!("SELECT d.item, d.note FROM {table} g JOIN deleted d ON d.kind = '{table}' AND d.item = g.n WHERE g.owner = ?1 AND g.id = ?2 ORDER BY d.at DESC, g.n DESC LIMIT 1"), (ME, want), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).optional()?;
             let Some((n, note)) = row.filter(|_| !live) else { continue };
             let list: Vec<_> = moved(&json::read(note.as_bytes()).map(|v| v.0).unwrap_or_default()).iter().filter_map(|(r, t)| self.ends(r, t)).collect();
             if list.iter().any(|(f, t)| !f.exists() && !t.exists()) { log::line(&format!("{want} can't come back: its file is gone")); continue; }
-            // The files first: until the last line below, a start would put them into the trash again.
+            // The files first: until the last step below, a start would put them into the trash again.
             for (f, t) in &list { if t.exists() && !f.exists() { move_file(t, f)?; } }
-            c.execute("DELETE FROM deleted WHERE kind = ?1 AND item = ?2", (kind, n))?;
+            let t = c.transaction()?;
+            t.execute("DELETE FROM deleted WHERE kind = ?1 AND item = ?2", (kind, n))?;
+            self.behind(&t, &match kind { "chats" => format!("chats/{want}"), "memory" => "memory.json".into(), _ => "gallery.jsonl".into() })?;
+            t.commit()?;
             back.push(want.clone());
         }
+        self.write_old()?;
         Ok(back)
     }
     /// What waits in Recently deleted, the newest first.
@@ -159,6 +165,7 @@ impl Data {
             let list = moved(&json::read(note.as_bytes()).map(|v| v.0).unwrap_or_default());
             let left = list.iter().filter_map(|(rel, name)| self.ends(rel, name)).filter(|(_, p)| p.exists() && std::fs::remove_file(p).is_err()).count();
             if left > 0 { continue; } // in use: tomorrow
+            match kind.as_str() { "chats" => if let Some(id) = t.query_row("SELECT id FROM chats WHERE n = ?1", [n], |r| r.get::<_, String>(0)).optional()? { self.behind(&t, &format!("chats/{id}"))?; }, "memory" => {} _ => self.behind(&t, "gallery.jsonl")? }
             t.execute(&format!("DELETE FROM {} WHERE n = ?1", match kind.as_str() { "chats" => "chats", "memory" => "memory", _ => "gallery" }), [n])?;
             t.execute("DELETE FROM deleted WHERE kind = ?1 AND item = ?2", (kind, n))?;
         }
