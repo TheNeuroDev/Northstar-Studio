@@ -12,7 +12,7 @@ function Run($file, [string[]]$more = @()) {   # $out, $code, $secs
     $t = [Diagnostics.Stopwatch]::StartNew(); $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $script:out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $file @more 2>&1 | ForEach-Object { "$_" }); $script:code = $LASTEXITCODE
     $ErrorActionPreference = $old; $script:secs = [int]$t.Elapsed.TotalSeconds
-    $script:out | ForEach-Object { "    $_" }; "    (exit $code, $secs s)"
+    $script:out | Where-Object { $_ -notmatch '^PASS' } | ForEach-Object { "    $_" }; "    ($(@($script:out -match '^PASS').Count) PASS, exit $code, $secs s)"
 }
 # As Install.cmd leaves it just before Code's part: the files in place, no project yet, no gateway task.
 function Lay-Out($ns) {
@@ -58,6 +58,9 @@ function In-Reach($ns) {
 $dp = foreach ($d in @('N', 'ntfs'), @('V', 'exfat')) { "create vdisk file=`"$env:RUNNER_TEMP\wall-$($d[0]).vhd`" maximum=300 type=expandable"; 'attach vdisk'; 'create partition primary'; "format fs=$($d[1]) quick"; "assign letter=$($d[0])" }
 [IO.File]::WriteAllLines("$env:RUNNER_TEMP\dp.txt", [string[]]$dp); & diskpart.exe /s "$env:RUNNER_TEMP\dp.txt" | Select-String 'error|success' | ForEach-Object { "    $_" }
 foreach ($d in 'C:\Other stuff\deep', 'N:\deep', 'V:\deep') { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content "$d\note.txt" 'x' }
+
+# A folder with a permission of its own for everyone, as some installers leave: that beats a rule it only inherits.
+New-Item -ItemType Directory -Force 'C:\Open to all' | Out-Null; & icacls.exe 'C:\Open to all' /grant '*S-1-1-0:(OI)(CI)M' /Q | Out-Null
 
 ''; '== first set-up, no project yet, gateway not running'
 Lay-Out 'C:\Northstar'

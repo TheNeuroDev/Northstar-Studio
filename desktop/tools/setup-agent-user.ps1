@@ -165,7 +165,7 @@ foreach ($x in Get-ChildItem -LiteralPath $sys -Force -Directory -ErrorAction Si
 $given = @(foreach ($g in $sb.granted) { if ($g) { ([string]$g['path']).TrimEnd('\') } })
 foreach ($d in $deny) {
     if ($given -contains $d.TrimEnd('\')) { continue }   # you gave it to the agent (Code > Settings): mode.ps1 looks after its rules
-    # A folder that takes its permissions from the top of the drive has the rule by now: writing it twice only takes twice as long.
+    # A folder that takes all its permissions from the top of the drive has the rule by now: writing it twice only takes twice as long.
     $drive = $d.Length -le 3
     if (-not (Test-AgentDeny $d $sid) -or ($redo -and $drive)) {
         if ($drive) { Say "keeping the agent out of $d" }

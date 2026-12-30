@@ -579,14 +579,14 @@ function Get-OpenPlaces($sb) {
     }
     foreach ($p in @($sb['refused'])) { if ($p -and $mine -notcontains $p -and (Test-Path -LiteralPath $p)) { "$p (Windows refused the rule)" } }
 }
-# Is there a deny for this user on everything below $path (its own entry or an inherited one)?
+# Does a deny keep this user out of everything below $path? Its own entry always does. One it inherits doesn't when the
+# folder also carries permissions of its own: Windows lets those win over inherited ones (seen on GitHub, C:\PostgreSQL).
 function Test-AgentDeny($path, $sid) {
     try { $acl = Get-Acl -LiteralPath $path } catch { return $false }
-    foreach ($a in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-        if ($a.AccessControlType -eq 'Deny' -and $a.IdentityReference.Value -eq $sid -and "$($a.FileSystemRights)" -match 'FullControl' -and
-            $a.InheritanceFlags -eq 'ContainerInherit, ObjectInherit') { return $true }
-    }
-    return $false
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    $deny = @($rules | Where-Object { $_.AccessControlType -eq 'Deny' -and $_.IdentityReference.Value -eq $sid -and "$($_.FileSystemRights)" -match 'FullControl' -and $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' })
+    if (@($deny | Where-Object { -not $_.IsInherited }).Count) { return $true }
+    return [bool]($deny.Count -and -not @($rules | Where-Object { $_.AccessControlType -eq 'Allow' -and -not $_.IsInherited }).Count)
 }
 # OpenCode's folders. Both the agent user and "the agent runs as you" use them, so chats survive switching.
 function Get-OcDirs {
