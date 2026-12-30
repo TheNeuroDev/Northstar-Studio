@@ -216,3 +216,27 @@ fn it_says_when_it_cannot_start_and_ends_with_its_parent() {
     while c.try_wait().unwrap().is_none() { assert!(t.elapsed() < Duration::from_secs(5), "still there"); std::thread::sleep(Duration::from_millis(50)); }
     std::fs::remove_dir_all(root).unwrap();
 }
+/// A page that says who it is first and what it wants a moment later (.NET does that) still hears why it was refused. Closing with half a
+/// question unread would show it as "the connection was closed".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_arrives_although_the_question_was_not_read() {
+    let m = room().await;
+    let mut s = TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+    for (origin, len) in [("http://127.0.0.1:9", 2000), ("http://127.0.0.1:9", 60_000)] {
+        s.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {origin}\r\nContent-Length: {len}\r\n\r\n", m.port).as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        s.write_all(&vec![b' '; len]).await.unwrap();
+        let mut said = Vec::new();
+        while !said.ends_with(b"}") { let mut b = [0; 4096]; let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut b)).await.unwrap().unwrap(); assert!(n > 0, "closed: {}", String::from_utf8_lossy(&said)); said.extend(&b[..n]); }
+        assert!(said.starts_with(b"HTTP/1.1 403"), "{}", String::from_utf8_lossy(&said));
+    }
+    // One that never sends the rest, or says that there is a lot of it, waits for nothing.
+    for len in [500, 900_000_000] {
+        let t = Instant::now();
+        let mut s = TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+        s.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: {len}\r\n\r\n", m.port).as_bytes()).await.unwrap();
+        let mut b = [0; 12];
+        s.read_exact(&mut b).await.unwrap();
+        assert!(&b == b"HTTP/1.1 403" && t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+}

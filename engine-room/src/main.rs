@@ -87,6 +87,12 @@ async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Con
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     r
 }
+/// Reads what is left of a short question before the answer ends the connection: with something unread, Windows drops the connection, and
+/// whoever asked never sees the answer. A long one, or one that doesn't come, isn't waited for.
+async fn hear_out(b: Body) {
+    use http_body_util::{BodyExt, Limited};
+    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(1), Limited::new(b, 1 << 16).collect()).await; }
+}
 async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     let trace = conn.who.get_or_init(|| { let e = conn.ends; async move { tokio::task::spawn_blocking(move || platform::trace(e)).await.unwrap_or(platform::Trace::NoOne) } }).await.clone();
     let rules = door.settings.rules();
@@ -100,6 +106,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
         Err(e) => {
             log::line(&format!("refused {method} {path}: {}", e.why));
             if trace == platform::Trace::Tailscale { door.owner_again(Duration::from_secs(30)); } // signed in with another account since?
+            hear_out(req.into_body()).await;
             return files::problem(e.code, &e.say);
         }
     };
