@@ -241,7 +241,6 @@ fn adapters_in(base: HKEY, path: &str) -> Vec<Adapter> {
 }
 
 /// This computer's memory in bytes: what programs can have right now, and all of it.
-#[allow(dead_code)] // from the next step on
 pub fn ram() -> Option<(u64, u64)> {
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     unsafe { GlobalMemoryStatusEx(&mut m) }.ok()?;
