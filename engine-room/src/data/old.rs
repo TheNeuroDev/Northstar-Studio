@@ -25,6 +25,9 @@ pub fn stamp(p: &Path) -> Res<Option<String>> {
 pub fn seen(c: &Connection, name: &str) -> Res<Option<String>> { Ok(c.query_row("SELECT stamp FROM old_files WHERE name = ?1", [name], |r| r.get(0)).optional()?) }
 pub fn saw(c: &Connection, name: &str, stamp: &str) -> Res<()> { c.execute("INSERT INTO old_files(name, stamp) VALUES(?1, ?2) ON CONFLICT(name) DO UPDATE SET stamp = excluded.stamp, stale = 0", (name, stamp))?; Ok(()) }
 
+/// What this file looks like now, when it is still behind: it was read, or we wrote it.
+pub fn ours(c: &Connection, name: &str, stamp: &str) -> Res<()> { c.execute("INSERT INTO old_files(name, stamp) VALUES(?1, ?2) ON CONFLICT(name) DO UPDATE SET stamp = excluded.stamp", (name, stamp))?; Ok(()) }
+
 /// c_*.json in a folder: (id, path, stamp), by name. The second: everything else in it.
 type Files = Vec<(String, PathBuf, String)>;
 fn chat_files(dir: &Path) -> Res<(Files, Vec<String>)> {
@@ -100,6 +103,8 @@ impl Data {
             if other_name { r.problems.push(format!("{id}: the chat inside calls itself something else. It was taken under the file's name.")); }
             let v = named(v, id);
             let behind = t.query_row("SELECT 1 FROM old_files WHERE name = ?1 AND stale = 1", [format!("chats/{id}")], |_| Ok(())).optional()?.is_some();
+            // Only its date is new, or it is older: the store has all of it. It stays behind, and is written again.
+            if behind && !deleted && self.has_all_of(&t, id, &v)? { ours(&t, &name, stamp)?; continue; }
             if behind { self.keep_other_version(&t, id, &v, deleted)?; }
             let chat = self.prepare(v)?;
             self.put(&t, id, chat)?;

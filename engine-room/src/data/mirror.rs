@@ -53,17 +53,21 @@ impl Data {
             for t in part.problems { log::line(&format!("{}: {t}", part.what)); }
         }
         if !self.waiting()?.iter().any(|n| n == name) { return Ok(read); }
-        let mark = || self.marks.lock().map(|m| m.get(name).copied().unwrap_or_default()).unwrap_or_default();
-        let before = mark();
+        let before = self.marks.lock().map(|m| m.get(name).copied().unwrap_or_default()).unwrap_or_default();
         let stamps = match name.strip_prefix("chats/") { Some(id) => self.write_chat(id), None if name == "memory.json" => self.write_memory(), None => self.write_gallery() }?;
+        self.noted(name, before, stamps)?;
+        Ok(read)
+    }
+    /// After an old file was written: what it looks like now, and that it is no longer behind.
+    pub fn noted(&self, name: &str, before: u64, stamps: Vec<(String, String)>) -> Res<()> {
         let c = self.db()?;
-        if mark() != before { // changed meanwhile: whoever changed it writes it again, and has to know that this file is ours
-            for (n, s) in stamps { c.execute("INSERT INTO old_files(name, stamp) VALUES(?1, ?2) ON CONFLICT(name) DO UPDATE SET stamp = excluded.stamp", (&n, &s))?; }
-            return Ok(read);
+        if self.marks.lock().map(|m| m.get(name).copied().unwrap_or_default()).unwrap_or_default() != before { // changed meanwhile: whoever changed it writes it again, and has to know that this file is ours
+            for (n, s) in stamps { old::ours(&c, &n, &s)?; }
+            return Ok(());
         }
         for (n, s) in stamps { old::saw(&c, &n, &s)?; }
         c.execute("UPDATE old_files SET stale = 0 WHERE name = ?1", [name])?;
-        Ok(read)
+        Ok(())
     }
     /// This old file is not as the store last read or wrote it: what is new in it must come in before anything is written over it.
     fn not_read_yet(&self, name: &str) -> Res<bool> {
@@ -121,6 +125,18 @@ impl Data {
         self.write_old()?;
         if self.waiting()?.iter().all(|n| n != "gallery.jsonl") { at(&self.places.feed, std::fs::remove_file(&self.places.feed))?; *self.fed.lock().map_err(|_| Fault("the store is not usable any more".into()))? = 0; }
         Ok(())
+    }
+    /// This old file has nothing that the store lacks, and it isn't newer by its own word (the page sets "updated" at every save, so a file
+    /// from which something was taken out says a later time).
+    pub fn has_all_of(&self, t: &Connection, id: &str, file: &Value) -> Res<bool> {
+        let Some((shown, head)) = t.query_row("SELECT shown, head FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get(0)?, r.get::<_, String>(1)?))).optional()? else { return Ok(false) };
+        let Some((head, _)) = json::read(head.as_bytes()) else { return Err(Fault(format!("chat {id}: a row that can't be read"))) };
+        let theirs = self.prepare(file.clone())?;
+        let ours = super::chats::branch(t, shown)?;
+        let when = |v: &Value| json::number(v.get("updated")).unwrap_or_default();
+        let rest = |v: &Value| { let mut o = v.as_object().cloned().unwrap_or_default(); o.shift_remove("updated"); o.shift_remove("messages"); o };
+        Ok(when(&theirs.head) <= when(&head) && rest(&theirs.head) == rest(&head) && theirs.messages.len() <= ours.len()
+            && theirs.messages.iter().zip(&ours).all(|(m, (_, id, body))| m.id == *id && (m.body == *body || grew(&m.body, body))))
     }
     /// The old file and the store both have something new (the program ended before the old file was written, and then the old gateway went
     /// on alone). The old file was last, so it counts; when the store has anything that it lacks, that stays as a chat of its own.

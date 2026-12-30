@@ -95,7 +95,7 @@ function Try-It($door, $trouble, $cmd) {
         if ($want -eq 'went back' -and ($store -or ($cmd -eq 'old' -and $door2))) { $wrong += 'the front door still answers' }
         $all = (Get-ChildItem "$dir\Chats" -Filter c_*.json | ForEach-Object { Read-It $_.FullName }) -join "`n"
         if ($trouble -eq 'nothing wrong' -and $all -notmatch 'FROM-THE-STORE') { $wrong += 'what only the store had is not in the old files' }
-        if ($trouble -eq 'the store is damaged' -and -not ($o -match 'was damaged' -and $o -match 'only in the file that was put aside' -and (Test-Path "$dir\Data\northstar.damaged-*.db"))) { $wrong += 'it does not say that the store was damaged' }
+        if ($trouble -eq 'the store is damaged' -and -not ($o -match 'was damaged' -and $o -match 'Keep this file: C:\\ns-back\\Data\\northstar\.damaged-\d+\.db' -and $o -match 'may be only in it' -and (Test-Path "$dir\Data\northstar.damaged-*.db"))) { $wrong += 'it does not say that the store was damaged' }
         if ($cant -and $o -notmatch 'can''t be used|can''t be read') { $wrong += 'it does not say why' }
         if ($cant -and $cmd -eq 'old' -and $o -notmatch 'it stays there until the store is used again') { $wrong += 'it does not say what may be missing' }
         if ($trouble -notin 'an old file is held', 'no program', 'a broken program') { $c = Get-ChildItem "$dir\Data\before" -Filter '*-way-back' | Sort-Object Name | Select-Object -Last 1; if (-not $c -or (Read-It "$($c.FullName)\Chats\c_made0002.json") -notmatch 'NEWER') { $wrong += 'no full copy from before' } }

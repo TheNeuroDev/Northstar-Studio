@@ -503,7 +503,7 @@ fn the_way_back_from_every_state() {
                     current(&h.open());
                 }
                 // The store's own last changes are in the damaged file that was put aside, and that is said.
-                (Current, _) => { assert!(text.contains("damaged") && text.contains("only in the file that was put aside"), "{what}: {text}"); current(&h.open()); }
+                (Current, _) => { assert!(text.contains("damaged") && text.contains("may be only in it") && text.contains(h.0.join("Data").join("northstar.damaged-").to_str().unwrap()), "{what}: {text}"); current(&h.open()); }
                 (NoStore, _) => { assert_eq!(files(&h), shown, "{what}: an old file was touched"); assert!(text.contains("left as they are"), "{what}: {text}"); assert!(store != "missing" || !db.exists(), "an empty store was made"); }
                 (Owed, _) => assert!(text.contains(if change == "a list in use" { "gallery.jsonl" } else { "c_first0001" }), "{what}: {text}"),
             }
@@ -551,4 +551,111 @@ fn the_move_reads_before_it_writes() {
     assert!(ok, "{text}");
     both(&h);
     current(&h.open());
+}
+
+/// Another program only changed the date of an old file, or the program ended before it had noted its own write. The content says that the
+/// store has all of it and more: the newest text stays in its own chat, and there is no "(other version)".
+#[test]
+fn a_new_date_alone_makes_no_other_version() {
+    let h = home();
+    let d = moved(&h);
+    let c = old(&h, "Chats/c_first0001.json");
+    let later = |h: &Home, n: u64| File::options().write(true).open(h.0.join("Chats/c_first0001.json")).unwrap().set_modified(SystemTime::now() + Duration::from_secs(n)).unwrap();
+    later(&h, 5);
+    let n = and(&c, "n", "the new message");
+    d.save_chat(n.to_string().as_bytes()).unwrap();
+    current(&d);
+    only_store(&d, &and(&n, "o", "one more"));
+    later(&h, 9);
+    drop(d);
+    assert_eq!(import::way_back(h.places()).1, import::Back::Current);
+    let d = h.open();
+    assert_eq!((old(&h, "Chats/c_first0001.json"), d.counts().unwrap()["chats"].clone()), (and(&n, "o", "one more"), json!(1)));
+    // What was taken out in the old gateway afterwards is a change: the file counts, and the store's version is kept beside it.
+    let n = old(&h, "Chats/c_first0001.json");
+    only_store(&d, &and(&n, "p", "and one more"));
+    let mut less = c.clone();
+    less["updated"] = json!(json::number(n.get("updated")).unwrap_or_default() + 1.0);
+    h.write("Chats/c_first0001.json", less.to_string());
+    d.write_old().unwrap();
+    assert_eq!((old(&h, "Chats/c_first0001.json"), d.counts().unwrap()["chats"].clone()), (less, json!(2)));
+    assert!(everything(&d).contains("and one more"));
+    current(&d);
+}
+/// The time in both is the same, but the old file has another text, another title or one more setting: that is never "nothing new".
+#[test]
+fn any_difference_in_the_old_file_counts_whatever_its_time_says() {
+    for change in ["text", "title", "setting", "message"] {
+        let h = home();
+        let d = moved(&h);
+        let c = old(&h, "Chats/c_first0001.json");
+        only_store(&d, &and(&c, "n", "only in the store"));
+        let mut f = c.clone();
+        match change { "text" => f["messages"][1]["text"] = json!("EDITED THERE"), "title" => f["title"] = json!("EDITED THERE"), "setting" => f["mine"] = json!("EDITED THERE"), _ => f = and(&c, "x", "EDITED THERE") }
+        h.write("Chats/c_first0001.json", f.to_string());
+        drop(d);
+        assert_eq!(import::way_back(h.places()).1, import::Back::Current);
+        assert_eq!(old(&h, "Chats/c_first0001.json"), f, "{change}");
+        let d = h.open();
+        assert!(everything(&d).contains("only in the store"), "{change}");
+        current(&d);
+    }
+}
+/// Another save came while the old file was written: the file is still behind, but it is known as our own.
+#[test]
+fn a_file_written_while_the_next_save_came_is_known_as_ours() {
+    let h = home();
+    let d = moved(&h);
+    let name = "chats/c_first0001";
+    d.behind(&d.db().unwrap(), name).unwrap();
+    let mark = d.marks.lock().unwrap()[name];
+    let seen = |d: &Data| old::seen(&d.db().unwrap(), name).unwrap();
+    d.noted(name, mark - 1, vec![(name.into(), "the stamp".into())]).unwrap();
+    assert_eq!(seen(&d).as_deref(), Some("the stamp"));
+    assert_eq!(d.waiting().unwrap(), say(&[name]));
+    d.noted(name, mark, vec![(name.into(), "the next".into())]).unwrap();
+    assert_eq!(seen(&d).as_deref(), Some("the next"));
+    assert_eq!(d.waiting().unwrap(), say(&[]));
+}
+/// The database is held for a moment, by a backup for example: the way back waits for it.
+#[test]
+fn the_way_back_waits_for_a_store_that_is_just_being_read() {
+    let h = home();
+    drop(moved(&h));
+    let s = shut(h.0.join("Data/northstar.db"));
+    let t = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(900)); drop(s); });
+    let (text, back) = import::way_back(h.places());
+    t.join().unwrap();
+    assert_eq!(back, import::Back::Current, "{text}");
+}
+/// The database opens and then fails: that is a store that can't be used (the gateway alone still works), no file that somebody has to close.
+#[test]
+fn a_store_that_fails_after_it_was_opened_is_no_store() {
+    let h = home();
+    drop(moved(&h));
+    Connection::open(h.0.join("Data/northstar.db")).unwrap().execute_batch("DROP TABLE settings").unwrap();
+    let was = h.read("Chats/c_first0001.json");
+    let (text, back) = import::way_back(h.places());
+    assert!(back == import::Back::NoStore && text.contains("no such table") && text.contains("Nothing newer"), "{back:?} {text}");
+    assert_eq!(h.read("Chats/c_first0001.json"), was);
+}
+/// Damage that an earlier start found is still said on the way back, with the whole path, for as long as the file is there.
+#[test]
+fn damage_from_an_earlier_start_is_said_on_every_way_back() {
+    let h = home();
+    let d = moved(&h);
+    only_store(&d, &and(&old(&h, "Chats/c_first0001.json"), "a", "only in the store"));
+    drop(d);
+    std::fs::write(h.0.join("Data/northstar.db"), "no database at all").unwrap();
+    let d = h.open();
+    d.begin().unwrap();
+    let path = std::fs::read_dir(h.0.join("Data")).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_str().unwrap().contains("damaged-") && p.extension().unwrap() == "db").unwrap();
+    assert!(d.notices()[0].contains(path.to_str().unwrap()), "{:?}", d.notices());
+    drop(d);
+    for _ in 0..2 {
+        let (text, back) = import::way_back(h.places());
+        assert!(back == import::Back::Current && text.contains(path.to_str().unwrap()) && text.contains("damaged") && text.contains("may be only in it"), "{text}");
+    }
+    std::fs::remove_file(&path).unwrap();
+    assert!(!import::way_back(h.places()).0.contains("damaged"));
 }

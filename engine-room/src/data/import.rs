@@ -63,15 +63,21 @@ pub fn way_back(p: Places) -> (String, Back) {
     // A program that looks at the database for a moment (a backup, a virus scanner) is waited for.
     let mut d = Data::open(p.clone());
     for _ in 0..4 { if d.is_ok() { break; } std::thread::sleep(std::time::Duration::from_millis(500)); d = Data::open(p.clone()); }
-    let d = match d { Ok(d) => d, Err(e) => return no_store(format!("{text}The store can't be opened: {e}")) };
+    let d = match d { Ok(d) => d, Err(e) => return no_store(format!("{text}{}The store can't be opened: {e}", put_aside(&p))) };
     let done = d.bring_together().and_then(|()| d.waiting());
-    for n in d.notices() { text.push_str(&n); text.push('\n'); if n.contains(" was damaged ") { text.push_str("A change that had not reached the old files yet is only in the file that was put aside.\n"); } }
+    for n in d.notices() { text.push_str(&n); text.push('\n'); }
+    text.push_str(&put_aside(&p));
     match done {
         Ok(l) if l.is_empty() => { text.push_str("The old files have everything that is in the store."); (text, Back::Current) }
         Ok(l) => { text.push_str(&format!("{} old files could not be written: {}", l.len(), l.join(", "))); (text, Back::Owed) }
-        Err(e) if e.0.starts_with("database: ") => no_store(format!("{text}The store can't be used: {e}")),
+        Err(e) if e.0.starts_with("database: ") => (format!("{text}The store can't be used: {e}\nNothing newer in the old files was written over. Whatever only the store has stays in the store."), Back::NoStore),
         Err(e) => { text.push_str(&format!("The old files could not be brought up to date: {e}")); (text, Back::Owed) }
     }
+}
+/// Every damaged database that was put aside, also at an earlier start: only there may be a change that never reached the old files.
+fn put_aside(p: &Places) -> String {
+    let l = match list(&p.data) { Ok(l) => l, Err(e) => return format!("Whether a damaged database lies there could not be looked up: {e}\n") };
+    l.iter().filter(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("northstar.damaged-") && n.ends_with(".db"))).map(|f| format!("Keep this file: {}. It is a damaged database that was put aside. A change that had not reached the old files by then may be only in it.\n", f.display())).collect()
 }
 /// The report as text, and whether everything matched.
 pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
