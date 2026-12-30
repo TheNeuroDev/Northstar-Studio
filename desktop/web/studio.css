@@ -149,7 +149,6 @@
 #lbAudio .acard { width: 100%; }
 .lb-view > img[hidden], .lb-view > video[hidden] { display: none; }
 .lb-actions .btn.wide { grid-column: 1 / -1; }
-.lb-actions .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .lb-lyrics[hidden] { display: none; }
 .lb-section { font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); margin: 0 0 -12px; }
 

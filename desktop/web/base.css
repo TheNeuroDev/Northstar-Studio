@@ -330,6 +330,8 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
 .btn:active { transform: scale(.98); }
 .btn svg { width: 16px; height: 16px; }
 .btn.primary { grid-column: 1 / -1; border: 0; background: var(--grad); color: #fff; box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--rose) 80%, transparent); text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+/* Every button that can't be pressed right now. One that says it another way (Generate, Send) does so further down or in its own file. */
+:where(button:not(.go, .send)):disabled { opacity: .45; filter: saturate(.3); cursor: not-allowed; }
 .btn.danger { color: #ffb4b4; }
 .btn.danger.armed { background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.55); color: #fff; }
 
