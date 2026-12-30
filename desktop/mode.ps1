@@ -635,6 +635,8 @@ function Remove-OcStandIns {
         } catch { Write-Warning "could not tidy $($p.FullName): $($_.Exception.Message)" }
     }
 }
+# Code needs a wall that held (llm-config.ps1 Get-WallProblem): say why not and stop, before a model is loaded for it.
+function Assert-Wall { $w = Get-WallProblem (Get-CodeSettings); if ($w) { Fail $w } }
 # (Re)start the OpenCode web workspace with the current settings.
 function Start-OpenCode {
     # Wait until the old OpenCode is really gone (same trap as llama-server in Start-Llm): while it and its cmd
@@ -652,6 +654,7 @@ function Start-OpenCode {
         Start-Sleep -Milliseconds 500
     }
     if (-not $free) { Fail "the previous OpenCode did not exit (port $CodePort or $log still in use)" }
+    Assert-Wall   # after the old one is gone: a workspace from before the wall broke must not go on
     # OpenCode itself starts in an empty folder: a session opened without a project then sees nothing.
     # Every real session is opened on one project folder in $CodeRoot and fenced to it.
     $CodeHome = "$root\code-home"
@@ -659,6 +662,9 @@ function Start-OpenCode {
     $cs = Get-CodeSettings
     $how = Get-OcLaunch $cs
     Sync-AgentFolders $cs
+    # What the wall can't cover may have changed since the last test (a memory card put in): the page names them.
+    $wall = Get-AgentWall
+    if ($wall -and $how -eq 'agent') { Set-AgentWall $wall['state'] $wall['why'] @(Get-OpenPlaces (Get-AgentSandbox)) }
     Remove-OcStandIns
     # A new random server key at each start, for the gate and the gateway. It is not your Code sign-in: the agent's
     # own process holds this key, so it never learns your password.
@@ -749,6 +755,7 @@ switch ($Mode) {
     }
     'workspace' {
         if (-not (Test-Path $CodeExe)) { Fail 'the code workspace is not installed yet' }
+        Assert-Wall
         $null = Sync-OpenCodeConfig
         $null = Ensure-CodeGate
         Start-OpenCode
@@ -763,6 +770,7 @@ switch ($Mode) {
     'code' {
         # The code model plus OpenCode. OpenCode uses no GPU, so it is left running when other engines start.
         if (-not (Test-Path $CodeExe)) { Fail "the code workspace is not installed yet (run $root\tools\setup-code.ps1)" }
+        Assert-Wall
         $r = Start-Llm 'code'
         $changed = Sync-OpenCodeConfig
         $s = Get-LlmState; if ($s) { $s['oc'] = Get-LlmSig (Get-LlmCfg 'code'); Save-LlmState $s }

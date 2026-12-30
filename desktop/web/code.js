@@ -359,7 +359,10 @@ const Code = (() => {
     authed = true; $('#wsPass').value = ''; showAuth(false); ensureFrame();
   }
   function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; wsLoadShow(); }
-  function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } tellModel(); }
+  // Why Code can't be used here: '' = it can, its wall isn't complete (the gateway's words), or it isn't installed.
+  const whyOff = () => (S.st && S.st.code_wall) || (isInstalled() ? '' : 'The coding workspace isn\'t installed on your computer yet (run tools\\setup-code.ps1 in the Northstar folder).');
+  let offShown = '';
+  function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } else if (state && whyOff() !== offShown) render(); tellModel(); }
   async function load() {
     if (!state) setState('launcher');   // Code always opens on the Projects page
     try { data = await req('/gw/code/projects'); } catch { data = data || { root: 'C:\\Northstar\\Code', port: 8443, localPort: 4097, projects: [] }; }
@@ -367,9 +370,8 @@ const Code = (() => {
   }
   function render() {
     const u = wsUrl(), note = $('#codeNote');
-    const installed = isInstalled();
     note.hidden = true;
-    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on your computer yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
+    if ((offShown = whyOff())) { note.hidden = false; note.innerHTML = IC.info + `<span>${esc(offShown)}</span>`; }
     else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace opens at this computer (http://127.0.0.1:1240) or from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
@@ -379,7 +381,7 @@ const Code = (() => {
       const a = el('a', 'proj'); const pu = projUrl(p); if (pu) { a.href = pu; a.target = '_blank'; a.rel = 'noopener'; }
       // A plain click opens it in the embedded workspace; Ctrl/middle-click still gets a new tab.
       if (canEmbed()) a.onclick = e => { if (pu && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return; e.preventDefault(); openProject(p); };
-      else a.onclick = e => { e.preventDefault(); copyText(p.path); };
+      else a.onclick = e => { e.preventDefault(); if (offShown) toast(offShown, 'error'); else copyText(p.path); };
       a.innerHTML = `<span class="ic">${IC.folder}</span><div><b>${esc(p.name)}</b><small>${p.git ? '<span>git</span>·' : ''}<span>${esc(fmtDate(p.modified))}</span></small></div>`;
       a.title = p.path;
       grid.append(a);
@@ -802,6 +804,8 @@ const Code = (() => {
     $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on your computer as administrator.'
       : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
+    const gaps = wall && !open && ag.wall_open || [];   // a memory card, say: no Windows permissions to keep anyone out
+    if (gaps.length) $('#agWall').textContent += ` It can't cover ${gaps.join(', ')}: the agent can read and change what is there. Take it out, or format it as NTFS and run Install.cmd again.`;
     $('#agFoldersBox').hidden = !wall;
     const fl = $('#agFolders'); fl.innerHTML = '';
     const folders = ag.folders || [];
