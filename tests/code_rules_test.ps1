@@ -136,10 +136,10 @@ try {
     Check 'a file it cannot read as JSON (comments) is left as it is' ([IO.File]::ReadAllText("$user\opencode.jsonc") -eq $jsonc)
     $t = [IO.File]::ReadAllText("$user\opencode.json"); Sync-OcModels
     Check 'nothing left to take out: the other file stays as it is' ([IO.File]::ReadAllText("$user\opencode.json") -eq $t)
-    # Magnitude runs its own model: Code offers that one only, text only (Second-Model-With-Eyes has a vision file).
+    # A setting from the time of the other engine (Magnitude) changes nothing here: llama.cpp's models are listed.
     [IO.File]::WriteAllText("$LlmCfgDir\northstar.json", '{"llmEngine":"magnitude","magnitude":{"chat":"hf:a/b/Mag-Q4.gguf"}}')
-    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
-    Check 'Magnitude: its model is the only one in the chooser, text only' ($oc.model -eq 'northstar/northstar-code' -and (@($ms.PSObject.Properties.Name) -join '|') -eq 'northstar-code' -and $ms.'northstar-code'.name -eq 'Mag-Q4' -and ($ms.'northstar-code'.capabilities.input -join ',') -eq 'text')
+    [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
+    Check 'an old engine setting changes no model' ($oc.model -eq 'northstar/Second-Model-With-Eyes' -and (@($oc.providers.northstar.models.PSObject.Properties.Name) -join '|') -eq 'Second-Model-With-Eyes')
     # Private web search (config\search.json): off, nothing above changed. On, OpenCode's own search and page reads are
     # off and Northstar's private tools take their place, asking first while the preview is on.
     $cs = Get-CodeSettings; $cs.websearch = $true; $cs.webfetch = $true; $cs.webfetch_ask = $true; Save-CodeSettings $cs

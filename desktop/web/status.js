@@ -106,6 +106,7 @@ async function refreshStatus() {
   try {
     const st = await api.status();
     S.st = st; S.reachable = true; S.downN = 0;
+    if (st.note && st.note !== S.note) { S.note = st.note; toast(st.note, 'info', 60000, { label: 'OK', fn: () => post('/gw/models/note', {}).catch(() => {}) }); }   // said until its OK, once per page
     if (st.saved !== S.savedCount) { S.savedCount = st.saved; S.galleryIn = loadGallery(); }
     if (!S.autoWoke) {
       S.autoWoke = true;

@@ -5,9 +5,6 @@
   "_look_readme": "brand.accent: your own color as #rrggbb, empty = the built-in colors. brand.density: how roomy the controls are: empty = spacious, moderate or tight. startView: studio, chat, code, or empty = where you left off. setupDone: true = the welcome screen does not open by itself. The welcome screen sets these.",
   "startView": "",
   "setupDone": false,
-  "_engine_readme": "Chat and Code engine: llama (llama.cpp, default) or magnitude (Magnitude, magnitude.dev). Set it in the page: Manage > Chat & Code engine. magnitude.chat / code: Magnitude model IDs (code empty = chat's). exe empty = found automatically. Applies at the next model load.",
-  "llmEngine": "llama",
-  "magnitude": { "chat": "", "code": "", "exe": "", "port": 10100, "quitForGpu": true, "loadTimeoutSec": 900 },
   "_voiceControl_readme": "Code > Voice Control. phoneCheck: true = phones and tablets get a pop-up instead of the tab. thinking: false = Freefall's model answers without thinking first (faster). Set them in the tab's settings.",
   "voiceControl": { "phoneCheck": true, "thinking": false },
   "_limits_readme": "All optional; the values shown are the defaults. Restart the gateway after changing them.",
@@ -19,6 +16,6 @@
   "allowedTailnetUsers": [],
   "allowOtherWindowsUsers": false,
   "allowTailnetFromThisPC": false,
-  "_owner_readme": "ownerOnlySwitches: true = switches that loosen the Code agent's wall (fence off, admin, shell without asking, more folders, a program add-on) and Magnitude's program can only be turned on at this PC, by the Windows user Northstar runs as. false = from every device.",
+  "_owner_readme": "ownerOnlySwitches: true = switches that loosen the Code agent's wall (fence off, admin, shell without asking, more folders, a program add-on) can only be turned on at this PC, by the Windows user Northstar runs as. false = from every device.",
   "ownerOnlySwitches": true
 }
