@@ -1,6 +1,6 @@
 # Mobile testing checklist
 
-Northstar is used on phones as well as desktops (over tailnet). The automated e2e tests (`tests\*_e2e.js`) check layout at phone-sized viewports, but emulation is a stand-in — real iOS/Android quirks only show up on a real device. This checklist is the real-device version: run it on a real phone after changing the page (`desktop\web\`) or after a deploy. About 5 minutes.
+Northstar is used on phones as well as computers (over tailnet). The automated e2e tests (`tests\*_e2e.js`) check layout at phone-sized viewports, but emulation is a stand-in — real iOS/Android quirks only show up on a real device. This checklist is the real-device version: run it on a real phone after changing the page (`desktop\web\`) or after a deploy. About 5 minutes.
 
 **How:** open the page on your phone at the address you use, and tick each box. Any failure is a bug — fix it before shipping, or note it.
 
