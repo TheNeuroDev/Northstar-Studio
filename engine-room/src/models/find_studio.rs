@@ -1,7 +1,7 @@
 //! Which picture, editing, upscale and video models the sites have for the engine that runs here (stable-diffusion.cpp), with the files
 //! that each needs, chosen for this computer. The rules are in gw\picker-families.json.
 use super::{Judge, Pick, Piece, open::Open, regex, site::{File, Repo, Site, all}};
-use crate::{data::json, models::fit::{Fits, Room, Runs, Stages}};
+use crate::{data::json, models::fit::{Room, Runs, Stages}};
 use regex_lite::Regex;
 use serde_json::{Map, Value, json};
 use std::{collections::HashSet, sync::{Arc, LazyLock}};
@@ -105,7 +105,6 @@ async fn candidates(site: &Site, main: &Value, l: &Look<'_>) -> Vec<(Arc<Repo>, 
     names.truncate(MOST_REPOS);
     all(names.iter().map(|(n, own)| async move { site.repo(n).await.ok().map(|r| (r, *own)) })).await.into_iter().flatten().collect()
 }
-fn runs_well(f: &Fits) -> bool { f.runs == Runs::Well }
 
 #[allow(clippy::too_many_arguments)]
 fn one(site: &Site, fam: &Value, main: &Value, parts: &[Part], r: &Arc<Repo>, f: &File, official: bool, l: &Look, open: &Open) -> Option<Pick> {
@@ -126,7 +125,7 @@ fn one(site: &Site, fam: &Value, main: &Value, parts: &[Part], r: &Arc<Repo>, f:
     let mut gated = r.gated;
     for p in parts {
         let with = |f: &File| { let mut s = s; s.all += f.bytes; if p.slot == "vae" { s.vae += f.bytes } else { s.text += f.bytes } s };
-        let good = |f: &File| l.room.card == 0 || { let w = with(f); w.text <= l.room.card / 2 && runs_well(&(l.judge.picture)(l.room, w, work)) };
+        let good = |f: &File| { let w = with(f); w.text <= l.room.card / 2 && (l.judge.picture)(l.room, w, work).runs == Runs::Well };
         let (from, f) = p.from.iter().find(|(_, f)| good(f)).or(p.from.last())?;
         s = with(f);
         gated |= from.gated;

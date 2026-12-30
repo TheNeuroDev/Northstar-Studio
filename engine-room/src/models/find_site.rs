@@ -50,12 +50,13 @@ pub fn day(t: &str) -> Option<i64> {
 fn plain(path: &str) -> bool { !path.is_empty() && path.len() <= 300 && !path.contains(['\\', ':']) && !path.chars().any(char::is_control) && path.split('/').all(|p| !p.is_empty() && p != "." && p != "..") }
 pub fn is_repo(r: &str) -> bool { let ok = |p: &str| (1..=96).contains(&p.len()) && !p.contains("..") && p != "." && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)); r.split_once('/').is_some_and(|(a, b)| ok(a) && ok(b)) }
 
+type Read = Arc<OnceCell<Got<Arc<Repo>>>>;
 pub struct Site {
     pub place: Place,
     get: Get,
     until: Instant,
     gate: Semaphore,
-    repos: Mutex<HashMap<String, Arc<OnceCell<Got<Arc<Repo>>>>>>,
+    repos: Mutex<HashMap<String, Read>>,
     /// The last ask that failed by itself (no connection, too busy, too late), not because something isn't there.
     trouble: Mutex<Option<Fail>>,
 }

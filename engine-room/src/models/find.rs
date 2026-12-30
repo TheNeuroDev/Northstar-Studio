@@ -63,11 +63,14 @@ impl Kept { fn fresh(&self) -> bool { self.at.elapsed() < if self.whole { DAY } 
 struct Rated { at: Instant, list: Option<std::time::SystemTime>, system: Value, models: Vec<language::Model>, asked: HashSet<String> }
 
 type Free = Box<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
+type Rooms = Box<dyn Fn(&str) -> Option<Room> + Send + Sync>;
+type Turn = Arc<(tokio::sync::Mutex<()>, AtomicU32)>;
 pub struct Finder {
     root: PathBuf,
     get: Get,
     net: Option<Arc<Net>>,
-    room: Room,
+    /// What this computer has for a feature. None: that one can't run here at all.
+    rooms: Rooms,
     judge: Judge,
     rule: language::Rule,
     free: Free,
@@ -79,7 +82,7 @@ pub struct Finder {
     own: Mutex<HashMap<String, (Instant, Pick)>>,
     rated: Mutex<HashMap<String, Rated>>,
     /// Two asks for the same thing at once: the second waits for the first and takes its answer. The number says how many searches ended.
-    busy: Mutex<HashMap<String, Arc<(tokio::sync::Mutex<()>, AtomicU32)>>>,
+    busy: Mutex<HashMap<String, Turn>>,
 }
 type Said = (u16, Value);
 fn no(code: u16, text: impl Into<String>) -> Said { (code, json!({ "error": text.into() })) }
@@ -91,9 +94,11 @@ impl Finder {
         let n = net.clone();
         Finder { net: Some(net), ..Finder::with(root, Arc::new(move |url| { let n = n.clone(); Box::pin(async move { n.json(&url, "Finding models").await }) }), room, Judge { picture: fit::picture, together: fit::together }) }
     }
-    fn with(root: &Path, get: Get, room: Room, judge: Judge) -> Finder { Finder { root: root.into(), get, net: None, room, judge, rule: language::coarse, free: Box::new(|_| None), within: SEARCH, kept: Mutex::default(), own: Mutex::default(), rated: Mutex::default(), busy: Mutex::default() } }
+    fn with(root: &Path, get: Get, room: Room, judge: Judge) -> Finder { Finder { root: root.into(), get, net: None, rooms: Box::new(move |_| Some(room)), judge, rule: language::coarse, free: Box::new(|_| None), within: SEARCH, kept: Mutex::default(), own: Mutex::default(), rated: Mutex::default(), busy: Mutex::default() } }
     /// How much of the disk is free where a folder is. Without it no pick is refused for want of space.
     pub fn free(self, f: impl Fn(&Path) -> Option<u64> + Send + Sync + 'static) -> Finder { Finder { free: Box::new(f), ..self } }
+    /// Not every engine runs on every card: what there is for "chat", "image", "edit", "upscale", "video", "voice" or "music".
+    pub fn rooms(self, f: impl Fn(&str) -> Option<Room> + Send + Sync + 'static) -> Finder { Finder { rooms: Box::new(f), ..self } }
     /// fit.rs' rule for language models.
     pub fn language(self, rule: language::Rule) -> Finder { Finder { rule, ..self } }
 
@@ -115,7 +120,7 @@ impl Finder {
     fn rules(&self, name: &str, built: &str) -> Value { read_file(&self.root.join("gw").join(name)).ok().flatten().and_then(|b| json::read(&b)).map(|v| v.0).filter(Value::is_object).or_else(|| serde_json::from_str(built).ok()).unwrap_or_default() }
     fn studio(&self) -> Value { self.rules("picker-families.json", include_str!("../../../desktop/gw/picker-families.json")) }
     fn sound(&self) -> Value { self.rules("picker-audio.json", include_str!("../../../desktop/gw/picker-audio.json")) }
-    fn turn(&self, what: &str) -> Arc<(tokio::sync::Mutex<()>, AtomicU32)> { match self.busy.lock() { Ok(mut b) => b.entry(what.into()).or_default().clone(), Err(_) => Arc::default() } }
+    fn turn(&self, what: &str) -> Turn { match self.busy.lock() { Ok(mut b) => b.entry(what.into()).or_default().clone(), Err(_) => Arc::default() } }
 
     // ---- Studio ----
     async fn picker(&self, query: &str) -> Said {
@@ -124,13 +129,14 @@ impl Finder {
         let families = || rules.get("families").and_then(Value::as_array).into_iter().flatten().filter(|f| json::text(f.get("feature")) == feature);
         let sounds = matches!(feature.as_str(), "music" | "voice");
         if !sounds && families().next().is_none() { return no(400, "There are no model families for that feature in gw\\picker-families.json."); }
+        if (self.rooms)(&feature).is_none() { return (200, json!({ "source": "none", "vram_gb": 0, "free": 0, "families": [], "picks": [], "skipped": self.skipped(), "open_first": self.open_first(), "error": "This computer's graphics card can't run this." })); }
         let repo = field(query, "repo");
         if !repo.is_empty() && !sounds {
             let Some(repo) = pasted(&repo) else { return no(400, "Paste a model page link, like https://huggingface.co/owner/name.") };
             let family = field(query, "family");
             if !families().any(|f| json::text(f.get("id")) == family) { return no(400, "Choose which kind of model it is."); }
             let k = self.search(&feature, &rules, Some((&family, &repo))).await;
-            if let Ok(mut own) = self.own.lock() { own.retain(|_, (t, _)| t.elapsed() < DAY); if own.len() < 2000 { own.extend(k.picks.iter().filter_map(|p| Some((json::text(p.shown.get("id")).to_string(), (k.at, p.clone()))))); } }
+            if let Ok(mut own) = self.own.lock() { own.retain(|_, (t, _)| t.elapsed() < DAY); if own.len() < 2000 { own.extend(k.picks.iter().map(|p| (json::text(p.shown.get("id")).to_string(), (k.at, p.clone())))); } }
             return self.show(&feature, &k, false);
         }
         let turn = self.turn(&feature);
@@ -149,6 +155,7 @@ impl Finder {
     async fn search(&self, feature: &str, rules: &Value, only: Option<(&str, &str)>) -> Kept {
         let until = tokio::time::Instant::now() + self.within;
         let probe = match feature { "voice" => "ResembleAI/chatterbox-turbo", "music" => "ACE-Step/Ace-Step1.5", _ => "stabilityai/stable-diffusion-xl-base-1.0" };
+        let room = (self.rooms)(feature).unwrap_or(Room { card: 0, ram: 0 });
         let mut said: Option<Fail> = None;
         for at in [Place::HuggingFace, Place::ModelScope] {
             let site = Site::new(at, self.get.clone(), until);
@@ -156,8 +163,8 @@ impl Finder {
                 Err(f) => { if said.is_none() { said = Some(f); } continue; }
                 Ok(()) => {
                     let today = crate::data::now() / 86_400_000;
-                    let l = sound::Look { room: self.room, judge: self.judge, today };
-                    let (families, picks) = match feature { "music" => sound::music(&site, rules, &l).await, "voice" => sound::voice(&site, rules, &l).await, _ => studio::look(&site, rules, &studio::Look { feature, room: self.room, judge: self.judge, today, only }).await };
+                    let l = sound::Look { room, judge: self.judge, today };
+                    let (families, picks) = match feature { "music" => sound::music(&site, rules, &l).await, "voice" => sound::voice(&site, rules, &l).await, _ => studio::look(&site, rules, &studio::Look { feature, room, judge: self.judge, today, only }).await };
                     return Kept { at: Instant::now(), place: Some(at), families, picks, error: String::new(), whole: site.trouble().is_none() };
                 }
             }
@@ -184,7 +191,7 @@ impl Finder {
             o.insert("link".into(), p.place.page(json::text(o.get("repo"))).into());
             Value::Object(o)
         }).collect();
-        let mut o = json!({ "source": k.place.map_or("none", Place::word), "vram_gb": tenth(self.room.card), "free": free, "families": k.families, "picks": picks, "skipped": self.skipped(), "open_first": want });
+        let mut o = json!({ "source": k.place.map_or("none", Place::word), "vram_gb": tenth((self.rooms)(feature).map_or(0, |r| r.card)), "free": free, "families": k.families, "picks": picks, "skipped": self.skipped(), "open_first": want });
         let mut put = |n: &str, v: Value| { if let Some(o) = o.as_object_mut() { o.insert(n.into(), v); } };
         if cached { put("cached", true.into()); }
         if !k.error.is_empty() { put("error", k.error.as_str().into()); }
@@ -226,6 +233,7 @@ impl Finder {
     }
 
     // ---- Chat and Code ----
+    fn chat_room(&self) -> Room { (self.rooms)("chat").unwrap_or(Room { card: 0, ram: 0 }) }
     async fn hf(&self, repo: &str) -> Said {
         if !site::is_repo(repo) { return no(400, "repo must look like owner/name."); }
         match Site::new(Place::HuggingFace, self.get.clone(), tokio::time::Instant::now() + Duration::from_secs(45)).repo(repo).await { Ok(r) => (200, language::listing(repo, &r)), Err(f) => no(502, f.say) }
@@ -245,7 +253,7 @@ impl Finder {
         let have = field(query, "refresh").is_empty() && self.rated.lock().is_ok_and(|r| r.get(&use_).is_some_and(|r| r.at.elapsed() < DAY && r.list == stamp));
         if !have {
             let open = open::Open::new(&self.studio());
-            let (room, rule) = (self.room, self.rule);
+            let (room, rule) = (self.chat_room(), self.rule);
             let read = async { let b = language::ask(&self.root, &exe, &use_, room).await?; tokio::task::spawn_blocking(move || language::read(&b, room, rule, &open)).await.map_err(|e| e.to_string())? };
             match read.await { Ok((system, models)) => if let Ok(mut r) = self.rated.lock() { r.insert(use_.clone(), Rated { at: Instant::now(), list: stamp, system, models, asked: HashSet::new() }); }, Err(e) => return no(500, e) }
         }
@@ -272,11 +280,11 @@ impl Finder {
         if ask.is_empty() { return; }
         let site = Site::new(Place::HuggingFace, self.get.clone(), tokio::time::Instant::now() + Duration::from_secs(10));
         let found = site::all(ask.iter().map(|m| { let site = &site; async move {
-            for r in m.repos.iter().take(3) { if let Ok(r) = site.repo(r).await { let b: u64 = language::choose(&r.files, &m.quant).iter().map(|f| f.bytes).sum(); if b > 0 { return Some(b); } } }
+            for r in m.repos.iter().take(3) { if let Ok(r) = site.repo(r).await { let b: u64 = language::choose(&r.files, &m.quant).iter().map(|f| f.bytes).sum(); if b > 0 { return Some((b, language::eyes(&r.files).map_or(0, |f| f.bytes))); } } }
             None
         } })).await;
         let Ok(mut r) = self.rated.lock() else { return };
-        for (m, b) in ask.iter().zip(found) { if let Some(b) = b && let Some(x) = r.get_mut(use_).and_then(|r| r.models.iter_mut().find(|x| x.shown.get("name") == m.shown.get("name"))) { x.suit(self.room, self.rule, Some(b)); } }
+        for (m, b) in ask.iter().zip(found) { if let Some(b) = b && let Some(x) = r.get_mut(use_).and_then(|r| r.models.iter_mut().find(|x| x.shown.get("name") == m.shown.get("name"))) { x.suit(self.chat_room(), self.rule, Some(b)); } }
     }
     /// POST /gw/models/fit/catalog: llmfit's newest list of models (its releases lag behind it). How many are in it.
     pub async fn get_list(&self) -> Result<usize, (u16, String)> {

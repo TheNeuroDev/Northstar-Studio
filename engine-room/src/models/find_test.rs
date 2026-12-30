@@ -114,6 +114,8 @@ async fn find_pictures_as_until_now() {
     let fz = by(v["families"].as_array().unwrap(), "id", "flux2-klein-4b");
     assert!(fz["ok"] == false && !fz["why"].as_str().unwrap().is_empty() && v["cached"] == true && v["source"] == "huggingface" && v["vram_gb"] == 12.0 && v["open_first"] == false);
 
+    let (_, v) = finder(&d, &m, card(4.0), OLD).rooms(|f| (f != "music").then_some(card(4.0))).answer("/gw/picker", "feature=music").await;
+    assert!(v["picks"] == json!([]) && v["error"].as_str().unwrap().contains("can't run"), "{v}");
     let small = finder(&d, &m, card(4.0), OLD);
     let l = picks(&small, "image").await;
     assert!(l.iter().all(|p| p["fit"] != "fits") && l.iter().any(|p| p["fit"] == "big"));
@@ -258,4 +260,199 @@ fn find_censored_or_not() {
     for (n, want) in [("Qwen/Qwen3-8B", Some(false)), ("google/gemma-4-12b-it", Some(false)), ("huihui-ai/Qwen3-8B", Some(true)), ("Qwen/Qwen3-8B-abliterated", Some(true)), ("p-e-w/gpt-oss-20b-heretic", Some(true)), ("x/Llama-Uncensored", Some(true)), ("x/gemma-derestricted", Some(true)), ("x/pony-NSFW", Some(true)), ("x/My-Finetune", None), ("", None)] { assert_eq!(o.of([n]), want, "{n}"); }
     assert_eq!(o.of(["leejet/plain", "file.gguf", "not-for-all-audiences"]), Some(true), "a tag of the site");
     assert_eq!(o.of([]), None);
+}
+
+// ---- music and voice: as in picker_audio_test.ps1 ----
+fn sounds() -> Made {
+    let mut m = Made::default();
+    let mit = |n: u64| json!({ "cardData": { "license": "mit" }, "downloads": n });
+    let today = crate::platform::local(crate::data::now());
+    m.repo("ACE-Music/Ace-Step1.5", mit(90000), &[("README.md", 0.0), (".gitattributes", 0.0), ("acestep-v15-turbo/model.safetensors", 4.7), ("acestep-v15-turbo/config.json", 0.0), ("acestep-v15-turbo/silence_latent.pt", 0.01), ("acestep-5Hz-lm-1.7B/model.safetensors", 3.5), ("acestep-5Hz-lm-1.7B/tokenizer.json", 0.0),
+            ("vae/diffusion_pytorch_model.safetensors", 0.3), ("vae/config.json", 0.0), ("Qwen3-Embedding-0.6B/model.safetensors", 1.2), ("Qwen3-Embedding-0.6B/config.json", 0.0), ("docs/notes.md", 0.0)])
+        .repo("ACE-Music/acestep-v15-xl-turbo", json!({ "cardData": { "license": "mit" }, "createdAt": format!("{}-{:02}-{:02}T00:00:00Z", today.year, today.month, today.day) }), &[("model.safetensors", 9.0), ("config.json", 0.0), ("README.md", 0.0)])
+        .repo("ACE-Music/acestep-v15-sft", mit(8000), &[("model.safetensors", 4.7), ("config.json", 0.0)])
+        .repo("ACE-Music/acestep-5Hz-lm-0.6B", json!({}), &[("model.safetensors", 1.2), ("config.json", 0.0)])
+        .repo("ACE-Music/acestep-5Hz-lm-4B", json!({}), &[("model.safetensors", 8.0), ("config.json", 0.0)])
+        .repo("ACE-Music/acestep-v15-xl-turbo-diffusers", json!({}), &[("model.safetensors", 9.0)])
+        .repo("ResembleAI/chatterbox-turbo", mit(20000), &[("ve.safetensors", 0.01), ("t3_turbo_v1.safetensors", 0.9), ("s3gen_meanflow.safetensors", 0.5), ("tokenizer.json", 0.0), ("conds.pt", 0.001), ("README.md", 0.0), ("sub/x.json", 0.0)])
+        .repo("ResembleAI/chatterbox", mit(90000), &[("ve.pt", 0.01), ("t3_cfg.safetensors", 2.0), ("s3gen.pt", 1.0), ("tokenizer.json", 0.0), ("conds.pt", 0.001), ("t3_mtl23ls_v2.safetensors", 2.1), ("grapheme_mtl_merged_expanded_v1.json", 0.0), ("Cangjie5_TC.json", 0.0)]);
+    m.makers.insert("ACE-Music".into(), ["Ace-Step1.5", "acestep-v15-xl-turbo", "acestep-v15-sft", "acestep-5Hz-lm-0.6B", "acestep-5Hz-lm-4B", "acestep-v15-xl-turbo-diffusers", "acestep-captioner", "ACE-Music-V1-Flash"].map(|n| format!("ACE-Music/{n}")).to_vec());
+    m
+}
+fn put(d: &Dir, rel: &str, bytes: usize) { let p = d.0.join(rel); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, vec![b'x'; bytes]).unwrap(); }
+#[tokio::test]
+async fn find_music() {
+    let (d, m) = (dir(), Arc::new(sounds()));
+    let of = |n: f64| finder(&d, &m, card(n), OLD).free(|_| Some(gb(300.0)));
+    let f = of(12.0);
+    let l = picks(&f, "music").await;
+    let mut names: Vec<&str> = l.iter().map(|p| p["dit"].as_str().unwrap()).collect(); names.sort();
+    assert_eq!(names, ["acestep-v15-sft", "acestep-v15-turbo", "acestep-v15-xl-turbo"], "no other build, no captioner, no other engine's model");
+    let (t, x) = (by(&l, "dit", "acestep-v15-turbo"), by(&l, "dit", "acestep-v15-xl-turbo"));
+    assert!(t["lm"] == "acestep-5Hz-lm-0.6B" && t["fit"] == "fits" && t["quant"] == "with 0.6B song planner" && t["label"] == "ACE-Step 1.5 Turbo" && t["official"] == true && t["license"] == "mit" && t["open"] == false, "{t:#}");
+    assert!(x["lm"] == "" && x["fit"] == "tight" && x["runs"] == "slowly" && x["label"] == "ACE-Step 1.5 XL Turbo" && x["new"] == true, "{x:#}");
+    assert_eq!(t["bytes"].as_u64().unwrap(), [4.7, 0.01, 3.5, 0.3, 1.2, 1.2].map(gb).iter().sum::<u64>() + 900 * 5);
+    let id = |p: &Value| p["id"].as_str().unwrap().to_string();
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err().0, 409, "no music engine here: nothing is fetched");
+    std::fs::create_dir_all(d.0.join("audio/ace-step/.venv")).unwrap();
+    let o = f.order(&id(t), &json!({})).await.unwrap();
+    let rels: Vec<&str> = o.parts.iter().map(|p| p.rel.as_str()).collect();
+    for r in ["acestep-v15-turbo/model.safetensors", "acestep-5Hz-lm-1.7B/model.safetensors", "vae/config.json", "Qwen3-Embedding-0.6B/model.safetensors", "acestep-5Hz-lm-0.6B/model.safetensors"] { assert!(rels.contains(&r), "{r}"); }
+    assert!(!rels.iter().any(|r| r.contains("README") || r.contains("docs/") || r.contains(".gitattributes")));
+    assert_eq!(o.then, json!({ "do": "sound", "feature": "music", "label": "ACE-Step 1.5 Turbo", "dit": "acestep-v15-turbo", "lm": "acestep-5Hz-lm-0.6B", "offload": false }));
+    let o = f.order(&id(by(&l, "dit", "acestep-v15-sft")), &json!({})).await.unwrap();
+    let p = o.parts.iter().find(|p| p.rel == "acestep-v15-sft/model.safetensors").unwrap();
+    assert!(p.url == format!("https://huggingface.co/ACE-Music/acestep-v15-sft/resolve/rev-{}/model.safetensors", "ACE-Music/acestep-v15-sft".len()) && p.kind == "music" && p.sha.len() == 64, "{p:?}");
+    assert_eq!(by(&picks(&of(24.0), "music").await, "dit", "acestep-v15-turbo")["lm"], "acestep-5Hz-lm-4B");
+    assert_eq!(by(&picks(&of(4.0), "music").await, "dit", "acestep-v15-turbo")["quant"], "with no song planner");
+    // What is here already isn't fetched again: ACE-Step's own downloads leave no mark, so the size counts.
+    put(&d, "audio/ace-step/checkpoints/vae/config.json", 900);
+    put(&d, "audio/ace-step/checkpoints/acestep-v15-turbo/config.json", 3);
+    let after = by(&picks(&f, "music").await, "dit", "acestep-v15-turbo")["bytes"].as_u64().unwrap();
+    assert_eq!(t["bytes"].as_u64().unwrap() - after, 900);
+}
+#[tokio::test]
+async fn find_music_for_a_small_card() {
+    let (d, m) = (dir(), Arc::new(sounds()));
+    std::fs::create_dir_all(d.0.join("audio/ace-step/.venv")).unwrap();
+    let at_once = Judge { picture: |r, s, _| added(r, s.all * 9), ..OLD };
+    assert!(picks(&finder(&d, &m, card(6.0), at_once), "music").await.iter().all(|p| p["runs"] == "no"), "the fault");
+    // 6 GB: no planner, as ACE-Step's own table has it. 8 GB: the small one.
+    for (n, lm) in [(6.0, ""), (8.0, "acestep-5Hz-lm-0.6B")] {
+        let f = finder(&d, &m, card(n), TURNS);
+        let l = picks(&f, "music").await;
+        let t = by(&l, "dit", "acestep-v15-turbo");
+        assert!(t["runs"] == "slowly" && t["lm"] == lm, "{n} GB: {t:#}");
+        assert_eq!(f.order(t["id"].as_str().unwrap(), &json!({})).await.unwrap().then["offload"], true);
+    }
+}
+#[tokio::test]
+async fn find_music_without_a_list() {
+    let (d, mut m) = (dir(), sounds());
+    m.makers.clear();
+    let m = Arc::new(m);
+    assert_eq!(picks(&finder(&d, &m, card(12.0), OLD), "music").await.len(), 3, "the known names are tried");
+    assert!(m.times("ACE-Step/acestep-v15-base") > 0);
+    let mut none = Made::default();
+    none.repo("ACE-Step/Ace-Step1.5", json!({}), &[]);
+    none.repos.insert("ACE-Music/Ace-Step1.5".into(), none.repos["ACE-Step/Ace-Step1.5"].clone());
+    let (_, v) = finder(&d, &Arc::new(none), card(12.0), OLD).answer("/gw/picker", "feature=music").await;
+    assert!(v["picks"] == json!([]) && v["families"][0]["ok"] == false && !v["families"][0]["why"].as_str().unwrap().is_empty() && v["engine"] == false && v["own"] == false);
+}
+#[tokio::test]
+async fn find_voices() {
+    let (d, m) = (dir(), Arc::new(sounds()));
+    let f = finder(&d, &m, card(12.0), OLD);
+    let l = picks(&f, "voice").await;
+    assert_eq!(l.iter().map(|p| p["class"].as_str().unwrap()).collect::<Vec<_>>(), ["turbo", "original", "multilingual"]);
+    let exe = format!("audio/voice/.venv/{}", crate::platform::PYTHON);
+    put(&d, &exe, 1);
+    let o = f.order("voice|chatterbox", &json!({ "language": "fr" })).await.unwrap();
+    assert_eq!(o.parts.iter().map(|p| p.rel.as_str()).collect::<Vec<_>>(), ["chatterbox/ve.pt", "chatterbox/t3_cfg.safetensors", "chatterbox/s3gen.pt", "chatterbox/tokenizer.json", "chatterbox/conds.pt"]);
+    assert_eq!(o.then["language"], "", "a language counts only for the model that has several");
+    let id = "voice|chatterbox-multilingual";
+    assert!(l[2]["languages"].as_array().unwrap().len() == 23 && l[0]["languages"] == json!([]));
+    for bad in [json!("xx"), json!(5), json!(["en"])] { assert_eq!(f.order(id, &json!({ "language": bad })).await.unwrap_err().0, 400); }
+    assert_eq!(f.order(id, &json!({})).await.unwrap().then, json!({ "do": "sound", "feature": "voice", "label": "Chatterbox Multilingual", "variant": "chatterbox-multilingual", "class": "multilingual", "language": "en" }));
+    std::fs::write(d.0.join("config/northstar.json"), r#"{ "mine": 1.50, "skipped": ["voice", "image"] }"#).unwrap();
+    f.order(id, &json!({ "language": "fr" })).await.unwrap();
+    let c: Value = serde_json::from_slice(&std::fs::read(d.0.join("config/northstar.json")).unwrap()).unwrap();
+    assert_eq!(c.to_string(), r#"{"mine":1.50,"skipped":["image"]}"#, "picking a skipped one brings its tab back, and nothing else changes");
+    let mut half = sounds(); half.repos.remove("ResembleAI/chatterbox");
+    let (_, v) = finder(&d, &Arc::new(half), card(12.0), OLD).answer("/gw/picker", "feature=voice").await;
+    assert!(v["picks"].as_array().unwrap().len() == 1 && v["families"].as_array().unwrap().iter().filter(|f| f["ok"] == false && !f["why"].as_str().unwrap().is_empty()).count() == 2);
+}
+
+// ---- Chat and Code ----
+#[test]
+fn find_the_parts_of_an_answer() {
+    let b = br#" { "system" : {"a":[1,2,{"b":"}"}]} , "x":"a\"]," , "models":[ {"n":1}, {"n":[2]} ,3 ] }  "#;
+    let v = language::values(b);
+    assert_eq!(v.iter().map(|(k, v)| (std::str::from_utf8(k).unwrap(), std::str::from_utf8(v).unwrap())).collect::<Vec<_>>(), [("\"system\"", r#"{"a":[1,2,{"b":"}"}]}"#), ("\"x\"", r#""a\"],""#), ("\"models\"", r#"[ {"n":1}, {"n":[2]} ,3 ]"#)]);
+    assert_eq!(language::values(v[2].1).len(), 3);
+    for odd in [&b""[..], b"null", b"[", b"{\"a", b"]]]", b"[]", b"{}"] { assert!(language::values(odd).len() <= 1); }
+}
+fn model(name: &str, params: f64, more: Value) -> Value { let mut m = json!({ "name": name, "parameter_count": format!("{params}B"), "params_b": params, "is_moe": false, "category": "Chat", "fit_level": "perfect", "run_mode": "gpu", "score": 90, "estimated_tps": 88.8, "memory_required_gb": 5.0, "best_quant": "Q4_K_M", "context_length": 32768, "release_date": "2026-10-01", "license": "apache-2.0", "capability_ids": ["vision"], "runnable": true, "score_components": { "quality": 80 }, "measured_tps": null, "gguf_sources": [{ "repo": format!("unsloth/{}-GGUF", name.split('/').next_back().unwrap()) }] }); for (k, v) in more.as_object().unwrap() { m[k] = v.clone(); } m }
+#[test]
+fn find_labels_that_are_ours() {
+    let rules: Value = serde_json::from_str(include_str!("../../../desktop/gw/picker-families.json")).unwrap();
+    let o = open::Open::new(&rules);
+    let answer = json!({ "system": { "gpu_name": "RTX 3060", "gpu_vram_gb": 6.0, "total_ram_gb": 32.0, "backend": "cuda" }, "models": [model("p-e-w/Big-35B-heretic", 35.0, json!({ "is_moe": true })), model("Qwen/Qwen3-4B", 4.0, json!({})), model("x/none", 4.0, json!({ "gguf_sources": [] })), model("x/cant", 4.0, json!({ "runnable": false })), 5, model("google/gemma-140b", 140.0, json!({})), model("x/evil", 4.0, json!({ "gguf_sources": [{ "repo": "../../etc" }] }))] });
+    let (s, l) = language::read(answer.to_string().as_bytes(), Room { card: gb(6.0), ram: gb(32.0) }, language::coarse, &o).unwrap();
+    assert!(s["gpu"] == "RTX 3060" && l.len() == 3);
+    let m: Vec<&Value> = l.iter().map(|m| &m.shown).collect();
+    assert!(m[0]["runs"] == "slowly" && m[0]["open"] == true && m[0]["fit"] == "perfect", "a 35B model is no fast one on 6 GB: {}", m[0]);
+    assert!(m[1]["runs"] == "well" && m[1]["open"] == false && m[2]["runs"] == "no" && m.iter().all(|m| m["tps"].is_null() && m["bytes"].is_null() && !m["why"].as_str().unwrap().is_empty()));
+    for bad in ["", "null", "[]", "{}", "{\"system\":5}", "oops"] { assert!(language::read(bad.as_bytes(), card(6.0), language::coarse, &o).is_err(), "{bad}"); }
+}
+#[test]
+fn find_the_right_file() {
+    let f = |p: &str| site::File { path: p.into(), bytes: 1, sha: String::new() };
+    let all = ["README.md", "mmproj-Q4_K_M.gguf", "model-BF16.gguf", "model-UD-Q4_K_XL.gguf", "model-Q4_K_M.gguf", "MTP/model-Q8_0.gguf", "model-Q8_0-00001-of-00003.gguf", "model-Q8_0-00002-of-00003.gguf", "model-Q8_0-00003-of-00003.gguf", "model-lora-Q8_0.gguf", "imatrix.gguf"].map(f);
+    let of = |l: &[site::File], q: &str| language::choose(l, q).iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+    assert_eq!(of(&all, "Q8_0"), ["model-Q8_0-00001-of-00003.gguf", "model-Q8_0-00002-of-00003.gguf", "model-Q8_0-00003-of-00003.gguf"]);
+    assert_eq!(of(&all, "Q6_K"), ["model-Q4_K_M.gguf"]);
+    assert_eq!(of(&["mtp-m-Q4_K_M.gguf", "m-MTP-Q4_K_S.gguf"].map(f), ""), ["m-MTP-Q4_K_S.gguf"]);
+    assert_eq!(of(&["m-Q4.gguf", "m-F16.gguf"].map(f), "Q9"), ["m-Q4.gguf"]);
+    assert_eq!(of(&["m-F16.gguf", "é.gguf", "x"].map(f), "F16"), Vec::<String>::new());
+    assert_eq!(language::versions("/AlexsJones/llmfit/releases/tag/v1.4.2"), ["v1.4.2", "v1.4.1", "v1.4.0"]);
+    for bad in ["", "/tag/v1.2", "/tag/vx.y.z", "/tag/v1.2.3.4", "/releases"] { assert!(language::versions(bad).is_empty(), "{bad}"); }
+}
+#[test]
+fn find_the_list_only_when_turned_on() {
+    let d = dir();
+    assert!(!language::weekly(&d.0), "off until a person turns it on");
+    language::set_weekly(&d.0, true).unwrap(); assert!(language::weekly(&d.0));
+    language::set_weekly(&d.0, false).unwrap(); assert!(!language::weekly(&d.0));
+    put(&d, "tools/llmfit/weekly-list", 0); put(&d, "tools/llmfit/no-weekly-list", 0);
+    assert!(!language::weekly(&d.0), "turned off before this version: it stays off");
+    let good = format!("[{}]", vec!["{\"a\":1}"; 1000].join(","));
+    assert_eq!(language::keep_list(&d.0, good.as_bytes()), Ok(1000));
+    for bad in ["<html>", "[]", &good.replacen("{\"a\":1}", "{a}", 1), &good[..good.len() / 2]] { assert!(language::keep_list(&d.0, bad.as_bytes()).is_err()); }
+    assert_eq!(std::fs::read(d.0.join("tools/llmfit/catalog.json")).unwrap(), good.as_bytes(), "the old one is kept");
+}
+#[cfg(unix)]
+fn script(d: &Dir, text: &str) -> PathBuf { use std::os::unix::fs::PermissionsExt; let p = d.0.join("tools/llmfit/llmfit"); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(&p, format!("#!/bin/sh\n{text}\n")).unwrap(); std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap(); p }
+/// Review finding 213: the time limit was looked at only after the program had ended.
+#[cfg(unix)]
+#[tokio::test]
+async fn find_never_waits_for_a_program_that_hangs() {
+    let d = dir();
+    let mark = d.0.join("alive");
+    let run = |t: &str, ms: u64, most: u64| { let p = script(&d, t); async move { language::run(&p, &[], &[], Duration::from_millis(ms), most).await } };
+    let begun = Instant::now();
+    // It starts one of its own that holds the pipe open, and hangs.
+    let e = run(&format!("(sleep 2; echo x > {}) & echo half; sleep 60", mark.display()), 400, 1000).await.unwrap_err();
+    assert!(e.contains("took longer") && begun.elapsed() < Duration::from_secs(2), "{e}");
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert!(!mark.exists(), "what it started ended with it");
+    assert!(run("yes", 5000, 100_000).await.unwrap_err().contains("far too much"));
+    assert!(run("echo no luck >&2; exit 3", 5000, 1000).await.unwrap_err().contains("no luck"));
+    assert_eq!(run("echo fine", 5000, 1000).await.unwrap(), b"fine\n");
+}
+#[cfg(unix)]
+#[tokio::test]
+async fn find_chat_models() {
+    let (d, mut m) = (dir(), Made::default());
+    m.repo("unsloth/Qwen3-4B-GGUF", json!({ "sha": "r1" }), &[("Qwen3-4B-Q4_K_M.gguf", 2.5), ("Qwen3-4B-Q8_0.gguf", 4.3), ("mmproj-F16.gguf", 0.6), ("README.md", 0.0)]).repo("unsloth/Big-35B-heretic-GGUF", json!({}), &[("Big-Q4_K_M.gguf", 20.0)]);
+    let m = Arc::new(m);
+    let room = Room { card: gb(12.0), ram: gb(32.0) };
+    let f = finder(&d, &m, room, TURNS);
+    if language::program(&d.0).is_none() { assert_eq!(f.answer("/gw/models/fit", "").await, (200, json!({ "installed": false, "models": [], "open_first": false }))); }
+    let answer = json!({ "system": { "gpu_name": "RTX 3080 Ti", "gpu_vram_gb": 12.0, "total_ram_gb": 32.0, "backend": "cuda" }, "models": [model("p-e-w/Big-35B-heretic", 35.0, json!({})), model("x/Unknown-4B", 4.0, json!({})), model("Qwen/Qwen3-4B", 4.0, json!({}))] });
+    std::fs::write(d.0.join("answer.json"), answer.to_string()).unwrap();
+    script(&d, &format!("echo \"$@\" >> {0}/args; cat {0}/answer.json", d.0.display()));
+    let (c, v) = f.answer("/gw/models/fit", "use=chat").await;
+    let names = |v: &Value| v["models"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    // The desktop's top suggestion was an uncensored one, and nobody had asked for that.
+    assert!(c == 200 && names(&v) == ["Qwen/Qwen3-4B", "x/Unknown-4B", "p-e-w/Big-35B-heretic"] && v["open_first"] == false && v["weekly"] == false, "{v:#}");
+    assert_eq!((v["models"][0]["bytes"].as_u64(), v["models"][0]["runs"].as_str(), v["models"][1]["bytes"].as_u64()), (Some(gb(2.5)), Some("well"), None), "the size of the download");
+    assert_eq!(std::fs::read_to_string(d.0.join("args")).unwrap(), "recommend --json --codes --runtime llamacpp -n 1000000 --use-case chat --ram 32768M\n");
+    f.remember(true).unwrap();
+    let (_, v) = f.answer("/gw/models/fit", "use=chat").await;
+    assert!(names(&v)[0] == "p-e-w/Big-35B-heretic" && v["open_first"] == true && std::fs::read_to_string(d.0.join("args")).unwrap().lines().count() == 1, "kept for a day, only the order changes");
+    assert_eq!(f.answer("/gw/models/fit", "use=;rm").await.0, 400);
+    let (c, v) = f.answer("/gw/models/hf", "repo=unsloth%2FQwen3-4B-GGUF").await;
+    assert_eq!((c, v), (200, json!({ "repo": "unsloth/Qwen3-4B-GGUF", "rev": "r1", "files": [{ "path": "Qwen3-4B-Q4_K_M.gguf", "bytes": gb(2.5), "sha": oid("Qwen3-4B-Q4_K_M.gguf") }, { "path": "Qwen3-4B-Q8_0.gguf", "bytes": gb(4.3), "sha": oid("Qwen3-4B-Q8_0.gguf") }, { "path": "mmproj-F16.gguf", "bytes": gb(0.6), "sha": oid("mmproj-F16.gguf") }] })));
+    for (q, c) in [("repo=a", 400), ("repo=..%2Fx", 400), ("repo=a%2Fb%3Fc", 400), ("", 400), ("repo=not%2Fthere", 502)] { assert_eq!(f.answer("/gw/models/hf", q).await.0, c, "{q}"); }
 }

@@ -38,8 +38,9 @@ fn plan<'a>(l: &Look, dit: &Folder, shared: &[&Folder], planners: &[&'a Folder],
     let planner = planners.last().copied().filter(|_| dit.bytes + TURNS <= l.room.card / 4 * 3);
     let text = planner.map_or(0, |p| p.bytes / 2 * 3).max(small);
     let mut fits = (l.judge.picture)(l.room, Stages { text, main: dit.bytes, vae: 0, all: dit.bytes + small + planner.map_or(0, |p| p.bytes) }, TURNS);
-    if fits.runs == Runs::Well { fits.runs = Runs::Slowly; }
-    if fits.runs == Runs::Slowly { fits.why = "Its parts take turns on your graphics card, so a song takes longer.".into(); }
+    // The part that makes the sound has to be there as a whole: ACE-Step can't bring it in pieces.
+    if dit.bytes + TURNS > l.room.card { fits = Fits { runs: Runs::No, why: "Its biggest part alone is too big for your graphics card.".into(), ..fits }; }
+    else if fits.runs != Runs::No { fits = Fits { runs: Runs::Slowly, why: "Its parts take turns on your graphics card, so a song takes longer.".into(), ..fits }; }
     Plan { fits, planner, turns: true }
 }
 async fn first(site: &Site, names: &[String]) -> Option<Arc<Repo>> { for n in names { if let Ok(r) = site.repo(n).await { return Some(r); } } None }

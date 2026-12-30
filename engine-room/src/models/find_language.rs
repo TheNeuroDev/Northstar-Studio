@@ -14,9 +14,10 @@ const MOST: u64 = 160 << 20;
 
 /// What is known of a language model before it is here.
 pub struct About<'a> { pub name: &'a str, /// Of its files; a guess from its size and quantization as long as `exact` is false.
-    pub bytes: u64, pub exact: bool, pub params_b: f64, /// Only a part of it works on each word (a mixture of experts).
-    pub moe: bool, /// The longest context it was made for, in tokens. 0: not known.
-    pub ctx: u64 }
+    pub bytes: u64, pub exact: bool, pub params_b: f64, /// Of a mixture of experts: so many billions work on each word (A3B: 3). 0: all of them.
+    pub active: f64, /// The longest context it was made for, in tokens. 0: not known.
+    pub ctx: u64, /// Its file for pictures. 0: none, or not known yet.
+    pub eyes: u64 }
 /// `contexts`: as in northstar/part-4/contract.md.
 pub struct Suits { pub runs: Runs, pub why: String, pub contexts: Vec<Value> }
 pub type Rule = fn(Room, &About) -> Suits;
@@ -104,13 +105,14 @@ pub fn values(b: &[u8]) -> Vec<(&[u8], &[u8])> {
 
 /// One model of llmfit's list, as the page gets it, with what it takes to say more once its files are read.
 #[derive(Clone, Debug)]
-pub struct Model { pub shown: Value, pub open: Option<bool>, pub quant: String, pub repos: Vec<String>, params_b: f64, moe: bool, ctx: u64 }
+pub struct Model { pub shown: Value, pub open: Option<bool>, pub quant: String, pub repos: Vec<String>, params_b: f64, active: f64, ctx: u64 }
 impl Model {
     pub fn runs(&self) -> &str { json::text(self.shown.get("runs")) }
-    /// Works out the label from the size of its files.
-    pub fn suit(&mut self, room: Room, rule: Rule, bytes: Option<u64>) {
+    /// Works out the label. `files`: how big its files are, and the one for pictures.
+    pub fn suit(&mut self, room: Room, rule: Rule, files: Option<(u64, u64)>) {
+        let bytes = files.map(|f| f.0);
         let name = json::text(self.shown.get("name")).to_string();
-        let s = rule(room, &About { name: &name, bytes: bytes.unwrap_or_else(|| guess(self.params_b, &self.quant)), exact: bytes.is_some(), params_b: self.params_b, moe: self.moe, ctx: self.ctx });
+        let s = rule(room, &About { name: &name, bytes: bytes.unwrap_or_else(|| guess(self.params_b, &self.quant)), exact: bytes.is_some(), params_b: self.params_b, active: self.active, ctx: self.ctx, eyes: files.map_or(0, |f| f.1) });
         if let Some(o) = self.shown.as_object_mut() { o.insert("runs".into(), s.runs.word().into()); o.insert("why".into(), s.why.into()); o.insert("bytes".into(), json!(bytes)); o.insert("contexts".into(), s.contexts.into()); }
     }
 }
@@ -131,7 +133,10 @@ pub fn read(b: &[u8], room: Room, rule: Rule, open: &super::open::Open) -> Resul
         // tps is llmfit's guess of the speed. It isn't passed on: only a measured one is.
         let shown = json!({ "name": t("name"), "params": t("parameter_count"), "params_b": g("params_b"), "moe": json::yes(m.get("is_moe")), "category": t("category"), "fit": t("fit_level"), "run": t("run_mode"), "score": g("score"), "tps": null,
             "mem": g("memory_required_gb"), "quant": t("best_quant"), "ctx": g("context_length"), "date": t("release_date"), "license": t("license"), "caps": caps, "repos": repos, "quality": m.pointer("/score_components/quality"), "measured": g("measured_tps"), "runs": null, "why": null, "open": free, "bytes": null, "contexts": [] });
-        let mut m = Model { open: free, quant: t("best_quant").into(), repos, params_b: json::number(m.get("params_b")).unwrap_or(0.0), moe: json::yes(m.get("is_moe")), ctx: json::number(m.get("context_length")).map_or(0, |n| n.max(0.0) as u64), shown };
+        let billions = json::number(m.get("params_b")).unwrap_or(0.0);
+        // The name says it (35B-A3B). A mixture whose name doesn't: an eighth, as in most of them.
+        let active = if json::yes(m.get("is_moe")) { t("name").split(['-', '_', ' ']).find_map(|w| w.strip_prefix(['A', 'a'])?.strip_suffix(['B', 'b'])?.parse::<f64>().ok()).unwrap_or(billions / 8.0) } else { 0.0 };
+        let mut m = Model { open: free, quant: t("best_quant").into(), repos, params_b: billions, active, ctx: json::number(m.get("context_length")).map_or(0, |n| n.max(0.0) as u64), shown };
         m.suit(room, rule, None);
         l.push(m);
     }
@@ -170,6 +175,8 @@ pub fn choose<'a>(files: &'a [File], quant: &str) -> Vec<&'a File> {
     let Some(f) = Some(quant).filter(|q| !q.is_empty()).and_then(tag).or_else(|| tag("Q4_K_M")).or_else(|| mains.iter().find(|f| words(f).split(['-', '_', '.']).any(|w| w == "Q4" || w == "IQ4")).copied()) else { return Vec::new() };
     match split(&f.path) { Some((n, _)) => files.iter().filter(|x| split(&x.path).is_some_and(|(m, _)| m == n)).collect(), None => vec![f] }
 }
+/// The file with which it can see: F16 if there is one.
+pub fn eyes(files: &[File]) -> Option<&File> { let l = || files.iter().filter(|f| f.name().to_ascii_lowercase().contains("mmproj")); l().find(|f| { let n = f.name().to_ascii_lowercase(); n.contains("f16") && !n.contains("bf16") }).or_else(|| l().next()) }
 /// GET /gw/models/hf: the model files of a repo, with the checksum the site gives and the version that was read (for the address).
 pub fn listing(asked: &str, r: &Arc<Repo>) -> Value { json!({ "repo": asked, "rev": r.rev, "files": r.files.iter().filter(|f| f.path.to_ascii_lowercase().ends_with(".gguf")).map(|f| json!({ "path": f.path, "bytes": f.bytes, "sha": f.sha })).collect::<Vec<_>>() }) }
 
