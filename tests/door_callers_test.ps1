@@ -36,15 +36,12 @@ public class Relay : ServiceBase {
 '@
 New-Service Tailscale -BinaryPathName "$dir\relay.exe" | Out-Null; Start-Service Tailscale
 Copy-Item $curl "$dir\tailscaled.exe"
-# Asks from 127.0.0.2 with a port number of its choice, which may be in use on 127.0.0.1.
+# Connects from 127.0.0.2 with a port number of its choice, and asks five seconds later: by then the owner has the same number on 127.0.0.1.
 Add-Type -OutputType ConsoleApplication -OutputAssembly "$dir\sameport.exe" -TypeDefinition @'
 using System; using System.IO; using System.Net; using System.Net.Sockets; using System.Text;
 class P { static void Main(string[] a) {
     var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-    foreach (var reuse in new[] { false, true }) try {
-        s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp); if (reuse) s.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        s.Bind(new IPEndPoint(IPAddress.Parse("127.0.0.2"), int.Parse(a[0]))); s.Connect(IPAddress.Loopback, 1250); break;
-    } catch (Exception e) { if (reuse) { Console.Write("no connection: " + e.Message); return; } }
+    s.Bind(new IPEndPoint(IPAddress.Parse("127.0.0.2"), int.Parse(a[0]))); s.Connect(IPAddress.Loopback, 1250); System.Threading.Thread.Sleep(5000);
     var n = new NetworkStream(s); var q = Encoding.ASCII.GetBytes("GET /gw/whoami HTTP/1.1\r\nHost: 127.0.0.1:1250\r\nConnection: close\r\n\r\n"); n.Write(q, 0, q.Length);
     Console.Write(new StreamReader(n).ReadToEnd());
 } }
@@ -78,8 +75,10 @@ try {
     $me = 'Tailscale-User-Login: friend@example.test'; $far = 'X-Forwarded-For: 203.0.113.9'
     $r = Ask nsagent GET '/gw/whoami' @($tail, $me, $far); Say ($r -match '\|403$') 'a made-up Tailscale login does not help it' $r
     $r = Ask nsagent GET '/gw/whoami' @($tail, $me, $far) 1250 "$dir\tailscaled.exe"; Say ($r -match '\|403$') 'nor does calling itself tailscaled.exe' $r
-    $c = New-Object Net.Sockets.TcpClient('127.0.0.1', 1250); $port = $c.Client.LocalEndPoint.Port
-    [void](Start-Process "$dir\sameport.exe" -ArgumentList $port -Credential $who.nsagent -WorkingDirectory $dir -RedirectStandardOutput "$dir\out\port.txt" -Wait -PassThru); $c.Close(); $r = "$(Get-Content "$dir\out\port.txt" -Raw)"
+    $p = Start-Process "$dir\sameport.exe" -ArgumentList 45123 -Credential $who.nsagent -WorkingDirectory $dir -RedirectStandardOutput "$dir\out\port.txt" -PassThru; Start-Sleep -Seconds 3
+    $c = New-Object Net.Sockets.TcpClient (New-Object Net.IPEndPoint ([Net.IPAddress]::Loopback, 45123)); $c.Connect('127.0.0.1', 1250)
+    $q = [Text.Encoding]::ASCII.GetBytes("GET /gw/whoami HTTP/1.1`r`nHost: 127.0.0.1:1250`r`n`r`n"); $c.GetStream().Write($q, 0, $q.Length); $b = New-Object byte[] 4096; $mine = [Text.Encoding]::ASCII.GetString($b, 0, $c.GetStream().Read($b, 0, 4096))
+    [void]$p.WaitForExit(15000); $c.Close(); $r = "$(Get-Content "$dir\out\port.txt" -Raw)"; Say ($mine -match '^HTTP/1.1 200') 'the owner, with a port number that the agent uses too, is still the owner' $mine
     Say ($r -match '^HTTP/1.1 403') "nor does the port number of the owner's own connection, from another loopback address" $r
     $r = Ask nsagent GET '/gw/whoami' @() 41641; Say ($r -match '\|403$') "nor does going through Tailscale's service from here" $r
 
