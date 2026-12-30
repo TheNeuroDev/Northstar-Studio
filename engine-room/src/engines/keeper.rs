@@ -112,7 +112,7 @@ impl Keeper {
     async fn hear(&mut self, m: Msg) {
         match m {
             Msg::Look => { self.set_stopped(false).await; self.look().await; }
-            Msg::Use { need, force, holder, say } => { let r = self.wants(need, force, holder).await; let _ = say.send(r); }
+            Msg::Use { need, force, holder, say } => { let r = self.wants(need, force, holder).await; self.publish(); let _ = say.send(r); } // whoever hears "ready" sees it in the status too
             Msg::Free { force, holder, say } => {
                 let mine = holder.is_some() && self.holds.iter().all(|h| Some(h) == holder.as_ref());
                 let busy = self.working.is_some() || (!self.holds.is_empty() && !mine) || self.e.talks.now() > 0;
@@ -124,6 +124,7 @@ impl Keeper {
                 let off = self.running.is_empty() && self.moving.is_none();
                 // A job that was just stopped gives its engine back first (`worked`).
                 if !off && self.working.is_none() && self.moving.is_none() { self.change(None).await; }
+                self.publish();
                 let _ = say.send(if off { FreeSay::Free } else { FreeSay::Coming });
             }
             Msg::Stop { id, say } => {
@@ -148,6 +149,7 @@ impl Keeper {
                 let there = match &with { Some(n) => !self.running.is_empty() && self.fits(n), None => true };
                 let ok = free && there;
                 if ok { if !self.holds.contains(&who) { log::line(&format!("{who} has the graphics card")); self.holds.push(who); } self.set_stopped(false).await; }
+                self.publish();
                 let _ = say.send(ok);
             }
             Msg::Holds(l) => { self.holds.retain(|h| l.contains(h) || { log::line(&format!("{h} gave the graphics card back")); false }); }
@@ -420,7 +422,7 @@ async fn picture_model(e: &Engines, running: &[Running], name: &str, stop: &Canc
 async fn finish(e: &Arc<Engines>, job: Job, made: work::End) -> Done {
     let fail = |why: String| { let (d, id, w) = (e.data.clone(), job.id.clone(), why.clone()); async move { let j = tokio::task::spawn_blocking(move || d.fail_job(&id, &w)).await.ok().and_then(Result::ok).flatten(); Done::Failed(j, why) } };
     match made {
-        work::End::Made(l, _) => {
+        work::End::Made(l) => {
             let (d, j) = (e.data.clone(), job.clone());
             match tokio::task::spawn_blocking(move || save::keep(&d, &j, l)).await {
                 Ok(Ok(Ok(Some(j)))) => Done::Made(j),

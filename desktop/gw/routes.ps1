@@ -50,6 +50,7 @@ function Handle($ctx) {
         Send-File $ctx "$Web$($path -replace '/', '\')" 'public, max-age=86400'; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-PageConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }
+    if ($EngineRoom -and $path -like '/gw/inside/*' -and (Handle-Inside $ctx $m $path)) { return }
     if ($path -eq '/gw/whoami') { Send-Json $ctx 200 (Who-Am-I $req); return }
     if ($path -eq '/gw/status') { Send-Json $ctx 200 (Status); return }
     if ($m -eq 'GET' -and $path -eq '/gw/health') { Send-Json $ctx 200 (Health); return }

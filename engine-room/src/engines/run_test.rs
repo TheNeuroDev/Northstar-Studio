@@ -1,9 +1,8 @@
 //! Real programs (examples/stand_in.rs), started and ended for real.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 use super::{*, super::{Need, card, spec}};
-use crate::platform;
 use hyper_util::rt::TokioExecutor;
-use serde_json::{Value, json};
+use serde_json::json;
 
 pub use super::super::made_up::{Root, root};
 pub fn http() -> Http { let mut c = HttpConnector::new(); c.set_nodelay(true); Client::builder(TokioExecutor::new()).build(c) }

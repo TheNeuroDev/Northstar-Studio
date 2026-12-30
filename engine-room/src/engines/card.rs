@@ -87,6 +87,7 @@ pub fn vulkan_number(list: &str, name: &str) -> Option<usize> {
 
 /// NVIDIA's own meter (NVML, part of the driver).
 pub struct Nvidia(nvml_wrapper::Nvml);
+#[allow(dead_code)] // for the power meter, the next step
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reading { pub watts: Option<f64>, pub used: Option<u64>, pub total: Option<u64> }
 impl Nvidia {
@@ -95,6 +96,7 @@ impl Nvidia {
         (0..self.0.device_count().unwrap_or(0)).filter_map(|i| { let d = self.0.device_by_index(i).ok()?; Some(Nv { uuid: d.uuid().ok()?, name: d.name().unwrap_or_default(), memory: d.memory_info().map_or(0, |m| m.total) }) }).collect()
     }
     /// What this card says it draws and holds right now. Never a guess: a card that doesn't say gives nothing.
+    #[allow(dead_code)] // for the power meter, the next step
     pub fn read(&self, uuid: &str) -> Reading {
         let Ok(d) = self.0.device_by_uuid(uuid) else { return Reading::default() };
         let m = d.memory_info().ok();

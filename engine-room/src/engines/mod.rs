@@ -4,6 +4,7 @@ pub mod answers;
 pub mod card;
 pub mod inside;
 pub mod keeper;
+pub mod old;
 pub mod plan;
 pub mod routes;
 pub mod run;
@@ -65,6 +66,7 @@ pub struct Seen {
     pub speech_at: Option<run::At>,
     pub speech: (&'static str, String),
     pub models: HashMap<&'static str, String>,
+    #[allow(dead_code)] // for the power meter, the next step
     pub pids: HashMap<u32, &'static str>,
     pub same: String,
     pub working: Option<(String, Need)>,
@@ -85,6 +87,7 @@ pub struct Talks { open: Mutex<Open>, last: Mutex<Option<(Instant, Duration)>> }
 #[derive(Default)]
 struct Open(u64, HashMap<u64, Speaker>);
 /// How to stop it, how long the model stays after it, and whose it is: chat:<id>, code, voice-control, clip, or nothing.
+#[allow(dead_code)] // for the power meter, the next step
 struct Speaker { stop: CancellationToken, pause: Duration, who: String }
 /// After an answer the person reads, and may ask on. Code's agent runs its tools between two questions.
 pub const CHAT_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 700 } else { 20_000 });
@@ -95,6 +98,7 @@ impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock(
 impl Talks {
     pub fn now(&self) -> usize { self.open.lock().map_or(0, |o| o.1.len()) }
     /// Who is being answered right now.
+    #[allow(dead_code)] // for the power meter, the next step
     pub fn who(&self) -> Vec<String> { self.open.lock().map_or_else(|_| Vec::new(), |o| o.1.values().map(|s| s.who.clone()).collect()) }
     pub fn touch(&self) { self.used(CHAT_PAUSE); }
     fn used(&self, pause: Duration) { if let Ok(mut l) = self.last.lock() { *l = Some((Instant::now(), pause)); } }

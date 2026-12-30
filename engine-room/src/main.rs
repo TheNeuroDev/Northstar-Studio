@@ -204,6 +204,7 @@ async fn look_after(d: Arc<data::Data>) {
 type Room = (Arc<engines::Engines>, engines::inside::Inside, TcpListener, tokio::sync::mpsc::UnboundedReceiver<engines::Event>);
 /// The engines, ready to be asked. Nothing is loaded yet.
 async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str) -> Result<Room, String> {
+    if a.beside.is_none() { let r = a.root.clone(); tokio::task::spawn_blocking(move || engines::old::clear(&r)).await.map_err(|e| e.to_string())??; }
     let (l, inside) = engines::inside::open(&a.root, a.beside.is_none(), key).await?;
     let cfg = s.config("northstar.json");
     let card = tokio::task::spawn_blocking(move || engines::card::find(engines::card::Nvidia::open().as_ref(), &cfg)).await.map_err(|e| e.to_string())?;
@@ -251,7 +252,7 @@ async fn run(a: Args) -> Result<(), String> {
     let settings = settings::Settings::new(a.root.clone());
     let data = store(&a, &settings)?;
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("engines").and_then(serde_json::Value::as_str) == Some("new") } else { a.engines };
-    let room = match &data { Some(d) if wanted => match room(&a, &settings, d.clone(), &key).await { Ok(r) => Some(r), Err(e) => { log::line(&format!("the engines can't be run from here, so the old gateway runs them: {e}")); None } }, _ => None };
+    let room = match &data { Some(d) if wanted => match room(&a, &settings, d.clone(), &key).await { Ok(r) => Some(r), Err(e) => { log::line(&format!("the engines can't be run from here, so the old gateway runs them: {e}")); d.notice(format!("Northstar runs the AI engines the old way for now: {e}")); None } }, _ => None };
     let (engines, inside, heard) = match room { Some((e, i, l, h)) => (Some(e), Some(i), Some((l, h))), None => (None, None, None) };
     let door = Arc::new(Door {
         data, engines, inside, settings, page: page::Page::default(),

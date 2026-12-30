@@ -13,6 +13,7 @@ and it exits by itself after idleMinutes without a request (config\\talk.json, d
                    voice was not used}  -> {"wav", "sr", "seconds", "ms", "engine": "kokoro", "voice", "fallback"}
 """
 import base64
+import hmac
 import io
 import json
 import os
@@ -29,6 +30,7 @@ from stt import SpeechToText  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("NORTHSTAR_SPEECH_PORT") or 8003)
+KEY = os.environ.get("NORTHSTAR_ENGINE_KEY") or ""   # given by the front door when it starts this: whoever asks has to have it
 # The Northstar folder: NORTHSTAR_ROOT, else the folder above this file's audio folder.
 NORTHSTAR_ROOT = os.environ.get("NORTHSTAR_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VOICES_DIR = os.path.join(NORTHSTAR_ROOT, "audio", "voices")   # the cloned voices (Chatterbox), listed only
@@ -100,16 +102,28 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["busy"] -= 1
                 STATE["last"] = time.time()
 
+    def stranger(self):
+        """Another program on this computer, without the key. It can't have anything heard or said."""
+        if not KEY or hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {KEY}".encode()):
+            return False
+        self.close_connection = True   # what it sent is not read
+        self.send_json(401, {"error": "this address needs a key"})
+        return True
+
     def do_GET(self):
         if self.path == "/health":
             done = STT.loaded.is_set() and TTS.loaded.is_set()
             return self.send_json(200 if done else 503, {"ok": done, "stt": STT.status(), "tts": TTS.status()})
+        if self.stranger():
+            return
         if self.path == "/voices":
             return self.send_json(200, {"kokoro": TTS.voices(), "cloned": cloned_voices(), "fallback": CFG["fallbackVoice"],
                                         "stt": STT.status(), "tts": TTS.status()})
         self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
+        if self.stranger():
+            return
         try:
             data = self.body()
             if not isinstance(data, dict):

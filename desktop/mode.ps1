@@ -28,6 +28,8 @@ $logs = "$root\logs"
 # Model ids: Chat asks for "northstar-chat", OpenCode for the id of the picked file (Get-LlmId).
 . "$root\llm-config.ps1"
 $LlmPort  = 8099   # not 8080: other vendors' services often take that one
+# The front door runs the engines (engine-room\src\engines) and says where the model is: then this script only opens Code's workspace on it.
+$ModelUrl = if ($env:NORTHSTAR_MODEL_URL -match '^http://127\.0\.0\.1:\d{1,5}/v1$') { $env:NORTHSTAR_MODEL_URL } else { '' }
 $Mag = Get-LlmEngine   # which engine runs Chat and Code (llama.cpp or Magnitude), from northstar.json
 $Mag.exe = Find-MagnitudeExe $Mag.exe
 $MagFlag = "$logs\magnitude-started.txt"   # exists while a Magnitude that mode.ps1 started may still run
@@ -71,6 +73,11 @@ $AceDir    = "$root\audio\ace-step"
 $AcePort   = 8001
 
 function Fail($msg) { Write-Output "error: $msg"; exit 1 }
+# Two of these at once would fight over the graphics card.
+if ($Mode -in 'llm', 'freefall', 'image', 'voice', 'music', 'talk', 'speech' -or ($Mode -eq 'code' -and -not $ModelUrl)) {
+    $er = $null; try { $er = [IO.File]::ReadAllText("$root\config\engine-room.json") | ConvertFrom-Json } catch {}
+    if ($er -and $er.engines -eq 'new' -and $er.data -eq 'new' -and $er.door -eq 'new' -and (Get-Process northstar -ErrorAction SilentlyContinue)) { Fail 'Northstar itself starts the engines now: pick a mode in the page.' }
+}
 
 function Test-Listening($port) {
     [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
@@ -477,7 +484,7 @@ function Get-OcModels($cfg) {
         & $add $m.id $(if ($isChat) { $chat.name } else { $m.name }) $(if ($isChat) { $chat.ctx } else { $cfg.ctx }) (Find-LlmVision $m.full)
     }
     return @{ model = "northstar/$cur"; providers = [ordered]@{ northstar = [ordered]@{
-        name = 'Northstar'; package = '@opencode/ai/providers/openai-compatible'; settings = [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" }
+        name = 'Northstar'; package = '@opencode/ai/providers/openai-compatible'; settings = $(if ($ModelUrl) { [ordered]@{ baseURL = $ModelUrl; apiKey = [string]$env:NORTHSTAR_MODEL_KEY } } else { [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" } })
         models = $models } } }
 }
 # Northstar's models live in one OpenCode settings file (Get-OcConfigDir). OpenCode reads its system folder AND the
@@ -763,7 +770,7 @@ switch ($Mode) {
     'code' {
         # The code model plus OpenCode. OpenCode uses no GPU, so it is left running when other engines start.
         if (-not (Test-Path $CodeExe)) { Fail "the code workspace is not installed yet (run $root\tools\setup-code.ps1)" }
-        $r = Start-Llm 'code'
+        $r = if ($ModelUrl) { 'by-the-front-door' } else { Start-Llm 'code' }
         $changed = Sync-OpenCodeConfig
         $s = Get-LlmState; if ($s) { $s['oc'] = Get-LlmSig (Get-LlmCfg 'code'); Save-LlmState $s }
         $g = Ensure-CodeGate
