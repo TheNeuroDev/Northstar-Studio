@@ -431,3 +431,13 @@ async fn a_job_whose_load_was_called_off_waits() {
     ms(300).await;
     assert_eq!(m.job(1), State::Waiting, "{}", m.now());
 }
+/// Stop on a job whose model loads: nobody needs that model, so the load ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_while_its_model_loads_ends_the_load() {
+    let m = room(json!({ "load_ms": 60_000 }));
+    m.ask(1, "fast").await;
+    m.until("loading", |s| s.stage == Stage::Loading).await;
+    assert!(m.e.stop_job(id(1)).await.unwrap());
+    m.until("off", |s| s.stage == Stage::Off && s.line.is_empty()).await;
+    assert_eq!(m.job(1), State::Stopped);
+}
