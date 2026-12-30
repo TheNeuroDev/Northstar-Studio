@@ -1,0 +1,405 @@
+//! The whole engine room with stand-in engines: every state of northstar/part-3/states.md, and every way to interrupt it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+use super::{*, run::tests::{Root, http, no_card, root}};
+use crate::data::{jobs::State, tests::{Home, home}};
+use axum::http::{Method, StatusCode};
+
+struct Room { h: Home, r: Root, e: Arc<Engines>, heard: mpsc::UnboundedReceiver<Event> }
+fn begin(h: Home, r: Root) -> Room { let d = Arc::new(h.open()); let (e, heard) = Engines::start(r.0.clone(), d, http(), no_card(), None).unwrap(); Room { h, r, e, heard } }
+fn room(does: Value) -> Room { let (h, r) = (home(), root()); r.do_this(&does); begin(h, r) }
+fn id(n: u32) -> String { format!("j_{n:08}") }
+fn image(p: &str) -> Need { Need::Image(p.into()) }
+fn picture(n: u32) -> Value { json!({ "prompt": format!("made up {n}"), "width": 64, "height": 48, "seed": n, "batch_count": 1, "sample_params": { "sample_steps": 4 } }) }
+impl Room {
+    async fn ask(&self, n: u32, p: &str) { self.e.add(id(n), "img_gen", image(p), Map::new(), picture(n)).await.unwrap(); }
+    async fn until(&self, what: &str, f: impl Fn(&Seen) -> bool) -> Arc<Seen> {
+        let mut w = self.e.watch();
+        let r = tokio::time::timeout(Duration::from_secs(20), w.wait_for(|s| f(s))).await;
+        match r { Ok(r) => r.unwrap().clone(), Err(_) => { let s = self.e.now(); panic!("never: {what}. {:?} {:?} working {:?} trouble {:?} line {:?}\n{}", s.stage, s.loaded, s.working, s.trouble, s.line.iter().map(|j| (&j.id, j.state)).collect::<Vec<_>>(), self.r.log().join("\n")) } }
+    }
+    fn job(&self, n: u32) -> Job { self.e.data.job(&id(n)).unwrap().unwrap() }
+    async fn ends(&self, n: u32) -> Job {
+        for _ in 0..400 { let j = self.job(n); if !j.state.open() { return j; } tokio::time::sleep(Duration::from_millis(50)).await; }
+        panic!("job {n} never ended: {:?}\n{}", self.job(n), self.r.log().join("\n"))
+    }
+    async fn runs(&self, n: u32) { self.until(&format!("job {n} runs"), |s| s.working.as_ref().is_some_and(|w| w.0 == id(n))).await; for _ in 0..100 { if self.job(n).state == State::Running && !self.e.progress.lock().unwrap().is_empty() { return; } tokio::time::sleep(Duration::from_millis(20)).await; } }
+    async fn quiet(&self) { self.until("nothing left to do", |s| s.line.is_empty() && s.working.is_none() && !matches!(s.stage, Stage::Loading | Stage::Stopping)).await; }
+    fn entries(&self) -> Vec<Value> { self.e.data.gallery().unwrap().iter().map(|t| serde_json::from_str(t).unwrap()).collect() }
+    fn did(&self, what: &str) -> usize { self.r.log().iter().filter(|l| l.contains(what)).count() }
+    fn events(&mut self) -> Vec<String> { let mut l = Vec::new(); while let Ok(e) = self.heard.try_recv() { l.push(match e { Event::Made(j) => format!("made {}", j.id), Event::Failed(j, w) => format!("failed {}: {w}", j.id), Event::LetGo => "let go".into() }); } l }
+}
+/// The names of the engines that run right now, seen from outside.
+#[cfg(target_os = "linux")]
+fn alive(r: &Root) -> Vec<String> {
+    let mut l: Vec<String> = std::fs::read_dir("/proc").unwrap().flatten().filter_map(|d| { let c = std::fs::read(d.path().join("cmdline")).ok()?; let first = String::from_utf8_lossy(c.split(|b| *b == 0).next()?).into_owned(); Some(first.strip_prefix(r.0.to_str()?)?.trim_matches('/').split('/').next()?.to_string()) }).collect();
+    l.sort();
+    l.dedup();
+    l
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_kinds_of_work_one_after_the_other_whoever_asks() {
+    let mut m = room(json!({ "job_ms": 150 }));
+    m.h.write("Studio/2026-12/old.png", "an old picture");
+    #[cfg(target_os = "linux")]
+    let both = { let (p, t) = (Arc::new(Mutex::new(Vec::<String>::new())), m.r.0.clone()); let q = p.clone(); std::thread::spawn(move || { let r = std::mem::ManuallyDrop::new(Root(t)); while Arc::strong_count(&q) > 1 { let a = alive(&r); if a.len() > 1 { q.lock().unwrap().push(a.join("+")); } std::thread::sleep(Duration::from_millis(3)); } }); p };
+    let meta = |v: Value| { let mut o = Map::new(); o.insert("meta".into(), v); o };
+    // Six devices press at the same moment.
+    let e = &m.e;
+    let (a, b, c, d, f, g) = tokio::join!(
+        e.add(id(1), "img_gen", image("fast"), meta(json!({ "model": "Fast", "mode": "edit", "parent": "p1" })), json!({ "prompt": "one", "width": 64, "height": 48, "seed": "77", "batch_count": 3, "sample_params": { "sample_steps": 4 } })),
+        e.add(id(2), "vid_gen", image("video"), Map::new(), json!({ "prompt": "two", "width": 64, "height": 48, "sample_params": { "sample_steps": 4 } })),
+        e.add(id(3), "upscale", image(""), Map::new(), json!({ "source": { "id": "x-0", "file": "2026-12/old.png", "prompt": "old", "seed": "5" }, "repeats": 2, "upscaler": "up4" })),
+        e.add(id(4), "voice", Need::Voice, Map::new(), json!({ "text": "hello", "voice": "" })),
+        e.add(id(5), "music", Need::Music, Map::new(), json!({ "body": { "prompt": "calm", "lyrics": "", "audio_duration": 12.0 }, "write_lyrics": true })),
+        e.add(id(6), "img_gen", image("fine"), Map::new(), picture(6)));
+    for r in [a, b, c, d, f, g] { r.unwrap(); }
+    for n in 1..=6 { let j = m.ends(n).await; assert_eq!((j.state, j.text("why")), (State::Done, ""), "{n}"); }
+    let all = m.entries();
+    let of = |n: u32| all.iter().filter(|e| e["job"] == id(n)).collect::<Vec<_>>();
+    assert_eq!((1..=6).map(|n| of(n).len()).collect::<Vec<_>>(), [3, 1, 1, 1, 1, 1]);
+    for e in &all { let b = std::fs::read(m.h.0.join("Studio").join(e["file"].as_str().unwrap())).unwrap(); assert_eq!((b.len() as u64, e["ms"].as_i64().unwrap() > 0), (e["bytes"].as_u64().unwrap(), true), "{e}"); }
+    let one = of(1).into_iter().find(|e| e["id"] == format!("{}-0", id(1))).unwrap();
+    assert_eq!((&one["prompt"], &one["model"], &one["mode"], &one["parent"], &one["kind"], &one["width"], &one["steps"]), (&json!("one"), &json!("Fast"), &json!("edit"), &json!("p1"), &json!("image"), &json!(64), &json!(4)));
+    assert!(m.h.0.join("Studio").join(one["thumb"].as_str().unwrap()).is_file());
+    assert_eq!((&of(2)[0]["model"], &of(2)[0]["mime"], &of(2)[0]["duration"]), (&json!("FILM"), &json!("video/webm"), &json!(2.06)), "the model that made it, not a fixed name (review problem 233)");
+    assert_eq!((&of(3)[0]["mode"], &of(3)[0]["model"], &of(3)[0]["parent"]), (&json!("upscale"), &json!("up4 8x"), &json!("x-0")));
+    assert_eq!((&of(4)[0]["voice"], &of(4)[0]["model"]), (&json!("Default"), &json!("Chatterbox Turbo")));
+    assert_eq!((&of(5)[0]["prompt"], &of(5)[0]["lyrics"], &of(5)[0]["duration"], &of(5)[0]["seed"]), (&json!("calm"), &json!("la la"), &json!(12.0), &json!("5")));
+    assert_eq!(m.events().iter().filter(|e| e.starts_with("made")).count(), 6);
+    #[cfg(target_os = "linux")]
+    assert!(both.lock().unwrap().is_empty(), "two engines at once: {:?}", both.lock().unwrap());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_ask_twice_is_made_once() {
+    let m = room(json!({}));
+    for _ in 0..3 { m.ask(1, "fast").await; }
+    m.ends(1).await;
+    m.ask(1, "fast").await;
+    m.quiet().await;
+    assert_eq!((m.entries().len(), m.did("makes")), (1, 1));
+    // The next one with the same model starts no engine and loads nothing.
+    m.ask(2, "fast").await;
+    m.ends(2).await;
+    assert_eq!((m.did("starts"), m.did("loads")), (1, 1));
+    m.ask(3, "fine").await;
+    m.ends(3).await;
+    assert_eq!((m.did("starts"), m.did("loads")), (1, 2), "another picture model needs no new engine");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
+    // What the engine does, and what the person reads.
+    for (does, says) in [
+        (json!({ "die": "job", "job_ms": 5000 }), "stopped by itself"),
+        (json!({ "fail": "ggml: failed to allocate buffer" }), "more memory than the graphics card has"),
+        (json!({ "fail": "something new" }), "The image engine said: something new"),
+        (json!({ "refuse": "unknown model architecture: 'x'" }), "newer than the engine"),
+        (json!({ "model": "no such recipe" }), "no such recipe"),
+    ] {
+        let mut m = room(does.clone());
+        m.ask(1, "fast").await;
+        let j = m.ends(1).await;
+        assert_eq!(j.state, State::Failed, "{does}");
+        assert!(j.text("why").contains(says), "{does}: {}", j.text("why"));
+        m.r.do_this(&json!({}));
+        m.ask(2, "fast").await;
+        assert_eq!(m.ends(2).await.state, State::Done, "{does}");
+        m.quiet().await;
+        assert_eq!(m.entries().len(), 1);
+        let l = m.events();
+        assert!(l.len() == 2 && l[0].starts_with("failed j_00000001") && l[1] == "made j_00000002", "{l:?}");
+    }
+    let m = room(json!({}));
+    m.e.add(id(1), "img_gen", image("fast"), Map::new(), json!({ "prompt": "refuse me" })).await.unwrap();
+    m.e.add(id(2), "upscale", image(""), Map::new(), json!({ "source": { "file": "2026-12/gone.png" } })).await.unwrap();
+    m.e.add(id(3), "upscale", image(""), Map::new(), json!({ "source": { "file": "../../secrets/key.txt" } })).await.unwrap();
+    m.e.add(id(4), "img_gen", image("not in the list"), Map::new(), picture(4)).await.unwrap();
+    for (n, says) in [(1, "multiple of 64"), (2, "not there any more"), (3, "not in your Studio folder")] { assert!(m.ends(n).await.text("why").contains(says), "{n}: {}", m.job(n).text("why")); }
+    // No such model and nothing given at the start: the engine has nothing to work with.
+    assert!(!m.ends(4).await.state.open());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_hangs_is_started_again() {
+    let m = room(json!({ "job_ms": 3000 }));
+    m.ask(1, "fast").await;
+    m.runs(1).await;
+    m.r.do_this(&json!({ "hang": true }));
+    let j = m.ends(1).await;
+    assert!(j.state == State::Failed && j.text("why").contains("stopped answering"), "{j:?}");
+    m.r.do_this(&json!({}));
+    m.ask(2, "fast").await;
+    assert_eq!(m.ends(2).await.state, State::Done);
+    // Idle and hanging: seen without a job, and Chat's "Try again" helps (review problem 231).
+    m.e.want(Need::Chat, false, None).await;
+    m.until("Chat is ready", |s| s.stage == Stage::Ready && s.loaded == Some(Need::Chat)).await;
+    let was = m.e.now().at["llm"].port;
+    m.r.do_this(&json!({ "hang": true }));
+    m.until("it is seen", |s| s.stage == Stage::Stuck).await;
+    m.r.do_this(&json!({}));
+    // What hung comes back to life here, so its next look may say so. Asking again must work either way.
+    m.e.want(Need::Chat, false, None).await;
+    let s = m.until("Chat is ready again", |s| s.stage == Stage::Ready).await;
+    assert!(s.at["llm"].port != was || s.at["llm"].ask(Method::GET, "/health", None, Duration::from_secs(2)).await.is_ok());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_in_every_state() {
+    let m = room(json!({ "job_ms": 3000, "load_ms": 1500 }));
+    for n in 1..=3 { m.ask(n, "fast").await; }
+    m.until("it loads", |s| s.stage == Stage::Loading).await;
+    assert!(m.e.stop_job(id(3)).await.unwrap(), "waiting");
+    assert!(m.e.stop_job(id(1)).await.unwrap(), "loading");
+    assert_eq!((m.job(1).state, m.job(3).state), (State::Stopped, State::Stopped));
+    m.runs(2).await;
+    assert!(m.e.stop_job(id(2)).await.unwrap(), "running");
+    assert_eq!(m.ends(2).await.state, State::Stopped);
+    m.quiet().await;
+    assert_eq!((m.entries().len(), m.did("stops the job"), m.did("makes \"made up 1\"")), (0, 1, 0));
+    assert_eq!(m.e.now().stage, Stage::Ready, "it let go of the job, so it stays");
+    for n in [1, 2, 3, 9] { assert!(!m.e.stop_job(id(n)).await.unwrap(), "{n}: too late"); }
+    // One that doesn't listen is ended, and the next job gets a new one.
+    m.r.do_this(&json!({ "job_ms": 60_000, "deaf": true }));
+    m.ask(4, "fast").await;
+    m.runs(4).await;
+    m.e.stop_job(id(4)).await.unwrap();
+    assert_eq!(m.ends(4).await.state, State::Stopped);
+    m.r.do_this(&json!({}));
+    m.ask(5, "fast").await;
+    assert_eq!(m.ends(5).await.state, State::Done);
+    // A song can't be stopped in the middle: its engine goes.
+    m.r.do_this(&json!({ "job_ms": 60_000 }));
+    m.e.add(id(6), "music", Need::Music, Map::new(), json!({ "body": { "prompt": "x" } })).await.unwrap();
+    m.runs(6).await;
+    m.e.stop_job(id(6)).await.unwrap();
+    assert_eq!(m.ends(6).await.state, State::Stopped);
+    m.until("the music engine is gone", |s| s.stage == Stage::Off).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_puts_the_other_one_back_and_loses_nothing() {
+    let m = room(json!({ "job_ms": 1500 }));
+    for n in 1..=3 { m.ask(n, "fast").await; }
+    m.runs(1).await;
+    assert!(m.e.job_now(id(3)).await.unwrap());
+    m.runs(3).await;
+    assert_eq!(m.e.now().line.iter().map(|j| j.id.clone()).collect::<Vec<_>>(), [id(3), id(1), id(2)]);
+    m.r.do_this(&json!({ "job_ms": 100 }));
+    for n in 1..=3 { assert_eq!(m.ends(n).await.state, State::Done); }
+    assert_eq!(m.entries().iter().rev().map(|e| e["job"].as_str().unwrap().to_string()).collect::<Vec<_>>(), [id(3), id(1), id(2)]);
+    assert!(!m.e.job_now(id(3)).await.unwrap() && !m.e.job_now(id(99)).await.unwrap());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn freeing_the_card() {
+    let m = room(json!({ "job_ms": 1500 }));
+    assert_eq!(m.e.free(false, None).await, FreeSay::Free);
+    for n in 1..=2 { m.ask(n, "fast").await; }
+    m.runs(1).await;
+    assert_eq!(m.e.free(false, None).await, FreeSay::Busy);
+    assert_eq!(m.e.free(true, None).await, FreeSay::Coming);
+    let s = m.until("the card is free", |s| s.stage == Stage::Off && s.working.is_none()).await;
+    assert_eq!((s.stopped, s.line.len(), m.job(1).state), (true, 2, State::Waiting));
+    #[cfg(target_os = "linux")]
+    assert_eq!(alive(&m.r), Vec::<String>::new());
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!((m.e.now().stage, m.did("starts")), (Stage::Off, 1), "it stays free");
+    m.r.do_this(&json!({ "job_ms": 50 }));
+    m.ask(3, "fast").await; // somebody asks for something: the line goes on
+    for n in 1..=3 { assert_eq!(m.ends(n).await.state, State::Done); }
+    assert_eq!(m.entries().len(), 3);
+    // While something loads.
+    m.r.do_this(&json!({ "load_ms": 60_000 }));
+    m.quiet().await;
+    m.e.want(Need::Voice, false, None).await;
+    m.until("it loads", |s| s.stage == Stage::Loading).await;
+    assert_eq!(m.e.free(false, None).await, FreeSay::Coming);
+    m.until("the card is free", |s| s.stage == Stage::Off).await;
+    // And the end of the program in the middle of a load.
+    m.e.want(Need::Chat, false, None).await;
+    m.until("it loads", |s| s.stage == Stage::Loading).await;
+    tokio::time::timeout(Duration::from_secs(10), m.e.end()).await.unwrap();
+    #[cfg(target_os = "linux")]
+    assert_eq!(alive(&m.r), Vec::<String>::new());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_and_the_line_take_turns() {
+    let m = room(json!({ "job_ms": 1200, "words": 40, "word_ms": 50 }));
+    m.ask(1, "fast").await;
+    m.runs(1).await;
+    // Somebody opens Chat meanwhile: it waits its turn, and says so.
+    assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Busy);
+    m.ask(2, "fast").await;
+    assert_eq!(m.ends(1).await.state, State::Done);
+    m.until("Chat has its turn", |s| s.stage == Stage::Ready && s.loaded == Some(Need::Chat)).await;
+    assert_eq!(m.job(2).state, State::Waiting, "first come, first served");
+    assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Ready);
+    let t = m.e.talking(CHAT_PAUSE);
+    tokio::time::sleep(CHAT_PAUSE + Duration::from_millis(600)).await;
+    assert_eq!((m.job(2).state, m.e.now().loaded.clone()), (State::Waiting, Some(Need::Chat)), "an answer is finished first");
+    drop(t);
+    assert_eq!(m.ends(2).await.state, State::Done, "an idle Chat gives way without a question");
+    // By force: the picture goes back into the line and is made after that.
+    m.ask(3, "fast").await;
+    m.runs(3).await;
+    assert_eq!(m.e.want(Need::Chat, true, None).await, UseSay::Coming);
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    assert_eq!(m.ends(3).await.state, State::Done);
+    // And the other way round: Run now stops an answer.
+    m.e.want(Need::Chat, false, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    let t = m.e.talking(CHAT_PAUSE);
+    m.ask(4, "fast").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(m.job(4).state == State::Waiting && !t.stop.is_cancelled());
+    m.e.job_now(id(4)).await.unwrap();
+    assert!(t.stop.is_cancelled());
+    drop(t);
+    assert_eq!(m.ends(4).await.state, State::Done);
+    // A page that closed doesn't get its model later.
+    m.r.do_this(&json!({ "job_ms": 5000 }));
+    m.ask(5, "fast").await;
+    m.runs(5).await;
+    assert_eq!(m.e.want(Need::Voice, false, None).await, UseSay::Busy);
+    m.ends(5).await;
+    m.quiet().await;
+    assert_eq!(m.did("voice "), 0);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_person_opens_and_what_goes_wrong_with_it() {
+    let m = room(json!({}));
+    let ready = |n: Need| move |s: &Seen| s.stage == Stage::Ready && s.loaded.as_ref() == Some(&n);
+    // Chat and Code on two models, then on the same one: no loading between them.
+    m.e.want(Need::Chat, false, None).await;
+    m.until("Chat", ready(Need::Chat)).await;
+    m.e.want(Need::Code, false, None).await;
+    m.until("Code", ready(Need::Code)).await;
+    assert_eq!(m.did("starts"), 2);
+    m.r.set("chat-model.json", &serde_json::from_str(&std::fs::read_to_string(m.r.0.join("config/code-model.json")).unwrap()).unwrap());
+    // Code runs without knowing Chat's name yet, but the settings are the same: that is enough.
+    assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Ready);
+    assert_eq!((m.did("starts"), m.e.now().loaded.clone()), (2, Some(Need::Chat)));
+    // Another model was picked: what is loaded isn't it any more.
+    m.r.set("chat-model.json", &json!({ "gguf": m.r.0.join("models/chat.gguf") }));
+    assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Coming);
+    m.until("the new model", |s| s.stage == Stage::Ready && s.same.contains("chat.gguf")).await;
+    // Talk: the voice first, the Chat model beside it. Chat goes on in it.
+    m.e.want(Need::Talk, false, None).await;
+    let s = m.until("Talk", ready(Need::Talk)).await;
+    assert_eq!((s.at.len(), m.e.want(Need::Chat, false, None).await), (2, UseSay::Ready));
+    let order: Vec<String> = m.r.log().iter().filter(|l| l.contains("starts")).map(|l| l.split(' ').next().unwrap().to_string()).collect();
+    assert!(order.contains(&"voice".to_string()));
+    // A model that can't be loaded: said at once when it can be seen before, and after trying otherwise.
+    std::fs::remove_file(m.r.0.join("models/code.gguf")).unwrap();
+    assert!(matches!(m.e.want(Need::Code, false, None).await, UseSay::No(t) if t.contains("file is missing")));
+    assert_eq!(m.e.now().loaded, Some(Need::Talk), "what works stays");
+    m.r.do_this(&json!({ "refuse": "CUDA error: out of memory" }));
+    m.e.want(Need::Voice, false, None).await; // the voice is there already: Talk
+    assert_eq!(m.e.want(image("fast"), false, None).await, UseSay::Coming);
+    let s = m.until("it says why", |s| s.trouble.is_some() && s.stage == Stage::Off).await;
+    assert!(s.trouble.as_ref().unwrap().why.contains("too big"), "{:?}", s.trouble);
+    assert!(s.wish.is_none(), "it isn't tried for ever");
+    // Ended from outside while nobody uses it.
+    m.r.do_this(&json!({}));
+    m.e.want(Need::Voice, false, None).await;
+    m.until("the voice", ready(Need::Voice)).await;
+    m.r.do_this(&json!({ "die": "job" }));
+    let at = m.e.now().at["voice"].clone();
+    let _ = at.ask(Method::POST, "/tts", Some(&json!({})), Duration::from_secs(5)).await;
+    let s = m.until("it is seen", |s| s.stage == Stage::Off).await;
+    assert!(s.trouble.as_ref().unwrap().why.contains("made up trouble"), "{:?}", s.trouble);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_of_the_old_gateway_holds_the_card() {
+    let mut m = room(json!({ "job_ms": 800 }));
+    assert!(!m.e.hold("clip".into(), Some(Need::Chat)).await, "Chat isn't loaded");
+    m.e.want(Need::Chat, false, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    assert!(m.e.hold("clip".into(), Some(Need::Chat)).await);
+    assert!(!m.e.hold("mesh".into(), None).await, "one at a time");
+    m.ask(1, "fast").await;
+    tokio::time::sleep(CHAT_PAUSE + Duration::from_millis(500)).await;
+    assert_eq!((m.job(1).state, m.e.want(Need::Voice, false, None).await, m.e.free(false, None).await), (State::Waiting, UseSay::Busy, FreeSay::Busy));
+    m.e.send(Msg::Holds(vec!["clip".into()])); // still at it
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(m.job(1).state, State::Waiting);
+    // By force: it is told, and the card changes hands only once it has let go (review problem 264).
+    assert_eq!(m.e.want(image("fast"), true, None).await, UseSay::Coming);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(m.events().contains(&"let go".to_string()) && m.e.now().loaded == Some(Need::Chat));
+    m.e.send(Msg::Holds(vec![]));
+    assert_eq!(m.ends(1).await.state, State::Done);
+    m.quiet().await;
+    // The Code agent's job: it holds the card and changes what is on it.
+    assert!(m.e.hold("agent".into(), None).await);
+    m.ask(2, "fast").await;
+    assert_eq!(m.e.want(Need::Voice, false, Some("agent".into())).await, UseSay::Coming);
+    m.until("the voice for the agent", |s| s.loaded == Some(Need::Voice) && s.stage == Stage::Ready).await;
+    assert_eq!(m.job(2).state, State::Waiting);
+    // A 3D model wants the whole card for itself.
+    m.e.send(Msg::Holds(vec![]));
+    m.ends(2).await;
+    m.quiet().await;
+    assert!(m.e.hold("mesh".into(), None).await);
+    assert_eq!(m.e.free(false, Some("mesh".into())).await, FreeSay::Coming);
+    let s = m.until("the card is free", |s| s.stage == Stage::Off).await;
+    assert!(!s.stopped, "the line goes on afterwards");
+    m.ask(3, "fast").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(m.e.now().stage, Stage::Off);
+    m.e.send(Msg::Holds(vec![]));
+    assert_eq!(m.ends(3).await.state, State::Done);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cant_be_saved_is_never_called_finished() {
+    let mut m = room(json!({}));
+    let t = platform::local(now());
+    m.h.write(&format!("Studio/{:04}-{:02}", t.year, t.month), "a file where this month's folder should be");
+    m.ask(1, "fast").await;
+    let j = m.ends(1).await;
+    assert!(j.state == State::Failed && j.text("why").contains("could not be saved"), "{j:?}");
+    m.quiet().await;
+    let l = m.events();
+    assert!(l.len() == 1 && l[0].starts_with("failed"), "{l:?}");
+    assert_eq!(m.entries().len(), 0);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_after_a_crash_goes_on_and_after_a_long_time_asks_first() {
+    let (h, r) = (home(), root());
+    r.do_this(&json!({ "job_ms": 50 }));
+    let d = h.open();
+    for n in 1..=2 { d.add_job(&id(n), "img_gen", &image("fast"), Map::new(), &picture(n)).unwrap(); }
+    d.move_job(&id(1), State::Running, |j| { j.body.insert("tries".into(), 1.into()); }).unwrap();
+    settings::set(&d.db().unwrap(), "store", "engines in use", &json!(now() - 60_000)).unwrap();
+    drop(d);
+    let m = begin(h, r);
+    for n in 1..=2 { assert_eq!(m.ends(n).await.state, State::Done); }
+    m.ask(3, "fast").await;
+    m.ends(3).await;
+    m.r.do_this(&json!({ "job_ms": 60_000 }));
+    m.ask(4, "fast").await;
+    m.runs(4).await;
+    m.e.end().await;
+    #[cfg(target_os = "linux")]
+    assert_eq!(alive(&m.r), Vec::<String>::new());
+    let Room { h, r, e, heard } = m;
+    drop((e, heard));
+    let d = loop { if let Ok(d) = Data::open(h.places()) { break d; } };
+    assert_eq!(d.job(&id(4)).unwrap().unwrap().state, State::Running, "as after a crash");
+    settings::set(&d.db().unwrap(), "store", "engines in use", &json!(now() - 13 * 3_600_000)).unwrap();
+    drop(d);
+    r.do_this(&json!({}));
+    let m = begin(h, r);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!((m.job(4).state, m.e.now().stopped, m.e.now().stage), (State::Waiting, true, Stage::Off), "nobody expects it any more");
+    m.e.want(image("fast"), false, None).await;
+    assert_eq!(m.ends(4).await.state, State::Done);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_speech_server_runs_beside_everything() {
+    let m = room(json!({ "job_ms": 50 }));
+    m.e.send(Msg::Speech);
+    let s = m.until("it speaks", |s| s.speech.0 == "ready").await;
+    assert_eq!((s.stage, s.speech_at.as_ref().unwrap().ask(Method::POST, "/tts", Some(&json!({})), Duration::from_secs(5)).await.unwrap().0), (Stage::Off, StatusCode::OK));
+    m.ask(1, "fast").await;
+    assert_eq!(m.ends(1).await.state, State::Done);
+    m.e.free(true, None).await;
+    m.until("free", |s| s.stage == Stage::Off).await;
+    assert_eq!(m.e.now().speech.0, "ready");
+}

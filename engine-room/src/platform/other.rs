@@ -1,5 +1,5 @@
 //! Macs (and Linux, for the tests). Tracing a caller and the job object come with the Mac version: until then they say so.
-use super::{Adapter, Ends, Trace};
+use super::{Adapter, Ends, Local, Program, Trace};
 use std::path::PathBuf;
 
 pub fn trace(_: Ends) -> Trace { Trace::NotHere }
@@ -42,6 +42,17 @@ pub fn wait_for_end(pid: u32) {
 }
 /// A link that could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { m.file_type().is_symlink() }
+/// `ms` since 1970, in this computer's time zone.
+pub fn local(ms: i64) -> Local {
+    let t = libc::time_t::from(ms.div_euclid(1000));
+    let mut o = unsafe { std::mem::zeroed::<libc::tm>() };
+    unsafe { libc::localtime_r(&t, &mut o); }
+    let u = |n: i32| n.unsigned_abs();
+    Local { year: o.tm_year + 1900, month: u(o.tm_mon + 1), day: u(o.tm_mday), hour: u(o.tm_hour), minute: u(o.tm_min), second: u(o.tm_sec) }
+}
+/// Every running program: comes with the Mac version (it has no older engines to look for).
+pub fn programs() -> Vec<Program> { Vec::new() }
+pub fn end_program(_: &Program) -> bool { false }
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "bin/python";
 /// What this computer calls itself.

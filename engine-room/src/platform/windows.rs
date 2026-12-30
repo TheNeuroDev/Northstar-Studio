@@ -1,10 +1,10 @@
 //! Windows: who opened a connection, the job objects that keep child programs with this one, hidden console windows, graphics cards.
-use super::{Adapter, Ends, Trace};
+use super::{Adapter, Ends, Local, Program, Trace};
 use std::{ffi::c_void, net::IpAddr, path::PathBuf};
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
     Win32::{
-        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, LocalFree, STATUS_INFO_LENGTH_MISMATCH},
+        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, HLOCAL, LocalFree, STATUS_INFO_LENGTH_MISMATCH, SYSTEMTIME, WAIT_OBJECT_0},
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
         Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
@@ -14,7 +14,8 @@ use windows::{
             Registry::{HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
             Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
             SystemServices::POWER_REQUEST_CONTEXT_VERSION,
-            Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess, POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+            Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess, POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject},
+            Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
         },
     },
     core::{PCWSTR, PWSTR, w},
@@ -256,6 +257,32 @@ pub fn wait_for_end(pid: u32) {
 }
 /// A link or junction: it could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
+/// `ms` since 1970, in this computer's time zone.
+pub fn local(ms: i64) -> Local {
+    let t = (ms + 11_644_473_600_000).max(0) as u64 * 10_000; // Windows counts from 1601, in tenths of a microsecond
+    let f = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
+    let (mut u, mut l) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    unsafe { if FileTimeToSystemTime(&f, &mut u).is_err() || SystemTimeToTzSpecificLocalTime(None, &u, &mut l).is_err() { l = u; } }
+    Local { year: i32::from(l.wYear), month: l.wMonth.into(), day: l.wDay.into(), hour: l.wHour.into(), minute: l.wMinute.into(), second: l.wSecond.into() }
+}
+fn path_of(pid: u32) -> Option<PathBuf> {
+    let h = Owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    let (mut buf, mut len) = ([0u16; 1024], 1024u32);
+    unsafe { QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }.ok()?;
+    buf.get(..len as usize).map(|b| String::from_utf16_lossy(b).into())
+}
+/// Every running program. A child counts as one only when it is younger than the parent that Windows names: numbers are used again.
+pub fn programs() -> Vec<Program> {
+    let all = processes();
+    all.iter().map(|p| Program { pid: p.pid, parent: if all.iter().any(|q| q.pid == p.parent && q.created <= p.created) { p.parent } else { 0 }, name: p.name.clone(), path: path_of(p.pid).unwrap_or_default() }).collect()
+}
+/// Ends one program, if it is still the same one. False: it still runs (this account may not end it).
+pub fn end_program(p: &Program) -> bool {
+    let Ok(h) = (unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid) }) else { return !processes().iter().any(|q| q.pid == p.pid && q.name == p.name) };
+    let h = Owned(h);
+    if path_of(p.pid).unwrap_or_default() != p.path { return true; }
+    unsafe { let _ = TerminateProcess(h.0, 1); WaitForSingleObject(h.0, 30_000) == WAIT_OBJECT_0 }
+}
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "Scripts\\python.exe";
 /// What this computer calls itself.
@@ -284,6 +311,19 @@ mod tests {
         let l: Vec<_> = adapters_in(HKEY_CURRENT_USER, &base).into_iter().map(|a| (a.vendor, a.name, a.memory >> 30)).collect();
         unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wide(&base).as_ptr())); }
         assert_eq!(l, [("10de".into(), "Card One".into(), 12), ("1002".into(), "Built in".into(), 0)]);
+    }
+    #[test]
+    fn programs_are_known_by_their_path_and_ended_by_it() {
+        let mut c = std::process::Command::new("ping.exe").args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let p = programs().into_iter().find(|p| p.pid == c.id()).unwrap();
+        assert!(p.path.ends_with("ping.exe") || p.path.ends_with("PING.EXE"), "{p:?}");
+        assert_eq!(p.parent, std::process::id());
+        assert!(end_program(&Program { path: "C:\\another.exe".into(), ..p.clone() }) && c.try_wait().unwrap().is_none(), "another program got that number");
+        assert!(end_program(&p));
+        assert!(c.wait().is_ok() && end_program(&p));
+        let l = local(1_767_225_599_000); // the last second of 2025 in universal time
+        assert!(l.year == 2025 || l.year == 2026, "{l:?}");
+        assert_eq!((l.minute % 15, l.second), (14, 59), "{l:?}");
     }
     #[test]
     fn staying_awake_works_or_says_no() { drop(Awake::new("a test")); let _ = adapters(); }
