@@ -40,6 +40,8 @@ impl From<Option<String>> for By { fn from(holder: Option<String>) -> By { holde
 pub enum Msg {
     /// The store has a new job, or one was moved.
     Look,
+    /// The same, and nobody pressed anything (the Code agent's job): a line that was stopped stays so, and the job waits in it.
+    LookOnly,
     Use { need: Need, force: bool, by: By, say: oneshot::Sender<UseSay> },
     /// It doesn't want that any more.
     Unwish(String),
@@ -144,6 +146,7 @@ impl Keeper {
     async fn hear(&mut self, m: Msg) {
         match m {
             Msg::Look => { self.set_stopped(false).await; self.look().await; }
+            Msg::LookOnly => self.look().await,
             Msg::Use { need, force, by, say } => { let r = self.wants(need, force, by).await; self.publish(); let _ = say.send(r); } // whoever hears "ready" sees it in the status too
             Msg::Unwish(who) => self.wishes.retain(|w| w.by.who != who),
             Msg::Free { force, holder, say } => {
