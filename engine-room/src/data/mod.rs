@@ -44,7 +44,6 @@ impl std::fmt::Display for Fault { fn fmt(&self, f: &mut std::fmt::Formatter) ->
 impl From<rusqlite::Error> for Fault { fn from(e: rusqlite::Error) -> Self { Fault(format!("database: {e}")) } }
 impl From<std::io::Error> for Fault { fn from(e: std::io::Error) -> Self { Fault(e.to_string()) } }
 pub type Res<T> = Result<T, Fault>;
-pub fn disk_is_full(e: &Fault) -> bool { ["disk is full", "No space left", "not enough space", "os error 112"].iter().any(|t| e.0.contains(t)) }
 pub fn at<T>(p: &Path, r: std::io::Result<T>) -> Res<T> { r.map_err(|e| Fault(format!("{}: {e}", p.display()))) }
 /// None: it is not there. A file that can't be read now (a backup, a virus scanner, a drive that is waking up) is tried again for a moment,
 /// and is an error after that. It never counts as empty: something would then be written over it.
@@ -96,8 +95,6 @@ pub struct Data {
     /// Which old file is behind, and how often it became so. One writer at a time.
     marks: Mutex<mirror::Marks>,
     writing: Mutex<()>,
-    /// Old files that could not be written a moment ago. No save waits for them again: the look once a minute does.
-    held: Mutex<std::collections::HashSet<String>>,
     turns: Mutex<chats::Turns>,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
@@ -191,20 +188,17 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), turns: Mutex::default(), _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
-    pub fn begin(&self) -> Res<()> { self.bring_together()?; self.daily() }
-    /// The store and the old files have the same afterwards. The old files are read first, always: what the old gateway wrote while it was
-    /// alone is newer than what the store still owes them.
-    pub fn bring_together(&self) -> Res<()> {
+    pub fn begin(&self) -> Res<()> {
         for d in [self.places.chats.clone(), self.places.chats.join(".trash"), self.places.studio.clone(), self.places.data.join("unreadable")] { chats::no_halves(&d)?; }
         for p in self.catch_up()?.parts { for t in p.problems { log::line(&format!("{}: {t}", p.what)); } }
         self.settle()?;
         self.take_new()?;
         self.write_old()?;
         self.close_feed()?;
-        settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
+        self.daily()
     }
     pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }

@@ -113,7 +113,7 @@ impl Data {
         self.behind(&t, "memory.json")?;
         t.commit()?;
         drop(c);
-        self.write_changed(&["memory.json".into()])?;
+        self.write_old()?;
         Ok(Ok(o))
     }
 }

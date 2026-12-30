@@ -22,7 +22,7 @@ pub fn stamp(p: &Path) -> Res<Option<String>> {
     let date = match at(p, m.modified())?.duration_since(std::time::UNIX_EPOCH) { Ok(d) => d.as_nanos().to_string(), Err(e) => format!("-{}", e.duration().as_nanos()) }; // before 1970: a wrong clock
     Ok(Some(format!("{date}-{}", m.len())))
 }
-pub fn seen(c: &Connection, name: &str) -> Res<Option<String>> { Ok(c.query_row("SELECT stamp FROM old_files WHERE name = ?1", [name], |r| r.get(0)).optional()?) }
+fn seen(c: &Connection, name: &str) -> Res<Option<String>> { Ok(c.query_row("SELECT stamp FROM old_files WHERE name = ?1", [name], |r| r.get(0)).optional()?) }
 pub fn saw(c: &Connection, name: &str, stamp: &str) -> Res<()> { c.execute("INSERT INTO old_files(name, stamp) VALUES(?1, ?2) ON CONFLICT(name) DO UPDATE SET stamp = excluded.stamp, stale = 0", (name, stamp))?; Ok(()) }
 
 /// c_*.json in a folder: (id, path, stamp), by name. The second: everything else in it.
@@ -74,7 +74,7 @@ impl Data {
         for d in [&p.chats, &p.studio] { if !d.is_dir() { return Err(Fault(format!("{} is not there. Is its drive on?", d.display()))); } }
         Ok(Look { parts: vec![self.look_at_chats()?, self.look_at_memory()?, self.look_at_gallery()?] })
     }
-    pub fn look_at_chats(&self) -> Res<Part> {
+    fn look_at_chats(&self) -> Res<Part> {
         let mut r = Part { what: "chats", ..Part::default() };
         let trash = self.places.chats.join(".trash");
         let ((live, other), (gone, other_gone)) = (chat_files(&self.places.chats)?, chat_files(&trash)?);
@@ -115,25 +115,19 @@ impl Data {
         let long = settings::get(&t, "store", "in use")?.and_then(|v| v.as_i64()).is_some_and(|a| now() - a >= gallery::KEEP);
         let there: HashSet<&str> = live.iter().chain(&gone).map(|f| f.0.as_str()).collect();
         let lost: Vec<String> = t.prepare("SELECT id FROM chats c WHERE owner = ?1 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n)")?.query_map([ME], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?.into_iter().filter(|i| !there.contains(i.as_str())).collect();
-        // Not one file left, not in the trash either: a mishap (an emptied folder, another drive). Nobody's hundred chats are deleted for that.
-        let all_gone = there.is_empty() && !lost.is_empty();
-        if all_gone { self.notice(format!("The chats folder was empty ({}). Its {} chat files were written again from the store.", self.places.chats.display(), lost.len())); }
-        let mut deleted = 0;
         for id in lost {
             let waits = t.query_row("SELECT 1 FROM old_files WHERE name = ?1 AND stale = 1", [format!("chats/{id}")], |_| Ok(())).optional()?.is_some();
-            if long && !waits && !all_gone {
-                deleted += 1;
+            if long && !waits {
                 let n: i64 = t.query_row("SELECT n FROM chats WHERE owner = ?1 AND id = ?2", (ME, &id), |r| r.get(0))?;
                 gallery::mark_deleted(&t, "chats", n, now(), &json!({}))?;
                 r.problems.push(format!("{id}: deleted while the store was out of use. It waits in Recently deleted for 30 days."));
             }
             self.behind(&t, &format!("chats/{id}"))?;
         }
-        if deleted > 0 { self.notice(format!("{deleted} chat{} deleted while the store was out of use. They wait in Recently deleted for 30 days.", if deleted == 1 { " was" } else { "s were" })); }
         t.commit()?;
         Ok(r)
     }
-    pub fn look_at_memory(&self) -> Res<Part> {
+    fn look_at_memory(&self) -> Res<Part> {
         let mut r = Part { what: "memory notes", ..Part::default() };
         let path = self.places.chats.join("memory.json");
         let stamp = stamp(&path)?;
@@ -175,14 +169,13 @@ impl Data {
             r.taken += 1;
         }
         // Not in the file any more: deleted there. They wait in Recently deleted, in case the file was emptied by a mistake (review problem 33).
-        let listed = o.get("items").is_some_and(Value::is_array); // no list at all is not an empty one
-        for (row, n) in &had { if !behind && listed && !there.contains(json::text(n.get("id"))) { gallery::mark_deleted(&t, "memory", *row, now(), &json!({}))?; } }
+        for (row, n) in &had { if !behind && !there.contains(json::text(n.get("id"))) { gallery::mark_deleted(&t, "memory", *row, now(), &json!({}))?; } }
         saw(&t, "memory.json", &stamp)?;
-        if behind || !listed { self.behind(&t, "memory.json")?; } // both had something new: now they have all of it
+        if behind { self.behind(&t, "memory.json")?; } // both had something new: now they have all of it
         t.commit()?;
         Ok(r)
     }
-    pub fn look_at_gallery(&self) -> Res<Part> {
+    fn look_at_gallery(&self) -> Res<Part> {
         let mut r = Part { what: "gallery entries", ..Part::default() };
         let names = ["gallery.jsonl", "deleted.jsonl"];
         let mut now_stamps = [String::new(), String::new()];
@@ -232,16 +225,12 @@ impl Data {
         }
         // In the store, but in neither file: a line that got lost, or something deleted so long ago that its note is gone too.
         let mut again = false;
-        // Both lists empty and every picture gone: a mishap as above, no deletes.
-        let mut lost = Vec::new();
         for w in rows.iter().filter(|w| !w.gone && !used.contains(&w.n)) {
             let body: String = t.query_row("SELECT body FROM gallery WHERE n = ?1", [w.n], |r| r.get(0))?;
             let there = json::read(body.as_bytes()).is_some_and(|v| v.0.get("file").and_then(Value::as_str).is_some_and(|f| self.has_file(f)));
             if there { again = true; r.problems.push(format!("{}: missing in gallery.jsonl, but its file is there. It stays in the list.", w.id)); }
-            else { lost.push(w.n); }
+            else { gallery::mark_deleted(&t, "gallery", w.n, now(), &json!({}))?; r.taken += 1; }
         }
-        if live.is_empty() && notes.is_empty() && !again && !lost.is_empty() { again = true; self.notice(format!("The gallery's list was empty, and so was its folder ({}). The {} entries stay in the store's list.", self.places.studio.display(), lost.len())); }
-        else { for n in lost { gallery::mark_deleted(&t, "gallery", n, now(), &json!({}))?; r.taken += 1; } }
         let behind = again || t.query_row("SELECT 1 FROM old_files WHERE name = 'gallery.jsonl' AND stale = 1", [], |_| Ok(())).optional()?.is_some();
         for (n, s) in names.iter().zip(&now_stamps) { saw(&t, n, s)?; }
         if behind { self.behind(&t, "gallery.jsonl")?; }

@@ -24,57 +24,23 @@ impl Data {
     pub fn waiting(&self) -> Res<Vec<String>> { Ok(self.db()?.prepare_cached("SELECT name FROM old_files WHERE stale = 1 ORDER BY name")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?) }
 
     /// Writes every old file that is behind. One that can't be written now is tried again later; the store has it in any case.
-    pub fn write_old(&self) -> Res<()> { self.held()?.clear(); self.write_these(None) }
-    /// After a change: only what it changed. What else is behind waits for the next look (once a minute), and so does one of these that was in
-    /// use a moment ago: no save is held up by an old file that has nothing to do with it, or twice by the same one.
-    pub fn write_changed(&self, names: &[String]) -> Res<()> { self.write_these(Some(names)) }
-    fn held(&self) -> Res<std::sync::MutexGuard<'_, std::collections::HashSet<String>>> { self.held.lock().map_err(|_| Fault("the store is not usable any more".into())) }
-    fn write_these(&self, mut only: Option<&[String]>) -> Res<()> {
-        for _ in 0..2 { // a second time when reading one brought up another
-            let mut read = false;
-            for name in self.waiting()? {
-                if only.is_some_and(|l| !l.contains(&name)) || self.held()?.contains(&name) { continue; }
-                let _one = self.writing.lock().map_err(|_| Fault("the store is not usable any more".into()))?; // never an older version over a newer one
-                match self.write_one(&name) {
-                    Ok(r) => read |= r,
-                    Err(e) => { self.held()?.insert(name.clone()); log::line(&format!("the old file for {name} could not be written now, it is tried again: {e}")); }
+    pub fn write_old(&self) -> Res<()> {
+        let _one = self.writing.lock().map_err(|_| Fault("the store is not usable any more".into()))?; // never an older version over a newer one
+        for name in self.waiting()? {
+            let mark = || self.marks.lock().map(|m| m.get(&name).copied().unwrap_or_default()).unwrap_or_default();
+            let before = mark();
+            let done = match name.strip_prefix("chats/") { Some(id) => self.write_chat(id), None if name == "memory.json" => self.write_memory(), None => self.write_gallery() };
+            match done {
+                Ok(stamps) => {
+                    let c = self.db()?;
+                    if mark() != before { continue; } // changed meanwhile: whoever changed it writes it again
+                    for (n, s) in stamps { old::saw(&c, &n, &s)?; }
+                    c.execute("UPDATE old_files SET stale = 0 WHERE name = ?1", [&name])?;
                 }
+                Err(e) => log::line(&format!("the old file for {name} could not be written now, it is tried again: {e}")),
             }
-            if !read { break; }
-            only = None;
         }
         Ok(())
-    }
-    /// True: somebody else had written to it, so it was read in first.
-    fn write_one(&self, name: &str) -> Res<bool> {
-        let read = self.not_read_yet(name)?;
-        if read {
-            let part = if name.starts_with("chats/") { self.look_at_chats()? } else if name == "memory.json" { self.look_at_memory()? } else { self.look_at_gallery()? };
-            for t in part.problems { log::line(&format!("{}: {t}", part.what)); }
-        }
-        if !self.waiting()?.iter().any(|n| n == name) { return Ok(read); }
-        let mark = || self.marks.lock().map(|m| m.get(name).copied().unwrap_or_default()).unwrap_or_default();
-        let before = mark();
-        let stamps = match name.strip_prefix("chats/") { Some(id) => self.write_chat(id), None if name == "memory.json" => self.write_memory(), None => self.write_gallery() }?;
-        let c = self.db()?;
-        if mark() != before { // changed meanwhile: whoever changed it writes it again, and has to know that this file is ours
-            for (n, s) in stamps { c.execute("INSERT INTO old_files(name, stamp) VALUES(?1, ?2) ON CONFLICT(name) DO UPDATE SET stamp = excluded.stamp", (&n, &s))?; }
-            return Ok(read);
-        }
-        for (n, s) in stamps { old::saw(&c, &n, &s)?; }
-        c.execute("UPDATE old_files SET stale = 0 WHERE name = ?1", [name])?;
-        Ok(read)
-    }
-    /// This old file is not as the store last read or wrote it: what is new in it must come in before anything is written over it.
-    fn not_read_yet(&self, name: &str) -> Res<bool> {
-        let (chats, studio) = (&self.places.chats, &self.places.studio);
-        let files = match name.strip_prefix("chats/") {
-            Some(id) => { let live = chats.join(format!("{id}.json")); if old::stamp(&live)?.is_some() { vec![(name.to_string(), live)] } else { vec![(format!("{name} deleted"), chats.join(".trash").join(format!("{id}.json")))] } }
-            None if name == "memory.json" => vec![(name.to_string(), chats.join(name))],
-            None => ["gallery.jsonl", "deleted.jsonl"].iter().map(|n| (n.to_string(), studio.join(n))).collect(),
-        };
-        for (n, p) in files { if let Some(s) = old::stamp(&p)? && old::seen(&*self.db()?, &n)?.as_deref() != Some(&s) { return Ok(true); } }
-        Ok(false)
     }
     fn write_chat(&self, id: &str) -> Res<Vec<(String, String)>> {
         let (live, trash) = (self.places.chats.join(format!("{id}.json")), self.places.chats.join(".trash").join(format!("{id}.json")));

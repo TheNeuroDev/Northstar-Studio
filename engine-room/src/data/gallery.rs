@@ -110,7 +110,7 @@ impl Data {
             }
             gone.push(want.clone());
         }
-        self.write_changed(&["gallery.jsonl".into()])?;
+        self.write_old()?;
         Ok((gone, stay))
     }
     /// Its files into the trash, with today's date. Those that are there already are fine.
@@ -126,7 +126,7 @@ impl Data {
     /// Undo, and "restore" in Recently deleted. Every entry goes back to its old place in the list. The ones that came back.
     pub fn restore(&self, kind: &str, ids: &[String]) -> Res<Vec<String>> {
         let table = match kind { "gallery" | "chats" | "memory" => kind, _ => return Ok(Vec::new()) };
-        let (mut back, mut names) = (Vec::new(), Vec::new());
+        let mut back = Vec::new();
         for want in ids {
             let mut c = self.db()?;
             let live = c.query_row(&format!("SELECT 1 FROM {table} g WHERE owner = ?1 AND id = ?2 AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = '{table}' AND item = g.n)"), (ME, want), |_| Ok(())).optional()?.is_some();
@@ -138,14 +138,12 @@ impl Data {
             for (f, t) in &list { if t.exists() && !f.exists() { move_file(t, f)?; } }
             let t = c.transaction()?;
             t.execute("DELETE FROM deleted WHERE kind = ?1 AND item = ?2", (kind, n))?;
-            let name = match kind { "chats" => format!("chats/{want}"), "memory" => "memory.json".into(), _ => "gallery.jsonl".into() };
-            self.behind(&t, &name)?;
-            names.push(name);
+            self.behind(&t, &match kind { "chats" => format!("chats/{want}"), "memory" => "memory.json".into(), _ => "gallery.jsonl".into() })?;
             t.commit()?;
             if kind == "chats" { self.came_back(want)?; }
             back.push(want.clone());
         }
-        self.write_changed(&names)?;
+        self.write_old()?;
         Ok(back)
     }
     /// What waits in Recently deleted, the newest first.
