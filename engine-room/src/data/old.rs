@@ -13,7 +13,7 @@ use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}};
 pub struct Look { pub parts: Vec<Part> }
 #[derive(Default, Debug)]
 pub struct Part { pub what: &'static str, pub found: usize, pub taken: usize, pub problems: Vec<String>,
-    /// Files that lie there too and are not Northstar's own: copies of a sync program, for example. Nothing reads them, the report names them.
+    /// Files that lie there too and that Northstar can't open: copies of a sync program, for example. The report names them.
     pub left: Vec<String> }
 
 /// Date and size. None: it is not there.
