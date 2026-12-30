@@ -1,118 +1,29 @@
-# Builds the engine room (engine-room\, the Rust program every request goes through) on Windows and on a Mac, and runs its
-# tests there. The program itself is kept with each run: scripts\engine-room.ps1 fetches it from the newest run on main.
 name: Engine room
-
 on:
-  pull_request:
-    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', '.github/workflows/engine-room.yml']
   push:
-    branches: [main, 'ci/**']
-  workflow_dispatch:
-
+    branches: ['ci/**']
 permissions:
   contents: read
-
-concurrency:
-  group: engine-room-${{ github.ref }}
-  cancel-in-progress: true
-
 defaults:
   run:
     working-directory: engine-room
-
 jobs:
   build:
-    name: Build and test (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Windows, os: windows-latest, exe: northstar.exe }
-          - { name: Mac, os: macos-latest, exe: northstar }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    name: One test many times (Mac)
+    runs-on: macos-latest
+    timeout-minutes: 25
     env:
       CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # rust-toolchain.toml says which version; rustup is on both images.
-      - name: Rust
-        shell: bash
+      - shell: bash
         run: rustup show active-toolchain || rustup toolchain install
-
-      - name: Check the code
-        shell: bash
-        run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Its own tests
-        shell: bash
-        run: cargo test --locked -- --show-output
-
-      - name: Build
-        shell: bash
+      - shell: bash
         run: |
-          cargo build --locked --release
-          mkdir ../built && cp "target/release/${{ matrix.exe }}" ../built/
-          cd ../built && ./${{ matrix.exe }} version && ls -l
-          (sha256sum ${{ matrix.exe }} || shasum -a 256 ${{ matrix.exe }}) > SHA256SUMS.txt
-
-      # Real accounts and a real Windows service: what a pretend caller can't show.
-      - name: Who may come in
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
-
-      # Today's gateway with the program in front of it: everything the page may count on, Voice Control's key, a slow
-      # device, and what happens when either of the two stops.
-      - name: In front of today's gateway
-        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}   # one failed test hides no other
-        shell: powershell
-        run: |
-          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
-          npm install --prefix "$env:TEMP\northstar-e2e" playwright-core@1 --no-audit --no-fund --loglevel=error; $env:NODE_PATH = "$env:TEMP\northstar-e2e\node_modules"   # the measuring kit opens the real page
-          $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path; $bad = 0
-          foreach ($t in 'door_test', 'door_switch_test', 'contract_test', 'voice_control_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
-          exit $bad
-
-      # The same with your data in the store: everything the page may count on once more, then the move, the way back and forward
-      # again with made-up data, as on a real computer.
-      - name: With the data in the store
-        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
-        shell: powershell
-        run: |
-          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path; $bad = 0
-          "== data_switch_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_switch_test.ps1; if ($LASTEXITCODE) { "== FAIL data_switch_test ($LASTEXITCODE)"; $bad++ }
-          $env:NORTHSTAR_TEST_DATA = 'new'
-          foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
-          exit $bad
-
-      # The same with the engines too, made-up ones: the gateway's side of it, the page's addresses, then the switch and its way back
-      # from every state, as on a real computer.
-      - name: With the engines at the front door
-        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
-        shell: powershell
-        run: |
-          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path; $env:NORTHSTAR_TEST_STANDIN = (Resolve-Path target\debug\examples\stand_in.exe).Path; $bad = 0
-          foreach ($t in 'engine_bridge_test', 'engines_switch_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
-          $env:NORTHSTAR_TEST_DATA = 'new'; $env:NORTHSTAR_TEST_ENGINES = 'new'
-          foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
-          exit $bad
-
-      # The way back from every state it can start in: 42 of them, each with something new on both sides.
-      - name: The way back from every state
-        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
-        shell: powershell
-        run: |
-          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path
-          powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_back_test.ps1; exit $LASTEXITCODE
-
-      - name: Keep the program
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: northstar-${{ matrix.name }}
-          path: built/
-          if-no-files-found: error
-          retention-days: 90
+          cargo build --locked --example stand_in && B=$(cargo test --locked --no-run --test engines 2>&1 | grep Executable | sed 's/.*(\(.*\))/\1/')
+          mkdir out; for i in $(seq 1 15); do for k in 1 2 3 4; do $B an_answer_goes_on --nocapture > out/$i-$k.log 2>&1 & done; wait; done
+          grep -h "test result" out/*.log | cut -c1-40 | sort | uniq -c
+          grep -hoE "hung up at [0-9]+: .*|gone at the head: .*" out/*.log | sort | uniq -c
+          for f in $(grep -l "FAILED" out/*.log | head -4); do echo "=== $f"; cat $f; done

@@ -209,6 +209,7 @@ async fn an_answer_goes_on_without_the_page() {
     m.post("/gw/llm/stop", json!({ "id": "s_cccccccccc" })).await;
     assert!(m.stream("s_cccccccccc", 0).await.last().unwrap().ends_with("[DONE]"));
     for _ in 0..200 { if m.did("hung up") >= 2 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let l: Vec<String> = m.r.log().iter().map(|l| l.chars().take(90).collect()).collect(); println!("LOG {l:#?}\nDOOR {}", m.log());
     assert!(m.did("hung up") >= 2, "the model was told to stop");
     // A crash in the middle: what was written is kept, and says so.
     begin(&m, "s_dddddddddd", "c_chat0002").await;

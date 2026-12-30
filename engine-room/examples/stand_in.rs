@@ -75,11 +75,11 @@ fn talk(me: &Me, w: &mut TcpStream, ask: &Value) -> std::io::Result<()> {
     me.note("answers");
     let (n, each) = (me.ms("words", 5), me.ms("word_ms", 20));
     if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": "a title" } }] })); }
-    write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")?;
+    if let Err(e) = write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n") { me.note(&format!("gone at the head: {e}")); return Err(e); }
     let mut chunk = |t: String| -> std::io::Result<()> { write!(w, "{:x}\r\n{t}\r\n", t.len())?; w.flush() };
     for i in 0..n {
         if i == 2 { me.dies("answer"); }
-        if let Err(e) = chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": format!("word{i} ") } }] }))) { me.note("hung up"); return Err(e); }
+        if let Err(e) = chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": format!("word{i} ") } }] }))) { me.note(&format!("hung up at {i}: {e}")); return Err(e); }
         std::thread::sleep(Duration::from_millis(each));
     }
     chunk("data: [DONE]\n\n".into())?;
