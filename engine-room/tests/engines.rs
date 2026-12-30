@@ -97,6 +97,8 @@ async fn todays_page_makes_everything_without_asking_twice() {
     let m = room(json!({ "job_ms": 100 })).await;
     let s = m.get("/gw/status").await.1;
     assert_eq!((&s["engine"], &s["ready"], &s["queue"], &s["installed"]["image"], &s["busy"], &s["chat_model"], &s["switching"]), (&json!("off"), &json!(false), &json!(true), &json!(true), &json!(1), &json!("Made up"), &Value::Null));
+    // How much of the card's memory is used: null where nothing can say it, and never missing.
+    for p in ["/gw/status", "/api/v1/engines"] { let v = m.get(p).await.1; assert!(v.get("memory").is_some_and(|x| x.is_null() || (x["used"].as_u64() <= x["total"].as_u64() && x["total"].is_u64())), "{p}: {v}"); }
     // No engine runs, and none was asked for first (review problems 17 and 21).
     let (c, a) = m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-meta", r#"{"model":"FINE","mode":"create","profile":"fine","parent":null}"#)], picture("one")).await;
     assert_eq!((c, &a["status"]), (202, &json!("queued")), "{a}");

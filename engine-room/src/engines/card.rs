@@ -2,6 +2,7 @@
 //! (desktop\gw\gpu.ps1 there). A new kind of card is a new line in them.
 use crate::platform::{self, Adapter};
 use serde_json::{Value, json};
+use std::{sync::{Arc, Mutex, OnceLock}, time::{Duration, Instant}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vendor {
@@ -92,8 +93,36 @@ impl Nvidia {
     pub fn cards(&self) -> Vec<Nv> {
         (0..self.0.device_count().unwrap_or(0)).filter_map(|i| { let d = self.0.device_by_index(i).ok()?; Some(Nv { uuid: d.uuid().ok()?, name: d.name().unwrap_or_default(), memory: d.memory_info().map_or(0, |m| m.total) }) }).collect()
     }
+    /// What is used of this card's memory, by all programs together, and all it has.
+    pub fn memory(&self, uuid: &str) -> Option<(u64, u64)> { let m = if uuid.is_empty() { self.0.device_by_index(0) } else { self.0.device_by_uuid(uuid) }.ok()?.memory_info().ok()?; Some((m.used, m.total)) }
     /// What this card says it draws right now. Never a guess: a card that doesn't say gives nothing.
     pub fn watts(&self, uuid: &str) -> Option<f64> { self.0.device_by_uuid(uuid).ok()?.power_usage().ok().map(|mw| f64::from(mw) / 1000.0) }
+}
+/// How much of the card's memory is used, and how much it has, in bytes. None: it can't say right now, or there is no card.
+pub type Bytes = Option<(u64, u64)>;
+pub type Look = Box<dyn Fn() -> Bytes + Send + Sync>;
+/// Asks NVIDIA's own meter, else Windows' counters.
+pub fn look(card: &Card, nvidia: Option<Arc<Nvidia>>) -> Option<Look> {
+    let (uuid, name) = (card.uuid.clone(), card.name.clone());
+    match card.vendor { Vendor::None => None, Vendor::Nvidia => Some(Box::new(move || nvidia.as_ref().and_then(|n| n.memory(&uuid)).or_else(|| platform::card_in_use(&name)))), Vendor::Amd => Some(Box::new(move || platform::card_in_use(&name))) }
+}
+/// The card's memory for everybody who asks. The card itself is asked at most every two seconds.
+#[derive(Default)]
+pub struct InUse { look: OnceLock<Look>, last: Mutex<Option<(Instant, Bytes)>> }
+impl InUse {
+    pub fn set(&self, l: Look) { let _ = self.look.set(l); }
+    /// What the card says this very moment. It can take some milliseconds, so not in a task that others wait for.
+    pub fn fresh(&self) -> Bytes {
+        let r = self.look.get().and_then(|l| l()).filter(|(used, all)| *all > 0 && used <= all);
+        if let Ok(mut l) = self.last.lock() { *l = Some((Instant::now(), r)); }
+        r
+    }
+    pub fn now(&self) -> Bytes {
+        if let Ok(l) = self.last.lock() && let Some((t, r)) = *l && t.elapsed() < Duration::from_secs(2) { return r; }
+        self.fresh()
+    }
+    /// For the page: {"used": bytes, "total": bytes}, or null.
+    pub fn write(&self) -> Value { self.now().map_or(Value::Null, |(used, total)| json!({ "used": used, "total": total })) }
 }
 /// Looks once at a start: a card doesn't change while the computer is on.
 pub fn find(nvidia: Option<&Nvidia>, settings: &Value) -> Card {
@@ -125,6 +154,22 @@ mod tests {
             (vec![big.clone()], vec![n("Big", 16)], "none", "", (Vendor::None, "")),
             (vec![big.clone()], vec![n("Big", 16)], "a slip", "", (Vendor::Nvidia, "Big")),
         ] { let c = choose(&seen, &nv, want, name); assert_eq!((c.vendor, c.name.as_str()), expect, "{seen:?} {nv:?} {want} {name}"); }
+    }
+    /// Review problem: the page showed nothing for a card without NVIDIA's meter. Now whoever can say it is asked, and not too often.
+    #[test]
+    fn memory_in_use() {
+        use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+        let m = InUse::default();
+        assert_eq!((m.now(), m.write()), (None, Value::Null));
+        let n = Arc::new(AtomicU64::new(0));
+        let (i, asked) = (InUse::default(), n.clone());
+        i.set(Box::new(move || { let n = asked.fetch_add(1, SeqCst); Some((n * GB, 2 * GB)) }));
+        assert_eq!((i.now(), i.now(), n.load(SeqCst)), (Some((0, 2 * GB)), Some((0, 2 * GB)), 1));
+        assert_eq!((i.fresh(), i.write()), (Some((GB, 2 * GB)), json!({ "used": GB, "total": 2 * GB })));
+        i.fresh();
+        assert_eq!(i.fresh(), None, "more used than there is: a slip of the driver, not shown");
+        assert!(look(&choose(&[], &[], "none", ""), None).is_none());
+        assert!(look(&choose(&[a("1002", "Red", 12)], &[], "", ""), None).is_some_and(|l| cfg!(windows) || l().is_none()));
     }
     #[test]
     fn the_engine_sees_one_card_only() {

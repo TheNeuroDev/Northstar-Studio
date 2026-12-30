@@ -217,11 +217,12 @@ async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str
     if a.beside.is_none() { let r = a.root.clone(); tokio::task::spawn_blocking(move || engines::old::clear(&r)).await.map_err(|e| e.to_string())??; }
     let (l, inside) = engines::inside::open(&a.root, a.beside.is_none(), key).await?;
     let cfg = s.config("northstar.json");
-    let (card, watts) = tokio::task::spawn_blocking(move || {
-        let nv = engines::card::Nvidia::open();
-        let card = engines::card::find(nv.as_ref(), &cfg);
+    let (card, watts, look) = tokio::task::spawn_blocking(move || {
+        let nv = engines::card::Nvidia::open().map(Arc::new);
+        let card = engines::card::find(nv.as_deref(), &cfg);
+        let look = engines::card::look(&card, nv.clone());
         let watts = nv.filter(|_| card.vendor == engines::card::Vendor::Nvidia).map(|n| { let id = card.uuid.clone(); Arc::new(move || n.watts(&id)) as engines::power::Watts });
-        (card, watts)
+        (card, watts, look)
     }).await.map_err(|e| e.to_string())?;
     log::line(&format!("the engines run on {}", card.write()));
     let mut http = HttpConnector::new();
@@ -230,6 +231,7 @@ async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str
     let http = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(0).build(http); // a connection for each question: an engine may close one it has answered on just as the next question goes out, and what was asked can't be sent twice
     let open = gateway::code_opener(a.root.clone(), inside.model(), inside.key.clone());
     let (e, heard) = engines::Engines::start(a.root.clone(), data, http, card, watts, open).map_err(|e| e.0)?;
+    if let Some(l) = look { e.memory.set(l); }
     Ok((e, inside, l, heard))
 }
 /// What was made or went wrong goes to the old gateway: it sends the pings to the phone, and ends Clip and 3D models.

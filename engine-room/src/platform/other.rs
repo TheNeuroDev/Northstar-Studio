@@ -31,6 +31,13 @@ impl Group {
 }
 impl Drop for Group { fn drop(&mut self) { self.end(); } }
 pub fn adapters() -> Vec<Adapter> { Vec::new() }
+pub fn card_in_use(_: &str) -> Option<(u64, u64)> { None }
+/// This computer's memory in bytes: what programs can have right now, and all of it. On a Mac: comes with the Mac version.
+pub fn ram() -> Option<(u64, u64)> {
+    let t = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let of = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()).map(|k| k * 1024);
+    Some((of("MemAvailable:")?, of("MemTotal:")?))
+}
 /// The computer doesn't go to sleep by itself while this lives: comes with the Mac version.
 pub struct Awake;
 impl Awake { pub fn new(_: &str) -> Option<Awake> { None } }
