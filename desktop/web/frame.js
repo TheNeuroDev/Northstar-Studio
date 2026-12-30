@@ -92,7 +92,8 @@ function settle() { clearTimeout(soon); soon = setTimeout(() => {
   else if (n < steps.n) { moving = true; history.back(); }   // closed by hand: its step goes too
 }, 60); }
 addEventListener('popstate', e => {
-  const st = e.state || { at: (location.hash.slice(1) || shows.view), n: 0 }; moving = false; steps = st;
+  const st = e.state || { at: (location.hash.slice(1) || shows.view), n: 0 }, own = moving; moving = false; steps = st;
+  if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
   if (open() > st.n) { for (let i = open() - st.n; i > 0; i--) { if (over.length) over.at(-1).close(); else api?.back(); } }
   else if (NAMES[st.at] && st.at !== shows.view && st.at !== shows.part) go(st.at, { back: true });
   settle();

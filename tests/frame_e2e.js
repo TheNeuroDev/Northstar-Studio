@@ -77,7 +77,7 @@ const PARTS = {
       ok('the window title says where you are', (await p.title()).startsWith('Manage') || await p.title() === 'Northstar');
       await go(p, 'studio'); await until('Studio again, Manage closed', async () => await at() === 'studio' && !(await old().locator('dialog[open]').count()));
       await p.click('#tabs [data-k="music"]'); await until('Studio\'s tabs are in the bar and work', () => old().locator('#modes [data-mode="music"][aria-selected="true"]').count());
-      await go(p, 'code'); await old().locator('text=demo').first().click(); await until('a project\'s views are in the bar', () => p.locator('#tabs button').count().then(n => n > 1)); await shot(name + '-project');
+      await go(p, 'code'); await old().locator('#codeView >> text=demo').first().click(); await until('a project\'s views are in the bar', () => p.locator('#tabs button').count().then(n => n > 1)); await shot(name + '-project');
       await old().evaluate(() => { document.querySelector('#codeFrame, .code-frame iframe, iframe').dataset.mine = 'yes'; });
       await go(p, 'chat'); await until('away from Code', async () => await at() === 'chat'); await go(p, 'code'); await until('back in Code', async () => await at() === 'code');
       ok('the project is as it was left', await old().evaluate(() => !!document.querySelector('iframe[data-mine]')));
@@ -94,9 +94,13 @@ const PARTS = {
       await go(p, 'manage'); await until('Manage opens', () => inside('#modelsSheet[open]')); await wait(150); await p.goBack(); await until('Back closes Manage', async () => !(await inside('#modelsSheet[open]')) && await at() === 'chat'); await wait(150);
       const before = (await where()).state; await p.click('#statusBtn'); await until('Status', open); await wait(150); await p.click('#status .sheet-head .ib'); await until('closed by its cross', async () => !(await open())); await wait(200);
       ok('closed by hand leaves no empty step', JSON.stringify((await where()).state) === JSON.stringify(before), [before, await where()]);
+      // On a slow phone the next press comes while the step of what was just closed is still being taken back.
+      const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await wait(500); };
+      await during('#actBtn'); ok('Activity, opened at that moment, stays open', await p.locator('#activity[open]').count() === 1); await p.goBack(); await until('and Back closes it', async () => !(await open()) && await at() === 'chat'); await wait(200);
+      await during('[data-go="studio"]'); ok('and Studio, chosen at that moment, stays', await at() === 'studio', await where()); await p.goBack(); await until('and Back is Chat', async () => await at() === 'chat'); await wait(200);
       await go(p, 'gallery'); await until('Gallery', async () => await at() === 'gallery'); await wait(200);
       await old().locator('#archive img').first().click(); await until('a picture opens over all', async () => await inside('#lb[open]') && !(await p.locator('#bar').isVisible())); await wait(150); await p.goBack(); await until('Back closes the picture', async () => !(await inside('#lb[open]')) && await p.locator('#bar').isVisible() && ['gallery', 'studio'].includes(await at())); await wait(150);
-      await go(p, 'code'); await until('Code', async () => await at() === 'code'); await old().locator('text=demo').first().click(); await until('a project', () => inside('#codeView[data-state="workspace"]')); await wait(200); await p.goBack(); await until('Back leaves the project, not Code', async () => await inside('#codeView:not([data-state="workspace"])') && await at() === 'code');
+      await go(p, 'code'); await until('Code', async () => await at() === 'code'); await old().locator('#codeView >> text=demo').first().click(); await until('a project', () => inside('#codeView[data-state="workspace"]')); await wait(200); await p.goBack(); await until('Back leaves the project, not Code', async () => await inside('#codeView:not([data-state="workspace"])') && await at() === 'code');
       await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); ok('a reload stays in the section', await at() === 'code', await where());
       await wait(200); await p.goBack(); await until('and Back still works after it', async () => await at() !== 'code');
     });
