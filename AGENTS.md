@@ -237,7 +237,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 
 | Area | Page script (`desktop\web\`) | Styles | Gateway (`desktop\gw\` unless noted) |
 |---|---|---|---|
-| Shared basics: `$`/`el`/`svg`, icons, models & modes, settings, `req`/`post`, state, helpers | `core.js` | `base.css` | `gateway.ps1` (setup, paths, main loop), `http.ps1` (Send, files, waits, proxy) |
+| Shared basics: `$`/`el`/`svg`, icons, models & modes, settings, `req`/`post`, state, helpers, arrow keys in tabs, menus and pick lists (`pickTab`, `popUp`), Windows high contrast (one block at the end of `base.css`) | `core.js` | `base.css` | `gateway.ps1` (setup, paths, main loop), `http.ps1` (Send, files, waits, proxy) |
 | Engine status pill, GPU switching, GPU notices | `status.js` | `base.css` | `engines.ps1`, `..\mode.ps1` (starts/stops engines), `..\llm-config.ps1` (Chat/Code model) |
 | Studio composer, sources, voices, Run, Clip upload, background jobs | `studio.js` | `base.css`, `studio.css` | `tasks.ps1` (upscale/voice/music), `gallery.ps1` (image jobs) |
 | Stage, audio cards, remix, Archive grid + select, clip library, viewer | `archive.js` | `studio.css`, `select.css`, `clip.css` | `gallery.ps1`, `routes.ps1` (`/gw/delete`, `/gw/restore`, trash) |
