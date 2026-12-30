@@ -31,6 +31,8 @@ function gateway(S) {
     }
     if (p === '/gw/models') return json({ llm: { dir: '', files: S.files }, image: { dir: '', folders: [], files: [] }, free: 300 * GB, storage: [], engines: [], downloads: S.downloads });
     if (p === '/gw/models/use') { const l = body.role === 'chat' ? 'Chat' : 'Code'; for (const f of S.files) { f.used = f.used.filter(x => x !== l); if (f.path === body.path) f.used.push(l); } return json({ ok: true, name: body.path }); }
+    // The first check answers an empty 200 (a cut-off or dropped answer reads as null in the page): it must not crash.
+    if (p === '/gw/models/fit' && !S.fitTries++) return new Promise(res => setTimeout(res, 700)).then(() => route.fulfill({ status: 200, contentType: 'application/json', body: '' }));
     if (p === '/gw/models/fit') return new Promise(res => setTimeout(res, 700)).then(() => json({ installed: true, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 }, models: [
       { name: 'org/Old-70B', params: '70B', params_b: 70, fit: 'marginal', run: 'cpu_offload', score: 50, tps: 2, date: '2020-01-01', caps: [], repos: ['a/Old-70B-GGUF'], quant: 'Q2_K' },
       { name: 'org/New-35B-A3B-Example', params: '35B', params_b: 35, moe: true, fit: 'good', run: 'moe_offload', score: 70, quality: 62, tps: 8, date: new Date().toISOString().slice(0, 10), caps: [], repos: ['a/New-35B-GGUF'], quant: 'Q4_K_M' },
@@ -90,7 +92,7 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, noVoiceEngine: sz === 'phone', sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
+    const S = { first: true, fitTries: 0, noVoiceEngine: sz === 'phone', sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
       ts: { here: true, admin: false, state: 'none', name: 'DESKTOP-TEST', host: 'desktop-test.example-tailnet.ts.net', shared: false, funnel: false, address: '', devices: [], busy: '', authUrl: '', consentUrl: '', error: '' },
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
@@ -150,7 +152,13 @@ function gateway(S) {
     ok(sent('/gw/setup/remove')[0].key === 'music' && /Not installed/.test(await page.textContent('[data-part="music"]')) && !(await page.locator('[data-part="music"] .wc-rm').count()), `${sz}: the second tap removes it and the list updates`); await next(); await page.waitForTimeout(150);
     ok(/Pick your Chat and Code model/.test(await page.textContent('#wcTitle')) && /Studio's pictures, video, music and voice get their own models in the next step/.test(await page.textContent('.wc-note')), `${sz}: the model step says it is the Chat and Code model, apart from Studio's`);
     ok(await page.isVisible('.fit-scan .fit-dial') && /Checking what fits this computer/.test(await page.textContent('.fit-scan')), `${sz}: while it checks, a moving dial and a large line say so`);
-    await shot('3-model-checking'); await page.waitForSelector('.fit-row');
+    await shot('3-model-checking'); await page.waitForSelector('.fit-fail');
+    const fail = await page.textContent('.fit-fail');
+    ok(/Couldn't check what fits this computer/.test(fail) && /empty or cut off/.test(fail) && /More ways to add a model/.test(fail) && !/null|res\.installed/.test(fail) && !errs.length,
+      `${sz}: an empty answer says the check didn't finish and how to pick yourself, no crash (${errs.join(' | ') || 'no page errors'})`);
+    await shot('3-model-failed');
+    await page.click('.fit-fail button:has-text("Try again")'); await page.waitForSelector('.fit-row');
+    ok(S.fitTries === 2 && !(await page.locator('.fit-fail').count()), `${sz}: Try again asks again and shows the picks`);
     const fitHeads = await page.locator('.fit-row b').allTextContents(), fitRows = await page.locator('.fit-row').allTextContents();
     ok(fitHeads.join('|') === 'Best for this computer · Fast|Stronger, slower · Slow|Also good · Fast' && /Fresh-9B/.test(fitRows[0]) && /Dense-32B/.test(fitRows[1]) && /New-35B Example/.test(fitRows[2]) && !/Old-70B|Squeezed/.test(fitRows.join()),
       `${sz}: plain picks: a newer 9B that fits beats bigger ones that spill into RAM or are squeezed to Q2, and the stronger, slower one is still offered (${fitHeads.join('|')})`);
