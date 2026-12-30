@@ -17,7 +17,7 @@ function JsonBody($obj) { return (New-Object System.Net.Http.StringContent($Json
 function Log($t) { "  log: $t" | Out-Host }
 $Quick = New-Object System.Net.Http.HttpClient; $Quick.Timeout = [TimeSpan]::FromSeconds(2)
 $Tasks = @{}; $EnergySync = @{ on = $true }; $SpeechStart = @{ error = $null }; $Code = 'http://127.0.0.1:1'
-function Get-LlmCfg($r) { $r }; function Get-LlmSig($c) { "sig-$c" }; function Ping($u) { 0 }
+function Get-LlmCfg($r) { $r }; function Get-LlmSig($c) { "sig-$c" }; function Ping($u) { 0 }; function Get-OwnProcess($n) { @() }
 function AgentJob-Fail($j, $m) { $j.stage = 'returning'; $j.error = $m }; function AgentJob-Done($j, $rels) { $j.files = $rels; $j.stage = 'returning' }
 $script:bad = 0
 function T($n, $c, $got = '') { if ($c) { "  ok   $n" } else { "  FAIL $n   $got"; $script:bad++ } }
