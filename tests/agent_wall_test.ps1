@@ -98,7 +98,7 @@ Check 'setting it up again repairs it' ($code -eq 0 -and (Wall).state -eq 'ok')
 Stop-Process -Id $gw.Id -Force
 $sid = (Get-LocalUser NorthstarAgent).SID.Value
 Run "$eng\tools\uninstall.ps1" @('-Yes')
-$left = @(foreach ($d in 'C:\', 'D:\', 'N:\', 'C:\Users\Public', 'C:\Other stuff', 'C:\Northstar') { if ((Get-Acl -LiteralPath $d).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $sid }) { $d } })
+$left = @(foreach ($d in 'C:\', 'D:\', 'N:\', $env:PUBLIC, 'C:\Other stuff', 'C:\Northstar') { if ((Get-Acl -LiteralPath $d).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $sid }) { $d } })
 Check "no rule for the agent is left$(if ($left) { ': ' + ($left -join ', ') })" (-not $left -and -not (Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue))
 
 ''; '== Northstar on another drive'
