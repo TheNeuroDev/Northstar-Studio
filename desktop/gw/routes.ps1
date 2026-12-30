@@ -46,7 +46,7 @@ function Handle($ctx) {
         $mf = $Json.DeserializeObject([IO.File]::ReadAllText("$Web\manifest.webmanifest")); $mf['name'] = "$($Brand.appName) Studio"; $mf['short_name'] = $Brand.shortName
         Send $ctx 200 ($Utf8.GetBytes($Json.Serialize($mf))) 'application/manifest+json' 'no-cache'; return
     }
-    if ($m -eq 'GET' -and $path -match '^/(apple-touch-icon\.png|icon-\d+\.png|favicon\.ico|icon\.svg)$') {
+    if ($m -eq 'GET' -and $path -match '^/(apple-touch-icon\.png|icon-\d+\.png|startup-\d+x\d+\.png|favicon\.ico|icon\.svg)$') {
         Send-File $ctx "$Web$($path -replace '/', '\')" 'public, max-age=86400'; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/ui.js') { Send $ctx 200 ($Utf8.GetBytes('window.NORTHSTAR_UI = ' + (ConvertTo-Json -InputObject (Get-PageConfig) -Depth 12 -Compress) + ';')) 'text/javascript; charset=utf-8'; return }

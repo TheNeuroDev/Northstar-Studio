@@ -34,16 +34,13 @@ img { display: block; max-width: 100%; }
   70% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(380px) scaleX(1); } }
 html.away *, html.away *::before, html.away *::after { animation-play-state: paused !important; }   /* page hidden (archive.js) */
 
-/* The loading screen (index.html #splash): a star in your color on the page's own star field, the rest of the page hidden.
+/* The loading screen (#splash). Its look is inside index.html, so it is there before this file is; here is how it ends.
    main.js ends it once the page shows your data; without it (a script that failed) it ends by itself after 15 seconds. */
-.splash { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; animation: splash-out .3s 15s forwards; }
-.splash svg { width: 72px; height: 72px; fill: var(--rose); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--rose) 75%, transparent)); transform-origin: 50% 45.83%; animation: splash-star 3.6s ease-in-out infinite; }   /* the star's middle is at 12,11 of its 24 by 24 box */
-.splash:not(.done) ~ * { animation: splash-hold 1ms 15s backwards; }
-.splash.done { display: none; }
+.splash { animation: splash-out .3s 15s forwards; }
+.splash:not(.done) ~ * { animation: splash-show 1ms 15s forwards; }
 .splash.done ~ .shell { animation: fade .3s var(--ease); }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
-@keyframes splash-hold { from { visibility: hidden; } to { visibility: hidden; } }
-@keyframes splash-star { 0%, 50%, 100% { transform: none; opacity: 1; } 25% { transform: rotate(45deg) scale(.86); opacity: .65; } 75% { transform: rotate(-45deg) scale(.86); opacity: .65; } }   /* right, center, left, center */
+@keyframes splash-show { to { visibility: visible; } }
 
 /* ---------- header ---------- */
 .top.scrolled { border-bottom-color: var(--line); }

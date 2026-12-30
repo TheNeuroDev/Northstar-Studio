@@ -229,6 +229,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 - `desktop\web\index.html` is markup only. Behaviour and styles are split by area into small files (see the code map below); edit those, not inline tags. Order matters: scripts share globals and run in the order `index.html` lists them, and later CSS files win.
 - `fonts.css` holds the fonts (embedded by `scripts\inline-fonts.py`, so no Google requests; kept apart so style changes stay small).
 - The gateway adds `?v=<content hash>` to every script and style link in `index.html` as it sends the page, and those files are then cached for good (`Send-Page`, `Send-Asset` in `gw\http.ps1`). Don't write `?v=` by hand; a changed file gets a new hash by itself. It also puts the page's settings (`window.NORTHSTAR_UI`, in place of the `/gw/ui.js` link) and your color (on `<html>`) into the page, so the first paint is already right; the loading star (`#splash`) stays until `main.js` has the first data.
+- The opening star (`#splash`) has its look inside `index.html`, and the stylesheets come after it in the body: the browser draws the star without waiting for them. Keep them there, not in the head; `base.css` only says how the star ends. `tests\page_start_e2e.js` checks it.
 
 ### Code map (read this first, then open only the file you need)
 

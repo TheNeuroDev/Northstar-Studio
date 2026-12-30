@@ -1,7 +1,7 @@
 # App icons, HTTP helpers (Send, Send-File with ranges/ETags), non-blocking waits, request bodies, proxy/relay to engines.
 # Dot-sourced by gateway.ps1 at this point (shares its variables and functions). Map: AGENTS.md "Code map".
 
-# App icons: files in desktop\web (favicon.ico, icon.svg, icon-192/512.png, apple-touch-icon.png), made by
+# App icons: files in desktop\web (favicon.ico, icon.svg, icon-192/512.png, apple-touch-icon.png, startup-WxH.png), made by
 # scripts\make-icon.py with the shortcut icon northstar-icon.ico, so they all match. routes.ps1 serves them.
 
 # ---------------- HTTP helpers ----------------

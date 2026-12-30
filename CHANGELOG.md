@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-30: **The opening star shows sooner.** Its look is inside the page now, and the stylesheets (165 KB) load behind it instead of before it: on a slow connection a first visit shows it after 0.2 seconds instead of 2.2. The page still appears only with its styles in; a stylesheet that doesn't arrive is asked for again. Opened from an iPhone or iPad home screen, a still star stands in while the page is on its way (`startup-*.png`, one per screen size, made by `scripts\make-icon.py`).
 - 2026-12-30: Fix: **a job that waits for the GPU starts on time while the page is in the background.** The page stopped looking for its turn as soon as another tab or window was in front, so a Voice clip queued behind a video started only when the page was touched again. It keeps looking now while something waits (a Studio job, or a Chat or Code message for its model). A locked phone stops the page itself: the notice says so there, and the job starts when you come back.
 - 2026-12-30: Code's home shows **New project** once: the tile in the project list that repeated the large button is gone. With no project yet, the list says so.
 - 2026-12-30: The opening star turns 45 degrees to the right, back, 45 to the left and back, around its own middle.
