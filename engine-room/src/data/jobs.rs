@@ -76,6 +76,15 @@ impl Data {
         let mut q = c.prepare_cached(&format!("SELECT {FIELDS} FROM jobs WHERE owner = ?1 AND state IN ('done', 'failed', 'stopped') AND changed >= ?2 ORDER BY changed DESC, n DESC LIMIT 200"))?;
         Ok(q.query_map((ME, since), job)?.collect::<Result<_, _>>()?)
     }
+    /// For the page: what was made in the last day, and what failed until you put it away. Nothing is kept longer than `prune_jobs` says.
+    pub fn ended_lately(&self) -> Res<Vec<Job>> {
+        let day = now() - DAY;
+        let mut l = self.ended_jobs(now() - 7 * DAY)?;
+        l.retain(|j| j.state == State::Failed || j.changed >= day);
+        Ok(l)
+    }
+    /// Puts the failed ones away. How many there were.
+    pub fn clear_failed(&self) -> Res<usize> { Ok(self.db()?.execute("DELETE FROM jobs WHERE owner = ?1 AND state = 'failed'", [ME])?) }
     /// Moves an open job on. One that has ended stays as it ended: a late word never brings it back. None then.
     pub fn move_job(&self, id: &str, to: State, change: impl FnOnce(&mut Job)) -> Res<Option<Job>> {
         let mut c = self.db()?;
