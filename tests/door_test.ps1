@@ -19,7 +19,7 @@ $g = $null; $h = $null; $side = $null
 try {
     $g = Start-ScratchGateway 'door'
     if (-not $g.up) { $g.why; Get-Content "$($g.root)\logs\*.log" -ErrorAction SilentlyContinue; exit 1 }
-    $b = $g.base; $behind = "http://127.0.0.1:$($g.port + 1)"; $page = @{ Origin = $b }
+    $b = $g.base; $behind = "http://127.0.0.1:$(([regex]'gateway on (\d+)').Match([IO.File]::ReadAllText("$($g.root)\logs\front-door.log")).Groups[1].Value)"; $page = @{ Origin = $b }
     $v = Ask "$b/api/v1/version"; Say ($v.code -eq 200 -and $v.text -match '"version"') 'the program answers on Northstar''s port' $v.text
     $r = Ask "$b/gw/whoami"; Say ($r.text -match '"who":"owner"') 'this account is the owner' $r.text
     $r = Ask "$b/"; Say ($r.text -match 'window\.NORTHSTAR_UI = \{' -and $r.text -match 'core\.js\?v=[0-9a-f]{12}"') 'the page has its settings inside, and its scripts carry their version'

@@ -128,7 +128,14 @@ async fn run(a: Args) -> Result<(), String> {
     let v4 = v4.map_err(|e| format!("port {}: {e}", a.port))?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
     let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await.ok(); // localhost can mean this one: without it Windows waits first
-    let behind = a.beside.unwrap_or(if port == 1240 { 1241 } else { port.wrapping_add(1).max(1024) });
+    // The gateway behind it gets the next port, or any free one when another program has that.
+    let behind = match a.beside {
+        Some(p) => p,
+        None => {
+            let free = match TcpListener::bind((Ipv4Addr::LOCALHOST, port.checked_add(1).unwrap_or(0))).await { Ok(l) => Ok(l), Err(_) => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await };
+            free.and_then(|l| l.local_addr()).map_err(|e| format!("no port for the gateway: {e}"))?.port()
+        }
+    };
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|e| e.to_string())?;
     let key = sha256_hex(&raw);
