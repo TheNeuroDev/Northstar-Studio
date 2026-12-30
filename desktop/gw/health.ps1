@@ -2,8 +2,8 @@
 # ---------------- Health: is Northstar OK? ----------------
 #   GET /gw/health   read-only, no GPU, cached for 60 s
 #   {status: ok|warn, problems: [plain-English lines], deployed, started, uptime_h, disk_free_gb, errors_24h,
-#    last_errors: [up to 8 log lines], pid: the gateway's process number (tests\northstar_processes.ps1), folders: {MB per folder}, strays: [leftover helper processes], logs: {MB}}
-# The weekly check and tests\smoke.ps1 read it. Log rotation lives here too.
+#    last_errors: [up to 8 log lines], folders: {MB per folder}, strays: [leftover helper processes], logs: {MB}}
+# The weekly check and tests\smoke.ps1 read it. pid is the gateway's own process, for tests\northstar_processes.ps1. Log rotation lives here too.
 $GatewayStarted = Get-Date
 $HealthCache = @{ at = [DateTime]::MinValue; value = $null }
 
