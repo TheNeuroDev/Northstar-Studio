@@ -30,7 +30,7 @@ pub fn get(c: &Connection, file: &str, name: &str) -> Res<Option<Value>> {
     Ok(c.query_row("SELECT value FROM settings WHERE owner = ?1 AND file = ?2 AND name = ?3", (ME, file, name), |r| r.get::<_, String>(0)).optional()?.and_then(|t| json::read(t.as_bytes())).map(|v| v.0))
 }
 /// A file's settings as they were last good, in their order.
-fn last_good(c: &Connection, file: &str) -> Res<Map<String, Value>> {
+pub fn last_good(c: &Connection, file: &str) -> Res<Map<String, Value>> {
     let mut q = c.prepare("SELECT name, value FROM settings WHERE owner = ?1 AND file = ?2 ORDER BY n")?;
     let l = q.query_map((ME, file), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
     Ok(l.into_iter().filter_map(|(n, v)| Some((n, json::read(v.as_bytes())?.0))).collect())

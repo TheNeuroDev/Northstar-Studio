@@ -4,11 +4,11 @@
 //!
 //! Every field of a chat and of a message is kept as it came. Pictures (and other files) inside a message become files of their own, and
 //! are put back when the chat is asked for, so what the page gets is what it once sent.
-use super::{Data, Fault, HERE, ME, Res, at, json};
+use super::{Data, Fault, HERE, ME, Res, at, json, read_file};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
-use std::{io::Write, path::{Path, PathBuf}};
+use std::{io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering::Relaxed}};
 
 /// Stands where a picture was: this, its content's hash, ":" and what came before the content. No page writes such a text; one
 /// that starts like it is kept with one more ":".
@@ -20,14 +20,15 @@ pub const PLACE: &str = "attachments";
 pub fn good_id(id: &str) -> bool { id.strip_prefix("c_").is_some_and(|r| (6..=40).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
 
 struct Picture { hash: String, bytes: usize, file: String }
-struct Message { id: Option<String>, role: Option<String>, body: String, pictures: Vec<Picture> }
+pub struct Message { pub id: Option<String>, role: Option<String>, pub body: String, pictures: Vec<Picture> }
 /// A chat ready to be written: its pictures are on the disk already.
-pub struct Chat { head: Value, listed: bool, preview: String, messages: Vec<Message> }
+pub struct Chat { pub head: Value, listed: bool, preview: String, pub messages: Vec<Message> }
 
 /// Writes a file so that it is either there and whole, or not there at all.
 pub fn write_whole(path: &Path, b: &[u8]) -> Res<()> {
     if let Some(d) = path.parent() { at(d, std::fs::create_dir_all(d))?; }
-    let half = path.with_file_name(format!("{}.half", path.file_name().unwrap_or_default().to_string_lossy()));
+    static N: AtomicU64 = AtomicU64::new(0); // a name for each: two may write the same file at once
+    let half = path.with_file_name(format!("{}.{}-{}.half", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id(), N.fetch_add(1, Relaxed)));
     at(&half, std::fs::File::create(&half).and_then(|mut f| { f.write_all(b)?; f.sync_all() }))?;
     // On Windows a file that is just being read (a backup, a virus scanner) can't be replaced: a moment later it can.
     for wait in [20, 50, 100, 200, 400] { if std::fs::rename(&half, path).is_ok() { return Ok(()); } std::thread::sleep(std::time::Duration::from_millis(wait)); }
@@ -46,8 +47,16 @@ fn texts(v: &mut Value, f: &mut impl FnMut(&str) -> Res<Option<String>>) -> Res<
 /// The first 120 letters of the first thing you wrote, for the list. Counted as the page counts, and never half an emoji.
 fn preview(messages: &[Value]) -> String {
     let first = messages.iter().find(|m| m.get("role").and_then(Value::as_str) == Some("user")).map_or("", |m| json::text(m.get("text")));
-    let mut left = 120;
-    first.chars().take_while(|c| { let n = c.len_utf16(); let fits = left >= n; left = left.saturating_sub(n); fits }).collect()
+    let (mut left, mut out, mut l) = (120, String::new(), first.chars());
+    while let Some(c) = l.next() {
+        let half = if c == json::SIGN { l.next() } else { None }; // half an emoji is kept as two characters (json.rs)
+        let n = if half.is_some_and(|h| h != json::SIGN) { 1 } else { c.len_utf16() };
+        if left < n { break; }
+        left -= n;
+        out.push(c);
+        out.extend(half);
+    }
+    out
 }
 
 impl Data {
@@ -69,9 +78,10 @@ impl Data {
                 let end = match before.split(';').next().unwrap_or_default() { "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", _ => "bin" };
                 let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
                 let path = self.picture_file(&file);
-                if std::fs::metadata(&path).map(|m| m.len()).ok() != Some(raw.len() as u64) { write_whole(&path, &raw)?; }
+                let whole = || std::fs::metadata(&path).map(|m| m.len()).ok() == Some(raw.len() as u64);
+                if !whole() && let Err(e) = write_whole(&path, &raw) && !whole() { return Err(e); } // another save may have written the same one meanwhile
                 let new = format!("{MARK}{file}:data:{before};base64,");
-                if !pictures.iter().any(|p: &Picture| p.hash == hash) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
+                if !pictures.iter().any(|p: &Picture| p.file == file) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
                 Ok(Some(new))
             })?;
             let of = |k: &str| m.get(k).and_then(Value::as_str).map(str::to_string);
@@ -108,7 +118,13 @@ impl Data {
         t.execute("DELETE FROM deleted WHERE kind = 'chats' AND item = ?1", [n])?; // still open on another device, and saved there again
         Ok(())
     }
-    /// A chat as the page sent it. The second: pictures whose file is gone (their place stays empty).
+    /// A picture whose file is gone from the store's folder is still in the old chat file: what that holds is written into the folder again.
+    fn refill(&self, id: &str) -> Res<()> {
+        for p in [self.places.chats.join(format!("{id}.json")), self.places.chats.join(".trash").join(format!("{id}.json"))] { if let Some((v @ Value::Object(_), _)) = read_file(&p)?.and_then(|b| json::read(&b)) { self.prepare(v)?; } }
+        Ok(())
+    }
+    /// A chat as the page sent it. The second: pictures that are gone here and in the old file (their place stays empty). One that only
+    /// can't be read right now is an error: the page would save its empty place for good.
     pub fn chat(&self, id: &str, gone_too: bool) -> Res<Option<(Value, Vec<String>)>> {
         let c = self.db()?;
         let Some((n, head, listed, shown, gone)) = c.query_row("SELECT n, head, listed, shown, EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = n) FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, bool>(4)?))).optional()? else { return Ok(None) };
@@ -118,6 +134,7 @@ impl Data {
         let parse = |t: &str| json::read(t.as_bytes()).map(|v| v.0).ok_or_else(|| Fault(format!("chat {n}: a row that can't be read")));
         let mut v = parse(&head)?;
         let mut missing = Vec::new();
+        let mut looked = false;
         if listed {
             let mut list = Vec::with_capacity(rows.len());
             for (_, _, body) in &rows {
@@ -126,7 +143,10 @@ impl Data {
                     let Some(rest) = s.strip_prefix(MARK) else { return Ok(None) };
                     if let Some(kept) = rest.strip_prefix(':') { return Ok(Some(kept.to_string())); }
                     let Some((file, before)) = rest.split_once(':') else { return Ok(None) };
-                    match std::fs::read(self.picture_file(file)) { Ok(b) => { let mut s = String::with_capacity(before.len() + b.len() * 4 / 3 + 4); s.push_str(before); B64.encode_string(b, &mut s); Ok(Some(s)) } Err(_) => { missing.push(file.to_string()); Ok(Some(String::new())) } }
+                    let p = self.picture_file(file);
+                    let mut b = read_file(&p)?;
+                    if b.is_none() && !looked { looked = true; self.refill(id)?; b = read_file(&p)?; }
+                    match b { Some(b) => { let mut s = String::with_capacity(before.len() + b.len() * 4 / 3 + 4); s.push_str(before); B64.encode_string(b, &mut s); Ok(Some(s)) } None => { missing.push(file.to_string()); Ok(Some(String::new())) } }
                 })?;
                 list.push(m);
             }
