@@ -350,7 +350,7 @@ function Move-FromMagnitude {
     foreach ($role in 'chat', 'code') {
         if (& $here (Get-LlmCfg $role).gguf) { continue }
         $f = (Get-LlmCfg $(if ($role -eq 'chat') { 'code' } else { 'chat' })).gguf
-        if (-not (& $here $f)) { $f = @(Get-LlmModels | Where-Object { $_.complete } | Sort-Object { (Get-Item -LiteralPath $_.full).LastWriteTime } -Descending | ForEach-Object { $_.full })[0] }
+        if (-not (& $here $f)) { $f = @((Get-LlmModels) | Where-Object { $_.complete } | Sort-Object { (Get-Item -LiteralPath $_.full).LastWriteTime } -Descending | ForEach-Object { $_.full })[0] }
         if ($f) { [void](Set-LlmModel $role $f) }
     }
     $c = Get-LlmCfg 'chat'

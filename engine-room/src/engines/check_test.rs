@@ -349,3 +349,98 @@ async fn an_answer_that_nobody_reads_does_not_hold_the_model() {
         assert!(m.e.talks.now() == 0 && (!needed || from.elapsed() < Duration::from_millis(500)), "needed {needed}: still held after {:?}", from.elapsed());
     }
 }
+/// Stop on a message that still waits: its model is not loaded for nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_answer_loads_nothing() {
+    let m = room(json!({ "job_ms": 1500 }));
+    m.ask(1, "fast").await;
+    m.runs(1).await;
+    m.chat(1).await;
+    ms(300).await;
+    m.e.answers.stop("s_00000001");
+    m.ends(1).await;
+    ms(2500).await;
+    assert!(m.did("chat.gguf") == 0 && m.e.now().loaded == Some(image("fast")), "{}", m.now());
+}
+/// A long video: Northstar is in use all the time, not only at its end.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_time_of_use_is_written_while_it_works() {
+    let m = room(json!({ "job_ms": 60_000 }));
+    m.ask(1, "fast").await;
+    m.runs(1).await;
+    settings::set(&m.e.data.db().unwrap(), "store", "engines in use", &json!(1)).unwrap();
+    ms(3500).await;
+    let at = settings::get(&m.e.data.db().unwrap(), "store", "engines in use").unwrap().unwrap().as_i64().unwrap();
+    assert!(now() - at < 10_000, "written {} s ago", (now() - at) / 1000);
+}
+/// The card was freed: a restart leaves it free, and Run now on what waits is a press like any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_freed_card_stays_free_over_a_restart_and_run_now_ends_that() {
+    let m = room(json!({ "job_ms": 100 }));
+    m.e.free(true, None).await;
+    m.e.end().await;
+    let Room { h, r, e, _heard } = m;
+    drop((e, _heard));
+    let d = loop { if let Ok(d) = Data::open(h.places()) { break d; } };
+    for n in 1..=2 { d.add_job(&id(n), "img_gen", &image("fast"), Map::new(), &picture(n)).unwrap(); }
+    drop(d);
+    let m = begin(h, r, None);
+    ms(1500).await;
+    assert!(m.e.now().stopped && m.e.now().stage == Stage::Off && m.job(1) == State::Waiting, "{}", m.now());
+    m.e.job_now(id(2)).await.unwrap();
+    assert_eq!(m.ends(2).await, State::Done, "{}", m.now());
+}
+/// Code's agent runs a tool between two questions. Its model stays a minute, a chat's 20 seconds (shorter here).
+#[tokio::test(flavor = "multi_thread")]
+async fn codes_model_stays_longer_between_two_questions() {
+    let m = room(json!({}));
+    drop(m.e.talking("chat", CancellationToken::new()));
+    ms(1200).await;
+    assert!(!m.e.talks.busy(None));
+    drop(m.e.talking("code", CancellationToken::new()));
+    ms(1200).await;
+    assert!(m.e.talks.busy(None));
+}
+/// Now means now: a slow load for something else is not waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_for_now_ends_the_load_of_another() {
+    let m = room(json!({ "image": { "load_ms": 60_000 } }));
+    m.ask(1, "fast").await;
+    m.until("loading", |s| s.stage == Stage::Loading).await;
+    m.e.want(Need::Voice, true, None).await;
+    for _ in 0..60 { if m.did("voice_server") == 1 { break; } ms(50).await; }
+    assert!(m.did("voice_server") == 1 && m.job(1).open(), "3 s later:\n{}", m.now());
+}
+/// Run now on a job, while a page waits for another model: the job goes first.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_goes_before_a_page_that_waits() {
+    let m = room(json!({ "job_ms": 1500 }));
+    m.ask(1, "fast").await;
+    m.runs(1).await;
+    m.e.want(Need::Voice, true, None).await; // wants it now: before all that waits
+    m.ask(2, "fast").await;
+    m.e.job_now(id(2)).await.unwrap();
+    m.ends(2).await;
+    assert_eq!(m.did("voice_server"), 0, "the voice was loaded first:\n{}", m.now());
+}
+/// The card is freed while a job's model loads: the job waits, and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_load_was_called_off_waits() {
+    let m = room(json!({ "load_ms": 60_000 }));
+    m.ask(1, "fast").await;
+    m.until("loading", |s| s.stage == Stage::Loading).await;
+    m.e.free(false, None).await;
+    m.until("off", |s| s.stage == Stage::Off).await;
+    ms(300).await;
+    assert_eq!(m.job(1), State::Waiting, "{}", m.now());
+}
+/// Stop on a job whose model loads: nobody needs that model, so the load ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_while_its_model_loads_ends_the_load() {
+    let m = room(json!({ "load_ms": 60_000 }));
+    m.ask(1, "fast").await;
+    m.until("loading", |s| s.stage == Stage::Loading).await;
+    assert!(m.e.stop_job(id(1)).await.unwrap());
+    m.until("off", |s| s.stage == Stage::Off && s.line.is_empty()).await;
+    assert_eq!(m.job(1), State::Stopped);
+}

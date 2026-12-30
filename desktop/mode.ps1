@@ -406,7 +406,7 @@ function Get-OcModels($cfg) {
         $models[$id] = [ordered]@{ name = $name; limit = [ordered]@{ context = $ctx; output = 16384 }; capabilities = [ordered]@{ input = $in } } }
     $cur = Get-OcModelId $cfg
     & $add $cur $cfg.name $cfg.ctx $cfg.mmproj
-    foreach ($m in Get-LlmModels) {
+    foreach ($m in (Get-LlmModels)) {
         if (-not $m.complete -or $models.Contains($m.id)) { continue }
         $isChat = $m.full -eq $chat.gguf   # picking Chat's model copies Chat's settings (gw\models.ps1 Set-LlmModel)
         & $add $m.id $(if ($isChat) { $chat.name } else { $m.name }) $(if ($isChat) { $chat.ctx } else { $cfg.ctx }) (Find-LlmVision $m.full)
