@@ -47,8 +47,8 @@ try {
     $r = Call POST $chat '{"messages":[]}' $auth
     Check 'Freefall reaches the model with it, on the right path' ($r.code -eq 200 -and $r.json.path -eq '/v1/chat/completions' -and ($r.json.got | ConvertFrom-Json).PSObject.Properties['messages'])
     Check 'with thinking off' (($r.json.got | ConvertFrom-Json).chat_template_kwargs.enable_thinking -eq $false)
-    $big = '{"messages":[{"role":"user","content":"' + ('A' * 3000000) + [char]0xE9 + '"}]}'; $g = (Call POST $chat $big $auth).json.got | ConvertFrom-Json
-    Check 'a screenshot-sized request arrives whole' ($g.messages[0].content.Length -eq 3000001 -and $g.messages[0].content.EndsWith([string][char]0xE9))
+    $big = '{"messages":[{"role":"user","content":"' + ('A' * 3000000) + [char]0xE9 + '"}]}'; $sent = (Call POST $chat $big $auth).json.got | ConvertFrom-Json
+    Check 'a screenshot-sized request arrives whole' ($sent.messages[0].content.Length -eq 3000001 -and $sent.messages[0].content.EndsWith([string][char]0xE9))
     [void](Call POST '/gw/voice-control/settings' '{"thinking":true}' $page)
     Check 'unless it is switched on: then the request is passed on unchanged' ((Call POST $chat '{"messages":[]}' $auth).json.got -eq '{"messages":[]}' -and (Call GET '/gw/voice-control').json.phoneCheck -eq $true)
     [void](Call POST '/gw/voice-control/settings' '{"thinking":false}' $page)

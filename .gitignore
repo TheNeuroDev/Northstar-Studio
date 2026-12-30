@@ -60,3 +60,6 @@ MY-NORTHSTAR.md
 
 # local test screenshots
 tests/out/
+
+# ---- Build output ----
+/engine-room/target/

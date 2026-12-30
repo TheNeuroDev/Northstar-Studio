@@ -14,7 +14,7 @@ const start = fault => new Promise(done => {
     const f = path.join(WEB, p.slice(1)); if (/^\/[\w-]+\.(js|css|webmanifest)$/.test(p) && fs.existsSync(f)) return send(p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : 'application/json', fs.readFileSync(f));
     if (p === '/gw/status') return json(STATUS, held ? 700 : 0);
     if (p === '/gw/health') return json({ deployed: 'commit test / x' });
-    if (p === '/gw/gallery') { if (q.headers['accept-encoding']) return q.headers['user-agent'].includes('Mozilla') ? json({ items: [], count: 0 }, fault === 'slowOpen' ? 1400 : 0) : send('application/json', huge); if (fault === 'oneLoop') { held++; r.on('close', () => held--); } return send('application/json', huge); }
+    if (p === '/gw/gallery') { if (q.headers['accept-encoding']) return q.headers['user-agent'].includes('Mozilla') ? json({ items: [], count: 0 }, fault === 'slowOpen' ? 1400 : 0) : send('application/json', huge); if (fault === 'oneLoop') { held++; q.socket.on('close', () => held--); } return send('application/json', huge); }
     if (p === '/gw/chats') return json({ chats: [] });
     return p.startsWith('/gw/') ? json({}) : (r.writeHead(404), r.end());
   });

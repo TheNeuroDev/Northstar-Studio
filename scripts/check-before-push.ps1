@@ -15,6 +15,7 @@ foreach ($f in $files) {
         $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$e)
         if ($e) { Bad "$f does not parse: $($e[0].Message) (line $($e[0].Extent.StartLineNumber))" }
     }
+    if ((Get-Item -LiteralPath $f -Force).Length -gt 10MB) { Bad "$f is over 10 MB: build output or a download?" }
     if ($f -like '*.json') { try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json | Out-Null } catch { Bad "$f is not valid JSON" } }
 }
 

@@ -13,6 +13,7 @@ try {
     if (-not $g.up) { $g.why } else { & $Node (Join-Path $PSScriptRoot 'contract.js') $g.base; $code = $LASTEXITCODE }
     if (-not $code -and $env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core'))) {
         $page = @{ Origin = $g.base }; $say = { param($p, $b) [void](Invoke-RestMethod -UseBasicParsing -Method Post -ContentType 'application/json' -Headers $page -Body $b "$($g.base)$p") }
+        & $say '/gw/setup' '{"done":true}'   # the welcome screen lies over everything there is to press
         & $say '/gw/chats/save' ('{"id":"c_measure0001","title":"Big","updated":1,"messages":[{"role":"user","text":"' + ('A' * 12000000) + '"}]}')
         & $say '/gw/debug' (@{ lines = @(1..10 | ForEach-Object { "10:00:00.000 test opened $(1000 + $_) ms view=chat touch=true 393x852" }) + 'opened 9 ms view=chat touch=false 1366x860' } | ConvertTo-Json -Compress)
         $kit = { param($more) $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'measure.ps1') -Name test -Base $g.base -Root $g.root -Out "$($g.tmp)\measured" @more); $o | ForEach-Object { Write-Host "       $_" }; try { [IO.File]::ReadAllText($o[-1]) | ConvertFrom-Json } catch {} }
