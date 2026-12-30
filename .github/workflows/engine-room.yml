@@ -49,7 +49,7 @@ jobs:
 
       - name: Its own tests
         shell: bash
-        run: cargo test --locked
+        run: cargo test --locked -- --show-output
 
       - name: Build
         shell: bash
