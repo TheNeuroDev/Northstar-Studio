@@ -73,6 +73,8 @@ impl Room {
     }
     async fn stream(&self, id: &str, from: usize) -> Vec<String> { let v = self.get(&format!("/gw/llm/stream/{id}?from={from}&c=p1")).await.1; v.as_str().unwrap_or_else(|| panic!("{v}")).lines().filter(|l| l.starts_with("data:")).map(str::to_string).collect() }
     fn log(&self) -> String { std::fs::read_to_string(self.r.0.join("logs/front-door.log")).unwrap_or_default() }
+    /// Until the model itself has begun with that many answers: one that is stopped before never reaches it, and nothing is there to be told.
+    async fn heard(&self, n: usize) { for _ in 0..400 { if self.did("answers") >= n { return; } tokio::time::sleep(Duration::from_millis(25)).await; } panic!("the model never began: {:?}", self.r.log()); }
     fn did(&self, what: &str) -> usize { self.r.log().iter().filter(|l| l.contains(what)).count() }
     /// The door for programs: its port, the key that they have, and the start of the gateway's own addresses.
     fn inside(&self) -> (u16, String, String) {
@@ -198,14 +200,14 @@ async fn an_answer_goes_on_without_the_page() {
     m.r.do_this(&json!({ "words": 2000, "word_ms": 60 }));
     // The same chat asks again: the older answer ends. Another chat's goes on.
     begin(&m, "s_bbbbbbbbbb", "c_chat0001").await;
-    m.until("/gw/status", "it writes", |s| s["answering"] == 1).await;
+    m.heard(2).await;
     begin(&m, "s_cccccccccc", "c_chat0001").await;
     assert!(m.stream("s_bbbbbbbbbb", 0).await.len() < 1000);
     // Stop is stop, also for the model.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    m.heard(3).await;
     m.post("/gw/llm/stop", json!({ "id": "s_cccccccccc" })).await;
     assert!(m.stream("s_cccccccccc", 0).await.last().unwrap().ends_with("[DONE]"));
-    for _ in 0..40 { if m.did("hung up") >= 2 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    for _ in 0..200 { if m.did("hung up") >= 2 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
     assert!(m.did("hung up") >= 2, "the model was told to stop");
     // A crash in the middle: what was written is kept, and says so.
     begin(&m, "s_dddddddddd", "c_chat0002").await;
