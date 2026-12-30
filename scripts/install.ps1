@@ -115,6 +115,23 @@ function Get-Asset($asset, $dest) {
     return 'no checksum listed for this release'
 }
 
+# $null = none there, $true = opens this PC's page, $false = someone else's of the same name (one that opens another
+# computer's Northstar, the launcher's, your own to a folder): kept as it is, so this PC's Northstar has no shortcut there.
+function Test-OurLink($l) { if (Test-Path -LiteralPath $l) { [string](New-Object -ComObject WScript.Shell).CreateShortcut($l).Arguments -like "*127.0.0.1:$Port*" } }
+# Makes the shortcuts that aren't someone else's. @{ state; note } for the summary: 'kept' when it made none.
+function Add-Shortcuts([string[]]$links, $icon) {
+    $sh = New-Object -ComObject WScript.Shell
+    $other = @($links | Where-Object { (Test-OurLink $_) -eq $false }); $ours = @($links | Where-Object { $other -notcontains $_ })
+    foreach ($l in $ours) {
+        $x = $sh.CreateShortcut($l)
+        $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
+        $x.IconLocation = "$icon,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
+    }
+    $kept = if ($other.Count -gt 1) { "$($other -join ' and ') open something else and are kept" } elseif ($other) { "$other opens something else and is kept" } else { '' }
+    if (-not $ours) { return @{ state = 'kept'; note = "none made: $kept. This computer's Northstar opens at http://127.0.0.1:$Port/" } }
+    return @{ state = 'ok'; note = "$($ours -join ' and ')$(if ($kept) { "; $kept" })" }
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by tests\install_test.ps1: functions only
 
 # ---- What is here now ----
@@ -143,9 +160,6 @@ $have = [ordered]@{
 
 # Desktop and Start menu shortcuts that open the page in your browser (through Explorer, like the end of the install).
 $Links = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Northstar.lnk'), "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Northstar.lnk")
-# $null = none there, $true = opens this PC's page, $false = someone else's of the same name (one that opens another
-# computer's Northstar, the launcher's, your own to a folder): kept as it is, so this PC's Northstar has no shortcut there.
-function Test-OurLink($l) { if (Test-Path -LiteralPath $l) { [string](New-Object -ComObject WScript.Shell).CreateShortcut($l).Arguments -like "*127.0.0.1:$Port*" } }
 $haveLinks = @($Links | Where-Object { Test-OurLink $_ }).Count -eq $Links.Count
 $otherLinks = @($Links | Where-Object { (Test-OurLink $_) -eq $false })
 Write-Output 'Northstar install: plan'
@@ -283,18 +297,10 @@ if ($NoShortcuts) { Result 'shortcuts' 'skipped' '' }
 else {
     try {
         Copy-Item -LiteralPath "$Repo\northstar-icon.ico" -Destination "$NsDir\northstar.ico" -Force
-        $sh = New-Object -ComObject WScript.Shell
-        foreach ($l in $Links) {
-            if ($otherLinks -contains $l) { continue }
-            $x = $sh.CreateShortcut($l)
-            $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
-            $x.IconLocation = "$NsDir\northstar.ico,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
-        }
+        $r = Add-Shortcuts $Links "$NsDir\northstar.ico"
         # Windows keeps shortcut icons in a cache: ask it to redraw them, so a new icon shows without a sign-out.
         try { & "$env:WINDIR\System32\ie4uinit.exe" -show 2>$null } catch {}
-        $kept = if ($otherLinks.Count -gt 1) { "$($otherLinks -join ' and ') open something else and are kept" } elseif ($otherLinks) { "$otherLinks opens something else and is kept" } else { '' }
-        if ($otherLinks.Count -eq $Links.Count) { Result 'shortcuts' 'kept' "none made: $kept. This computer's Northstar opens at http://127.0.0.1:$Port/" }
-        else { Result 'shortcuts' 'ok' "Northstar in $(@($Links | Where-Object { $otherLinks -notcontains $_ }) -join ' and ')$(if ($kept) { "; $kept" })" }
+        Result 'shortcuts' $r.state $r.note
     } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
 }
 
