@@ -46,7 +46,7 @@ const PARTS = [
   }),
   part('Status', async () => {
     const s = (await get('/gw/status')).json;
-    has(s, { engine: 'string', ready: 'boolean', image: 'string', llm: 'boolean', code: 'boolean', talk: 'boolean', talk_ready: 'boolean', speech: 'string', ws: 'boolean', chat_model: 'string', code_model: 'string', same_model: 'boolean', llm_engine: 'string', busy: 'number', pending: 'number', tasks: 'number', saved: 'number', answering: 'number', installed: 'object', downloads: 'number', parked: 'boolean' }, 'has everything the page reads');
+    has(s, { engine: 'string', ready: 'boolean', image: 'string', llm: 'boolean', code: 'boolean', talk: 'boolean', talk_ready: 'boolean', speech: 'string', ws: 'boolean', chat_model: 'string', code_model: 'string', same_model: 'boolean', note: 'string', busy: 'number', pending: 'number', tasks: 'number', saved: 'number', answering: 'number', installed: 'object', downloads: 'number', parked: 'boolean', code_wall: 'string' }, 'has everything the page reads');
     ok(s.engine === 'off' && s.ready === false && s.busy === 0 && s.switching === null, 'nothing runs on an empty install', s);
     const i = s.installed; ok(['edit', 'video', 'upscale', 'voice', 'speech', 'music', 'code', 'clip', 'cad', 'mesh'].every(k => typeof i[k] === 'boolean'), 'every part says if it is installed', i);
     ok(Array.isArray(s.running) || s.running === null || s.running === undefined || typeof s.running === 'object', 'what runs is listed');

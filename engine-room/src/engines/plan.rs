@@ -21,6 +21,8 @@ pub struct Want {
     pub holder: bool,
     /// A person's own press. It also counts while the line is stopped.
     pub person: bool,
+    /// The model that is loaded is in use, and this one has to wait for that (Talks::busy).
+    pub waits: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct View<'a> {
@@ -28,8 +30,6 @@ pub struct View<'a> {
     /// A job is being made or saved.
     pub working: bool,
     pub held: bool,
-    /// A chat answer is being written, or the model was used a moment ago.
-    pub talking: bool,
     /// The card was freed on purpose. Nothing starts until somebody asks for something.
     pub stopped: bool,
     pub wants: &'a [Want],
@@ -49,7 +49,7 @@ pub fn next(v: &View) -> Step {
     let Some((i, w)) = first else { return Step::Rest };
     match v.card {
         Card::Ready if w.fits => Step::Go(i),
-        Card::Ready if v.talking && !w.holder => Step::Rest,
+        Card::Ready if w.waits && !w.holder => Step::Rest,
         _ => Step::Change(i),
     }
 }
@@ -57,8 +57,8 @@ pub fn next(v: &View) -> Step {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn want(place: f64) -> Want { Want { place, fits: false, holder: false, person: false } }
-    fn view(card: Card, wants: &[Want]) -> View<'_> { View { card, working: false, held: false, talking: false, stopped: false, wants } }
+    fn want(place: f64) -> Want { Want { place, fits: false, holder: false, person: false, waits: false } }
+    fn view(card: Card, wants: &[Want]) -> View<'_> { View { card, working: false, held: false, stopped: false, wants } }
 
     #[test]
     fn one_thing_at_a_time_and_the_first_in_line_first() {
@@ -76,12 +76,12 @@ mod tests {
     }
     #[test]
     fn an_answer_is_finished_first_but_an_idle_chat_gives_way() {
-        let w = [want(1.0)];
-        assert_eq!(next(&View { talking: true, ..view(Card::Ready, &w) }), Step::Rest);
+        let (w, waits) = ([want(1.0)], [Want { waits: true, ..want(1.0) }]);
+        assert_eq!(next(&view(Card::Ready, &waits)), Step::Rest);
         assert_eq!(next(&view(Card::Ready, &w)), Step::Change(0));
         // The model ended or hangs: no answer can be finished any more.
-        for card in [Card::Off, Card::Stuck] { assert_eq!(next(&View { talking: true, ..view(card, &w) }), Step::Change(0)); }
-        assert_eq!(next(&View { talking: true, ..view(Card::Ready, &[Want { fits: true, ..want(1.0) }]) }), Step::Go(0));
+        for card in [Card::Off, Card::Stuck] { assert_eq!(next(&view(card, &waits)), Step::Change(0)); }
+        assert_eq!(next(&view(Card::Ready, &[Want { fits: true, ..waits[0] }])), Step::Go(0));
     }
     #[test]
     fn a_freed_card_stays_free_until_somebody_asks() {
@@ -91,11 +91,11 @@ mod tests {
     }
     #[test]
     fn only_the_one_that_holds_the_card_may_use_it() {
-        let mine = Want { holder: true, ..want(9.0) };
+        let mine = Want { holder: true, waits: true, ..want(9.0) };
         for card in [Card::Off, Card::Ready, Card::Stuck] {
             assert_eq!(next(&View { held: true, ..view(card, &[want(1.0)]) }), Step::Rest);
             assert_eq!(next(&View { held: true, ..view(card, &[want(1.0), mine]) }), Step::Change(1));
         }
-        assert_eq!(next(&View { held: true, talking: true, ..view(Card::Ready, &[mine]) }), Step::Change(0), "its own answers don't hold it up");
+        assert_eq!(next(&View { held: true, ..view(Card::Ready, &[mine]) }), Step::Change(0), "its own answers don't hold it up");
     }
 }

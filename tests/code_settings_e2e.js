@@ -79,6 +79,7 @@ const fake = async route => {
       await page.evaluate(() => document.querySelectorAll('#wsSet details').forEach(d => { d.open = true; }));
 
       // Add-ons say how much of the model's context their tools take, and when they are too big to be shown to it.
+      await page.waitForFunction(() => document.querySelectorAll('#agMcp .ag-row').length > 1, null, { timeout: 10000 }).catch(() => {});   // the list comes in on its own, later than the rest on a busy machine
       const row = (await page.locator('#agMcp .ag-row').allTextContents()).map(t => t.replace(/\s+/g, ' ')), gh = await page.textContent('#agGithubNote');
       check(/3 tools, about 280 tokens in every message/.test(row[0]) && !/tools/.test(row[1].replace('Turn', '')), `${sz}: an add-on says what its tools take, a new one says nothing yet (${row.join(' / ')})`);
       check(/29 tools, about 10,200 tokens: over your limit, so the model searches for them/.test(gh), `${sz}: one that is too big says so (${gh})`);

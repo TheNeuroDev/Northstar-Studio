@@ -13,12 +13,14 @@ pub mod save;
 pub mod spec;
 pub mod work;
 #[cfg(test)]
+mod check_test;
+#[cfg(test)]
 mod keeper_test;
 #[cfg(test)]
 mod made_up;
 
 use crate::{data::{Data, Fault, jobs::Job, now, settings}, log, platform};
-use keeper::{FreeSay, Msg, UseSay};
+use keeper::{By, FreeSay, Msg, UseSay};
 use serde_json::{Map, Value, json};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex, atomic::AtomicBool}, time::{Duration, Instant}};
 use tokio::sync::{OnceCell, mpsc, oneshot, watch};
@@ -53,9 +55,10 @@ impl Need {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage { Off, Loading, Ready, Stuck, Stopping }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Trouble { pub need: Option<Need>, pub why: String, pub at: Instant }
-/// How things stand, for everybody who asks. A new one after every step.
+/// How things stand, for everybody who asks. A new one after every step that changed something.
+#[derive(PartialEq)]
 pub struct Seen {
     pub stage: Stage,
     pub loaded: Option<Need>,
@@ -82,7 +85,8 @@ pub enum Event { Made(Job), Failed(Job, String), /// Clip, a 3D model or the Cod
 
 /// Who talks to a language model right now, and when it was last used. A model that is in use is not taken away.
 #[derive(Default)]
-pub struct Talks { open: Mutex<Open>, last: Mutex<Option<(Instant, Duration)>> }
+pub struct Talks { open: Mutex<Open>, /// When, how long the model stays then, and for whom (None: an answer is finished, and is being read).
+    last: Mutex<Option<(Instant, Duration, Option<String>)>> }
 /// How many there ever were, and those that are open: how to stop each, and how long the model stays after it.
 #[derive(Default)]
 struct Open(u64, HashMap<u64, Speaker>);
@@ -93,14 +97,21 @@ pub const CHAT_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 700 } els
 pub const CODE_PAUSE: Duration = Duration::from_secs(60);
 /// One answer that is being written. It counts until this is dropped.
 pub struct Talking { n: u64, of: Arc<Engines>, pub stop: CancellationToken }
-impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some(s) = gone { self.of.talks.used(s.pause); } self.of.meter.wake.notify_one(); } }
+impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some(s) = gone { self.of.talks.used(s.pause, (s.who == "code").then_some(s.who)); } self.of.meter.wake.notify_one(); } }
 impl Talks {
     pub fn now(&self) -> usize { self.open.lock().map_or(0, |o| o.1.len()) }
     /// Who is being answered right now.
     pub fn who(&self) -> Vec<String> { self.open.lock().map_or_else(|_| Vec::new(), |o| o.1.values().map(|s| s.who.clone()).collect()) }
-    pub fn touch(&self) { self.used(CHAT_PAUSE); }
-    fn used(&self, pause: Duration) { if let Ok(mut l) = self.last.lock() { *l = Some((Instant::now(), pause)); } }
-    pub fn busy(&self) -> bool { self.now() > 0 || self.last.lock().is_ok_and(|l| l.is_some_and(|(t, p)| t.elapsed() < p)) }
+    /// It was loaded for this one, who is about to use it.
+    pub fn ready_for(&self, who: &str) { self.used(CHAT_PAUSE, Some(who.into())); }
+    fn used(&self, pause: Duration, whose: Option<String>) { if let Ok(mut l) = self.last.lock() { *l = Some((Instant::now(), pause, whose)); } }
+    /// The model is not taken away now for this one (None: for a job). A person's own press waits for an answer that is being written, for Code's
+    /// agent between two questions and for what was just loaded for somebody else, but not until a finished answer was read.
+    /// (No name: a page from before the change. It could be any.)
+    pub fn busy(&self, by: Option<&By>) -> bool {
+        let later = |whose: &Option<String>| match (whose, by) { (_, None) => true, (Some(w), Some(b)) => w.is_empty() || *w != b.who, (None, Some(b)) => !b.person };
+        self.now() > 0 || self.last.lock().is_ok_and(|l| l.as_ref().is_some_and(|(t, p, whose)| t.elapsed() < *p && later(whose)))
+    }
     pub fn stop_all(&self) {
         if let Ok(o) = self.open.lock() { for s in o.1.values() { s.stop.cancel(); } }
         if let Ok(mut l) = self.last.lock() { *l = None; }
@@ -163,7 +174,7 @@ impl Engines {
     pub fn watch(&self) -> watch::Receiver<Arc<Seen>> { self.seen.clone() }
     pub fn send(&self, m: Msg) { let _ = self.tx.send(m); }
     async fn ask<T>(&self, m: impl FnOnce(oneshot::Sender<T>) -> Msg) -> Option<T> { let (tx, rx) = oneshot::channel(); self.send(m(tx)); rx.await.ok() }
-    pub async fn want(&self, need: Need, force: bool, holder: Option<String>) -> UseSay { self.ask(|say| Msg::Use { need, force, holder, say }).await.unwrap_or(UseSay::No("Northstar is ending.".into())) }
+    pub async fn want(&self, need: Need, force: bool, by: impl Into<By>) -> UseSay { let by = by.into(); self.ask(|say| Msg::Use { need, force, by, say }).await.unwrap_or(UseSay::No("Northstar is ending.".into())) }
     pub async fn free(&self, force: bool, holder: Option<String>) -> FreeSay { self.ask(|say| Msg::Free { force, holder, say }).await.unwrap_or(FreeSay::Free) }
     pub async fn stop_job(&self, id: String) -> Result<bool, Fault> { self.ask(|say| Msg::Stop { id, say }).await.unwrap_or(Ok(false)) }
     pub async fn job_now(&self, id: String) -> Result<bool, Fault> { self.ask(|say| Msg::First { id, say }).await.unwrap_or(Ok(false)) }

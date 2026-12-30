@@ -39,7 +39,7 @@ try {
     $o = Room new; Say ($o -match 'The front door is in use') 'the front door runs' $o
     $o = Room engines-new; Say ($o -match 'your data has to be in the store first') 'the engines need the store' $o
     $o = Room data-new; Say ($o -match 'Your data is in the store') 'the data moves' $o
-    Put "$root\config\northstar.json" '{"llmEngine":"magnitude","magnitude":{"chat":"x"}}'; $o = Room engines-new; Say ($o -match 'Magnitude is chosen') 'Magnitude is said before anything is switched' $o; Remove-Item "$root\config\northstar.json"
+    Put "$root\config\northstar.json" '{"llmEngine":"magnitude","magnitude":{"chat":"x"}}'   # from the time of the other engine: nobody has to change it first
 
     # ---- over, while an engine of the old way is loaded ----
     Set-StandIns $root @{ load_ms = 300; job_ms = 300 }
@@ -52,7 +52,27 @@ try {
     $id = Ask-Picture 'the first'; Say ((Until { Finished $id }) -and (In-Gallery $id) -eq 1 -and @(Get-ChildItem "$dir\Studio\20*" -Recurse -Filter *.png).Count -eq 1) 'a picture is made and kept' (Get-It "/sdcpp/v1/jobs/$id")
     $r = Post-It '/gw/voice/tts' '{"text":"Hello"}'; $sp = ($r | ConvertFrom-Json).task; Say (Until { (Get-It "/gw/task/$sp") -match '"status":"done"' }) 'speech' (Get-It "/gw/task/$sp")
     $r = Post-It '/gw/llm/start?id=s_testtest01' '{"stream":true,"messages":[{"role":"user","content":"hi"}]}' @{ 'X-Northstar-Chat' = 'c_made0001' }; Say (Until { (Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1') -match 'finish_reason|DONE' }) 'an answer in Chat, after its model was loaded by itself' "$r $(Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1')"
-    Say ((Post-It '/gw/models/engine' '{"engine":"magnitude","magnitude":{"chat":"x"}}') -match '^error') 'Magnitude can''t be picked meanwhile'
+    $set = [IO.File]::ReadAllText("$root\config\northstar.json"); Say ((Get-It '/gw/status' | ConvertFrom-Json).note -match 'no longer part of Northstar.*Made up' -and $set -notmatch 'llmEngine') 'an old engine setting has moved to llama.cpp by itself, and the page says so' $set
+    Say ((Post-It '/gw/models/note' '{}') -match '"ok":true' -and -not (Get-It '/gw/status' | ConvertFrom-Json).note) 'until its OK'
+
+    # ---- the switch file says "new", but it can't run them at this start: Chat and pictures still work, and nobody has to switch back ----
+    $broken = [ordered]@{
+        'the engines can''t start' = @{ go = { Move-Item "$root\secrets\model-key.txt" "$dir\other\model-key.txt"; New-Item -ItemType Directory "$root\secrets\model-key.txt" | Out-Null }; back = { Remove-Item "$root\secrets\model-key.txt"; Move-Item "$dir\other\model-key.txt" "$root\secrets\model-key.txt" } }
+        'the store can''t be used' = @{ go = { Move-Item "$dir\Data" "$dir\other\Data" }; back = { Remove-Item "$dir\Data" -Recurse -Force -ErrorAction SilentlyContinue; Move-Item "$dir\other\Data" "$dir\Data" } }
+    }
+    function Start-Again([scriptblock]$between) {
+        Stop-ScheduledTask 'Northstar Gateway'; [void](Until { -not (Get-Process northstar -ErrorAction SilentlyContinue) }); Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$root\gateway.ps1*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        . $between; Start-ScheduledTask 'Northstar Gateway'; [void](Until { (Get-It '/gw/whoami') -notmatch '^error' } 90)
+    }
+    foreach ($name in $broken.Keys) {
+        "`n$name"; Start-Again $broken[$name].go
+        Say (-not (State) -and (Get-Process northstar -ErrorAction SilentlyContinue)) "${name}: the front door is there and runs none"
+        foreach ($e in @('llm', ''), @('image', 'fast')) {
+            $r = Post-It '/gw/use' ('{"engine":"' + $e[0] + '","profile":"' + $e[1] + '","force":true}'); $ok = Until { try { $s = Get-It '/gw/status' | ConvertFrom-Json; $s.ready -and $s.engine -eq $e[0] } catch { $false } } 90
+            Say $ok "${name}: $($e[0]) works all the same" "$r $(Get-It '/gw/status')"
+        }
+        Start-Again $broken[$name].back; Say ([bool](State)) "${name}: mended, and the next start is the new way again" (Get-Content "$root\logs\front-door.log" -Tail 5 | Out-String)
+    }
 
     # ---- the way back from every state ----
     $states = [ordered]@{
