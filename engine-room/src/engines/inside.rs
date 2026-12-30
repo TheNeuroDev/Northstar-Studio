@@ -102,7 +102,7 @@ async fn gateway(e: &Arc<Engines>, req: Request, to: &str, most: usize) -> Respo
         "/use" => { let Some(n) = need() else { return files::problem(400, "unknown engine") }; say(200, &match e.want(n, json::yes(a.get("force")), who).await { UseSay::Ready => json!({ "is": "ready" }), UseSay::Coming => json!({ "is": "coming" }), UseSay::Busy => json!({ "is": "busy" }), UseSay::No(t) => json!({ "is": "no", "why": t }) }) }
         "/free" => say(200, &json!({ "is": match e.free(json::yes(a.get("force")), who).await { FreeSay::Free => "ready", FreeSay::Coming => "coming", FreeSay::Busy => "busy" } })),
         "/hold" => match who { Some(w) => { let ok = e.hold(w, need()).await; say(200, &json!({ "ok": ok })) } None => files::problem(400, "who?") },
-        "/holds" => { e.send(Msg::Holds(a.get("all").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())); say(200, &json!({ "ok": true })) }
+        "/holds" => { e.keep_awake.store(json::yes(a.get("awake")), std::sync::atomic::Ordering::SeqCst); e.send(Msg::Holds(a.get("all").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())); say(200, &json!({ "ok": true })) }
         "/speech" => { e.send(Msg::Speech); say(200, &json!({ "ok": true })) }
         "/job" => {
             let kind = match json::text(a.get("kind")) { "image" => "img_gen", "voice" => "voice", "music" => "music", _ => return files::problem(400, "unknown kind") };

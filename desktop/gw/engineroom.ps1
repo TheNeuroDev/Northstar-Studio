@@ -8,7 +8,8 @@
 #   POST /use {engine, profile}          -> {is: ready | coming | busy | no, why}
 #   POST /free {holder, force}           -> {is: ready | coming | busy}
 #   POST /hold {holder, engine}          -> {ok}: the graphics card (with that model, or empty) is this program's until
-#   POST /holds {all: []}                   a list goes out without its name (Tick-Holds, every 3 seconds)
+#   POST /holds {all: [], awake}            a list goes out without its name (Tick-Holds, every 3 seconds). awake: a model
+#                                           is being downloaded, so the computer stays awake
 #   POST /job {kind, ask, meta}, GET /job/<id>, POST /job/<id>/stop      the Code agent's jobs, in the same line as all others
 #   *    /llm/*, /voice/*, /speech/*     an engine itself, with its key
 $Llm = "$EngineRoom/llm"; $Voice = "$EngineRoom/voice"; $Speech = "$EngineRoom/speech"
@@ -45,7 +46,7 @@ function Tick-Holds {
     if ((Get-Date) -lt $HoldsAt.next) { return }
     $HoldsAt.next = (Get-Date).AddSeconds(3)
     $l = @(foreach ($t in @($Tasks.Values)) { if ($t.status -eq 'running') { if ($t.kind -eq 'clip') { 'clip' } elseif ($t.kind -eq 'cad' -and $t.mode -eq 'mesh') { 'mesh' } elseif ($t.kind -eq 'cad' -and $t.mode -eq 'cad') { 'cad' } } })
-    try { [void]$Quick.PostAsync("$EngineRoom/holds", (JsonBody @{ all = [string[]]$l })) } catch {}
+    try { [void]$Quick.PostAsync("$EngineRoom/holds", (JsonBody @{ all = [string[]]$l; awake = [bool]@($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.status -eq 'running' }).Count })) } catch {}
 }
 
 # ---- in the place of gw\engines.ps1

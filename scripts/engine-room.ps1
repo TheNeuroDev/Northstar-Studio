@@ -43,7 +43,7 @@ function Copy-Folder { . "$Root\llm-config.ps1"; return "$((Get-NorthstarPaths).
 function Test-Idle {
     $s = Ask "$Live/gw/status" 10; if (-not $s) { return }
     $s = $s | ConvertFrom-Json
-    if (-not $Force -and ([int]$s.busy -gt 0 -or [int]$s.answering -gt 0 -or $s.clip -or ($s.switching -and $s.switching.stage -notin 'done', 'error'))) { throw 'Northstar is working on something, and a restart would end it. Try again later, or add -Force.' }
+    if (-not $Force -and ([int]$s.busy -gt 0 -or [int]$s.answering -gt 0 -or [int]$s.downloads -gt 0 -or $s.clip -or ($s.switching -and $s.switching.stage -notin 'done', 'error'))) { throw 'Northstar is working on something, and a restart would end it. Try again later, or add -Force.' }
 }
 # Restarts Northstar and waits until $ok says it is there. Seconds from the stop to the first good answer, or $null.
 function Restart-Northstar([scriptblock]$ok, [int]$sec = 120, [scriptblock]$between = $null) {

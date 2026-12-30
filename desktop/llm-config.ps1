@@ -152,6 +152,13 @@ function Get-LlmStem($file) { return [IO.Path]::GetFileNameWithoutExtension(((Sp
 function Get-LlmId($file) { return ((Get-LlmStem $file) -replace '[^A-Za-z0-9._-]+', '-').Trim('-') }
 # The id of Code's current model in OpenCode ($c: Get-LlmCfg 'code'). Magnitude's model is no file here, so it keeps the plain alias.
 function Get-OcModelId($c) { if ($c.gguf -and $c.engine -ne 'magnitude') { return (Get-LlmId $c.gguf) }; return 'northstar-code' }
+# Is this model file all there? A download leaves a .done marker beside it. One that you copied in yourself has none: it counts as soon as
+# nobody writes to it any more and no half of it (.part) lies beside it.
+function Test-ModelHere([string]$full) {
+    if (Test-Path -LiteralPath "$full.done") { return $true }
+    if (-not (Test-Path -LiteralPath $full) -or (Test-Path -LiteralPath "$full.part")) { return $false }
+    try { [IO.File]::Open($full, 'Open', 'Read', 'Read').Dispose(); return $true } catch { return $false }
+}
 # The downloaded Chat / Code models (no vision files): {file, full, id, name, bytes, complete}. A model split in parts
 # (name-00001-of-00003.gguf) is one entry: llama.cpp is given part 1 and loads the rest.
 function Get-LlmModels {
@@ -164,9 +171,8 @@ function Get-LlmModels {
             $stem = $f.Name.Substring(0, $f.Name.Length - '-00001-of-00000.gguf'.Length)
             $bytes = [long](@(Get-ChildItem -LiteralPath $LlmModels -Filter "$stem-*-of-$($Matches[2]).gguf" -File -ErrorAction SilentlyContinue) | Measure-Object Length -Sum).Sum
         }
-        # Our downloads leave a .done marker; a file without one may still be downloading.
         [void]$list.Add([ordered]@{ file = [string]$f.Name; full = [string]$f.FullName; id = [string](Get-LlmId $f.Name); name = [string](Get-LlmStem $f.Name); bytes = $bytes
-                                    complete = [bool](Test-Path -LiteralPath "$($f.FullName).done") })
+                                    complete = (Test-ModelHere $f.FullName) })
     }
     return ,$list.ToArray()
 }

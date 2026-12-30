@@ -86,7 +86,7 @@ function Model-List($kind) {
         }
         $rel = $f.FullName.Substring($base.Length + 1) -replace '\\', '/'
         [void]$out.Add([ordered]@{ kind = $kind; path = $rel; name = [string]$f.Name; bytes = $bytes; parts = $parts
-            vision = [bool]($kind -eq 'llm' -and (Test-VisionFile $f.FullName)); complete = [bool](Test-Path -LiteralPath "$($f.FullName).done")
+            vision = [bool]($kind -eq 'llm' -and (Test-VisionFile $f.FullName)); complete = (Test-ModelHere $f.FullName)
             modified = [long]([DateTimeOffset]$f.LastWriteTimeUtc).ToUnixTimeMilliseconds(); used = (Model-UsedBy $kind $f.FullName $rel) })
     }
     return ,$out.ToArray()

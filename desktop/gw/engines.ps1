@@ -149,7 +149,7 @@ function Installed {
     $v = @{}
     foreach ($k in $Profiles.Keys) {
         $ok = $true
-        foreach ($f in $Profiles[$k].models.Values) { if (-not (Test-Path "$Root\image-models\$($f -replace '/', '\').done")) { $ok = $false; break } }
+        foreach ($f in $Profiles[$k].models.Values) { if (-not (Test-ModelHere "$Root\image-models\$($f -replace '/', '\')")) { $ok = $false; break } }
         $v[$k] = [bool]$ok
     }
     $v['edit'] = [bool]$v[$EditProfile]
@@ -199,7 +199,7 @@ function Status {
         # Code's model by its OpenCode id, and whether the running llama-server really has it (a pick changes the setting first)
         code_id = $models.code_id; code_loaded = [bool]($lst -and $lst['sig'] -eq $models.code_sig)
         chat_model = $models.chat; code_model = $models.code; same_model = $models.same; llm_engine = $models.engine   # llama | magnitude
-        busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
+        busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -notin 'import', 'model' }).Count)   # imports and downloads use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $(Sync-Gallery; $Gallery.Count); cost = (Energy-Brief)
         answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })

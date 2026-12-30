@@ -41,6 +41,9 @@ try {
     T 'as long as it works' (@((Inside-State)['holds']) -contains 'clip')
     $Tasks.Clear(); $HoldsAt.next = [DateTime]::MinValue; Tick-Holds; Start-Sleep -Milliseconds 300; $InsideCache.at = [DateTime]::MinValue
     T 'and no longer' (@((Inside-State)['holds']).Count -eq 0)
+    $Tasks['d'] = @{ kind = 'model'; status = 'running' }; $HoldsAt.next = [DateTime]::MinValue; Tick-Holds
+    T 'the computer stays awake for a download' (Until { "$(powercfg /requests)" -match 'northstar' } 5) "$(powercfg /requests)"
+    $Tasks.Clear(); $HoldsAt.next = [DateTime]::MinValue; Tick-Holds; T 'and may sleep after it' (Until { "$(powercfg /requests)" -notmatch 'northstar' } 5)
     $r = $Quick.PostAsync("$Llm/v1/chat/completions", (JsonBody @{ stream = $false })).Result; T 'Voice Control reaches the model' ([int]$r.StatusCode -eq 200) ([int]$r.StatusCode)
     Start-Speech; T 'the speech server starts beside it' (Until { (Speech-State) -eq 'ready' }) (Speech-State); T 'and is ready' (Engine-Ready 'speech')
     foreach ($j in @{ mode = 'image'; image = @{ body = @{ prompt = 'x'; width = 64; height = 48; batch_count = 2; sample_params = @{ sample_steps = 4 } }; meta = @{ mode = 'create'; model = 'FAST' } }; profile = 'fast' }, @{ mode = 'voice'; prompt = 'hi'; opts = @{} }, @{ mode = 'music'; prompt = 'calm'; opts = @{} }) {

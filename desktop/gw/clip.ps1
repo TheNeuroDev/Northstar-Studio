@@ -77,8 +77,8 @@ $ClipUploadScript = {
 }
 # A clip job left running by the last gateway (restart or crash) has no task to report to and holds the GPU and its
 # folders: end it (with its yt-dlp / ffmpeg children) before the cleanup below.
-$orphans = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='cmd.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*clip_run.py*' })
-foreach ($p in $orphans) { & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null; Log "clip: ended a job left over from before the restart ($($p.Name) pid $($p.ProcessId))" }
+$orphans = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='cmd.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$Root\*clip_run.py*" })
+foreach ($p in $orphans) { End-Tree $p.ProcessId; Log "clip: ended a job left over from before the restart ($($p.Name) pid $($p.ProcessId))" }
 if ($orphans.Count) { Start-Sleep -Seconds 1 }   # let Windows release its files
 Clip-PruneUploads 0   # nothing survives a gateway restart, so no upload is waiting on a job
 # Leftovers of older jobs (from before jobs cleaned up after themselves, or a job killed by a restart): no job
@@ -215,7 +215,7 @@ function Tick-Clip($t) {
     # clip_run.py stops itself within a second or two of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
         Log "clip $($t.id): did not stop on its own, ending it"
-        & taskkill.exe /PID $t.proc.Id /T /F 2>$null | Out-Null
+        End-Tree $t.proc.Id
     }
     if ($t.proc.HasExited) {
         Start-Sleep -Milliseconds 300   # let the last status write land

@@ -15,6 +15,10 @@ if (-not $EngineRoom) { $env:NORTHSTAR_MODEL_URL = $null; $env:NORTHSTAR_MODEL_K
 # A key that a test copy left behind (the computer was switched off meanwhile) opens nothing any more.
 if (-not $BehindDoor) { Remove-Item -LiteralPath "$Root\secrets\door-key.txt" -Force -ErrorAction SilentlyContinue }
 
+# Ends a program with everything it started. Through cmd: taskkill's "not found" (it ended by itself a moment ago) counts as an error
+# in PowerShell when its output is redirected here, and at a start such an error ended the gateway.
+function End-Tree([int]$id) { cmd.exe /c "taskkill /PID $id /T /F >nul 2>&1" }
+
 function Get-DoorChoice {
     try { if ((([IO.File]::ReadAllText("$Root\config\engine-room.json")) | ConvertFrom-Json).door -eq 'new') { return 'new' } } catch {}
     return 'old'

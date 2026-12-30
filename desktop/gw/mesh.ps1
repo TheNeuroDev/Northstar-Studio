@@ -22,8 +22,8 @@ $MeshRun = "$Root\tools\mesh_run.py"
 $MeshExt = [ordered]@{ glb = 'glb'; obj = 'obj'; ply = 'ply'; stl = 'stl'; '3mf' = '3mf'; mesh = 'mesh.json' }
 $MeshMime = @{ glb = 'model/gltf-binary'; obj = 'model/obj'; ply = 'application/octet-stream'; stl = 'model/stl' }
 
-foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*mesh_run.py*' })) {
-    & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null; Log "mesh: ended a job left over from before the restart (pid $($p.ProcessId))"
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$Root\*mesh_run.py*" })) {
+    End-Tree $p.ProcessId; Log "mesh: ended a job left over from before the restart (pid $($p.ProcessId))"
 }
 
 # The models in mesh-models.json, each with ready (its Python and adapter exist) and problem (why not, in plain words).
