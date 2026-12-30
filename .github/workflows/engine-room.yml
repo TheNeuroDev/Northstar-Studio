@@ -30,7 +30,7 @@ jobs:
           - { name: Windows, os: windows-latest, exe: northstar.exe }
           - { name: Mac, os: macos-latest, exe: northstar }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: never
     steps:
@@ -88,6 +88,14 @@ jobs:
           $env:NORTHSTAR_TEST_DATA = 'new'
           foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
           exit $bad
+
+      # The way back from every state it can start in: 42 of them, each with something new on both sides.
+      - name: The way back from every state
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path
+          powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_back_test.ps1; exit $LASTEXITCODE
 
       - name: Keep the program
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

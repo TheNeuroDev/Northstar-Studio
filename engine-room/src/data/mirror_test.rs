@@ -1,6 +1,6 @@
 //! Going back: the old files say the same as the store after every change, and going forward again finds what the old gateway did.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{import_test::{chat, picture, pictures}, tests::{Home, home, shut}, *};
+use super::{import_test::{chat, picture, pictures}, tests::{Home, home, shut, stuck}, *};
 use serde_json::{Value, json};
 
 fn say(l: &[&str]) -> Vec<String> { l.iter().map(|s| s.to_string()).collect() }
@@ -270,6 +270,7 @@ fn half_an_emoji_in_the_title_and_two_versions() {
 fn a_chat_deleted_in_the_old_gateway_long_ago_stays_deleted() {
     let h = home();
     let d = moved(&h);
+    d.save_chat(chat("c_another001", &["x"]).to_string().as_bytes()).unwrap(); // not every file is gone
     for long in [false, true] {
         std::fs::remove_file(h.0.join("Chats/c_first0001.json")).unwrap();
         if long { settings::set(&d.db().unwrap(), "store", "in use", &json!(now() - 31 * DAY)).unwrap(); }
@@ -325,4 +326,207 @@ fn halves_are_cleared() {
     for f in ["Chats/c_first0001.json.1-1.half", "Chats/.trash/x.half", "Studio/gallery.jsonl.1-2.half"] { h.write(f, "x"); }
     d.begin().unwrap();
     assert!(!h.0.join("Chats/c_first0001.json.1-1.half").exists() && !h.0.join("Chats/.trash/x.half").exists() && !h.0.join("Studio/gallery.jsonl.1-2.half").exists());
+}
+
+/// A second chat, a note and a picture that only the old gateway has, after the store changed all three lists and the program ended.
+const LINE4: &str = "{\"id\":\"j4-0\",\"file\":\"2026-12/p4.png\",\"created\":4}\r\n";
+fn on_the_fallback(h: &Home, d: &Data) -> [Value; 2] {
+    let was = old(h, "Chats/c_first0001.json");
+    let (ours, theirs) = (and(&was, "a", "from the store"), and(&was, "b", "from the old gateway"));
+    only_store(d, &ours);
+    { let c = d.db().unwrap(); memory::put_note(&c, &json!({ "id": "m_aaaaaaaaaaaa", "text": "Store", "at": 1, "from": "", "topic": "other" })).unwrap(); d.behind(&c, "memory.json").unwrap(); d.behind(&c, "gallery.jsonl").unwrap(); }
+    h.write("Chats/c_first0001.json", theirs.to_string());
+    let mut m = old(h, "Chats/memory.json");
+    m["items"].as_array_mut().unwrap().push(json!({ "id": "m_bbbbbbbbbbbb", "text": "Old", "at": 2, "from": "", "topic": "other" }));
+    h.write("Chats/memory.json", m.to_string());
+    h.write("Studio/2026-12/p4.png", "image 4");
+    h.write("Studio/gallery.jsonl", h.read("Studio/gallery.jsonl") + LINE4);
+    [ours, theirs]
+}
+/// The old files have what both sides added: the chat as the old gateway left it, the store's version beside it, both notes, the picture.
+fn both(h: &Home) {
+    let all: String = std::fs::read_dir(h.0.join("Chats")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).map(|p| std::fs::read_to_string(p).unwrap()).collect();
+    for t in ["from the store", "from the old gateway", "\"Store\"", "\"Old\""] { assert!(all.contains(t), "{t} is gone from the old files"); }
+    assert_eq!(old(h, "Chats/c_first0001.json")["messages"][2]["text"], "from the old gateway");
+    assert!(h.read("Studio/gallery.jsonl").contains(LINE4), "the picture is gone from the old list");
+}
+/// Whoever writes an old file reads first what somebody else put into it. Not only a start: every single write.
+#[test]
+fn no_write_goes_over_something_that_was_never_read() {
+    let h = home();
+    let d = moved(&h);
+    on_the_fallback(&h, &d);
+    d.write_old().unwrap();
+    both(&h);
+    current(&d);
+    // The same for a save of the page while the store is in use, and for a file in the trash.
+    let c = old(&h, "Chats/c_first0001.json");
+    h.write("Chats/c_first0001.json", and(&c, "o", "by another program").to_string());
+    d.save_chat(and(&c, "p", "by the page").to_string().as_bytes()).unwrap();
+    current(&d);
+    assert!(everything(&d).contains("by another program") && everything(&d).contains("by the page"));
+    d.save_chat(chat("c_second001", &["x"]).to_string().as_bytes()).unwrap();
+    d.delete_chats(&say(&["c_second001"])).unwrap();
+    let c = old(&h, "Chats/.trash/c_second001.json");
+    h.write("Chats/.trash/c_second001.json", and(&c, "t", "in the trash").to_string());
+    d.behind(&d.db().unwrap(), "chats/c_second001").unwrap();
+    d.write_old().unwrap();
+    assert!(h.read("Chats/.trash/c_second001.json").contains("in the trash"));
+    current(&d);
+}
+/// An old file in use holds up the save that meets it first, and no other one. Once a minute it is tried again.
+#[test]
+fn old_files_in_use_hold_up_no_other_save() {
+    let h = home();
+    let d = moved(&h);
+    let id = |i: usize| format!("c_held{i:05}");
+    for i in 0..5 { d.save_chat(chat(&id(i), &["a"]).to_string().as_bytes()).unwrap(); }
+    for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::rename(&p, h.0.join(id(i))).unwrap(); std::fs::create_dir_all(p.join("x")).unwrap(); d.save_chat(chat(&id(i), &["a", "b"]).to_string().as_bytes()).unwrap(); }
+    let t = std::time::Instant::now();
+    d.save_chat(chat("c_another001", &["b"]).to_string().as_bytes()).unwrap();
+    d.save_chat(chat(&id(1), &["a", "b", "c"]).to_string().as_bytes()).unwrap();
+    assert!(d.change_memory("add", &json!({ "text": "Two" }), false).unwrap().is_ok());
+    d.delete_items(&say(&["j2-0"])).unwrap();
+    assert!(t.elapsed().as_millis() < 600, "{:?}", t.elapsed());
+    assert_eq!(d.waiting().unwrap().len(), 5);
+    for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::remove_dir_all(&p).unwrap(); std::fs::rename(h.0.join(id(i)), &p).unwrap(); }
+    d.write_old().unwrap();
+    current(&d);
+}
+/// A chats folder that is suddenly empty is a mishap, not a hundred deletes.
+#[test]
+fn an_empty_folder_deletes_nothing_however_long_the_store_was_out_of_use() {
+    let h = home();
+    let d = moved(&h);
+    for i in 0..3 { d.save_chat(chat(&format!("c_month0000{i}"), &["a"]).to_string().as_bytes()).unwrap(); }
+    let long_ago = |d: &Data| settings::set(&d.db().unwrap(), "store", "in use", &json!(now() - 31 * DAY)).unwrap();
+    long_ago(&d);
+    drop(d);
+    for f in std::fs::read_dir(h.0.join("Chats")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) { std::fs::remove_file(f).unwrap(); }
+    std::fs::remove_file(h.0.join("Studio/gallery.jsonl")).unwrap();
+    std::fs::rename(h.0.join("Studio/2026-12"), h.0.join("elsewhere")).unwrap();
+    let d = h.open();
+    d.begin().unwrap();
+    let n = d.counts().unwrap();
+    assert_eq!((n["chats"].clone(), n["memory"].clone(), n["gallery"].clone(), n["deleted"].clone()), (json!(4), json!(1), json!(3), json!(0)));
+    assert!(["chat", "gallery"].iter().all(|w| d.notices().iter().any(|t| t.contains(w) && t.contains("empty"))), "{:?}", d.notices());
+    current(&d);
+    // Only some are gone: they were deleted there. That is said too, not only in the log.
+    long_ago(&d);
+    drop(d);
+    std::fs::remove_file(h.0.join("Chats/c_month00001.json")).unwrap();
+    let d = h.open();
+    d.begin().unwrap();
+    assert_eq!(d.counts().unwrap()["chats"], 3);
+    assert!(d.notices().iter().any(|t| t.contains("1 chat") && t.contains("Recently deleted")), "{:?}", d.notices());
+}
+
+/// Before the way back: every state the store and the old files can be in. Afterwards the old files have everything that both had, when the
+/// store can be used, and are exactly as they were when it can't. Never is something newer gone, and the answer says what is true.
+#[test]
+fn the_way_back_from_every_state() {
+    use import::Back::{Current, NoStore, Owed};
+    let files = |h: &Home| { let mut l: Vec<(PathBuf, Vec<u8>)> = ["Chats", "Chats/.trash", "Studio"].iter().flat_map(|d| std::fs::read_dir(h.0.join(d)).unwrap().map(|e| e.unwrap().path())).filter(|p| p.is_file()).map(|p| { let b = std::fs::read(&p).unwrap(); (p, b) }).collect(); l.sort(); l };
+    for store in ["fine", "damaged", "damaged with every copy", "missing", "from a newer Northstar", "out of reach"] {
+        for change in ["none", "store newer", "old files newer", "both", "an old file in use", "a list in use", "an old file that can't be replaced"] {
+            let what = format!("store {store}, change {change}");
+            let h = home();
+            let d = moved(&h);
+            let was = old(&h, "Chats/c_first0001.json");
+            let mut held = None;
+            match change {
+                "store newer" => only_store(&d, &and(&was, "a", "from the store")),
+                "old files newer" => h.write("Chats/c_first0001.json", and(&was, "b", "from the old gateway").to_string()),
+                "both" => { on_the_fallback(&h, &d); }
+                "an old file that can't be replaced" => { only_store(&d, &and(&was, "a", "from the store")); held = Some(stuck(h.0.join("Chats/c_first0001.json"))); }
+                "an old file in use" | "a list in use" => {
+                    only_store(&d, &and(&was, "a", "from the store"));
+                    h.write("Chats/c_first0001.json", and(&was, "b", "from the old gateway").to_string());
+                    if change == "a list in use" { d.behind(&d.db().unwrap(), "gallery.jsonl").unwrap(); h.write("Studio/gallery.jsonl", h.read("Studio/gallery.jsonl") + LINE4); }
+                    held = Some(shut(h.0.join(if change == "a list in use" { "Studio/gallery.jsonl" } else { "Chats/c_first0001.json" })));
+                }
+                _ => {}
+            }
+            drop(d);
+            let db = h.0.join("Data/northstar.db");
+            let copies = || std::fs::read_dir(h.0.join("Data/backups")).unwrap().map(|e| e.unwrap().path());
+            let mut away = None;
+            match store {
+                "damaged" => std::fs::write(&db, "no database at all").unwrap(),
+                "damaged with every copy" => { for p in copies() { std::fs::write(p, "no copy either").unwrap(); } std::fs::write(&db, "no database at all").unwrap(); }
+                "missing" => std::fs::rename(h.0.join("Data"), h.0.join("elsewhere")).unwrap(),
+                "from a newer Northstar" => Connection::open(&db).unwrap().pragma_update(None, "user_version", 99).unwrap(),
+                "out of reach" => away = Some(shut(db.clone())),
+                _ => {}
+            }
+            let stuck = change == "an old file that can't be replaced"; // it only matters when there is something to write
+            let in_use = held.is_some() && (!stuck || store == "fine");
+            let shown: Vec<_> = if in_use { Vec::new() } else { files(&h) };
+            let (text, back) = import::way_back(h.places());
+            println!("{what}: {back:?}\n{text}");
+            drop((held, away));
+            let used = matches!(store, "fine" | "damaged" | "damaged with every copy");
+            assert_eq!(back, if in_use { Owed } else if used { Current } else { NoStore }, "{what}: {text}");
+            if matches!(change, "old files newer" | "both" | "an old file in use" | "a list in use") { assert!(h.read("Chats/c_first0001.json").contains("from the old gateway"), "{what}: something newer is gone"); }
+            if change == "a list in use" { assert!(h.read("Studio/gallery.jsonl").contains(LINE4), "{what}"); }
+            if back != Owed { // a full copy of the old files as they were
+                let to = std::fs::read_dir(h.0.join("Data/before")).unwrap().map(|e| e.unwrap().path()).max().unwrap();
+                for (p, b) in &shown { if !p.ends_with("gallery-new.jsonl") { assert_eq!(&std::fs::read(to.join(p.strip_prefix(&h.0).unwrap())).unwrap(), b, "{what}: {}", p.display()); } }
+            }
+            match (back, store) {
+                (Current, "fine") => {
+                    if change == "store newer" { assert!(h.read("Chats/c_first0001.json").contains("from the store")); }
+                    if change == "both" { both(&h); }
+                    assert!(text.contains("have everything that is in the store"), "{what}: {text}");
+                    current(&h.open());
+                }
+                // The store's own last changes are in the damaged file that was put aside, and that is said.
+                (Current, _) => { assert!(text.contains("damaged") && text.contains("only in the file that was put aside"), "{what}: {text}"); current(&h.open()); }
+                (NoStore, _) => { assert_eq!(files(&h), shown, "{what}: an old file was touched"); assert!(text.contains("left as they are"), "{what}: {text}"); assert!(store != "missing" || !db.exists(), "an empty store was made"); }
+                (Owed, _) => assert!(text.contains(if change == "a list in use" { "gallery.jsonl" } else { "c_first0001" }), "{what}: {text}"),
+            }
+            if store == "from a newer Northstar" { assert_eq!(Connection::open(&db).unwrap().pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 99); }
+            // And forward again once the store can be used: what both sides had is still there, also after a way back that could not finish.
+            if store == "fine" || store == "out of reach" {
+                let d = h.open();
+                d.begin().unwrap();
+                let all = everything(&d);
+                if matches!(change, "store newer" | "both" | "an old file in use" | "a list in use") || stuck { assert!(all.contains("from the store"), "{what}"); }
+                if !stuck && !matches!(change, "none" | "store newer") { assert!(all.contains("from the old gateway"), "{what}"); }
+                current(&d);
+            }
+        }
+    }
+}
+/// The old files are on a drive that is off: nothing is switched, because the old gateway would find nothing there either.
+#[test]
+fn the_way_back_needs_the_old_files() {
+    let h = home();
+    drop(moved(&h));
+    std::fs::rename(h.0.join("Chats"), h.0.join("elsewhere")).unwrap();
+    let (text, back) = import::way_back(h.places());
+    assert!(back == import::Back::Owed && text.contains("Is its drive on?") && !h.0.join("Chats").exists(), "{text}");
+}
+/// A memory.json without its list says nothing about the notes. An empty list does: they wait in Recently deleted.
+#[test]
+fn a_memory_file_without_a_list_deletes_no_note() {
+    let h = home();
+    let d = moved(&h);
+    h.write("Chats/memory.json", r#"{"enabled":true}"#);
+    d.catch_up().unwrap();
+    assert_eq!((d.notes().unwrap().len(), d.waiting().unwrap()), (1, say(&["memory.json"])));
+    d.write_old().unwrap();
+    current(&d);
+}
+/// Forward again reads the old files before it writes them.
+#[test]
+fn the_move_reads_before_it_writes() {
+    let h = home();
+    let d = moved(&h);
+    on_the_fallback(&h, &d);
+    drop(d);
+    let (text, ok) = import::run(h.places(), false).unwrap();
+    assert!(ok, "{text}");
+    both(&h);
+    current(&h.open());
 }

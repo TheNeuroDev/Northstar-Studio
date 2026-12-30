@@ -256,7 +256,13 @@ fn a_slip_in_paths_json_stops_every_command() {
     std::fs::write(root.join("Engine/config/paths.json"), &paths).unwrap();
     let (ok, t) = run(&["import"]);
     assert!(ok && root.join("Mine/Data/northstar.db").exists(), "{t}");
-    assert_eq!(run(&["old-files"]), (true, "The old files are current.\n".into()));
+    let (ok, t) = run(&["old-files"]);
+    assert!(ok && t.contains("The old files have everything that is in the store."), "{t}");
+    // The slip is mended here too: the old gateway reads the same file.
+    std::fs::write(root.join("Engine/config/paths.good"), &paths).unwrap();
+    std::fs::write(root.join("Engine/config/paths.json"), format!("{paths},")).unwrap();
+    let (ok, t) = run(&["old-files"]);
+    assert!(ok && t.contains("its last good content is back") && std::fs::read_to_string(root.join("Engine/config/paths.json")).unwrap() == paths, "{t}");
     // One that can't be written: it says so, and is no success.
     std::fs::remove_file(root.join("Mine/Chats/c_mychat001.json")).unwrap();
     std::fs::create_dir_all(root.join("Mine/Chats/c_mychat001.json/x")).unwrap();
@@ -264,6 +270,6 @@ fn a_slip_in_paths_json_stops_every_command() {
     db.execute("UPDATE old_files SET stale = 1", []).unwrap();
     drop(db);
     let (ok, t) = run(&["old-files"]);
-    assert!(!ok && t.contains("could not be written: chats/c_mychat001"), "{t}");
+    assert!(!ok && t.contains("could not be brought up to date") && t.contains("c_mychat001"), "{t}");
     std::fs::remove_dir_all(root).unwrap();
 }

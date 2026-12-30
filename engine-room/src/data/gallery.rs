@@ -110,7 +110,7 @@ impl Data {
             }
             gone.push(want.clone());
         }
-        self.write_old()?;
+        self.write_changed()?;
         Ok((gone, stay))
     }
     /// Its files into the trash, with today's date. Those that are there already are fine.
@@ -143,7 +143,7 @@ impl Data {
             if kind == "chats" { self.came_back(want)?; }
             back.push(want.clone());
         }
-        self.write_old()?;
+        self.write_changed()?;
         Ok(back)
     }
     /// What waits in Recently deleted, the newest first.

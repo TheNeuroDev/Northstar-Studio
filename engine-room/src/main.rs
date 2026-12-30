@@ -5,7 +5,8 @@
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
 //!                   ... --data <folder>                      with a store and lists of its own (data import --copy-to made it)
 //!   northstar data check --root ...                      looks over the store of chats, memory, settings and the gallery's list
-//!   northstar data old-files --root ...                  writes what the old files still lack, before the way back
+//!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
+//!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
@@ -137,12 +138,14 @@ fn data_command() -> ExitCode {
     let mut a: Vec<String> = std::env::args().skip(2).collect();
     let root = a.iter().position(|x| x == "--root").and_then(|i| { a.remove(i); (i < a.len()).then(|| a.remove(i)) });
     let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
-    let places = match settings::Settings::new(root.into()).places() { Ok(p) => p, Err(e) => { println!("{e}"); return ExitCode::from(1) } };
+    let settings = settings::Settings::new(root.into());
+    // The old gateway looks at the same paths.json, so a slip in it is mended before it takes over.
+    let mended = if matches!(what, Do::Old) { settings.mend_paths() } else { Ok(None) };
+    let places = match mended.and_then(|m| { if let Some(m) = m { println!("{m}"); } settings.places() }) { Ok(p) => p, Err(e) => { println!("{e}"); return ExitCode::from(1) } };
     let r = match what {
         Do::Import(trial) => data::import::run(places, trial),
         Do::Copy(to) => data::import::copy_to(places, &to),
-        // Before the way back, while Northstar is stopped: whatever the old files still lack.
-        Do::Old => data::Data::open(places).and_then(|d| { d.write_old()?; let l = d.waiting()?; Ok((if l.is_empty() { "The old files are current.".into() } else { format!("{} old files could not be written: {}", l.len(), l.join(", ")) }, l.is_empty())) }),
+        Do::Old => { let (text, back) = data::import::way_back(places); println!("{text}"); return ExitCode::from(match back { data::import::Back::Current => 0, data::import::Back::Owed => 1, data::import::Back::NoStore => 3 }); }
         Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((format!("{:#}\n{}", d.counts()?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }

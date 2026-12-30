@@ -149,7 +149,7 @@ impl Data {
         t.commit()?;
         self.turns()?.insert(id, (turn.0, gone));
         drop(c);
-        self.write_old()?;
+        self.write_changed()?;
         Ok(true)
     }
     /// They wait in Recently deleted for 30 days.
@@ -163,7 +163,7 @@ impl Data {
         t.commit()?;
         { let mut l = self.turns()?; for id in ids.into_iter().filter(|i| good_id(i)) { l.entry(id.clone()).or_default().1 = turn.0; } }
         drop(c);
-        self.write_old()
+        self.write_changed()
     }
     /// It came back: a slower save from before the delete doesn't delete it again.
     pub fn came_back(&self, id: &str) -> Res<()> { if let Some(t) = self.turns()?.get_mut(id) { t.1 = 0; } Ok(()) }

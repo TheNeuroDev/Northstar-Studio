@@ -51,7 +51,7 @@ try {
     # ---- the way back, while a file is in use: nothing is switched, and nothing is lost ----
     $held = [IO.File]::Open("$dir\Chats\c_made0008.json", 'Open', 'Read', 'None')
     $r = Post-It '/gw/chats/save' (Chat 'c_made0008' 890); Say ($r -match '"ok":true' -and (Get-It '/api/v1/data' | ConvertFrom-Json).behind -eq 1) 'a save counts while its old file is in use' $r
-    $o = Room data-old; Say ($o -match 'nothing was switched' -and $o -match 'c_made0008' -and (Get-It '/api/v1/data' | ConvertFrom-Json).behind -eq 1) 'the way back waits for it' $o
+    $o = Room data-old; Say ($o -match 'nothing was switched' -and $o -match 'c_made0008' -and $o -match 'with your data in the store' -and (Get-It '/api/v1/data' | ConvertFrom-Json).behind -eq 1) 'the way back waits for it' $o
     $o = Room old; Say ($o -match 'nothing was switched' -and (Get-It '/api/v1/data') -notmatch '^error') 'and so does the gateway alone' $o
     $held.Dispose()
 
@@ -70,7 +70,7 @@ try {
 
     # ---- forward again ----
     $o = Room data-new; Say ($o -match 'Your data is in the store: 60 chats, 3 notes, 5 gallery items') 'forward again, with all of it' $o
-    Say (@(Get-ChildItem "$dir\Data\before").Count -eq 2) 'with a full copy of its own'
+    Say (@(Get-ChildItem "$dir\Data\before" | Where-Object Name -match '^\d+$').Count -eq 2) 'with a full copy of its own'
     $c = (Get-It '/gw/chats' | ConvertFrom-Json).chats; Say ($c[0].id -eq 'c_old00001' -and -not ($c | Where-Object { $_.id -in 'c_made0003', 'c_made0004' })) 'the chats of both times' $c[0].id
     Say ((Ids) -join ' ' -eq 'j6 j4 j3 j2 j1') 'the pictures of both times' ((Ids) -join ' ')
     $d = Get-It '/api/v1/data' | ConvertFrom-Json; Say ($d.deleted -eq 3 -and $d.behind -eq 0) 'three things wait in Recently deleted' ($d | ConvertTo-Json -Compress)

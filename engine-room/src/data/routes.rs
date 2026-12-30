@@ -52,8 +52,7 @@ pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request
 }
 /// The plain sentence for the person. The details are in the log.
 fn trouble(e: &Fault) -> Say {
-    let full = ["disk is full", "No space left", "not enough space", "os error 112"].iter().any(|t| e.0.contains(t));
-    if full { Say::No(507, "Your computer's disk is full, so this could not be saved. What was saved before is safe.".into()) } else { Say::No(500, "Northstar could not save or read this. What was saved before is safe. The log (front-door.log) says more.".into()) }
+    if super::disk_is_full(e) { Say::No(507, "Your computer's disk is full, so this could not be saved. What was saved before is safe.".into()) } else { Say::No(500, "Northstar could not save or read this. What was saved before is safe. The log (front-door.log) says more.".into()) }
 }
 
 fn answer(d: &Data, asked: &str, post: bool, body: &[u8], turn: Turn, agent: bool, program: bool) -> Res<Say> {

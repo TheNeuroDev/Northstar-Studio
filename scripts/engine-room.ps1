@@ -14,6 +14,8 @@
 #   ... data-new               makes a full copy each time, moves your data into the store and uses it. The old files stay current beside it
 #   ... data-old               the way back: the old gateway answers for your data again, with everything from the days in between.
 #                              It switches nothing while an old file still lacks something
+# Both ways back (data-old, old) first make a full copy of the old files, and read what is new in them before anything is written there.
+# Whatever goes wrong on the way, Northstar is started again.
 param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Force)
 $ErrorActionPreference = 'Stop'
 $Task = 'Northstar Gateway'; $Live = 'http://127.0.0.1:1240'
@@ -24,7 +26,7 @@ $Exe = "$Root\northstar.exe"; $Choice = "$Root\config\engine-room.json"; $Copy =
 function Ask($url, [int]$sec = 5) { try { return [string](Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec $sec).Content } catch { return $null } }
 function Running-Door($base = $Live) { $v = Ask "$base/api/v1/version"; if ($v) { try { return ($v | ConvertFrom-Json) } catch {} }; return $null }
 function Get-Choice($what) { try { return [string]([IO.File]::ReadAllText($Choice) | ConvertFrom-Json).$what } catch { return '' } }
-function Set-Choice($word, $what = 'door') { $c = [ordered]@{ door = Get-Choice 'door'; data = Get-Choice 'data' }; $c[$what] = $word; foreach ($k in 'door', 'data') { if (-not $c[$k]) { $c[$k] = 'old' } }; [IO.File]::WriteAllText($Choice, (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)) }
+function Set-Choice($word, $what = 'door') { $c = [ordered]@{ door = Get-Choice 'door'; data = Get-Choice 'data' }; $c[$what] = $word; foreach ($k in 'door', 'data') { if (-not $c[$k]) { $c[$k] = 'old' } }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
 # The store's own word on what is in it, or $null when the old gateway answers for your data.
 function Store { $d = Ask "$Live/api/v1/data" 20; if ($d) { try { return ($d | ConvertFrom-Json) } catch {} }; return $null }
 function Copy-Folder { . "$Root\llm-config.ps1"; return "$((Get-NorthstarPaths).data)-try" }
@@ -35,10 +37,9 @@ function Test-Idle {
 }
 # Restarts Northstar and waits until $ok says it is there. Seconds from the stop to the first good answer, or $null.
 function Restart-Northstar([scriptblock]$ok, [int]$sec = 120, [scriptblock]$between = $null) {
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    Stop-Northstar; Start-Sleep -Seconds 1
-    if ($between) { & $between }
-    Start-ScheduledTask -TaskName $Task; $wait = [Diagnostics.Stopwatch]::StartNew()
+    $sw = [Diagnostics.Stopwatch]::StartNew(); $script:broke = ''
+    try { Stop-Northstar; Start-Sleep -Seconds 1; if ($between) { & $between } } catch { $script:broke = "$($_.Exception.Message)" } finally { Start-ScheduledTask -TaskName $Task }
+    $wait = [Diagnostics.Stopwatch]::StartNew()
     while ($wait.Elapsed.TotalSeconds -lt $sec) { if (& $ok) { return [Math]::Round($sw.Elapsed.TotalSeconds, 1) }; Start-Sleep -Milliseconds 300 }
     return $null
 }
@@ -46,15 +47,24 @@ function Stop-Northstar {
     Stop-ScheduledTask -TaskName $Task
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$Root\gateway.ps1*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     for ($i = 0; $i -lt 40 -and (Get-Process northstar -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }); $i++) { Start-Sleep -Milliseconds 250 }   # it ends with its parent
+    Get-Process northstar -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force -ErrorAction SilentlyContinue   # or it hangs: two must never write at once
 }
-function Go-Old { Set-Choice 'old'; return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } }
-# Before the old gateway answers for your data again, the old files must have all of it. It runs while Northstar is stopped, so nothing
-# is added meanwhile. $script:owed stays 1 when something could not be written: then nothing is switched (unless -Force).
+# Before the old gateway answers for your data again, the store and the old files get what the other has. It runs while Northstar is
+# stopped, so nothing is added meanwhile. $owed: 0 = the old files have everything. 1 = something could not be read or written now.
+# 2 = the store or the program can't be used at all: the old files are as the old gateway left them, and the store keeps what it has.
 function Finish-OldFiles {
-    $script:owed = 0; if ((Get-Choice 'data') -ne 'new') { return }
-    & $Exe data old-files --root $Root | Out-Host; if ($LASTEXITCODE) { $script:owed = 1 }
+    $script:owed = 0; $script:why = ''; if ((Get-Choice 'data') -ne 'new') { return }
+    $script:owed = 2
+    try {
+        & $Exe data old-files --root $Root | Out-Host; $c = $LASTEXITCODE
+        if ($c -in 0, 1) { $script:owed = $c } elseif ($c -eq 3) { $script:why = 'The store can''t be used (see above).' } else { $script:why = "northstar.exe fell over (code $c), so the store can't be read." }
+    } catch { $script:why = "northstar.exe does not run, so the store can't be read: $($_.Exception.Message)" }
 }
-function Stop-WhenOwed { if ($script:owed -and -not $Force) { throw 'Some old files do not have your newest changes yet (see above), so nothing was switched and your data stays in the store. Close what uses them and try again. -Force switches all the same: those changes then wait in the store until data-new.' } }
+function Go-Old { return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } 120 { Finish-OldFiles; Set-Choice 'old' } }
+# What the old files may lack after a way back without the store.
+function Left-Behind { if ($script:owed) { " $(if ($why) { $why } else { 'Not every old file could be brought up to date (see above).' }) Nothing was written over. If the store has something that the old files lack, it stays there until the store is used again (new, or data-new)." } }
+function Say-Broken([string]$what) { if ($script:broke) { throw "$what did not work, so nothing was switched: $broke $(Who-Answers)" } }
+function Who-Answers { if (Store) { 'Northstar runs as before, with your data in the store.' } elseif (Ask "$Live/gw/chats") { 'Northstar runs, and the old gateway answers for your data from the old files.' } else { "Northstar does not answer: see $Root\logs\front-door.log and gateway.log." } }
 
 switch ($Do) {
     'status' {
@@ -122,7 +132,7 @@ switch ($Do) {
         $page = Ask "$Live/" 15; $who = Ask "$Live/gw/whoami"
         if ($s -and (Running-Door) -and $page -match 'window\.NORTHSTAR_UI = ' -and $who -match '"who":"owner"') { "The front door is in use, $s seconds after the restart began. The way back: engine-room.ps1 old"; break }
         $b = Go-Old
-        throw "the front door did not work here, so Northstar went back to the gateway alone$(if ($b) { " ($b seconds)" } else { ', but that does not answer either' }). See $Root\logs\front-door.log and gateway.log."
+        throw "the front door did not work here, so Northstar went back to the gateway alone$(if ($b) { " ($b seconds)" } else { ', but that does not answer either' }).$(Left-Behind) See $Root\logs\front-door.log and gateway.log."
     }
     'data-trial' {
         if (-not (Test-Path -LiteralPath $Exe)) { throw 'northstar.exe is not here yet: engine-room.ps1 get' }
@@ -134,24 +144,31 @@ switch ($Do) {
         Test-Idle; $script:moved = 1
         # While nothing runs, nothing changes: the full copy, the move and the comparison.
         $s = Restart-Northstar { Ask "$Live/gw/status" } 150 { & $Exe data import --root $Root | Out-Host; $script:moved = $LASTEXITCODE; if (-not $moved) { Set-Choice 'new' 'data' } }
-        if ($moved) { throw 'not everything was the same, so your data stays where it is: see above.' }
+        Say-Broken 'The move'
+        if ($moved) { throw "not everything was the same, so your data stays where it is: see above. $(Who-Answers)" }
         $d = Store
         if ($s -and $d) { "Your data is in the store: $($d.chats) chats, $($d.memory) notes, $($d.gallery) gallery items. Northstar was away for $s seconds. The way back: engine-room.ps1 data-old"; break }
-        Set-Choice 'old' 'data'; $b = Restart-Northstar { Ask "$Live/gw/status" } 150
-        throw "the store did not work here, so the old gateway answers for your data as before$(if (-not $b) { ', but that does not answer either' }). See $Root\logs\front-door.log."
+        $b = Restart-Northstar { Ask "$Live/gw/status" } 150 { Finish-OldFiles; Set-Choice 'old' 'data' }
+        throw "the store did not work here, so the old gateway answers for your data as before$(if (-not $b) { ', but that does not answer either' }).$(Left-Behind) See $Root\logs\front-door.log."
     }
     'data-old' {
-        Test-Idle
+        Test-Idle; $script:owed = 1
         $s = Restart-Northstar { (Ask "$Live/gw/chats") -and (($script:owed -and -not $Force) -or -not (Store)) } 150 { Finish-OldFiles; if (-not $script:owed -or $Force) { Set-Choice 'old' 'data' } }
-        Stop-WhenOwed
+        Say-Broken 'The way back'
+        if ($owed -and -not $Force) {
+            if ($owed -eq 2) { throw "Nothing was switched, and nothing was written over. $why $(Who-Answers) To run without the front door until that is mended: engine-room.ps1 old" }
+            throw "Nothing was switched, and nothing was written over: not everything could be read or written now (see above). $(Who-Answers) Close what uses those files and try again."
+        }
         if (-not $s) { throw "Northstar does not answer: see $Root\logs\front-door.log and gateway.log" }
-        "The old gateway answers for your data again, $s seconds after the restart began. Everything from the days in between is in the old files."
+        "The old gateway answers for your data again, $s seconds after the restart began.$(Left-Behind)"
     }
     'old' {
-        Test-Idle
-        $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if (-not $script:owed -or $Force) { Set-Choice 'old' } }
-        Stop-WhenOwed
+        # Without the store or the program this still works: it is what's left when nothing else does.
+        Test-Idle; $script:owed = 1
+        $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -eq 1 -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if ($script:owed -ne 1 -or $Force) { Set-Choice 'old' } }
+        Say-Broken 'The way back'
+        if ($owed -eq 1 -and -not $Force) { throw "Nothing was switched, and nothing was written over: not everything could be read or written now (see above). $(Who-Answers) Close what uses those files and try again." }
         if (-not $s) { throw "the gateway does not answer: see $Root\logs\gateway.log" }
-        "Northstar is back to the gateway alone, $s seconds after the restart began."
+        "Northstar is back to the gateway alone, $s seconds after the restart began.$(Left-Behind)"
     }
 }
