@@ -404,3 +404,14 @@ async fn the_speech_server_runs_beside_everything() {
     m.until("free", |s| s.stage == Stage::Off).await;
     assert_eq!(m.e.now().speech.0, "ready");
 }
+#[tokio::test(flavor = "multi_thread")]
+async fn freed_in_the_moment_a_job_is_done() {
+    let m = room(json!({ "job_ms": 30 }));
+    for n in 1..=8 {
+        m.ask(n, "fast").await;
+        while m.job(n).state.open() { tokio::task::yield_now().await; }
+        m.e.free(true, None).await;
+        m.until("free", |s| s.stage == Stage::Off).await;
+        assert_eq!((m.job(n).state, m.entries().len()), (State::Done, n as usize), "it stays made, once");
+    }
+}

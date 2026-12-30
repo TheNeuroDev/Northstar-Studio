@@ -40,7 +40,9 @@ pub enum Msg {
     Quit(oneshot::Sender<()>),
 }
 pub struct Moved { running: Vec<Running>, r: Result<(), String> }
-enum After { Stop, Back }
+/// Stop: it is not wanted any more. Back: into the line again. Off: the same, and the card is to be free then.
+#[derive(Clone, Copy)]
+enum After { Stop, Back, Off }
 struct Working { id: String, stop: CancellationToken, after: Arc<Mutex<After>>, need: Need }
 pub enum Done { Made(Job), Failed(Option<Job>, String), Hangs(Option<Job>, String), Stopped { clean: bool }, NotNow(String) }
 /// The step that is under way: what is to be on the card then, and the job it is for.
@@ -115,7 +117,7 @@ impl Keeper {
                 if busy && !force { let _ = say.send(FreeSay::Busy); return; }
                 if holder.is_none() { self.set_stopped(true).await; }
                 self.wish = None;
-                if force { self.after(After::Back); self.e.talks.stop_all(); if !mine { self.let_go(); } }
+                if force { self.after(After::Off); self.e.talks.stop_all(); if !mine { self.let_go(); } }
                 if let Some(m) = &self.moving { m.stop.cancel(); }
                 let off = self.running.is_empty() && self.moving.is_none();
                 // A job that was just stopped gives its engine back first (`worked`).
@@ -313,7 +315,8 @@ impl Keeper {
     async fn worked(&mut self, id: String, d: Done) {
         let Some(w) = self.working.take() else { return };
         if let Ok(mut p) = self.e.progress.lock() { p.clear(); }
-        let (mut end, mut back) = (false, false);
+        let mut end = false;
+        let after = w.after.lock().map_or(After::Back, |a| *a);
         match d {
             Done::Made(j) => self.e.tell(Event::Made(j)),
             Done::Failed(j, why) => { log::line(&format!("job {id} failed: {why}")); if let Some(j) = j { self.e.tell(Event::Failed(j, why)); } }
@@ -324,11 +327,11 @@ impl Keeper {
                 match self.store(move |d| d.fail_job(&i, &t)).await { Ok(j2) => if let Some(j) = j2.or(j) { self.e.tell(Event::Failed(j, why)); }, Err(e) => self.not_now(&e) }
                 end = true;
             }
-            Done::Stopped { clean } => { end = !clean; back = w.after.lock().is_ok_and(|a| matches!(*a, After::Back)); let i = id.clone(); let r = if back { self.behind(&i).await } else { self.store(move |d| d.move_job(&i, State::Stopped, |_| {}).map(|_| ())).await }; if let Err(e) = r { self.not_now(&e); } }
+            Done::Stopped { clean } => { end = !clean; let i = id.clone(); let r = if !matches!(after, After::Stop) { self.behind(&i).await } else { self.store(move |d| d.move_job(&i, State::Stopped, |_| {}).map(|_| ())).await }; if let Err(e) = r { self.not_now(&e); } }
             Done::NotNow(t) => { let _ = self.behind(&id).await; self.not_now(&Fault(t)); }
         }
         self.look().await;
-        let free = self.stopped && back; // the card was freed by force
+        let free = matches!(after, After::Off); // also when it was done in that very moment
         if end || free || self.running.iter().any(|r| r.ended.borrow().is_some()) { self.change(None).await; }
     }
     /// Back into the line: behind the one that goes first now, else where it was.
