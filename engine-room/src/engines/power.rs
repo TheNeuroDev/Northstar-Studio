@@ -188,7 +188,8 @@ impl Engines {
                 ("image" | "video" | "voice" | "music", Some((_, id))) => {
                     let mut made = Vec::new();
                     let ids = if i.old { i.made.clone() } else { (0..20).map(|n| format!("{id}-{n}")).collect() };
-                    for id in ids { if let Some(g) = self.data.gallery_entry(&id)? { made.push((id, g)); } else if !i.old { break; } }
+                    let mut none = 0; // one of them can have been deleted
+                    for id in ids { if let Some(g) = self.data.gallery_entry(&id)? { made.push((id, g)); none = 0; } else { none += 1; if none == 4 && !i.old { break; } } }
                     let row = |wh: f64, g: Option<&(String, Value)>, status: &str| json!({ "key": i.item, "kind": g.map(|g| json::text(g.1.get("kind"))).filter(|k| !k.is_empty()).unwrap_or(&i.kind), "sub": i.sub, "label": g.map_or("", |g| json::text(g.1.get("prompt"))),
                         "wh": round(wh, 3), "cents": c(wh), "at": i.last, "secs": i.ms / 1000, "status": status, "thumb": g.and_then(|g| g.1.get("thumb")), "entry": g.map(|g| &g.0), "batch": made.len(), "old": i.old });
                     if made.is_empty() {

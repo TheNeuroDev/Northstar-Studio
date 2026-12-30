@@ -11,10 +11,10 @@ use tokio_util::sync::CancellationToken;
 
 pub type Http = Client<HttpConnector, Body>;
 pub const CALLED_OFF: &str = "called off";
-/// Something of an ended engine is left, so nothing else may start.
-pub const STAYS: &str = "doesn't end, so the graphics card is not free.";
 /// How long an ended engine may take to give its memory back. A big model needs a while.
-const LET_GO: Duration = Duration::from_secs(90);
+const LET_GO: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 90 });
+/// In the reason when an engine is still there after that. Nothing else may start beside it.
+pub const STAYS: &str = "doesn't end, so the graphics card is not free";
 
 pub fn key() -> String { let mut b = [0u8; 24]; if getrandom::fill(&mut b).is_err() { return String::new(); } b.iter().map(|b| format!("{b:02x}")).collect() }
 /// A port that nobody listens on. The low ones are for programs with a fixed one, and from 49152 up Windows hands them out itself.
@@ -29,6 +29,7 @@ pub async fn free_port(not: &[u16]) -> Option<u16> {
 /// Where an engine is reached.
 #[derive(Clone, Debug)]
 pub struct At { pub port: u16, pub key: String, pub http: Http }
+impl PartialEq for At { fn eq(&self, o: &At) -> bool { self.port == o.port && self.key == o.key } }
 impl At {
     pub fn request(&self, method: Method, path: &str, body: Option<&serde_json::Value>) -> Option<Request<Body>> {
         let r = Request::builder().method(method).uri(format!("http://127.0.0.1:{}{path}", self.port)).header(header::AUTHORIZATION, format!("Bearer {}", self.key));
@@ -114,11 +115,12 @@ impl Running {
         while begun.elapsed() < LET_GO {
             let gone = ended.borrow_and_update().is_some();
             // Windows not saying who is left is not the same as nobody.
-            if gone && self.group.pids().is_some_and(|p| p.is_empty()) { log::line(&format!("{} has ended ({} ms)", self.name, begun.elapsed().as_millis())); return Ok(()); }
+            let kept = cfg!(test) && self.log.with_file_name("cant-end").exists(); // a test says that it stays
+            if gone && !kept && self.group.pids().is_some_and(|p| p.is_empty()) { log::line(&format!("{} has ended ({} ms)", self.name, begun.elapsed().as_millis())); return Ok(()); }
             tokio::select! { _ = ended.changed(), if !gone => {} () = tokio::time::sleep(Duration::from_millis(50)) => {} }
         }
         log::line(&format!("{} can't be ended", self.name));
-        Err(format!("{} {STAYS} Restart the computer to free it.", self.title))
+        Err(format!("{} {STAYS}. Restart the computer to free it.", self.title))
     }
 }
 

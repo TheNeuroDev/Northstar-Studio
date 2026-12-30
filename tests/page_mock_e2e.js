@@ -266,6 +266,12 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === true);
       await page.waitForFunction(() => /Walled off/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
       check(/Walled off/.test(await page.textContent('#agWall')) && /Code folder/.test(await page.textContent('#agNoFenceTitle')), `${name}: with the agent user the wall shows on`);
+      AGENT.wall_open = ['E:\\ (exFAT)'];
+      await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === false);
+      await page.waitForFunction(() => /exFAT/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
+      check(/Walled off.*can't cover E:\\ \(exFAT\)/.test(await page.textContent('#agWall')), `${name}: and a memory card it can't cover is named`);
+      AGENT.wall_open = [];
+      await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === true);
       check(await page.isVisible('#agAdminRow') && await page.isDisabled('#agAdmin'), `${name}: admin switch waits for the wall switch`);
       check(/runs without administrator rights/.test(await page.textContent('#agAdminNote')), `${name}: without admin rights itself, Northstar says the admin switch gives the agent none`);
       await page.fill('#agFolderNew', 'D:\\Photos'); await page.click('#agFolderAdd');

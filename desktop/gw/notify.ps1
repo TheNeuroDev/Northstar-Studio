@@ -138,6 +138,7 @@ function Notify-ComingUp($n) {
         [void]$out.Add([ordered]@{ what = "Studio: $mode"; ping = [bool]($n.on -and $n.types.studio) })
     }
     foreach ($t in @($Tasks.Values)) { if ($t.status -eq 'running' -and $t.kind -ne 'import') { [void]$out.Add([ordered]@{ what = "Studio: $($t.kind)"; ping = [bool]($n.on -and $n.types.studio) }) } }
+    if ($EngineRoom) { foreach ($j in @((Inside-State)['line'])) { if ($j -and -not $j['agent']) { [void]$out.Add([ordered]@{ what = "Studio: $(if ($j['mode']) { $j['mode'] } else { $InsideWord[[string]$j['kind']] })"; ping = [bool]($n.on -and $n.types.studio) }) } } }   # the front door's own list
     foreach ($j in @($AgentJobs)) { [void]$out.Add([ordered]@{ what = "Code agent's Studio job: $($j.mode)"; ping = [bool]($n.on -and $n.types.studio) }) }
     foreach ($name in @($NotifyOc.busy.Values)) { [void]$out.Add([ordered]@{ what = "Code: working in $name"; ping = [bool]($n.on -and $n.types.codeDone) }) }
     return , $out.ToArray()

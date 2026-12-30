@@ -119,6 +119,10 @@ switch ($Do) {
         if (-not (Test-Path -LiteralPath $Exe)) { throw 'northstar.exe is not here yet: engine-room.ps1 get' }
         if (Running-Door) { throw 'the front door is already in use on port 1240, so there is nothing to try beside it' }
         if (Get-Process northstar-try -ErrorAction SilentlyContinue) { throw 'a test copy already runs: engine-room.ps1 try-stop' }
+        if ($Engines) {   # said before anything is copied
+            if (-not $Data) { throw 'the waiting list needs a store: engine-room.ps1 try -Data -Engines' }
+            $st = Ask "$Live/gw/status" 10 | ConvertFrom-Json; if ($st.engine -ne 'off' -or $st.llm) { throw 'a model is loaded in the live Northstar, and the graphics card holds one: free it there first (the power button)' }
+        }
         Copy-Item -LiteralPath $Exe $Copy -Force   # its own name, so only the test copy is stopped later
         $more = @(); $where = 'It shows the same chats and pictures, and what you change in it counts.'
         if ($Data) {
@@ -128,8 +132,6 @@ switch ($Do) {
             $more = '--data', "`"$to`""; $where = "It has a copy of your data ($to): what you change in it stays in it, and the real pictures are never moved."
         }
         if ($Engines) {
-            if (-not $Data) { throw 'the waiting list needs a store: engine-room.ps1 try -Data -Engines' }
-            $st = Ask "$Live/gw/status" 10 | ConvertFrom-Json; if ($st.engine -ne 'off' -or $st.llm) { throw 'a model is loaded in the live Northstar, and the graphics card holds one: free it there first (the power button)' }
             $more += '--engines', 'new'; $where += ' Chat, pictures, songs and speech use engines of its own: leave the live one alone until try-stop.'
         }
         $p = Start-Process $Copy -ArgumentList (@('serve', '--root', "`"$Root`"", '--port', $Port, '--beside', '1240') + $more) -WindowStyle Hidden -PassThru
@@ -174,7 +176,6 @@ switch ($Do) {
         if (-not (Running-Door)) { throw 'the front door has to be in use first: engine-room.ps1 new' }
         if (-not (Store)) { throw 'your data has to be in the store first (the waiting list is in it): engine-room.ps1 data-new' }
         if (Room) { 'The front door runs the engines already.'; break }
-        . "$Root\llm-config.ps1"; if ((Get-LlmEngine).engine -eq 'magnitude') { throw 'Magnitude is chosen for Chat and Code, and the front door runs llama.cpp. Choose llama.cpp in Manage > Chat & Code engine first' }
         Test-Idle
         $s = Restart-Northstar { Ask "$Live/gw/status" } 150 { Set-Choice 'new' 'engines' }
         Say-Broken 'The switch'

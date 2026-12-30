@@ -110,7 +110,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     };
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, req).await; }
-    if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, req).await; }
+    if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
     if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
@@ -236,7 +236,8 @@ async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
     let http = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(0).build(http); // a connection for each question: an engine may close one it has answered on just as the next question goes out, and what was asked can't be sent twice
-    let open = gateway::code_opener(a.root.clone(), inside.model(), inside.key.clone());
+    // A test copy leaves OpenCode alone: its settings are the live Northstar's.
+    let open = if a.beside.is_none() { gateway::code_opener(a.root.clone(), inside.model(), inside.key.clone()) } else { None };
     let (e, heard) = engines::Engines::start(a.root.clone(), data, http, card, watts, open).map_err(|e| e.0)?;
     if let Some(l) = look { e.memory.set(l); }
     Ok((e, inside, l, heard))
