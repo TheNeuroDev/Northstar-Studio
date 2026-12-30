@@ -405,6 +405,18 @@ async fn a_press_for_now_ends_the_load_of_another() {
     m.ask(1, "fast").await;
     m.until("loading", |s| s.stage == Stage::Loading).await;
     m.e.want(Need::Voice, true, None).await;
-    m.until("the voice", |s| s.stage == Stage::Ready && s.loaded == Some(Need::Voice)).await;
-    assert_eq!(m.job(1), State::Waiting, "and that one waits on");
+    for _ in 0..60 { if m.did("voice_server") == 1 { break; } ms(50).await; }
+    assert!(m.did("voice_server") == 1 && m.job(1).open(), "3 s later:\n{}", m.now());
+}
+/// Run now on a job, while a page waits for another model: the job goes first.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_goes_before_a_page_that_waits() {
+    let m = room(json!({ "job_ms": 1500 }));
+    m.ask(1, "fast").await;
+    m.runs(1).await;
+    m.e.want(Need::Voice, true, None).await; // wants it now: before all that waits
+    m.ask(2, "fast").await;
+    m.e.job_now(id(2)).await.unwrap();
+    m.ends(2).await;
+    assert_eq!(m.did("voice_server"), 0, "the voice was loaded first:\n{}", m.now());
 }
