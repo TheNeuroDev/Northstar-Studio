@@ -47,7 +47,7 @@ try {
 $lines = if (Test-Path -LiteralPath $out) { Get-Content -LiteralPath $out } else { @('RESULT FAIL (the probe did not run)') }
 $lines
 if (Test-Path -LiteralPath "$out.err") { Get-Content -LiteralPath "$out.err" | Select-Object -First 5 }
-foreach ($p in $open) { Write-Output "NOTE  not covered: $p. The agent can use what is there; take it out, or format it as NTFS and run setup-agent-user.ps1 again." }
+foreach ($p in $open) { Write-Output "NOTE  not covered: $p. The agent can use what is there. Take a card or stick out or format it as NTFS, then run setup-agent-user.ps1 again." }
 $bad = @($lines | Select-String '^FAIL').Count
 if ($lines | Select-String '^RESULT PASS' -Quiet) { Set-AgentWall 'ok' '' $open } else { Set-AgentWall 'failed' $(if ($bad) { "$bad of its checks" } else { 'the test did not run to its end' }) $open; exit 1 }
 if ($wasRunning) { & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\mode.ps1" workspace | Out-Null }
