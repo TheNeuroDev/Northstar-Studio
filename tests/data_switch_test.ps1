@@ -15,7 +15,7 @@ $odd = [string][char]0x6F22 + [char]0xE9 + [char]::ConvertFromUtf32(0x1F600)
 function Chat($id, $n) { return '{"id":"' + $id + '","title":"' + $odd + '","updated":' + $n + ',"messages":[' + ((1..3 | ForEach-Object { '{"id":"m' + $_ + '","role":"user","text":"' + $odd + " $id $_" + '"}' }) -join ',') + ',{"id":"p","role":"user","text":"","images":["data:image/png;base64,' + ('QUJD' * 2000) + '"]}],"mine":{"b":1.50,"a":null}}' }
 foreach ($i in 1..60) { Put "$dir\Chats\c_made$('{0:d4}' -f $i).json" (Chat "c_made$('{0:d4}' -f $i)" $i) }
 Put "$dir\Chats\c_broken001.json" '{"id":"c_bro'
-Put "$dir\Chats\c_made0001.sync-conflict-20261212-101010-ABCDEFG.json" '{}'
+Put "$dir\Chats\c_made0001.sync-conflict-20261212-101010-ABCDEFG.json" (Chat 'c_made0001' 1)   # what a sync program leaves: the same chat inside
 Put "$dir\Chats\memory.json" '{"enabled":true,"auto":true,"items":[{"id":"m_0123456789ab","text":"Likes short answers","at":5,"from":"chat","topic":"prefs"}]}'
 function Entry($i) { Put "$dir\Studio\2026-12\p$i.png" "image $i"; return '{"id":"j' + $i + '-0","kind":"image","file":"2026-12/p' + $i + '.png","thumb":"2026-12/p' + $i + '.png","prompt":"' + $odd + '","created":' + (1000 + $i) + '}' }
 Put "$dir\Studio\gallery.jsonl" (((1..5 | ForEach-Object { Entry $_ }) -join "`r`n") + "`r`n")
