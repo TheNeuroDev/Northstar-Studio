@@ -23,15 +23,14 @@ fn known(file: &str, name: &str) -> bool { name.starts_with('_') || KNOWN.iter()
 
 pub fn set(c: &Connection, file: &str, name: &str, value: &Value) -> Res<()> {
     c.execute("INSERT INTO settings(owner, file, name, value, known, changed) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(owner, file, name) DO UPDATE SET value = excluded.value, known = excluded.known, changed = excluded.changed WHERE value <> excluded.value OR known <> excluded.known",
-        (ME, file, name, json::write(value), file == "memory" || known(file, name), now()))?;
+        (ME, file, name, json::write(value), matches!(file, "memory" | "store") || known(file, name), now()))?;
     Ok(())
 }
-#[allow(dead_code)] // the memory switches, next step
 pub fn get(c: &Connection, file: &str, name: &str) -> Res<Option<Value>> {
     Ok(c.query_row("SELECT value FROM settings WHERE owner = ?1 AND file = ?2 AND name = ?3", (ME, file, name), |r| r.get::<_, String>(0)).optional()?.and_then(|t| json::read(t.as_bytes())).map(|v| v.0))
 }
 /// A file's settings as they were last good, in their order.
-fn last_good(c: &Connection, file: &str) -> Res<Map<String, Value>> {
+pub fn last_good(c: &Connection, file: &str) -> Res<Map<String, Value>> {
     let mut q = c.prepare("SELECT name, value FROM settings WHERE owner = ?1 AND file = ?2 ORDER BY n")?;
     let l = q.query_map((ME, file), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
     Ok(l.into_iter().filter_map(|(n, v)| Some((n, json::read(v.as_bytes())?.0))).collect())
