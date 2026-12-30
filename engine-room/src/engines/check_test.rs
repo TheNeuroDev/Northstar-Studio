@@ -425,7 +425,7 @@ async fn run_now_goes_before_a_page_that_waits() {
     seen.borrow_and_update();
     let first = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            { let s = seen.borrow_and_update(); if s.working.as_ref().is_some_and(|w| w.0 == id(2)) { return "the picture"; } if s.stage == Stage::Ready && s.loaded == Some(Need::Voice) { return "the voice"; } }
+            { let s = seen.borrow_and_update(); if s.working.as_ref().is_some_and(|w| w.0 == id(2)) { return "the picture"; } else if s.stage == Stage::Ready && s.loaded == Some(Need::Voice) { return "the voice"; } }
             seen.changed().await.unwrap();
         }
     }).await.unwrap_or("nothing");
