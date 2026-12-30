@@ -257,6 +257,12 @@ pub fn wait_for_end(pid: u32) {
 }
 /// A link or junction: it could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
+/// Which program is connected to which address, also on this computer.
+pub fn peers() -> Vec<(u32, IpAddr)> {
+    let four = table(AF_INET.0 as u32).map(|t| rows::<MIB_TCPROW_OWNER_PID>(&t)).unwrap_or_default();
+    let six = table(AF_INET6.0 as u32).map(|t| rows::<MIB_TCP6ROW_OWNER_PID>(&t)).unwrap_or_default();
+    four.iter().map(|r| (r.dwOwningPid, IpAddr::from(r.dwRemoteAddr.to_ne_bytes()))).chain(six.iter().map(|r| (r.dwOwningPid, IpAddr::from(r.ucRemoteAddr)))).collect()
+}
 /// `ms` since 1970, in this computer's time zone.
 pub fn local(ms: i64) -> Local {
     let t = (ms + 11_644_473_600_000).max(0) as u64 * 10_000; // Windows counts from 1601, in tenths of a microsecond
@@ -289,7 +295,7 @@ pub const PYTHON: &str = "Scripts\\python.exe";
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_ALL_ACCESS, REG_BINARY, REG_OPTION_VOLATILE, REG_SZ, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW};
@@ -325,6 +331,12 @@ mod tests {
         let l = local(1_767_225_599_000); // the last second of 2025 in universal time
         assert!(l.year == 2025 || l.year == 2026, "{l:?}");
         assert_eq!((l.minute % 15, l.second), (14, 59), "{l:?}");
+    }
+    #[test]
+    fn a_connection_is_seen_with_its_program() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let _c = std::net::TcpStream::connect(l.local_addr().expect("its address")).expect("connected");
+        assert!(peers().contains(&(std::process::id(), IpAddr::from([127, 0, 0, 1]))));
     }
     #[test]
     fn staying_awake_works_or_says_no() { drop(Awake::new("a test")); let _ = adapters(); }

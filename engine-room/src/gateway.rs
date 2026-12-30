@@ -61,6 +61,7 @@ pub fn rules_again(door: &Door) {
     if !cfg!(windows) || !script.is_file() { return; }
     let mut c = tokio::process::Command::new("powershell.exe");
     c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).arg("rules").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    if let Some(i) = &door.inside { c.env("NORTHSTAR_MODEL_URL", i.model()).env("NORTHSTAR_MODEL_KEY", &i.key); } // or Code's settings would lose the way to the model
     platform::hide(&mut c);
     match c.spawn() { Ok(mut p) => { tokio::spawn(async move { let _ = p.wait().await; }); } Err(e) => log::line(&format!("Code's house rules could not be written again: {e}")) }
 }

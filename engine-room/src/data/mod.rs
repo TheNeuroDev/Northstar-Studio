@@ -18,6 +18,7 @@ pub mod json;
 pub mod memory;
 mod mirror;
 pub mod old;
+pub mod power;
 pub mod routes;
 pub mod settings;
 #[cfg(test)]
@@ -30,6 +31,8 @@ mod gallery_test;
 mod mirror_test;
 #[cfg(test)]
 mod jobs_test;
+#[cfg(test)]
+mod power_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
@@ -85,6 +88,8 @@ pub struct Places {
 }
 impl Places {
     /// A test copy: the store and the old lists are in a folder of their own, the pictures are the real ones and are never moved.
+    /// The old gateway's cost history. A test copy has its own.
+    pub fn ledger(&self) -> PathBuf { if self.studio == self.pictures { self.config.parent().unwrap_or(&self.config).join("energy").join("ledger.json") } else { self.data.join("ledger.json") } }
     pub fn copy(self, to: &Path) -> Places { Places { feed: self.pictures.join("gallery.jsonl"), data: to.into(), chats: to.join("Chats"), studio: to.join("Studio"), ..self } }
     fn db(&self) -> PathBuf { self.data.join("northstar.db") }
     fn backups(&self) -> PathBuf { self.data.join("backups") }
@@ -108,7 +113,7 @@ pub struct Data {
 }
 
 /// One step per version, never changed once it is out. A new version adds a step.
-const STEPS: [&str; 3] = ["
+const STEPS: [&str; 4] = ["
     CREATE TABLE owners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE devices(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, key_hash TEXT, folders TEXT NOT NULL DEFAULT '[]', seen INTEGER, off INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE chats(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, device INTEGER NOT NULL REFERENCES devices,
@@ -133,6 +138,9 @@ const STEPS: [&str; 3] = ["
     CREATE INDEX jobs_state ON jobs(state);
 ", "
     CREATE TABLE answers(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, chat TEXT NOT NULL, asked INTEGER NOT NULL, ended INTEGER, body TEXT NOT NULL DEFAULT '', UNIQUE(owner, id));
+", "
+    CREATE TABLE power(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, day TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, sub TEXT NOT NULL, wh REAL NOT NULL, ms INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, UNIQUE(owner, day, kind, item));
+    CREATE TABLE power_old(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, kind TEXT NOT NULL, old REAL NOT NULL DEFAULT 0, given REAL NOT NULL DEFAULT 0, want REAL NOT NULL DEFAULT 0, body TEXT NOT NULL DEFAULT '{}', UNIQUE(owner, name, kind));
 "];
 
 /// Why a database can't be used. Only the first is damage: a full disk or a busy file passes, and then the good database is still there.
@@ -216,7 +224,7 @@ impl Data {
         self.close_feed()?;
         settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
     }
-    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; self.prune_answers()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; self.prune_answers()?; self.prune_power()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }

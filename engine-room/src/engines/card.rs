@@ -87,21 +87,13 @@ pub fn vulkan_number(list: &str, name: &str) -> Option<usize> {
 
 /// NVIDIA's own meter (NVML, part of the driver).
 pub struct Nvidia(nvml_wrapper::Nvml);
-#[allow(dead_code)] // for the power meter, the next step
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Reading { pub watts: Option<f64>, pub used: Option<u64>, pub total: Option<u64> }
 impl Nvidia {
     pub fn open() -> Option<Nvidia> { nvml_wrapper::Nvml::init().ok().map(Nvidia) }
     pub fn cards(&self) -> Vec<Nv> {
         (0..self.0.device_count().unwrap_or(0)).filter_map(|i| { let d = self.0.device_by_index(i).ok()?; Some(Nv { uuid: d.uuid().ok()?, name: d.name().unwrap_or_default(), memory: d.memory_info().map_or(0, |m| m.total) }) }).collect()
     }
-    /// What this card says it draws and holds right now. Never a guess: a card that doesn't say gives nothing.
-    #[allow(dead_code)] // for the power meter, the next step
-    pub fn read(&self, uuid: &str) -> Reading {
-        let Ok(d) = self.0.device_by_uuid(uuid) else { return Reading::default() };
-        let m = d.memory_info().ok();
-        Reading { watts: d.power_usage().ok().map(|mw| f64::from(mw) / 1000.0), used: m.as_ref().map(|m| m.used), total: m.map(|m| m.total) }
-    }
+    /// What this card says it draws right now. Never a guess: a card that doesn't say gives nothing.
+    pub fn watts(&self, uuid: &str) -> Option<f64> { self.0.device_by_uuid(uuid).ok()?.power_usage().ok().map(|mw| f64::from(mw) / 1000.0) }
 }
 /// Looks once at a start: a card doesn't change while the computer is on.
 pub fn find(nvidia: Option<&Nvidia>, settings: &Value) -> Card {

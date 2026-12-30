@@ -11,7 +11,7 @@ const NOT_SETTINGS: [&str; 2] = ["engine-room.json", "agent-sandbox.json"];
 /// The settings that today's Northstar reads, per file. A file that is not in here: all of it is "not known", and kept.
 const MODEL: &str = "name gguf mmproj ctx cpu_moe kv_type extra_args server";
 const KNOWN: [(&str, &str); 14] = [
-    ("northstar.json", "publicHost brand startView setupDone skipped llmEngine magnitude voiceControl bodyMaxMb importMaxMb downloadStallSec downloadAllowLan allowedTailnetUsers allowOtherWindowsUsers allowTailnetFromThisPC ownerOnlySwitches"),
+    ("northstar.json", "publicHost brand startView setupDone skipped llmEngine magnitude voiceControl bodyMaxMb importMaxMb downloadStallSec downloadAllowLan allowedTailnetUsers allowOtherWindowsUsers allowTailnetFromThisPC ownerOnlySwitches gpu gpuCard"),
     ("paths.json", "code studio chats data"), ("chat-model.json", MODEL), ("code-model.json", MODEL), ("freefall-model.json", MODEL),
     ("models.json", "profiles preload ui"), ("mesh-models.json", "models"), ("talk.json", "fallback fallbackVoice cpuThreads idleMinutes"),
     ("code-settings.json", "websearch webfetch webfetch_ask bash explain fence admin folders habits bigjobs loopguard loop_reads loop_compactions mcp_share freshsummary aboutpc pastchats studio github mcp"),
