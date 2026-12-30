@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 /// How often a job may be cut off by the end of the program (a crash, a power cut) before it counts as the cause.
 const TRIES: i64 = 3;
 const DAY: i64 = 86_400_000;
-pub const TOO_OFTEN: &str = "Northstar or your computer stopped three times while this was being made, so it is not tried again.";
+pub const TOO_OFTEN: &str = "Northstar or your computer stopped three times while this was being made or its model was loading, so it is not tried again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State { Waiting, Loading, Running, Saving, Done, Failed, Stopped }
@@ -20,7 +20,7 @@ impl State {
     pub fn open(self) -> bool { matches!(self, State::Waiting | State::Loading | State::Running | State::Saving) }
 }
 /// One job without what was asked for: that can hold whole pictures, and is only read when the job starts (`job_ask`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Job { pub n: i64, pub id: String, pub kind: String, pub state: State, pub place: f64, pub asked: i64, pub changed: i64, pub body: Map<String, Value> }
 impl Job {
     pub fn need(&self) -> Option<Need> { Need::read(self.body.get("need")?) }
@@ -131,6 +131,8 @@ impl Data {
             match j.state {
                 State::Waiting => {}
                 State::Saving => match self.finish_saving(&j) { Ok(Some(j)) => done.push(j), Ok(None) => {} Err(e) => crate::log::line(&format!("job {}: its files can't be looked at yet: {e}", j.id)) },
+                // Its load was cut off by the end of the program: perhaps the load itself did that, so it counts.
+                State::Loading => { self.move_job(&j.id, State::Loading, |j| { let n = j.tries() + 1; j.body.insert("tries".into(), json!(n)); })?; if let Some(j) = self.job(&j.id)? { self.again(&j)?; } }
                 _ => self.again(&j)?,
             }
         }

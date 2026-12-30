@@ -9,21 +9,11 @@
 #   server      llama-server.exe to use (e.g. a newer llama.cpp build)
 # Chat and Code share one llama-server process (aliases northstar-chat,northstar-code) when all of these match, so switching
 # between them is instant; otherwise switching reloads llama-server with the other model.
-#
-# The engine that runs them: config\northstar.json "llmEngine" = "llama" (llama.cpp's llama-server, the default) or
-# "magnitude" (Magnitude, magnitude.dev). Magnitude runs a model from its own list, named by its Magnitude ID, and
-# tools\magnitude-bridge.ps1 puts it on llama-server's port, so Chat, Code and Clip work unchanged. Set in the page:
-# Manage > Chat & Code engine. It applies the next time the model loads. The "magnitude" block (all optional):
-#   exe             magnitude.exe ("" = the usual install folders, then PATH)
-#   chat, code      Magnitude model IDs (hf:owner/repo/file.gguf or local:...; `magnitude models list`); code "" = chat's
-#   port            Magnitude's own port (default 10100, its network.port)
-#   quitForGpu      quit Magnitude completely when Studio needs the GPU (default true: it tunes models on the GPU while idle)
-#   loadTimeoutSec  how long loading may take before Northstar gives up (default 900: a first load tunes the model)
 Add-Type -AssemblyName System.Web.Extensions
 $NorthstarRoot = $PSScriptRoot   # the Northstar folder (llm-config.ps1 lives in it)
 $LlmCfgDir = "$NorthstarRoot\config"
 $LlmModels = "$NorthstarRoot\models"
-$LlmStateFile = "$NorthstarRoot\logs\llm-state.json"   # {sig, aliases, role, pid, oc, engine} of the llama-server (or Magnitude bridge) mode.ps1 started
+$LlmStateFile = "$NorthstarRoot\logs\llm-state.json"   # {sig, aliases, role, pid, oc} of the llama-server mode.ps1 started
 $LlmSer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $LlmSer.MaxJsonLength = [int]::MaxValue
 
@@ -54,53 +44,12 @@ function Get-LlmCfg($role) {   # 'chat' | 'code' | 'freefall' (Code > Voice Cont
     }
     foreach ($k in 'name', 'gguf', 'mmproj', 'kv_type', 'extra_args', 'server') { $c[$k] = [string]$c[$k] }
     $def = Get-LlmDefault; foreach ($k in 'ctx', 'cpu_moe') { $n = 0; $c[$k] = if ([int]::TryParse([string]$c[$k], [ref]$n)) { $n } else { $def[$k] } }   # a slip in the file must not take every page down
-    # Magnitude: the model is its Magnitude ID (the llama.cpp settings above stay as they are for when you switch back).
-    $e = Get-LlmEngine; $c.mag_model = ''
-    if ($role -eq 'freefall') { $e.engine = 'llama' }   # a GGUF file, whatever runs Chat and Code
-    $c.engine = $e.engine
-    if ($e.engine -eq 'magnitude') {
-        $c.mag_model = if ($role -eq 'code' -and $e.code) { $e.code } else { $e.chat }
-        if ($c.mag_model) { $c.name = Get-MagnitudeLabel $c.mag_model }
-    }
     return $c
 }
-# Everything that needs a different llama-server process (or, with Magnitude, a different model).
+# Everything that needs a different llama-server process.
 function Get-LlmSig($c) {
-    if ($c.engine -eq 'magnitude') { return "magnitude|$($c.mag_model)" }
     "$($c.server)|$($c.gguf)|$($c.mmproj)|$($c.ctx)|$($c.cpu_moe)|$($c.kv_type)|$($c.extra_args)"
 }
-# Which engine runs Chat and Code, from northstar.json (see the top of this file). Never fails: bad values give defaults.
-function Get-LlmEngine {
-    $n = Get-NorthstarCfg
-    $m = if ($n['magnitude'] -is [System.Collections.IDictionary]) { $n['magnitude'] } else { @{} }
-    $e = [ordered]@{ engine = 'llama'; exe = ''; chat = ''; code = ''; port = 10100; quitForGpu = $true; loadTimeoutSec = 900 }
-    if ([string]$n['llmEngine'] -eq 'magnitude') { $e.engine = 'magnitude' }
-    foreach ($k in 'exe', 'chat', 'code') { if ($m.ContainsKey($k) -and $m[$k] -is [string]) { $e[$k] = $m[$k].Trim() } }
-    foreach ($k in 'chat', 'code') { if ($e[$k] -and -not (Test-MagnitudeId $e[$k])) { $e[$k] = '' } }   # a hand edit can't break the command line
-    if ($e.exe -match '["\r\n]' -or ($e.exe -and $e.exe -notmatch '\.exe$')) { $e.exe = '' }
-    $v = 0; if ($m.ContainsKey('port') -and [int]::TryParse([string]$m['port'], [ref]$v) -and $v -ge 1 -and $v -le 65535) { $e.port = $v }
-    if ($m.ContainsKey('quitForGpu')) { $e.quitForGpu = [bool]$m['quitForGpu'] }
-    if ($m.ContainsKey('loadTimeoutSec') -and [int]::TryParse([string]$m['loadTimeoutSec'], [ref]$v) -and $v -ge 60) { $e.loadTimeoutSec = $v }
-    return $e
-}
-# magnitude.exe: the one set in northstar.json, else where its installers put it, else PATH. '' = not found.
-function Find-MagnitudeExe($exe) {
-    if ($exe) { if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }; return '' }
-    foreach ($p in "$env:LOCALAPPDATA\Programs\Magnitude CLI\magnitude.exe", "$env:USERPROFILE\.magnitude\bin\magnitude.exe") {
-        if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { return $p }
-    }
-    $g = Get-Command magnitude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($g) { return $g.Source }
-    return ''
-}
-# A readable name for a Magnitude ID: hf:owner/repo/Some-Model-Q4_K_M.gguf -> Some-Model-Q4_K_M, local:label:hash -> label.
-function Get-MagnitudeLabel([string]$id) {
-    if ($id -match '^local:([^:]+):') { return $Matches[1] }
-    if ($id -match '([^/:@]+)\.gguf') { return $Matches[1] }
-    return $id
-}
-# What a Magnitude ID may look like (it goes on a command line and into JSON): no spaces, quotes or backslashes.
-function Test-MagnitudeId([string]$id) { return [bool]($id -match '^[A-Za-z0-9][A-Za-z0-9._:/@+=~-]{0,299}$') }
 function Get-LlmArgs($c, $aliases, $port) {
     # -1: leave both placement flags out, so llama.cpp's own --fit (on by default) decides what goes on the GPU.
     $place = if ($c.cpu_moe -lt 0) { '' } else { "-ngl 99 --n-cpu-moe $($c.cpu_moe) " }
@@ -150,8 +99,8 @@ function Find-LlmVision($full) {
 function Get-LlmStem($file) { return [IO.Path]::GetFileNameWithoutExtension(((Split-Path -Leaf $file) -replace '-00001-of-\d{5}\.gguf$', '.gguf')) }
 # The id OpenCode knows a model by: fixed per file, so a chat keeps its model when Code switches to another one.
 function Get-LlmId($file) { return ((Get-LlmStem $file) -replace '[^A-Za-z0-9._-]+', '-').Trim('-') }
-# The id of Code's current model in OpenCode ($c: Get-LlmCfg 'code'). Magnitude's model is no file here, so it keeps the plain alias.
-function Get-OcModelId($c) { if ($c.gguf -and $c.engine -ne 'magnitude') { return (Get-LlmId $c.gguf) }; return 'northstar-code' }
+# The id of Code's current model in OpenCode ($c: Get-LlmCfg 'code'). With no model chosen, the plain alias.
+function Get-OcModelId($c) { if ($c.gguf) { return (Get-LlmId $c.gguf) }; return 'northstar-code' }
 # Is this model file all there? A download leaves a .done marker beside it. One that you copied in yourself has none: it counts as soon as
 # nobody writes to it any more and no half of it (.part) lies beside it.
 function Test-ModelHere([string]$full) {
@@ -182,9 +131,7 @@ function Get-LlmState {
     try { $s = $LlmSer.DeserializeObject([IO.File]::ReadAllText($LlmStateFile)) } catch { return $null }
     $p = Get-Process -Id ([int]$s['pid']) -ErrorAction SilentlyContinue
     if (-not $p) { return $null }
-    # With Magnitude the process is the bridge (tools\magnitude-bridge.ps1) that mode.ps1 started on this port.
-    $want = if ($s['engine'] -eq 'magnitude') { @('powershell', 'pwsh') } else { @('llama-server') }
-    if ($p.ProcessName -notin $want) { return $null }
+    if ($p.ProcessName -ne 'llama-server') { return $null }
     return $s
 }
 function Save-LlmState($s) {
@@ -207,6 +154,7 @@ function Get-OwnProcess([string]$name) {
     $all = @(Get-Process $name -ErrorAction SilentlyContinue); if (-not $all.Count) { return @() }
     $exes = @(); $started = 0
     if ($name -eq 'llama-server') { $exes = @(foreach ($r in 'chat', 'code', 'freefall') { (Get-LlmCfg $r).server }); $s = Get-LlmState; if ($s) { $started = [int]$s['pid'] } }
+    $exes = @($exes | Where-Object { $_ } | ForEach-Object { try { [IO.Path]::GetFullPath($_) } catch {} })   # as Windows writes it: the settings may have / or ..
     return @($all | Where-Object { $p = $_.Path; -not $p -or $_.Id -eq $started -or $p -in $exes -or @($NorthstarHomes | Where-Object { $p.StartsWith($_, 'OrdinalIgnoreCase') }).Count })
 }
 function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; Save-LlmState $s } }
@@ -570,6 +518,51 @@ function Get-AgentSandbox {
     return $null
 }
 function Save-AgentSandbox($d) { [IO.File]::WriteAllText($AgentSandboxFile, ($d | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false)) }
+# Did the wall hold? config\agent-wall.json: { state, why, open }. setup-agent-user.ps1 writes 'unfinished' before it
+# changes anything, and only a break-out test in which every probe passed (agent-sandbox-test.ps1) writes 'ok'. Code
+# doesn't start on anything but 'ok' (mode.ps1), so a setup that stopped half way can't be used by mistake. No file: the
+# wall was never set up, or by a version from before 2026-12-30; Code then works as it did.
+# open: what the wall can't cover on this PC (Get-OpenPlaces); Code > Settings names it.
+$AgentWallFile = "$LlmCfgDir\agent-wall.json"
+function Get-AgentWall {
+    if (-not (Test-Path -LiteralPath $AgentWallFile)) { return $null }
+    try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($AgentWallFile)); if ($d -and $d['state']) { return $d } } catch {}
+    return @{ state = 'unfinished'; why = "config\agent-wall.json can't be read"; open = @() }
+}
+function Set-AgentWall($state, $why = '', $open = @()) {
+    $d = [ordered]@{ state = $state; why = [string]$why; open = @($open | Where-Object { $_ }) }
+    [IO.File]::WriteAllText($AgentWallFile, ($d | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+}
+# '' = Code may start; otherwise why not, in words for the page. With the fence switched off (only you can, at this PC)
+# the agent runs as you and there is no wall to check.
+function Get-WallProblem($cs) {
+    $w = Get-AgentWall
+    if (-not $w -or $w['state'] -eq 'ok' -or -not $cs.fence) { return '' }
+    $t = if ($w['state'] -eq 'failed') { "the agent's wall failed its test" } else { "the agent's wall was never finished" }
+    return "Code is off because $t$(if ($w['why']) { " ($($w['why']))" }). Run Install.cmd in the Northstar repo again on your computer."
+}
+# What the wall can't cover, as text ("E:\ (exFAT)"). Only NTFS and ReFS keep permissions: on a memory card or stick with
+# another file system every Windows user can read and change everything. A drive plugged in after setup has no rule yet,
+# and Windows can refuse one on a folder of its own ('refused', from setup). What you gave the agent yourself isn't listed.
+function Get-AgentDrives { @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction SilentlyContinue | Where-Object { $_.FileSystem -and $_.DeviceID -ne $env:SystemDrive }) }   # no file system: an empty card slot
+function Get-OpenPlaces($sb) {
+    $mine = @(foreach ($g in @($sb['granted'])) { if ($g) { ([string]$g['path']).TrimEnd('\') } })
+    foreach ($v in Get-AgentDrives) {
+        if ($mine -contains $v.DeviceID) { continue }
+        if ($v.FileSystem -notin 'NTFS', 'ReFS') { "$($v.DeviceID)\ ($($v.FileSystem))" }
+        elseif (-not (Test-AgentDeny "$($v.DeviceID)\" $sb['sid'])) { "$($v.DeviceID)\ (new since setup)" }
+    }
+    foreach ($p in @($sb['refused'])) { if ($p -and $mine -notcontains $p -and (Test-Path -LiteralPath $p)) { "$p (Windows refused the rule)" } }
+}
+# Does a deny keep this user out of everything below $path? Its own entry always does. One it inherits doesn't when the
+# folder also carries permissions of its own: Windows lets those win over inherited ones (seen on GitHub, C:\PostgreSQL).
+function Test-AgentDeny($path, $sid) {
+    try { $acl = Get-Acl -LiteralPath $path } catch { return $false }
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    $deny = @($rules | Where-Object { $_.AccessControlType -eq 'Deny' -and $_.IdentityReference.Value -eq $sid -and "$($_.FileSystemRights)" -match 'FullControl' -and $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' })
+    if (@($deny | Where-Object { -not $_.IsInherited }).Count) { return $true }
+    return [bool]($deny.Count -and -not @($rules | Where-Object { $_.AccessControlType -eq 'Allow' -and -not $_.IsInherited }).Count)
+}
 # OpenCode's folders. Both the agent user and "the agent runs as you" use them, so chats survive switching.
 function Get-OcDirs {
     $sb = Get-AgentSandbox

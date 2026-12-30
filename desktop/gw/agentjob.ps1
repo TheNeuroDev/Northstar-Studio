@@ -87,7 +87,7 @@ function Stop-AgentJob($why) {
     foreach ($j in @($AgentJobs)) {
         if ($j.stage -eq 'waking') { continue }
         if ($j.task -and $Tasks[$j.task]) { $t = $Tasks[$j.task]; if ($t.status -eq 'running') { Cancel-Task $t } }
-        if ($EngineRoom) { if ($j.job) { [void](Inside-Ask 'POST' "/job/$($j.job)/stop" @{}) } }
+        if ($EngineRoom) { if ($j.stage -eq 'returning') { Stop-Switch }; $id = if ($j.job) { $j.job } else { $j.ask_id }; if ($id) { [void](Inside-Ask 'POST' "/job/$id/stop" @{}) } }
         elseif ($j.job) { try { [void]$Quick.PostAsync("$Sd/sdcpp/v1/jobs/$($j.job)/cancel", (JsonBody @{})) } catch {} }
         $j.error = "Stopped: $why."; $j.resume = $false; AgentJob-Stage $j 'waking'
         Log "agent job $($j.id) stopped: $why"

@@ -43,7 +43,8 @@ function Remote($script) {
 function Busy-Reason {
     try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 10 "$PublicUrl/gw/status" } catch { return $null }
     $why = @()
-    if ([int]$s.busy -gt 0) { $why += "$($s.busy) job(s) running" }
+    $busy = [int]$s.busy; if ($s.queue) { $busy -= [int]$s.waiting }   # what waits in the front door's list is still there after a restart
+    if ($busy -gt 0) { $why += "$busy job(s) running" }
     if ([int]$s.answering -gt 0) { $why += 'a chat answer is being written' }
     if ($s.clip) { $why += 'a clip job is running' }
     if ($s.switching -and $s.switching.stage -notin 'done', 'error') { $why += "loading the $($s.switching.engine) engine" }
@@ -92,11 +93,10 @@ else {
 }
 
 # 3. Will the gateway restart? Compare the local gateway files with the live ones.
-$hashCmd = "(Get-FileHash $DR\gateway.ps1, $DR\llm-config.ps1, $DR\gw\*.ps1 -ErrorAction SilentlyContinue).Hash -join ','"
-$before = (Remote $hashCmd | Out-String).Trim()
-$localFiles = @("$Src\gateway.ps1", "$Src\llm-config.ps1") + @(Get-ChildItem "$Src\gw" -File -Filter *.ps1 | Sort-Object Name | ForEach-Object FullName)
-$localHash = (Get-FileHash $localFiles).Hash -join ','
-$restart = -not $WebOnly -and ($localHash -ne $before)
+$hashCmd = "Get-ChildItem $DR\gateway.ps1, $DR\llm-config.ps1, $DR\gw\*.ps1 -ErrorAction SilentlyContinue | ForEach-Object { `$_.Name + '=' + (Get-FileHash -LiteralPath `$_.FullName).Hash }"
+$before = @(Remote $hashCmd | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Sort-Object)
+$new = @(Get-ChildItem "$Src\gateway.ps1", "$Src\llm-config.ps1", "$Src\gw\*.ps1" | ForEach-Object { $_.Name + '=' + (Get-FileHash -LiteralPath $_.FullName).Hash })
+$restart = -not $WebOnly -and [bool]@($new | Where-Object { $_ -notin $before }).Count   # by name: the two computers may list the files in another order
 if ($restart) { Write-Host '  gateway files changed: the gateway will restart' }
 
 # 4. Don't cut off running work.
@@ -180,13 +180,14 @@ Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "  copied: $(($placed | Out-String).Trim()) files"
     if (-not $WebOnly) {
-        $after = (Remote $hashCmd | Out-String).Trim()
-        if ($before -ne $after) {
+        $after = @(Remote $hashCmd | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Sort-Object)
+        if ("$before" -ne "$after") {
             Write-Host '  gateway changed: restarting the Northstar Gateway task...'
             Remote @'
 Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Start-Sleep -Seconds 2
+for ($i = 0; $i -lt 440 -and (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }   # the front door ends its engines first, and has the port until then
 Start-ScheduledTask -TaskName 'Northstar Gateway'
 for ($i = 0; $i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
 "  gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
