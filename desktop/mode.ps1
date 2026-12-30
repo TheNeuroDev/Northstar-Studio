@@ -768,9 +768,9 @@ switch ($Mode) {
         Write-Output "ok $g"
     }
     'code' {
+        Assert-Wall   # before the model: no point in loading it for a Code that may not start
         # The code model plus OpenCode. OpenCode uses no GPU, so it is left running when other engines start.
         if (-not (Test-Path $CodeExe)) { Fail "the code workspace is not installed yet (run $root\tools\setup-code.ps1)" }
-        Assert-Wall
         $r = Start-Llm 'code'
         $changed = Sync-OpenCodeConfig
         $s = Get-LlmState; if ($s) { $s['oc'] = Get-LlmSig (Get-LlmCfg 'code'); Save-LlmState $s }
