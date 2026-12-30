@@ -45,6 +45,9 @@ try {
     $new = { @{ engine = 'image'; profile = 'z-image-turbo-q4'; stage = 'wait'; started = Get-Date; task = $null; error = $null; retryAt = [DateTime]::MinValue } }
     $script:Switch = & $new; Tick-Switch; Tick-Switch
     Check 'the gateway loads the pick into the empty engine' ($Switch.stage -eq 'done' -and $Url -eq 'http://sd/sdcpp/v1/models/load' -and $Asked.recipe -eq 'z-image-turbo' -and $Asked.models.vae -eq 'vae/ae.safetensors')
+    $script:Urls = @(); $Http | Add-Member -Force ScriptMethod PostAsync { param($u, $c) $script:Urls += ($u -replace '.*/'); if ($u -like '*/refresh') { $script:Answer = & $reply 200 '{}' }; $script:Answer }
+    $script:Answer = & $reply 400 '{"code":"invalid_model_config","error":"unknown model or incorrect category: diffusion_model"}'; $script:Switch = & $new; Tick-Switch; Tick-Switch; $script:Switch.retryAt = [DateTime]::MinValue; Tick-Switch; Tick-Switch
+    Check "a model that arrived while the image engine ran: the engine looks again, then loads it ($Urls)" ($Switch.stage -eq 'done' -and "$Urls" -eq 'load refresh load')
     $script:Answer = & $reply 404 ''; $script:Switch = & $new; Tick-Switch; Tick-Switch
     Check "an image engine without that call: says what to do ($($Switch.error))" ($Switch.stage -eq 'error' -and $Switch.error -match 'too new' -and $Switch.error -match 'Install\.cmd')
 
