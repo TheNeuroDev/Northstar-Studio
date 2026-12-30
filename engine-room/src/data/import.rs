@@ -81,7 +81,7 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     }
     let left: Vec<&String> = look.parts.iter().flat_map(|p| &p.left).collect();
     if !left.is_empty() {
-        say(format!("\nNot taken over ({}). Northstar never read these files, and they stay where they are:", left.len()));
+        say(format!("\nNot taken over ({}). Northstar can't open these files today either. They stay where they are, and the full copy has them too:", left.len()));
         for l in left.iter().take(LONGEST) { say(format!("  - {l}")); }
         if left.len() > LONGEST { say(format!("  - and {} more", left.len() - LONGEST)); }
     }
