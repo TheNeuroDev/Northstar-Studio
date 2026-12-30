@@ -1,0 +1,85 @@
+//! What is written when a model is used, renamed or brought back. Everything in here is made up.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+use super::*;
+use crate::{engines::card::Vendor, models::gguf::tests::made};
+use serde_json::json;
+
+pub struct Home(pub PathBuf);
+impl Drop for Home { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+impl Home {
+    pub fn new() -> Home {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let h = std::env::temp_dir().join(format!("ns-models-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        for d in ["config", "models", "image-models"] { std::fs::create_dir_all(h.join(d)).unwrap(); }
+        Home(h)
+    }
+    pub fn put(&self, name: &str, b: impl AsRef<[u8]>) { let p = self.0.join(name); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, b).unwrap(); }
+    pub fn model(&self, name: &str) { self.put(&format!("models/{name}"), made()[0].1.head()); }
+    pub fn eyes(&self, name: &str) { self.put(&format!("models/{name}"), [b"GGUF".as_slice(), &3u32.to_le_bytes(), &0u64.to_le_bytes(), &1u64.to_le_bytes(), &20u64.to_le_bytes(), b"general.architecture", &8u32.to_le_bytes(), &4u64.to_le_bytes(), b"clip"].concat()); }
+    pub fn set(&self, name: &str, v: Value) { self.put(&format!("config/{name}"), v.to_string()); }
+    pub fn get(&self, name: &str) -> Value { serde_json::from_slice(&std::fs::read(self.0.join("config").join(name)).unwrap()).unwrap() }
+    pub fn at(&self, name: &str) -> String { self.0.join("models").join(name).display().to_string() }
+}
+pub fn card() -> Card { Card { vendor: Vendor::Nvidia, name: String::new(), memory: 8 << 30, uuid: String::new(), more: false } }
+
+#[test]
+fn a_model_is_used_with_its_eyes_and_without_the_old_ones_settings() {
+    let h = Home::new();
+    h.model("Fine model-Q4_K_M.gguf");
+    h.eyes("mmproj-Something else.gguf");
+    h.eyes("Fine model (Vision) F16.gguf");
+    h.set("chat-model.json", json!({ "gguf": h.at("Old.gguf"), "name": "Old", "cpu_moe": 28, "ctx": 65536, "kv_type": "f16", "extra_args": "--tuned 1", "mine": "stays" }));
+    assert_eq!(use_model(&h.0, &card(), &["chat"], "Fine model-Q4_K_M.gguf", None).unwrap(), "Fine model-Q4_K_M");
+    assert_eq!(h.get("chat-model.json"), json!({ "gguf": h.at("Fine model-Q4_K_M.gguf"), "name": "Fine model-Q4_K_M", "cpu_moe": -1, "ctx": 65536, "kv_type": "f16", "mine": "stays", "mmproj": "" }));
+    // Named after the model: its own.
+    h.eyes("Fine model-Q4_K_M-mmproj-F16.gguf");
+    h.set("chat-model.json", json!({}));
+    use_model(&h.0, &card(), &["chat"], "Fine model-Q4_K_M.gguf", Some(131_072)).unwrap();
+    let c = h.get("chat-model.json");
+    assert_eq!((&c["mmproj"], &c["ctx"]), (&json!(h.at("Fine model-Q4_K_M-mmproj-F16.gguf")), &json!(131_072)));
+    // Picked again: what a person changed by hand meanwhile stays.
+    h.set("chat-model.json", json!({ "gguf": h.at("Fine model-Q4_K_M.gguf"), "name": "Mine", "cpu_moe": 7, "extra_args": "--own" }));
+    use_model(&h.0, &card(), &["chat"], "Fine model-Q4_K_M.gguf", None).unwrap();
+    assert_eq!((&h.get("chat-model.json")["cpu_moe"], &h.get("chat-model.json")["name"], &h.get("chat-model.json")["extra_args"]), (&json!(7), &json!("Mine"), &json!("--own")));
+}
+#[test]
+fn chat_and_code_with_the_same_model_share_one_engine() {
+    let h = Home::new();
+    h.model("A.gguf");
+    h.eyes("some eyes-mmproj.gguf");
+    let own = h.0.join("other/llama-server").display().to_string();
+    h.set("chat-model.json", json!({ "gguf": h.at("A.gguf"), "name": "A by hand", "mmproj": h.at("some eyes-mmproj.gguf"), "ctx": 48_000, "cpu_moe": 12, "kv_type": "f16", "extra_args": "-b 4096", "server": own }));
+    use_model(&h.0, &card(), &["code"], "A.gguf", None).unwrap();
+    let (a, b) = (spec::model(&h.0, &card(), "chat").unwrap(), spec::model(&h.0, &card(), "code").unwrap());
+    assert_eq!(a.same(), b.same(), "review problem 235: its server and its eyes were left out");
+    assert_eq!(b.name, "A by hand");
+}
+#[test]
+fn half_a_model_is_not_used() {
+    let h = Home::new();
+    h.set("chat-model.json", json!({ "gguf": "x" }));
+    for f in ["B-00001-of-00003.gguf", "B-00003-of-00003.gguf"] { h.model(f); }
+    h.eyes("E-mmproj.gguf");
+    for (rel, says) in [("B-00001-of-00003.gguf", "B-00002-of-00003.gguf"), ("gone.gguf", "not there"), ("E-mmproj.gguf", "no model"), ("../config/chat-model.json", "can't be used")] { assert!(use_model(&h.0, &card(), &["chat"], rel, None).unwrap_err().contains(says), "{rel}"); }
+    assert_eq!(h.get("chat-model.json"), json!({ "gguf": "x" }));
+    h.model("B-00002-of-00003.gguf");
+    assert_eq!(use_model(&h.0, &card(), &["chat", "code"], "B-00001-of-00003.gguf", None).unwrap(), "B");
+    // A settings file that can't be read is not written over.
+    h.put("config/chat-model.json", "{ \"gguf\": ");
+    assert!(use_model(&h.0, &card(), &["chat"], "B-00001-of-00003.gguf", None).is_err());
+    assert_eq!(std::fs::read_to_string(h.0.join("config/chat-model.json")).unwrap(), "{ \"gguf\": ");
+}
+#[test]
+fn what_is_cut_off_leaves_the_old_file_whole() {
+    let h = Home::new();
+    h.set("models.json", json!({ "a": 1 }));
+    assert!(change(&h.0, "models.json", |c| { c.insert("b".into(), 2.into()); Err("no".into()) }).is_err());
+    assert_eq!(h.get("models.json"), json!({ "a": 1 }));
+    h.put("config/models.json.new", "{ half"); // left behind by a power cut
+    change(&h.0, "models.json", |c| { c.insert("b".into(), 2.into()); Ok(()) }).unwrap();
+    assert_eq!((h.get("models.json"), h.0.join("config/models.json.new").exists()), (json!({ "a": 1, "b": 2 }), false));
+    // As Notepad and Windows PowerShell write it.
+    h.put("config/northstar.json", b"\xef\xbb\xbf{\"skipped\": [\"video\", \"music\"], \"brand\": {\"name\": \"\\u0026 \\u0027x\\u0027\"}}");
+    not_skipped(&h.0, "video").unwrap();
+    assert_eq!(h.get("northstar.json"), json!({ "skipped": ["music"], "brand": { "name": "& 'x'" } }));
+}

@@ -93,7 +93,6 @@ impl Net {
     }
     /// May a download come from the home network (northstar.json downloadAllowLan)?
     pub fn allow_home(&self, yes: bool) { self.home.store(yes, SeqCst); }
-    #[allow(dead_code)] // the page asks for it from the next step on
     pub fn has_token(&self) -> bool { self.token().is_some() }
     fn token(&self) -> Option<String> { std::fs::read_to_string(&self.token).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) }
     /// One line per place and reason in ten minutes: a list is read in many small asks.

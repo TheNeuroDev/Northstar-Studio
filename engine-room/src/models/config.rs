@@ -1,10 +1,134 @@
-//! The settings files that say which model is used (config\*.json).
-use crate::data::read_file;
-use std::path::Path;
+//! Writes the settings files that say which model is used (config\*.json). A file is written whole beside the old one and then takes
+//! its place, so a power cut leaves the old one or the new one, never half of one or an empty one.
+use super::{folder, gguf, place};
+use crate::{data::{json, read_file}, engines::{card::Card, spec}, log};
+use serde_json::{Map, Value};
+use std::{io::Write, path::{Path, PathBuf}, sync::Mutex};
 
+/// One change at a time: two downloads can end in the same moment.
+static ONE: Mutex<()> = Mutex::new(());
+
+pub fn write_whole(p: &Path, b: &[u8]) -> std::io::Result<()> {
+    if let Some(d) = p.parent() { std::fs::create_dir_all(d)?; }
+    let t = super::beside(p, "new");
+    let mut f = std::fs::File::create(&t)?;
+    f.write_all(b)?;
+    f.sync_all()?;
+    drop(f);
+    // A virus scanner or a reader can hold the old one for a moment.
+    for wait in [20, 80, 200, 400, 800] { match std::fs::rename(&t, p) { Ok(()) => return Ok(()), Err(_) => std::thread::sleep(std::time::Duration::from_millis(wait)) } }
+    std::fs::rename(&t, p)
+}
+/// Changes one settings file and keeps everything else in it, also what this version doesn't know. A file that can't be read is left alone.
+pub fn change(root: &Path, name: &str, f: impl FnOnce(&mut Map<String, Value>) -> Result<(), String>) -> Result<(), String> {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let p = root.join("config").join(name);
+    let mut m = match read_file(&p).map_err(|e| format!("config\\{name} can't be read right now ({e})."))? {
+        None => Map::new(),
+        Some(b) => match json::read(&b) { Some((Value::Object(o), _)) => o, _ => return Err(format!("config\\{name} can't be read: it is not written the way a settings file is. Fix or delete that file, then try again.")) },
+    };
+    let before = m.clone();
+    f(&mut m)?;
+    if m == before && p.exists() { return Ok(()); }
+    let text = serde_json::to_string_pretty(&Value::Object(m)).map_err(|e| e.to_string())?;
+    write_whole(&p, json::give_halves_back(text).as_bytes()).map_err(|e| format!("config\\{name} can't be written: {e}"))
+}
 /// Does a settings file name this model file? Then it is in use, and nothing that cleans up may delete it.
 pub fn named(root: &Path, rel: &str) -> bool {
     let name = rel.rsplit(['/', '\\']).next().unwrap_or(rel).to_lowercase();
     // One that can't be read might name it.
     ["chat-model.json", "code-model.json", "freefall-model.json", "models.json"].iter().any(|f| match read_file(&root.join("config").join(f)) { Ok(None) => false, Ok(Some(b)) => String::from_utf8_lossy(&b).to_lowercase().contains(&name), Err(_) => true })
 }
+
+// ---- Chat's and Code's model
+pub const ROLES: [&str; 3] = ["chat", "code", "freefall"];
+/// Two names for the same file? Windows doesn't tell A from a.
+pub fn same(a: &Path, b: &Path) -> bool {
+    let t = |p: &Path| p.to_string_lossy().replace('\\', "/").to_lowercase();
+    t(a) == t(b) || (a.file_name() == b.file_name() && std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b))
+}
+/// "Some model-00001-of-00003.gguf" is called Some model.
+pub fn stem(file: &str) -> String { let s = file.rsplit_once('.').map_or(file, |(s, _)| s); s.split_once("-00001-of-").filter(|(_, n)| n.len() == 5 && n.bytes().all(|b| b.is_ascii_digit())).map_or(s, |(s, _)| s).to_string() }
+/// Is this the file that lets a model see pictures, and no model itself?
+pub fn is_eyes(p: &Path) -> bool { p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("mmproj")) || (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gguf")) && gguf::arch(p).as_deref() == Some("clip")) }
+/// The file for pictures that belongs to a model: named after it, or the one beside it that shares the most of its name (16 letters at least).
+fn eyes_of(model: &Path) -> Option<PathBuf> {
+    let file = model.file_name()?.to_string_lossy().into_owned();
+    let stem = stem(&file).to_lowercase();
+    let mut best = (15, None);
+    for p in crate::data::list(model.parent()?).ok()? {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if name == file || !name.to_lowercase().ends_with(".gguf") || !is_eyes(&p) { continue; }
+        let own = name.to_lowercase().strip_prefix(&stem).map(|r| r.trim_start_matches(['-', '_', '.', ' ', '(']).to_string()).is_some_and(|r| r.starts_with("mmproj") || r.starts_with("vision"));
+        let n = if own { 1000 } else { name.chars().zip(file.chars()).take_while(|(a, b)| a == b).count() };
+        if n > best.0 { best = (n, Some(p)); }
+    }
+    best.1
+}
+/// Makes a model Chat's or Code's. Its file for pictures comes along; what was tuned for the model before it goes. Picking the model that the
+/// other of the two has takes over all that it is started with, so both share one running engine and going between them loads nothing.
+pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Option<u64>) -> Result<String, String> {
+    let full = place(root, "llm", rel).ok_or("That file name can't be used.")?;
+    let file = full.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    for p in gguf::parts(&file) { if !full.with_file_name(&p).is_file() { return Err(if p == file { format!("{file} is not there any more.") } else { format!("A part of this model is missing: {p}. Download it again.") }); } }
+    if is_eyes(&full) { return Err("That file only lets a model see pictures. It is no model itself.".into()); }
+    let shown = |p: &Path| Value::String(p.display().to_string());
+    let name = stem(&file);
+    for role in roles.iter().filter(|r| ROLES.contains(r)) {
+        let other = if *role == "code" { "chat" } else { "code" };
+        let other = spec::model(root, card, other).ok().filter(|o| same(&o.gguf, &full));
+        let before = spec::model(root, card, role).ok().filter(|m| same(&m.gguf, &full));
+        change(root, &format!("{role}-model.json"), |c| {
+            let mut put = |k: &str, v: Value| { c.insert(k.into(), v); };
+            put("gguf", shown(&full));
+            if let Some(o) = &other {
+                for (k, v) in [("name", o.name.as_str().into()), ("mmproj", o.mmproj.as_deref().map_or("".into(), shown)), ("ctx", o.ctx.into()), ("cpu_moe", o.cpu_moe.into()), ("kv_type", o.kv.as_str().into()), ("extra_args", o.extra.as_str().into()), ("server", shown(&o.server))] { put(k, v); }
+            } else if before.is_none() {
+                put("name", name.as_str().into());
+                put("mmproj", eyes_of(&full).as_deref().map_or("".into(), shown));
+                // Nobody has tuned it for this card yet: llama.cpp places it.
+                put("cpu_moe", (-1).into());
+                c.shift_remove("extra_args");
+            }
+            if let Some(n) = ctx { c.insert("ctx".into(), n.into()); }
+            Ok(())
+        })?;
+        log::line(&format!("{role} now has {file}"));
+    }
+    Ok(name)
+}
+/// After a file got another name: every setting that names it says the new one.
+pub fn renamed(root: &Path, kind: &str, old: &str, new: &str) -> Result<(), String> {
+    if kind == "llm" {
+        let (Some(was), Some(is)) = (place(root, kind, old), place(root, kind, new)) else { return Ok(()) };
+        let leaf = |p: &Path| stem(&p.file_name().unwrap_or_default().to_string_lossy());
+        for role in ROLES {
+            let f = format!("{role}-model.json");
+            if !root.join("config").join(&f).exists() { continue; }
+            change(root, &f, |c| {
+                for k in ["gguf", "mmproj"] { if same(&root.join(json::text(c.get(k)).trim()), &was) && !json::text(c.get(k)).trim().is_empty() { c.insert(k.into(), is.display().to_string().into()); if k == "gguf" && json::text(c.get("name")) == leaf(&was) { c.insert("name".into(), leaf(&is).into()); } } }
+                Ok(())
+            })?;
+        }
+        return Ok(());
+    }
+    if kind != "image" || !root.join("config").join("models.json").exists() { return Ok(()); }
+    fn walk(v: &mut Value, old: &str, new: &str) { match v { Value::String(s) if s.replace('\\', "/") == old => *s = new.into(), Value::Array(a) => a.iter_mut().for_each(|v| walk(v, old, new)), Value::Object(o) => o.values_mut().for_each(|v| walk(v, old, new)), _ => {} } }
+    change(root, "models.json", |c| {
+        for v in c.values_mut() { walk(v, old, new); }
+        // The upscaler is named without its folder and its end.
+        if let (Some(a), Some(b), Some(Value::Object(ui))) = (old.strip_prefix("upscale_models/"), new.strip_prefix("upscale_models/"), c.get_mut("ui")) && json::text(ui.get("upscaler")) == stem(a) { ui.insert("upscaler".into(), stem(b).into()); }
+        Ok(())
+    })
+}
+/// A pick for something that was skipped in setup brings it back.
+pub fn not_skipped(root: &Path, feature: &str) -> Result<(), String> {
+    let f = root.join("config").join("northstar.json");
+    if feature.is_empty() || !f.exists() { return Ok(()); }
+    change(root, "northstar.json", |c| { if let Some(Value::Array(l)) = c.get_mut("skipped") { l.retain(|s| s != feature); } Ok(()) })
+}
+/// The folder that a kind of model is in, for a name inside it.
+pub fn rel(root: &Path, kind: &str, p: &Path) -> Option<String> { Some(p.strip_prefix(folder(root, kind)?).ok()?.to_string_lossy().replace('\\', "/")) }
+#[cfg(test)]
+#[path = "config_test.rs"]
+pub mod tests;

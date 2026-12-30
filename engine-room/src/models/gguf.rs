@@ -200,6 +200,26 @@ fn join(mut a: Head, l: Vec<Head>) -> Head {
     }
     a
 }
+/// Only what kind of model it is, from the first lines of its head ("clip": the part that sees pictures). None: it doesn't say.
+pub fn arch(p: &Path) -> Option<String> {
+    let mut b = Vec::new();
+    std::fs::File::open(p).ok()?.take(4096).read_to_end(&mut b).ok()?;
+    let (mut at, size) = (24usize, |t: u32| Some(match t { 0 | 1 | 7 => 1, 2 | 3 => 2, 4..=6 => 4, 10..=12 => 8, _ => return None }));
+    let mut take = |n: usize| { let r = b.get(at..at.checked_add(n)?); at += n; r };
+    if !b.starts_with(b"GGUF") { return None; }
+    let word = |t: Option<&[u8]>| t.and_then(|t| <[u8; 4]>::try_from(t).ok()).map(u32::from_le_bytes);
+    for _ in 0..32 {
+        let n = u64::from_le_bytes(take(8)?.try_into().ok()?);
+        let key = take(usize::try_from(n).ok().filter(|n| *n < 256)?)?.to_vec();
+        let kind = word(take(4))?;
+        if kind == 8 {
+            let n = u64::from_le_bytes(take(8)?.try_into().ok()?);
+            let v = take(usize::try_from(n).ok().filter(|n| *n < 4096)?)?;
+            if key == b"general.architecture" { return Some(String::from_utf8_lossy(v).into_owned()); }
+        } else { take(size(kind)?)?; }
+    }
+    None
+}
 /// name-00001-of-00003.gguf: all three. Any other name: only itself.
 pub fn parts(name: &str) -> Vec<String> {
     let all = || { let (stem, of) = name.strip_suffix(".gguf")?.rsplit_once("-of-")?; let stem = stem.strip_suffix("-00001")?; let n = of.parse::<u32>().ok().filter(|n| (1..=PARTS).contains(n))?; Some((1..=n).map(|i| format!("{stem}-{i:05}-of-{of}.gguf")).collect()) };

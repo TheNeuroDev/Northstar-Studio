@@ -71,7 +71,7 @@ async fn enter(State((door, e)): State<(Arc<Door>, Arc<Engines>)>, req: Request)
 }
 
 /// How things stand, short.
-fn state(e: &Engines) -> Value {
+pub fn state(e: &Engines) -> Value {
     let s = e.now();
     json!({
         "stage": match s.stage { Stage::Off => "off", Stage::Loading => "loading", Stage::Ready => "ready", Stage::Stuck => "stuck", Stage::Stopping => "stopping" },
