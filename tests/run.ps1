@@ -17,8 +17,8 @@ function Done($name, [int]$code, $since) {
 }
 function Step($name, [scriptblock]$run) { Write-Host "== $name"; $t = Get-Date; & $run; Done $name $LASTEXITCODE $t }
 function Skip($name, $why) { Write-Host "== SKIP $name`: $why"; [void]$skips.Add("$name ($why)") }
-# Page tests, several at a time: each has its own browser and its own fake gateway. $list: 'what it checks|file.js', ...
-function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min(3, [Environment]::ProcessorCount - 1))) {
+# Page tests, several at a time (two on GitHub, whose machines draw without a graphics card): each has its own browser and its own fake gateway. $list: 'what it checks|file.js', ...
+function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min($(if ($env:GITHUB_ACTIONS) { 2 } else { 3 }), [Environment]::ProcessorCount - 1))) {
     $todo = New-Object System.Collections.Queue (, $list); $on = New-Object System.Collections.ArrayList; $dir = Join-Path $env:TEMP "ns-pages-$PID"; New-Item -ItemType Directory -Force $dir | Out-Null
     while ($todo.Count -or $on.Count) {
         while ($todo.Count -and $on.Count -lt $at) {
