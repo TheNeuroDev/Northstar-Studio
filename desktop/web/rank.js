@@ -12,9 +12,9 @@
 //   here: llmfit rates a mixture-of-experts model (the "A3B" in "35B-A3B") by its active part alone, as if a 35B-A3B
 //   were a 3B. It scores more like a dense model of about sqrt(total x active) (about 10B there), so that tier is used
 //   instead. With no llmfit score (an older llmfit), the same tiers, recency and quantization rules are applied here.
-// - Studio: nobody's rating. Image and Edit go by speed per picture and by how much detail the file keeps, and of two that
-//   are equal there the bigger model comes first. No pick is said to be better than another. The rest (Video, Music,
-//   Voice, upscalers) have no steps to work out a speed from, so picker.js keeps size order.
+// - Studio: nobody's rating. Image and Edit go by speed per picture and by how much detail the file keeps. Of two that are
+//   equal there, one whose license allows paid use comes first, then the bigger model. No pick is said to be better than
+//   another. The rest (Video, Music, Voice, upscalers) have no steps to work out a speed from, so picker.js keeps size order.
 //
 // The line under each pick stands on its own: what the model is good at (llmfit's category and capabilities, or the
 // family's "about" in picker-families.json) and why it suits this computer (where it runs, how much of the graphics
@@ -51,7 +51,7 @@ const Rank = (() => {
   // What a slower speed or a tight fit costs, in quality points: a Slow model has to be far better to come first.
   const LLM_COST = { Fast: 0, Moderate: 8, Slow: 30 };
   const llmScore = m => llmQuality(m) - LLM_COST[speed(m)] - (m.fit === 'marginal' ? 15 : 0) - (squeezed(m) ? 10 : 0);
-  const byRank = (a, b) => b.s - a.s || b.date.localeCompare(a.date) || b.size - a.size;
+  const byRank = (a, b) => b.s - a.s || !!a.nc - !!b.nc || b.date.localeCompare(a.date) || b.size - a.size;
   const llmItem = m => ({ x: m, q: llmQuality(m), s: llmScore(m), size: m.params_b || 0, speed: speed(m), date: m.date || '' });
   // Manage > Add a model's "Best for this computer" sort.
   const compare = (a, b) => byRank(llmItem(a), llmItem(b));
@@ -133,7 +133,7 @@ const Rank = (() => {
     if (!picks.some(p => (p.steps || []).length)) return null;
     return roles(picks.map(p => {
       const sp = studioSpeed(p), f = fam.get(p.family) || {};
-      return { x: p, q: null, s: quantLoss(p.quant) * 4 - STUDIO_COST[sp], size: p.need_gb || 0, speed: sp, date: '', family: p.family,
+      return { x: p, q: null, s: quantLoss(p.quant) * 4 - STUDIO_COST[sp], size: p.need_gb || 0, speed: sp, date: '', family: p.family, nc: p.nc,
         say: () => [f.about || '', fileWords(p.quant), studioFits(p, vram)].filter(Boolean).join(' ') };
     }));
   }

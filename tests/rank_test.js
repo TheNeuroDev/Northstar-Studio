@@ -64,6 +64,10 @@ check(r.every(p => alone(p.reason) && !pk.some(o => o !== p.m && p.reason.includ
 check(r[2].label === 'Also good' && r[2].m.id === 'klein' && !r.some(p => p.role === 'strong' || /rated/i.test(p.reason)), 'the third is another family, and none is said to be rated higher');
 const same = studio([P('small', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q8_0', 9.4, [2, 12, 4]), P('big', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q8_0', 20, [2, 12, 4])], 24, FAMS);
 check(same[0].m.id === 'big' && same[1].label === 'Lighter', 'of two that are as quick and as detailed, the bigger model comes first and the smaller is the lighter one');
+const tie = nc => studio([Object.assign(P('paid', 'Z-Image Turbo', 'z-image-turbo', 'Q8_0', 11.9, [4, 20, 9]), { parts: [{ bytes: 4.3 * GB }] }), Object.assign(P('nc', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q8_0', 20.2, [2, 12, 4]), { nc })], 24, FAMS);
+check(tie(true).map(x => x.m.id).join() === 'paid,nc', 'of two that fit equally well, the one that allows paid use comes first, and the non-commercial one is still offered');
+check(tie(false)[0].m.id === 'nc', 'with the same freedom to use both, size decides again');
+check(studio([P('paid4', 'Z-Image Turbo', 'z-image-turbo', 'Q4_K_M', 6.1, [4, 20, 9]), Object.assign(P('nc8', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q8_0', 20.2, [2, 12, 4]), { nc: true })], 24, FAMS)[0].m.id === 'nc8', 'the license only breaks a tie: more detail still comes first');
 check(studio([P('k4', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q4_0', 14.3, [2, 12, 4]), P('k8', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q8_0', 10.3, [2, 12, 4])], 16, FAMS)[0].m.id === 'k8', 'full detail comes before a bigger model that had to be compressed a lot');
 check(studio([P('v', 'Wan', 'wan', 'Q8_0', 11, [])], 12, []) === null && studio([P('m', 'ACE-Step', 'ace-step', '', 9)], 12, []) === null, 'Video, Music, Voice and upscalers have no step list, so size order is kept (null)');
 check(studio(pk, 0, FAMS)[0].reason === 'Quick, photo-like pictures. This download keeps full detail.', 'with the GPU memory unknown it says nothing about fitting');
