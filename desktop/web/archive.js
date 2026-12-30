@@ -25,7 +25,7 @@ function stopStageMedia() { finalVid.pause(); finalVid.classList.remove('on'); f
 
 function showProgress(w) {
   const isTask = S.tasks.has(w.id);
-  $('#sleep').classList.remove('on');
+  if (!S.pending) $('#sleep').classList.remove('on');   // a job that waits for this one keeps its notice (Run now instead, Cancel)
   $('#cancelBtn').style.display = isTask && !['clip', 'upscale', 'voice', 'music', 'cad'].includes(w.kind) ? 'none' : '';
   let pct = 4, label = '<strong>Queued</strong>';
   if (!isTask) {

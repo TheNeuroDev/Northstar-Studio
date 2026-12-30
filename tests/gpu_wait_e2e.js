@@ -72,7 +72,9 @@ function gateway(G) {
       const { G, ctx, page, errs } = await open(); await go(page, mode); const c = await card(page), n = `${sz} ${mode}`;
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `wait-${sz}-${mode}.png`) });
       check(`${n}: waits while a picture is made, and says so`, !!c && c.title === 'Waiting for the GPU.' && /A picture is still being made/.test(c.text) && c.go === 'Run now instead', c);
-      await until(() => G.asks.length > 1); await page.waitForTimeout(500);
+      await page.evaluate(() => { window.blinks = 0; new MutationObserver(() => { if (!document.querySelector('#sleep.on')) window.blinks++; }).observe(document.querySelector('#sleep'), { attributes: true }); });
+      await until(() => G.asks.length > 1); await page.waitForTimeout(1500);   // the running picture reports its progress about once a second
+      check(`${n}: the notice stays while the picture reports its progress`, await page.evaluate(() => window.blinks === 0 && !!document.querySelector('#sleep.on')), await page.evaluate(() => window.blinks));
       check(`${n}: asks again by itself, never with force; the picture goes on`, G.asks.length > 1 && G.asks.every(a => !a.force) && G.picture === 'making' && !G.made.length, G);
       G.picture = 'done'; await until(() => G.made.length); await page.waitForTimeout(500);
       check(`${n}: starts by itself when the picture is done, once`, G.engine === mode && G.made.length === 1, G);
