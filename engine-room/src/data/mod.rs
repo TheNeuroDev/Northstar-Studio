@@ -40,6 +40,19 @@ impl From<rusqlite::Error> for Fault { fn from(e: rusqlite::Error) -> Self { Fau
 impl From<std::io::Error> for Fault { fn from(e: std::io::Error) -> Self { Fault(e.to_string()) } }
 pub type Res<T> = Result<T, Fault>;
 pub fn at<T>(p: &Path, r: std::io::Result<T>) -> Res<T> { r.map_err(|e| Fault(format!("{}: {e}", p.display()))) }
+/// None: it is not there. A file that can't be read now (a backup, a virus scanner, a drive that is waking up) is tried again for a moment,
+/// and is an error after that. It never counts as empty: something would then be written over it.
+pub fn there<T>(p: &Path, r: impl Fn(&Path) -> std::io::Result<T>) -> Res<Option<T>> {
+    for wait in [20, 80, 200, 400] { match r(p) { Ok(v) => return Ok(Some(v)), Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None), Err(_) => std::thread::sleep(Duration::from_millis(wait)) } }
+    match r(p) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), r => at(p, r).map(Some) }
+}
+pub fn read_file(p: &Path) -> Res<Option<Vec<u8>>> { there(p, |p| std::fs::read(p)) }
+/// What is in a folder, by name. A folder that isn't there is empty, one that can't be listed is an error.
+pub fn list(dir: &Path) -> Res<Vec<PathBuf>> {
+    let mut l = there(dir, |d| std::fs::read_dir(d)?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>())?.unwrap_or_default();
+    l.sort();
+    Ok(l)
+}
 
 pub fn ms(t: SystemTime) -> i64 { t.duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_millis()).ok()).unwrap_or_default() }
 pub fn now() -> i64 { ms(SystemTime::now()) }
@@ -74,6 +87,7 @@ pub struct Data {
     notices: Mutex<Vec<String>>,
     /// How far `feed` was read.
     fed: Mutex<u64>,
+    turns: Mutex<chats::Turns>,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
 }
@@ -88,7 +102,7 @@ const STEPS: [&str; 1] = ["
     CREATE INDEX messages_chat ON messages(chat);
     CREATE INDEX messages_parent ON messages(parent);
     CREATE TABLE attachments(owner INTEGER NOT NULL REFERENCES owners, message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE, hash TEXT NOT NULL, bytes INTEGER NOT NULL,
-        device INTEGER NOT NULL REFERENCES devices, place TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(message, hash)) WITHOUT ROWID;
+        device INTEGER NOT NULL REFERENCES devices, place TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(message, file)) WITHOUT ROWID;
     CREATE INDEX attachments_hash ON attachments(hash);
     CREATE TABLE memory(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(owner, id));
     CREATE TABLE settings(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, file TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, known INTEGER NOT NULL, changed INTEGER NOT NULL, UNIQUE(owner, file, name));
@@ -100,21 +114,26 @@ const STEPS: [&str; 1] = ["
     CREATE TABLE old_files(name TEXT PRIMARY KEY, stamp TEXT NOT NULL DEFAULT '', stale INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 "];
 
-fn connect(p: &Path) -> Res<Connection> {
+/// Why a database can't be used. Only the first is damage: a full disk or a busy file passes, and then the good database is still there.
+enum Bad { Damaged(String), Now(Fault) }
+impl From<rusqlite::Error> for Bad {
+    fn from(e: rusqlite::Error) -> Self { match e.sqlite_error_code() { Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => Bad::Damaged(e.to_string()), _ => Bad::Now(e.into()) } }
+}
+fn connect(p: &Path) -> rusqlite::Result<Connection> {
     let c = Connection::open(p)?;
     c.busy_timeout(Duration::from_secs(5))?;
     // FULL: what was saved is still there after a power cut, not only whole.
     c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
     Ok(c)
 }
-/// SQLite's own look at every page, and at rows that point to nothing. Err says what it found.
-fn check(c: &Connection) -> Res<()> {
+/// SQLite's own look at every page, and at rows that point to nothing.
+fn check(c: &Connection) -> Result<(), Bad> {
     let said: String = c.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
-    if said != "ok" { return Err(Fault(format!("database: {said}"))); }
-    if let Some(t) = c.query_row("PRAGMA foreign_key_check", [], |r| r.get::<_, String>(0)).optional()? { return Err(Fault(format!("database: a row in {t} points to nothing"))); }
+    if said != "ok" { return Err(Bad::Damaged(said)); }
+    if let Some(t) = c.query_row("PRAGMA foreign_key_check", [], |r| r.get::<_, String>(0)).optional()? { return Err(Bad::Damaged(format!("a row in {t} points to nothing"))); }
     Ok(())
 }
-fn version(c: &Connection) -> Res<usize> { Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize) }
+fn version(c: &Connection) -> rusqlite::Result<usize> { Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize) }
 
 impl Data {
     /// Opens the store, or makes it. A database that is damaged is put aside, never deleted, and the newest good copy takes its place.
@@ -122,20 +141,33 @@ impl Data {
         at(&places.data, std::fs::create_dir_all(&places.data))?;
         let lock = places.data.join("in-use");
         let mine = at(&lock, File::options().create(true).truncate(false).write(true).open(&lock))?;
-        mine.try_lock().map_err(|_| Fault(format!("{} is in use by another Northstar", places.data.display())))?;
+        // At a restart the one before may still be closing.
+        let free = (0..60).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(50)); } mine.try_lock().is_ok() });
+        if !free { return Err(Fault(format!("{} is in use by another Northstar", places.data.display()))); }
         let mut notices = Vec::new();
-        let good = |p: &Path| -> Res<Connection> { let c = connect(p)?; check(&c)?; if version(&c)? > STEPS.len() { return Err(Fault("this database comes from a newer Northstar".into())); } Ok(c) };
+        let all = copies(&places)?;
+        let good = |p: &Path| -> Result<Connection, Bad> {
+            let c = connect(p)?;
+            check(&c)?;
+            if version(&c)? > STEPS.len() { return Err(Bad::Now(Fault("this database comes from a newer Northstar".into()))); }
+            if version(&c)? == 0 && !all.is_empty() { return Err(Bad::Damaged("it is empty".into())); } // there are copies, so there was one
+            Ok(c)
+        };
         let db = places.db();
         let mut c = match good(&db) {
             Ok(c) => c,
-            Err(e) if e.0.contains("newer Northstar") => return Err(e),
-            Err(e) => {
+            Err(Bad::Now(e)) => return Err(e),
+            Err(Bad::Damaged(e)) => {
+                // The good copy is ready before anything is moved. One that can't be looked at now is no reason to go on without it.
+                let mut copy = None;
+                for p in all.iter().rev() { match good(p) { Ok(_) => { copy = Some(p); break; } Err(Bad::Damaged(_)) => {} Err(Bad::Now(e)) => return Err(e) } }
+                let half = db.with_extension("half");
+                if let Some(p) = copy { at(p, std::fs::copy(p, &half).and_then(|_| File::options().write(true).open(&half)?.sync_all()))?; }
                 let aside = format!("northstar.damaged-{}.db", now());
                 for end in ["", "-wal", "-shm"] { let from = places.data.join(format!("northstar.db{end}")); if from.exists() { at(&from, std::fs::rename(&from, places.data.join(format!("{aside}{end}"))))?; } }
-                let copy = copies(&places).into_iter().rev().find(|p| good(p).is_ok());
-                if let Some(p) = &copy { at(p, std::fs::copy(p, &db))?; }
+                if copy.is_some() { at(&half, std::fs::rename(&half, &db))?; }
                 notices.push(format!("The database was damaged ({e}). It was put aside as {aside}, and {}.", copy.map_or("a new one was started".into(), |p| format!("the copy {} took its place", p.file_name().unwrap_or_default().display()))));
-                good(&db)?
+                match good(&db) { Ok(c) => c, Err(Bad::Now(e)) => return Err(e), Err(Bad::Damaged(e)) => return Err(Fault(format!("database: {e}"))) }
             }
         };
         if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
@@ -148,10 +180,11 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), turns: Mutex::default(), _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
     pub fn begin(&self) -> Res<()> {
+        for d in [self.places.chats.clone(), self.places.chats.join(".trash"), self.places.studio.clone(), self.places.data.join("unreadable")] { chats::no_halves(&d)?; }
         for p in self.catch_up()?.parts { for t in p.problems { log::line(&format!("{}: {t}", p.what)); } }
         self.settle()?;
         self.take_new()?;
@@ -164,7 +197,7 @@ impl Data {
 
     /// A copy a day, the last seven. True when it made one.
     pub fn back_up(&self) -> Res<bool> {
-        let newest = copies(&self.places).last().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).map_or(0, ms);
+        let newest = copies(&self.places)?.last().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).map_or(0, ms);
         if (0..DAY * 5 / 6).contains(&(now() - newest)) { return Ok(false); }
         copy_of(&Connection::open(self.places.db())?, &self.places)?; // its own connection: saving goes on meanwhile
         Ok(true)
@@ -174,15 +207,11 @@ impl Data {
         let c = self.db()?;
         let n = |q: &str| -> Res<i64> { Ok(c.query_row(q, [], |r| r.get(0))?) };
         let live = |t: &str| n(&format!("SELECT count(*) FROM {t} t WHERE NOT EXISTS(SELECT 1 FROM deleted d WHERE d.kind = '{t}' AND d.item = t.n)"));
-        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places).len(), "notices": self.notices() }))
+        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "notices": self.notices() }))
     }
 }
 /// Oldest first.
-fn copies(p: &Places) -> Vec<PathBuf> {
-    let mut l: Vec<PathBuf> = std::fs::read_dir(p.backups()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "db")).collect();
-    l.sort();
-    l
-}
+fn copies(p: &Places) -> Res<Vec<PathBuf>> { Ok(list(&p.backups())?.into_iter().filter(|p| p.extension().is_some_and(|e| e == "db")).collect()) }
 fn copy_of(c: &Connection, p: &Places) -> Res<()> {
     let dir = p.backups();
     at(&dir, std::fs::create_dir_all(&dir))?;
@@ -192,7 +221,7 @@ fn copy_of(c: &Connection, p: &Places) -> Res<()> {
     c.execute("VACUUM INTO ?1", [half.to_str().ok_or_else(|| Fault(format!("{}: a folder name that can't be written", half.display())))?])?;
     at(&half, File::options().write(true).open(&half).and_then(|f| f.sync_all()))?;
     at(&to, std::fs::rename(&half, &to))?;
-    let all = copies(p);
+    let all = copies(p)?;
     for old in all.iter().take(all.len().saturating_sub(COPIES)) { let _ = std::fs::remove_file(old); }
     Ok(())
 }

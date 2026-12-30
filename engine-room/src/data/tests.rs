@@ -20,6 +20,19 @@ impl Home {
     pub fn read(&self, name: &str) -> String { std::fs::read_to_string(self.0.join(name)).unwrap() }
 }
 
+/// A file that nobody can read while this lives: what a virus scanner or a backup does. (Run the tests as an ordinary user: root reads all.)
+pub struct Shut { #[cfg(unix)] path: PathBuf, #[cfg(windows)] _open: File }
+pub fn shut(path: PathBuf) -> Shut {
+    #[cfg(unix)]
+    let s = { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0)).unwrap(); Shut { path: path.clone() } };
+    #[cfg(windows)]
+    let s = { use std::os::windows::fs::OpenOptionsExt; Shut { _open: File::options().read(true).share_mode(0).open(&path).unwrap() } };
+    assert!(std::fs::read(&path).is_err(), "it can still be read");
+    s
+}
+#[cfg(unix)]
+impl Drop for Shut { fn drop(&mut self) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o755)); } }
+
 #[test]
 fn a_new_store_has_an_owner_and_this_computer() {
     let h = home();
@@ -73,7 +86,7 @@ fn the_last_seven_copies_stay_and_a_newer_database_is_left_alone() {
     let h = home();
     let d = h.open();
     for _ in 0..9 { copy_of(&d.db().unwrap(), &d.places).unwrap(); std::thread::sleep(Duration::from_millis(3)); }
-    assert_eq!(copies(&d.places).len(), 7);
+    assert_eq!(copies(&d.places).unwrap().len(), 7);
     d.db().unwrap().pragma_update(None, "user_version", 99).unwrap();
     drop(d);
     assert!(Data::open(h.places()).err().unwrap().0.contains("newer Northstar"));
@@ -117,4 +130,57 @@ fn a_broken_settings_file_gets_its_last_good_content_back() {
     let aside = std::fs::read_dir(h.0.join("Engine/config")).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("paths.json.broken-")).unwrap();
     assert_eq!(std::fs::read_to_string(aside.path()).unwrap(), slip);
     assert!(d.notices()[0].contains("last good settings are back"), "{:?}", d.notices());
+}
+/// A full disk, a busy file: the good database stays where it is. Only real damage puts it aside.
+#[test]
+fn trouble_that_passes_is_no_damage() {
+    let of = |code: i32| matches!(Bad::from(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None)), Bad::Damaged(_));
+    use rusqlite::ffi::*;
+    assert_eq!([SQLITE_CORRUPT, SQLITE_NOTADB, SQLITE_FULL, SQLITE_BUSY, SQLITE_LOCKED, SQLITE_IOERR, SQLITE_CANTOPEN, SQLITE_READONLY, SQLITE_PERM, SQLITE_NOMEM].map(of), [true, true, false, false, false, false, false, false, false, false]);
+    let h = home();
+    let d = h.open();
+    settings::set(&d.db().unwrap(), "x.json", "kept", &json!("yes")).unwrap();
+    d.back_up().unwrap();
+    settings::set(&d.db().unwrap(), "x.json", "kept", &json!("newer than the copy")).unwrap();
+    drop(d);
+    let o = Connection::open(h.0.join("Data/northstar.db")).unwrap();
+    o.execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE owners SET name = 'x';").unwrap();
+    assert!(Data::open(h.places()).err().unwrap().0.contains("locked"));
+    drop(o);
+    let d = h.open();
+    assert_eq!((settings::get(&d.db().unwrap(), "x.json", "kept").unwrap(), d.notices().len()), (Some(json!("newer than the copy")), 0));
+}
+/// An empty file where a database was (it was cut off, or is gone): the copy comes back, not an empty store.
+#[test]
+fn an_empty_database_beside_its_copies_is_damage() {
+    for gone in [false, true] {
+        let h = home();
+        let d = h.open();
+        settings::set(&d.db().unwrap(), "x.json", "kept", &json!("yes")).unwrap();
+        d.back_up().unwrap();
+        drop(d);
+        if gone { std::fs::remove_file(h.0.join("Data/northstar.db")).unwrap(); } else { h.write("Data/northstar.db", ""); }
+        assert_eq!(settings::get(&h.open().db().unwrap(), "x.json", "kept").unwrap(), Some(json!("yes")));
+    }
+}
+#[test]
+fn a_store_that_is_just_being_closed_is_waited_for() {
+    let h = home();
+    let d = h.open();
+    let t = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); drop(d); });
+    h.open();
+    t.join().unwrap();
+}
+/// It is good, only locked: nothing older is put in its place.
+#[test]
+fn a_settings_file_that_is_locked_is_not_mended() {
+    let h = home();
+    h.write("Engine/config/talk.json", r#"{"fallback":"old"}"#);
+    let d = h.open();
+    d.read_settings(true).unwrap();
+    h.write("Engine/config/talk.json", r#"{"fallback":"new"}"#);
+    let s = shut(h.0.join("Engine/config/talk.json"));
+    assert_eq!(d.read_settings(true).unwrap(), vec!["talk.json".to_string()]);
+    drop(s);
+    assert_eq!((h.read("Engine/config/talk.json").as_str(), std::fs::read_dir(h.0.join("Engine/config")).unwrap().count()), (r#"{"fallback":"new"}"#, 1));
 }
