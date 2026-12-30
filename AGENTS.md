@@ -162,7 +162,7 @@ Data folders can be moved with `C:\Northstar\Engine\config\paths.json` (see `des
 
 | Thing | How it runs | Port |
 |---|---|---|
-| Gateway (`C:\Northstar\Engine\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Northstar Gateway", at boot, without admin rights (`Install.cmd` runs `tools\setup-no-admin.ps1`; `-GatewayAsAdmin` keeps admin) | 1240 |
+| Gateway (`C:\Northstar\Engine\gateway.ps1`, PowerShell 5.1 HttpListener) | Scheduled task "Northstar Gateway", at boot. It asks for normal rights (`Install.cmd` runs `tools\setup-no-admin.ps1`; `-GatewayAsAdmin` keeps admin), but Windows gives an administrator's account full ones all the same: `/gw/health` `admin` says what it has | 1240 |
 | Front door (`northstar.exe`, built from `engine-room\`; off by default) | `config\engine-room.json` `{"door": "new"}`: `gateway.ps1` starts it on 1240 and it starts `gateway.ps1` again behind itself (`gw\door.ps1`). Switch with `scripts\engine-room.ps1`; without the file or the program the gateway answers alone | 1240, the gateway then on 1241 |
 | sd-server (stable-diffusion.cpp) | `mode.ps1 image` | 1234 |
 | llama-server (llama.cpp) | `mode.ps1 llm` / `code` | 8099 |

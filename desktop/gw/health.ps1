@@ -72,7 +72,7 @@ function Health {
         status = [string]$(if ($problems.Count) { 'warn' } else { 'ok' }); problems = [string[]]@($problems | ForEach-Object { [string]$_ })
         version = [string](Get-Version); deployed = [string]$deployed; started = $GatewayStarted.ToString('yyyy-MM-dd HH:mm:ss'); uptime_h = [double][Math]::Round(((Get-Date) - $GatewayStarted).TotalHours, 1)
         disk_free_gb = [double]$free; errors_24h = [int]$errs.Count; last_errors = [string[]]@($errs | Select-Object -Last 8 | ForEach-Object { [string]$_ })
-        pid = [int]$PID; folders = $folders; strays = [string[]]@($strays | ForEach-Object { [string]$_ }); logs = $logs; checked = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        pid = [int]$PID; admin = [bool]$IsAdmin; folders = $folders; strays = [string[]]@($strays | ForEach-Object { [string]$_ }); logs = $logs; checked = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     }
     $HealthCache.at = Get-Date; $HealthCache.value = $v
     return $v
