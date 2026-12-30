@@ -1,0 +1,2 @@
+fn(State<Arc<Door>>, ConnectInfo<Conn>, hyper::Request<axum::body::Body>) -> impl Future<Output = Response<axum::body::Body>> {enter}
+fn(State<Arc<Door>>, ConnectInfo<Conn>, hyper::Request<axum::body::Body>) -> impl Future<Output = Response<axum::body::Body>> {enter}: Handler<_, _>
