@@ -51,7 +51,7 @@ try {
     # Code's program is there but its wall didn't hold (gw\engines.ps1 Installed): not "Engine installed", and it says why.
     $InstalledCache = @{ wall = "Code is off because the agent's wall failed its test." }
     function Installed { return @{ voice = $false; music = $false; clip = $false; code = $false } }
-    $c = @(Setup-Checks | Where-Object { $_.key -eq 'code' })[0]; Check "a wall that didn't hold: setup doesn't call Code installed, and says why" (-not $c.ok -and $c.off -match 'wall failed its test')
+    $all = Setup-Checks; $c = @($all | Where-Object { $_.key -eq 'code' })[0]; Check "a wall that didn't hold: setup doesn't call Code installed, and says why" (-not $c.ok -and $c.off -match 'wall failed its test')
     function Installed { return @{ voice = $false; music = $false; clip = $false; code = $true } }; $InstalledCache = @{ wall = '' }
 
     # northstar.json keeps what it had.
