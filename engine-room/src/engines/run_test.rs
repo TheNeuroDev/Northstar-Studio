@@ -125,3 +125,16 @@ async fn it_says_when_an_engine_ends_by_itself_and_only_ends_its_own() {
     theirs.kill().unwrap();
     theirs.wait().unwrap();
 }
+#[tokio::test(flavor = "multi_thread")]
+async fn a_port_that_was_taken_meanwhile_and_an_engine_that_never_gets_ready() {
+    let r = root();
+    r.do_this(&json!({ "taken": true }));
+    let a = go(&r, &Need::Chat).await.unwrap();
+    assert!(alive(&a.at) && r.log().iter().filter(|l| l.contains(" starts ")).count() == 2, "once more, with another port: {:?}", r.log());
+    a.stop().await.unwrap();
+    r.do_this(&json!({ "load_ms": 60_000 }));
+    let mut s = specs(&r, &Need::Chat).unwrap().remove(0);
+    s.within = Duration::from_secs(1);
+    let why = tokio::time::timeout(Duration::from_secs(20), start(&s, &http(), &CancellationToken::new())).await.expect("it is not waited for without end").err().unwrap();
+    assert!(why.contains("not ready after"), "{why}");
+}
