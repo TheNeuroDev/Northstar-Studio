@@ -2,9 +2,6 @@
 /* ================= v2 additions: modes, video, audio, sheets ================= */
 .top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: calc(14px + env(safe-area-inset-top, 0px)) clamp(16px, 3vw, 36px) 14px; background: linear-gradient(to bottom, rgba(7,7,10,.82), rgba(7,7,10,.55)); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); border-bottom: 1px solid transparent; transition: border-color .3s; flex-wrap: nowrap; }
 .top-right { display: flex; align-items: center; gap: 10px; flex: none; }
-.arch-link { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 500; text-decoration: none; transition: color .2s, background .2s; }
-.arch-link:hover { color: var(--text); background: var(--surface-2); }
-.arch-link .count { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 
 .modes { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); min-width: 0; overflow-x: auto; scrollbar-width: none; }   /* scrolls rather than drawing over the pills */
 .modes::-webkit-scrollbar { display: none; }
@@ -198,7 +195,6 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
   .modes button { padding: 0 8px; font-size: 13px; gap: 6px; }
 }
 @media (max-width: 900px) {
-  .arch-link { display: none; }
   .lb-view video { max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px)); }
   .lb-view .acard { width: 100%; }
   #lbAudio { width: 100%; }
@@ -216,11 +212,12 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
 }
 /* Phones (640 px and under): the stacked Studio. Tablets keep the desktop canvas and composer (base.css "responsive"). */
 @media (max-width: 640px) {
-  .top { flex-wrap: wrap; row-gap: 10px; padding-bottom: 10px; }
+  .top { flex-wrap: wrap; row-gap: var(--g1); padding: calc(var(--g1) + env(safe-area-inset-top, 0px)) var(--g3) var(--g1); }
   .modes { order: 3; width: 100%; justify-content: space-between; }
   .modes button { flex: 1; justify-content: center; padding: 0 8px; font-size: 13px; gap: 6px; }
-  .composer { gap: 18px; }
-  .panel { gap: 18px; }
+  .stage { gap: var(--g2); }
+  .panel { gap: var(--g3); }
+  .field { gap: var(--g2); }
   .src { grid-template-columns: 76px minmax(0, 1fr); }
   .src-thumb { width: 76px; height: 76px; }
   .audio-stage { position: relative; inset: auto; padding: 14px; }
@@ -230,10 +227,21 @@ dialog.sheet::backdrop { background: rgba(4,4,7,.75); backdrop-filter: blur(6px)
   .canvas > .hero, .canvas > .audio-stage, .canvas > .sleep { grid-area: 1 / 1; }
   /* The progress pill gets its own row under the welcome / song card, so it never covers the title or the card.
      Over a picture it stays floating on the picture's bottom edge (nothing to cover there). */
-  .canvas:not(.has-frame) > .hud { grid-area: 2 / 1; position: relative; left: auto; right: auto; bottom: auto; margin: 0 12px 14px; justify-self: center; max-width: calc(100% - 24px); }
+  .canvas:not(.has-frame) > .hud { grid-area: 2 / 1; position: relative; left: auto; right: auto; bottom: auto; margin: 0 var(--g3) var(--g3); justify-self: center; max-width: calc(100% - 24px); }
   .canvas:not(.has-frame) > .hud:not(.on) { display: none; }
   .sleep { position: relative; inset: auto; padding: 16px; }
-  .archive, .canvas { scroll-margin-top: 128px; }
+  .archive, .canvas { scroll-margin-top: var(--top-h, 128px); }
+  .archive { padding: var(--g3); }
+  .arch-head { gap: var(--g2); margin-bottom: var(--g2); }
+  .arch-head h2 { font-size: 26px; }
+  .arch-head p { margin-top: var(--g1); }
+  .arch-tools { gap: var(--g2); }
+  .filters { flex: 1 0 100%; }
+  .arch-tools .search { flex: 1; width: auto; }   /* beside Select, not on a row of its own */
+  .grid { gap: var(--g2); }
+  .foot { padding: var(--g3); }
+  .sheet-head { padding: var(--g2) var(--g3); }
+  .sheet-body { padding: var(--g3) var(--g3) calc(var(--g3) + var(--bar-b)); gap: var(--g3); }
     .canvas.audio-mode { height: auto !important; }
   .canvas.audio-mode .fit { display: none; }
   .acard { padding: 16px; gap: 14px; }

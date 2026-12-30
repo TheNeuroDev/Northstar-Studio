@@ -1,5 +1,7 @@
 // A running job is never stopped unless the person says so: Voice or Music while a picture is made waits ("Waiting for the
 // GPU."), starts by itself when the picture is done, and only "Run now instead" takes the GPU. Chat asks before it loads.
+// It also starts with the page in the background (another tab or window), and a phone that was locked starts it when it is
+// opened again; the notice says so there. A message that waits for its model goes out in the background too.
 // Fake gateway with one GPU, no desktop:   node tests\gpu_wait_e2e.js   SHOTS=1 -> tests\shots\wait-*.png
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
@@ -18,8 +20,8 @@ function gateway(G) {
     const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
     const seen = () => G.picture === 'making' && !G.late;   // late: the page's status is from before the picture started
-    const status = () => ({ engine: G.engine, ready: true, profile: G.engine === 'image' ? 'fast' : null, image: 'off', llm: G.engine === 'llm', code: false, code_ready: true,
-      chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: seen() ? 1 : 0, switching: null, pending: 0, tasks: 0, saved: 0, answering: 0, clip: null, parked: false,
+    const status = () => ({ engine: G.engine, ready: !G.slow, profile: G.engine === 'image' ? 'fast' : null, image: 'off', llm: G.engine === 'llm', code: false, code_ready: true,
+      chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: seen() ? 1 : 0, switching: G.slow && G.engine === 'llm' ? { engine: 'llm', profile: null, stage: 'loading', elapsed: 3 } : null, pending: 0, tasks: 0, saved: 0, answering: 0, clip: null, parked: false,
       cost: { today_c: 1, idle_c: 1, w: 80 }, running: seen() ? [{ id: 'other1', kind: 'img_gen', mode: 'image', title: 'a picture from another device' }] : [],
       installed: { music: true, quality: true, edit: true, image: true, video: true, voice: true, fast: true, code: true, chat: true } });
     const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(html|js|css|webmanifest)$/.test(p) ? p.slice(1) : null;
@@ -35,6 +37,7 @@ function gateway(G) {
     if (p === '/gw/voice/tts' || p === '/gw/music') { G.made.push(p); return json({ id: 'mine1', task: 'mine1', status: 'running' }, 202); }
     if (p.startsWith('/gw/task/')) return json({ status: 'running', kind: 'voice' });
     if (p.startsWith('/sdcpp/v1/jobs/')) return json({ id: 'other1', status: G.picture === 'making' ? 'generating' : 'completed' });
+    if (p === '/gw/llm/start') { G.sent = (G.sent || 0) + 1; return json({ error: 'test ends here' }, 400); }
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/memory') return json({ enabled: true, items: [] });
@@ -79,6 +82,24 @@ function gateway(G) {
       G.picture = 'done'; await until(() => G.made.length); await page.waitForTimeout(500);
       check(`${n}: starts by itself when the picture is done, once`, G.engine === mode && G.made.length === 1, G);
       check(`${n}: no script errors`, !errs.length, errs); await ctx.close();
+    }
+    const hide = (page, on) => page.evaluate(h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); Object.defineProperty(document, 'visibilityState', { value: h ? 'hidden' : 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, on);
+    for (const mode of ['voice', 'music']) {
+      const { G, ctx, page } = await open(); await go(page, mode); const c = await card(page);
+      await hide(page, true); await page.waitForTimeout(1200); G.picture = 'done'; const t0 = Date.now(); await until(() => G.made.length || Date.now() - t0 > 8000);
+      check(`${sz} ${mode}: starts on time with the page in the background`, G.engine === mode && G.made.length === 1, G);
+      check(`${sz} ${mode}: ${sz === 'phone' ? 'the notice says that a locked phone holds it up' : 'nothing about phones on a computer'}`, sz === 'phone' ? /phone[^.]*locked[^.]*when you come back/.test(c.text) : !/phone/.test(c.text), c.text); await ctx.close();
+    }
+    if (sz === 'phone') {   // locked: iOS and Android stop the page itself, so nothing in it can start a job
+      const { G, ctx, page } = await open(); await go(page, 'voice'); const cdp = await ctx.newCDPSession(page);
+      await hide(page, true); await cdp.send('Debugger.enable'); await cdp.send('Debugger.pause'); G.picture = 'done'; await new Promise(r => setTimeout(r, 4000)); const locked = G.made.length;
+      await cdp.send('Debugger.disable'); await hide(page, false); const t0 = Date.now(); await until(() => G.made.length || Date.now() - t0 > 6000);
+      check(`${sz}: locked while it waits: starts as soon as the phone is opened (${Date.now() - t0} ms)`, !locked && G.made.length === 1, G); await ctx.close();
+    }
+    {
+      const { G, ctx, page } = await open('#chat'); G.picture = 'done'; G.engine = 'off'; G.slow = true; await page.waitForTimeout(4500);
+      await page.fill('#chatInput', 'Hello there.'); await page.click('#sendBtn'); await page.waitForTimeout(600); const before = G.sent; await hide(page, true); await page.waitForTimeout(1200); G.slow = false; const t0 = Date.now(); await until(() => G.sent || Date.now() - t0 > 8000);
+      check(`${sz}: a message that waits for its model goes out in the background`, !before && G.sent > 0, G); await ctx.close();
     }
     {
       const { G, ctx, page } = await open(); await go(page, 'voice'); await page.click('#wakeBtn').catch(() => {}); await until(() => G.made.length); await page.waitForTimeout(500);

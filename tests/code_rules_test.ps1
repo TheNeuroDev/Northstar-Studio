@@ -12,10 +12,10 @@ function Check($name, $ok) { if ($ok) { Write-Host "  ok   $name" } else { Write
 $tmp = Join-Path $env:TEMP "ns-rules-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $tmp | Out-Null
 # mode.ps1 runs a mode when it is loaded, so take only the functions under test out of it.
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '..\desktop\mode.ps1')), [ref]$null, [ref]$null)
-foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins', 'Sync-OpenCodeConfig', 'Get-OcModels', 'Sync-OcModels', 'Remove-OcOtherModels' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -in 'Sync-AgentRules', 'Sync-OcPlugins', 'Sync-OpenCodeConfig', 'Get-OcModels', 'Sync-OcModels', 'Remove-OcOtherModels', 'Write-OcToolLimit', 'Sync-OcSkills' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
 function Get-AboutPc { 'about' }
 function Get-OcConfigDir { $tmp }
-function Sync-OcSkills { @{ paths = @(); changed = $false } }
+$AgentSkillsDir = "$tmp\my-skills"
 function Get-AgentMemory { '' }
 function Get-AgentSandbox { $null }
 $OcSys = $tmp; $OcDirs = @{ config = "$tmp\user" }   # the system folder is the one written (Get-OcConfigDir above)
@@ -30,16 +30,31 @@ try {
     $lim = $LlmSer.DeserializeObject([IO.File]::ReadAllText("$tmp\northstar-loop.json"))
     Check 'loop breaker installed with its limits' ((Test-Path "$tmp\plugins\northstar-loop.js") -and $lim['reads'] -eq 3 -and $lim['compactions'] -eq 3)
     Check 'nothing changed: no restart asked for' (-not (Sync-OcPlugins $cs $tmp))
+    # Add-ons show their tools to the model up to a share of its context (setting 'mcp_share', 5% by default).
+    $tl = { $LlmSer.DeserializeObject([IO.File]::ReadAllText("$tmp\northstar-tools.json")) }
+    Check 'tool limit: its plugin is installed, 5% of a 32,768 context is 1,638 tokens' ((Test-Path "$tmp\plugins\northstar-tools.js") -and $cs.mcp_share -eq 5 -and (& $tl)['limit'] -eq 1638 -and @((& $tl)['servers']) -contains 'github')
     # Explaining a shell command is asked for, never a condition: no plugin may refuse the command. The one an earlier
     # Northstar installed goes at the next sync, and the approve card stays.
     [IO.File]::WriteAllText("$tmp\plugins\northstar-shell-explain.js", 'export default {}')
     Check 'the plugin that refused unexplained shell commands is taken out, with a restart' ((Sync-OcPlugins $cs $tmp) -and -not (Test-Path "$tmp\plugins\northstar-shell-explain.js"))
     Check 'rules: explain each shell command, with no threat to refuse it' ($cs.explain -and $r -match 'Right before each shell command' -and $r -notmatch 'refuses a shell command')
 
+    # A change of capitals only (review finding 254) reaches OpenCode like any other change.
+    New-Item -ItemType Directory -Force "$AgentSkillsDir\deploy" | Out-Null; $sk = "$AgentSkillsDir\deploy\SKILL.md"
+    [IO.File]::WriteAllText($sk, 'say fix: first'); [void](Sync-OcSkills $tmp); Check 'an unchanged skill asks for no restart' (-not (Sync-OcSkills $tmp).changed)
+    [IO.File]::WriteAllText($sk, 'say FIX: first'); $x = Sync-OcSkills $tmp
+    Check 'capitals only: a skill is copied again' ($x.changed -and [IO.File]::ReadAllText("$tmp\skills\deploy\SKILL.md") -ceq 'say FIX: first')
+    [IO.File]::WriteAllText($AgentProfileFile, 'use tabs'); [void](Sync-AgentRules $cs $tmp); [IO.File]::WriteAllText($AgentProfileFile, 'use TABS')
+    Check 'capitals only: your profile is written again' ((Sync-AgentRules $cs $tmp) -and [IO.File]::ReadAllText("$tmp\northstar-rules.md").Contains('use TABS'))
+    Remove-Item $AgentProfileFile; [void](Sync-AgentRules $cs $tmp)
+    $pl = "$tmp\plugins\northstar-notify.js"; [IO.File]::WriteAllText($pl, [IO.File]::ReadAllText($pl).ToUpperInvariant())
+    Check 'capitals only: a plugin is copied again' (Sync-OcPlugins $cs $tmp)
+
     Check 'up-to-date summaries are on by default' ($cs.freshsummary -eq $true)
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json
     # Web pages: on, but the agent asks before each one (a page can carry instructions; an address can carry data out).
     $wf = { param($o) @($o.permissions | Where-Object { $_.action -eq 'webfetch' }) }
+    Check "add-ons' tools are in the model's list, each still behind its own rule" ($oc.mcp.servers.github.codemode -eq $false -and @($oc.policies | Where-Object { $_.resource -like '*northstar-tools.js' -and $_.effect -eq 'allow' }).Count -eq 1)
     Check 'web pages: on, and it asks first, by default' ($cs.webfetch -and $cs.webfetch_ask -and @(& $wf $oc).Count -eq 1 -and (& $wf $oc)[0].effect -eq 'ask')
     Check 'shell commands: the approve card, and no plugin in front of it' (@($oc.permissions | Where-Object { $_.action -eq 'shell' -and $_.effect -eq 'ask' }).Count -eq 1 -and -not ($oc.policies | Where-Object { $_.resource -like '*shell-explain*' }))
     # When the chat is compacted: OpenCode's flat 16,000-token reserve would leave half of a 32,768 context unused.
@@ -80,6 +95,7 @@ try {
     Check 'split off: the rule is gone, the rest stays' ($r -notmatch '## Jobs with several parts' -and $r -match '## How you work')
     Check 'loop breaker off: the plugin is removed' ((Sync-OcPlugins $cs $tmp) -and -not (Test-Path "$tmp\plugins\northstar-loop.js") -and (Test-Path "$tmp\plugins\northstar-notify.js"))
     [IO.File]::WriteAllText($CodeSettingsFile, '{"loop_reads":0,"loop_compactions":"many"}'); $cs = Get-CodeSettings
+    Check 'the share of the context for add-ons: 0 to 100, else 5' ($cs.mcp_share -eq 5 -and $(foreach ($n in 0, 100, 101) { [IO.File]::WriteAllText($CodeSettingsFile, "{`"mcp_share`":$n}"); (Get-CodeSettings).mcp_share }) -join ',' -eq '0,100,5')
     Check 'a bad limit in the file falls back to 3' ($cs.loop_reads -eq 3 -and $cs.loop_compactions -eq 3)
 
     # The chooser: one entry per finished model, a split one once, no vision files; changing the model asks for no restart.
@@ -88,6 +104,7 @@ try {
     $use = { param($f, $n) [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", (@{ gguf = "$LlmModels\$f"; name = $n; ctx = 65536 } | ConvertTo-Json)) }
     & $use 'My model A-00001-of-00002.gguf' 'Short name'
     [void](Sync-OpenCodeConfig); $oc = [IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json; $ms = $oc.providers.northstar.models
+    Check 'the tool limit follows the context' ((& $tl)['limit'] -eq 3276)
     Check 'every finished model is listed once' ((@($ms.PSObject.Properties.Name) -join '|') -eq 'My-model-A|Second-Model-With-Eyes')
     Check "Code's model is the default, under its own name" ($oc.model -eq 'northstar/My-model-A' -and $ms.'My-model-A'.name -eq 'Short name' -and $ms.'My-model-A'.limit.context -eq 65536)
     Check 'only a model with a vision file takes images' (($ms.'Second-Model-With-Eyes'.capabilities.input -join ',') -eq 'text,image' -and ($ms.'My-model-A'.capabilities.input -join ',') -eq 'text')

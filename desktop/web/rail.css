@@ -1,6 +1,6 @@
 /* Northstar page: Side rail (desktop) / tab bar (phone). Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
 /* ================= v4: side rail (desktop) / tab bar (phone), 2026-11-18 ================= */
-:root { --bg: #07070a; --panel: #0f0f15; --panel-2: #14141c; --surface: rgba(255,255,255,.035); --surface-2: rgba(255,255,255,.06); --surface-3: rgba(255,255,255,.10); --line: rgba(255,255,255,.075); --line-2: rgba(255,255,255,.13); --text: #f4f1ec; --muted: #a19daa; --faint: #8a8594; --amber: #ffb46b; --rose: #ff5d8f; --violet: #8d6bff; --grad: linear-gradient(115deg, #ffb46b 0%, #ff5d8f 48%, #8d6bff 100%); --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --r-lg: 24px; --r-md: 14px; --r-sm: 10px; --sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --serif: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif; --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace; --ease: cubic-bezier(.2,.7,.1,1); --safe-b: env(safe-area-inset-bottom, 0px); --rail-w: 84px; --tab-h: 0px; }
+:root { --bg: #07070a; --panel: #0f0f15; --panel-2: #14141c; --surface: rgba(255,255,255,.035); --surface-2: rgba(255,255,255,.06); --surface-3: rgba(255,255,255,.10); --line: rgba(255,255,255,.075); --line-2: rgba(255,255,255,.13); --text: #f4f1ec; --muted: #a19daa; --faint: #8a8594; --amber: #ffb46b; --rose: #ff5d8f; --violet: #8d6bff; --grad: linear-gradient(115deg, #ffb46b 0%, #ff5d8f 48%, #8d6bff 100%); --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --r-lg: 24px; --r-md: 14px; --r-sm: 10px; --sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --serif: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif; --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace; --ease: cubic-bezier(.2,.7,.1,1); --safe-b: env(safe-area-inset-bottom, 0px); --page-b: var(--safe-b); --rail-w: 84px; --tab-h: 0px; }
 .shell { position: relative; z-index: 1; padding-left: var(--rail-w); }
 .top .brand > .mark-link { display: none; }
 .brand-name em { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 19px; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
@@ -38,16 +38,19 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   .siderail .views button, .rail-arch { width: 60px; }
 }
 @media (max-width: 640px) {
-  :root { --rail-w: 0px; --tab-h: calc(60px + var(--safe-b)); }
+  /* Phones have one spacing scale: --g1, --g2, --g3. Buttons may look smaller than 44 px; .tap below keeps them that tall to press.
+     --bar-b: what the tab bar leaves free for the iPhone's swipe-up line (the line needs 13 of the 34 px iOS asks for).
+     The tab bar holds that space, so nothing above it adds it again: --page-b is the space under a page's own content. */
+  :root { --rail-w: 0px; --g1: 4px; --g2: 8px; --g3: 12px; --page-b: 0px; --bar-b: max(0px, calc(var(--safe-b) - 18px)); --tab-h: calc(50px + var(--bar-b)); }
   body { padding-bottom: var(--tab-h); }
   .top .brand > .mark-link { display: inline-grid; }
   .top { flex-wrap: wrap; }
   .top-right { margin-left: auto; }
-  .siderail { top: auto; right: 0; width: auto; height: var(--tab-h); flex-direction: row; align-items: stretch; gap: 0; padding: 4px max(6px, env(safe-area-inset-left, 0px)) var(--safe-b) max(6px, env(safe-area-inset-right, 0px));
+  .siderail { top: auto; right: 0; width: auto; height: var(--tab-h); flex-direction: row; align-items: stretch; gap: 0; padding: 0 max(6px, env(safe-area-inset-right, 0px)) var(--bar-b) max(6px, env(safe-area-inset-left, 0px));
     border-right: 0; border-top: 1px solid var(--line-2); background: rgba(9,9,13,.94); }
   .rail-mark { display: none; }
   .siderail .views { flex-direction: row; flex: 3; gap: 0; align-items: stretch; }
-  .siderail .views button, .rail-arch { flex: 1; width: auto; height: 56px; padding: 7px 0 6px; gap: 4px; border-radius: 12px; margin: 0; border-top: 0; }
+  .siderail .views button, .rail-arch { flex: 1; width: auto; height: auto; padding: 5px 0 4px; gap: 2px; align-content: center; border-radius: 12px; margin: 0; border-top: 0; }
   .rail-arch { flex: 1; }
   .rail-arch .count { display: none; }
   .siderail .views button[aria-selected="true"] { background: transparent; box-shadow: none; }
@@ -58,11 +61,11 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 
   /* Studio on phones: compact empty state so the prompt and Generate are on the first screen */
   .canvas.is-empty { min-height: 0; }
-  .hero { padding: 18px 14px 16px; }
+  .hero { padding: var(--g3); }
   .hero .eyebrow { display: none; }
-  .hero p { margin: 0 auto 14px; font-size: 14px; line-height: 1.45; }
+  .hero p { margin: 0 auto var(--g2); font-size: 14px; line-height: 1.4; }
   .canvas:has(> .hud.on) .hero p { display: none; }   /* a job is running: keep its progress and Cancel on the first screen (small phones) */
-  .hero h1 { margin: 0 0 12px; font-size: 30px; }
+  .hero h1 { margin: 0 0 var(--g2); font-size: 28px; }
   .hero h1 br { display: none; }
   .hero h1 em { margin-left: .22em; }
   .stage:has(.canvas.is-empty) .meta { display: none; }
@@ -74,22 +77,56 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   html { overscroll-behavior-y: none; }   /* no rubber band past the top or bottom: it opened a gap over the header and shook the tab bar (views.js) */
 
   /* Code on phones: a compact welcome (title on one line, like Studio's start page), then the buttons, then projects */
-  .code-hero { padding: 18px; }
-  .code-hero h1 { margin: 16px 0 8px; font-size: 30px; }
+  .codev { padding: var(--g2) var(--g3) var(--g3); gap: var(--g3); }
+  .code-hero { padding: var(--g3); }
+  .code-hero h1 { margin: var(--g3) 0 var(--g2); font-size: 28px; }
   .code-hero h1 br { display: none; }
   .code-hero h1 em { margin-left: .22em; }
-  .code-hero > p { margin: 0 auto 16px; font-size: 14px; line-height: 1.45; }
-  .sec-head { flex-wrap: wrap; }
+  .code-hero > p { margin: 0 auto var(--g3); font-size: 14px; line-height: 1.4; }
+  .code-hero .loadbar { margin-top: var(--g3); }
+  .code-cta { gap: var(--g2); }
+  .proj-grid, .tips { gap: var(--g2); }
+  .proj { padding: var(--g2) var(--g3); gap: var(--g3); }
+  .sec-head { flex-wrap: wrap; margin: 0 2px -4px; }
   .sec-head span { overflow-wrap: anywhere; }
 
   /* Chat on phones: recent chats under the empty state */
-  .chat-hero { padding-top: clamp(24px, 6vh, 60px); }
-  .chat-recent { display: grid; gap: 6px; max-width: 420px; margin: 22px auto 0; text-align: left; }
+  .chat-hero { padding: var(--g3) var(--g3) var(--g2); }
+  .chat-hero h1 { margin: var(--g2) 0; font-size: 28px; }
+  .chat-hero h1 br { display: none; }
+  .chat-hero h1 em { margin-left: .22em; }
+  .chat-hero p { font-size: 14px; line-height: 1.4; }
+  .chat-recent { display: grid; gap: var(--g1); max-width: 420px; margin: var(--g3) auto 0; text-align: left; }
   .chat-recent-h { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); padding: 0 4px; }
-  .chat-recent-i { display: block; width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 14px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-recent-i { display: block; width: 100%; min-height: 44px; padding: 0 var(--g3); border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 14px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chat-recent-i:hover { background: var(--surface-2); }
-  .chat-hero .ideas { justify-content: flex-start; margin-top: 18px; }
+  .chat-hero .ideas { justify-content: flex-start; margin-top: var(--g3); }
   .chat-hero .idea { flex: none; max-width: 250px; }
+
+  /* Chat's bars on phones: slim to look at, still easy to press */
+  .top-right { gap: var(--g2); }
+  .chat-bar { padding: var(--g1) var(--g2); gap: var(--g2); }
+  .chat-bar .icon-btn, .chat-tools .icon-btn, .chat-tools .pill, .ctx-ring, .chat-tools .send { height: 36px; }
+  .chat-bar .icon-btn, .chat-tools .icon-btn, .ctx-ring, .chat-tools .send { width: 36px; flex: none; }
+  .chat-bar .icon-btn, .chat-tools .icon-btn, .chat-tools .pill, .ctx-ring, .chat-tools .send, .loadbar .btn, .top-right > button { position: relative; }
+  .chat-bar .icon-btn::after, .chat-tools .icon-btn::after, .chat-tools .pill::after, .ctx-ring::after, .chat-tools .send::after, .loadbar .btn::after, .top-right > button::after { content: ""; position: absolute; inset: -4px -3px; }
+  .top-right > button::after { inset: -8px -4px -4px; }   /* 32 px pills in a 40 px header */
+  .msgs { padding: var(--g3); gap: var(--g3); }
+  .msg { gap: var(--g1); }
+  .chat-compose { padding: 0 var(--g2) var(--g2); }
+  #chatInput { min-height: 40px; padding: var(--g2) var(--g3) 6px; }
+  .chat-tools { padding: var(--g1); gap: 6px; }
+  /* Think and Search are icons here (named for screen readers, colored when on), so the model's name has room. */
+  .pill-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .chat-tools > .pill:has(> .pill-t) { width: 36px; padding: 0; justify-content: center; flex: none; }
+  .model-pick { flex: 1 1 auto; }
+  .model-pick .pill { padding: 0 var(--g2); }
+  .model-pick .pill > svg:first-child { display: none; }
+  .chat-compose .loadbar { margin-bottom: var(--g1); }
+  .loadbar { padding: var(--g1) var(--g1) var(--g1) var(--g3); gap: var(--g1) var(--g2); font-size: 12.5px; line-height: 1.3; }
+  .loadbar .lb-text { flex-basis: 140px; }
+  .loadbar .btn { min-height: 36px; height: 36px; }
+  .code-ws .loadbar { padding-left: var(--g3); }
 }
 @media (max-width: 640px) {
   .brand-name { display: none; }

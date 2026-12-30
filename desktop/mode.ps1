@@ -361,7 +361,7 @@ $habits$big$about$prof$mem$past
 "@
     $f = Join-Path $dir 'northstar-rules.md'   # listed in "instructions" (Sync-OpenCodeConfig)
     $cur = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '' }
-    if ($cur -ne $rules) { [IO.File]::WriteAllText($f, $rules, (New-Object Text.UTF8Encoding $false)); return $true }
+    if ($cur -cne $rules) { [IO.File]::WriteAllText($f, $rules, (New-Object Text.UTF8Encoding $false)); return $true }
     return $false
 }
 # Memory shared with Chat (<Chats>\memory.json, written only by the gateway, gw\memory.ps1). '' when it's off.
@@ -405,7 +405,7 @@ function Sync-OcSkills($dir) {
     foreach ($d in @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) { if (-not $want.ContainsKey($d.Name)) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $changed = $true } }
     foreach ($n in $want.Keys) {
         $to = Join-Path $dir "$n\SKILL.md"; $text = [IO.File]::ReadAllText($want[$n])
-        if ((Test-Path -LiteralPath $to) -and [IO.File]::ReadAllText($to) -eq $text) { continue }
+        if ((Test-Path -LiteralPath $to) -and [IO.File]::ReadAllText($to) -ceq $text) { continue }
         New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
         [IO.File]::WriteAllText($to, $text, (New-Object Text.UTF8Encoding $false)); $changed = $true
     }
@@ -414,12 +414,18 @@ function Sync-OcSkills($dir) {
 # Northstar's OpenCode plugins (tools\northstar-*.js), copied into the config folder's plugins\ (OpenCode loads every
 # .js there; a policy lets only these run). OpenCode loads plugins when it starts, so returns $true when one changed.
 #   northstar-loop.js: the loop breaker (setting 'loopguard'); its limits go to northstar-loop.json in the config folder.
+#   northstar-tools.js: an add-on's tools stay in the model's list only up to a share of its context (Write-OcToolLimit).
+function Write-OcToolLimit($cs, $dir) {
+    $d = [ordered]@{ limit = [int][math]::Floor((Get-LlmCfg 'code').ctx * $cs.mcp_share / 100); servers = @('github') + @($cs.mcp.Keys); report = Get-McpSizesFile }
+    [IO.File]::WriteAllText((Join-Path $dir 'northstar-tools.json'), ($d | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))   # read before each message: no restart needed
+}
 function Sync-OcPlugins($cs, $dir) {
+    Write-OcToolLimit $cs $dir
     $lim = [ordered]@{ reads = $cs.loop_reads; compactions = $cs.loop_compactions } | ConvertTo-Json   # read at each check: no restart needed
     [IO.File]::WriteAllText((Join-Path $dir 'northstar-loop.json'), $lim, (New-Object Text.UTF8Encoding $false))
     $dir = Join-Path $dir 'plugins'
     $changed = $false
-    $want = @{ 'northstar-loop.js' = [bool]$cs.loopguard; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
+    $want = @{ 'northstar-loop.js' = [bool]$cs.loopguard; 'northstar-memory.js' = $true; 'northstar-notify.js' = $true; 'northstar-studio.js' = $true; 'northstar-tools.js' = $true }   # memory, notify, studio: the gateway decides (the user's switches)
     $want['northstar-search.js'] = [bool](Get-SearchSettings).enabled   # Private web search's web_search and web_fetch tools
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.js' -File -ErrorAction SilentlyContinue)) {
         if (-not $want.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force; $changed = $true }   # only Northstar's own
@@ -434,7 +440,7 @@ function Sync-OcPlugins($cs, $dir) {
         if (-not (Test-Path -LiteralPath $src)) { Write-Warning "missing $src (deploy again)"; continue }
         $new = [IO.File]::ReadAllText($src)
         $cur = if (Test-Path -LiteralPath $dst) { [IO.File]::ReadAllText($dst) } else { $null }
-        if ($cur -ne $new) {
+        if ($cur -cne $new) {   # -cne: a change of capitals only counts too, here and in the other checks
             New-Item -ItemType Directory -Force $dir | Out-Null
             [IO.File]::WriteAllText($dst, $new, (New-Object Text.UTF8Encoding $false)); $changed = $true
         }
@@ -501,10 +507,11 @@ function Sync-OcModels {
     $dir = Get-OcConfigDir; Remove-OcOtherModels $dir
     $file = Join-Path $dir 'opencode.json'
     if (-not (Test-Path -LiteralPath $file)) { return }   # written when Code first loads
+    Write-OcToolLimit (Get-CodeSettings) $dir   # another model can have another context
     $cur = [IO.File]::ReadAllText($file); $j = $cur | ConvertFrom-Json; $om = Get-OcModels (Get-LlmCfg 'code')
     $j.model = $om.model; $j.providers = $om.providers
     $text = $j | ConvertTo-Json -Depth 20
-    if ($text -ne $cur) { [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false)) }
+    if ($text -cne $cur) { [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false)) }
 }
 function Sync-OpenCodeConfig {
     $dir = Get-OcConfigDir
@@ -543,7 +550,7 @@ function Sync-OpenCodeConfig {
         [void]$pol.Add([ordered]@{ action = $p[0]; resource = $p[1]; effect = $p[2] })
     }
     if ($cs.loopguard) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-loop.js'); effect = 'allow' }) }
-    foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
+    foreach ($pl in 'northstar-memory.js', 'northstar-notify.js', 'northstar-studio.js', 'northstar-tools.js') { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir "plugins\$pl"); effect = 'allow' }) }
     if ($ss.enabled) { [void]$pol.Add([ordered]@{ action = 'plugin.use'; resource = (Join-Path $dir 'plugins\northstar-search.js'); effect = 'allow' }) }
     foreach ($k in $b.mcp.Keys) { [void]$pol.Add([ordered]@{ action = 'mcp.use'; resource = $k; effect = 'allow' }) }
     if ($cs.bash -ne 'allow') { [void]$pol.Add([ordered]@{ action = 'experimental.tool.auto'; resource = 'shell:*'; effect = 'deny' }) }   # "Allow always" can't skip the ask
@@ -576,12 +583,12 @@ function Sync-OpenCodeConfig {
     $plugin = Sync-OcPlugins $cs $dir
     $cur = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { '' }
     $more = $rules -or $plugin -or $skills.changed
-    if ($cur -eq $text) { return $more }
+    if ($cur -ceq $text) { return $more }
     if ($cur) { Copy-Item -LiteralPath $file "$file.bak" -Force }
     [IO.File]::WriteAllText($file, $text, (New-Object Text.UTF8Encoding $false))
     # Only the models differ: OpenCode reads the file again by itself, so no restart (it would close the open chats).
     $rest = { param($t) try { $j = $t | ConvertFrom-Json; $j.model = ''; $j.providers = ''; $j | ConvertTo-Json -Depth 20 } catch { $t } }
-    return ($more -or (& $rest $cur) -ne (& $rest $text))
+    return ($more -or (& $rest $cur) -cne (& $rest $text))
 }
 
 # How OpenCode starts: 'agent' = as the NorthstarAgent user (Windows keeps it in the Code folder), 'owner' = as you

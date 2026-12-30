@@ -23,7 +23,9 @@ let AGENT, SEARCH, STARTED, applies;
 const sig = () => SEARCH.enabled ? `private ${SEARCH.preview} ${SEARCH.fetch}` : 'usual';   // like Get-SearchCodeSig (llm-config.ps1)
 const search = () => ({ ...SEARCH, installed: true, running: false, allEngines: ['duckduckgo', 'brave', 'bing'], setup: '', code: STARTED.split(' ')[0], codeWaits: STARTED !== sig() });
 function reset() {
-  AGENT = { websearch: true, webfetch: true, webfetch_ask: true, bash: 'ask', explain: true, fence: true, admin: false, habits: true, aboutpc: true, sandbox: false, folders: [], github: false, github_token: false, workspace: true, applying: false, mcp: [], catalog: [] };
+  AGENT = { websearch: true, webfetch: true, webfetch_ask: true, bash: 'ask', explain: true, fence: true, admin: false, habits: true, aboutpc: true, sandbox: false, folders: [], workspace: true, applying: false, mcp_share: 5, catalog: [],
+    github: true, github_token: true, github_tools: { tools: 29, tokens: 10237, shown: false },
+    mcp: [{ name: 'my-docs', title: 'my-docs', enabled: true, kind: 'remote', host: 'docs.example.com', asks: true, tools: { tools: 3, tokens: 276, shown: true } }, { name: 'new', title: 'new', enabled: true, kind: 'remote', host: 'new.example.com', asks: true }] };
   SEARCH = { enabled: false, route: 'tor', proxy: '', preview: true, fetch: true, chatPages: 2, engines: ['duckduckgo'], idleStopMin: 15, timeoutSec: 20, perMinute: 10 };
   STARTED = 'usual'; applies = 0;
 }
@@ -75,6 +77,16 @@ const fake = async route => {
       await page.locator('#wsTabs button[data-tab="set"]').click();
       await page.waitForFunction(() => { const s = document.querySelector('#agSearchBox'); return s && !s.hidden; }, null, { timeout: 5000 });
       await page.evaluate(() => document.querySelectorAll('#wsSet details').forEach(d => { d.open = true; }));
+
+      // Add-ons say how much of the model's context their tools take, and when they are too big to be shown to it.
+      const row = (await page.locator('#agMcp .ag-row').allTextContents()).map(t => t.replace(/\s+/g, ' ')), gh = await page.textContent('#agGithubNote');
+      check(/3 tools, about 280 tokens in every message/.test(row[0]) && !/tools/.test(row[1].replace('Turn', '')), `${sz}: an add-on says what its tools take, a new one says nothing yet (${row.join(' / ')})`);
+      check(/29 tools, about 10,200 tokens: over your limit, so the model searches for them/.test(gh), `${sz}: one that is too big says so (${gh})`);
+      await page.fill('#agMcpShare', '10'); await page.dispatchEvent('#agMcpShare', 'change'); await page.waitForTimeout(300);
+      check(AGENT.mcp_share === 10, `${sz}: and the limit can be changed`);
+      await page.fill('#agMcpShare', '101'); await page.dispatchEvent('#agMcpShare', 'change'); await page.waitForTimeout(300);
+      check(AGENT.mcp_share === 10 && await page.inputValue('#agMcpShare') === '10', `${sz}: a limit over 100 is not saved`);
+      await shot('addons');
 
       // The Code window stays where it is.
       const where = () => page.evaluate(() => ({ tabs: Math.round(document.querySelector('#wsTabs').getBoundingClientRect().top), scrolled: document.querySelector('#codeWs').scrollTop }));

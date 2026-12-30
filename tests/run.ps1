@@ -101,6 +101,7 @@ if ($Layer -eq 'fast') {
         Step 'Code remember tool saves to shared memory (memory_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'memory_plugin_test.js') }
         Step 'Code notify tool sends a phone ping (notify_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'notify_plugin_test.js') }
         Step 'Code private web_search and web_fetch tools (search_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'search_plugin_test.js') }
+        Step 'Code shows the model its own tools and the add-ons'' ones, a too big add-on is searched instead (tools_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'tools_plugin_test.js') }
         Step 'Private web search page: settings, globe button, preview, results (search_page_test.js; skipped without jsdom)' { & node (Join-Path $PSScriptRoot 'search_page_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
@@ -113,6 +114,7 @@ if ($Layer -eq 'fast') {
         Step 'Chat microphone types what you say (dictate_logic_test.js)' { & node (Join-Path $PSScriptRoot 'dictate_logic_test.js') }
         Step 'Phone tab bar stays put while iOS rubber-bands the page (tabbar_pin_test.js)' { & node (Join-Path $PSScriptRoot 'tabbar_pin_test.js') }
         if ($hasPw) { Step 'page with a fake gateway, desktop + phone (page_mock_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_mock_e2e.js') } }
+        if ($hasPw) { Step 'phones: the page''s bars and gaps stay small, three iPhone sizes (phone_space_e2e.js)' { & node (Join-Path $PSScriptRoot 'phone_space_e2e.js') } }
         if ($hasPw) { Step 'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone (page_start_e2e.js)' { & node (Join-Path $PSScriptRoot 'page_start_e2e.js') } }
         if ($hasPw) { Step 'a streaming answer redraws a few times a second, desktop + phone (chat_stream_e2e.js)' { & node (Join-Path $PSScriptRoot 'chat_stream_e2e.js') } }
         if ($hasPw) { Step 'Studio GPU notice fits the media window, desktop + phone (gpu_notice_fit_e2e.js)' { & node (Join-Path $PSScriptRoot 'gpu_notice_fit_e2e.js') } }

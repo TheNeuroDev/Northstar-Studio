@@ -24,6 +24,7 @@ export default {
     await ctx.tool.transform((editor) => {
       editor.add({
         name: 'notify',
+        options: { codemode: false },   // in the model's own tool list; without it OpenCode 2 hides the tool behind a search
         description: 'Send the user a short phone ping, for example when long work is done or you are blocked and need them. One plain sentence; they open Northstar to see the rest. Don\'t ping for every small step. Approvals still happen in the page, not in the ping.',
         input: { type: 'object', properties: { text: { type: 'string', description: 'The ping, one plain sentence.' } }, required: ['text'], additionalProperties: false },
         execute: async (input) => ({ content: await send(input && input.text) }),

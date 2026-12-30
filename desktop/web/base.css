@@ -34,16 +34,13 @@ img { display: block; max-width: 100%; }
   70% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(380px) scaleX(1); } }
 html.away *, html.away *::before, html.away *::after { animation-play-state: paused !important; }   /* page hidden (archive.js) */
 
-/* The loading screen (index.html #splash): a star in your color on the page's own star field, the rest of the page hidden.
+/* The loading screen (#splash). Its look is inside index.html, so it is there before this file is; here is how it ends.
    main.js ends it once the page shows your data; without it (a script that failed) it ends by itself after 15 seconds. */
-.splash { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; animation: splash-out .3s 15s forwards; }
-.splash svg { width: 72px; height: 72px; fill: var(--rose); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--rose) 75%, transparent)); animation: splash-star 1.8s ease-in-out infinite; }
-.splash:not(.done) ~ * { animation: splash-hold 1ms 15s backwards; }
-.splash.done { display: none; }
+.splash { animation: splash-out .3s 15s forwards; }
+.splash:not(.done) ~ * { animation: splash-show 1ms 15s forwards; }
 .splash.done ~ .shell { animation: fade .3s var(--ease); }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
-@keyframes splash-hold { from { visibility: hidden; } to { visibility: hidden; } }
-@keyframes splash-star { 50% { transform: scale(.86) rotate(12deg); opacity: .65; } }
+@keyframes splash-show { to { visibility: visible; } }
 
 /* ---------- header ---------- */
 .top.scrolled { border-bottom-color: var(--line); }
@@ -243,7 +240,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px;
 input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--rose) 25%, transparent); }
 .hint { font-size: 12.5px; line-height: 1.45; color: var(--muted); margin: -2px 0 0; }
 
-.go-wrap { position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 26px 20px calc(20px + var(--safe-b)); background: linear-gradient(to bottom, rgba(15,15,21,0), rgba(15,15,21,.98) 22px); display: flex; flex-direction: column; gap: 10px; }
+.go-wrap { position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 26px 20px calc(20px + var(--page-b)); background: linear-gradient(to bottom, rgba(15,15,21,0), rgba(15,15,21,.98) 22px); display: flex; flex-direction: column; gap: 10px; }
 .go {
   position: relative; height: 56px; width: 100%; border: 0; border-radius: 16px; overflow: hidden;
   background: var(--grad); background-size: 160% 100%; background-position: 0 0;
@@ -293,7 +290,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bord
 .tile.fresh { box-shadow: 0 0 0 1.5px var(--rose), 0 0 40px -8px color-mix(in srgb, var(--rose) 60%, transparent); }
 .arch-empty { padding: 70px 20px; text-align: center; color: var(--faint); border: 1px dashed var(--line-2); border-radius: var(--r-lg); }
 .arch-empty b { display: block; font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 26px; color: var(--muted); margin-bottom: 6px; }
-.foot { position: relative; z-index: 1; padding: 30px clamp(16px, 3vw, 36px) calc(40px + var(--safe-b)); max-width: 1680px; margin: 0 auto; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--faint); font-size: 12.5px; border-top: 1px solid var(--line); }
+.foot { position: relative; z-index: 1; padding: 30px clamp(16px, 3vw, 36px) calc(40px + var(--page-b)); max-width: 1680px; margin: 0 auto; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--faint); font-size: 12.5px; border-top: 1px solid var(--line); }
 .foot code { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 
 /* ---------- lightbox ---------- */
@@ -369,7 +366,7 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
 @media (max-width: 640px) {
   body { font-size: 15px; }
   .nav { display: none; }
-  .studio { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 4px; }
+  .studio { grid-template-columns: minmax(0, 1fr); gap: var(--g2); padding: var(--g1) var(--g3) var(--g3); }
   .chips::-webkit-scrollbar { display: none; }
   .ideas { flex-direction: column; align-items: center; }
   .idea { max-width: 100%; }
@@ -377,8 +374,8 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
   .canvas.is-empty { min-height: 340px; }
   .hero { position: relative; padding: 40px 20px; }
   .canvas.has-frame .hero { position: absolute; }
-  .composer { position: relative; top: 0; max-height: none; overflow: visible; padding: 18px; }
-  .go-wrap { margin: 0 -18px -18px; padding: 12px 18px calc(18px + var(--safe-b)); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .composer { position: relative; top: 0; max-height: none; overflow: visible; }
+  .go-wrap { border-radius: 0 0 var(--r-lg) var(--r-lg); }
   .meta { flex-wrap: wrap; }
   .meta-prompt { flex-basis: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .chips { scrollbar-width: none; flex: 1; overflow-x: auto; }

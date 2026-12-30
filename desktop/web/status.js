@@ -80,9 +80,12 @@ function onStatus() {
 }
 let statusTimer = null;
 function pollStatusSoon() { clearTimeout(statusTimer); statusTimer = setTimeout(tickStatus, 900); }
+// In the background the page only looks while something waits for the GPU: a Studio job, or a message for its model. It must
+// see when its turn comes (browsers slow this down to about once a minute in a tab hidden for long). A locked phone stops
+// the page itself; it looks again as soon as it is back on screen (archive.js).
 async function tickStatus() {
   clearTimeout(statusTimer);
-  if (!document.hidden) await refreshStatus();
+  if (!document.hidden || S.pending || V.load) await refreshStatus();
   statusTimer = setTimeout(tickStatus, (S.pending || switching() || V.boot || V.load) ? 1000 : 4000);
 }
 async function refreshStatus() {
@@ -233,7 +236,7 @@ function renderOverlay() {
     // Never stopped by itself: the new job waits here, unless "Run now instead" is pressed.
     show = true;
     title.innerHTML = 'Waiting for <em>the GPU.</em>';
-    text.textContent = `${runningWord(st)} is still being made. Yours starts by itself after that, as long as this page stays open. Running it now stops the other one, and it is lost.`;
+    text.textContent = `${runningWord(st)} is still being made. Yours starts by itself after that, as long as this page stays open.${matchMedia('(pointer: coarse)').matches ? ' A phone that is locked or shows another app holds it up: then it starts when you come back.' : ''} Running it now stops the other one, and it is lost.`;
     $('#wakeLabel').textContent = 'Run now instead'; go.disabled = false;
     go.onclick = () => requestSwitch(true).then(pollStatusSoon);
   } else if (p && p.error) {

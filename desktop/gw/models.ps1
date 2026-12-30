@@ -277,7 +277,7 @@ function Rename-InModelsJson($old, $new) {
     $txt = [IO.File]::ReadAllText($f)
     $q = { param($v) '"' + ($v -replace '\\', '\\' -replace '"', '\"') + '"' }
     $t2 = $txt.Replace((& $q $old), (& $q $new))
-    if ($t2 -ne $txt) { [IO.File]::WriteAllText($f, $t2, (New-Object Text.UTF8Encoding $false)); $script:ModelsCfg = Get-ModelsCfg; $script:Profiles = $ModelsCfg.profiles }
+    if ($t2 -cne $txt) { [IO.File]::WriteAllText($f, $t2, (New-Object Text.UTF8Encoding $false)); $script:ModelsCfg = Get-ModelsCfg; $script:Profiles = $ModelsCfg.profiles }
 }
 function Set-LlmFileSetting($role, $key, $value) {
     $d = Read-LlmFile $role; $cfg = [ordered]@{}

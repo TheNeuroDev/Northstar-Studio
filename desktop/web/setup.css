@@ -12,7 +12,7 @@ html[data-density="moderate"] .seg button { height: 31px; }
 html[data-density="moderate"] .panel textarea.text { min-height: 100px; }
 html[data-density="moderate"] .ratio { height: 50px; gap: 5px; }
 html[data-density="moderate"] .go { height: 50px; }
-html[data-density="moderate"] .go-wrap { margin: 0 -18px -18px; padding: 20px 18px calc(18px + var(--safe-b)); }
+html[data-density="moderate"] .go-wrap { margin: 0 -18px -18px; padding: 20px 18px calc(18px + var(--page-b)); }
 html[data-density="moderate"] .modes button { height: 30px; }
 html[data-density="tight"] .composer { gap: 12px; padding: 14px; }
 html[data-density="tight"] .panel { gap: 12px; }
@@ -24,8 +24,15 @@ html[data-density="tight"] .ratios { gap: 6px; }
 html[data-density="tight"] .ratio { height: 38px; flex-direction: row; gap: 7px; font-size: 11.5px; }
 html[data-density="tight"] .ratio .glyph { transform: scale(.75); }
 html[data-density="tight"] .go { height: 44px; font-size: 14.5px; }
-html[data-density="tight"] .go-wrap { margin: 0 -14px -14px; padding: 16px 14px calc(14px + var(--safe-b)); }
+html[data-density="tight"] .go-wrap { margin: 0 -14px -14px; padding: 16px 14px calc(14px + var(--page-b)); }
 html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
+/* Phones (rail.css has the scale): the same edges in every Size, and only the gaps between the controls follow it. */
+@media (max-width: 640px) {
+  .composer, html[data-density] .composer { gap: var(--g3); padding: var(--g3); }
+  html[data-density="tight"] .composer, html[data-density="tight"] .panel { gap: var(--g2); }
+  html[data-density="moderate"] .panel { gap: var(--g3); }
+  .go-wrap, html[data-density] .go-wrap { margin: 0 calc(-1 * var(--g3)) calc(-1 * var(--g3)); padding: var(--g2) var(--g3) calc(var(--g2) + var(--page-b)); }
+}
 
 .welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; background: var(--bg);
   padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + var(--safe-b)); }
@@ -145,7 +152,7 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-size-t small { display: block; margin-top: 1px; font-size: 12px; color: var(--faint); }
 .wc-size .seg { max-width: 420px; }
 .wc-preview { width: min(404px, 100%); align-self: center; pointer-events: none; user-select: none;
-  --tab-h: 0px; --safe-b: 0px; }   /* a copy inside a card: no room for the phone tab bar or the home bar, or Generate rises over the boxes above it */
+  --tab-h: 0px; --safe-b: 0px; --page-b: 0px; }   /* a copy inside a card: no room for the phone tab bar or the home bar, or Generate rises over the boxes above it */
 .wc-preview .composer { position: relative; top: 0; max-height: none; overflow: visible; box-shadow: none; }
 .wc-preview .go-wrap { position: relative; border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .wc-pv-box { display: flex; flex-direction: column; align-items: center; gap: 6px; }
