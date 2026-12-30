@@ -15,7 +15,7 @@
 .views button.live .vdot { opacity: 1; }
 
 body:not([data-view="studio"]) #create, body:not([data-view="studio"]) #archive,
-body:not([data-view="studio"]) .modes, body:not([data-view="studio"]) .arch-link { display: none !important; }
+body:not([data-view="studio"]) .modes { display: none !important; }
 body[data-view="chat"] .foot, body[data-view="code"] .foot { display: none; }
 .view { display: none; }
 body[data-view="chat"] #chatView, body[data-view="code"] #codeView { display: grid; animation: fade .4s var(--ease); }
