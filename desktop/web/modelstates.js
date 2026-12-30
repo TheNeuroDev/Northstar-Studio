@@ -24,24 +24,24 @@ const ModelStates = (() => {
       if (dl) return wait('image model');
       if (!IMG_MODELS.length && Object.keys(i).some(k => i[k] === true && !PARTS.has(k) && k !== UI.editProfile))
         return { title: 'Your image model is ready', text: 'Reload the page to start using it.', acts: [['Reload', () => location.reload()]] };
-      return { title: 'No image model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find an image model', toSetup('studio')]] };
+      return { title: 'No image model yet', text: 'Pick one that fits your computer. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find an image model', toSetup('studio')]] };
     }
     if (mode === 'video') {   // searched live like Image (setup's Your Studio step, picker.js)
       if (i.video !== false) return UI.labels && !UI.labels.video ? { title: 'Your video model is ready', text: 'Reload the page to start using it.', acts: [['Reload', () => location.reload()]] } : null;
       if (dl) return wait('video model');
-      return { title: 'No video model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find a video model', toSetup('studio', 'video')]] };
+      return { title: 'No video model yet', text: 'Pick one that fits your computer. ' + BRAND.appName + ' searches for current models and downloads the one you choose.', acts: [['Find a video model', toSetup('studio', 'video')]] };
     }
     if (mode === 'edit') {
       if (i[mode] !== false) return null;
       if (dl) return wait(mode + ' model');
-      return { title: 'No edit model yet', text: 'Pick one that fits your PC. ' + BRAND.appName + ' searches for current editing models and downloads the one you choose.', acts: [['Find an edit model', toSetup('studio', 'edit')]] };
+      return { title: 'No edit model yet', text: 'Pick one that fits your computer. ' + BRAND.appName + ' searches for current editing models and downloads the one you choose.', acts: [['Find an edit model', toSetup('studio', 'edit')]] };
     }
-    if (mode === 'voice' || mode === 'music') {   // the engine (setup's Your PC step), then one of its models (Your Studio)
+    if (mode === 'voice' || mode === 'music') {   // the engine (setup's Your computer step), then one of its models (Your Studio)
       const eng = mode === 'voice' ? 'Chatterbox' : 'ACE-Step 1.5';
-      if (i[mode] === false) return { title: `${NAMES[mode]} isn't set up yet`, text: `${NAMES[mode]} runs ${eng} on your PC. Setup's Your PC step adds it.`, acts: [['Open setup', toSetup('pc')]] };
+      if (i[mode] === false) return { title: `${NAMES[mode]} isn't set up yet`, text: `${NAMES[mode]} runs ${eng} on your computer. Setup's Your computer step adds it.`, acts: [['Open setup', toSetup('pc')]] };
       if (i[mode + '_model'] !== false) return null;
       if (dl) return wait(mode + ' model');
-      return { title: `No ${mode} model yet`, text: `Pick one of ${eng}'s models that fits your PC. ` + BRAND.appName + ' looks up the current ones and downloads the one you choose.', acts: [[`Find a ${mode} model`, toSetup('studio', mode)]] };
+      return { title: `No ${mode} model yet`, text: `Pick one of ${eng}'s models that fits your computer. ` + BRAND.appName + ' looks up the current ones and downloads the one you choose.', acts: [[`Find a ${mode} model`, toSetup('studio', mode)]] };
     }
     if (mode === 'clip') {
       const eng = i.clip !== false, chat = chatModel();
@@ -54,7 +54,7 @@ const ModelStates = (() => {
       if (cadKinds(i).length) return null;
       const acts = chatModel() ? [['Add CAD code', toSetup('pc')]] : [['Pick a Chat model', toSetup('model')]];
       return { title: 'Nothing to make 3D models with yet',
-        text: (chatModel() ? 'CAD code needs CadQuery, which setup\'s Your PC step adds.' : 'CAD code uses your Chat model, and none is picked yet.') + ' You can also add your own mesh model (docs/INSTALL.md, step 6d).', acts };
+        text: (chatModel() ? 'CAD code needs CadQuery, which setup\'s Your computer step adds.' : 'CAD code uses your Chat model, and none is picked yet.') + ' You can also add your own mesh model (docs/INSTALL.md, step 6d).', acts };
     }
     return null;
   }

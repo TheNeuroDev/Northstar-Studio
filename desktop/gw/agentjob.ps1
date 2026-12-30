@@ -63,7 +63,7 @@ function New-AgentJob($data) {
     if (-not $AgentJobWhat.ContainsKey($mode)) { return 'mode must be image, voice or music.' }
     if ($mode -ne 'music' -or -not $o['instrumental']) { if (-not $prompt) { return 'prompt is empty.' } }
     if ($prompt.Length -gt 4000 -or $note.Length -gt 2000) { return 'prompt (4000) or note (2000 characters) is too long.' }
-    if ((Installed)[$mode] -eq $false) { return "The $mode engine isn't installed on this PC." }
+    if ((Installed)[$mode] -eq $false) { return "The $mode engine isn't installed on this computer." }
     $j = @{ id = (NewId 'aj'); session = [string]$data['session']; mode = $mode; prompt = $prompt; note = $note; opts = $o
             stage = 'waiting'; created = NowMs; idle = $false; dir = $null; poll = $null; nextPoll = [datetime]::MinValue
             engine = $mode; profile = $null; image = $null; http = $null; task = $null; job = $null; files = @(); error = ''

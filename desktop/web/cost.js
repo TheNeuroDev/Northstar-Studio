@@ -32,7 +32,7 @@ const Cost = (() => {
   const USE = { image: 'Studio images', llm: 'Chat', code: 'Code', voice: 'Voice', music: 'Music' };
   const engName = e => (UI.engines || {})[e] || ENGINE[e] || e;   // the voice and music engines' own names, when the desktop gives them
   function now(st) {
-    if (!st) return { state: 'off', head: "Can't reach the desktop", sub: 'Nothing is known about what it is doing.' };
+    if (!st) return { state: 'off', head: "Can't reach your computer", sub: 'Nothing is known about what it is doing.' };
     const model = st.engine === 'image' ? st.profile_label || ENGINE.image : st.engine === 'llm' ? st.chat_model || ENGINE.llm
       : st.engine === 'code' ? st.code_model || ENGINE.code : st.engine && st.engine !== 'off' ? engName(st.engine) : '';
     const use = st.engine === 'llm' && st.talk ? 'Chat and Voice' : USE[st.engine] || '';
@@ -45,7 +45,7 @@ const Cost = (() => {
     if (st.engine && st.engine !== 'off') return st.ready
       ? { state: 'loaded', head: `Idle: ${use || 'Loaded'}${model ? ' - ' + model : ''}`, sub: 'Waiting for you, not working on anything. It holds GPU memory until you free it (the power button at the top).' }
       : { state: 'loading', head: `Loading Model: ${model || 'a model'}`, sub: 'Nothing is being made yet.' };
-    return { state: 'idle', head: 'Idle: nothing loaded', sub: st.parked ? 'The GPU was freed. The PC itself is still on.' : 'Nothing loaded and nothing running. The PC itself is still on.' };
+    return { state: 'idle', head: 'Idle: nothing loaded', sub: st.parked ? 'The GPU was freed. The computer itself is still on.' : 'Nothing loaded and nothing running. The computer itself is still on.' };
   }
   function live(st) {
     const box = $('#costLive'); if (!box) return;
@@ -66,16 +66,16 @@ const Cost = (() => {
   }
   function render() {
     for (const b of $$('#costRange button')) b.setAttribute('aria-pressed', b.dataset.r === range);
-    if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach the desktop."; return; }
+    if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach your computer."; return; }
     const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {}, all = r.count === 'all';
     for (const b of $$('#costCount button')) b.setAttribute('aria-pressed', b.dataset.c === (all ? 'all' : 'work'));
     $('#costOn').checked = r.enabled !== false;
     if (all) {
       $('#costBig').innerHTML = esc(money(t.cents)) + '<small>while ' + esc(BRAND.appName) + ' runs</small>';
-      $('#costSub').innerHTML = `<b>${esc(money(t.jobs_c))}</b> of it was ${esc(BRAND.appName)} work and <b>${esc(money(t.idle_c))}</b> was the desktop on with ${esc(BRAND.appName)} idle, ${esc(energy(t.wh))} in all.`;
+      $('#costSub').innerHTML = `<b>${esc(money(t.jobs_c))}</b> of it was ${esc(BRAND.appName)} work and <b>${esc(money(t.idle_c))}</b> was your computer on with ${esc(BRAND.appName)} idle, ${esc(energy(t.wh))} in all.`;
     } else {
       $('#costBig').innerHTML = esc(money(t.jobs_c)) + '<small>' + esc(BRAND.appName) + ' work</small>';
-      $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while the desktop sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
+      $('#costSub').innerHTML = `Plus <b>${esc(money(t.idle_c))}</b> while your computer sat on with ${esc(BRAND.appName)} idle. Together <b>${esc(money(t.cents))}</b> for ${esc(energy(t.wh))}.`;
     }
     $('#costWatts').textContent = p.w ? Math.round(p.w) + ' W' : '– W';
     const by = t.by_kind || {}, total = Object.values(by).reduce((a, b) => a + b, 0);
@@ -93,7 +93,7 @@ const Cost = (() => {
     $('#rateNote').innerHTML = `${esc([r.town, r.utility].filter(Boolean).join(': '))}. ${esc(r.price_c)}¢ per kWh: everything your bill charges per kWh, supply and delivery together. ` +
       `Not sure? Your bill's total divided by the kWh you used, times 100 (for example $120 for 500 kWh is 24¢). The $${esc(r.customer_charge)} monthly customer charge isn't counted. ${src ? 'From ' + src + '. ' : ''}Changing the price re-prices all history. Tracking since ${esc(since)}.`;
     $('#powerNote').textContent = `How it's measured: the GPU reports its own draw${p.gpu_measured ? '' : ' (not reading right now, using an estimate)'}` +
-      `${p.gpu_w != null ? ` (${Math.round(p.gpu_w)} W now)` : ''}. CPU is estimated from its load (${p.cpu_w != null ? Math.round(p.cpu_w) + ' W now' : 'n/a'}), plus ${esc(r.rest_w)} W for the rest of the PC, ` +
+      `${p.gpu_w != null ? ` (${Math.round(p.gpu_w)} W now)` : ''}. CPU is estimated from its load (${p.cpu_w != null ? Math.round(p.cpu_w) + ' W now' : 'n/a'}), plus ${esc(r.rest_w)} W for the rest of the computer, ` +
       `divided by ${Math.round((r.psu_eff || .88) * 100)}% power-supply efficiency. The monitor isn't included. Expect roughly ±15–20%; a smart plug would make it exact.`;
   }
   async function loadDetails() {
@@ -118,7 +118,7 @@ const Cost = (() => {
     else {
       rows = det.other.map(x => `<li><span class="th">${svg(x.kind)}</span><div class="t"><p>${esc((KIND[x.kind] || [x.label])[0] === 'Code' ? 'Code workspace' : (KIND[x.kind] || [x.label])[0])}</p><span>${esc(x.days + (x.days === 1 ? ' day' : ' days'))} · last ${esc(when(x.at))}</span></div><div class="c">${esc(money(x.cents))}<small>${esc(energy(x.wh))}</small></div></li>`);
       const t = det.total;
-      rows.push(`<li><span class="th">${svg('idle')}</span><div class="t"><p>Desktop on, ${esc(BRAND.appName)} idle</p><span>Not counted as ${esc(BRAND.appName)} work. Includes anything else the PC does.</span></div><div class="c">${esc(money(t.idle_c))}<small>${esc(energy(t.idle_wh))}</small></div></li>`);
+      rows.push(`<li><span class="th">${svg('idle')}</span><div class="t"><p>Computer on, ${esc(BRAND.appName)} idle</p><span>Not counted as ${esc(BRAND.appName)} work. Includes anything else the computer does.</span></div><div class="c">${esc(money(t.idle_c))}<small>${esc(energy(t.idle_wh))}</small></div></li>`);
     }
     const label = { today: 'today', week: 'in the last 7 days', month: 'this month', all: 'yet' }[detRange] || '';
     box.innerHTML = rows.length ? rows.join('') : `<li class="cost-empty" style="display:block">Nothing here ${esc(label)}.</li>`;

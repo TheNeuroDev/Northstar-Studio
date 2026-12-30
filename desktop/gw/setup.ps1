@@ -1,6 +1,6 @@
 # First start: the welcome screen (web\setup.js). Everything it saves is an ordinary setting that can be changed later;
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
-#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, about, ok, need, how, removable, bytes}], appName, accent, density, startView, ctx, cpu_moe}
+#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, how, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
 #   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
@@ -49,23 +49,30 @@ $SetupParts = [ordered]@{ image = @{ label = 'The image engine'; dirs = @("$Root
 foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Filter '*.removing-*' -ErrorAction SilentlyContinue)) {
     try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop; Log "setup: finished removing $($d.Name)" } catch {}
 }
+# Each part is a feature's program (its engine). Its models are a separate thing, so each says where they come from
+# (model) and whether one is here yet (model_ok; $null = no model of its own): the page must not read "Installed" as
+# "its models are downloaded". model: 'chat' = picked in setup's Your model step, 'studio' = picked per feature in Your
+# Studio, 'clip' = downloaded by its own setup, 'uses-chat' / 'uses-code' = runs on the Chat or Code model.
+# Code comes right after Chat and has uninstall_only: it goes only with Uninstall (see $SetupParts), and the page says so.
 function Setup-Checks {
     $i = Installed; $list = New-Object System.Collections.ArrayList
-    $add = { param($key, $label, $about, $ok, $how) [void]$list.Add([ordered]@{ key = $key; label = $label; about = $about; ok = [bool]$ok; need = $key -eq 'llm'; how = $how; removable = [bool]($ok -and $SetupParts.Contains($key)); bytes = 0 }) }
-    & $add 'llm' 'Chat and Code engine (llama.cpp)' 'Runs your model for Chat and Code.' (Test-Path -LiteralPath (Get-LlmCfg 'chat').server) 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into llama.cpp in the Northstar folder.'
-    & $add 'image' 'Image engine (stable-diffusion.cpp)' 'Makes pictures and videos in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into sd in the Northstar folder.'
-    & $add 'voice' 'Voice' 'Reads text aloud in your voice.' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
-    & $add 'music' 'Music' 'Makes songs from a description.' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.'
-    & $add 'clip' 'Clip' 'Cuts short captioned clips from a video.' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.'
-    & $add 'cad' 'Model (3D CAD)' 'Designs 3D parts you can print.' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.'
-    & $add 'code' 'Code workspace' 'Lets your model write and run code in projects.' $i['code'] 'Run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder). Tailscale is only needed to use it from your phone or laptop.'
+    $add = { param($key, $label, $engine, $about, $ok, $how, $model, $modelOk) [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; need = $key -eq 'llm'; how = $how; removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
+    $chat = Get-LlmCfg 'chat'; $chatModel = [bool](($chat.gguf -and (Test-Path -LiteralPath $chat.gguf)) -or $chat.mag_model)
+    $imageModel = [bool](@($Profiles.Keys | Where-Object { $i[$_] }).Count)
+    & $add 'llm' 'Chat' 'llama.cpp' 'Runs your model. Chat and Code both need it.' (Test-Path -LiteralPath $chat.server) 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into llama.cpp in the Northstar folder.' 'chat' $chatModel
+    & $add 'code' 'Code' 'OpenCode' 'Lets your model write and run code in projects.' $i['code'] 'Run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder). Tailscale is only needed to use it from your phone or laptop.' 'uses-code' $null
+    & $add 'image' 'Image and video' 'stable-diffusion.cpp' 'Makes, edits and upscales pictures, and makes short videos, in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into sd in the Northstar folder.' 'studio' $imageModel
+    & $add 'voice' 'Voice' 'Chatterbox' 'Reads text aloud in your voice.' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.' 'studio' ([bool]$i['voice_model'])
+    & $add 'music' 'Music' 'ACE-Step' 'Makes songs from a description.' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.' 'studio' ([bool]$i['music_model'])
+    & $add 'clip' 'Clip' 'autoclip' 'Cuts short captioned clips from a video.' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.' 'clip' ([bool]$i['clip_model'])
+    & $add 'cad' '3D CAD' 'CadQuery' 'Designs 3D parts you can print.' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.' 'uses-chat' $null
     return , $list.ToArray()
 }
 # Deletes a renamed part folder off the main loop, then answers.
 $PartRemoveScript = {
     param($ctx, [string[]]$dirs, [string]$label)
     $code = 200; $out = @{ ok = $true }
-    foreach ($d in $dirs) { try { [IO.Directory]::Delete($d, $true) } catch { $code = 500; $out = @{ error = "$label was only partly removed: a file is still in use. Restart the PC and it finishes by itself." } } }
+    foreach ($d in $dirs) { try { [IO.Directory]::Delete($d, $true) } catch { $code = 500; $out = @{ error = "$label was only partly removed: a file is still in use. Restart the computer and it finishes by itself." } } }
     Add-Type -AssemblyName System.Web.Extensions
     $res = $ctx.Response
     try {
@@ -196,7 +203,7 @@ function Test-RiskyChangeAllowed($req) {
 }
 function Send-OwnerOnly($ctx, $what) {
     Log "refused from another device or user: $what"
-    Send-Json $ctx 403 @{ error = "$what is only allowed at the PC that runs Northstar, by the Windows user it runs as (open http://127.0.0.1:1240 there). It loosens what Northstar may do on that PC, so a phone or another account can't. To allow it from every device, set `"ownerOnlySwitches`": false in config\northstar.json." }
+    Send-Json $ctx 403 @{ error = "$what is only allowed at the computer that runs Northstar, by the Windows user it runs as (open http://127.0.0.1:1240 there). It loosens what Northstar may do on that computer, so a phone or another account can't. To allow it from every device, set `"ownerOnlySwitches`": false in config\northstar.json." }
 }
 # The plan runs off the main loop: it reads scheduled tasks, users and tailscale, which takes a few seconds.
 $UninstallPlanScript = {
@@ -224,8 +231,8 @@ function Handle-Uninstall($ctx, $m, $path) {
     if ($data -isnot [System.Collections.IDictionary]) { Send-Json $ctx 400 @{ error = 'JSON object expected.' }; return $true }
     if ([string]$data['confirm'] -cne 'REMOVE') { Send-Json $ctx 400 @{ error = 'Type REMOVE to confirm.' }; return $true }
     if ($data.ContainsKey('deleteMyFiles') -and $data['deleteMyFiles'] -isnot [bool]) { Send-Json $ctx 400 @{ error = 'deleteMyFiles must be true or false.' }; return $true }
-    if (-not $here) { Send-Json $ctx 403 @{ error = 'Northstar can only be removed on the PC that runs it, by the Windows user it runs as.'; command = $UninstallCmd }; return $true }
-    if (-not $IsAdmin) { Send-Json $ctx 409 @{ error = 'Northstar runs without administrator rights, so it can''t remove itself from the page. Run the command in an administrator PowerShell on this PC, or double-click Uninstall.cmd in the repo.'; command = $UninstallCmd }; return $true }
+    if (-not $here) { Send-Json $ctx 403 @{ error = 'Northstar can only be removed on the computer that runs it, by the Windows user it runs as.'; command = $UninstallCmd }; return $true }
+    if (-not $IsAdmin) { Send-Json $ctx 409 @{ error = 'Northstar runs without administrator rights, so it can''t remove itself from the page. Run the command in an administrator PowerShell on this computer, or double-click Uninstall.cmd in the repo.'; command = $UninstallCmd }; return $true }
     if (-not (Test-Path -LiteralPath $file)) { Send-Json $ctx 409 @{ error = "$file is missing. Double-click Uninstall.cmd in the repo instead."; command = $UninstallCmd }; return $true }
     # A copy outside the engine folder does the work: the script deletes that folder and stops every PowerShell that runs
     # from it, this gateway included. Win32_Process.Create starts it outside the gateway's scheduled task, so stopping

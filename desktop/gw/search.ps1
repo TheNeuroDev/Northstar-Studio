@@ -57,7 +57,7 @@ function Search-SettingsOut {
 function Search-Forward($ctx, $path, $obj, [switch]$NoStart, [switch]$Always) {
     $s = Get-SearchSettings
     if ($null -ne $obj -and -not $Always -and -not $s.enabled) { Send-Json $ctx 409 @{ error = 'Private web search is off. Turn it on in Chat settings or Code > Settings.' }; return }
-    if (-not (Search-Installed)) { Send-Json $ctx 409 @{ error = 'Private web search is not installed on the desktop yet.'; setup = $true }; return }
+    if (-not (Search-Installed)) { Send-Json $ctx 409 @{ error = 'Private web search is not installed on your computer yet.'; setup = $true }; return }
     if (-not (Port-Listening $SearchHelper) -or -not (Test-Path -LiteralPath $SearchKeyFile)) {
         if ($NoStart) { Send-Json $ctx 200 @{ stage = 'off'; error = ''; route = $s.route }; return }
         Start-SearchHelper
@@ -71,7 +71,7 @@ function Search-Forward($ctx, $path, $obj, [switch]$NoStart, [switch]$Always) {
         [void]$msg.Headers.TryAddWithoutValidation('X-Northstar-Key', ([IO.File]::ReadAllText($SearchKeyFile)).Trim())
         $task = $SearchHttp.SendAsync($msg)
     } catch {}
-    if (-not $task) { Send-Json $ctx 503 @{ error = "Couldn't reach private search on the desktop. Nothing was sent." }; return }
+    if (-not $task) { Send-Json $ctx 503 @{ error = "Couldn't reach private search on your computer. Nothing was sent." }; return }
     Park $ctx $task ${function:Search-Done} $null 130
 }
 function Search-Done($ctx, $task, $st, $late) {

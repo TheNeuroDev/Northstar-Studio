@@ -1,0 +1,73 @@
+# Runs the fast tests (tests\run.ps1 fast: no desktop, no GPU) and the pre-push check on every pull request and on main.
+# Push a branch named ci/<anything> to run it without opening a PR. Windows PowerShell 5.1, Node, Python and Microsoft
+# Edge (for the page tests through playwright-core) are all on GitHub's windows-latest image.
+# Actions are pinned to full commit SHAs (the tag is in the comment) so a moved tag can't change what runs here.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    name: Fast tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      # Files as they are in the repo (LF). Windows runners turn line endings into CRLF on checkout by default, and a
+      # few tests read code out of the page's scripts with patterns written for the repo's own line endings.
+      - name: Keep the repo's line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # The page tests drive the installed Microsoft Edge through playwright-core (no browser download).
+      - name: Install playwright-core
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'northstar-e2e'
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
+          "NODE_PATH=$d\node_modules" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Pre-push check (scripts parse, JSON valid, no secrets or personal values)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-before-push.ps1
+
+      # TEMP on the runner is a short 8.3 path (a "~1" name), and tests that compare model paths in a temp
+      # folder then see the long name come back. A real install lives in C:\Northstar, so use a plain long path here.
+      - name: Fast tests
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run.ps1 fast
+
+      - name: Keep screenshots and logs from a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-output
+          path: |
+            tests/out/
+            tests/shots/
+          if-no-files-found: ignore
+          retention-days: 7
