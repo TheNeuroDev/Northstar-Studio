@@ -389,3 +389,27 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* ---------- Windows high contrast ---------- */
+/* There Windows picks the colors and drops ours, so what shows only by a background would be gone. All of it is in this one place;
+   !important because the files after this one know nothing of it. Chosen = Highlight, a main button = a thick frame. */
+@media (forced-colors: active) {
+  .ambient { display: none; }
+  .composer, .canvas, .top, .siderail, .go-wrap, .code-ws { background: Canvas !important; }
+  .go, .send, .play, .btn.primary { background: ButtonFace !important; border: 2px solid ButtonText !important; }
+  :is(button, [role="option"], .art-row, .chat-item):is([aria-pressed="true"], [aria-selected="true"], [aria-current], .cur, .on, .sel):not(.wc-color, .tile, .notify-btn),
+  .occ-row.cur .occ-open { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; border-color: Highlight !important; box-shadow: none !important; }
+  :is(button, [role="option"], .art-row, .chat-item):is([aria-pressed="true"], [aria-selected="true"], [aria-current], .cur, .on, .sel):not(.wc-color, .tile, .notify-btn) *,
+  .occ-row.cur .occ-open * { color: HighlightText !important; }
+  .switch { border: 1px solid ButtonText; }
+  .switch::after { forced-color-adjust: none; background: ButtonText; left: 2px; top: 2px; }
+  .toggle input:checked + .switch { forced-color-adjust: none; background: Highlight !important; border-color: Highlight; }
+  .toggle input:checked + .switch::after { background: HighlightText; }
+  .toggle input:focus-visible + .switch, .prompt-wrap:focus-within { outline: 2px solid Highlight; outline-offset: 2px; }
+  .tile.sel { outline: 4px solid Highlight; outline-offset: -4px; }
+  .wc-color { forced-color-adjust: none; }
+  .wc-color[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: 3px; }
+  .dot, .lb-dot, .vdot, .bar, .sw-bar i { forced-color-adjust: none; }
+  input[type=range] { -webkit-appearance: auto; appearance: auto; accent-color: Highlight; }
+  button:disabled, .toggle input:disabled + .switch { color: GrayText !important; border-color: GrayText !important; opacity: 1 !important; filter: none !important; }
+}
