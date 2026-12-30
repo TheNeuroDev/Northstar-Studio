@@ -93,6 +93,7 @@ impl Net {
     }
     /// May a download come from the home network (northstar.json downloadAllowLan)?
     pub fn allow_home(&self, yes: bool) { self.home.store(yes, SeqCst); }
+    #[allow(dead_code)] // the page asks for it from the next step on
     pub fn has_token(&self) -> bool { self.token().is_some() }
     fn token(&self) -> Option<String> { std::fs::read_to_string(&self.token).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) }
     /// One line per place and reason in ten minutes: a list is read in many small asks.
@@ -146,6 +147,7 @@ impl Net {
         }
         Err(Fail::new("address", "That link leads from one address to the next without an end."))
     }
+    #[allow(dead_code)] // the model finders ask with these two
     /// A small answer, whole. `most`: more than this is refused.
     pub async fn bytes(&self, url: &str, from: Option<(u64, Option<u64>)>, most: usize, why: &str) -> Got<Vec<u8>> {
         let mut o = self.open(url, from, why).await?;
@@ -159,6 +161,7 @@ impl Net {
             }
         }
     }
+    #[allow(dead_code)]
     pub async fn json(&self, url: &str, why: &str) -> Got<Value> { serde_json::from_slice(&self.bytes(url, None, 96 << 20, why).await?).map_err(|_| Fail::new("wrong", "The site sent something that can't be read.")) }
 }
 
