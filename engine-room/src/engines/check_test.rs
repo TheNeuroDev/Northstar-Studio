@@ -411,14 +411,14 @@ async fn a_press_for_now_ends_the_load_of_another() {
 /// Run now on a job, while a page waits for another model: the job goes first.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_now_goes_before_a_page_that_waits() {
-    let m = room(json!({ "job_ms": 1500 }));
+    let m = room(json!({ "job_ms": 60_000 })); // however slow this computer is: it still runs when the presses come
     m.ask(1, "fast").await;
     m.runs(1).await;
-    m.e.want(Need::Voice, true, None).await; // wants it now: before all that waits
-    m.ask(2, "fast").await;
+    m.r.do_this(&json!({ "voice": { "load_ms": 60_000 } })); // would the voice go first, the picture could not end in time
+    for page in ["page:a", "page:b"] { m.e.want(Need::Voice, true, By::person(page)).await; } // both want it now: before all that waits
+    m.ask(2, "fine").await; // not what is loaded: that would go first anyway
     m.e.job_now(id(2)).await.unwrap();
-    m.ends(2).await;
-    assert_eq!(m.did("voice_server"), 0, "the voice was loaded first:\n{}", m.now());
+    assert_eq!(m.ends(2).await, State::Done, "{}", m.now());
 }
 /// The card is freed while a job's model loads: the job waits, and says so.
 #[tokio::test(flavor = "multi_thread")]
@@ -440,4 +440,23 @@ async fn stop_while_its_model_loads_ends_the_load() {
     assert!(m.e.stop_job(id(1)).await.unwrap());
     m.until("off", |s| s.stage == Stage::Off && s.line.is_empty()).await;
     assert_eq!(m.job(1), State::Stopped);
+}
+/// Run now cuts an answer off. Nobody reads that one, so the job doesn't wait out the pause that a finished answer gets (a minute for Code).
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_goes_on_at_once_after_it_cut_an_answer_off() {
+    for press in ["run now", "load it now"] {
+        let m = room(json!({ "words": 5000, "word_ms": 5 }));
+        m.e.want(Need::Chat, false, None).await;
+        m.until("chat", |s| s.stage == Stage::Ready).await;
+        let at = answers::model_now(&m.e).unwrap();
+        let req = axum::http::Request::post("/v1/chat/completions").header("content-type", "application/json").body(Body::from(r#"{"stream":true}"#)).unwrap();
+        let _r = answers::relay(&at, req, "/v1/chat/completions", Some(m.e.talking("code", CancellationToken::new()))).await;
+        if press == "run now" { m.ask(1, "fast").await; m.e.job_now(id(1)).await.unwrap(); } else { m.e.want(image("fast"), true, By::person("page:b")).await; }
+        m.until(press, |s| s.loaded == Some(image("fast"))).await; // 15 s at most: far less than Code's pause
+        assert!(!m.e.talks.busy(None), "{press}");
+    }
+    // One that ended by itself is read: a job waits for that.
+    let m = room(json!({}));
+    drop(m.e.talking("code", CancellationToken::new()));
+    assert!(m.e.talks.busy(None));
 }

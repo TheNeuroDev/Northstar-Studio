@@ -95,9 +95,9 @@ struct Speaker { stop: CancellationToken, pause: Duration, who: String }
 /// After an answer the person reads, and may ask on. Code's agent runs its tools between two questions.
 pub const CHAT_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 700 } else { 20_000 });
 pub const CODE_PAUSE: Duration = Duration::from_secs(60);
-/// One answer that is being written. It counts until this is dropped.
+/// One answer that is being written. It counts until this is dropped. One that was cut off for something else is not read: no pause after it.
 pub struct Talking { n: u64, of: Arc<Engines>, pub stop: CancellationToken }
-impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some(s) = gone { self.of.talks.used(s.pause, (s.who == "code").then_some(s.who)); } self.of.meter.wake.notify_one(); } }
+impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some(s) = gone && !s.stop.is_cancelled() { self.of.talks.used(s.pause, (s.who == "code").then_some(s.who)); } self.of.meter.wake.notify_one(); } }
 impl Talks {
     pub fn now(&self) -> usize { self.open.lock().map_or(0, |o| o.1.len()) }
     /// Who is being answered right now.
@@ -179,9 +179,9 @@ impl Engines {
     pub async fn hold(&self, who: String, with: Option<Need>) -> bool { self.ask(|say| Msg::Hold { who, with, say }).await.unwrap_or(false) }
     /// Puts a job into the line. It is written down when this comes back.
     pub async fn add(&self, id: String, kind: &'static str, need: Need, more: Map<String, Value>, ask: Value) -> Result<Job, Fault> {
-        let d = self.data.clone();
+        let (d, agent) = (self.data.clone(), more.get("agent") == Some(&true.into()));
         let j = tokio::task::spawn_blocking(move || d.add_job(&id, kind, &need, more, &ask)).await.map_err(|_| Fault("the store did not answer".into()))??;
-        self.send(Msg::Look);
+        self.send(if agent { Msg::LookOnly } else { Msg::Look });
         Ok(j)
     }
     pub fn talking(self: &Arc<Self>, who: &str, stop: CancellationToken) -> Talking {
