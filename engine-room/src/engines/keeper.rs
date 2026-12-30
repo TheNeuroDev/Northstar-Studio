@@ -13,7 +13,7 @@ const WISH: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 75 });
 /// The card stays with a program that had it freed by force until it says "hold". It asks several times a second.
 const RESERVED: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
 /// How often "in use" is written down while something works.
-const IN_USE: Duration = Duration::from_secs(300);
+const IN_USE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 300 });
 /// A finished job whose files can't be looked at now: the next look.
 const AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
 pub const FREED: &str = "The graphics card is kept free until you ask again.";

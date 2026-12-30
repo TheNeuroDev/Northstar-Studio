@@ -179,6 +179,7 @@ async fn a_job_survives_a_crash_and_is_made_once() {
     let mut l: Vec<String> = g["items"].as_array().unwrap().iter().map(|e| e["prompt"].as_str().unwrap().into()).collect();
     l.sort();
     assert_eq!(l, ["p1", "p2", "p3"]);
+    assert_eq!(g["items"][0]["seed"], "3", "as text: a browser would round a long number");
 }
 async fn begin(m: &Room, id: &str, chat: &str) -> u16 { m.ask("POST", &format!("/gw/llm/start?id={id}"), &[("x-northstar-chat", chat)], json!({ "stream": true, "messages": [{ "role": "user", "content": "hi" }] })).await.0 }
 #[tokio::test(flavor = "multi_thread")]
@@ -300,4 +301,19 @@ async fn the_door_for_programs() {
     assert_eq!(m.post("/llm/v1/chat/completions", json!({ "stream": false })).await.1["choices"][0]["message"]["content"], "a title");
     m.crash_and_start();
     assert_eq!(m.inside().1, key, "the key that OpenCode's settings hold stays right");
+}
+/// The engines can't be run from here at this start: the old gateway does it, says so, and nobody has to switch back.
+#[tokio::test(flavor = "multi_thread")]
+async fn when_the_engines_cant_start_the_old_way_goes_on() {
+    let mut m = room(json!({})).await;
+    m.door.kill().unwrap();
+    m.door.wait().unwrap();
+    let key = m.r.0.join("secrets/model-key.txt");
+    std::fs::remove_file(&key).unwrap();
+    std::fs::create_dir(&key).unwrap();
+    (m.door, m.port) = start(&m.r, &m.to, m.old_port);
+    assert_eq!(m.get("/gw/energy").await.1["old"], "/gw/energy", "the old gateway answers");
+    assert_eq!(m.get("/api/v1/engines").await.0, 404, "how mode.ps1 knows that the engines are its own");
+    let d = m.get("/api/v1/data").await.1;
+    assert!(d["notices"][0].as_str().is_some_and(|t| t.contains("the old way for now")), "{d}");
 }
