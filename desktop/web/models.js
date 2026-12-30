@@ -346,6 +346,7 @@ const Models = (() => {
   }
   sheet.addEventListener('close', () => clearTimeout(poll));
   $('#railManage').onclick = open;
+  $('#mdVersion').textContent = UI.version ? `Version ${UI.version}` : '';
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open({ again: true }); };
   $('#mdFindImage').onclick = () => { sheet.close(); Setup.open({ again: true, step: 'studio' }); };   // the live picker (picker.js)
 

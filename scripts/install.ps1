@@ -185,6 +185,8 @@ try {
     New-Item -ItemType Directory -Force -Path $NsDir | Out-Null
     # Copy-Item -Force replaces only the files the repo has: your config, secrets, models and logs stay.
     Copy-Item -Path "$Repo\desktop\*" -Destination $NsDir -Recurse -Force
+    # A git folder doesn't hold its version the way GitHub's ZIP does (desktop\VERSION): write it down here.
+    if ((Test-Path "$Repo\.git") -and (Get-Command git -ErrorAction SilentlyContinue)) { $v = Native { & git -C $Repo log -1 '--format=%h %D' 2>$null }; if ($v) { [IO.File]::WriteAllText("$NsDir\VERSION", "$v") } } else { try { (Get-Item "$NsDir\VERSION").LastWriteTime = Get-Date } catch {} }
     New-Item -ItemType Directory -Force -Path "$NsDir\logs", "$NsDir\secrets", "$NsDir\models", "$NsDir\image-models", "$NsDir\config" | Out-Null
     if ($writePaths) {   # Studio, Chats and Code beside the engine, in the folder you chose
         $pj = [ordered]@{ code = "$Folder\Code"; studio = "$Folder\Studio"; chats = "$Folder\Chats" }
