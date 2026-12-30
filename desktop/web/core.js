@@ -312,7 +312,8 @@ const api = {
   gallery: () => req('/gw/gallery'),
   remove: ids => post('/gw/delete', { ids }),
   restore: ids => post('/gw/restore', { ids }),
-  submit: (kind, body, meta) => ask('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}) }),
+  // A header carries plain letters only: any other one in a model's name goes as \uXXXX, which JSON reads the same.
+  submit: (kind, body, meta) => ask('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}).replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) }),
   job: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id)),
   cancel: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }),
   upscale: (id, repeats) => ask('/gw/upscale', { id, repeats: repeats || 1 }),
