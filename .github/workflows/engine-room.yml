@@ -68,7 +68,7 @@ jobs:
       # Today's gateway with the program in front of it: everything the page may count on, Voice Control's key, a slow
       # device, and what happens when either of the two stops.
       - name: In front of today's gateway
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}   # one failed test hides no other
         shell: powershell
         run: |
           $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
