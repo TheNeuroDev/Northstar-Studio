@@ -8,8 +8,8 @@ use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
-/// A page that waits for an engine asks again every few seconds. When it stops asking (closed, locked phone) its wish ends.
-const WISH: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 20 });
+/// A page that waits for an engine asks again every few seconds, in a hidden tab about once a minute. When it stops asking (closed, locked phone) its wish ends.
+const WISH: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 75 });
 const PROBE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 10_000 });
 /// After the store could not be written: not again at once.
 const REST: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });

@@ -227,9 +227,12 @@ async fn chat_and_the_line_take_turns() {
     // Somebody opens Chat meanwhile: it waits its turn, and says so.
     assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Busy);
     m.ask(2, "fast").await;
+    // The page asks again every few seconds as long as it is open.
+    let page = tokio::spawn({ let e = m.e.clone(); async move { while e.want(Need::Chat, false, None).await != UseSay::Ready { tokio::time::sleep(Duration::from_millis(300)).await; } } });
     assert_eq!(m.ends(1).await.state, State::Done);
     m.until("Chat has its turn", |s| s.stage == Stage::Ready && s.loaded == Some(Need::Chat)).await;
     assert_eq!(m.job(2).state, State::Waiting, "first come, first served");
+    page.await.unwrap();
     assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Ready);
     let t = m.e.talking(CHAT_PAUSE);
     tokio::time::sleep(CHAT_PAUSE + Duration::from_millis(600)).await;
