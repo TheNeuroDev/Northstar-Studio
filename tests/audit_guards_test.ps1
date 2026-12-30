@@ -186,6 +186,14 @@ try {
     Check "the project zip holds only the project's own files (file link tested: $made)" (($names -join '|') -eq 'demo/sub/a.txt')
     $l.Stop()
 
+    # ---- deploy.ps1 says that the gateway restarts only when a gateway file is new or changed, in whatever order each computer lists them ----
+    $d = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\scripts\deploy.ps1'), $Utf8); $i = $d.IndexOf('$hashCmd = '); $said = [scriptblock]::Create($d.Substring($i, $d.IndexOf('if ($restart) { Write-Host', $i) - $i) + '$restart')
+    $Src = "$tmp\new"; $DR = "$tmp\live"; $WebOnly = $false; function Remote($c) { & ([scriptblock]::Create($c)) | Sort-Object -Descending }
+    foreach ($x in $Src, $DR) { New-Item -ItemType Directory -Force "$x\gw" | Out-Null; foreach ($n in 'gateway', 'llm-config', 'gw\picker', 'gw\picker-audio') { [IO.File]::WriteAllText("$x\$n.ps1", "# $n") } }
+    [IO.File]::WriteAllText("$DR\gw\gone.ps1", '# no longer in the repo'); Check 'deploy: the same gateway files, listed in another order: no restart' (-not (& $said))
+    [IO.File]::WriteAllText("$Src\gw\picker.ps1", '# changed'); Check 'deploy: a changed one: restart' (& $said)
+    Copy-Item "$Src\gw\picker.ps1" "$DR\gw\"; [IO.File]::WriteAllText("$Src\gw\more.ps1", '# new'); Check 'deploy: a new one: restart' (& $said)
+
     if ($Net) {
         $sync = [hashtable]::Synchronized(@{ stage = ''; error = $null; bytes = 0 }); New-Item -ItemType Directory "$CodeRoot\imp" | Out-Null
         & $ImportScript 'octocat' 'Hello-World' 'master' "$CodeRoot\imp" $sync 100

@@ -14,7 +14,7 @@ param([Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]{1,20}$')][string]$Name,
       [string]$Root = $(try { (. (Join-Path $PSScriptRoot '..\scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }),
       [string]$Out = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Northstar-handoff\measurements'))
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-$rows = New-Object System.Collections.ArrayList
+$rows = New-Object System.Collections.ArrayList; $why = ''
 function Row($id, $what, $unit, $values, $limit, $note = '', $judge = 'worst') {   # $judge: which value has to stay inside the limit
     $v = @($values | ForEach-Object { [double]$_ } | Sort-Object); if (-not $v.Count) { [void]$rows.Add([ordered]@{ id = $id; what = $what; unit = $unit; middle = $null; worst = $null; n = 0; limit = $limit; ok = $null; note = "not measured: $note" }); Write-Host "skip $what`: $note"; return }
     $m = [Math]::Round($(if ($judge -eq 'average') { ($v | Measure-Object -Average).Average } else { $v[[Math]::Floor($v.Count / 2)] }), 2); $w = [Math]::Round($v[-1], 2)
@@ -25,15 +25,10 @@ function Row($id, $what, $unit, $values, $limit, $note = '', $judge = 'worst') {
 function Get-Json($p) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "$Base$p" }
 function Idle($s) { return -not ($s.busy -gt 0 -or $s.answering -gt 0 -or $s.clip -or ($s.switching -and $s.switching.stage -notin 'done', 'error')) }
 
-# Northstar's own processes: every one that runs from its folder or was started by one that does.
-function Get-NorthstarPids {
-    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine, ExecutablePath, CreationDate); $born = @{}; $set = @{}; $names = @{}
-    foreach ($p in $all) { $born[[int]$p.ProcessId] = $p.CreationDate }
-    $mine = '(^|[\s"''=])' + [regex]::Escape($Root.TrimEnd('\')) + '\\'
-    foreach ($p in $all) { if ($p.ProcessId -ne $PID -and ("$($p.ExecutablePath)" -match $mine -or "$($p.CommandLine)" -match $mine) -and "$($p.CommandLine)" -notmatch 'measure\.ps1') { $set[[int]$p.ProcessId] = 1 } }
-    do { $n = $set.Count; foreach ($p in $all) { $up = [int]$p.ParentProcessId; if (-not $set[[int]$p.ProcessId] -and $set[$up] -and $p.CreationDate -ge $born[$up]) { $set[[int]$p.ProcessId] = 1 } } } while ($set.Count -gt $n)
-    foreach ($p in $all) { if ($set[[int]$p.ProcessId]) { $names[[int]$p.ProcessId] = [string]$p.Name } }
-    return $names
+. (Join-Path $PSScriptRoot 'northstar_processes.ps1')   # which processes are Northstar's, also from a window without administrator rights
+function Free-Gpu {   # also with nothing loaded: a freed GPU stays free, so opening a page doesn't load a model by itself
+    [void](Invoke-RestMethod -UseBasicParsing -TimeoutSec 60 -Method Post -ContentType 'application/json' -Headers @{ Origin = $Base } -Body '{}' "$Base/gw/unload"); $end = (Get-Date).AddSeconds(120)
+    do { Start-Sleep -Seconds 1; $s = Get-Json '/gw/status' } while ((Get-Date) -lt $end -and -not ($s.engine -eq 'off' -and (Idle $s))); if ($s.engine -ne 'off') { throw 'The GPU could not be freed.' }
 }
 
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
@@ -49,15 +44,17 @@ if ($Phone) {   # The page writes one line each time it opens (main.js): "... op
     $s = Get-Json '/gw/status'
     if (-not (Idle $s)) { throw 'Northstar is working right now (a job, an answer or a model loading). Try again when it is idle.' }
     if ($s.engine -ne 'off' -and -not $FreeGpu -and -not $Job) { throw "A model is loaded ($($s.engine)). Free the GPU first (the power button in Northstar), or run this again with -FreeGpu." }
-    if (-not $Job) {   # also with nothing loaded: a freed GPU stays free, so opening Chat doesn't load a model by itself
-        [void](Invoke-RestMethod -UseBasicParsing -TimeoutSec 60 -Method Post -ContentType 'application/json' -Headers @{ Origin = $Base } -Body '{}' "$Base/gw/unload"); $end = (Get-Date).AddSeconds(120)
-        do { Start-Sleep -Seconds 1; $s = Get-Json '/gw/status' } while ((Get-Date) -lt $end -and -not ($s.engine -eq 'off' -and (Idle $s))); if ($s.engine -ne 'off') { throw 'The GPU could not be freed.' }
-    }
-    if ($Restart) {
-        Stop-ScheduledTask -TaskName 'Northstar Gateway'; Get-NorthstarPids | ForEach-Object { $_.GetEnumerator() } | Where-Object { $_.Value -eq 'powershell.exe' } | ForEach-Object { Stop-Process -Id $_.Key -Force -ErrorAction SilentlyContinue }
-        Start-Sleep -Seconds 3; $sw = [Diagnostics.Stopwatch]::StartNew(); Start-ScheduledTask -TaskName 'Northstar Gateway'; $up = $false
+    if ($Restart) {   # before the GPU is freed: a restarted gateway no longer knows that it was
+        $old = Get-NorthstarPids $Root ([int](Get-Json '/gw/health').pid); Stop-ScheduledTask -TaskName 'Northstar Gateway'; $old.GetEnumerator() | Where-Object { $_.Value -eq 'powershell.exe' } | ForEach-Object { Stop-Process -Id $_.Key -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 3; try { [void](Invoke-WebRequest -UseBasicParsing "$Base/" -TimeoutSec 5); throw 'still there' } catch { if ("$_" -eq 'still there') { throw 'The gateway did not stop, so its start cannot be timed. Run this in a window opened as administrator, or without -Restart.' } }
+        $sw = [Diagnostics.Stopwatch]::StartNew(); Start-ScheduledTask -TaskName 'Northstar Gateway'; $up = $false
         while (-not $up -and $sw.Elapsed.TotalSeconds -lt 120) { try { $up = (Invoke-WebRequest -UseBasicParsing "$Base/" -TimeoutSec 5).StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 100 } }
         Row 'start' 'from off to the first page' 'ms' @($(if ($up) { $sw.ElapsedMilliseconds })) $null $(if ($up) { 'no limit was set for this one' } else { 'the gateway did not come back within 2 minutes' }); Start-Sleep -Seconds 5
+    }
+    $me = [int](Get-Json '/gw/health').pid
+    if (-not $Job) {
+        Free-Gpu
+        if ($RestMinutes -gt 0) { if (-not $me) { throw 'This Northstar is older than the measuring kit: it does not say which process it is, so nothing at rest can be measured. Update it first, or give -RestMinutes 0.' }; if (-not (Get-NorthstarPids $Root $me).Count) { throw "Northstar's processes can't be seen, so nothing at rest can be measured. Give -RestMinutes 0 to leave that out." } }
     }
     $node = & (Join-Path $PSScriptRoot 'find_node.ps1')   # for the page's own numbers
     if (-not $node -or -not $env:NODE_PATH) { throw "This needs $(if (-not $node) { 'Node, Bun or an installed Code' } else { 'playwright-core: cd %TEMP%\northstar-e2e && npm i playwright-core' })" }
@@ -67,26 +64,30 @@ if ($Phone) {   # The page writes one line each time it opens (main.js): "... op
     if ($p.error) { throw $p.error }; $out1.browser = "Edge $($p.browser)"; $out1.window = [bool]$p.headed; $out1.version = [string]$p.version; foreach ($r in $p.rows) { [void]$rows.Add($r) }
 
     if (-not $Job -and $RestMinutes -gt 0) {
+        $s = Get-Json '/gw/status'; $again = if ($s.engine -ne 'off' -or -not (Idle $s)) { Free-Gpu; "opening the pages had loaded a model ($($s.engine)), so the GPU was freed again" } else { '' }
         Write-Host "At rest: $RestMinutes minutes. Leave every Northstar page closed."; Start-Sleep -Seconds 10
-        $port = ([Uri]$Base).Port; $mem = @(); $use = @(); $gmem = @(); $guse = @(); $open = 0; $last = @{}; $lastT = 0L; $who = @{}; $end = (Get-Date).AddMinutes($RestMinutes); $every = [Math]::Min(5, $RestMinutes * 60 / 6)
+        $port = ([Uri]$Base).Port; $mem = @(); $use = @(); $gmem = @(); $guse = @(); $looks = 0; $blind = 0; $from = @{}; $last = @{}; $lastT = 0L; $who = @{}; $end = (Get-Date).AddMinutes($RestMinutes); $every = [Math]::Min(5, $RestMinutes * 60 / 6)
         while ((Get-Date) -lt $end) {
-            $pids = Get-NorthstarPids; $sum = 0.0; $now = @{}; $t = 0L; $who = @{}
-            foreach ($x in Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess, WorkingSetPrivate, PercentProcessorTime, Timestamp_Sys100NS) { $i = [int]$x.IDProcess; if ($i -and $pids.ContainsKey($i)) { $sum += [double]$x.WorkingSetPrivate; $now[$i] = [double]$x.PercentProcessorTime; $t = [long]$x.Timestamp_Sys100NS; $who[$pids[$i]] = [double]$who[$pids[$i]] + [double]$x.WorkingSetPrivate / 1MB } }
-            $mem += $sum / 1MB
-            if ($lastT -and $t -gt $lastT) { $d = 0.0; foreach ($i in $now.Keys) { if ($last.ContainsKey($i)) { $d += [Math]::Max(0, $now[$i] - $last[$i]) } }; $use += 100 * $d / ($t - $lastT) / [Environment]::ProcessorCount }
-            $last = $now; $lastT = $t
+            $looks++; $pids = Get-NorthstarPids $Root $me; $u = Get-NorthstarUse $pids
+            if (-not $u.n -or -not $u.ticks.ContainsKey($me)) { $blind++; Start-Sleep -Milliseconds ([int]($every * 1000)); continue }   # not seen is not the same as nothing used
+            $mem += $u.mb; $who = $u.who
+            if ($lastT -and $u.at -gt $lastT) { $d = 0.0; foreach ($i in $u.ticks.Keys) { if ($last.ContainsKey($i)) { $d += [Math]::Max(0, $u.ticks[$i] - $last[$i]) } }; $use += 100 * $d / ($u.at - $lastT) / [Environment]::ProcessorCount }
+            $last = $u.ticks; $lastT = $u.at
             try {
                 $g = 0.0; foreach ($x in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -Property Name, DedicatedUsage -ErrorAction Stop) { if ($x.Name -match '^pid_(\d+)_' -and $pids.ContainsKey([int]$Matches[1])) { $g += [double]$x.DedicatedUsage } }; $gmem += $g / 1MB
                 $g = 0.0; foreach ($x in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name, UtilizationPercentage -ErrorAction Stop) { if ($x.Name -match '^pid_(\d+)_' -and $pids.ContainsKey([int]$Matches[1])) { $g += [double]$x.UtilizationPercentage } }; $guse += $g
             } catch {}
-            if (@(Get-NetTCPConnection -LocalPort $port -State Established -ErrorAction SilentlyContinue).Count) { $open++ }
+            foreach ($c in (Get-Connected $port).Keys) { $from[$c] += 1 }
             Start-Sleep -Milliseconds ([int]($every * 1000))
         }
+        $s = Get-Json '/gw/status'; $why = if ($s.engine -ne 'off') { "a model was loaded meanwhile ($($s.engine))" } elseif ($blind) { "Northstar's processes were not seen in $blind of $looks looks" } else { '' }
+        if ($why) { $mem = @(); $use = @(); $gmem = @(); $guse = @() }
         $parts = (@($who.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { "$($_.Key -replace '\.exe$', '') $([Math]::Round($_.Value))" }) -join ', ')
-        $note = if ($open) { "a page was open in $open of $($mem.Count) looks, so this is not quite at rest" } else { '' }
-        Row 'rest-memory' 'memory at rest, no model' 'MB' $mem 100 "MB each: $parts$(if ($note) { ". $note" })"
+        $seen = (@($from.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { "$($_.Key) in $($_.Value) of $looks looks" }) -join ', ')   # tailscaled: another device; msedge: a page on this computer
+        $note = (@($why, $again, $(if ($seen) { "connected meanwhile: $seen" })) | Where-Object { $_ }) -join '. '
+        Row 'rest-memory' 'memory at rest, no model' 'MB' $mem 100 $(if ($why) { $note } else { "MB each: $parts$(if ($note) { ". $note" })" })
         Row 'rest-processor' 'processor at rest, share of the whole' '%' $use 0.5 $note 'average'
-        $no = if ($gmem.Count) { $note } else { 'Windows gave no graphics card counters' }
+        $no = if ($gmem.Count -or $why) { $note } else { 'Windows gave no graphics card counters' }
         Row 'rest-graphics-memory' 'graphics card memory at rest' 'MB' $gmem 0 $no; Row 'rest-graphics' 'graphics card use at rest' '%' $guse 0 $no 'average'
     }
 }
@@ -94,3 +95,4 @@ if (-not $out1.version) { try { $out1.version = ([string](Get-Json '/gw/health')
 $file = Join-Path $Out "$Name-$($out1.kind)-$(Get-Date -Format 'yyyyMMdd-HHmm').json"; [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $out1 -Depth 6), (New-Object Text.UTF8Encoding $false))
 $over = @($rows | Where-Object { $_.ok -eq $false }).Count; $none = @($rows | Where-Object { $_.n -eq 0 }).Count
 Write-Host "measured: $($rows.Count - $none) rows, $over over the limit, $none not measured"; Write-Host $file
+if ($why) { exit 1 }   # asked for numbers at rest and got none
