@@ -9,7 +9,10 @@ const { make, DOWNLOADS, GB } = require('./model_picks_fake.js');
 const web = path.join(__dirname, '..', 'desktop', 'web'), read = f => fs.readFileSync(path.join(web, f), 'utf8');
 const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '');
 let fails = 0, runs = 0; const ok = (yes, what) => { runs++; if (!yes) fails++; console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}`); };
-const tick = (ms = 25) => new Promise(r => setTimeout(r, ms));
+// Waits, and then until everything that was asked has been answered: a busy computer is slower than any fixed wait. An answer that is
+// held back on purpose (S.delay) isn't waited for.
+let asked = 0; const wait = ms => new Promise(r => setTimeout(r, ms));
+const tick = async (ms = 25) => { await wait(ms); for (let quiet = 0, i = 0; quiet < 3 && i < 2000; i++) { quiet = asked ? 0 : quiet + 1; await wait(0); } };
 
 function page(S) {
   const dom = new JSDOM(html, { url: 'http://127.0.0.1:1240/', runScripts: 'outside-only', pretendToBeVisual: true }), w = dom.window;
@@ -18,7 +21,8 @@ function page(S) {
   w.crypto.getRandomValues = a => a; let hidden = false; Object.defineProperty(w.document, 'hidden', { get: () => hidden });
   S.delay = 0;
   w.fetch = async (url, o = {}) => {
-    await tick(S.delay); const u = new URL(url, 'http://x'), a = S.answer(o.method || 'GET', u.pathname, u.searchParams, o.body ? JSON.parse(o.body) : null) || [404, null];
+    const held = S.delay; if (!held) asked++; try { await wait(held); } finally { if (!held) asked--; }
+    const u = new URL(url, 'http://x'), a = S.answer(o.method || 'GET', u.pathname, u.searchParams, o.body ? JSON.parse(o.body) : null) || [404, null];
     const text = JSON.stringify(a[1]);
     return { ok: a[0] < 300, status: a[0], json: async () => JSON.parse(text) };
   };
