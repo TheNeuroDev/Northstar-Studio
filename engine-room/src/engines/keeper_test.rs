@@ -459,3 +459,15 @@ async fn a_store_that_fails_for_a_while_loses_no_job_and_makes_none_twice() {
     m.quiet().await;
     assert_eq!(m.entries().len(), 4);
 }
+#[test]
+fn two_jobs_whose_names_begin_the_same_are_both_kept() {
+    let h = home();
+    let d = h.open();
+    for n in 1..=2 {
+        let id = format!("j_thesamebeginning{n}");
+        d.add_job(&id, "img_gen", &image("fast"), Map::new(), &picture(n)).unwrap();
+        let j = d.move_job(&id, State::Running, |_| {}).unwrap().unwrap();
+        assert_eq!(super::save::keep(&d, &j, vec![super::save::Made { ext: "png".into(), bytes: vec![n as u8; 9], face: None, entry: Map::new() }]).unwrap().unwrap().unwrap().state, State::Done);
+    }
+    assert_eq!(d.gallery().unwrap().len(), 2);
+}

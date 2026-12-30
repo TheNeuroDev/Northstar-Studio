@@ -34,7 +34,7 @@ pub fn trouble(e: &Fault) -> String {
 }
 /// None: the job was stopped meanwhile.
 pub fn keep(d: &Data, job: &Job, made: Vec<Made>) -> Res<Result<Option<Job>, Fault>> {
-    let mark = job.id.trim_start_matches("j_").chars().take(10).collect::<String>();
+    let mark = crate::sha256_hex(job.id.as_bytes()).chars().take(12).collect::<String>(); // a page may give two jobs names that begin the same
     let (mut todo, mut entries) = (Vec::new(), Vec::new());
     for (i, m) in made.into_iter().enumerate() {
         let rel = name(&format!("{mark}-{i}"), &m.ext);
