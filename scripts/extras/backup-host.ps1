@@ -6,7 +6,7 @@
 # Only two things run on the host PC, both read-only: a file listing and `tar -c` (stdout).
 # Layout: <laptopRoot>\Backups\Host\current\  = latest copy
 #         <laptopRoot>\Backups\Host\versions\<stamp>\  = files that were changed or deleted at that run
-# Backups is laptop-only: the Syncthing mirror ignores it, so a delete on the desktop can't reach it.
+# A delete on the desktop never reaches this copy: the file moves to versions\ here.
 # Scheduled hourly by register-backup-task.ps1; does real work at most once per 20 h unless -Force.
 param([switch]$Force, [int]$KeepDays = 180)
 $ErrorActionPreference = 'Continue'   # native ssh/tar stderr must not throw in PS 5.1; moves use -ErrorAction Stop

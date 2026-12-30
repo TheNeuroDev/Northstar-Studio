@@ -56,7 +56,7 @@ These rules are for this repo only. They apply to any AI that changes Northstar'
 
 This repo is a **public template**. It contains no personal values: every hostname, IP, username, path, password and model choice that is specific to one person is a placeholder (`YOUR-...`) or lives in a gitignored file.
 
-**If the user needs help with their own, personalized implementation** (their hostnames, hardware, paths, which models they run, their deploy setup, their notes), **reference the `Northstar` folder on the user's local machine.** Usually that's `C:\Northstar` on the PC that runs Northstar (with `C:\Northstar\Engine` as a junction to `C:\Northstar\Engine`); if they use a second machine, it may also be mirrored there. Ask the user where it is if you can't tell. Look there for:
+**If the user needs help with their own, personalized implementation** (their hostnames, hardware, paths, which models they run, their deploy setup, their notes), **reference the `Northstar` folder on the user's local machine.** Usually that's `C:\Northstar` on the PC that runs Northstar (with `C:\Northstar\Engine` as a junction to `C:\Northstar\Engine`); if they use a second machine, it may also have a backup there. Ask the user where it is if you can't tell. Look there for:
 - `Engine\config\northstar.json`, `paths.json`, `chat-model.json`, `code-model.json`, `electricity.json` (their real settings)
 - `northstar.config.json` next to their copy of this repo (only exists if they use a second machine)
 - any notes, support guide or `AGENTS.md` of their own in that folder (these win over this file where they differ)

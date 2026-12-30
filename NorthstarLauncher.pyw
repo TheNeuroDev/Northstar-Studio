@@ -37,7 +37,7 @@ except (OSError, ValueError):
 PAGE_URL = _CFG.get("publicUrl", "https://YOUR-DESKTOP.YOUR-TAILNET.ts.net").rstrip("/") + "/#launch"
 # The app's name: window relaunch title and the Desktop/Start menu shortcut names (brand.appName).
 APP_NAME = str((_CFG.get("brand") or {}).get("appName") or "Northstar")
-DISCONNECT_ON_CLOSE = bool(_CFG.get("disconnectTailscaleOnClose", False))  # keep False if you run the Syncthing mirror
+DISCONNECT_ON_CLOSE = bool(_CFG.get("disconnectTailscaleOnClose", False))
 TAILSCALE = r"C:\Program Files\Tailscale\tailscale.exe"
 CHROMIUM = os.path.join(HERE, "app", "engine", "chrome.exe")
 CHROMIUM_PROFILE = os.path.join(HERE, "app", "profile")
