@@ -1,7 +1,7 @@
 {
   "name": "Northstar Studio",
   "short_name": "Northstar",
-  "description": "Image generation on your computer, from anywhere on your tailnet.",
+  "description": "Chat, create and code with AI on your own computer.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
