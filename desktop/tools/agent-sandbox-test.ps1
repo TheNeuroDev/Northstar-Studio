@@ -17,14 +17,14 @@ $probe = [ordered]@{
     ocConfig = "$AgentConfigDir\opencode"; sysOc = "$env:ProgramData\opencode"; agentDir = $AgentDir; home = $AgentHome; opencodeExe = "$NorthstarRoot\tools\opencode\opencode.exe"
     gwPort = 1240; granted = @($sb['granted'])
 }
-$wasRunning = [bool](Get-Process opencode -ErrorAction SilentlyContinue)
+$wasRunning = [bool](Get-OwnProcess opencode)
 Copy-Item -LiteralPath "$PSScriptRoot\agent-sandbox-probe.ps1" "$AgentDir\probe.ps1" -Force
 [IO.File]::WriteAllText("$AgentDir\probe.json", ($probe | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
 $runFile = "$AgentDir\run.json"; $keep = if (Test-Path -LiteralPath $runFile) { [IO.File]::ReadAllText($runFile) } else { $null }
 $out = "$AgentHome\sandbox-test.txt"; Remove-Item -LiteralPath $out, "$out.err" -Force -ErrorAction SilentlyContinue
 $run = [ordered]@{ exe = 'powershell.exe'; args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$AgentDir\probe.ps1"); cwd = $AgentHome; log = $out; env = @{} }
 Stop-ScheduledTask -TaskName $AgentTask -ErrorAction SilentlyContinue
-Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-OwnProcess opencode | Stop-Process -Force -ErrorAction SilentlyContinue
 try {
     [IO.File]::WriteAllText($runFile, ($run | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
     Start-ScheduledTask -TaskName $AgentTask

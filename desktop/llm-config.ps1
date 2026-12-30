@@ -207,6 +207,7 @@ function Get-OwnProcess([string]$name) {
     $all = @(Get-Process $name -ErrorAction SilentlyContinue); if (-not $all.Count) { return @() }
     $exes = @(); $started = 0
     if ($name -eq 'llama-server') { $exes = @(foreach ($r in 'chat', 'code', 'freefall') { (Get-LlmCfg $r).server }); $s = Get-LlmState; if ($s) { $started = [int]$s['pid'] } }
+    $exes = @($exes | Where-Object { $_ } | ForEach-Object { try { [IO.Path]::GetFullPath($_) } catch {} })   # as Windows writes it: the settings may have / or ..
     return @($all | Where-Object { $p = $_.Path; -not $p -or $_.Id -eq $started -or $p -in $exes -or @($NorthstarHomes | Where-Object { $p.StartsWith($_, 'OrdinalIgnoreCase') }).Count })
 }
 function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; Save-LlmState $s } }

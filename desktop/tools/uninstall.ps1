@@ -112,8 +112,11 @@ Start-Transcript -LiteralPath $log | Out-Null
 
 # Stop everything first, so no file is held open.
 foreach ($x in $tasks) { Stop-ScheduledTask -TaskName $x.TaskName -ErrorAction SilentlyContinue }
-foreach ($n in 'opencode', 'northstar-gate', 'llama-server', 'sd-server') { Get-Process $n -ErrorAction SilentlyContinue | Stop-Process -Force }
 $under = @($eng, $NorthstarRoot) | Where-Object { $_ }
+# Another app's (or your own) opencode, llama-server or sd-server is left alone. Without llm-config.ps1: what runs from these folders is ours.
+if (-not (Get-Command Get-OwnProcess -ErrorAction SilentlyContinue)) { function Get-OwnProcess($name) { Get-Process $name -ErrorAction SilentlyContinue | Where-Object { $p = $_.Path; -not $p -or @($under | Where-Object { $p.StartsWith("$($_.TrimEnd('\'))\", 'OrdinalIgnoreCase') }).Count } } }
+foreach ($n in 'opencode', 'llama-server', 'sd-server') { Get-OwnProcess $n | Stop-Process -Force -ErrorAction SilentlyContinue }
+Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='uv.exe' OR Name='powershell.exe' OR Name='ffmpeg.exe' OR Name='bun.exe' OR Name='northstar.exe' OR Name='northstar-try.exe'" |
     Where-Object { $p = $_; $p.ProcessId -ne $PID -and @($under | Where-Object { $p.ExecutablePath -like "$_\*" -or $p.CommandLine -like "*$_\*" }).Count } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output "stopped $($_.Name) $($_.ProcessId)" }

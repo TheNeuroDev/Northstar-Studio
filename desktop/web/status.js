@@ -77,8 +77,9 @@ function onStatus() {
   const sw = S.st && S.st.switching;
   if (sw && sw.stage === 'error' && sw.engine === p.need.engine && (sw.profile || null) === (p.need.profile || null) && p.requested) {
     p.error = sw.error || 'The model did not load.'; p.requested = false;
-  } else if (p.requested && !switching() && S.reachable && S.st && (S.st.ready || S.st.engine === 'off') && !S.st.wish && Date.now() - p.askedAt > 4000) {
+  } else if (p.requested && lineOn() && !switching() && S.reachable && S.st && (S.st.ready || S.st.engine === 'off') && !S.st.wish && Date.now() - p.askedAt > 4000) {
     // It was on its way, and something else has the card now: say so. A message sent much later by itself is worse than none.
+    // (Only the front door's answer is from this very moment. Today's gateway still names the model of before for up to 3 seconds.)
     p.error = 'Something else needed the graphics card first.'; p.requested = false;
   } else if (!p.requested && !p.llm && !p.error && !switching() && Date.now() > p.retryAt) {
     requestSwitch(false);
