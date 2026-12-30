@@ -47,6 +47,15 @@ jobs:
         shell: bash
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: The engines, thirty times (only to find a rare failure on the Mac)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cargo test --locked --test engines --no-run
+          bad=0
+          for i in $(seq 30); do cargo test -q --locked --test engines > out.txt 2>&1 || { bad=$((bad + 1)); echo "== $i"; grep -v "^$" out.txt | cut -c1-1500 | tail -60; }; [ $bad = 3 ] && break; done
+          rm out.txt; exit $bad
+
       - name: Its own tests
         shell: bash
         run: cargo test --locked -- --show-output
