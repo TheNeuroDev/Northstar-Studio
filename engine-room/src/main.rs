@@ -15,10 +15,10 @@ mod platform;
 mod settings;
 
 use access::{Ask, Caller};
-use axum::{Router, body::Body, extract::{ConnectInfo, Request, State, connect_info::Connected}, http::{HeaderValue, Method, Response, StatusCode, header}, serve::IncomingStream};
+use axum::{Router, body::Body, extract::{ConnectInfo, Request, State, connect_info::Connected}, http::{HeaderValue, Method, Response, StatusCode, header}, serve::{IncomingStream, Listener}};
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
 use std::{net::{Ipv4Addr, Ipv6Addr, SocketAddr}, path::PathBuf, process::ExitCode, sync::Arc, time::{Duration, Instant}};
-use tokio::{net::TcpListener, sync::OnceCell};
+use tokio::{net::{TcpListener, TcpStream}, sync::OnceCell};
 
 const COULD_NOT_START: u8 = 75;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -39,8 +39,16 @@ pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b
 /// One connection. Who opened it is found out once: it can't change hands.
 #[derive(Clone)]
 struct Conn { ends: platform::Ends, who: Arc<OnceCell<platform::Trace>> }
-impl Connected<IncomingStream<'_, TcpListener>> for Conn {
-    fn connect_info(s: IncomingStream<'_, TcpListener>) -> Self {
+/// Sends every piece at once: a chat answer comes in small ones.
+struct AtOnce(TcpListener);
+impl Listener for AtOnce {
+    type Io = TcpStream;
+    type Addr = SocketAddr;
+    async fn accept(&mut self) -> (TcpStream, SocketAddr) { let (s, a) = Listener::accept(&mut self.0).await; let _ = s.set_nodelay(true); (s, a) }
+    fn local_addr(&self) -> std::io::Result<SocketAddr> { self.0.local_addr() }
+}
+impl Connected<IncomingStream<'_, AtOnce>> for Conn {
+    fn connect_info(s: IncomingStream<'_, AtOnce>) -> Self {
         let caller = *s.remote_addr();
         let here = s.io().local_addr().unwrap_or(caller);
         Conn { ends: platform::Ends { here, caller }, who: Arc::default() }
@@ -162,7 +170,7 @@ async fn run(a: Args) -> Result<(), String> {
     }
     for l in [Some(v4), v6].into_iter().flatten() {
         let app = app.clone();
-        tokio::spawn(async move { let _ = axum::serve(l, app.into_make_service_with_connect_info::<Conn>()).await; });
+        tokio::spawn(async move { let _ = axum::serve(AtOnce(l), app.into_make_service_with_connect_info::<Conn>()).await; });
     }
     let gone = async { match a.parent { Some(p) => { let _ = tokio::task::spawn_blocking(move || platform::wait_for_end(p)).await; } None => std::future::pending().await } };
     let stop = async { let _ = tokio::signal::ctrl_c().await; };

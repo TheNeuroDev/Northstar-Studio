@@ -81,6 +81,8 @@ fn reads_from_other_pages() { // finding 40
         for (m, d) in [("no-cors", "image"), ("cors", "empty"), ("navigate", "iframe"), ("navigate", "document"), ("no-cors", "script")] { assert_eq!(code(go(&a("/gw/uninstall", site, m, d), &user(OWN), &rules())), 403, "{site} {m} {d}"); }
         assert_eq!(code(go(&a("/", site, "navigate", "document"), &user(OWN), &rules())), 200);
         assert_eq!(code(go(&a("/", site, "navigate", "iframe"), &user(OWN), &rules())), 403);
+        assert_eq!(code(go(&a("/gw/file/2026-12/a%20b.png", site, "navigate", "document"), &user(OWN), &rules())), 200); // a link to a picture
+        for (p, m, d) in [("/gw/file/2026-12/a.png", "no-cors", "image"), ("/gw/file/2026-12/a.png", "navigate", "iframe"), ("/gw/file/../uninstall", "navigate", "document"), ("/gw/file/%2e%2e/uninstall", "navigate", "document")] { assert_eq!(code(go(&a(p, site, m, d), &user(OWN), &rules())), 403, "{p} {m} {d}"); }
         assert_eq!(code(go(&a("/gw/code/raw/My%20App/app.js", site, "no-cors", "script"), &user(OWN), &rules())), 200);
         for p in ["/gw/code/raw/../../uninstall", "/gw/code/raw/%2e%2e/%2E%2e/uninstall", "/gw/code/raw/x/..%2f..%2f..%2funinstall", "/gw/code/raw/..%5c..%5cuninstall"] { assert_eq!(code(go(&a(p, site, "no-cors", "image"), &user(OWN), &rules())), 403, "{p}"); }
     }
