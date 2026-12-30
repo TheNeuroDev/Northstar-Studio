@@ -18,10 +18,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Twice: with Node, and as on a computer that runs Northstar, which has no Node or Bun of its own (deploy.ps1 runs these
+  # tests there, on the Bun inside Code's gate program).
   fast:
-    name: Fast tests (Windows)
+    name: Fast tests (${{ matrix.on }})
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [Windows, 'Windows, no Node']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,13 +66,20 @@ jobs:
         shell: powershell
         run: |
           $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          if ('${{ matrix.on }}' -like '*no Node') {
+              $gate = 'C:\Northstar\Engine\tools\code-gate'; New-Item -ItemType Directory -Force $gate | Out-Null
+              Copy-Item -LiteralPath $env:BUN "$gate\northstar-gate.exe"; Remove-Item -Recurse -Force "$env:NODE_PATH\bun"
+              $env:PATH = @($env:PATH -split ';' | Where-Object { $d = $_; $d -and -not @('node', 'bun' | Where-Object { Test-Path "$d\$_.*" }).Count }) -join ';'
+              Remove-Item env:BUN, env:NODE_PATH
+              if (Get-Command node, bun -ErrorAction SilentlyContinue) { throw 'Node or Bun is still on PATH' }
+          }
           powershell -NoProfile -ExecutionPolicy Bypass -File tests\run.ps1 fast
 
       - name: Keep screenshots and logs from a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-output
+          name: test-output-${{ strategy.job-index }}
           path: |
             tests/out/
             tests/shots/
