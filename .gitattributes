@@ -2,3 +2,5 @@
 # with patterns written for them. .cmd files need Windows line endings to run.
 * text=auto eol=lf
 *.cmd text eol=crlf
+# GitHub's ZIP downloads and releases carry their version in this file (gw\setup.ps1 Get-Version).
+desktop/VERSION text eol=lf export-subst

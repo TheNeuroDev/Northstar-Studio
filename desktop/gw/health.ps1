@@ -1,7 +1,7 @@
 # C:\Northstar\Engine\gw\health.ps1 - dot-sourced by C:\Northstar\Engine\gateway.ps1 (shares its variables and functions).
 # ---------------- Health: is Northstar OK? ----------------
 #   GET /gw/health   read-only, no GPU, cached for 60 s
-#   {status: ok|warn, problems: [plain-English lines], deployed, started, uptime_h, disk_free_gb, errors_24h,
+#   {status: ok|warn, problems: [plain-English lines], version, deployed, started, uptime_h, disk_free_gb, errors_24h,
 #    last_errors: [up to 8 log lines], folders: {MB per folder}, strays: [leftover helper processes], logs: {MB}}
 # The weekly check and tests\smoke.ps1 read it. pid is the gateway's own process, for tests\northstar_processes.ps1. Log rotation lives here too.
 $GatewayStarted = Get-Date
@@ -60,6 +60,8 @@ function Health {
     }
     if ($strays.Count) { [void]$problems.Add("$($strays.Count) leftover helper process(es): $($strays -join '; ')") }
 
+    if ($DoorWhy) { [void]$problems.Add("the front door is not in use: $DoorWhy") }
+
     $logs = [ordered]@{}
     foreach ($n in 'gateway.log', 'chat-debug.log') { $p = "$LogDir\$n"; $logs[$n] = [double]$(if (Test-Path -LiteralPath $p) { [Math]::Round((Get-Item -LiteralPath $p).Length / 1MB, 1) } else { 0 }) }
     if ($logs['gateway.log'] -gt 12) { [void]$problems.Add('gateway.log is not being rotated') }
@@ -68,7 +70,7 @@ function Health {
     # Plain .NET types only: the JSON serializer fails on PowerShell-wrapped strings ("circular reference").
     $v = [ordered]@{
         status = [string]$(if ($problems.Count) { 'warn' } else { 'ok' }); problems = [string[]]@($problems | ForEach-Object { [string]$_ })
-        deployed = [string]$deployed; started = $GatewayStarted.ToString('yyyy-MM-dd HH:mm:ss'); uptime_h = [double][Math]::Round(((Get-Date) - $GatewayStarted).TotalHours, 1)
+        version = [string](Get-Version); deployed = [string]$deployed; started = $GatewayStarted.ToString('yyyy-MM-dd HH:mm:ss'); uptime_h = [double][Math]::Round(((Get-Date) - $GatewayStarted).TotalHours, 1)
         disk_free_gb = [double]$free; errors_24h = [int]$errs.Count; last_errors = [string[]]@($errs | Select-Object -Last 8 | ForEach-Object { [string]$_ })
         pid = [int]$PID; folders = $folders; strays = [string[]]@($strays | ForEach-Object { [string]$_ }); logs = $logs; checked = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     }

@@ -71,6 +71,7 @@ function Get-AgentSid {
 # '' = fine; otherwise why the request is refused. Fails closed: with the agent user set up, a loopback caller whose
 # user can't be read is refused too (the page's own callers, the browser and tailscale serve, are always readable).
 function Test-AgentCaller($req) {
+    $d = Get-DoorWord $req; if ($d) { return $(if ($d.who -eq 'agent') { 'Northstar Code agent' } else { '' }) }
     $sid = Get-AgentSid
     if (-not $sid) { return '' }
     $ep = $req.RemoteEndPoint

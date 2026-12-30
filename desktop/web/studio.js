@@ -140,12 +140,21 @@ function surprise(mode) {
   ta.value = p; ta.dispatchEvent(new Event('input'));
 }
 
-// The pill over Studio's welcome line: which model this mode runs on. 3D Models (and any mode with no label of its own)
-// runs on the Chat model; a missing name never shows as "undefined".
+// The pill over Studio's welcome line: which model this tab runs on, and whether it is loaded now (the last status
+// check). syncGo calls it, so it changes with every check, tab and pick. Clip and 3D Models run on the Chat model, or a
+// mesh model that is loaded only while it makes something; a missing name never shows as "undefined".
 function heroEyebrow() {
-  const mode = cfg.mode, n = needFor(mode);
-  const name = n.profile ? PROFILE_LABEL[n.profile] : mode === 'cad' ? chatModelName() : ENGINE_LABEL[mode] || (n.engine === 'llm' ? chatModelName() : '');
-  $('#heroEyebrow').textContent = name ? name + ' · running on your computer' : 'Running on your computer';
+  const mode = cfg.mode, n = needFor(mode), st = S.st, mesh = mode === 'cad' && cfg.cad.kind === 'mesh', mm = mesh && cadMeshPick();
+  const name = (mesh ? mm && mm.name : n.profile ? PROFILE_LABEL[n.profile] : n.engine === 'llm' ? chatModelName() : audioName(n.engine)) || 'Your model';
+  const none = st && ModelStates.missing(mode, st.installed || {});
+  let t;
+  if (none) t = none.title;
+  else if (!st || !S.reachable || (mesh && !mm)) t = name + ' · on your computer';
+  else if (mesh ? !mm.ready : !installed(mode)) t = name + " · isn't on your computer yet";
+  else if (mesh ? cadTask() : isLoaded(n)) t = name + ' · running on your computer';
+  else if (!mesh && isLoading(n)) t = name + ' · loading';
+  else t = `${name} · not loaded, starts when you press ${mode === 'cad' && !mesh && cadFrom() ? 'Change 3D model' : MODES.find(m => m.key === mode).go}`;
+  const e = $('#heroEyebrow'); if (e.textContent !== t) e.textContent = t;
 }
 function setMode(mode, user) {
   cfg.mode = mode; save();
@@ -153,7 +162,6 @@ function setMode(mode, user) {
   for (const p of $$('.panel')) p.classList.toggle('on', p.dataset.panel === mode);
   const [h, t] = HERO[mode];
   $('#heroTitle').innerHTML = h; $('#heroText').textContent = t;
-  heroEyebrow();
   buildIdeas();
   if (mode === 'voice' && !S.voicesLoaded && S.st && S.st.engine === 'voice' && S.st.ready) loadVoices();
   syncComposer();
@@ -239,6 +247,7 @@ function syncGo() {
   } else sub = '+ load model';
   go.disabled = disabled;
   $('#goLabel').textContent = label; $('#goSub').textContent = sub;
+  heroEyebrow();
 }
 
 /* ---------------- sources (edit / animate) ---------------- */

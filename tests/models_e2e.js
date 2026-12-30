@@ -7,7 +7,7 @@ const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '..', 'desktop', 'web');
 const ORIGIN = 'http://northstar.test';
-const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] }, engines: {},
+const UI = { version: 'v1.0.0 (abc1234)', labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] }, engines: {},
   defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
 const STATUS = { engine: 'llm', ready: true, image: 'off', llm: true, code: true, chat_model: 'Test Chat', code_model: 'Test Chat', busy: 0,
   pending: 0, tasks: 0, saved: 0, running: [], installed: { fast: true, code: true } };
@@ -251,6 +251,7 @@ function gateway(S) {
     ok(order.join('|') === 'Chat & Code|Image & video models|Add a model|Your files|Setup & uninstall', `${sz}: Manage reads models in use first, rare and risky things last (${order.join(', ')})`);
     ok(await page.$eval('#mdSetup', b => b.getBoundingClientRect().width < b.closest('section').getBoundingClientRect().width * .6) && await page.$eval('#mdSetup', b => !!b.closest('.md-uninstall')),
       `${sz}: Run setup again is a normal-size button beside Uninstall, not a bar across the sheet`);
+    ok(await page.textContent('#mdVersion') === 'Version v1.0.0 (abc1234)', `${sz}: the version is at the bottom of Manage`);
     ok(await page.$eval('#mdLlmEngine', e => !!e.querySelector('.md-eng-card .seg') && !!e.querySelector('.md-eng-card .md-eng-about') && !!e.querySelector('.md-eng-card #mdEngSave')),
       `${sz}: the engine's description and Save sit inside the engine choice's card`);
     await page.click('#mdUninstall'); await page.waitForSelector('#unPlan:not([hidden])');

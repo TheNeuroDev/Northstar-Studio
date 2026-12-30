@@ -1,0 +1,40 @@
+//! Starts the old gateway (gateway.ps1) behind this door, keeps it running, and ends it with this program.
+use crate::{Door, log, platform};
+use std::{sync::Arc, time::{Duration, Instant}};
+
+/// Runs until the program ends. `ready` is told once whether the first start came up.
+pub async fn keep(door: Arc<Door>, port: u16, ready: tokio::sync::oneshot::Sender<bool>) {
+    let together = platform::Together::new();
+    let mut ready = Some(ready);
+    let mut quick = 0u32;
+    loop {
+        let begun = Instant::now();
+        let script = door.settings.root.join("gateway.ps1");
+        let mut c = tokio::process::Command::new(if cfg!(windows) { "powershell.exe" } else { "pwsh" });
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).env("NORTHSTAR_DOOR_KEY", &door.key).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        platform::hide(&mut c);
+        match c.spawn() {
+            Ok(mut child) => {
+                if let Some(t) = &together && !t.add(&child) { log::line("the gateway could not be tied to this program"); }
+                let up = tokio::select! {
+                    up = answers(&door) => up,
+                    s = child.wait() => { log::line(&format!("the gateway ended while starting: {s:?}")); false }
+                };
+                if up { log::line(&format!("the gateway answers after {} ms", begun.elapsed().as_millis())); }
+                if let Some(r) = ready.take() { let _ = r.send(up); if !up { return; } }
+                if up { let s = child.wait().await; log::line(&format!("the gateway ended: {s:?}")); } else { let _ = child.kill().await; }
+            }
+            Err(e) => { log::line(&format!("the gateway could not be started: {e}")); if let Some(r) = ready.take() { let _ = r.send(false); return; } }
+        }
+        quick = if begun.elapsed() > Duration::from_secs(60) { 0 } else { quick + 1 };
+        tokio::time::sleep(Duration::from_secs(u64::from(quick.min(6)) * 5)).await;
+    }
+}
+async fn answers(door: &Door) -> bool {
+    let end = Instant::now() + Duration::from_secs(90);
+    while Instant::now() < end {
+        if tokio::time::timeout(Duration::from_secs(10), door.ask("/gw/whoami")).await.ok().flatten().is_some() { return true; }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    false
+}

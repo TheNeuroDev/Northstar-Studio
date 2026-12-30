@@ -41,6 +41,19 @@ try {
     $json = ''; try { $json = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).Serialize($o) } catch { "  $_" }
     Check 'and it can be sent as JSON' ($json -match '"key":"code"' -and $json -match '"ok":true')
 
+    # Which version this is, from either file, whichever came last.
+    Check 'no version file: nothing is claimed' ((Get-Version) -eq '')
+    [IO.File]::WriteAllText("$tmp\VERSION", '$Format:%h %D$'); Check 'nor from a file GitHub has not filled in' ((Get-Version) -eq '')
+    [IO.File]::WriteAllText("$tmp\VERSION", 'abc1234 HEAD -> main, tag: v1.0.0'); Check 'a release says its number' ((Get-Version) -eq 'v1.0.0 (abc1234)')
+    [IO.File]::WriteAllText("$tmp\VERSION", 'abc1234 '); Check 'any other download its commit' ((Get-Version) -eq 'abc1234')
+    [IO.File]::WriteAllText("$tmp\DEPLOYED.txt", "commit 9f8e7d6 on main`r`ndeployed 2026-01-01"); (Get-Item "$tmp\DEPLOYED.txt").LastWriteTime = (Get-Date).AddMinutes(1); Check 'a later deploy its own' ((Get-Version) -eq '9f8e7d6')
+
+    # Code's program is there but its wall didn't hold (gw\engines.ps1 Installed): not "Engine installed", and it says why.
+    $InstalledCache = @{ wall = "Code is off because the agent's wall failed its test." }
+    function Installed { return @{ voice = $false; music = $false; clip = $false; code = $false } }
+    $c = @(Setup-Checks | Where-Object { $_.key -eq 'code' })[0]; Check "a wall that didn't hold: setup doesn't call Code installed, and says why" (-not $c.ok -and $c.how -match 'wall failed its test')
+    function Installed { return @{ voice = $false; music = $false; clip = $false; code = $true } }; $InstalledCache = @{ wall = '' }
+
     # northstar.json keeps what it had.
     New-Item -ItemType Directory -Force $cfgDir | Out-Null
     [IO.File]::WriteAllText("$cfgDir\northstar.json", '{"publicHost":"pc.example.ts.net","brand":{"slug":"mine"}}'); $NorthstarCfg = Get-NorthstarCfg

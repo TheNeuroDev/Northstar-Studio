@@ -46,6 +46,8 @@ if ($Layer -eq 'fast') {
         $bad = 0
         foreach ($f in Get-ChildItem (Join-Path $Repo 'desktop'), (Join-Path $Repo 'scripts'), $PSScriptRoot -Recurse -File -Filter *.ps1) {
             $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
+            # Without a byte-order mark Windows PowerShell reads a script in the PC's own code page: on Chinese or Korean Windows one special character can swallow the quote after it.
+            $b = [IO.File]::ReadAllBytes($f.FullName); $n = 1; if ($b.Length -gt 2 -and $b[0] -ne 0xEF) { foreach ($x in $b) { if ($x -eq 10) { $n++ } elseif ($x -gt 127) { $bad++; Write-Host "  $($f.Name) line $n`: only plain letters in a .ps1 (write [char]0x2026, not the character)"; break } } }
             if ($e) { $bad++; $e | ForEach-Object { Write-Host "  $($f.Name) line $($_.Extent.StartLineNumber): $($_.Message)" } }
         }
         $global:LASTEXITCODE = [int]($bad -gt 0)
@@ -131,6 +133,7 @@ if ($Layer -eq 'fast') {
             'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone|voice_script_e2e.js',
             'Studio top bar: mode tabs never run into the pills, phone to wide desktop|topbar_fit_e2e.js',
             'Studio welcome: every mode names its model and its line fits the canvas|studio_hero_e2e.js',
+            'Studio: every tab says whether its own model is loaded, example prompts and Random show whole|studio_status_e2e.js',
             'Gallery viewer: page behind stays still, whole picture with details under it|viewer_scroll_e2e.js',
             'Studio card titles and labels stay on one line in a narrow composer|studio_titles_e2e.js',
             'Layouts: phone, tablet (half-screen window), desktop, and the Size setting|tablet_layout_e2e.js',
