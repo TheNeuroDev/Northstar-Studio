@@ -2,6 +2,7 @@
 
 One line per push, newest first. AI assistants: read this to see what changed since you last looked (see `AGENTS.md` section 18).
 
+- 2026-12-29: A model whose files take longer than 30 minutes to download is now switched on when the last one is in. Finished files were forgotten after 30 minutes, so the download ended and nothing happened.
 - 2026-12-29: Picture, edit, video and upscale models picked in setup now run on a fresh install: the image engine starts without a `preload` line in `models.json`, and `Install.cmd` gets the stable-diffusion.cpp release Northstar works with (`master-1117-0d71f96`). Releases from 2026-11-24 on dropped the calls that load a picked model and upscale; with one of those, Northstar says what to do.
 - 2026-12-29: Starting Voice, Music or Chat no longer stops a picture, video, song or clip that is still being made: the new job waits ("Waiting for the GPU."), starts by itself afterwards, and only **Run now instead** stops the other one. Chat and Code ask first.
 - 2026-12-29: Fix: **Northstar no longer opens plain and empty on a phone.** The page painted before its scripts had fetched your color and data, so for a few seconds it showed the built-in colors, "Connecting" and an empty gallery. The gateway now sends your color and the page's settings inside the page, and a star in your color on the star field stands in for it until the status and the open view's own list (gallery, chats or projects) are in. A computer that doesn't answer, or a slow list, never keeps it up for more than 8 seconds. New `tests\page_start_e2e.js`.

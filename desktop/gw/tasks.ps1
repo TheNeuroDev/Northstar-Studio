@@ -56,11 +56,21 @@ function Http-Error($r) {
     return "HTTP $([int]$r.StatusCode) $body"
 }
 
+# A model of several files is switched on when its last file ends, by counting the files (Use-FinishedModel,
+# Finish-PickerInstall, Finish-AudioPick). So a finished file stays in $Tasks while another one of its pick still downloads.
+function Dl-GroupRuns($t) {
+    if ($t.kind -ne 'model') { return $false }
+    foreach ($k in 'group', 'picker', 'apicker') {
+        $g = [string]$t[$k]
+        if ($g -and @($Tasks.Values | Where-Object { $_.status -eq 'running' -and [string]$_[$k] -eq $g }).Count) { return $true }
+    }
+    return $false
+}
 function Tick-Tasks {
     foreach ($id in @($Tasks.Keys)) {
         $t = $Tasks[$id]
         if ($t.status -ne 'running') {
-            if (((Get-Date) - $t.finished).TotalMinutes -gt 30) { $Tasks.Remove($id) }
+            if (((Get-Date) - $t.finished).TotalMinutes -gt 30 -and -not (Dl-GroupRuns $t)) { $Tasks.Remove($id) }
             continue
         }
         try {
