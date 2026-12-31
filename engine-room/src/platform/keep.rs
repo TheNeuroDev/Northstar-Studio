@@ -2,21 +2,23 @@
 //! this account on this computer can open again. More than one can be used for the same key; the first that opens it counts.
 //!
 //!   windows   Windows' own keeping for the account (DPAPI). Only while the account is signed in: Northstar's task starts before that
-//!   chip      a key inside the computer's security chip (TPM), for this account only. Works before anyone has signed in
-//!   keychain  a Mac's keychain
+//!   chip      a key inside the computer's security chip (TPM), for this account only. Works before anyone has signed in. It hangs on
+//!             nothing that an update changes (no boot measurements), but a cleared or another chip has lost it: never the only way
+//!   keychain  a Mac's keychain. Northstar starts there when its user signs in, and then it is open
 //!   none      Linux, which only the tests use: kept as it is
-pub struct Keeper { pub kind: &'static str, pub seal: fn(&[u8]) -> Result<Vec<u8>, String>, pub open: fn(&[u8]) -> Result<Vec<u8>, String> }
+pub struct Keeper { pub kind: &'static str, /// How many of its locks are kept and tried, the newest first.
+    pub keep: usize, pub seal: fn(&[u8]) -> Result<Vec<u8>, String>, pub open: fn(&[u8]) -> Result<Vec<u8>, String> }
 
 #[cfg(windows)]
-pub const KEEPERS: &[Keeper] = &[Keeper { kind: "windows", seal: windows::seal, open: windows::open }, Keeper { kind: "chip", seal: windows::chip_seal, open: windows::chip_open }];
+pub const KEEPERS: &[Keeper] = &[Keeper { kind: "windows", keep: 4, seal: windows::seal, open: windows::open }, Keeper { kind: "chip", keep: 1, seal: windows::chip_seal, open: windows::chip_open }];
 #[cfg(target_os = "macos")]
-pub const KEEPERS: &[Keeper] = &[Keeper { kind: "keychain", seal: mac::seal, open: mac::open }];
+pub const KEEPERS: &[Keeper] = &[Keeper { kind: "keychain", keep: 4, seal: mac::seal, open: mac::open }];
 #[cfg(not(any(windows, target_os = "macos")))]
-pub const KEEPERS: &[Keeper] = &[Keeper { kind: "none", seal: |b| Ok(b.to_vec()), open: |b| Ok(b.to_vec()) }];
+pub const KEEPERS: &[Keeper] = &[Keeper { kind: "none", keep: 4, seal: |b| Ok(b.to_vec()), open: |b| Ok(b.to_vec()) }];
 
 #[cfg(windows)]
 pub mod windows {
-    use windows::{Win32::{Foundation::{HLOCAL, LocalFree}, Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1}, Cryptography::*, GetSecurityDescriptorLength, OBJECT_SECURITY_INFORMATION, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR}}, core::{HSTRING, Owned, PCWSTR, w}};
+    use windows::{Win32::{Foundation::{HLOCAL, LocalFree}, Security::{ACCESS_ALLOWED_ACE, ACL, Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1}, Cryptography::*, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetSecurityDescriptorDacl, GetSecurityDescriptorLength, GetSecurityDescriptorOwner, OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID}}, core::{BOOL, HSTRING, Owned, PCWSTR, w}};
     type Out = Result<Vec<u8>, String>;
     fn word(e: windows::core::Error) -> String { format!("0x{:08X} {}", e.code().0, e.message()) }
 
@@ -34,38 +36,88 @@ pub mod windows {
     pub fn seal(b: &[u8]) -> Out { dpapi(b, true) }
     pub fn open(b: &[u8]) -> Out { dpapi(b, false) }
 
-    pub fn chip_seal(b: &[u8]) -> Out { with_key(MS_PLATFORM_CRYPTO_PROVIDER, b, true) }
-    pub fn chip_open(b: &[u8]) -> Out { with_key(MS_PLATFORM_CRYPTO_PROVIDER, b, false) }
+    pub fn chip_seal(b: &[u8]) -> Out { seal_with(MS_PLATFORM_CRYPTO_PROVIDER, b) }
+    pub fn chip_open(b: &[u8]) -> Out { open_with(MS_PLATFORM_CRYPTO_PROVIDER, b) }
+    struct Made(Owned<NCRYPT_KEY_HANDLE>, #[allow(dead_code)] Owned<NCRYPT_PROV_HANDLE>); // the key goes first
     /// A key of the computer, not of the account's profile: Windows can use that one before the account has signed in. Who may use it
     /// stands on the key itself: this account and the system. `provider`: the chip, or in the tests Windows' own software.
-    pub fn with_key(provider: PCWSTR, b: &[u8], seal: bool) -> Out {
-        let me = super::super::own_user().ok_or("whose account this is can't be read")?;
+    fn key(provider: PCWSTR, new: bool) -> Result<Made, String> { key_of(provider, new, &super::super::own_user().ok_or("whose account this is can't be read")?) }
+    fn key_of(provider: PCWSTR, new: bool, me: &str) -> Result<Made, String> {
         let name = HSTRING::from(format!("Northstar {me}"));
         unsafe {
             let mut p = Owned::<NCRYPT_PROV_HANDLE>::default();
             NCryptOpenStorageProvider(&mut *p, provider, 0).map_err(word)?;
             let mut k = Owned::<NCRYPT_KEY_HANDLE>::default();
-            let there = NCryptOpenKey(*p, &mut *k, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG | NCRYPT_SILENT_FLAG);
-            if let Err(e) = there {
-                if !seal || e.code() != windows::Win32::Foundation::NTE_BAD_KEYSET { return Err(word(e)); }
-                NCryptCreatePersistedKey(*p, &mut *k, BCRYPT_RSA_ALGORITHM, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG).map_err(word)?;
-                NCryptSetProperty((*k).into(), NCRYPT_LENGTH_PROPERTY, &2048u32.to_ne_bytes(), NCRYPT_FLAGS(0)).map_err(word)?;
-                let mut sd = PSECURITY_DESCRIPTOR::default();
-                ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(format!("D:P(A;;GA;;;{me})(A;;GA;;;SY)")), SDDL_REVISION_1, &mut sd, None).map_err(word)?;
-                let set = NCryptSetProperty((*k).into(), NCRYPT_SECURITY_DESCR_PROPERTY, std::slice::from_raw_parts(sd.0.cast::<u8>(), GetSecurityDescriptorLength(sd) as usize), NCRYPT_FLAGS(DACL_SECURITY_INFORMATION.0));
-                LocalFree(Some(HLOCAL(sd.0)));
-                set.map_err(word)?; // a key that others may use too is not made at all
-                NCryptFinalizeKey(*k, NCRYPT_SILENT_FLAG).map_err(word)?;
-            }
-            let pad = BCRYPT_OAEP_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM, ..Default::default() };
-            let (pad, mut out, mut n) = (Some((&raw const pad).cast()), vec![0u8; 1024], 0u32);
-            let how = NCRYPT_PAD_OAEP_FLAG | NCRYPT_SILENT_FLAG;
-            if seal { NCryptEncrypt(*k, Some(b), pad, Some(&mut out), &mut n, how) } else { NCryptDecrypt(*k, Some(b), pad, Some(&mut out), &mut n, how) }.map_err(word)?;
-            out.truncate(n as usize);
-            Ok(out)
+            if !new { NCryptOpenKey(*p, &mut *k, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG | NCRYPT_SILENT_FLAG).map_err(word)?; return Ok(Made(k, p)); }
+            NCryptCreatePersistedKey(*p, &mut *k, BCRYPT_RSA_ALGORITHM, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG | NCRYPT_OVERWRITE_KEY_FLAG).map_err(word)?;
+            NCryptSetProperty((*k).into(), NCRYPT_LENGTH_PROPERTY, &2048u32.to_ne_bytes(), NCRYPT_FLAGS(0)).map_err(word)?;
+            let sd = Local::from_words(&format!("O:{me}D:P(A;;GA;;;{me})(A;;GA;;;SY)"))?;
+            let bytes = std::slice::from_raw_parts(sd.0.0.cast::<u8>(), GetSecurityDescriptorLength(sd.0) as usize);
+            NCryptSetProperty((*k).into(), NCRYPT_SECURITY_DESCR_PROPERTY, bytes, NCRYPT_FLAGS(DACL_SECURITY_INFORMATION.0)).map_err(word)?;
+            NCryptFinalizeKey(*k, NCRYPT_SILENT_FLAG).map_err(word)?;
+            Ok(Made(k, p))
         }
     }
-    const _: OBJECT_SECURITY_INFORMATION = DACL_SECURITY_INFORMATION;
+    struct Local(PSECURITY_DESCRIPTOR);
+    impl Local { fn from_words(t: &str) -> Result<Local, String> { let mut sd = PSECURITY_DESCRIPTOR::default(); unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(t), SDDL_REVISION_1, &mut sd, None) }.map_err(word)?; Ok(Local(sd)) } }
+    impl Drop for Local { fn drop(&mut self) { unsafe { LocalFree(Some(HLOCAL(self.0.0))); } } }
+    /// Only this account and the system may use the key, and nobody else owns it, who could change that: read back from the key itself.
+    /// Another account could have made one under our name before us.
+    fn only_ours(k: &Made) -> Result<(), String> {
+        let me = super::super::own_user().ok_or("whose account this is can't be read")?;
+        let known = Local::from_words(&format!("D:(A;;GA;;;{me})(A;;GA;;;SY)(A;;GA;;;BA)"))?; // the three accounts, to compare with
+        unsafe {
+            let sids = |sd: PSECURITY_DESCRIPTOR| -> Result<Vec<PSID>, String> {
+                let (mut there, mut given, mut acl) = (BOOL(0), BOOL(0), std::ptr::null_mut::<ACL>());
+                GetSecurityDescriptorDacl(sd, &mut there, &mut acl, &mut given).map_err(word)?;
+                if !there.as_bool() || acl.is_null() { return Err("everybody may use the key".into()); }
+                let mut l = Vec::new();
+                for i in 0..u32::from((*acl).AceCount) {
+                    let mut a = std::ptr::null_mut();
+                    GetAce(acl, i, &mut a).map_err(word)?;
+                    let a = a.cast::<ACCESS_ALLOWED_ACE>();
+                    if (*a).Header.AceType != 0 { return Err("the key has a rule of another kind".into()); }
+                    l.push(PSID((&raw mut (*a).SidStart).cast()));
+                }
+                Ok(l)
+            };
+            let known = sids(known.0)?;
+            let (us, mut buf, mut n) = (known.get(..2).unwrap_or_default(), vec![0u64; 512], 0u32); // u64: a security descriptor wants to be aligned
+            let b = std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), 4096);
+            NCryptGetProperty((*k.0).into(), NCRYPT_SECURITY_DESCR_PROPERTY, Some(b), &mut n, OBJECT_SECURITY_INFORMATION(DACL_SECURITY_INFORMATION.0 | OWNER_SECURITY_INFORMATION.0)).map_err(|e| format!("who may use the key can't be read: {}", word(e)))?;
+            let sd = PSECURITY_DESCRIPTOR(buf.as_mut_ptr().cast());
+            let l = sids(sd)?;
+            if l.is_empty() || !l.iter().all(|s| us.iter().any(|u| EqualSid(*s, *u).is_ok())) { return Err("another account may use the key".into()); }
+            let (mut owner, mut given) = (PSID::default(), BOOL(0));
+            GetSecurityDescriptorOwner(sd, &mut owner, &mut given).map_err(word)?;
+            if owner.is_invalid() || !known.iter().any(|u| EqualSid(owner, *u).is_ok()) { return Err("the key belongs to another account".into()); }
+            Ok(())
+        }
+    }
+    fn turn(k: &Made, b: &[u8], seal: bool) -> Out {
+        let pad = BCRYPT_OAEP_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM, ..Default::default() };
+        let (pad, mut out, mut n) = (Some((&raw const pad).cast()), vec![0u8; 1024], 0u32);
+        let how = NCRYPT_PAD_OAEP_FLAG | NCRYPT_SILENT_FLAG;
+        unsafe { if seal { NCryptEncrypt(*k.0, Some(b), pad, Some(&mut out), &mut n, how) } else { NCryptDecrypt(*k.0, Some(b), pad, Some(&mut out), &mut n, how) } }.map_err(word)?;
+        out.truncate(n as usize);
+        Ok(out)
+    }
+    pub fn open_with(provider: PCWSTR, b: &[u8]) -> Out { turn(&key(provider, false)?, b, false) }
+    /// With the key that is there, when it is ours alone and still works both ways: sealing alone also works with one that the chip has
+    /// lost. Otherwise with a new one in its place. Tried once: a chip that is asked wrongly again and again locks itself for hours.
+    pub fn seal_with(provider: PCWSTR, b: &[u8]) -> Out {
+        let with = |k: Made| { only_ours(&k)?; let s = turn(&k, b, true)?; if turn(&k, &s, false)? == b { Ok(s) } else { Err("it gave something else back".to_string()) } };
+        key(provider, false).and_then(with).or_else(|_| key(provider, true).and_then(with))
+    }
+    /// What another account would try: the key of this one, by its name.
+    #[cfg(test)]
+    pub fn open_as_other(provider: PCWSTR, whose: &str, b: &[u8]) -> Out { turn(&key_of(provider, false, whose)?, b, false) }
+    /// For the test of a key that somebody else had made under our name.
+    #[cfg(test)]
+    pub fn open_to_all(provider: PCWSTR) {
+        let sd = Local::from_words("D:P(A;;GA;;;WD)").unwrap();
+        unsafe { NCryptSetProperty((*key(provider, true).unwrap().0).into(), NCRYPT_SECURITY_DESCR_PROPERTY, std::slice::from_raw_parts(sd.0.0.cast::<u8>(), GetSecurityDescriptorLength(sd.0) as usize), NCRYPT_FLAGS(DACL_SECURITY_INFORMATION.0)).unwrap(); }
+    }
 }
 
 #[cfg(target_os = "macos")]

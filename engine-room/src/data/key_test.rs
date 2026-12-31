@@ -180,28 +180,87 @@ fn a_key_file_that_was_cut_off_anywhere_loses_nothing() {
     no_halves(&h.0.join("Data")).unwrap();
     assert!(list(&h.0.join("Data")).unwrap().iter().all(|p| p.extension().is_none_or(|e| e != "half")));
 }
-/// A lock that the system couldn't give when the store was made comes the next day, and one that opens is not made twice.
+/// A lock that the system couldn't give when the store was made comes later, and one that opens is not made twice.
 #[test]
-fn a_missing_lock_is_made_later() {
+fn a_missing_or_dead_lock_is_made_again() {
     let h = home();
     store(&h);
-    let n = file(&h, FILES[0])["locks"].as_array().unwrap().len();
-    h.open().daily().unwrap();
-    assert_eq!(file(&h, FILES[0])["locks"].as_array().unwrap().len(), n, "one of each kind");
-    assert_eq!(key::ways(&h.places()).unwrap().iter().filter(|w| w.1).count(), n);
-    let d = h.open(); // it runs, and then the lock is of no use any more
+    let locks = |h: &Home| file(h, FILES[0])["locks"].as_array().unwrap().len();
+    let n = locks(&h);
+    let d = h.open();
+    d.upkeep().unwrap();
+    assert!(locks(&h) == n && d.notices().is_empty(), "one of each kind");
+    assert_eq!(key::ways(&h.places()).unwrap().iter().filter(|w| w.1 == "yes").count(), n);
+    // It runs, and then the lock is of no use any more: a cleared chip, a new password from an administrator.
     elsewhere(&h);
-    d.daily().unwrap();
+    d.upkeep().unwrap();
+    assert!(d.notices().len() == n && d.notices()[0].contains("Nothing is lost"), "{:?}", d.notices());
+    d.upkeep().unwrap();
+    assert_eq!(d.notices().len(), n);
     drop(d);
     assert_eq!(said(&h), Some(json!(SAID)));
+    // It never grows without end.
+    for _ in 0..6 { let d = h.open(); elsewhere(&h); d.upkeep().unwrap(); }
+    assert!(locks(&h) <= 5, "{}", locks(&h));
+    // Both key files gone while it runs: it says so, and makes no other one.
+    let d = h.open();
+    for f in FILES { std::fs::remove_file(h.0.join(f)).unwrap(); }
+    d.upkeep().unwrap();
+    assert!(d.notices()[0].contains("key file") && FILES.iter().all(|f| !h.0.join(f).exists()));
 }
-/// GitHub's Windows has no security chip. The same calls, with Windows' own software in the chip's place.
+/// A store that has no copy of its database yet, and one whose only database was put aside as damaged.
+#[test]
+fn a_lone_database_counts_and_so_does_a_damaged_one() {
+    let h = home();
+    store(&h);
+    std::fs::remove_dir_all(h.0.join("Data/backups")).unwrap();
+    std::fs::remove_file(h.0.join(FILES[0])).unwrap();
+    let no = |h: &Home| Data::open(h.places()).err().is_some_and(|e| e.0.contains("missing or broken")) && !h.0.join(FILES[0]).exists();
+    assert!(no(&h));
+    std::fs::rename(h.0.join("Data/northstar.db"), h.0.join("Data/northstar.damaged-1.db")).unwrap();
+    assert!(no(&h));
+}
+/// A lock that gives a key, but another store's: it is not taken, whatever the database looks like.
+#[test]
+fn a_lock_with_another_key_in_it_opens_nothing() {
+    let (h, other) = (home(), home());
+    store(&h);
+    store(&other);
+    let theirs = file(&other, FILES[0])["locks"].clone();
+    for f in FILES { let mut v = file(&h, f); v["locks"] = theirs.clone(); h.write(f, v.to_string()); }
+    assert!(shut_out(&h).contains("another key"));
+}
+/// Neither the content's hash nor its first letters: whoever has the same picture could look whether it is here.
+#[test]
+fn a_file_name_tells_nothing_about_what_is_in_it() {
+    let h = home();
+    let d = h.open();
+    let raw = vec![9u8; 5000];
+    let hash = crate::sha256_hex(&raw);
+    d.save_chat(json!({ "id": "c_names0001", "messages": [{ "images": [format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &raw))] }] }).to_string().as_bytes()).unwrap();
+    d.set_aside("x.json", &raw).unwrap();
+    let mut n = 0;
+    for dir in ["attachments", "unreadable"] { for p in list(&h.0.join("Data").join(dir)).unwrap() { for f in if p.is_dir() { list(&p).unwrap() } else { vec![p] } { n += 1; assert!(!f.display().to_string().contains(&hash[..8]) && std::fs::read(&f).unwrap().len() == raw.len() + crate::seal::MORE, "{f:?}"); } } }
+    assert_eq!(n, 2);
+}
+/// GitHub's Windows has no security chip: the same calls, with Windows' own software in the chip's place.
 #[cfg(windows)]
 #[test]
-fn the_way_of_the_chip_works() {
-    use crate::platform::keep::windows::with_key;
+#[ignore = "one at a time, and with accounts of its own: tests\\data_key_test.ps1 runs it"]
+fn the_way_of_the_chip() {
+    use crate::platform::{keep::windows::{open_as_other, open_to_all, open_with, seal_with}, own_user};
     let soft = windows::Win32::Security::Cryptography::MS_KEY_STORAGE_PROVIDER;
-    let b = with_key(soft, &[7; 32], true).unwrap();
-    assert_eq!(with_key(soft, &b, false).unwrap(), [7; 32]);
-    assert!(b.len() == 256 && with_key(soft, &[7; 256], false).is_err());
+    let file = std::path::PathBuf::from(std::env::var("NS_CHIP_FILE").unwrap());
+    let owner = file.with_extension("owner");
+    match std::env::var("NS_CHIP").unwrap().as_str() {
+        "seal" => { std::fs::write(file, seal_with(soft, &[7; 32]).unwrap()).unwrap(); std::fs::write(owner, own_user().unwrap()).unwrap(); }
+        "open" => assert_eq!(open_with(soft, &std::fs::read(file).unwrap()).unwrap(), [7; 32]),
+        "refused" => println!("refused: {}", open_with(soft, &std::fs::read(file).unwrap()).unwrap_err()),
+        "seal-as-owner" => println!("refused: {}", open_as_other(soft, &std::fs::read_to_string(owner).unwrap(), &std::fs::read(file).unwrap()).unwrap_err()),
+        // Somebody made a key under our name that everybody may use: it is replaced, not used.
+        "foreign" => { open_to_all(soft); let b = seal_with(soft, &[7; 32]).unwrap(); assert_eq!(open_with(soft, &b).unwrap(), [7; 32]); std::fs::write(file, b).unwrap(); }
+        // What a cleared chip leaves behind: a lock that no key opens any more. Sealing again makes a new one.
+        "lost" => { open_to_all(soft); /* a new key under the old name */ assert!(open_with(soft, &std::fs::read(&file).unwrap()).is_err()); std::fs::write(file, seal_with(soft, &[7; 32]).unwrap()).unwrap(); }
+        x => panic!("{x}"),
+    }
 }

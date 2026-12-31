@@ -103,7 +103,7 @@ fn json(v: &serde_json::Value) -> Response<Body> { files::answer(StatusCode::OK,
 /// The new addresses. Those of a paired helper (1.1) are 404 for everyone until then.
 fn own(_: &Door, method: &Method, path: &str) -> Response<Body> {
     match (method.as_str(), path) {
-        ("GET", "/api/v1/version") => json(&serde_json::json!({ "version": VERSION, "commit": COMMIT })),
+        ("GET", "/api/v1/version") => json(&serde_json::json!({ "version": VERSION, "commit": COMMIT, "store": data::OFF.get() })), // null, or why the store isn't used
         _ => files::problem(404, "not found"),
     }
 }
@@ -153,7 +153,7 @@ fn data_command() -> ExitCode {
         Do::Code => recovery_code(&places),
         Do::Recover => recover(&places),
         Do::Out(file, to) => data::Data::open(places).and_then(|d| match d.read_sealed(&file)? { Some(b) => { data::at(&to, std::fs::File::create_new(&to).and_then(|mut f| std::io::Write::write_all(&mut f, &b)))?; Ok((format!("A readable copy is in {}.", to.display()), true)) } None => Err(data::Fault(format!("{file} is not there"))) }),
-        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((format!("{:#}\n{}{}", d.counts()?, data::key::ways(&d.places)?.iter().map(|(k, o)| format!("opens with {k}: {}\n", if *o { "yes" } else { "no" })).collect::<String>(), lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
+        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; d.upkeep()?; Ok((format!("{:#}\n{}{}", d.counts()?, data::key::ways(&d.places)?.iter().map(|(k, o)| format!("opens with {k}: {o}\n")).collect::<String>(), lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }
 }
@@ -203,7 +203,7 @@ fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, St
     let open = |p: data::Places| data::Data::open(p).and_then(|d| { if a.data.is_none() { d.read_settings(true)?; if !data::import::done(&d)? { return Err(data::Fault("your data has not been moved into the store yet (northstar data import)".into())); } } d.begin()?; Ok(Arc::new(d)) });
     let wanted = a.data.is_none() && a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new");
     if !wanted && (a.data.is_none() || a.beside.is_none()) { return Ok(None); }
-    let no = |e: &dyn std::fmt::Display| { log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); Ok(None) };
+    let no = |e: &dyn std::fmt::Display| { let _ = data::OFF.set(e.to_string()); log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); Ok(None) };
     let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
     let places = match s.places() { Ok(p) => p, Err(e) => return if wanted { no(&e) } else { Err(e) } };
     if wanted && !places.data.join("northstar.db").exists() && !places.data.join("backups").exists() { return no(&"your data has not been moved into the store yet (northstar data import)"); }
@@ -211,9 +211,22 @@ fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, St
         Some(to) => { log::line(&format!("a test copy with its own data in {}", to.display())); open(places.copy(to)).map(Some).map_err(|e| e.0) }
         None => match open(places) {
             Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); if let Some(m) = mended { d.notice(m); } Ok(Some(d)) }
-            Err(e) => no(&e),
+            Err(e) => { if data::key::is_locked(&e) { tokio::spawn(after_sign_in(s.root.clone())); } no(&e) }
         },
     }
+}
+/// The key is with Windows' own keeping only, and nobody has signed in yet. A program that was started before can't open it even
+/// afterwards, so Northstar's task has to start once more. Once for each time that this account signs in, and never for one that was there
+/// already: if it is locked all the same, starting again helps nothing.
+async fn after_sign_in(root: PathBuf) {
+    let look = || async { tokio::task::spawn_blocking(platform::sign_ins).await.unwrap_or_default() };
+    let known = look().await;
+    loop {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        if look().await.iter().any(|i| !known.contains(i)) { break; }
+    }
+    log::line("you have signed in: starting again, to open the store");
+    if let Err(e) = gateway::start_again(&root) { log::line(&format!("Northstar could not start again: {e}")); }
 }
 /// Old files that could not be written at once, and once a day what is due.
 async fn look_after(d: Arc<data::Data>) {
@@ -222,8 +235,8 @@ async fn look_after(d: Arc<data::Data>) {
         tokio::time::sleep(Duration::from_secs(60)).await;
         minutes += 1;
         let d = d.clone();
-        let day = minutes.is_multiple_of(1440);
-        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || if day { d.daily() } else { d.write_old() }).await { log::line(&format!("the store: {e}")); }
+        let (day, first) = (minutes.is_multiple_of(1440), minutes == 1);
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || { if day { d.daily() } else { d.write_old() }?; if day || first { d.upkeep() } else { Ok(()) } }).await { log::line(&format!("the store: {e}")); }
     }
 }
 async fn run(a: Args) -> Result<(), String> {

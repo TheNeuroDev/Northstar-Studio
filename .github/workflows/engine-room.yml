@@ -94,7 +94,12 @@ jobs:
       - name: Who can open the store
         if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_key_test.ps1 -Exe ..\built\northstar.exe; exit $LASTEXITCODE
+        run: |
+          $unit = Get-ChildItem target\debug -Recurse -Filter 'northstar-*.exe' | Sort-Object LastWriteTime | Where-Object { (& $_.FullName --list 2>$null) -match 'the_way_of_the_chip' } | Select-Object -Last 1
+          if (-not $unit) { 'the program with its own tests was not found'; exit 1 }; $bad = 0
+          "== data_key_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_key_test.ps1 -Exe ..\built\northstar.exe -Unit $unit.FullName; if ($LASTEXITCODE) { $bad++ }
+          "== data_signin_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_signin_test.ps1 -Exe ..\built\northstar.exe; if ($LASTEXITCODE) { $bad++ }
+          exit $bad
 
       # The way back from every state it can start in: 42 of them, each with something new on both sides.
       - name: The way back from every state
