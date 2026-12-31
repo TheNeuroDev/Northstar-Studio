@@ -313,8 +313,9 @@ pub fn hide(c: &mut tokio::process::Command) { c.creation_flags(0x0800_0000); } 
 pub fn wait_for_end(pid: u32) {
     if let Ok(h) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } { let h = Owned(h); unsafe { WaitForSingleObject(h.0, INFINITE); } }
 }
-/// A link or junction: it could lead out of a folder.
-pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
+/// A link or junction: it could lead out of a folder. A file that OneDrive keeps carries the same mark (0x400) and is none: what lies in
+/// such a folder would stay out of an export, without a word.
+pub fn is_link(m: &std::fs::Metadata) -> bool { m.file_type().is_symlink() }
 /// Which program is connected to which address, also on this computer.
 pub fn peers() -> Vec<(u32, IpAddr)> {
     let four = table(AF_INET.0 as u32).map(|t| rows::<MIB_TCPROW_OWNER_PID>(&t)).unwrap_or_default();
@@ -459,6 +460,17 @@ mod tests {
         let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
         let _c = std::net::TcpStream::connect(l.local_addr().expect("its address")).expect("connected");
         assert!(peers().contains(&(std::process::id(), IpAddr::from([127, 0, 0, 1]))));
+    }
+    #[test]
+    fn a_junction_is_a_link_and_a_folder_is_none() {
+        let d = std::env::temp_dir().join(format!("ns-link-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("there")).unwrap();
+        assert!(std::process::Command::new("cmd.exe").args(["/d", "/c", "mklink", "/J"]).arg(d.join("way")).arg(d.join("there")).stdout(std::process::Stdio::null()).status().unwrap().success());
+        let is = |n: &str| is_link(&std::fs::symlink_metadata(d.join(n)).unwrap());
+        assert!(is("way") && !is("there"));
+        std::fs::remove_dir(d.join("way")).unwrap();
+        assert!(d.join("there").is_dir());
+        let _ = std::fs::remove_dir_all(d);
     }
     #[test]
     fn staying_awake_works_or_says_no() { drop(Awake::new("a test")); let _ = adapters(); }
