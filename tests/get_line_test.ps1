@@ -141,6 +141,10 @@ $page = Wait-For { try { $null = Invoke-RestMethod "$url/gw/status" -TimeoutSec 
 $shut = $win.WaitForExit(120000); $tShut = $t.Elapsed.TotalSeconds
 "    MEASURED: from Enter to the page answering: $([Math]::Round($tPage, 1)) s; to the terminal closed: $([Math]::Round($tShut, 1)) s"
 Check 'the page answers, and the terminal closes by itself' ($page -and $shut)
+if (-not $page) {   # why: what the installer and the gateway wrote
+    Get-ChildItem $env:TEMP -Filter 'northstar-install-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { Get-Content $_.FullName -Tail 60 }
+    Get-Content "$eng\logs\gateway.log" -Tail 30 -ErrorAction SilentlyContinue; Get-ChildItem "$eng\install" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 3 -ErrorAction SilentlyContinue }; exit 1
+}
 $s1 = (Invoke-RestMethod "$url/gw/status").install
 Check 'only Chat''s engine downloads by itself' ((@($s1.parts | ForEach-Object { $_.key }) -join '') -eq 'llm' -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $($s1 | ConvertTo-Json -Compress -Depth 4)"
 $set = Invoke-RestMethod "$url/gw/setup"
