@@ -45,9 +45,9 @@ export default async function make(box, { go, today }) {
   // browsers do for this by themselves ends at the top of the page, and an iPhone doesn't do it at all.) aim: where a jump goes meanwhile.
   let over = null, held = null, y = 0, aim = 0;
   const seen = n => { if (!n || !page.contains(n) || !n.checkVisibility()) return false; const r = n.getBoundingClientRect(), b = box.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; };
-  function hold() { if (box.hidden) return; const b = box.getBoundingClientRect(); held = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); y = held ? top(held) : 0; }
+  function hold() { if (box.hidden) return; const b = box.getBoundingClientRect(), n = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); if (n !== held || n && Math.abs(top(n) - y) >= 1) { held = n; y = n ? top(n) : 0; } }
   box.style.overflowAnchor = 'none';
-  new ResizeObserver(() => { if (box.hidden) return; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(top(held) - y) >= 1) box.scrollTop += top(held) - y; hold(); mark(); }).observe(page);
+  new ResizeObserver(() => { if (box.hidden) return; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(top(held) - y) >= .5) box.scrollTop += top(held) - y; hold(); mark(); }).observe(page);
   box.addEventListener('scroll', () => { hold(); mark(); }, { passive: true });
   page.addEventListener('pointerover', e => { over = e.pointerType === 'mouse' ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', hold);
   const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
