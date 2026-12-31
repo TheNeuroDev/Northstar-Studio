@@ -62,7 +62,7 @@ pub fn stem(file: &str) -> String { let s = file.rsplit_once('.').map_or(file, |
 /// Is this the file that lets a model see pictures, and no model itself?
 pub fn is_eyes(p: &Path) -> bool { p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("mmproj")) || (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gguf")) && gguf::arch(p).as_deref() == Some("clip")) }
 /// The file for pictures that belongs to a model: named after it, or the one beside it that shares the most of its name (16 letters at least).
-fn eyes_of(model: &Path) -> Option<PathBuf> {
+pub(super) fn eyes_of(model: &Path) -> Option<PathBuf> {
     let file = model.file_name()?.to_string_lossy().into_owned();
     let stem = stem(&file).to_lowercase();
     let mut best = (15, None);

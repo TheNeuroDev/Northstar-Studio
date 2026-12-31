@@ -241,6 +241,7 @@ async fn check_half_an_upload_is_cleared_away() {
     assert!(!left.iter().any(|n| n.contains(".upload")) || l["llm"]["files"].to_string().contains("big"), "{left:?} stays, and Manage doesn't list it");
 }
 /// What is asked of the internet when a page only looks at Chat's suggestions, without a press.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn check_looking_at_suggestions_asks_nobody() {
     use std::os::unix::fs::PermissionsExt;

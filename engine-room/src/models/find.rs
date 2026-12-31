@@ -20,7 +20,7 @@ use super::{Order, config, fit::{self, Fits, Room, Runs, Stages}, is_here, place
 use crate::{data::{downloads::Part, json, read_file}, fetch::net::{Fail, Net}, files, log, platform};
 use serde_json::{Map, Value, json};
 use site::{Get, Place, Repo, Site};
-use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}}, time::{Duration, Instant}};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}}, time::{Duration, Instant}};
 
 const GB: f64 = 1_073_741_824.0;
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -60,7 +60,7 @@ fn tenth(bytes: u64) -> f64 { (bytes as f64 / GB * 10.0).round() / 10.0 }
 
 struct Kept { at: Instant, place: Option<Place>, families: Vec<Value>, picks: Vec<Pick>, error: String, whole: bool }
 impl Kept { fn fresh(&self) -> bool { self.at.elapsed() < if self.whole { DAY } else { HALF } } }
-struct Rated { at: Instant, list: Option<std::time::SystemTime>, system: Value, models: Vec<language::Model>, asked: HashSet<String> }
+struct Rated { at: Instant, list: Option<std::time::SystemTime>, system: Value, models: Vec<language::Model> }
 
 type Free = Box<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
 type Rooms = Box<dyn Fn(&str) -> Option<Room> + Send + Sync>;
@@ -255,36 +255,15 @@ impl Finder {
             let open = open::Open::new(&self.studio());
             let (room, rule) = (self.chat_room(), self.rule);
             let read = async { let b = language::ask(&self.root, &exe, &use_, room).await?; tokio::task::spawn_blocking(move || language::read(&b, room, rule, &open)).await.map_err(|e| e.to_string())? };
-            match read.await { Ok((system, models)) => if let Ok(mut r) = self.rated.lock() { r.insert(use_.clone(), Rated { at: Instant::now(), list: stamp, system, models, asked: HashSet::new() }); }, Err(e) => return no(500, e) }
+            match read.await { Ok((system, models)) => if let Ok(mut r) = self.rated.lock() { r.insert(use_.clone(), Rated { at: Instant::now(), list: stamp, system, models }); }, Err(e) => return no(500, e) }
         }
         let want = self.open_first();
-        self.sizes(&use_, want).await;
         let listed = if language::own_list() { None } else { stamp }.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| platform::local(d.as_millis() as i64)).map_or_else(String::new, |l| format!("{:04}-{:02}-{:02}", l.year, l.month, l.day));
         let Ok(r) = self.rated.lock() else { return no(500, "The list of models can't be read.") };
         let Some(r) = r.get(&use_) else { return no(500, "The list of models can't be read.") };
         let mut l: Vec<&language::Model> = r.models.iter().collect();
         l.sort_by_key(|m| open::first(m.open, want)); // within each: llmfit's own order, the best first
         (200, json!({ "installed": true, "listed": listed, "weekly": language::weekly(&self.root), "system": r.system, "models": l.into_iter().map(|m| &m.shown).collect::<Vec<_>>(), "open_first": want }))
-    }
-    /// The first few suggestions get the size of their download, and with it a label from the real size. Ten seconds at most: without
-    /// internet the list comes all the same.
-    async fn sizes(&self, use_: &str, want: bool) {
-        const FEW: usize = 6;
-        let ask: Vec<language::Model> = {
-            let Ok(mut r) = self.rated.lock() else { return };
-            let Some(r) = r.get_mut(use_) else { return };
-            let mut l: Vec<&language::Model> = r.models.iter().filter(|m| m.runs() != Runs::No.word()).collect();
-            l.sort_by_key(|m| open::first(m.open, want));
-            l.into_iter().take(FEW).filter(|m| r.asked.insert(json::text(m.shown.get("name")).into())).cloned().collect()
-        };
-        if ask.is_empty() { return; }
-        let site = Site::new(Place::HuggingFace, self.get.clone(), tokio::time::Instant::now() + Duration::from_secs(10));
-        let found = site::all(ask.iter().map(|m| { let site = &site; async move {
-            for r in m.repos.iter().take(3) { if let Ok(r) = site.repo(r).await { let b: u64 = language::choose(&r.files, &m.quant).iter().map(|f| f.bytes).sum(); if b > 0 { return Some((b, language::eyes(&r.files).map_or(0, |f| f.bytes))); } } }
-            None
-        } })).await;
-        let Ok(mut r) = self.rated.lock() else { return };
-        for (m, b) in ask.iter().zip(found) { if let Some(b) = b && let Some(x) = r.get_mut(use_).and_then(|r| r.models.iter_mut().find(|x| x.shown.get("name") == m.shown.get("name"))) { x.suit(self.chat_room(), self.rule, Some(b)); } }
     }
     /// POST /gw/models/fit/catalog: llmfit's newest list of models (its releases lag behind it). How many are in it.
     pub async fn get_list(&self) -> Result<usize, (u16, String)> {

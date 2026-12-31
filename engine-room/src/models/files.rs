@@ -1,6 +1,6 @@
 //! The model files on this computer, for Manage: which there are, what uses each, how much room everything takes; and rename, delete, use
 //! and bring your own. Answers the addresses of the page of before (/gw/models...). Folders are walked beside the requests, never in one.
-use super::{beside, config::{self, is_eyes, same, stem}, done, folder, gguf, place};
+use super::{beside, config::{self, is_eyes, same, stem}, done, fit::{self, Room}, folder, gguf, place};
 use crate::{Door, data::{Data, json, list, ms}, engines::{card::Card, inside, routes::say, spec::{self, Models}}, fetch::{Fetch, routes::{ENDS, safe_name}, work::looks_right}, files, log, platform};
 use axum::{body::Body, http::{Method, Request, Response}};
 use http_body_util::{BodyExt, Limited};
@@ -16,7 +16,7 @@ type Stamp = (u64, Option<SystemTime>);
 
 /// What was read once and is still true.
 #[derive(Default)]
-pub struct Shelf { eyes: Mutex<HashMap<PathBuf, (Stamp, bool)>>, sizes: Mutex<Option<(Instant, Value, Value)>>, walking: tokio::sync::Mutex<()>, bringing: Mutex<HashSet<String>> }
+pub struct Shelf { eyes: Mutex<HashMap<PathBuf, (Stamp, bool)>>, heads: gguf::Known, sizes: Mutex<Option<(Instant, Value, Value)>>, walking: tokio::sync::Mutex<()>, bringing: Mutex<HashSet<String>> }
 /// One file that is being brought in. Two at once would write into the same half.
 struct Bringing<'a>(&'a Shelf, String);
 impl<'a> Bringing<'a> { fn new(s: &'a Shelf, to: &Path) -> Option<Self> { let k = to.to_string_lossy().to_lowercase(); s.bringing.lock().is_ok_and(|mut l| l.insert(k.clone())).then_some(Bringing(s, k)) } }
@@ -137,7 +137,13 @@ fn roles(c: &Map<String, Value>) -> BTreeMap<String, Vec<String>> {
     add(&text("preloadProfile"), "Preloaded");
     l
 }
-fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf) -> Vec<Value> {
+/// How a chat model runs here, from its own file: the label of the suggestions, for one that is here already.
+fn suits(room: Room, shelf: &Shelf, p: &Path) -> Option<(fit::Runs, String)> {
+    let h = shelf.heads.read(p).ok().filter(|h| !h.layers.is_empty())?;
+    let eyes = config::eyes_of(p).and_then(|e| std::fs::metadata(e).ok()).map_or(0, |m| m.len());
+    fit::contexts(room, &h, eyes).into_iter().find(|c| c.best).map(|c| (c.fits.runs, c.fits.why))
+}
+fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf, room: Option<Room>) -> Vec<Value> {
     let Some(base) = folder(root, kind) else { return Vec::new() };
     let mut l = Vec::new();
     below(&base, &mut |p, m| if p.extension().is_some_and(|e| ENDS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str())) { l.push((p.to_path_buf(), (m.len(), m.modified().ok()))); });
@@ -153,7 +159,9 @@ fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf) -> Vec<Value> {
         let Some(rel) = config::rel(root, kind, p) else { continue };
         // One that somebody copied in has no mark. It counts as whole when no half of it lies beside it.
         let whole = all.iter().all(|p| done(p).exists() || !beside(p, "part").exists()) && (nth.is_none() || all.len() == gguf::parts(&name).len());
-        out.push(json!({ "kind": kind, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": kind == "llm" && shelf.eyes(p, *s), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
+        let eyes = kind == "llm" && shelf.eyes(p, *s);
+        let suits = room.filter(|_| kind == "llm" && !eyes && whole).and_then(|r| suits(r, shelf, p));
+        out.push(json!({ "kind": kind, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": eyes, "runs": suits.as_ref().map(|s| s.0.word()), "why": suits.as_ref().map(|s| s.1.as_str()), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
     }
     out
 }
@@ -202,10 +210,11 @@ async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Res
     let r = root.clone();
     let made = tokio::task::spawn_blocking(move || {
         let uses = Uses::read(&r, &card);
+        let room = Room::of(&card, platform::ram().map_or(0, |r| r.1), "chat");
         let (a, b) = match fresh { Some((_, a, b)) => (a, b), None => { let (a, b) = d.data.as_ref().map_or((json!([]), json!([])), |x| sizes(&r, x)); if let Ok(mut s) = d.shelf.sizes.lock() { *s = Some((Instant::now(), a.clone(), b.clone())); } (a, b) } };
         let at = |k| folder(&r, k).unwrap_or_default();
         let folders: Vec<String> = list(&at("image")).unwrap_or_default().into_iter().filter(|p| p.is_dir()).filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
-        json!({ "llm": { "dir": at("llm").display().to_string(), "files": shown(&r, "llm", &uses, &d.shelf) }, "image": { "dir": at("image").display().to_string(), "folders": folders, "files": shown(&r, "image", &uses, &d.shelf) },
+        json!({ "llm": { "dir": at("llm").display().to_string(), "files": shown(&r, "llm", &uses, &d.shelf, room) }, "image": { "dir": at("image").display().to_string(), "folders": folders, "files": shown(&r, "image", &uses, &d.shelf, None) },
             "free": platform::space(&at("llm")).map(|s| s.1), "storage": a, "engines": b })
     }).await;
     let mut o = match made { Ok(Value::Object(o)) => o, _ => return files::problem(500, "Northstar could not read the model folders.") };

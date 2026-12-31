@@ -30,6 +30,8 @@ const Picker = (() => {
     if (idx.length === 1 && Rank.runs(ok[0]) !== 'well') names[0] = 'Closest fit';
     return idx.map((i, n) => ({ size: names[n], p: ok[i] }));
   }
+  // What still has to be fetched: a text encoder that another model brought is here already.
+  const come = p => typeof p.left === 'number' ? p.left : p.bytes;
   function tags(p, picture, own) {
     const t = [];
     if (own && p.open === true) t.push(['Uncensored', '']);
@@ -74,7 +76,8 @@ const Picker = (() => {
       const link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
       t.append(el('b', null, (size ? size + ' · ' : '') + name), Suggest.label(state, Rank.studioWhy(p, res && res.vram_gb)).box);
       if (about || p.about) t.append(el('small', 'fit-reason', about || p.about));
-      t.append(Suggest.sizeLine(el('small', 'fit-size'), p.bytes, bits)); const tg = tags(p, picture, own); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
+      if (come(p) && come(p) < p.bytes) bits.unshift('the rest is here already');
+      t.append(Suggest.sizeLine(el('small', 'fit-size'), come(p), bits)); const tg = tags(p, picture, own); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
       if (p.disk_ok === false) { t.append(el('small', 'pk-why', 'There is not enough free space on the computer for this one.')); b.dataset.off = 1; b.disabled = true; }
       t.append(link); if (lang) t.append(lang);
       r.append(t, b); return r;
@@ -89,7 +92,7 @@ const Picker = (() => {
       if (!await Suggest.press(p.id, async () => { r = await post(res.install || '/gw/picker/install', language ? { id: p.id, feature, language } : { id: p.id, feature }) || {}; return r.id || ((r.tasks || []).length ? '' : null); })) return;
       UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
       const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the computer.` : '';   // one video profile (gw\picker.ps1)
-      toast((r.id || (r.tasks || []).length ? `Downloading ${name}${p.bytes ? ` (${Suggest.sz(p.bytes)})` : ''}. Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
+      toast((r.id || (r.tasks || []).length ? `Downloading ${name}${come(p) ? ` (${Suggest.sz(come(p))})` : ''}. Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
       if (opts.onStarted) opts.onStarted(name);
     }
     function draw() {

@@ -1,6 +1,4 @@
-//! Independent check of Part 4. Goes into engine-room/src/fetch/check_fetch.rs of a SCRATCH copy, with this line at the end of
-//! src/fetch/tests.rs:   #[path = "check_fetch.rs"] mod check_fetch;
-//! Then: cargo test --bin northstar check_fetch -- --nocapture       Each test says what should hold. One that fails shows the fault.
+//! What the independent check of Part 4 found or tried (Dec 31, 2026). Each test says what has to hold; most of them failed before the repair.
 use super::*;
 fn at_(host_file: &str) -> String { format!("https://models.example/{host_file}") }
 fn piece(kind: &str, file: &str, rel: &str, b: &[u8]) -> Part { Part { kind: kind.into(), rel: rel.into(), ..part(&at_(file), rel, Some(b)) } }
@@ -195,8 +193,11 @@ async fn anything_in_any_order() {
             }
             for (n, b) in [("text.gguf", &text), ("m0.gguf", &bodies[0]), ("m1.gguf", &bodies[1]), ("m2.gguf", &bodies[2]), ("m3.gguf", &bodies[3])] { if let Some(f) = w.file(n) { assert!(f == *b, "round {round}: {n} is not whole after {said:?}"); } }
         }
-        for i in 0..4 { ids[i] = r.add(ask(i)).await; r.f.act(&ids[i], Act::GoOn).await.unwrap(); }
-        for (i, id) in ids.iter().enumerate() { for _ in 0..4000 { let d = r.see(id).await; if d["state"] == "done" { break; } if d["state"] == "failed" { panic!("round {round} {i}: {d} after {said:?}"); } tokio::time::sleep(Duration::from_millis(5)).await; } assert_eq!(r.see(id).await["state"], "done", "round {round} {i} {said:?}"); }
+        for (i, id) in ids.iter_mut().enumerate() { *id = r.add(ask(i)).await; r.f.act(id, Act::GoOn).await.unwrap(); }
+        for (i, id) in ids.iter().enumerate() { for _ in 0..4000 {
+            let d = r.see(id).await;
+            if d["state"] == "done" { break; }
+            if d["state"] == "failed" { panic!("round {round} {i}: {d} after {said:?}"); } tokio::time::sleep(Duration::from_millis(5)).await; } assert_eq!(r.see(id).await["state"], "done", "round {round} {i} {said:?}"); }
         assert!(w.file("text.gguf").as_ref() == Some(&text) && (0..4).all(|i| w.file(&format!("m{i}.gguf")).as_ref() == Some(&bodies[i])), "round {round}: something is missing after {said:?}, {:?}", w.names());
         assert!(!w.names().iter().any(|n| n.ends_with(".part")), "{:?}", w.names());
     }
