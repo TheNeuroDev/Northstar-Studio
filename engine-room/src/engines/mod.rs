@@ -5,6 +5,7 @@ pub mod card;
 pub mod inside;
 pub mod keeper;
 pub mod old;
+pub mod parts;
 pub mod plan;
 pub mod power;
 pub mod routes;

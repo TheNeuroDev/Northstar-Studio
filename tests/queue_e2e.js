@@ -142,8 +142,25 @@ function gateway(G) {
     await page.click('#sendBtn');
     ok('a model that is refused at once: the reason, not "Loading" for ever', await shows(/^error: Couldn't load .*newer than the engine/), await bar());
     ok('and it is not loaded again for that', await page.waitForTimeout(3500).then(() => G.uses.length) === n + 1, G.uses.slice(n));
+    await page.evaluate(() => Chat.unqueue());
     G.use = null; G.st = {}; await page.evaluate(() => { V.load = null; goView('studio'); }); await page.evaluate(() => refreshStatus());
     await page.evaluate(() => { S.pending = null; renderEngine(); });
+
+    // An engine that is still being installed: a song waits in the line for it, Chat asks again by itself, and one that was left out offers itself.
+    const part = (key, label, state) => ({ parts: [{ key, label, state, text: 'ACE-Step', done: 1e9, total: 4e9, error: '', again: 'page' }], ready: 1 });
+    G.line = [{ id: 'j_aaaaaaaaaaaaaaaaaaa3', kind: 'music', title: 'calm' }]; G.st = { answering: 0, install: part('music', 'Music', 'running') };
+    await page.evaluate(() => { S.jobs.clear(); S.tasks.clear(); return refreshStatus().then(() => addTask('j_aaaaaaaaaaaaaaaaaaa3', 'music', 'Composing', 'calm')); });
+    ok('a song in line says which engine it waits for', await until(() => /In line.*until Music is installed/.test(document.querySelector('#hudText').textContent)), await page.textContent('#hudText'));
+    G.line = []; G.uses = []; G.st = { engine: 'off', ready: false, llm: false, answering: 0, running: [], busy: 0, install: part('llm', 'Chat', 'running') };
+    G.use = () => [{ error: 'installing', part: 'llm' }, 409];
+    await page.evaluate(() => { S.tasks.clear(); goView('chat'); }); await page.evaluate(() => refreshStatus());
+    await page.fill('#chatInput', 'and now?'); await page.click('#sendBtn');
+    ok('Chat shows how far its engine is', await shows(/Chat is being installed: ACE-Step .* \(25%\)\. Your message goes out when it is ready/), await bar());
+    ok('and asks again until it is in', (await came(() => G.uses.length > 1) || await came(() => G.uses.length > 1)) && G.uses.slice(1).every(u => u.again && !u.force), G.uses);
+    G.st = { ...G.st, install: null, installed: { llm: false } }; const asked = await page.evaluate(() => refreshStatus()).then(() => G.uses.length);
+    ok('Chat that was left out offers to be added', await shows(/Add it/), await bar());
+    await page.waitForTimeout(3200); ok('and nothing is asked for meanwhile', G.uses.length <= asked + 1, G.uses.length - asked);
+    G.use = null; G.st = {}; await page.evaluate(() => { V.load = null; Chat.unqueue(); goView('studio'); }); await page.evaluate(() => refreshStatus());
 
     const est = await page.evaluate(() => { S.gallery = [{ id: '1', job: 'a', kind: 'video', mode: 'clip', ms: 9e6, width: 1024, height: 1024 }, { id: '2', job: 'b', kind: 'video', ms: 6e4, width: 1024, height: 1024, frames: 49, steps: 20 }];
       const both = estimate('video'); S.gallery.shift(); return [both, estimate('video')]; });

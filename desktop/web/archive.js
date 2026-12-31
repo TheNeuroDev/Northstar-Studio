@@ -24,9 +24,10 @@ function frameOn(ar) { stageAR = ar || 1; canvas.classList.add('has-frame'); can
 function stopStageMedia() { finalVid.pause(); finalVid.classList.remove('on'); for (const a of $$('#audioStage audio')) a.pause(); }
 
 // Why something in the line has not begun yet.
-function waitWord(n, state) {
-  const st = S.st || {};
+function waitWord(n, state, kind) {
+  const st = S.st || {}, part = Install.part(kind === 'voice' || kind === 'music' ? kind : 'image');
   if (state === 'loading') return '<strong>Loading its model</strong>';
+  if (part && part.state !== 'failed') return `<strong>In line</strong> · until ${part.label} is installed`;
   if (n > 0) return `<strong>In line</strong> · ${n} ahead`;
   if (st.parked) return '<strong>Paused</strong> · you freed the graphics card';
   if ((st.holds || []).length) return '<strong>In line</strong> · after the ' + ({ clip: 'clips', mesh: '3D model', cad: '3D model' }[st.holds[0]] || 'work') + ' being made';
@@ -44,7 +45,7 @@ function showProgress(w) {
     frameOn(j.body.width / j.body.height);
     $('#ph').style.display = '';
     finalImg.classList.remove('on', 'instant'); finalImg.style.opacity = 0;
-    if (j.status === 'queued') label = lineOn() ? waitWord(j.queue, j.state) : j.queue > 0 ? `<strong>Queued</strong> · ${j.queue} ahead` : '<strong>Starting</strong>';
+    if (j.status === 'queued') label = lineOn() ? waitWord(j.queue, j.state, j.kind) : j.queue > 0 ? `<strong>Queued</strong> · ${j.queue} ahead` : '<strong>Starting</strong>';
     else if (p.stage === 'sampling' && p.total) { pct = 8 + 82 * (p.completed || 0) / p.total; label = `<strong>${j.kind === 'vid_gen' ? 'Rendering' : 'Developing'}</strong> · step ${Math.min(p.total, (p.completed || 0) + 1)} of ${p.total}`; }
     else if (p.stage === 'vae_decode' || p.stage === 'encoding') { pct = 95; label = '<strong>Finishing</strong>'; }
     else if (j.status === 'generating') { pct = 6; label = j.mode === 'edit' ? '<strong>Studying your image</strong>' : '<strong>Reading your prompt</strong>'; }
@@ -69,7 +70,7 @@ function showProgress(w) {
     if (t.kind === 'cad') { label = `<strong>Modeling</strong> · ${esc(t.progress || 'Starting')}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; return; }
     if (t.kind === 'clip') { const pc = Math.round((+t.pct || 0) * 100); label = `<strong>Clipping</strong> · ${esc(plainProgress(t.progress) || 'Starting')}${pc > 0 ? ' · ' + pc + '%' : ''}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; renderClipJob(t); return; }
     label = `<strong>${t.label}</strong>`;
-    if (['waiting', 'loading'].includes(t.stage)) { label = waitWord(t.queue, t.stage); pct = 4; }
+    if (['waiting', 'loading'].includes(t.stage)) { label = waitWord(t.queue, t.stage, t.kind); pct = 4; }
     const say = plainProgress(t.progress);
     if (say) { if (say.toLowerCase() !== String(t.label).toLowerCase()) label += ' · ' + esc(say); }
     else if (t.stage && !['starting', 'speaking', 'upscaling', 'waiting', 'loading'].includes(t.stage)) label += ' · ' + esc(t.stage);

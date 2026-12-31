@@ -110,7 +110,7 @@ fn cut_off_while_saving_it_is_in_the_gallery_once_or_made_again() {
 fn another_program_that_writes_is_waited_for() {
     let h = home();
     let d = h.open();
-    let other = rusqlite::Connection::open(h.0.join("Data/northstar.db")).unwrap();
+    let other = raw(&h);
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(600)); other.execute_batch("COMMIT").unwrap(); });
     ask(&d, 1); // not refused at once
