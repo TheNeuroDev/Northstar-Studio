@@ -26,7 +26,7 @@ exports.start = async (port = 0) => {
   const status = () => { G.asks++; return { profile: null, image: 'off', llm: ['llm', 'code'].includes(G.st.engine), code: false, ws: true, chat_model: MODEL, code_model: MODEL, same_model: true, busy: G.line.length, switching: null, pending: 0, tasks: 0, saved: gallery.length,
     cost: { today_c: 19.8, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: true, queue: true, wish: null, holds: [], running: G.line.map(j => ({ id: j.id, kind: j.kind, state: j.state, title: j.title, mode: j.mode, body: j.body })),
     installed: { music: true, edit: true, upscale: true, video: true, voice: true, fast: true, slow: true, code: true, clip: true, cad: true, image: true }, ...G.st }; };
-  const manage = require('./manage_fake').start(G, () => say('manage'));
+  const manage = require('./manage_fake').start(G, (...k) => say(...(k.length ? k : ['manage'])));
   const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }), manage: () => manage.works };
   const write = (r, k) => r.write(`id: t-${++n}\nevent: ${k}\ndata: ${JSON.stringify(said[k]())}\n\n`);
   const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said)) write(r, x); };
@@ -64,6 +64,7 @@ exports.start = async (port = 0) => {
     let body = ''; q.on('data', d => { body += d; }); q.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
       if (p.startsWith('/api/v1/manage') && G.manage) { if (post) G.did.push([p, b]); return void Promise.resolve(manage.answer(p.slice(15), b, post, u)).then(([code, o]) => json(o, code)); }
+      if (G.manage && manage.has(p)) { if (post) G.did.push([p, b]); return void manage.other(p, b, post, u).then(([code, o]) => json(o, code)); }
       if (p === '/gw/debug') { G.debug.push(...(b.lines || [])); return json({ ok: true }); }
       if (p === '/gw/status') return json(status());
       if (p === '/api/v1/jobs') return json(said.jobs());
