@@ -12,7 +12,11 @@ use std::{collections::HashMap, io::Write, path::{Path, PathBuf}, sync::atomic::
 
 /// Stands where a picture was: this, its content's hash, ":" and what came before the content. No page writes such a text; one
 /// that starts like it is kept with one more ":".
-const MARK: &str = "\u{1}ns-file:";
+pub const MARK: &str = "\u{1}ns-file:";
+/// Stands where a long text was that the new Chat took out of a file: the store's file that has it.
+pub const TEXT: &str = "\u{1}ns-text:";
+/// Stands for something that only the new Chat knows (the file itself, pictures of its pages): today's page gets an empty text for it.
+pub const KEEP: &str = "\u{1}ns-keep:";
 const SMALL: usize = 1024; // shorter ones stay where they are
 pub const PLACE: &str = "attachments";
 
@@ -69,7 +73,7 @@ fn preview(messages: &[Value]) -> String {
 }
 
 impl Data {
-    fn picture_file(&self, file: &str) -> PathBuf { self.places.data.join(PLACE).join(file) }
+    pub fn picture_file(&self, file: &str) -> PathBuf { self.places.data.join(PLACE).join(file) }
     pub fn prepare(&self, v: Value) -> Res<Chat> {
         let Value::Object(mut head) = v else { return Err(Fault("not a chat".into())) };
         let listed = matches!(head.get("messages"), Some(Value::Array(_)));
@@ -79,7 +83,7 @@ impl Data {
         for mut m in list {
             let mut pictures = Vec::new();
             texts(&mut m, &mut |s| {
-                if s.starts_with(MARK) { return Ok(Some(format!("{MARK}:{s}"))); }
+                if let Some(t) = escaped(s) { return Ok(Some(t)); }
                 let Some((before, b)) = s.strip_prefix("data:").filter(|_| s.len() >= SMALL).and_then(|s| s.split_once(";base64,")).filter(|(b, _)| b.len() < 200) else { return Ok(None) };
                 // Only when it comes back letter for letter.
                 let Some(raw) = B64.decode(b).ok().filter(|r| B64.encode(r) == b) else { return Ok(None) };
@@ -100,9 +104,15 @@ impl Data {
         }
         Ok(Chat { head: Value::Object(head), listed, preview, messages })
     }
-    /// The page's save. Only what is different is written: one more message in a long chat is one more row.
-    pub fn put(&self, t: &Connection, id: &str, chat: Chat) -> Res<()> {
-        let updated = json::number(chat.head.get("updated")).unwrap_or_default();
+    /// The page's save. Only what is different is written: one more message in a long chat is one more row. What the new Chat wrote is never
+    /// changed by it, and while that is on nothing is taken out either: a page that didn't know the last messages only makes another branch.
+    pub fn put(&self, t: &Connection, id: &str, mut chat: Chat) -> Res<()> {
+        let mut updated = json::number(chat.head.get("updated")).unwrap_or_default();
+        if self.branching.load(Relaxed) && let Some((at, name)) = t.query_row("SELECT updated, CASE WHEN json_extract(more, '$.rough') = ?3 THEN json_extract(head, '$.title') END FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, json::text(chat.head.get("title"))), |r| Ok((r.get::<_, f64>(0)?, r.get::<_, Option<String>>(1)?))).optional()? {
+            // It still has the first words as the name, and the chat has got a better one since.
+            if let (Some(name), Some(o)) = (name, chat.head.as_object_mut()) { o.insert("title".into(), name.into()); }
+            updated = updated.max(at);
+        }
         let (n, shown): (i64, Option<i64>) = t.query_row("INSERT INTO chats(owner, id, device, head, listed, updated, count, preview) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
             ON CONFLICT(owner, id) DO UPDATE SET head = excluded.head, listed = excluded.listed, updated = excluded.updated, count = excluded.count, preview = excluded.preview RETURNING n, shown",
             (ME, id, HERE, json::write(&chat.head), chat.listed, updated, chat.messages.len() as i64, &chat.preview), |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -110,15 +120,18 @@ impl Data {
         let same = old.iter().zip(&chat.messages).take_while(|((_, id, _), m)| *id == m.id).count();
         let mut last = None;
         for ((row, _, body), m) in old.iter().zip(&chat.messages).take(same) {
-            if *body != m.body {
+            if *body != m.body && !by_new(body) {
                 t.execute("UPDATE messages SET role = ?2, body = ?3 WHERE n = ?1", (row, &m.role, &m.body))?;
                 t.execute("DELETE FROM attachments WHERE message = ?1", [row])?;
                 belongs(t, *row, m)?;
             }
             last = Some(*row);
         }
+        let keeps = self.branching.load(Relaxed);
+        // It knew less, and has nothing new: what shows stays.
+        if keeps && same == chat.messages.len() && old.len() > same { t.execute("UPDATE chats SET count = ?2 WHERE n = ?1", (n, old.len() as i64))?; return Ok(()); }
         // What the page took out of this branch is gone, except where another branch still hangs on it.
-        for (row, _, _) in old.iter().skip(same).rev() { t.execute("DELETE FROM messages WHERE n = ?1 AND NOT EXISTS(SELECT 1 FROM messages WHERE parent = ?1)", [row])?; }
+        for (row, _, _) in old.iter().skip(same).rev().filter(|_| !keeps) { t.execute("DELETE FROM messages WHERE n = ?1 AND state IS NULL AND NOT EXISTS(SELECT 1 FROM messages WHERE parent = ?1)", [row])?; }
         for m in chat.messages.iter().skip(same) {
             t.execute("INSERT INTO messages(owner, chat, parent, id, role, body) VALUES(?1, ?2, ?3, ?4, ?5, ?6)", (ME, n, last, &m.id, &m.role, &m.body))?;
             let row = t.last_insert_rowid();
@@ -199,6 +212,8 @@ impl Data {
             for (_, _, body) in &rows {
                 let mut m = parse(body)?;
                 texts(&mut m, &mut |s| {
+                    if s.starts_with(KEEP) { return Ok(Some(String::new())); }
+                    if let Some(file) = s.strip_prefix(TEXT) { return Ok(Some(read_file(&self.picture_file(file))?.map_or_else(|| { missing.push(file.to_string()); String::new() }, |b| String::from_utf8_lossy(&b).into_owned()))); }
                     let Some(rest) = s.strip_prefix(MARK) else { return Ok(None) };
                     if let Some(kept) = rest.strip_prefix(':') { return Ok(Some(kept.to_string())); }
                     let Some((file, before)) = rest.split_once(':') else { return Ok(None) };
@@ -214,6 +229,11 @@ impl Data {
         Ok(Some((v, missing)))
     }
 }
+/// A person's or a model's own text that looks like one of the marks is no mark.
+pub fn escaped(s: &str) -> Option<String> { [MARK, TEXT, KEEP].iter().any(|m| s.starts_with(m)).then(|| format!("{MARK}:{s}")) }
+pub fn unescaped(s: &str) -> &str { s.strip_prefix(MARK).and_then(|r| r.strip_prefix(':')).unwrap_or(s) }
+/// Was this message written by the new Chat?
+pub fn by_new(body: &str) -> bool { body.contains("\"v\":1") && json::read(body.as_bytes()).is_some_and(|(v, _)| v.get("v").and_then(Value::as_i64) == Some(1)) }
 fn belongs(t: &Connection, row: i64, m: &Message) -> Res<()> {
     for p in &m.pictures { t.execute("INSERT INTO attachments(owner, message, hash, bytes, device, place, file) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)", (ME, row, &p.hash, p.bytes as i64, HERE, PLACE, &p.file))?; }
     Ok(())

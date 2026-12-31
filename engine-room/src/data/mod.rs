@@ -22,6 +22,7 @@ pub mod old;
 pub mod power;
 pub mod routes;
 pub mod settings;
+pub mod tree;
 #[cfg(test)]
 pub mod tests;
 #[cfg(test)]
@@ -109,12 +110,14 @@ pub struct Data {
     /// Old files that could not be written a moment ago. No save waits for them again: the look once a minute does.
     held: Mutex<std::collections::HashSet<String>>,
     turns: Mutex<chats::Turns>,
+    /// The new Chat is on: a save from today's page never takes a message out, it only makes another branch.
+    pub branching: std::sync::atomic::AtomicBool,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
 }
 
 /// One step per version, never changed once it is out. A new version adds a step.
-const STEPS: [&str; 5] = ["
+const STEPS: [&str; 6] = ["
     CREATE TABLE owners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE devices(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, key_hash TEXT, folders TEXT NOT NULL DEFAULT '[]', seen INTEGER, off INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE chats(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, device INTEGER NOT NULL REFERENCES devices,
@@ -145,6 +148,16 @@ const STEPS: [&str; 5] = ["
     CREATE TABLE power_old(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, kind TEXT NOT NULL, old REAL NOT NULL DEFAULT 0, given REAL NOT NULL DEFAULT 0, want REAL NOT NULL DEFAULT 0, body TEXT NOT NULL DEFAULT '{}', UNIQUE(owner, name, kind));
 ", "
     CREATE TABLE downloads(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, device INTEGER NOT NULL REFERENCES devices, id TEXT NOT NULL, state TEXT NOT NULL, asked INTEGER NOT NULL, changed INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(owner, id));
+", "
+    ALTER TABLE chats ADD COLUMN more TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE messages ADD COLUMN state TEXT;
+    CREATE INDEX messages_state ON messages(chat) WHERE state IS NOT NULL;
+    CREATE TABLE files(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, made INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(owner, id));
+    CREATE VIRTUAL TABLE words USING fts5(text, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2');
+    INSERT INTO words(rowid, text) SELECT n, coalesce(json_extract(body, '$.text'), '') FROM messages WHERE json_valid(body);
+    CREATE TRIGGER words_in AFTER INSERT ON messages WHEN new.state IS NULL AND json_valid(new.body) BEGIN INSERT INTO words(rowid, text) VALUES(new.n, coalesce(json_extract(new.body, '$.text'), '')); END;
+    CREATE TRIGGER words_new AFTER UPDATE OF body, state ON messages WHEN new.state IS NULL AND json_valid(new.body) BEGIN DELETE FROM words WHERE rowid = old.n; INSERT INTO words(rowid, text) VALUES(new.n, coalesce(json_extract(new.body, '$.text'), '')); END;
+    CREATE TRIGGER words_out AFTER DELETE ON messages BEGIN DELETE FROM words WHERE rowid = old.n; END;
 "];
 
 /// Why a database can't be used. Only the first is damage: a full disk or a busy file passes, and then the good database is still there.
@@ -215,7 +228,7 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(false), _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
     pub fn begin(&self) -> Res<()> { self.bring_together()?; self.daily() }
@@ -230,7 +243,7 @@ impl Data {
         self.close_feed()?;
         settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
     }
-    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; self.prune_answers()?; self.prune_power()?; self.prune_downloads()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; self.prune_answers()?; self.prune_power()?; self.prune_downloads()?; self.prune_files()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }

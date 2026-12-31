@@ -59,7 +59,7 @@ fn every_row_has_an_owner_and_every_file_a_device() {
     let h = home();
     let d = h.open();
     let c = d.db().unwrap();
-    let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'words%'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     for t in ["owners", "devices", "chats", "messages", "attachments", "memory", "settings", "gallery", "jobs", "connections", "deleted"] { assert!(tables.contains(&t.to_string()), "{t}"); }
     let has = |t: &str, col: &str| c.query_row("SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2", (t, col), |r| r.get::<_, i64>(0)).unwrap() == 1;
     for t in tables.iter().filter(|t| !matches!(t.as_str(), "owners" | "old_files")) { assert!(has(t, "owner"), "{t}"); }
