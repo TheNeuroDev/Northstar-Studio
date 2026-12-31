@@ -6,8 +6,8 @@
 // one line) until the status, the gallery (Studio), the chats (Chat) or the projects (Code) are in: nothing of the page, not
 // one element. It is there before any stylesheet is, and the page never shows without its styles, also when one stylesheet
 // doesn't arrive at first. Then the star comes near, flashes once at 125% and goes, and nothing on the page is suddenly there:
-// every part starts out of sight. With reduced motion nothing flies or flashes. Back in the same tab, a press, or a gateway that
-// answers 503: no flash, at once. A list that never answers doesn't keep the loading screen up. A page that isn't complete never
+// every part starts out of sight. With reduced motion nothing flies or flashes. After a
+// press, or with a gateway that answers 503: no flash, at once. A list that never answers doesn't keep the loading screen up. A page that isn't complete never
 // shows: it says so and Try again gets it. Without space.js the page still opens. No script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
@@ -77,26 +77,26 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
         const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: more.motion || 'no-preference' }); await ctx.addInitScript(WATCH);
         const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
         const t0 = Date.now(); await page.goto(URL_ + (view === 'studio' ? '' : '#' + view), { waitUntil: 'commit' });
-        if (more.press) { await page.waitForFunction(() => window.__f && window.__f.length > 5); await page.keyboard.press('a'); }
+        if (more.press) { await page.waitForFunction(() => typeof Entrance !== 'undefined' && window.__f && window.__f.length > 5); await page.keyboard.press('a'); }
         if (SHOTS) for (const ms of shotAt) { await page.waitForTimeout(Math.max(0, t0 + ms - Date.now())); await page.screenshot({ path: path.join(SHOTS, `start-${sz}-${tag}-${ms}.png`) }); }
         await page.waitForFunction(() => { const s = document.getElementById('splash'); return window.__f && window.__f.length > 3 && (!s || s.classList.contains('done')) && performance.now() > 1000; }, null, { timeout: 14000 }).catch(() => {});
         await page.waitForTimeout(300); if (more.reload) { await page.reload({ waitUntil: 'commit' }); await page.waitForFunction(() => window.__f && window.__f.length > 3 && document.querySelector('#splash.done'), null, { timeout: 14000 }).catch(() => {}); await page.waitForTimeout(300); }
         const f = await page.evaluate(() => window.__f), pop = await page.evaluate(() => window.__pop), ready = await page.evaluate(() => Math.round((performance.getEntriesByName('northstar-ready')[0] || {}).startTime || 0)), paint = await page.evaluate(() => Math.round((performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime || 0)), told = await page.evaluate(() => { const e = performance.getEntriesByType('resource').find(x => x.name.endsWith('/gw/status')); return e ? Math.round(e.responseEnd) : 0; }); await ctx.close();
-        const top = Math.max(...f.map(x => x.r)), flash = f.filter(x => x.ray > .5).length;
-        return { f, errs, told, paint, pop, ready, top, flash, gone: (f.find(x => !x.up) || {}).t };
+        const top = Math.max(...f.map(x => x.r)), bright = f.filter(x => x.r > 34.9), held = bright.length ? bright[bright.length - 1].t - bright[0].t : 0, flash = f.filter(x => x.ray > .5).length;
+        return { f, errs, told, paint, pop, ready, top, flash, held, gone: (f.find(x => !x.up) || {}).t };
       };
       for (const view of ['studio', 'chat', 'code']) {
-        const last = await visit('slow', view, view, view === 'studio' ? [400, 1100, 1500, 1900, 2300, 2700, 3100, 3600, 5500] : [1900, 2700, 3300, 5500]), { f, errs, gone, told, pop, ready, top, flash } = last;
+        const last = await visit('slow', view, view, view === 'studio' ? [400, 1100, 1500, 1900, 2300, 2700, 3100, 3600, 5500] : [1900, 2700, 3300, 5500]), { f, errs, gone, told, pop, ready, top, held } = last;
         const plain = f.filter(x => !x.mark.includes(RGB) || (x.css || !x.up) && x.color.toLowerCase() !== ACCENT), empty = f.filter(x => !x.up && !x.data[view]);
         check(f.length > 10 && !plain.length, `${sz} ${view}: your color from the first frame (${plain.length} of ${f.length} frames in other colors)`);
         check(f[0].up && f[0].mark.includes(RGB) && !empty.length && gone, `${sz} ${view}: only the space shows, nothing of the page, until your own things are in, at ${gone} ms (status ${told} ms, list ${(f.find(x => x.data[view]) || {}).t} ms; ${empty.length} empty frames)`);
-        check(top > 34 && top < 35.1 && flash > 0, `${sz} ${view}: the star comes near and flashes once at 125% (28 px arms to ${top.toFixed(1)}, ${flash} pictures of it), page usable ${gone - ready} ms after everything was in`);
+        check(top > 34 && top < 35.1 && held > 400 && held < 900, `${sz} ${view}: the star comes near and flashes once at 125% (28 px arms to ${top.toFixed(1)}, held for ${held} ms), page usable ${gone - ready} ms after everything was in`);
         check(pop && !pop.length, `${sz} ${view}: nothing on the page is suddenly there (${pop ? pop.slice(0, 8).join(', ') || 'every part starts out of sight' : 'not looked'})`);
         check(!errs.length, `${sz} ${view}: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
       }
       const calm = await visit('slow', 'studio', 'calm', [1500], { motion: 'reduce' }), again = await visit('slow', 'studio', 'again', [], { reload: true }), press = await visit('slow', 'studio', 'press', [], { press: true });
       check(calm.gone && calm.top <= 28 && !calm.flash && !calm.errs.length && calm.f.every(x => !/reach|flash|away/.test(x.phase)), `${sz}: with reduced motion nothing flies and nothing flashes (star at most ${calm.top.toFixed(1)}, usable ${calm.gone - calm.ready} ms after loading)`);
-      check(again.gone && again.top < 28 && !again.flash && again.gone - again.ready < 900, `${sz}: back in the same tab, short and without the flash (${again.gone - again.ready} ms after loading)`);
+      check(again.gone && again.top > 34 && again.flash > 0 && again.gone - again.ready < 3500, `${sz}: loaded again in the same tab: the same entrance (${again.gone - again.ready} ms after loading)`);
       check(press.gone && !press.flash && press.gone - press.ready < 500, `${sz}: a key while it loads: no flash, the page at once (${press.gone - press.ready} ms after loading)`);
       {   // The first picture's star stands where space.js draws it, so the one can take over from the other.
         mode = 'stuck'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForFunction(() => typeof Entrance !== 'undefined' && Entrance.sky);

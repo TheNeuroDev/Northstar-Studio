@@ -45,7 +45,7 @@ const gateway = density => async route => {
   const open = async (width, density) => {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'dark' });
     await ctx.route('**/*', gateway(density));
-    const page = await ctx.newPage(), errs = [];
+    const page = await require('./arrive')(ctx.newPage()), errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
     return { ctx, page, errs };
