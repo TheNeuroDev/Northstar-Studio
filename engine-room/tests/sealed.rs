@@ -155,7 +155,10 @@ fn a_person_makes_a_code_checks_it_and_opens_the_store_elsewhere_with_it() {
     let r = Room::new("code");
     let (code, t) = r.run(&["recovery-code"], "");
     assert!(code == Some(1) && t.contains("not been moved") && !r.data().exists(), "{t}");
+    let (code, t) = r.run(&["locks"], "");
+    assert!(code == Some(0) && t.contains(": it would") && !r.data().exists(), "{t}");
     assert_eq!(r.run(&["import"], "").0, Some(0));
+    assert!(r.run(&["locks"], "").1.contains(": yes"));
     let shown = |t: &str| t.lines().map(str::trim).find(|l| l.len() == 34 && l.matches('-').count() == 6).unwrap().to_string();
     let (code, t) = r.run(&["recovery-code"], "");
     assert!(code == Some(1) && t.contains("It was not checked"), "{t}");
@@ -168,7 +171,8 @@ fn a_person_makes_a_code_checks_it_and_opens_the_store_elsewhere_with_it() {
     let o = p.wait_with_output().unwrap();
     let t = String::from_utf8(o.stdout).unwrap();
     assert!(o.status.success() && t.contains("28 letters") && t.contains("counts from now on"), "{t}");
-    // Neither code is written down anywhere, whole or in part.
+    // Neither code is written down anywhere, whole or in part, or said to the log.
+    assert!(!String::from_utf8_lossy(&o.stderr).contains(&paper[..9]));
     let mut l = Vec::new();
     all(&r.0, &mut l);
     for f in &l { let b = std::fs::read(f).unwrap(); for c in [&unchecked, &paper] { for s in [c.clone(), c.replace('-', ""), c[..14].into()] { assert!(!b.windows(s.len()).any(|w| w == s.as_bytes()), "{}", f.display()); } } }

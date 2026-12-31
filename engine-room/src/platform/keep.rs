@@ -114,9 +114,9 @@ pub mod windows {
     pub fn open_as_other(provider: PCWSTR, whose: &str, b: &[u8]) -> Out { turn(&key_of(provider, false, whose)?, b, false) }
     /// For the test of a key that somebody else had made under our name.
     #[cfg(test)]
-    pub fn open_to_all(provider: PCWSTR) {
-        let sd = Local::from_words("D:P(A;;GA;;;WD)").unwrap();
-        unsafe { NCryptSetProperty((*key(provider, true).unwrap().0).into(), NCRYPT_SECURITY_DESCR_PROPERTY, std::slice::from_raw_parts(sd.0.0.cast::<u8>(), GetSecurityDescriptorLength(sd.0) as usize), NCRYPT_FLAGS(DACL_SECURITY_INFORMATION.0)).unwrap(); }
+    pub fn open_to_all(provider: PCWSTR) -> Result<(), String> {
+        let (k, sd) = (key(provider, true)?, Local::from_words("D:P(A;;GA;;;WD)")?);
+        unsafe { NCryptSetProperty((*k.0).into(), NCRYPT_SECURITY_DESCR_PROPERTY, std::slice::from_raw_parts(sd.0.0.cast::<u8>(), GetSecurityDescriptorLength(sd.0) as usize), NCRYPT_FLAGS(DACL_SECURITY_INFORMATION.0)) }.map_err(word)
     }
 }
 

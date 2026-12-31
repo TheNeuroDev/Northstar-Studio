@@ -60,11 +60,16 @@ fn alone(p: &Places) -> Res<File> { let l = p.data.join("key-in-use"); let f = a
 fn both(p: &Places) -> [PathBuf; 2] { [p.data.join(NAME), p.backups().join(NAME)] }
 /// The key files that can be read, the one that belongs to the database first.
 fn files(p: &Places) -> Res<Vec<Value>> {
-    let mut l = Vec::new();
+    let (mut l, mut trouble) = (Vec::new(), None);
     for f in both(p) {
         let good = |v: &Value| v.get("id").and_then(Value::as_str).is_some_and(|i| i.len() == 32) && !locks(v).is_empty();
-        if let Some(b) = read_file(&f)? { match serde_json::from_slice::<Value>(&b) { Ok(v) if good(&v) => l.push(v), _ => log::line(&format!("{} can't be read", f.display())) } }
+        match read_file(&f) {
+            Ok(Some(b)) => match serde_json::from_slice::<Value>(&b) { Ok(v) if good(&v) => l.push(v), _ => log::line(&format!("{} can't be read", f.display())) },
+            Ok(None) => {}
+            Err(e) => trouble = Some(e), // held by another program for a moment: the other file is enough
+        }
     }
+    if let Some(e) = trouble.filter(|_| l.is_empty()) { return Err(e); }
     let mark = super::there(&p.db(), |p| { let mut b = Vec::new(); File::open(p)?.take(16).read_to_end(&mut b)?; Ok(hex(&b)) })?;
     l.sort_by_key(|v| v.get("id").and_then(Value::as_str) != mark.as_deref()); // stable: else the one in the store's folder
     Ok(l)
@@ -122,8 +127,9 @@ pub fn get(p: &Places) -> Res<Key> {
     let k = by_system(v).map_err(|e| Fault(format!("{LOCKED}Its key can't be opened by this account right now ({e}). Before you have signed in to this computer that is normal on one without a security chip: Northstar opens it by itself after that. On another computer, or after Windows was reset, your recovery code opens it: northstar data recover")))?;
     let b = serde_json::to_vec_pretty(v).map_err(|e| Fault(e.to_string()))?;
     let mut same = true;
-    for f in both(p) { same &= read_file(&f)?.as_deref() == Some(&b); }
-    if !same { write(p, v)?; }
+    for f in both(p) { same &= read_file(&f).ok().flatten().as_deref() == Some(&b); }
+    // The key is open: a copy that can't be written now is no reason to stay closed.
+    if !same && let Err(e) = write(p, v) { log::line(&format!("the two key files are not the same yet: {e}")); }
     Ok(k)
 }
 fn new(p: &Places) -> Res<Key> {
@@ -152,10 +158,10 @@ pub fn upkeep(p: &Places, k: &Key) -> Res<Vec<String>> {
     }.to_string()).collect())
 }
 
-/// The system's own locks: "yes", or why one doesn't open the key now.
+/// The system's own locks: "yes", or why one doesn't open the key now. Without a store: whether each one would work here.
 pub fn ways(p: &Places) -> Res<Vec<(&'static str, String)>> {
     let l = files(p)?;
-    let Some(v) = l.first() else { return Ok(Vec::new()) };
+    let Some(v) = l.first() else { return Ok(KEEPERS.iter().map(|s| (s.kind, match (s.seal)(&[7; 32]).and_then(|b| (s.open)(&b)) { Ok(b) if b == [7; 32] => "it would".into(), Ok(_) => "no".into(), Err(e) => format!("no ({e})") })).collect()) };
     Ok(KEEPERS.iter().map(|s| {
         let mut why = match (s.seal)(b"try") { Ok(_) => "no".to_string(), Err(e) => format!("no ({e})") };
         for l in locks(v).iter().filter(|l| kind(l) == s.kind).take(s.keep) { match (s.open)(&sealed(l).unwrap_or_default()) { Ok(b) if right(v, b.clone()).is_some() => { why = "yes".into(); break; } Ok(_) => {} Err(e) => why = format!("no ({e})") } }
@@ -230,6 +236,7 @@ pub fn confirm(p: &Places, code: &str) -> Res<bool> {
 /// On another computer, or after Windows was reset: the code opens the key, and this computer gets a lock of its own for it.
 pub fn recover(p: &Places, code: &str) -> Res<bool> {
     let c = read_code(code)?;
+    if !p.data.is_dir() { return Err(Fault(format!("There is no store in {}. Put the folder there first.", p.data.display()))); }
     let _one = alone(p)?;
     let l = files(p)?;
     if l.is_empty() { return Err(Fault(format!("There is no key file in {} or in its folder backups. The code opens that file, not the database by itself.", p.data.display()))); }

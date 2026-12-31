@@ -14,9 +14,11 @@
 #   ... data-new               makes a full copy each time, moves your data into the store and uses it. The old files stay current beside it
 #   ... data-old               the way back: the old gateway answers for your data again, with everything from the days in between.
 #                              It switches nothing while an old file still lacks something
+#   ... data-code              makes your recovery code. Do this one yourself, with pen and paper: it is shown once
+#   ... data-recover           opens the store with that code, on another computer or after Windows was reset
 # Both ways back (data-old, old) first make a full copy of the old files, and read what is new in them before anything is written there.
 # Whatever goes wrong on the way, Northstar is started again.
-param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Force)
+param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old', 'data-code', 'data-recover')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Force)
 $ErrorActionPreference = 'Stop'
 $Task = 'Northstar Gateway'; $Live = 'http://127.0.0.1:1240'
 if (-not $Root) { $Root = try { (. (Join-Path $PSScriptRoot 'northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' } }
@@ -76,6 +78,9 @@ switch ($Do) {
         "in use: $(if ($on) { "the front door $($on.version) ($($on.commit))" } elseif (Ask "$Live/gw/whoami") { 'the gateway alone' } else { 'nothing answers on port 1240' })"
         "your data: $(if ($s = Store) { "the front door's store ($($s.chats) chats, $($s.memory) notes, $($s.gallery) gallery items$(if ($s.behind) { ", $($s.behind) old files still to be written" }))" } else { 'the old files' })"
         foreach ($n in @($s.notices)) { if ($n) { "  $n" } }
+        if ($s -and $s.recovery -ne 'checked') { "  You have no recovery code that was checked. Make one with pen and paper: engine-room.ps1 data-code" }
+        if ($on.store) { "  The store isn't used: $($on.store)" }
+        if (Test-Path -LiteralPath $Exe) { & $Exe data locks --root $Root | ForEach-Object { "  $_" } }
         "northstar.exe: $(if (Test-Path -LiteralPath $Exe) { & $Exe version } else { 'not here yet (engine-room.ps1 get)' })"
         if ($want -eq 'new' -and -not $on) { "why: $(Get-Content "$Root\logs\gateway.log" -Tail 300 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'front door failed' } | Select-Object -Last 1)" }
     }
@@ -150,7 +155,7 @@ switch ($Do) {
         Say-Broken 'The move'
         if ($moved) { throw "not everything was the same, so your data stays where it is: see above. $(Who-Answers)" }
         $d = Store
-        if ($s -and $d) { "Your data is in the store: $($d.chats) chats, $($d.memory) notes, $($d.gallery) gallery items. Northstar was away for $s seconds. The way back: engine-room.ps1 data-old"; break }
+        if ($s -and $d) { "Your data is in the store: $($d.chats) chats, $($d.memory) notes, $($d.gallery) gallery items. Northstar was away for $s seconds. The way back: engine-room.ps1 data-old"; if ($d.recovery -ne 'checked') { 'One step is left, and only you can do it, with pen and paper: engine-room.ps1 data-code (your recovery code)' }; break }
         $b = Restart-Northstar { Ask "$Live/gw/status" } 150 { Finish-OldFiles; Set-Choice 'old' 'data' }
         throw "the store did not work here, so the old gateway answers for your data as before$(if (-not $b) { ', but that does not answer either' }).$(Left-Behind) See $Root\logs\front-door.log."
     }
@@ -164,6 +169,11 @@ switch ($Do) {
         }
         if (-not $s) { throw "Northstar does not answer: see $Root\logs\front-door.log and gateway.log" }
         "The old gateway answers for your data again, $s seconds after the restart began.$(Left-Behind)"
+    }
+    'data-code' { & $Exe data recovery-code --root $Root; if ($LASTEXITCODE) { exit 1 } }
+    'data-recover' {
+        & $Exe data recover --root $Root; if ($LASTEXITCODE) { exit 1 }
+        if ((Get-Choice 'data') -eq 'new' -and -not (Store)) { Test-Idle; $s = Restart-Northstar { Ask "$Live/gw/status" } 150; Who-Answers }
     }
     'old' {
         # Without the store or the program this still works: it is what's left when nothing else does.

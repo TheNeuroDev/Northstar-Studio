@@ -8,6 +8,7 @@
 //!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
 //!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
+//!   northstar data locks --root ...                      what opens the store on this computer by itself, also while Northstar runs
 //!   northstar data recovery-code --root ...              makes the code for paper that opens the store when this computer can't any more
 //!   northstar data recover --root ...                    opens it with that code: on another computer, or after Windows was reset
 //!   northstar data take-out <file> <to> --root ...       a readable copy of a sealed file beside the database (unreadable\..., attachments\...)
@@ -136,12 +137,12 @@ fn args() -> Result<Args, String> {
     Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data })
 }
 
-enum Do { Check, Old, Import(bool), Copy(PathBuf), Code, Recover, Out(String, PathBuf) }
+enum Do { Check, Old, Import(bool), Copy(PathBuf), Code, Recover, Locks, Out(String, PathBuf) }
 /// `northstar data ...`: for a person or a script.
 fn data_command() -> ExitCode {
     let mut a: Vec<String> = std::env::args().skip(2).collect();
     let root = a.iter().position(|x| x == "--root").and_then(|i| { a.remove(i); (i < a.len()).then(|| a.remove(i)) });
-    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), ["recovery-code"] => Some(Do::Code), ["recover"] => Some(Do::Recover), ["take-out", file, to] => Some(Do::Out(file.replace('\\', "/"), to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>\n       northstar data recovery-code | recover | take-out <file> <to> --root <Northstar's Engine folder>"); return ExitCode::from(2) };
+    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), ["recovery-code"] => Some(Do::Code), ["recover"] => Some(Do::Recover), ["locks"] => Some(Do::Locks), ["take-out", file, to] => Some(Do::Out(file.replace('\\', "/"), to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>\n       northstar data locks | recovery-code | recover | take-out <file> <to> --root <Northstar's Engine folder>"); return ExitCode::from(2) };
     let settings = settings::Settings::new(root.into());
     // The old gateway looks at the same paths.json, so a slip in it is mended before it takes over.
     let mended = if matches!(what, Do::Old) { settings.mend_paths() } else { Ok(None) };
@@ -150,10 +151,11 @@ fn data_command() -> ExitCode {
         Do::Import(trial) => data::import::run(places, trial),
         Do::Copy(to) => data::import::copy_to(places, &to),
         Do::Old => { let (text, back) = data::import::way_back(places); println!("{text}"); return ExitCode::from(match back { data::import::Back::Current => 0, data::import::Back::Owed => 1, data::import::Back::NoStore => 3 }); }
+        Do::Locks => locks(&places).map(|t| (t.trim_end().to_string(), true)),
         Do::Code => recovery_code(&places),
         Do::Recover => recover(&places),
         Do::Out(file, to) => data::Data::open(places).and_then(|d| match d.read_sealed(&file)? { Some(b) => { data::at(&to, std::fs::File::create_new(&to).and_then(|mut f| std::io::Write::write_all(&mut f, &b)))?; Ok((format!("A readable copy is in {}.", to.display()), true)) } None => Err(data::Fault(format!("{file} is not there"))) }),
-        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; d.upkeep()?; Ok((format!("{:#}\n{}{}", d.counts()?, data::key::ways(&d.places)?.iter().map(|(k, o)| format!("opens with {k}: {o}\n")).collect::<String>(), lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
+        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; d.upkeep()?; Ok((format!("{:#}\n{}{}", d.counts()?, locks(&d.places)?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }
 }
@@ -171,6 +173,7 @@ fn tries(ask: &str, mut right: impl FnMut(&str) -> data::Res<bool>) -> data::Res
     }
     Ok(false)
 }
+fn locks(p: &data::Places) -> data::Res<String> { Ok(data::key::ways(p)?.iter().map(|(k, o)| format!("opens with {k}: {o}\n")).collect()) }
 fn recovery_code(p: &data::Places) -> data::Res<(String, bool)> {
     if data::key::recovery(p)? == "none" && !p.data.join("northstar.db").exists() { return Err(data::Fault("Your data has not been moved into the store yet (northstar data import).".into())); }
     let code = data::key::new_code(p)?;

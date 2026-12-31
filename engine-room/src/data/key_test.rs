@@ -1,6 +1,6 @@
 //! The key and the recovery code. Losing the key is losing every chat, so this is tried hardest.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{chats::no_halves, key::{self, Whose}, settings, tests::{Home, home}, *};
+use super::{key::{self, Whose}, settings, tests::{Home, home}, *};
 use serde_json::{Value, json};
 
 const SAID: &str = "The heron keeps nine blue buttons.";
@@ -172,13 +172,25 @@ fn a_key_file_that_was_cut_off_anywhere_loses_nothing() {
     let whole = std::fs::read(h.0.join(FILES[0])).unwrap();
     for n in (0..whole.len()).step_by(37) {
         h.write(FILES[n % 2], &whole[..n]);
-        h.write("Data/northstar.key.1-1.half", &whole[..n]);
+        for f in FILES { h.write(&format!("{f}.1-1.half"), &whole[..n]); }
         assert_eq!(said(&h), Some(json!(SAID)), "cut at {n}");
         assert!(key::confirm(&h.places(), &code).unwrap());
     }
     h.open().begin().unwrap();
-    no_halves(&h.0.join("Data")).unwrap();
-    assert!(list(&h.0.join("Data")).unwrap().iter().all(|p| p.extension().is_none_or(|e| e != "half")));
+    assert!(list(&h.0.join("Data")).unwrap().iter().chain(&list(&h.0.join("Data/backups")).unwrap()).all(|p| p.extension().is_none_or(|e| e != "half")));
+}
+/// The key is good, and only its copy can't be written now: the store opens all the same.
+#[test]
+fn a_copy_of_the_key_that_can_not_be_written_keeps_nobody_out() {
+    let h = home();
+    store(&h);
+    std::fs::remove_file(h.0.join(FILES[1])).unwrap();
+    std::fs::create_dir_all(h.0.join(FILES[1]).join("in the way")).unwrap();
+    let e = Data::open(h.places()).err();
+    std::fs::remove_dir_all(h.0.join(FILES[1])).unwrap();
+    assert!(e.is_none(), "{e:?}");
+    assert_eq!((said(&h), h.read(FILES[0])), (Some(json!(SAID)), h.read(FILES[1])));
+    assert!(key::recover(&home().places(), "ABCD").is_err());
 }
 /// A lock that the system couldn't give when the store was made comes later, and one that opens is not made twice.
 #[test]
@@ -240,8 +252,35 @@ fn a_file_name_tells_nothing_about_what_is_in_it() {
     d.save_chat(json!({ "id": "c_names0001", "messages": [{ "images": [format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &raw))] }] }).to_string().as_bytes()).unwrap();
     d.set_aside("x.json", &raw).unwrap();
     let mut n = 0;
-    for dir in ["attachments", "unreadable"] { for p in list(&h.0.join("Data").join(dir)).unwrap() { for f in if p.is_dir() { list(&p).unwrap() } else { vec![p] } { n += 1; assert!(!f.display().to_string().contains(&hash[..8]) && std::fs::read(&f).unwrap().len() == raw.len() + crate::seal::MORE, "{f:?}"); } } }
+    for dir in ["attachments", "unreadable"] { for p in list(&h.0.join("Data").join(dir)).unwrap() { for f in if p.is_dir() { list(&p).unwrap() } else { vec![p] } { n += 1; let name = f.display().to_string(); assert!((0..hash.len() - 7).all(|i| !name.contains(&hash[i..i + 8])) && std::fs::read(&f).unwrap().len() == raw.len() + crate::seal::MORE, "{f:?}"); } } }
     assert_eq!(n, 2);
+}
+/// Two sealed files that changed places: neither is taken for the other, and both are still there.
+#[test]
+fn a_sealed_file_opens_only_in_its_own_place() {
+    let h = home();
+    let d = h.open();
+    for (n, b) in [("unreadable/a", "one"), ("unreadable/b", "two")] { d.write_sealed(n, b.as_bytes()).unwrap(); }
+    std::fs::rename(h.0.join("Data/unreadable/a"), h.0.join("Data/unreadable/c")).unwrap();
+    std::fs::copy(h.0.join("Data/unreadable/b"), h.0.join("Data/unreadable/a")).unwrap();
+    assert_eq!([d.read_sealed("unreadable/a").unwrap(), d.read_sealed("unreadable/b").unwrap()], [None, Some(b"two".to_vec())]);
+    assert!(h.0.join("Data/unreadable/a.damaged").exists() && !h.0.join("Data/unreadable/a").exists());
+    // The same content twice doesn't look the same.
+    d.write_sealed("unreadable/b", b"two").unwrap();
+    assert_ne!(std::fs::read(h.0.join("Data/unreadable/b")).unwrap(), std::fs::read(h.0.join("Data/unreadable/a.damaged")).unwrap());
+}
+/// The code belongs to the key file, and the database beside it to another one: said, not hidden behind a lock that opens nothing.
+#[test]
+fn recovering_beside_the_database_of_another_store_says_so() {
+    let (h, other) = (home(), home());
+    store(&h);
+    store(&other);
+    let code = key::new_code(&h.places()).unwrap();
+    std::fs::copy(other.0.join("Data/northstar.db"), h.0.join("Data/northstar.db")).unwrap();
+    elsewhere(&h);
+    let was = h.read(FILES[0]);
+    assert!(key::recover(&h.places(), &code).err().unwrap().0.contains("another key"));
+    assert_eq!(h.read(FILES[0]), was);
 }
 /// GitHub's Windows has no security chip: the same calls, with Windows' own software in the chip's place.
 #[cfg(windows)]
@@ -258,9 +297,9 @@ fn the_way_of_the_chip() {
         "refused" => println!("refused: {}", open_with(soft, &std::fs::read(file).unwrap()).unwrap_err()),
         "seal-as-owner" => println!("refused: {}", open_as_other(soft, &std::fs::read_to_string(owner).unwrap(), &std::fs::read(file).unwrap()).unwrap_err()),
         // Somebody made a key under our name that everybody may use: it is replaced, not used.
-        "foreign" => { open_to_all(soft); let b = seal_with(soft, &[7; 32]).unwrap(); assert_eq!(open_with(soft, &b).unwrap(), [7; 32]); std::fs::write(file, b).unwrap(); }
+        "foreign" => { open_to_all(soft).unwrap(); let b = seal_with(soft, &[7; 32]).unwrap(); assert_eq!(open_with(soft, &b).unwrap(), [7; 32]); std::fs::write(file, b).unwrap(); }
         // What a cleared chip leaves behind: a lock that no key opens any more. Sealing again makes a new one.
-        "lost" => { open_to_all(soft); /* a new key under the old name */ assert!(open_with(soft, &std::fs::read(&file).unwrap()).is_err()); std::fs::write(file, seal_with(soft, &[7; 32]).unwrap()).unwrap(); }
+        "lost" => { open_to_all(soft).unwrap(); /* a new key under the old name */ assert!(open_with(soft, &std::fs::read(&file).unwrap()).is_err()); std::fs::write(file, seal_with(soft, &[7; 32]).unwrap()).unwrap(); }
         x => panic!("{x}"),
     }
 }
