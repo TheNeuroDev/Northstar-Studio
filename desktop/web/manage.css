@@ -45,6 +45,21 @@
 
 .copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .copy code { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; background: rgba(0,0,0,.28); font: .8125rem/1.4 var(--mono); overflow-wrap: anywhere; user-select: all; }
+/* a disk: three parts, told apart by their pattern and named under the bar */
+.disk-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.disk-top b { font-weight: 600; } .disk-top span { color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.disk { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: var(--line); }
+.disk i { flex: 0 1 auto; min-width: 0; width: 0; transition: width .6s; }
+.disk-ours { background: var(--grad); } .disk-rest { background: repeating-linear-gradient(135deg, var(--muted) 0 3px, transparent 3px 7px); }
+.disk-key { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.disk-key span { display: inline-flex; align-items: center; gap: 7px; } .disk-key i { width: 12px; height: 12px; flex: none; border-radius: 4px; border: 1px solid var(--line-2); }
+.eng { padding: 12px 16px; display: grid; gap: 8px; } .eng + .eng { border-top: 1px solid var(--line); }
+.eng-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; } .eng-top b { font-weight: 600; } .eng-top small { color: var(--muted); font-size: .8125rem; }
+.eng a { color: var(--text); text-underline-offset: 3px; }
+.card > .mg-hold + .mrow { border-top: 1px solid var(--line); }
+.mg-lines { display: grid; } .mg-lines .mrow { min-height: 2.75rem; border-top: 1px solid var(--line); }
+.mg-lines .mrow > svg { width: 1.125rem; height: 1.125rem; }
+.mg-raw { white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.5 var(--mono); color: var(--muted); }
 .mg input:not([type="file"]), .mg select { min-height: 2.75rem; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); color: var(--text); font: inherit; min-width: 0; }
 .mg-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -63,4 +78,5 @@
   .mrow { padding: 8px 6px 8px 14px; column-gap: 8px; }
   .mrow.wide > .mrow-a { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; padding-bottom: 4px; }
 }
-@media (forced-colors: active) { .card, .tag, .tick, .mg-index button { border: 1px solid CanvasText; } .twice.armed { forced-color-adjust: none; background: Mark; color: MarkText; } [aria-checked="true"] > .tick { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
+@media (forced-colors: active) { .disk, .disk-key i { border: 1px solid CanvasText; } .disk-ours { forced-color-adjust: none; background: Highlight; } .disk-rest { forced-color-adjust: none; background: repeating-linear-gradient(135deg, CanvasText 0 3px, Canvas 3px 7px); }
+  .card, .tag, .tick, .mg-index button { border: 1px solid CanvasText; } .twice.armed { forced-color-adjust: none; background: Mark; color: MarkText; } [aria-checked="true"] > .tick { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
