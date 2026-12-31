@@ -14,7 +14,8 @@
 #   ... data-new               makes a full copy each time, moves your data into the store and uses it. The old files stay current beside it
 #   ... data-old               the way back: the old gateway answers for your data again, with everything from the days in between.
 #                              It switches nothing while an old file still lacks something
-#   ... data-code              makes your recovery code. Do this one yourself, with pen and paper: it is shown once
+#   ... data-code              makes your recovery code. Do this one yourself, with pen and paper: it is shown once. It opens the store only
+#                              together with a copy of the Data folder, kept on another disk
 #   ... data-recover           opens the store with that code, on another computer or after Windows was reset
 # Both ways back (data-old, old) first make a full copy of the old files, and read what is new in them before anything is written there.
 # Whatever goes wrong on the way, Northstar is started again.
@@ -156,7 +157,7 @@ switch ($Do) {
         Say-Broken 'The move'
         if ($moved) { throw "not everything was the same, so your data stays where it is: see above. $(Who-Answers)" }
         $d = Store
-        if ($s -and $d) { "Your data is in the store: $($d.chats) chats, $($d.memory) notes, $($d.gallery) gallery items. Northstar was away for $s seconds. The way back: engine-room.ps1 data-old"; if ($d.recovery -ne 'checked') { 'One step is left, and only you can do it, with pen and paper: engine-room.ps1 data-code (your recovery code)' }; break }
+        if ($s -and $d) { "Your data is in the store: $($d.chats) chats, $($d.memory) notes, $($d.gallery) gallery items. Northstar was away for $s seconds. The way back: engine-room.ps1 data-old"; if ($d.recovery -ne 'checked') { 'One step is left, and only you can do it, with pen and paper: engine-room.ps1 data-code (your recovery code; keep a copy of the Data folder on another disk too, without the folder "before" in it)' }; break }
         $b = Restart-Northstar { Ask "$Live/gw/status" } 150 { Finish-OldFiles; Set-Choice 'old' 'data' }
         throw "the store did not work here, so the old gateway answers for your data as before$(if (-not $b) { ', but that does not answer either' }).$(Left-Behind) See $Root\logs\front-door.log."
     }

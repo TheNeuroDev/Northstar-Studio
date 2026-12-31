@@ -220,11 +220,23 @@ fn a_missing_or_dead_lock_is_made_again() {
     // It never grows without end.
     for _ in 0..6 { let d = h.open(); elsewhere(&h); d.upkeep(true).unwrap(); }
     assert!(locks(&h) <= 5, "{}", locks(&h));
-    // Both key files gone while it runs: it says so, and makes no other one.
+    // A lock that can't be opened again is none.
+    assert!(!h.read(FILES[0]).contains("one that lies"));
+    // Both key files gone while it runs: the same key is written again, and the paper needs a new code.
     let d = h.open();
     for f in FILES { std::fs::remove_file(h.0.join(f)).unwrap(); }
     d.upkeep(true).unwrap();
-    assert!(d.notices()[0].contains("key file") && FILES.iter().all(|f| !h.0.join(f).exists()));
+    assert!(d.notices().last().unwrap().contains("new recovery code") && key::recovery(&h.places()).unwrap() == "none", "{:?}", d.notices());
+    drop(d);
+    assert_eq!(said(&h), Some(json!(SAID)));
+    if cfg!(windows) { return; } // there an open database can't be swapped
+    // But never beside a database that isn't its own.
+    let (d, other) = (h.open(), home());
+    store(&other);
+    for f in FILES { std::fs::remove_file(h.0.join(f)).unwrap(); }
+    std::fs::copy(other.0.join("Data/northstar.db"), h.0.join("Data/northstar.db")).unwrap();
+    d.upkeep(true).unwrap();
+    assert!(FILES.iter().all(|f| !h.0.join(f).exists()) && d.notices().last().unwrap().contains("gone from the disk"), "{:?}", d.notices());
 }
 /// A store that has no copy of its database yet, and one whose only database was put aside as damaged.
 #[test]
@@ -308,4 +320,68 @@ fn the_way_of_the_chip() {
         "lost" => { open_to_all(soft).unwrap(); /* a new key under the old name */ assert!(open_with(soft, &std::fs::read(&file).unwrap()).is_err()); std::fs::write(file, seal_with(soft, &[7; 32]).unwrap()).unwrap(); }
         x => panic!("{x}"),
     }
+}
+/// The first file can be read, but its locks are broken: the second one opens the store and mends the first.
+#[test]
+fn a_key_file_with_dead_locks_does_not_hide_the_good_one() {
+    let h = home();
+    store(&h);
+    let good = h.read(FILES[0]);
+    for bad in FILES {
+        elsewhere(&h);
+        let dead = h.read(FILES[0]);
+        for f in FILES { h.write(f, if f == bad { &dead } else { &good }); }
+        assert_eq!(said(&h), Some(json!(SAID)), "{bad}");
+        assert!(h.read(FILES[0]) == h.read(FILES[1]) && !h.read(FILES[0]).contains("AAAA\""), "{bad}");
+    }
+}
+/// A store from before the encryption has no key file, and nobody should look for one.
+#[test]
+fn a_readable_store_is_called_that() {
+    let h = home();
+    std::fs::create_dir_all(h.0.join("Data")).unwrap();
+    rusqlite::Connection::open(h.0.join("Data/northstar.db")).unwrap().execute_batch("CREATE TABLE a (b); PRAGMA user_version = 1;").unwrap();
+    let e = Data::open(h.places()).err().unwrap().0;
+    assert!(e.contains("before the store was encrypted") && !h.0.join(FILES[0]).exists(), "{e}");
+}
+/// Another program of Northstar's changes the key file at the same time, as it should: it waits, and it is waited for.
+#[test]
+fn two_who_write_the_key_file_wait_for_each_other() {
+    let h = home();
+    store(&h);
+    let p = h.places();
+    let wait = h.0.join("Data/key-in-use");
+    let other = std::thread::spawn({ let (p, wait) = (p.clone(), wait.clone()); move || for i in 0..40 {
+        let l = std::fs::File::options().write(true).open(&wait).unwrap();
+        l.lock().unwrap();
+        let mut v: Value = serde_json::from_slice(&std::fs::read(p.data.join("northstar.key")).unwrap()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        v["locks"].as_array_mut().unwrap().push(json!({ "kind": format!("later {i}"), "sealed": "AAAA" }));
+        for f in ["northstar.key", "backups/northstar.key"] { chats::write_whole(&p.data.join(f), v.to_string().as_bytes()).unwrap(); }
+        drop(l);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    } });
+    let mut n = 0;
+    while !other.is_finished() || n < 5 { let c = key::new_code(&p).unwrap(); assert!(key::confirm(&p, &c).unwrap(), "code {n} was lost"); n += 1; }
+    other.join().unwrap();
+    let v = file(&h, FILES[0]);
+    for i in 0..40 { assert!(v["locks"].as_array().unwrap().iter().any(|l| l["kind"] == format!("later {i}")), "{i} was lost"); }
+    // The others wait too.
+    let (d, code) = (h.open(), key::new_code(&p).unwrap());
+    let l = std::fs::File::options().write(true).open(&wait).unwrap();
+    l.lock().unwrap();
+    std::thread::scope(|s| {
+        let all = [s.spawn(|| { d.upkeep(true).unwrap(); }), s.spawn(|| { key::recover(&p, &code).unwrap(); }), s.spawn(|| { key::get(&p).unwrap(); })];
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let early = all.iter().map(|t| t.is_finished()).collect::<Vec<_>>();
+        drop(l);
+        assert_eq!(early, [false; 3]);
+    });
+}
+/// What a chip says when it only can't answer now. Its key is still in there, so no new one is made.
+#[test]
+fn a_busy_chip_has_lost_nothing() {
+    use crate::platform::keep::passing;
+    for c in ["0x80280921", "0x80280922", "0x80280908", "0x80284008", "0x80090030", "0x800706BA"] { assert!(passing(&format!("finding the key: {c} words")), "{c}"); }
+    for c in ["finding the key: 0x80090016 Keyset does not exist", "0x8009000B", "0x8028001F", "another account may use the key", "it gave something else back"] { assert!(!passing(c), "{c}"); }
 }

@@ -16,7 +16,14 @@ pub const KEEPERS: &[Keeper] = &[Keeper { kind: "windows", keep: 4, sign_in: tru
 #[cfg(target_os = "macos")]
 pub const KEEPERS: &[Keeper] = &[Keeper { kind: "keychain", keep: 4, sign_in: false, seal: mac::seal, open: mac::open }];
 #[cfg(not(any(windows, target_os = "macos")))]
-pub const KEEPERS: &[Keeper] = &[Keeper { kind: "none", keep: 4, sign_in: false, seal: |b| Ok(b.to_vec()), open: |b| Ok(b.to_vec()) }];
+pub const KEEPERS: &[Keeper] = &[Keeper { kind: "none", keep: 4, sign_in: false, seal: |b| Ok(b.to_vec()), open: |b| Ok(b.to_vec()) },
+    // For the tests: one that takes a key and never gives it back. It must not count as a lock.
+    #[cfg(test)] Keeper { kind: "one that lies", keep: 1, sign_in: false, seal: |b| Ok(b.to_vec()), open: |_| Ok(vec![0; 32]) }];
+
+/// The security chip can't answer now, or not yet: it is locked for a while (32 wrong tries in two hours), busy, or its service isn't
+/// there. Its key is still in it. What a cleared chip says is not known for sure, so everything that isn't in this list counts as lost.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn passing(why: &str) -> bool { ["0x80280921", "0x80280922", "0x80280908", "0x8028090A", "0x80280920", "0x80284", "0x80090030", "0x8009000E", "0x800706"].iter().any(|c| why.contains(c)) }
 
 #[cfg(windows)]
 pub mod windows {
@@ -106,10 +113,10 @@ pub mod windows {
     }
     pub fn open_with(provider: PCWSTR, b: &[u8]) -> Out { turn(&key(provider, false)?, b, false) }
     /// With the key that is there, when it is ours alone and still works both ways: sealing alone also works with one that the chip has
-    /// lost. Otherwise with a new one in its place. Tried once: a chip that is asked wrongly again and again locks itself for hours.
+    /// lost. Otherwise with a new one in its place, but not when the chip only can't answer now. Tried once: a chip that is asked wrongly again and again locks itself for hours.
     pub fn seal_with(provider: PCWSTR, b: &[u8]) -> Out {
         let with = |k: Made| { only_ours(&k)?; let s = turn(&k, b, true)?; if turn(&k, &s, false)? == b { Ok(s) } else { Err("it gave something else back".to_string()) } };
-        key(provider, false).and_then(with).or_else(|_| key(provider, true).and_then(with))
+        key(provider, false).and_then(with).or_else(|e| if super::passing(&e) { Err(e) } else { key(provider, true).and_then(with) })
     }
     /// What another account would try: the key of this one, by its name.
     #[cfg(test)]

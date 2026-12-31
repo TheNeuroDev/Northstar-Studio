@@ -9,7 +9,7 @@
 //!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
 //!   northstar data locks --root ...                      what opens the store on this computer by itself, also while Northstar runs
-//!   northstar data recovery-code --root ...              makes the code for paper that opens the store when this computer can't any more
+//!   northstar data recovery-code --root ...              makes the code for paper that opens the store, or a copy of it, when this computer can't any more
 //!   northstar data recover --root ...                    opens it with that code: on another computer, or after Windows was reset
 //!   northstar data take-out <file> <to> --root ...       a readable copy of a sealed file beside the database (unreadable\..., attachments\...)
 //!   northstar version
@@ -177,7 +177,7 @@ fn locks(p: &data::Places) -> data::Res<String> { Ok(data::key::ways(p)?.iter().
 fn recovery_code(p: &data::Places) -> data::Res<(String, bool)> {
     if data::key::recovery(p)? == "none" && !p.data.join("northstar.db").exists() { return Err(data::Fault("Your data has not been moved into the store yet (northstar data import).".into())); }
     let code = data::key::new_code(p)?;
-    println!("Your recovery code:\n\n    {code}\n\nWrite it on paper, and keep it away from this computer. It opens your chats when Windows was reset or this\ncomputer is gone. Without it, and without this Windows account, nobody can open them again, and nobody can help.\nIt is shown only now, and Northstar keeps no copy that can be read.\n");
+    println!("Your recovery code:\n\n    {code}\n\nWrite it on paper, and keep it away from this computer. Together with the folder\n{} it opens your chats when Windows was reset, or on another computer. The paper alone opens\nnothing: keep a copy of that folder on another disk (made while Northstar is stopped, without the folder \"before\" in it,\nwhich anyone can read). Each computer has a code of its own: write its name on the paper too. Without the code, and without\nthis Windows account, nobody can open your chats again, and nobody can help. It is shown only now.\n", p.data.display());
     let ok = tries("Type it here from your paper, to check it:", |t| data::key::confirm(p, t))?;
     Ok((if ok { "Right. This code counts from now on. An older one opens nothing any more.".into() } else { "It was not checked. It counts, but so does the one before it, if there was one. Run this again when you have pen and paper.".into() }, ok))
 }
@@ -210,20 +210,20 @@ fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, St
     let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
     let places = match s.places() { Ok(p) => p, Err(e) => return if wanted { no(&e) } else { Err(e) } };
     if wanted && !places.data.join("northstar.db").exists() && !places.data.join("backups").exists() { return no(&"your data has not been moved into the store yet (northstar data import)"); }
+    let known = platform::sign_ins(); // before the try: a sign-in that comes in the middle of it is a new one
     match &a.data {
         Some(to) => { log::line(&format!("a test copy with its own data in {}", to.display())); open(places.copy(to)).map(Some).map_err(|e| e.0) }
         None => match open(places) {
             Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); if let Some(m) = mended { d.notice(m); } Ok(Some(d)) }
-            Err(e) => { if data::key::is_locked(&e) { tokio::spawn(after_sign_in(s.root.clone())); } no(&e) }
+            Err(e) => { if data::key::is_locked(&e) { tokio::spawn(after_sign_in(s.root.clone(), known)); } no(&e) }
         },
     }
 }
 /// The key is with Windows' own keeping only, and nobody has signed in yet. A program that was started before can't open it even
 /// afterwards, so Northstar's task has to start once more. Once for each time that this account signs in, and never for one that was there
 /// already: if it is locked all the same, starting again helps nothing.
-async fn after_sign_in(root: PathBuf) {
+async fn after_sign_in(root: PathBuf, known: Vec<i64>) {
     let look = || async { tokio::task::spawn_blocking(platform::sign_ins).await.unwrap_or_default() };
-    let known = look().await;
     loop {
         tokio::time::sleep(Duration::from_secs(5)).await;
         if look().await.iter().any(|i| !known.contains(i)) { break; }

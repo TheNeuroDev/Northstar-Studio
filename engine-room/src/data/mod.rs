@@ -188,7 +188,7 @@ impl Data {
                 for p in all.iter().rev() { match good(p) { Ok(_) => { copy = Some(p); break; } Err(Bad::Damaged(_)) => {} Err(Bad::Now(e)) => return Err(e) } }
                 if copy.is_none() { match key::whose(&key, &db)? {
                     key::Whose::Other => return Err(Fault(format!("{} was made with another key, or its beginning is damaged, and there is no good copy. Nothing was changed. If its own northstar.key turns up, put it beside it.", db.display()))),
-                    key::Whose::Plain => return Err(Fault(format!("{} is from before the store was encrypted. Nothing was changed. Move it out of that folder, then your data can be moved in again (northstar data import).", db.display()))),
+                    key::Whose::Plain => return Err(key::before_that(&db)),
                     key::Whose::Ours | key::Whose::Broken => {}
                 } }
                 let half = db.with_extension("half");
