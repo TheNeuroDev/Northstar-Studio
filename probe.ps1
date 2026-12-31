@@ -24,9 +24,10 @@ while ($t.Elapsed.TotalSeconds -lt $n + 300 -and (Status).chat_model -notmatch '
 "$(S) USE: $(Post '/gw/use' @{ engine = 'llm' })"
 $u = $t.Elapsed.TotalSeconds; while ($t.Elapsed.TotalSeconds -lt $u + 150) { $st = Status; if ($st.engine -eq 'llm' -and $st.ready) { break }; if ($st.switching.stage -eq 'error') { break }; Start-Sleep 1 }
 "$(S) LOADED: $($st.engine) ready=$($st.ready) error=$($st.switching.error)"
+$sid = 's_' + [guid]::NewGuid().ToString('N')
 $body = @{ model = 'northstar-chat'; stream = $true; max_tokens = 40; messages = @(@{ role = 'user'; content = 'Say hello in one short sentence.' }) } | ConvertTo-Json -Depth 5
-try { $r = Invoke-WebRequest -UseBasicParsing "$url/gw/llm/start?id=probe-$PID" -Method Post -Body $body -ContentType 'application/json' -Headers @{ Origin = $url; 'X-Northstar-Chat' = 'probe' } -TimeoutSec 60; "$(S) SENT $($r.StatusCode)" } catch { "$(S) SEND: $($_.Exception.Message) $($_.ErrorDetails.Message)" }
-$a = & curl.exe -s -N --max-time 60 "$url/gw/llm/stream/probe-$PID"
+try { $r = Invoke-WebRequest -UseBasicParsing "$url/gw/llm/start?id=$sid" -Method Post -Body $body -ContentType 'application/json' -Headers @{ Origin = $url; 'X-Northstar-Chat' = 'probe' } -TimeoutSec 60; "$(S) SENT $($r.StatusCode)" } catch { "$(S) SEND: $($_.Exception.Message) $($_.ErrorDetails.Message)" }
+$a = & curl.exe -s -N --max-time 60 "$url/gw/llm/stream/$sid"
 "$(S) ANSWER: $(@($a | Where-Object { $_ -match '^data: \{' } | ForEach-Object { try { ($_.Substring(6) | ConvertFrom-Json).choices[0].delta.content } catch {} }) -join '')"
 "raw: $(($a | Select-Object -First 4) -join ' ' )"
 '== window'; Get-Content D:\win.txt | Select-Object -Skip 18
