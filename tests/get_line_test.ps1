@@ -77,7 +77,7 @@ Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq
 
 "== install main, use it, update with the line, go back"
 Copy-Item "$env:SystemRoot\System32\where.exe" "$env:SystemRoot\System32\nvidia-smi.exe"   # stands in for the driver's program
-$few = '-Yes -Skip engines,audio,clip,code'; $ns = 'C:\Somewhere\Northstar'; $eng = "$ns\Engine"
+$few = '-Yes -Skip engines,audio,clip,code'; $ns = 'D:\Somewhere\Northstar'; $eng = "$ns\Engine"
 Paste "$more -Version main $few -Folder $ns"
 $main = Version $eng
 Check 'main is installed in the folder that was asked for, and answers' ((Alive) -and $main -match '^[0-9a-f]{7,}$')
@@ -120,7 +120,7 @@ $joSetup = "C:\Users\$jo\AppData\Local\Northstar\Setup"
 Check 'the line works in its normal window, and the files are in its own folder' (Test-Path "$joSetup\Install.cmd")
 Check 'it installed nothing by itself' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 # What Windows starts once the password is typed: the same file, as the administrator, with -For.
-Go "`"$joSetup\Install.cmd`" -For $sid $few"
+Go "`"$joSetup\Install.cmd`" -For $sid $few -Folder D:\Jo\Northstar"
 $g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue; $a = Alive
 Check 'the plan names both accounts' ($out -match "for\s+\S*\\$jo, who is signed in here \($env:USERNAME only gives permission\)")
 Check 'Northstar runs as the account that asked, not as the administrator' ("$($g.Principal.UserId)" -match "$jo`$" -and $a -and (Invoke-CimMethod (Get-CimInstance Win32_Process -Filter "ProcessId=$($a.pid)") -MethodName GetOwnerSid).Sid -eq $sid)

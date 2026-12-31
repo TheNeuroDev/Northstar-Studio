@@ -158,7 +158,8 @@ $NsDir = if ($old -and (Test-Path -LiteralPath 'C:\AI\gateway.ps1')) { 'C:\AI' }
 $Eng = if ($NsDir -eq 'C:\AI' -and $old.Target) { @($old.Target)[0] } else { $NsDir }
 $writePaths = ($NsDir -ne 'C:\AI') -and ($Folder -ne 'C:\Northstar') -and -not (Test-Path -LiteralPath "$NsDir\config\paths.json")
 $smi = @("$env:SystemRoot\System32\nvidia-smi.exe", "${env:ProgramFiles}\NVIDIA Corporation\NVSMI\nvidia-smi.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-$free = [long](Get-PSDrive -Name ($env:SystemDrive.TrimEnd(':')) -ErrorAction SilentlyContinue).Free
+$drive = $Eng.Substring(0, 2)   # where the engines go: not always Windows' own drive
+$free = [long](Get-PSDrive -Name $drive[0] -ErrorAction SilentlyContinue).Free
 $tsHost = ''
 if (Test-Path -LiteralPath $Ts) {
     try { $st = (Native { & $Ts status --json 2>$null } | Out-String) | ConvertFrom-Json; if ($st.BackendState -eq 'Running') { $tsHost = ([string]$st.Self.DNSName).TrimEnd('.') } } catch {}
@@ -180,7 +181,7 @@ $otherLinks = @($Links | Where-Object { (Test-OurLink $_) -eq $false })
 Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 $state = { param($k) if ($have[$k]) { 'already here: checked and kept' } else { 'install' } }
-Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $env:SystemDrive $([math]::Round($free / 1GB)) GB"
+Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $drive $([math]::Round($free / 1GB)) GB"
 Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)" } elseif ($who.me) { $who.name } else { "$($who.name), who is signed in here ($env:USERNAME only gives permission)" })
 Show 'core' "$(if ($have.core) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
 Show 'engines' $(if (-not (Wanted 'engines')) { 'skipped' } else { & $state 'engines' })
@@ -202,7 +203,7 @@ if (-not $isAdmin) { $stop += 'Run this as administrator: double-click Install.c
 if ($GatewayAsAdmin -and -not $who.me) { $stop += "-GatewayAsAdmin needs an administrator's own account: $($who.name) has no administrator rights to give." }
 if (-not $smi) { $stop += 'No NVIDIA driver found (nvidia-smi). Northstar''s engines need an NVIDIA GPU with its driver installed.' }
 # A fresh install needs room for the engines (a rough figure: about 50 GB with voice, music and Clip; models need more).
-if ($free -and $free -lt 50GB -and -not $have.core) { $stop += "Only $([math]::Round($free / 1GB)) GB free on $env:SystemDrive. The engines alone need about 50 GB; models need more." }
+if ($free -and $free -lt 50GB -and -not $have.core) { $stop += "Only $([math]::Round($free / 1GB)) GB free on $drive. The engines alone need about 50 GB; models need more." }
 foreach ($x in 'curl.exe', 'tar.exe') { if (-not (Get-Command $x -ErrorAction SilentlyContinue)) { $stop += "$x is missing (it comes with Windows 10 and 11)." } }
 if (-not (Test-Path -LiteralPath "$Repo\desktop\gateway.ps1")) { $stop += "Run this from the Northstar repo folder: $Repo\desktop is missing." }
 if ($stop) { Write-Output ''; Write-Output 'Nothing changed:'; $stop | ForEach-Object { Write-Output "  - $_" }; Done; exit 1 }
