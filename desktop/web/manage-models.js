@@ -24,8 +24,8 @@ export default { id: 'models', title: 'Models', make(body, m) {
   // A model that got another name keeps its row, and a new one that has its old name gets one of its own.
   const key = it => called.get(it.id) || ([...called.values()].includes(it.id) ? it.id + ' (new)' : it.id);
   function draw() {
-    const l = groups(data), n = l.reduce((a, g) => a + g.items.length, 0); room.hidden = false;
-    words(room, dot(n ? many(n, 'model') : '', data.free != null ? `${size(data.free)} of room is free on this computer` : '')); if (n) empty.remove(); else box.before(empty);
+    const l = groups(data), n = l.reduce((a, g) => a + g.items.length, 0); room.hidden = !n;
+    words(room, n ? many(n, 'model') : ''); if (n) empty.remove(); else box.before(empty);
     uses.set(l);
   }
   function use(g) {
@@ -85,5 +85,5 @@ export default { id: 'models', title: 'Models', make(body, m) {
     }
     return { row: r.row, set };
   }
-  return { show(o) { load(); if (o && o.add) add(o.add, m); } };
+  return { show(o) { const l = load(); if (o && o.add) add(o.add, m); return l; } };
 } };

@@ -140,9 +140,10 @@ addEventListener('popstate', e => {
   const was = steps, own = moving; clearTimeout(moving); moving = 0;
   steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[location.hash.slice(1)] ? location.hash.slice(1) : shows.view, n: 0 }) };
   if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
-  if (open() > steps.n) { for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else if (!mine) api?.back(); } }
-  else if (NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
-  else if (was && steps.i < was.i && steps.i > 0 && performance.now() - gaveUp > 3000) return history.back();   // an empty step: a press on Back never does nothing
+  const lies = open() > steps.n; if (lies) for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else if (!mine) api?.back(); }
+  if (OWN[steps.at] && steps.at !== mine) go(steps.at, { back: true });   // also out of today's Manage, which lies over a section
+  else if (!lies && NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
+  else if (!lies && was && steps.i < was.i && steps.i > 0 && performance.now() - gaveUp > 3000) return history.back();   // an empty step: a press on Back never does nothing
   settle();
 });
 
