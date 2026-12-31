@@ -51,7 +51,7 @@ const fake = async route => {
   if (p === '/gw/code/models') return json({ models: [], current: null });
   if (p === '/gw/code/tree') return json({ project: 'demo', path: PROJ.path, files: [], count: 0, bytes: 0, last: 0, truncated: false });
   if (p === '/gw/code/all') return json({ projects, bytes: 0, free: 1e11 });
-  if (p === '/gw/code/delete') { const r = onDelete(); projects = projects.filter(x => !r.deleted.includes(x.name)); return json(r); }
+  if (p === '/gw/code/delete') { const r = await onDelete(); projects = projects.filter(x => !r.deleted.includes(x.name)); return json(r); }
   if (p === '/gw/code/profile') return json({ text: '' });
   if (p === '/gw/code/settings/apply') { applies++; STARTED = sig(); return json({ ok: true, applying: true }, 202); }
   if (p === '/gw/code/settings') { if (post) for (const [k, v] of Object.entries(rq.postDataJSON() || {})) if (k in AGENT) AGENT[k] = v; return json(AGENT); }
@@ -154,12 +154,13 @@ const fake = async route => {
 
       // Deleting it, from the start page's Settings: the page lets go of it first, and says what the gateway says when it can't go.
       await page.click('#wsProjects'); await page.click('#codeSettings'); await page.waitForSelector('#setList .set-row'); await page.waitForTimeout(500);
-      const open = () => page.frames().filter(f => f.url().includes(':8443')).length; let was = [];
+      let was = -1;
       const del = async () => { await page.locator('#setList .set-row input').first().check(); await page.click('#setDel'); await page.click('#setYes'); await page.waitForTimeout(900); };
-      onDelete = () => { was.push(open()); return { ok: false, deleted: [], failed: [{ name: 'demo', error: 'Code itself still has .git open. Restart the workspace, then delete it again.', restart: true }] }; };
+      onDelete = async () => { was = await page.locator('#wsStage iframe').count(); return { ok: false, deleted: [], failed: [{ name: 'demo', error: 'Code itself still has .git open. Restart the workspace (a reply in progress stops), then delete it again.', restart: true }] }; };
       await del(); await shot('delete-refused');
-      check(was.join() === '0', `${sz}: the open project is let go before it is deleted (${was.join()} pages of it open)`);
-      check(/Code itself still has \.git open/.test(await page.evaluate(() => document.body.innerText)) && await page.isVisible('#agApply'), `${sz}: refused because of Code: the reason is shown, with Restart workspace`);
+      check(was === 0, `${sz}: the open project is let go before it is deleted (${was} pages of it open)`);
+      check(/Code itself still has \.git open/.test(await page.evaluate(() => document.body.innerText)) && await page.isVisible('#toasts .t-act'), `${sz}: refused because of Code: the reason is shown, with Restart workspace`);
+      await page.click('#toasts .t-act').catch(() => {}); await page.waitForTimeout(2200); check(applies === 2 && !(await page.$('#wsStage iframe')), `${sz}: and that restarts it, still without a project`);
       onDelete = () => ({ ok: true, deleted: ['demo'], failed: [] }); await del();
       check(/No projects yet/.test(await page.innerText('#setList')) && !(await page.evaluate(() => Object.values(localStorage).join())).includes('ses_demo1'), `${sz}: deleted: gone from the list, and the page doesn't come back to it`);
 

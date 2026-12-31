@@ -62,7 +62,7 @@ try {
     Start-Sleep 3; $slow = Start-Job { param($u, $b) Invoke-RestMethod -UseBasicParsing -TimeoutSec 60 -Method Post -ContentType 'application/json' -Headers @{ Origin = $u } -Body $b "$u/gw/code/delete" } -ArgumentList $g.base, '{"names":["open"]}'
     $worst = 0; while ($slow.State -in 'NotStarted', 'Running') { $t = [Diagnostics.Stopwatch]::StartNew(); [void](Invoke-RestMethod -UseBasicParsing "$($g.base)/gw/whoami" -TimeoutSec 20); $worst = [Math]::Max($worst, $t.ElapsedMilliseconds); Start-Sleep -Milliseconds 50 }
     $r = Receive-Job $slow; $e = $r.failed[0]
-    Check ($e.error -match "PowerShell \(process $($other[0].Id)\) has src\\app\\page\.js open" -and -not $e.restart -and (Whole $a)) 'another program: the message names it and the file' ($r | ConvertTo-Json -Compress -Depth 4)
+    Check ($e.error -match "PowerShell.* \(process $($other[0].Id)\) has src\\app\\page\.js open" -and -not $e.restart -and (Whole $a)) 'another program: the message names it and the file' ($r | ConvertTo-Json -Compress -Depth 4)
     Check ($worst -lt 1000) "and the page stays quick while that is found out ($worst ms at most)"
     Stop-Process -Id $other[0].Id -Force; $r = Remove 'open'; Check $r.ok 'once it is closed, the project goes' ($r | ConvertTo-Json -Compress -Depth 4)
     $a = Project 'left'; [void](Scene @{ load = $a; run = $a }); Start-Sleep 2; $r = Remove 'left'; $e = $r.failed[0]

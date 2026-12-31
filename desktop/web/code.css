@@ -27,9 +27,12 @@
 .tip b { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; font-size: 14px; }
 .tip code { font-family: var(--mono); font-size: 12px; color: var(--text); background: var(--surface-2); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 /* Code: the OpenCode workspace embedded under the header (launcher = hero + projects) */
-.codev[data-state="workspace"] { max-width: none; height: calc(100dvh - var(--top-h, 64px) - var(--tab-h)); min-height: 0; padding: 0 clamp(10px, 1.4vw, 18px) 14px; gap: 0; grid-template-rows: minmax(0, 1fr); }
-.codev[data-state="workspace"] > :not(.code-ws) { display: none; }
-.codev[data-state="workspace"] > .code-ws { display: flex; }
+.codev:is([data-state="workspace"], [data-state="settings"]) { max-width: none; height: calc(100dvh - var(--top-h, 64px) - var(--tab-h)); min-height: 0; padding: 0 clamp(10px, 1.4vw, 18px) 14px; gap: 0; grid-template-rows: minmax(0, 1fr); }
+.codev:is([data-state="workspace"], [data-state="settings"]) > :not(.code-ws) { display: none; }
+.codev:is([data-state="workspace"], [data-state="settings"]) > .code-ws { display: flex; }
+/* Settings from the start page: only the way back and the settings; the rest of the bar and the tabs belong to a project. */
+.codev[data-state="settings"] :is(.ws-tabs, .ws-menu-wrap, .ws-ren, .ws-bar > .icon-btn, .ws-up, .ws-progress, .ws-auth, .code-ws > .loadbar) { display: none; }
+.codev[data-state="settings"] .ws-name::before { display: none; }
 .ws-bar .btn { height: 32px; padding: 0 11px 0 9px; border-radius: 9px; font-size: 13px; border-color: var(--line); }
 .ws-bar .icon-btn { width: 32px; height: 32px; border-radius: 9px; }
 .ws-bar .icon-btn svg { width: 15px; height: 15px; }
@@ -265,8 +268,8 @@
   .art-row .mt { display: none; }
 }
 @media (max-width: 900px) {
-  .codev[data-state="workspace"] { padding: 0 0 var(--page-b); }
-  .codev[data-state="workspace"] > .code-ws { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; box-shadow: none; }
+  .codev:is([data-state="workspace"], [data-state="settings"]) { padding: 0 0 var(--page-b); }
+  .codev:is([data-state="workspace"], [data-state="settings"]) > .code-ws { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; box-shadow: none; }
 }
 @media (max-width: 600px) {
   .ws-bar { height: 42px; padding: 0 6px; gap: 6px; }
