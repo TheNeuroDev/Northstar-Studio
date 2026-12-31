@@ -32,6 +32,7 @@ try {
     $o = Room status; Say ($o -match 'the page: the new look' -and $o -match 'in use: the front door') 'status says so' $o
     $o = Room frame-old; Say ($o -match 'back for every device' -and (Page) -notmatch 'data-frame') 'frame-old: as before' $o
     Say ((Room get, -From, $built) -match 'is in place') 'a newer build can be put in place while it runs'
+    $o = Room chat-new; Say ($o -match 'engines in the front door first' -and (Page) -notmatch 'data-chat') 'the new Chat waits for what it stands on' $o
     [void](Room frame-new)
     $o = Room old; $s = if ($o -match 'alone, ([\d.]+) seconds') { [double]$Matches[1] } else { 999 }; Say ($s -lt 60) "the way back takes less than a minute ($s seconds)" $o
     Start-Sleep -Seconds 1; Say (-not (Get-Process northstar -ErrorAction SilentlyContinue)) 'and the front door is gone'
