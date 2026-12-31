@@ -256,7 +256,7 @@ else {
 # ---- 6. The rest, without a window. The gateway has begun with the parts that need no administrator (gw\install.ps1). ----
 try {
     if ($do['code'] -eq 'install') { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$NsDir\tools\install-parts.ps1`" -Kind code" }
-    # What older versions left behind (28 GB): the second copy of everything uv downloaded. Each part clears its own now.
+    # What older versions left behind (about 12 GB): the second copy of everything uv downloaded. Each part clears its own now.
     $c = "$NsDir\tools\uv-cache"
     if ((Test-Path -LiteralPath $c) -and -not @('voice', 'music', 'clip', 'cad' | Where-Object { $do[$_] -eq 'install' })) { Start-Process cmd.exe -WindowStyle Hidden -ArgumentList "/d /c rd /s /q `"$c`"" }
 } catch { Result 'code' 'FAILED' $_.Exception.Message }

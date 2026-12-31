@@ -108,7 +108,7 @@ function Invoke-Setup([string]$exe, [string]$arguments, [string]$cwd, [string]$t
 function Invoke-SetupOk([string]$exe, [string]$arguments, [string]$cwd, [string]$text, [string]$log, [string]$grow = '') {
     if (Invoke-Setup $exe $arguments $cwd $text $log $grow) { throw "$text did not finish: $($script:SetupSaid.Trim()) More in $log" }
 }
-# uv keeps a second copy of everything it downloads (28 GB with every part in). A part that is in doesn't need it, and the
+# uv keeps a second copy of everything it downloads (about 12 GB of disk with Voice and Music in). A part that is in doesn't need it, and the
 # next one shares next to nothing with it, so it goes. It stays when a part failed: trying again then goes on from there.
 function Clear-SetupCache { $c = "$InstallRoot\tools\uv-cache"; if ([IO.Directory]::Exists($c)) { & cmd.exe /d /c "rd /s /q `"$c`"" 2>$null } }
 # uv starts all its big downloads together and names each with its size, then says when one is in.
