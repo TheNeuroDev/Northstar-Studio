@@ -24,8 +24,9 @@ function viewReady(v) {
 // name, cost pill, phone pings button, display scale). Phones (PHONE, 640 px and under) always stack, in CSS.
 function fitTop() {
   const top = $('#top'), modes = $('#modes');
-  top.classList.remove('stacked');
+  top.classList.remove('stacked'); top.classList.add('measuring');
   if (modes.offsetParent && !matchMedia(PHONE).matches && modes.scrollWidth > modes.clientWidth + 1) top.classList.add('stacked');
+  top.classList.remove('measuring');
 }
 function setTopH() { fitTop(); document.documentElement.style.setProperty('--top-h', $('#top').offsetHeight + 'px'); }
 { let q = 0; const ro = new ResizeObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; setTopH(); }); }); for (const e of [$('#top'), $('#modes'), $('#top .top-right')]) ro.observe(e); }

@@ -51,8 +51,10 @@ try {
     [IO.File]::WriteAllText("$InstallDir\voice.json", ''); Check 'a file that is being written this moment is read as it was before' ((Get-InstallPart 'voice')['state'] -eq 'off')
 
     # uv's own lines, as it writes them to a file.
-    $u = Get-UvProgress "Using Python 3.11.14`nResolved 98 packages in 1.2s`nDownloading torch (2.3GiB)`nDownloading scipy (39.9MiB)`n Downloaded scipy`n"
-    Check 'uv: names the largest download that is still going, with the bytes that are in' ($u.text -eq ': torch' -and $u.done -eq [long](39.9 * 1MB) -and $u.total -eq [long](2.3 * 1GB) + [long](39.9 * 1MB))
+    $u = Get-UvProgress "Using Python 3.11.14`nResolved 98 packages in 1.2s`nDownloading scipy (39.9MiB)`nDownloading numpy (12.0MiB)`nDownloading pandas (30.0MiB)`n Downloaded numpy`n"
+    Check 'uv: names the largest download that is still going, with the bytes that are in' ($u.text -eq ': scipy' -and $u.done -eq 12MB -and $u.total -eq [long](39.9 * 1MB) + 42MB)
+    $u = Get-UvProgress "Downloading torch (2.3GiB)`nDownloading scipy (39.9MiB)`n Downloaded scipy`n"
+    Check 'uv: one file that is most of it: its size, and no number for how far it is' ($u.text -eq ': torch (2.5 GB)' -and -not $u.done -and -not $u.total)
     $u = Get-UvProgress "Downloading torch (2.3GiB)`n Downloaded torch`nPrepared 98 packages in 9s`n"; Check 'uv: all in means unpacking, without a number' ($u.text -eq ', unpacking' -and -not $u.total)
     Check 'uv: nothing to download says nothing' ($null -eq (Get-UvProgress "Audited 3 packages in 5ms`n"))
     # Run by hand (no part named): the setup scripts write no state.

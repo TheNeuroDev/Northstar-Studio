@@ -125,7 +125,7 @@ $ns = 'D:\First\Northstar'; $eng = "$ns\Engine"; $url = 'http://127.0.0.1:1240'
 function St($k) { try { [IO.File]::ReadAllText("$eng\install\$k.json") | ConvertFrom-Json } catch { $null } }
 function Ask($path, $body) {   # as the page does. @{ code; said }
     try { $r = Invoke-WebRequest -UseBasicParsing "$url$path" -Method Post -Body ($body | ConvertTo-Json) -ContentType 'application/json' -Headers @{ Origin = $url } -TimeoutSec 30; return @{ code = [int]$r.StatusCode; said = $r.Content } }
-    catch { $x = $_.Exception.Response; if (-not $x) { return @{ code = 0; said = "$_" } }; return @{ code = [int]$x.StatusCode; said = (New-Object IO.StreamReader $x.GetResponseStream()).ReadToEnd() } }
+    catch { $e = $_; $x = $e.Exception.Response; if (-not $x) { return @{ code = 0; said = "$e" } }; return @{ code = [int]$x.StatusCode; said = "$($e.ErrorDetails.Message)" } }
 }
 function Wait-For([scriptblock]$what, [int]$secs) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $secs) { if (& $what) { return $true }; Start-Sleep -Milliseconds 250 }; return $false }
 # A window like a person's: it stays open (-NoExit) unless the line closes it. Its own clock, from Enter.
@@ -149,7 +149,7 @@ Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled True; $x = St 'llm'; "    cut
 $cut = Wait-For { (St 'llm').state -ne 'running' } 600; $x = St 'llm'; "    then: $($x | ConvertTo-Json -Compress)"
 $part = @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)[0]
 Check 'a download that is cut off ends as failed, in plain words, and keeps what it has' ($mid -and $cut -and $x.state -eq 'failed' -and $x.error -match 'cut off|could not be reached' -and $part.Length -gt 1MB)
-$b = @((Invoke-RestMethod "$url/gw/status").install.parts | Where-Object { $_.key -eq 'llm' })[0]
+$null = Wait-For { $script:b = @((Invoke-RestMethod "$url/gw/status").install.parts | Where-Object { $_.key -eq 'llm' })[0]; $b.state -eq 'failed' } 15   # it looks every 1.5 s
 Check 'the page says so, with a way to try again' ($b.state -eq 'failed' -and $b.again -eq 'page' -and $b.error)
 $had = $part.Length; $file = $part.FullName
 Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled False

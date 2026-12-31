@@ -150,7 +150,7 @@ function gateway(S) {
     S.install.parts.unshift({ key: 'llm', label: 'Chat', state: 'running', text: 'llama.cpp b12939', done: 430e6, total: 1000e6, error: '', again: 'page' }, { key: 'code', label: 'Code', state: 'running', text: 'trying to break out, to see that it holds', done: 0, total: 0, error: '', again: 'page' });
     S.install.parts.push({ key: 'clip', label: 'Clip', state: 'failed', text: '', done: 0, total: 0, error: 'The download was cut off.', again: 'page' });
     await page.waitForFunction(() => document.querySelector('[data-part="llm"][data-inst="running"]'));
-    ok(/llama\.cpp b12939 · 430 MB of 1\.0 GB/.test(await page.textContent('[data-part="llm"]')) && (await page.getAttribute('[data-part="llm"] .inst-bar', 'aria-valuenow')) === '43' && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the part being installed shows what is downloaded and how far, and Chat can't be left out`);
+    ok(/llama\.cpp b12939 · 0\.4 of 1\.0 GB/.test(await page.textContent('[data-part="llm"]')) && (await page.getAttribute('[data-part="llm"] .inst-bar', 'aria-valuenow')) === '43' && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the part being installed shows what is downloaded and how far, and Chat can't be left out`);
     ok(await page.$eval('[data-part="code"] .inst-bar', b => b.classList.contains('any') && !b.hasAttribute('aria-valuenow')) && !/%/.test(await page.textContent('[data-part="code"]')), `${sz}: no size known: the bar moves and no number is made up`);
     ok(/Installing Chat/.test(await page.textContent('.wc-inst')) && /2 of 6 ready/.test(await page.textContent('.wc-inst')) && await page.isVisible('.wc-inst .inst-star'), `${sz}: the strip with the star says it on every step`);
     ok(/The download was cut off/.test(await page.textContent('[data-part="clip"]')), `${sz}: a part that failed says why`);
@@ -162,11 +162,11 @@ function gateway(S) {
     await page.click('[data-part="voice"] button:has-text("Leave out")'); await page.waitForFunction(() => /Not installed/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
     ok(sent('/gw/install').some(b => b.key === 'voice' && b.do === 'skip'), `${sz}: a waiting part can be left out`);
     // The page itself: the strip is there with setup closed, doesn't cover the page's own buttons, and can be hidden.
-    await page.evaluate(() => { document.querySelector('#welcome').hidden = true; document.querySelector('.shell').inert = false; });
-    ok(await page.isVisible('#instBar') && /Installing Chat/.test(await page.textContent('#instBar')) && await page.evaluate(() => { const b = document.querySelector('#instBar').getBoundingClientRect(), t = document.querySelector('#top').getBoundingClientRect(); return b.top >= t.bottom && b.left >= 0 && b.right <= innerWidth + 1; }), `${sz}: the same strip under the page's top bar`);
+    await page.evaluate(() => { document.querySelector('#welcome').hidden = true; document.querySelector('.shell').inert = false; }); await page.waitForTimeout(600);
+    ok(await page.isVisible('#instBar') && /Installing Chat/.test(await page.textContent('#instBar')) && await page.evaluate(() => { const at = q => document.querySelector(q).getBoundingClientRect(), b = at('#instBar'), t = at('#top'); return b.height > 40 && b.top >= at('#top .top-right').bottom && (at('#modes').bottom <= b.top) && b.bottom <= t.bottom && at('#create .stage').top >= t.bottom - 1 && b.left >= 0 && b.right <= innerWidth + 1; }), `${sz}: the same strip in a row of its own in the top bar, over nothing`);
     if (process.env.SHOTS) for (const v of ['studio', 'chat']) { await page.evaluate(v => goView(v, { passive: true }), v); await page.waitForTimeout(400); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-installing-${v}.png`) }); }
     await page.evaluate(() => goView('studio', { passive: true }));
-    await page.click('#instBar .inst-x'); ok(!(await page.isVisible('#instBar')), `${sz}: it can be hidden`);
+    await page.waitForTimeout(400); await page.click('#instBar .inst-x'); await page.waitForTimeout(700); ok(!(await page.isVisible('#instBar')) && !(await page.evaluate(() => document.querySelector('#top').classList.contains('has-inst'))), `${sz}: it can be hidden`);
     await page.evaluate(() => { document.querySelector('#welcome').hidden = false; document.querySelector('.shell').inert = true; });
     S.install = null; await page.waitForFunction(() => !document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden);
     ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: the strip goes, and it says so once`);

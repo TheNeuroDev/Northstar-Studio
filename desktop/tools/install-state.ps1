@@ -111,5 +111,8 @@ function Get-UvProgress([string]$t) {
     if (-not $total) { return $null }
     if (-not $on.Count) { return @{ text = ', unpacking'; done = 0; total = 0 } }
     $big = @($on.Keys | Sort-Object { $on[$_] } -Descending)[0]
+    # One file is most of it (torch): uv never says how much of a file is in, so its size is said and the bar only moves,
+    # instead of standing still for minutes.
+    if ($on[$big] * 2 -gt $total) { return @{ text = ": $big ($(([double]$on[$big] / 1e9).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) GB)"; done = 0; total = 0 } }
     return @{ text = ": $big"; done = $done; total = $total }
 }

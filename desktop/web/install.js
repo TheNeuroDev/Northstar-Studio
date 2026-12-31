@@ -58,7 +58,14 @@ const Install = (() => {
   const key = () => { const i = now(); return i ? (i.parts.some(p => p.state !== 'failed') ? 'going' : 'bad') + i.parts.filter(p => p.state === 'failed').map(p => p.key) : ''; };
   function render() {
     const b = $('#instBar'), s = strip(false), show = !!s && hidden !== key();
-    b.hidden = !show; if (show) { b.dataset.bad = !now().parts.some(p => p.state !== 'failed'); b.replaceChildren(s); }
+    if (show) {
+      b.dataset.bad = !now().parts.some(p => p.state !== 'failed'); b.replaceChildren(s);
+      if (b.hidden) { b.hidden = false; $('#top').classList.add('has-inst'); void b.offsetHeight; }   // laid out closed first, then it slides open
+      b.classList.add('on');
+    } else if (b.classList.contains('on')) {
+      b.classList.remove('on');
+      setTimeout(() => { if (!b.classList.contains('on')) { b.hidden = true; $('#top').classList.remove('has-inst'); } }, 460);
+    }
   }
   // After every /gw/status: 'installed' is told to whoever waits for a part (picker.js, setup.js).
   function onStatus() {

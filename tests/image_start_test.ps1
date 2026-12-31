@@ -65,7 +65,7 @@ $route = (& $tree 'gw\routes.ps1').Find({ param($x) $x -is [Management.Automatio
 . ([scriptblock]::Create("function Use-Gpu(`$ctx) { `$m = 'POST'; `$path = '/gw/use'; $route }"))
 function Read-Json { @{ engine = 'image'; profile = ''; force = $false } }; function Send-Json($ctx, $code, $obj) { $script:Sent = @{ code = $code; error = [string]$obj.error } }
 function Status { @{ engine = 'off'; ready = $false; llm = $false } }; function Start-Switch($e, $p) { $script:Started = "$e/$p" }
-function Chat-Log {}; function Caller {}; function AgentJob-HoldsGpu { $false }; function Mesh-HoldsGpu { $false }; function Gpu-Jobs { 0 }
+function Send-InstallWait { $false }; function Chat-Log {}; function Caller {}; function AgentJob-HoldsGpu { $false }; function Mesh-HoldsGpu { $false }; function Gpu-Jobs { 0 }
 $script:Switch = $null; $Profiles = [ordered]@{ 'z-image-turbo-q4' = @{} }; Use-Gpu $null
 Check "Upscale starts the image engine when the models came from setup ($($Sent.code) $($Sent.error))" ($Sent.code -eq 202 -and $Started -eq 'image/')
 $script:Switch = $null; $Profiles = [ordered]@{ turbo = @{} }; Use-Gpu $null
