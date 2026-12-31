@@ -205,11 +205,13 @@ async fn an_answer_goes_on_without_the_page() {
     assert_eq!((all.len(), all[0].contains("word0"), all[20].as_str()), (21, true, "data: [DONE]"));
     assert_eq!(m.stream("s_aaaaaaaaaa", 18).await, all[18..], "from where the phone was");
     assert_eq!(m.stream("s_aaaaaaaaaa", 99).await, Vec::<String>::new());
+    // Long ones from here on: on a slow computer a short one was finished before it could be stopped.
+    m.r.do_this(&json!({ "words": 400, "word_ms": 60 }));
     // The same chat asks again: the older answer ends. Another chat's goes on.
     begin(&m, "s_bbbbbbbbbb", "c_chat0001").await;
     m.until("/gw/status", "it writes", |s| s["answering"] == 1).await;
     begin(&m, "s_cccccccccc", "c_chat0001").await;
-    assert!(m.stream("s_bbbbbbbbbb", 0).await.len() < 20);
+    assert!(m.stream("s_bbbbbbbbbb", 0).await.len() < 400);
     // Stop is stop, also for the model.
     tokio::time::sleep(Duration::from_millis(300)).await;
     m.post("/gw/llm/stop", json!({ "id": "s_cccccccccc" })).await;
