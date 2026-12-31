@@ -27,7 +27,7 @@ const Dictate = (() => {
     return false;
   }
   async function start() {
-    if (!installed('speech')) { toast('Speaking to type needs the speech server. Install it with tools\\setup-audio.ps1 on your computer.', 'error', 6000); return; }
+    if (!installed('speech')) { toast(typeof Install !== 'undefined' && Install.wait('voice') || 'Speaking to type needs Voice. Add it in Manage > Add or remove features.', 'error', 6000); return; }
     if (!navigator.mediaDevices || !window.MediaRecorder) { toast('This browser can\u2019t record audio here.', 'error', 5000); return; }
     D.starting = true;
     post('/gw/talk/start', {}).catch(() => {});

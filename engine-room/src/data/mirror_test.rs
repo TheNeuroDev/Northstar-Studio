@@ -1,6 +1,6 @@
 //! Going back: the old files say the same as the store after every change, and going forward again finds what the old gateway did.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{import_test::{chat, picture, pictures}, tests::{Home, home, shut, stuck}, *};
+use super::{import_test::{chat, picture, pictures}, tests::{Home, home, raw, shut, stuck}, *};
 use serde_json::{Value, json};
 
 fn say(l: &[&str]) -> Vec<String> { l.iter().map(|s| s.to_string()).collect() }
@@ -478,7 +478,7 @@ fn the_way_back_from_every_state() {
                 "damaged" => std::fs::write(&db, "no database at all").unwrap(),
                 "damaged with every copy" => { for p in copies() { std::fs::write(p, "no copy either").unwrap(); } std::fs::write(&db, "no database at all").unwrap(); }
                 "missing" => std::fs::rename(h.0.join("Data"), h.0.join("elsewhere")).unwrap(),
-                "from a newer Northstar" => Connection::open(&db).unwrap().pragma_update(None, "user_version", 99).unwrap(),
+                "from a newer Northstar" => raw(&h).pragma_update(None, "user_version", 99).unwrap(),
                 "out of reach" => away = Some(shut(db.clone())),
                 _ => {}
             }
@@ -508,7 +508,7 @@ fn the_way_back_from_every_state() {
                 (NoStore, _) => { assert_eq!(files(&h), shown, "{what}: an old file was touched"); assert!(text.contains("left as they are"), "{what}: {text}"); assert!(store != "missing" || !db.exists(), "an empty store was made"); }
                 (Owed, _) => assert!(text.contains(if change == "a list in use" { "gallery.jsonl" } else { "c_first0001" }), "{what}: {text}"),
             }
-            if store == "from a newer Northstar" { assert_eq!(Connection::open(&db).unwrap().pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 99); }
+            if store == "from a newer Northstar" { assert_eq!(raw(&h).pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 99); }
             // And forward again once the store can be used: what both sides had is still there, also after a way back that could not finish.
             if store == "fine" || store == "out of reach" {
                 let d = h.open();
@@ -634,7 +634,7 @@ fn the_way_back_waits_for_a_store_that_is_just_being_read() {
 fn a_store_that_fails_after_it_was_opened_is_no_store() {
     let h = home();
     drop(moved(&h));
-    Connection::open(h.0.join("Data/northstar.db")).unwrap().execute_batch("DROP TABLE settings").unwrap();
+    raw(&h).execute_batch("DROP TABLE settings").unwrap();
     let was = h.read("Chats/c_first0001.json");
     let (text, back) = import::way_back(h.places());
     assert!(back == import::Back::NoStore && text.contains("no such table") && text.contains("Nothing newer"), "{back:?} {text}");
