@@ -52,7 +52,7 @@ fn fields(put: &mut impl FnMut(&str, Value), f: &Fits, room: Room, r: &Repo, tod
     put("need_gb", json!(tenth(f.card)));
     put("fit", if room.card == 0 { "unknown" } else { match f.runs { Runs::Well => "fits", Runs::Slowly => "tight", Runs::No => "big" } }.into());
     put("disk_ok", true.into());
-    put("license", r.license.as_str().into()); put("nc", studio::noncommercial(&r.license).into()); put("gated", gated.into()); put("downloads", r.downloads.into());
+    put("license", r.license.as_str().into()); put("nc", (r.tied || studio::noncommercial(&r.license)).into()); put("gated", gated.into()); put("downloads", r.downloads.into());
     put("updated", r.updated.clone()); put("new", studio::is_new(r, today).into()); put("uploader", r.id.split('/').next().unwrap_or_default().into());
     put("runs", f.runs.word().into()); put("why", f.why.as_str().into()); put("open", json!(open));
 }
@@ -169,6 +169,10 @@ impl Finder {
                 }
             }
         }
+        // The makers' own files are written down in the rules, so they are there also when no model site answers.
+        let today = crate::data::now() / 86_400_000;
+        let (families, picks) = studio::made(rules, &studio::Look { feature, room, judge: self.judge, today, only });
+        if !picks.is_empty() { return Kept { at: Instant::now(), place: Some(Place::GitHub), families, picks, error: String::new(), whole: false }; }
         // Not reached, or reached and refused: two things, and a person does something else about each.
         let error = match said { Some(f) if f.code != "connection" => format!("Hugging Face answered, but not with models: {}", f.say), _ => "Couldn't reach Hugging Face or ModelScope. Check the computer's internet connection and try again.".into() };
         let families = if matches!(feature, "music" | "voice") { sound::names(rules, feature) } else { rules.get("families").and_then(Value::as_array).into_iter().flatten().filter(|f| json::text(f.get("feature")) == feature).map(|f| studio::about(f, Some(""))).collect() };
@@ -195,6 +199,7 @@ impl Finder {
         let mut put = |n: &str, v: Value| { if let Some(o) = o.as_object_mut() { o.insert(n.into(), v); } };
         if cached { put("cached", true.into()); }
         if !k.error.is_empty() { put("error", k.error.as_str().into()); }
+        if k.place == Some(Place::GitHub) { put("note", "Hugging Face and ModelScope don't answer right now, so these are only the files from their makers' own pages.".into()); }
         if kind != "image" {
             put("engine", self.engine(kind).into()); put("own", false.into()); put("install", "/gw/picker/install-audio".into());
             put("note", if kind == "voice" { "Voice runs Chatterbox, so these are its own models. Sizes are what's left to download." } else { "Music runs ACE-Step 1.5, so these are its own models. Each comes with the biggest song planner that fits (the part that writes the song's structure from your description), plus the VAE and text encoder. Sizes are what's left to download." }.into());

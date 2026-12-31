@@ -13,9 +13,11 @@
 //   were a 3B. It scores more like a dense model of about sqrt(total x active) (about 10B there), so that tier is used
 //   instead. With no llmfit score (an older llmfit), the same tiers, recency and quantization rules are applied here,
 //   for the order only: such a guess is never called a rating.
-// - Studio: a family's "score" in gw\picker-families.json, only where a public arena has measured it (never an
-//   estimate). A family with no score comes after the scored ones (still offered as Also good) and is never said to
-//   score higher or lower. With no scored family at all (Video, Music, Voice, upscalers), picker.js keeps size order.
+// - Studio: nobody's rating. Image and Edit go by speed per picture and by how much detail the file keeps. Of two that are
+//   equal there, one whose license allows paid use comes first, then the bigger model. No pick is said to be better than
+//   another. For Upscale the makers' own releases come first, in
+//   the order of gw\picker-families.json, with a small, quick one beside the best. The rest (Video, Music,
+//   Voice) have no steps to work out a speed from, so picker.js keeps size order.
 //
 // The label (runs) is "Runs well", "Runs, but slowly" or "Not recommended": the server's own word when it sends one
 // (runs and why: it reads the model file and compares it with this computer's memory), else worked out from the older
@@ -66,7 +68,7 @@ const Rank = (() => {
   // server's own label that is the cost; without it, the pace and llmfit's tight fit.
   const PACE_COST = [0, 8, 30], RUNS_COST = { well: 0, slowly: 30, no: 80 };
   const llmCost = m => RUNS[m.runs] ? RUNS_COST[m.runs] : PACE_COST[pace(m)] + (m.fit === 'marginal' ? 15 : 0);
-  const byRank = (a, b) => b.s - a.s || b.date.localeCompare(a.date) || b.size - a.size;
+  const byRank = (a, b) => b.s - a.s || (a.paid || 0) - (b.paid || 0) || b.date.localeCompare(a.date) || b.size - a.size;
   // q: a rating somebody measured (null without one, so the guess in llmQuality only orders the list). cost: how much slower it runs.
   const llmItem = m => ({ x: m, q: typeof m.quality === 'number' ? llmQuality(m) : null, s: llmQuality(m) - llmCost(m) - (squeezed(m) ? 10 : 0), size: m.params_b || 0, cost: llmCost(m), date: m.date || '' });
   // Manage > Add a model's "Best for this computer" sort.
@@ -148,17 +150,18 @@ const Rank = (() => {
     if (p.fit === 'tight') return needs + ', so it may be slow or stop.';
     return spare >= 1 ? `Fits in your graphics card's memory with about ${n(spare)} GB to spare.` : 'Just fits in your graphics card\'s memory.';
   }
-  // picks, and the families from the same search (each with about and, if measured, score).
-  // null when no pick's family has a score: picker.js keeps size order.
+  // picks, and the families from the same search (each with about).
+  // null when no pick has a step list: picker.js keeps size order.
   function studio(picks, families) {
-    const fam = new Map((families || []).map(f => [f.id, f])), elo = p => { const f = fam.get(p.family); return f && f.score && f.score.elo > 0 ? +f.score.elo : null; };
-    if (!picks.some(p => elo(p) !== null)) return null;
-    const floor = Math.min(...picks.map(elo).filter(x => x !== null)) - 100;   // measured ones first
-    const what = f => f === 'video' ? 'each video' : 'each picture';
+    const fam = new Map((families || []).map(f => [f.id, f]));
+    const paid = p => p.nc ? 2 : p.license ? 0 : 1;   // may it be used in paid work: yes, not said, no
+    if (picks.length && picks.every(p => p.feature === 'upscale')) return roles(picks.map((p, i) => ({ x: p, q: null, s: p.source === 'github' ? picks.length - i : 0, size: p.bytes || 0, cost: 0, date: '', paid: paid(p),
+      say: () => p.about || (fam.get(p.family) || {}).about || '' })));
+    if (!picks.some(p => (p.steps || []).length)) return null;
     return roles(picks.map(p => {
-      const e = elo(p), cost = STUDIO_COST[studioSpeed(p)] + STUDIO_RUNS[runs(p)], q = e === null ? null : e + quantLoss(p.quant) * 4, f = fam.get(p.family) || {};
-      return { x: p, q, s: (q === null ? floor : q) - cost, size: p.need_gb || 0, cost, date: '', family: p.family,
-        say: role => [f.about || '', fileWords(p.quant), role === 'strong' ? `Rated higher for quality, but ${what(p.feature)} takes longer.` : ''].filter(Boolean).join(' ') };
+      const cost = STUDIO_COST[studioSpeed(p)] + STUDIO_RUNS[runs(p)], f = fam.get(p.family) || {};
+      return { x: p, q: null, s: quantLoss(p.quant) * 4 - cost, size: p.need_gb || 0, cost, date: '', family: p.family, paid: paid(p),
+        say: () => [f.about || '', fileWords(p.quant)].filter(Boolean).join(' ') };
     }));
   }
 

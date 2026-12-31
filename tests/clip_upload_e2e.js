@@ -36,7 +36,6 @@ async function waitBoot(page, label, timeout = 300000) {
     await waitBoot(page, 'initial');
     await page.click('#views button[data-view="studio"]');
     await page.click('#modes button:has-text("Clip")'); await page.waitForTimeout(500);
-    await page.click('#clipSources button:has-text("Upload a video")');
     const cdp = await ctx.newCDPSession(page);
     await cdp.send('Network.enable');
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: -1, uploadThroughput: 2 * 1024 * 1024 });

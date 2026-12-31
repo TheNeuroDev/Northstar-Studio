@@ -19,7 +19,7 @@ const STATUS = { engine: 'llm', ready: true, profile: null, profile_label: null,
 const PIX = { empty: null, wide: [1664, 960], tall: [768, 1344] };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const MODES = ['image', 'edit', 'video', 'voice', 'music', 'clip'];
-const TEXT = { image: 'a lighthouse at dusk', edit: 'make it night', video: 'waves rolling in', voice: 'Hello there.', music: 'calm piano', clip: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' };
+const TEXT = { image: 'a lighthouse at dusk', edit: 'make it night', video: 'waves rolling in', voice: 'Hello there.', music: 'calm piano' };
 
 function gateway(pix, G) {
   const gallery = pix ? [{ id: 'job1-0', job: 'job1', kind: 'image', mode: 'generate', file: '2026-12/img1.png', thumb: 'thumbs/2026-12/img1.jpg',
@@ -37,6 +37,8 @@ function gateway(pix, G) {
     if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
     if (p === '/gw/status') return json({ ...STATUS, running: G.running });
     if (p.startsWith('/gw/task/')) { G.running = []; return json({ status: 'done', entry: gallery[0] }); }
+    if (p === '/gw/clip/upload') return json({ ok: true, upload: 'up0123456789abcdef', bytes: 4096 });
+    if (p === '/gw/clip') { G.clip = route.request().postDataJSON(); return json({ task: 'clip1' }, 202); }
     if (p === '/gw/use') return json({ error: 'llm-busy' }, 409);          // Chat holds the GPU -> "Chat's model is loaded"
     if (p === '/gw/gallery') return json({ items: gallery, count: gallery.length });
     if (p === '/gw/chats') return json({ chats: [] });
@@ -85,8 +87,13 @@ const measure = async () => {
       runs++;
       await page.evaluate(() => { const c = document.querySelector('#sleepCancel'); if (document.querySelector('#sleep.on') && c) c.click(); });
       await page.evaluate(() => scrollTo(0, 0)); await page.click(`#modes button[data-mode="${mode}"]`); await page.waitForTimeout(250);
-      const ta = await page.$({ image: '#imgPrompt', edit: '#editPrompt', video: '#vidPrompt', voice: '#voiceText', music: '#musicPrompt', clip: '#clipUrl' }[mode]);
+      const ta = await page.$({ image: '#imgPrompt', edit: '#editPrompt', video: '#vidPrompt', voice: '#voiceText', music: '#musicPrompt' }[mode] || '#none');
       if (ta && await ta.isVisible()) await ta.fill(TEXT[mode]);
+      if (mode === 'clip') {   // Make clips needs an uploaded video; there is no link to paste
+        if (await page.$('#clipUrl, #clipSources')) { fails++; console.log(`FAIL ${sz} ${pk} clip: still offers a link`); }
+        await page.setInputFiles('#clipFileInput', { name: 'holiday talk.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(4096) });
+        await page.waitForFunction(() => document.querySelector('#clipFileState').textContent === 'uploaded' && !document.querySelector('#goBtn').disabled, null, { timeout: 8000 }).catch(() => {});
+      }
       if (mode === 'edit') {   // Generate needs a source picture: the one on the canvas, or an upload
         const cur = await page.$('.src[data-src="edit"] button[title="Use the image on the canvas"]');
         if (cur) await cur.click();
@@ -99,7 +106,8 @@ const measure = async () => {
       await page.click('#goBtn').catch(() => {});
       await page.waitForTimeout(1200);
       const on = await page.evaluate(() => !!document.querySelector('#sleep.on'));
-      if (mode === 'clip') { if (on) { fails++; console.log(`FAIL ${sz} ${pk} clip: asks for the GPU, but it runs on the chat model that is loaded`); } continue; }
+      if (mode === 'clip') { if (on) { fails++; console.log(`FAIL ${sz} ${pk} clip: asks for the GPU, but it runs on the chat model that is loaded`); }
+        const c = G.clip || {}; if (c.upload !== 'up0123456789abcdef' || 'url' in c) { fails++; console.log(`FAIL ${sz} ${pk} clip: the job should start from the upload (${JSON.stringify(G.clip)})`); } continue; }
       if (!on) { fails++; console.log(`FAIL ${sz} ${pk} ${mode}: no notice, though Chat holds the GPU`); continue; }
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `notice-${sz}-${pk}-${mode}.png`) });
       const res = await page.evaluate(measure);

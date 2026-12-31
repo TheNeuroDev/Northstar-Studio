@@ -91,7 +91,8 @@ if ($Phone) {   # The page writes one line each time it opens (main.js): "... op
         Row 'rest-graphics-memory' 'graphics card memory at rest' 'MB' $gmem 0 $no; Row 'rest-graphics' 'graphics card use at rest' '%' $guse 0 $no 'average'
     }
 }
-if (-not $out1.version) { try { $out1.version = ([string](Get-Json '/gw/health').deployed -split ' / ')[0] } catch {} }
+if (-not $out1.version) { try { $h = Get-Json '/gw/health'; $out1.version = ([string]$(if ($h.version) { $h.version } else { $h.deployed }) -split ' / ')[0] } catch {} }
+if (-not $out1.version) { $out1.version = 'not recorded'; Write-Host 'Which version this is: not recorded. Run Install.cmd or scripts\deploy.ps1 from a current repo, and Northstar knows it.' }
 $file = Join-Path $Out "$Name-$($out1.kind)-$(Get-Date -Format 'yyyyMMdd-HHmm').json"; [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $out1 -Depth 6), (New-Object Text.UTF8Encoding $false))
 $over = @($rows | Where-Object { $_.ok -eq $false }).Count; $none = @($rows | Where-Object { $_.n -eq 0 }).Count
 Write-Host "measured: $($rows.Count - $none) rows, $over over the limit, $none not measured"; Write-Host $file

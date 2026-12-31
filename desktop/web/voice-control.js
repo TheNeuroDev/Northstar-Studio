@@ -30,7 +30,7 @@ const VoiceControl = (() => {
     if (V.view === 'code') history.replaceState(null, '', location.pathname + location.search + hash());
     clearInterval(timer); timer = null;
     if (!on) return;
-    if (root.dataset.state === 'workspace') Code.home();
+    if (root.dataset.state && root.dataset.state !== 'launcher') Code.home();
     render(); tick();
     timer = setInterval(tick, 4000);
   }

@@ -202,3 +202,135 @@ async fn anything_in_any_order() {
         assert!(!w.names().iter().any(|n| n.ends_with(".part")), "{:?}", w.names());
     }
 }
+
+// ---- the safeguards that nothing would have noticed breaking (its second look, T1). Each was taken out once, and its test failed.
+
+/// One file of a pick was here before, by hand. Stop takes only what this download brought.
+#[tokio::test]
+async fn stop_leaves_a_file_that_was_there_before() {
+    let w = World::new().await;
+    let (mine, big) = (model(100_000, 1), model(900_000, 2));
+    w.h.write("Engine/models/mine.gguf", &mine);
+    put(&w, "mine.gguf", &mine, 0); put(&w, "big.gguf", &big, 8);
+    let r = w.start();
+    let id = r.add(order("A", vec![piece("llm", "mine.gguf", "mine.gguf", &mine), piece("llm", "big.gguf", "big.gguf", &big)])).await;
+    r.until(&id, |d| d["file"] == 2 && d["have"].as_u64() > Some(150_000)).await;
+    r.f.act(&id, Act::Stop).await.unwrap();
+    assert_eq!((w.file("mine.gguf"), w.file("big.gguf"), w.site.asked("/models.example/mine.gguf").len()), (Some(mine), None, 0));
+}
+/// While the rest of a download comes, somebody already uses what is here. Stop leaves that.
+#[tokio::test]
+async fn stop_leaves_the_model_that_chat_uses() {
+    let w = World::new().await;
+    let (a, big) = (model(100_000, 1), model(900_000, 2));
+    put(&w, "a.gguf", &a, 0); put(&w, "big.gguf", &big, 8);
+    let r = w.start();
+    let id = r.add(order("A", vec![piece("llm", "a.gguf", "a.gguf", &a), piece("llm", "big.gguf", "big.gguf", &big)])).await;
+    r.until(&id, |d| d["file"] == 2 && d["have"].as_u64() > Some(150_000)).await;
+    w.h.write("Engine/config/chat-model.json", json!({ "gguf": w.root().join("models/A.gguf") }).to_string());
+    r.f.act(&id, Act::Stop).await.unwrap();
+    assert_eq!((w.file("a.gguf"), w.file("big.gguf")), (Some(a), None));
+}
+/// Somebody copies a file of that name in while it is being fetched.
+#[tokio::test]
+async fn a_file_that_came_meanwhile_is_never_written_over() {
+    let w = World::new().await;
+    let (theirs, ours) = (model(50_000, 1), model(600_000, 2));
+    put(&w, "a.gguf", &ours, 5);
+    let r = w.start();
+    let id = r.add(order("A", vec![part(&at_("a.gguf"), "a.gguf", Some(&ours))])).await;
+    r.until(&id, |d| d["have"].as_u64() > Some(50_000)).await;
+    w.h.write("Engine/models/a.gguf", &theirs);
+    let d = r.state(&id, "failed").await;
+    assert!(d["why"].as_str().unwrap().contains("another version of a.gguf") && w.file("a.gguf").unwrap() == theirs, "{d}");
+    // Moved away by the person, then Go on: what was fetched is still good.
+    std::fs::remove_file(w.root().join("models/a.gguf")).unwrap();
+    r.f.act(&id, Act::GoOn).await.unwrap();
+    r.state(&id, "done").await;
+    assert_eq!((w.file("a.gguf").unwrap(), w.site.asked("/models.example/a.gguf").len()), (ours, 1));
+}
+/// There is room for one of them. The second one says so before it starts, and names the first.
+#[tokio::test]
+async fn the_space_counts_what_others_still_need_and_leaves_some_for_the_computer() {
+    let w = World::new().await;
+    let (a, b) = (model(600_000, 1), model(300_000, 2));
+    put(&w, "a.gguf", &a, 10); put(&w, "b.gguf", &b, 0);
+    w.free.store(800_000, SeqCst);
+    let r = w.start();
+    let one = r.add(order("A", vec![part(&at_("a.gguf"), "a.gguf", Some(&a))])).await;
+    r.state(&one, "getting").await;
+    let two = || order("B", vec![part(&at_("b.gguf"), "b.gguf", Some(&b))]);
+    let id = r.add(two()).await;
+    let d = r.state(&id, "failed").await;
+    assert!(d["code"] == "space" && d["why"].as_str().unwrap().contains("the other downloads still need") && w.site.asked("/models.example/b.gguf").is_empty(), "{d}");
+    // It would just fit, and nothing would be left for the computer (1000 bytes in these tests).
+    r.f.act(&one, Act::Pause).await.unwrap();
+    w.free.store(b.len() as u64 + 999, SeqCst);
+    r.f.act(&id, Act::GoOn).await.unwrap();
+    assert_eq!(r.until(&id, |d| d["state"] == "failed" || d["state"] == "done").await["state"], "failed");
+    w.free.store(b.len() as u64 + 1000, SeqCst);
+    r.f.act(&id, Act::GoOn).await.unwrap();
+    assert_eq!(r.until(&id, |d| d["state"] == "failed" || d["state"] == "done").await["state"], "done");
+    let p = Pace::usual(Duration::from_secs(60));
+    assert_eq!((p.spare, p.least), (5 * GB, GB), "in real life");
+}
+/// The mark beside a file says which version it is.
+#[tokio::test]
+async fn the_checksum_in_the_mark_is_compared() {
+    let w = World::new().await;
+    let (old, new) = (model(100_000, 1), model(100_000, 2));
+    w.h.write("Engine/models/a.gguf", &old); w.h.write("Engine/models/a.gguf.done", sha256_hex(&old));
+    put(&w, "a.gguf", &new, 0);
+    let r = w.start();
+    let id = r.add(order("A", vec![part(&at_("a.gguf"), "a.gguf", Some(&new))])).await;
+    let d = r.until(&id, |d| matches!(d["state"].as_str(), Some("done" | "failed"))).await;
+    assert!(d["state"] == "failed" && d["why"].as_str().unwrap().contains("another version") && w.file("a.gguf").unwrap() == old, "{d}");
+}
+/// Asked to go on in the middle, the site goes on somewhere else. Without a checksum only the place that it names tells.
+#[tokio::test]
+async fn a_site_that_goes_on_at_another_place() {
+    let w = World::new().await;
+    let a = model(900_000, 1);
+    w.site.put(PA, Made { cut: Some(300_000), cuts: 1, off: 7, ..Made::of(&a) });
+    let r = w.start();
+    let id = r.add(order("A", vec![Part { bytes: Some(a.len() as u64), ..part(A, "a.gguf", None) }])).await;
+    let d = r.until(&id, |d| matches!(d["state"].as_str(), Some("done" | "failed"))).await;
+    assert!(d["state"] == "done" && w.file("a.gguf").unwrap() == a, "{} and it is {}", d["state"], w.file("a.gguf").is_some_and(|f| f == a));
+}
+
+// ---- S2 and S3 of the second look
+/// The finished one is off the list (cleared, or a week old). It still needs its files.
+#[tokio::test]
+async fn stop_after_the_finished_one_left_the_list() {
+    let w = World::new().await;
+    let (text, a, b) = (model(100_000, 1), model(900_000, 2), model(100_000, 3));
+    put(&w, "text.gguf", &text, 0); put(&w, "a.gguf", &a, 8); put(&w, "b.gguf", &b, 0);
+    let r = w.start();
+    let set = |n: &str, x: &[u8]| order(n, vec![piece("llm", "text.gguf", "text.gguf", &text), piece("llm", &format!("{n}.gguf"), &format!("{n}.gguf"), x)]);
+    let one = r.add(set("a", &a)).await;
+    r.until(&one, |d| d["file"] == 2 && d["have"].as_u64() > Some(150_000)).await;
+    r.f.act(&one, Act::Pause).await.unwrap();
+    let two = r.add(set("b", &b)).await;
+    r.state(&two, "done").await;
+    r.f.clear().await.unwrap();
+    r.f.act(&one, Act::Stop).await.unwrap();
+    assert_eq!(w.file("text.gguf"), Some(text), "Stop took a part that a finished model needs");
+}
+/// A small text file has no checksum. Two versions of it can be equally long.
+#[tokio::test]
+async fn an_equally_long_version_without_a_checksum() {
+    let w = World::new().await;
+    let (old, new) = (br#"{"layers": 24, "and": "so on and so forth, a little longer than 64 bytes"}"#, br#"{"layers": 32, "and": "so on and so forth, a little longer than 64 bytes"}"#);
+    w.h.write("Engine/audio/ace-step/checkpoints/vae/config.json", old);
+    put(&w, "config.json", new, 0);
+    let r = w.start();
+    let id = r.add(Order { feature: "music".into(), ..order("Song", vec![Part { sha: String::new(), ..piece("music", "config.json", "vae/config.json", new) }]) }).await;
+    r.state(&id, "done").await;
+    assert_eq!(std::fs::read(models::place(&w.root(), "music", "vae/config.json").unwrap()).unwrap(), new);
+    // From Hugging Face: it says the checksum when it is asked, so an equally big older model is seen.
+    let (old, new) = (model(100_000, 1), model(100_000, 2));
+    w.h.write("Engine/models/a.gguf", &old); w.h.write("Engine/models/a.gguf.done", "");
+    w.site.put("/huggingface.co/m/r/resolve/main/a.gguf", Made { sha: Some(sha256_hex(&new)), ..Made::of(&new) });
+    let id = r.add(order("A", vec![Part { bytes: Some(new.len() as u64), ..part("https://huggingface.co/m/r/resolve/main/a.gguf", "a.gguf", None) }])).await;
+    assert!(r.state(&id, "failed").await["why"].as_str().unwrap().contains("another version"));
+}

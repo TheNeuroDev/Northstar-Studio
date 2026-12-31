@@ -1,7 +1,6 @@
-/* Northstar page: Clip mode: link box, running job, clip library. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
-/* ---------------- Clip mode: link box, running job, clip library (big tap targets for phones) ---------------- */
+/* Northstar page: Clip mode: upload box, running job, clip library. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
+/* ---------------- Clip mode: upload box, running job, clip library (big tap targets for phones) ---------------- */
 .text.line { min-height: 50px; resize: none; font-family: var(--mono); font-size: 13px; word-break: break-all; }
-#clipUrlState.bad { color: var(--warn); }
 #clipFileState.bad { color: var(--warn); }
 .clip-file { display: grid; gap: 10px; padding: 12px; border-radius: var(--r-md); background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .clip-file:not(.uploading):not(.ready):not(.error) { padding: 0; border: 0; background: none; }

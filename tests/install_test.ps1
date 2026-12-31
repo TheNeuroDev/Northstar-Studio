@@ -45,10 +45,16 @@ $src = [IO.File]::ReadAllText($inst)
 $iRights = $src.IndexOf("Step 'rights'"); $iCode = $src.IndexOf("Step 'code'"); $iSum = $src.IndexOf('# ---- Summary ----')
 $rights = if ($iRights -ge 0 -and $iSum -gt $iRights) { $src.Substring($iRights, $iSum - $iRights) } else { '' }
 Check 'the rights step comes after Code and before the summary' ($iRights -gt $iCode -and $iCode -gt 0 -and $rights)
-Check 'by default it runs setup-no-admin.ps1 (no admin for the gateway)' ($rights -match 'elseif \(Run-Script "\$NsDir\\tools\\setup-no-admin\.ps1"\)')
+Check 'by default it runs setup-no-admin.ps1 (no admin for the gateway)' ($rights -match 'switch \(Run-Script "\$NsDir\\tools\\setup-no-admin\.ps1"\)')
 Check '-GatewayAsAdmin is a switch, and only it keeps or restores admin (-Undo)' ($src -match '\[switch\]\$GatewayAsAdmin' -and $rights -match "if \(\`$GatewayAsAdmin\)" -and $rights -match "setup-no-admin\.ps1`" @\('-Undo'\)")
 $na = [IO.File]::ReadAllText((Join-Path $repo 'desktop\tools\setup-no-admin.ps1'))
 Check 'setup-no-admin.ps1 sets the task to normal rights and restarts and checks the gateway' ($na -match "'Limited'" -and $na -match 'Start-ScheduledTask -TaskName \$GwTask' -and $na -match '/gw/status')
+# What it says about the rights comes from the gateway, not from what the task asks for. (The real run: agent_wall_test.ps1.)
+. ([scriptblock]::Create(([Management.Automation.Language.Parser]::ParseInput($na, [ref]$null, [ref]$null).Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-RightsEnd' }, $true)).Extent.Text))
+$Undo = $false; $has = Get-RightsEnd $true; $none = Get-RightsEnd $false; $mute = Get-RightsEnd $null
+Check 'setup-no-admin.ps1 says "without admin rights" only when the gateway has none' ($none.code -eq 0 -and $none.text -match '^ok: .*without admin rights' -and $has.code -eq 3 -and $has.text -match 'Windows gave it administrator rights' -and $has.text -notmatch '^ok' -and $mute.code -eq 1)
+$Undo = $true
+Check '-Undo: the same check the other way round' ((Get-RightsEnd $true).code -eq 0 -and (Get-RightsEnd $false).code -eq 1)
 
 if ($env:OS -eq 'Windows_NT') {
     # Shortcuts of the same name that open something else are kept, and the summary says so instead of "ok".
@@ -71,7 +77,7 @@ if ($env:OS -eq 'Windows_NT') {
     Check 'plan mode lists every part, marks the skipped ones and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+skipped' -and $r.out -match 'code\s+skipped' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
     Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+(Desktop and Start menu|none made)')
-    Check 'plan mode says the gateway runs without admin rights' ($r.out -match 'rights\s+the gateway runs without administrator rights')
+    Check 'plan mode promises only what the task asks for' ($r.out -match "rights\s+the gateway's task asks for normal rights, and what Windows gives it is checked")
     $r = & $ps @($inst, '-Plan', '-GatewayAsAdmin')
     Check '-GatewayAsAdmin: the plan says it stays administrator' ($r.code -eq 0 -and $r.out -match 'rights\s+the gateway runs as administrator')
     $r = & $ps @($inst, '-Plan', '-NoShortcuts')

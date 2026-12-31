@@ -22,4 +22,6 @@ for (const [text, size, want] of CASES) {
 }
 let threw = false; try { ctx.QR.encode('y'.repeat(214)); } catch { threw = true; }
 check(threw, 'text too long for version 10 is refused, not drawn wrong');
-console.log(fails ? `${fails} failed` : `all ${CASES.length + 1} ok`); process.exit(fails ? 1 : 0);
+const NOTICES = fs.readFileSync(path.join(__dirname, '..', 'THIRD-PARTY-NOTICES.md'), 'utf8');
+check(/Project Nayuki/.test(SRC) && /desktop\/web\/qr\.js[^]*Copyright \(c\) Project Nayuki\. \(MIT License\)[^]*Permission is hereby granted[^]*The Software is provided "as is"/.test(NOTICES), 'the library it follows is credited, with its license text');
+console.log(fails ? `${fails} failed` : `all ${CASES.length + 2} ok`); process.exit(fails ? 1 : 0);

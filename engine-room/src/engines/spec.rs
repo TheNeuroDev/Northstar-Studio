@@ -138,12 +138,19 @@ impl Models {
         Ok(serde_json::json!({ "recipe": p.get("recipe"), "models": p.get("models") }))
     }
 }
-/// The upscale model that Upscale uses: the one picked in setup, else the first that is there.
+/// The upscale model that Upscale uses, without its ending: the one picked (models.json names it that way), else the first that is there. Only a
+/// file that has arrived whole counts, as in gw\picker.ps1 Upscaler-File.
 pub fn upscaler(root: &Path, m: &Models) -> Told<Option<String>> {
     let dir = root.join("image-models").join("upscale_models");
-    let all: Vec<String> = crate::data::list(&dir).map_err(|e| e.0)?.into_iter().filter(|p| p.extension().is_some_and(|e| ["pth", "safetensors", "gguf"].iter().any(|k| e.eq_ignore_ascii_case(k)))).filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
+    let all: Vec<String> = crate::data::list(&dir).map_err(|e| e.0)?.into_iter().filter(|p| p.extension().is_some_and(|e| ["pth", "safetensors"].iter().any(|k| e.eq_ignore_ascii_case(k)))).filter(|p| { let mut d = p.clone().into_os_string(); d.push(".done"); Path::new(&d).is_file() }).filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).collect();
     let want = m.upscaler();
-    Ok(all.iter().find(|f| **f == want).or(all.first()).and_then(|f| Some(f.rsplit_once('.')?.0.to_string())))
+    Ok(all.iter().find(|f| f.eq_ignore_ascii_case(&want)).or(all.first()).cloned())
+}
+/// An upscale that waited: its upscaler can have been renamed or deleted meanwhile. Then it is made with the one that Upscale uses now.
+pub fn upscaler_now(root: &Path, asked: &str) -> Told<String> {
+    let dir = root.join("image-models").join("upscale_models");
+    if ["pth", "safetensors"].iter().any(|e| dir.join(format!("{asked}.{e}")).is_file()) { return Ok(asked.into()); }
+    Models::read(root).and_then(|m| upscaler(root, &m))?.ok_or_else(|| "No upscaler yet. Pick one in Manage.".into())
 }
 fn image(root: &Path, card: &Card, m: &Models, profile: &str) -> Told<Spec> {
     let dir = root.join("image-models");
