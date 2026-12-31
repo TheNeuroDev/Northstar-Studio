@@ -99,7 +99,7 @@ $no = "$env:RUNNER_TEMP\no"; New-Item -ItemType Directory $no | Out-Null
 $t = [IO.File]::ReadAllText("$repo\Install.cmd").Replace('fltmc >nul 2>&1', 'cmd /c exit 1').Replace('Start-Process -Verb RunAs -FilePath $env:ns', "throw 'The operation was canceled by the user.'; Write-Host ")
 [IO.File]::WriteAllText("$no\Install.cmd", $t)
 Go "`"$no\Install.cmd`""
-Check 'it ends with a plain sentence, no red error, and nothing runs' ($code -eq 1 -and $out -match 'Windows gave no permission .* so nothing was installed\.' -and $out -notmatch 'canceled|At line|plan')
+Check 'it ends with a plain sentence, no red error, and nothing runs' ($code -eq 1 -and $out -match 'Windows gave no permission .* so nothing was installed\.' -and $out -notmatch 'canceled|At line|plan'); "    (exit $code)"
 
 "== an account without administrator rights, with an administrator's password typed in"
 $pw = "Ns-$([guid]::NewGuid())"; $jo = 'ns-jo'

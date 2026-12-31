@@ -132,6 +132,9 @@ foreach ($x in $tasks) { Unregister-ScheduledTask -TaskName $x.TaskName -Confirm
 foreach ($port in $serve) { & $ts serve "--https=$port" off 2>$null | Out-Null; Write-Output "removed tailscale serve :$port" }
 foreach ($r in $fw) { Remove-NetFirewallRule -Name $r.Name; Write-Output "removed firewall rule $($r.DisplayName)" }
 
+# The right install.ps1 gave an account without administrator rights, so Northstar could start with the computer.
+if ($own -and -not $who.me -and (Test-Path -LiteralPath "$PSScriptRoot\agent-lsa.ps1")) { . "$PSScriptRoot\agent-lsa.ps1"; [void][NsLsa]::Set($who.sid, 'SeBatchLogonRight', $false) }
+
 # The agent user.
 $u = Get-LocalUser $AgentUser -ErrorAction SilentlyContinue
 if ($u) {

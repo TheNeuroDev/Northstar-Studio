@@ -305,6 +305,9 @@ try {
     $task = 'Northstar Gateway'
     if (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) {   # as in docs\INSTALL.md step 7
         $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$NsDir\gateway.ps1`""
+        if (-not $who.me) {   # an account without administrator rights may not start with the computer unless it is allowed to
+            . "$NsDir\tools\agent-lsa.ps1"; $e = [NsLsa]::Set($who.sid, 'SeBatchLogonRight', $true); if ($e) { throw "could not allow $($who.name) to run scheduled tasks (error $e)" }
+        }
         $pr = New-ScheduledTaskPrincipal -UserId $who.name -LogonType S4U -RunLevel Highest
         $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
         Register-ScheduledTask $task -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings $s | Out-Null
