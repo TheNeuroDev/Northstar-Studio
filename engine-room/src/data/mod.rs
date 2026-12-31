@@ -250,6 +250,22 @@ impl Data {
         Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "behind": n("SELECT count(*) FROM old_files WHERE stale = 1")?, "notices": self.notices() }))
     }
 }
+/// Which step the store is at, without opening it for use. None: there is none, or it can't be read now.
+pub fn store_version(p: &Places) -> Option<usize> { if !p.db().is_file() { return None; } Connection::open_with_flags(p.db(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok().and_then(|c| version(&c).ok()) }
+/// After an update that didn't work, while nothing runs: a store that the newer Northstar has changed can't be read by the one before. The copy
+/// that was made right before that change takes its place, and the changed one stays beside it. True: that was needed.
+pub fn put_version_back(p: &Places, v: usize) -> Res<bool> {
+    if store_version(p).is_none_or(|now| now <= v) { return Ok(false); }
+    let is = |f: &Path| Connection::open_with_flags(f, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok().and_then(|c| version(&c).ok()) == Some(v);
+    let copy = copies(p)?.into_iter().rev().find(|f| is(f)).ok_or_else(|| Fault("there is no copy of the store from before the update".into()))?;
+    { let c = connect(&p.db())?; c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?; }
+    let aside = p.data.join(format!("northstar-newer-{}.db", now()));
+    at(&aside, std::fs::rename(p.db(), &aside))?;
+    for e in ["db-wal", "db-shm"] { let _ = std::fs::remove_file(p.db().with_extension(e)); }
+    chats::write_whole(&p.db(), &at(&copy, std::fs::read(&copy))?)?;
+    log::line(&format!("the store is as it was before the update. What the newer Northstar wrote is in {}", aside.display()));
+    Ok(true)
+}
 /// Oldest first.
 fn copies(p: &Places) -> Res<Vec<PathBuf>> { Ok(list(&p.backups())?.into_iter().filter(|p| p.extension().is_some_and(|e| e == "db")).collect()) }
 fn copy_of(c: &Connection, p: &Places) -> Res<()> {

@@ -77,3 +77,12 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     let (free, all) = (u64::from(s.f_bavail) * (s.f_frsize as u64), u64::from(s.f_blocks) * (s.f_frsize as u64));
     Some((std::fs::metadata(at).ok()?.dev().to_string(), free, all))
 }
+/// A file that was unpacked may be run.
+pub fn runnable(p: &std::path::Path) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)); }
+/// Starts a program that goes on when this one and everything it belongs to is ended.
+pub fn detached(exe: &std::path::Path, args: &[String]) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    std::process::Command::new(exe).args(args).process_group(0).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+/// Ends and starts Northstar itself: there is no service for it here yet.
+pub fn northstar(_: &std::path::Path, _: bool) -> Result<(), String> { Err("that comes with the Mac version".into()) }

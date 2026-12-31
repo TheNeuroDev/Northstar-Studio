@@ -82,6 +82,7 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 .sections button:hover { color: var(--text); background: var(--surface-2); }
 .sections button[aria-current] { color: var(--text); background: var(--surface-3); }
 .sections button[aria-current] svg { color: color-mix(in oklab, var(--rose), #fff 15%); }
+.sections button > i { position: absolute; top: 9px; left: calc(50% + 11px); width: 7px; height: 7px; border-radius: 50%; background: color-mix(in oklab, var(--rose), #fff 15%); opacity: 0; scale: .4; transition: opacity .24s, scale .24s; } .sections button > i.on { opacity: 1; scale: 1; }
 
 @media (max-width: 640px) {
   /* What the bottom bar leaves free for the iPhone's swipe-up line: that needs 13 of the 34 points iOS asks for. */

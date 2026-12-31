@@ -5,7 +5,12 @@
 //! computer is only for its owner, here or on a device of their own account.
 pub mod health;
 pub mod parts;
+pub mod projects;
+pub mod renew;
 pub mod storage;
+pub mod swap;
+pub mod unzip;
+pub mod updates;
 
 use crate::{Caller, Door, engines::routes::say, files, page};
 use axum::{body::Body, http::{Method, Request, Response}};
@@ -25,6 +30,9 @@ pub struct Manage {
     pub sizes: storage::Sizes,
     pub parts: parts::Parts,
     pub since: health::Since,
+    pub updates: updates::Updates,
+    /// Where Northstar answers (main.rs).
+    pub port: std::sync::OnceLock<u16>,
 }
 impl Manage {
     /// What this section is doing. Null: nothing any more.
@@ -81,6 +89,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "" if !post => Ok(first(door, who)),
         "parts" => parts::answer(door, &ask).await,
         "storage" => storage::answer(door, &ask).await,
+        "updates" => updates::answer(door, &ask).await,
         "health" => health::answer(door, &ask).await,
         _ => Err(no(404, "not found")),
     };
@@ -88,5 +97,5 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
 }
 /// What the page needs before anything else.
 fn first(door: &Door, who: &Caller) -> Value {
-    json!({ "version": crate::VERSION, "commit": crate::COMMIT, "name": crate::platform::name(), "here": here(who), "own": own(door, who) })
+    json!({ "version": crate::VERSION, "commit": crate::COMMIT, "name": crate::platform::name(), "here": here(who), "own": own(door, who), "news": door.manage.updates.news(&door.settings.root) })
 }

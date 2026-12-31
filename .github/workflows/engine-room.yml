@@ -120,6 +120,15 @@ jobs:
           foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
           exit $bad
 
+      # Northstar's own update from Manage, as on a real computer: a good one stays, a broken one comes back by itself.
+      - name: Northstar's own update
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DEBUG = (Resolve-Path target\debug\northstar.exe).Path; $env:NORTHSTAR_TEST_STANDIN = (Resolve-Path target\debug\examples\stand_in.exe).Path; $bad = 0
+          foreach ($t in 'manage_update_test', 'deploy_rollback_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
+          exit $bad
+
       # The way back from every state it can start in: 42 of them, each with something new on both sides.
       - name: The way back from every state
         if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
