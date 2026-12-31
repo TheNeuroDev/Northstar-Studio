@@ -108,13 +108,13 @@ Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
    ```
 
 3. Click **Yes** when Windows asks for permission. After a few seconds Northstar opens in your browser and the window closes. The rest is installed while you set it up and look around. The page shows how far it is, and you can leave out what you don't want.
-4. Say yes to a Northstar shortcut on your Desktop and Start menu. Northstar opens in your browser when the install is done: follow the welcome screen.
+4. Follow the welcome screen in your browser. Next time, open Northstar from its shortcut on your Desktop or in the Start menu.
 
 The line downloads Northstar from this page, checks every file against GitHub's list and starts the installer. You can [read it first](get.ps1), and [what the check is worth](docs/INSTALL.md#the-install-line) is in the guide. Only paste lines like this from a page you trust.
 
 **To update,** paste the same line again. It updates the Northstar you have, in its own folder, and keeps your settings, chats, creations and models.
 
-Later, open Northstar from its Desktop or Start menu shortcut. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
+Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
 
 
 <p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
