@@ -12,13 +12,14 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 
 /* the loading star ends (its look is in the page itself) */
 .splash { background: var(--bg); }
+.splash.stuck { display: grid; align-content: center; justify-items: center; gap: 20px; animation: none; } .splash.stuck ~ * { visibility: hidden; }
 .splash.done ~ .frame { animation: come .25s ease-out; }
 @keyframes come { from { opacity: 0; } }
 
 /* ---------- the frame ---------- */
 .frame { position: fixed; z-index: 1; left: 0; right: 0; top: var(--top, 0px); height: var(--high, 100%); display: grid; grid-template: "side bar" calc(var(--bar) + var(--safe-t)) "side page" minmax(0, 1fr) / calc(var(--side) + var(--safe-l)) minmax(0, 1fr); }
-.page { grid-area: page; position: relative; min-width: 0; min-height: 0; padding-right: var(--safe-r); }
-#old { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: dark; }
+.page { grid-area: page; position: relative; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; padding-right: var(--safe-r); }
+#old { grid-row: 2; display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: dark; }
 .frame.whole { grid-template: "page" minmax(0, 1fr) / minmax(0, 1fr); padding-top: var(--safe-t); }
 .frame.whole > .bar, .frame.whole > .sections { display: none; }
 
@@ -119,9 +120,10 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 .group-head { display: flex; align-items: center; justify-content: space-between; min-height: 2rem; }
 .note { color: var(--muted); font-size: .8125rem; line-height: 1.45; }
 .empty { padding: 8px 0; color: var(--muted); }
+textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; border: 1px solid var(--line-2); color: inherit; resize: vertical; }
 .raw { margin: 0; max-height: 14rem; overflow: auto; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.35); font: .75rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .btn, .small { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line-2); background: var(--surface-2); font-weight: 600; white-space: nowrap; }
-.btn { min-height: 2.75rem; padding: 0 16px; border-radius: 12px; }
+.btn { min-height: 2.75rem; padding: 0 16px; border-radius: 12px; } a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .btn.wide { width: 100%; }
 .small { position: relative; min-height: 2rem; padding: 0 11px; border-radius: 9px; font-size: .8125rem; }
 .small::after { content: ""; position: absolute; inset: -6px -2px; }
@@ -178,11 +180,12 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 .say.error .dot { border-color: var(--bad); background: var(--bad); border-radius: 3px; }
 .say .ib { align-self: start; }
 .say-row { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; }
-.hint { position: absolute; z-index: 5; top: 4px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(30rem, calc(100% - 16px)); padding: 8px 8px 8px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: #1b1923; box-shadow: 0 16px 44px -12px rgba(0,0,0,.8); font-size: .875rem; }
+.hint { grid-row: 1; justify-self: center; margin: 4px 8px; display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(30rem, calc(100% - 16px)); padding: 6px 6px 6px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: #1b1923; box-shadow: 0 16px 44px -12px rgba(0,0,0,.8); font-size: .875rem; }
 .away { position: absolute; inset: 0; z-index: 10; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7,7,10,.94); }
 .away svg { width: 2rem; height: 2rem; color: var(--muted); }
 .away h2 { font-size: 1.375rem; font-weight: 650; letter-spacing: -.02em; }
 .away p { max-width: 26rem; color: var(--muted); }
+.away .sheet-row { justify-content: center; }
 
 /* ---------- Motion (frame-look.js) and high contrast ---------- */
 [data-motion="calm"] :is(.sheet, .say, .frame) { animation: none !important; }

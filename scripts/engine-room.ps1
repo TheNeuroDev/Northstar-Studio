@@ -29,7 +29,7 @@
 #   ... frame-try              everything stays as it is, and Manage offers the new look to each device ("Try the new look on this device")
 #   ... frame-new              everyone gets it, and Manage has the way back for each device
 #   ... frame-old              the way back for all
-# Every way back sets what builds on it back too (data-old, old: the engines; engines-old and those: the downloads). They first make a full copy of the old files, and read what is new in them before anything is written there.
+# Every way back sets what builds on it back too (data-old, old: the engines; engines-old and those: the downloads; old: the new look). They first make a full copy of the old files, and read what is new in them before anything is written there.
 # Whatever goes wrong on the way, Northstar is started again.
 param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old', 'engines-new', 'engines-old', 'downloads-new', 'downloads-old', 'frame-try', 'frame-new', 'frame-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Engines, [switch]$Downloads, [switch]$Force)
 $ErrorActionPreference = 'Stop'
@@ -94,7 +94,7 @@ function Finish-OldFiles {
         if ($c -in 0, 1) { $script:owed = $c } elseif ($c -eq 3) { $script:why = 'The store can''t be used (see above).' } else { $script:why = "northstar.exe fell over (code $c), so the store can't be read." }
     } catch { $script:why = "northstar.exe does not run, so the store can't be read: $(("$($_.Exception.Message)" -split "`n")[0] -replace '\.?At .*$', '.')" }
 }
-function Go-Old { return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } 120 { Finish-OldFiles; Set-Choice 'old' 'downloads'; Set-Choice 'old' 'engines'; Set-Choice 'old' } }
+function Go-Old { return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (Running-Door) } 120 { Finish-OldFiles; Set-Choice 'old' 'frame'; Set-Choice 'old' 'downloads'; Set-Choice 'old' 'engines'; Set-Choice 'old' } }
 # What the old files may lack after a way back without the store.
 function Left-Behind { if ($script:owed) { " $(if ($why) { $why } else { 'Not every old file could be brought up to date (see above).' }) Nothing was written over. If the store has something that the old files lack, it stays there until the store is used again (new, or data-new)." } }
 function Say-Broken([string]$what) { if ($script:broke) { throw "$what did not work, so nothing was switched: $broke $(Who-Answers)" } }
@@ -108,7 +108,7 @@ switch ($Do) {
         "your data: $(if ($s = Store) { "the front door's store ($($s.chats) chats, $($s.memory) notes, $($s.gallery) gallery items$(if ($s.behind) { ", $($s.behind) old files still to be written" }))" } else { 'the old files' })"
         "the AI engines: $(if ($e = Room) { "the front door runs them ($(if ($e.loaded) { "$($e.loaded.engine) is loaded" } else { 'nothing is loaded' }), $(Count-Waiting) in the waiting list)" } else { 'mode.ps1 runs them, as before' })"
         "models: $(if ($null -ne ($f = Fetches)) { "the front door finds and fetches them ($($f.Count) unfinished $(if ($f.Count -eq 1) { 'download' } else { 'downloads' }))" } else { 'the old gateway finds and fetches them' })"
-        "the page: $(switch (Get-Choice 'frame') { 'new' { 'the new look' } 'try' { "today's look, and Manage offers the new one to each device" } default { "today's look" } })"
+        "the page: $(switch ($(if ($on) { Get-Choice 'frame' } else { 'old' })) { 'new' { 'the new look' } 'try' { "today's look, and Manage offers the new one to each device" } default { "today's look" } })"
         foreach ($n in @($s.notices)) { if ($n) { "  $n" } }
         "northstar.exe: $(if (Test-Path -LiteralPath $Exe) { & $Exe version } else { 'not here yet (engine-room.ps1 get)' })"
         if ($want -eq 'new' -and -not $on) { "why: $(Get-Content "$Root\logs\gateway.log" -Tail 300 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'front door failed' } | Select-Object -Last 1)" }
@@ -271,7 +271,7 @@ switch ($Do) {
     'old' {
         # Without the store or the program this still works: it is what's left when nothing else does.
         Test-Idle; $f = Test-Fetches; $script:owed = 1
-        $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -eq 1 -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if ($script:owed -ne 1 -or $Force) { Set-Choice 'old' 'downloads'; Set-Choice 'old' 'engines'; Set-Choice 'old' } }
+        $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -eq 1 -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if ($script:owed -ne 1 -or $Force) { Set-Choice 'old' 'frame'; Set-Choice 'old' 'downloads'; Set-Choice 'old' 'engines'; Set-Choice 'old' } }
         Say-Broken 'The way back'
         if ($owed -eq 1 -and -not $Force) { throw "Nothing was switched, and nothing was written over: not everything could be read or written now (see above). $(Who-Answers) Close what uses those files and try again." }
         if (-not $s) { throw "the gateway does not answer: see $Root\logs\gateway.log" }

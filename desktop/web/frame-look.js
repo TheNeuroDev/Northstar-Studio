@@ -20,6 +20,12 @@ less.addEventListener('change', use);
 // The page that is kept on this device (sw.js) is the new look: gone before the old one opens.
 async function forget() { try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); await caches.delete('northstar-page'); } catch {} }
 
+// The way back for this device. Where the computer has no new look any more, today's page comes anyway.
+export async function leave() {
+  try { await get('/api/v1/frame', { body: { use: 'old' } }); } catch (e) { if (![404, 405, 409].includes(e.status)) return void say('That didn\'t work. Try it once more.', { kind: 'error', details: e.message }); }
+  await forget(); location.replace('/'); location.reload();
+}
+
 /* ---------------- its window ---------------- */
 const win = sheet('look', 'Look and comfort', 'side');
 export const open = () => { win.open(); draw(); };
@@ -42,7 +48,7 @@ function draw() {
   ];
   const s = el('section'); s.append(el('h3', null, 'While this look is new'),
     toggle('Studio and Code as pages of their own', 'If typing or scrolling in them is off on this device.', own.full, full => keep({ full })),
-    button('row', 'Back to the old look on this device', async () => { try { await get('/api/v1/frame', { body: { use: 'old' } }); await forget(); location.replace('/'); location.reload(); } catch (e) { say('That didn\'t work. Try it once more.', { kind: 'error', details: e.message }); } }));
+    button('row', 'Back to the old look on this device', leave));
   win.body.replaceChildren(...l, s);
 }
 

@@ -12,48 +12,53 @@ export const live = {
   soon,                 // something was pressed: look now, if it is asked for and not told
 };
 const SUBJECTS = ['status', 'jobs', 'downloads'];
-const hear = new Set(), QUIET = 45000;   // the computer says "here" at least every 20 seconds
-let from = null, dog = 0, again = 0, tries = 0, ever = false, asks = false;
+// The computer says "here" every three seconds. A connection that dies without a word is noticed by the silence: after QUIET a new line is
+// tried, and has ANSWER to say something. Only then is your computer away, since it was heard last.
+const hear = new Set(), QUIET = 7000, ANSWER = 3000, ONCE_MORE = 60000;
+let from = null, dog = 0, again = 0, tries = 0, asks = 0, heard = performance.now();   // asks: since when it is asked for instead, or 0
 
 function news(kind) { for (const f of hear) { try { f(kind); } catch (e) { console.error(e); } } }
 // "Away" is told again at every try: how long it lasts decides what is shown.
-function set(up) { if (live.up === up && up) return; if (live.up !== up) { live.up = up; live.since = performance.now(); } news('up'); }
+function set(up) { if (up) heard = performance.now(); if (live.up === up && up) return; if (live.up !== up) { live.since = up || live.up == null ? performance.now() : heard; live.up = up; } news('up'); }
 function take(kind, o) { live[kind] = o; news(kind); }
 
 function stop() { if (from) from.close(); from = null; clearTimeout(dog); clearTimeout(again); }
-function open() {
+function open(ms = 10000) {   // away from your network a phone gets no answer at all, not even a no
   stop(); if (document.hidden) return;
   const me = from = new EventSource('/api/v1/live');
-  const alive = () => { clearTimeout(dog); dog = setTimeout(lost, QUIET); tries = 0; set(true); };
-  me.onopen = () => { ever = true; alive(); };
+  const alive = () => { if (me !== from) return; clearTimeout(dog); dog = setTimeout(open, QUIET, ANSWER); tries = asks = 0; set(true); };
+  me.onopen = alive;
   for (const k of SUBJECTS) me.addEventListener(k, e => { alive(); take(k, JSON.parse(e.data)); });
   me.addEventListener('here', alive);
-  const lost = () => { if (me !== from) return; stop(); if (!ever) check(); else later(); };
-  me.onerror = lost;
-  dog = setTimeout(lost, 10000);   // away from your network a phone gets no answer at all, not even a no
+  // A cut: the first new try comes at once and says nothing about your computer yet.
+  me.onerror = () => { if (me !== from) return; stop(); if (live.up === true && !tries) retry(); else check(); };
+  dog = setTimeout(() => { stop(); set(false); check(); }, ms);
 }
-function later() { set(false); again = setTimeout(open, Math.min(8000, 100 * 4 ** tries++)); }
-// It didn't open. Is your computer away, or is this only an engine room that has no such address?
+function retry() { again = setTimeout(open, Math.min(8000, 100 * 4 ** tries++), ANSWER); }
+// It didn't open. Is your computer away, or has it no such address (an older engine room, or the way back to today's gateway)?
+// (`from`: a line was opened meanwhile, so what is asked here doesn't count any more.)
 async function check() {
-  try { await look(); asks = true; again = setTimeout(turn, 2000); } catch { later(); }
+  let is = true; try { await look(ANSWER); } catch { is = false; }
+  if (from) return; if (is) { asks = performance.now(); again = setTimeout(turn, 2000); } else { set(false); retry(); }
 }
-let busy = false;
-async function look() {
-  if (busy) return; busy = true;
-  try {
-    const st = await get('/gw/status'); set(true); take('status', st);
+let busy = null;
+function look(ms = 8000) {
+  return busy = busy || (async () => {
+    const st = await get('/gw/status', { ms }); set(true); take('status', st);
     if (st.queue) take('jobs', await get('/api/v1/jobs')); else take('jobs', { jobs: (st.running || []).map(j => ({ ...j, state: j.state || 'running' })), ended: [], stopped: false });
-  } finally { busy = false; }
+  })().finally(() => { busy = null; });
 }
 async function turn() {
   clearTimeout(again); if (document.hidden) return;
+  if (performance.now() - asks > ONCE_MORE) { asks = 0; return open(ANSWER); }   // perhaps it has that address again
   try { await look(); } catch { set(false); }
-  const st = live.status; again = setTimeout(turn, live.up && st && !st.busy && !(st.switching && !['done', 'error'].includes(st.switching.stage)) ? 4000 : 1500);
+  const st = live.status; if (!from) again = setTimeout(turn, live.up && st && !st.busy && !(st.switching && !['done', 'error'].includes(st.switching.stage)) ? 4000 : 1500);
 }
 function soon() { if (asks) { clearTimeout(again); again = setTimeout(turn, 500); } }
 // Not while nobody looks: a hidden page costs your computer nothing, and has all of it again as soon as it is back.
 export function begin() {
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else { asks = false; open(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else { asks = 0; heard = performance.now(); open(); } });
   addEventListener('online', () => { if (!live.up) asks ? turn() : open(); });
+  addEventListener('offline', () => { if (!asks) open(ANSWER); });   // the device says so itself: look at once
   open();
 }

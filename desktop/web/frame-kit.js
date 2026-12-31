@@ -18,7 +18,8 @@ export async function get(url, { body, ms = 10000 } = {}) {
   if (!r.ok) throw Object.assign(new Error((d && d.error) || `HTTP ${r.status}`), { status: r.status, data: d });
   return d;
 }
-// What lies over the page and is closed by Back, the last one first. Open windows of the frame; frame.js adds those of the page inside.
+// What lies over the page and is closed by Back, the last one first: windows of the frame, each with its close(). frame.js adds those of
+// the page inside. A window leaves the list in close() itself: the browser's own "close" event comes only later.
 export const over = [];
 export const heard = new EventTarget();
 const tell = () => heard.dispatchEvent(new Event('over'));
@@ -26,13 +27,15 @@ const tell = () => heard.dispatchEvent(new Event('over'));
 export function sheet(name, title, cls = '') {
   const d = el('dialog', 'sheet ' + cls), head = el('div', 'sheet-head'), body = el('div', 'sheet-body'), h = el('h2', null, title);
   h.id = 'sheet-' + name; d.id = name; d.setAttribute('aria-labelledby', h.id);
-  const x = button('ib', '', () => d.close(), '<path d="M6 6l12 12M18 6L6 18"/>'); x.setAttribute('aria-label', 'Close');
+  const x = button('ib', '', () => me.close(), '<path d="M6 6l12 12M18 6L6 18"/>'); x.setAttribute('aria-label', 'Close');
   head.append(h, x); d.append(head, body); document.body.append(d);
   let from = null;   // only a press that began beside it closes it, not a text selection that ended there
   d.addEventListener('pointerdown', e => { from = e.target; });
-  d.addEventListener('click', e => { if (e.target === d && from === d) d.close(); });
-  d.addEventListener('close', () => { const i = over.indexOf(d); if (i >= 0) over.splice(i, 1); tell(); });
-  return { d, body, title: h, open: () => { if (d.open) return; d.showModal(); over.push(d); tell(); }, close: () => d.close() };
+  d.addEventListener('click', e => { if (e.target === d && from === d) me.close(); });
+  const out = () => { const i = over.indexOf(me); if (i >= 0) { over.splice(i, 1); tell(); } };
+  const me = { d, body, title: h, open() { if (d.open) return; d.showModal(); over.push(me); tell(); }, close() { out(); d.close(); } };
+  d.addEventListener('close', () => { if (!d.open) out(); });   // Esc
+  return me;
 }
 // The arrow keys inside a group of buttons (tabs, sections, choices): one stop for Tab, arrows move, Home and End jump.
 export function arrows(group, items, press = false) {

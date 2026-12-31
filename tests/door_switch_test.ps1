@@ -31,8 +31,10 @@ try {
     $o = Room status; Say ($o -match 'the page: the new look' -and $o -match 'in use: the front door') 'status says so' $o
     $o = Room frame-old; Say ($o -match 'back for every device' -and (Page) -notmatch 'data-frame') 'frame-old: as before' $o
     Say ((Room get, -From, $built) -match 'is in place') 'a newer build can be put in place while it runs'
+    [void](Room frame-new)
     $o = Room old; $s = if ($o -match 'alone, ([\d.]+) seconds') { [double]$Matches[1] } else { 999 }; Say ($s -lt 60) "the way back takes less than a minute ($s seconds)" $o
     Start-Sleep -Seconds 1; Say (-not (Get-Process northstar -ErrorAction SilentlyContinue)) 'and the front door is gone'
+    $o = Room status; Say ($o -match 'the page: today.s look' -and [IO.File]::ReadAllText("$root\config\engine-room.json") -match '"frame":\s*"old"') 'and the new look went back with it' $o
     # A program that cannot run: Northstar comes back by itself.
     Remove-Item "$root\northstar.exe"; Copy-Item "$env:SystemRoot\System32\where.exe" "$root\northstar.exe"
     $o = Room new; Say ($o -match 'did not work here, so Northstar went back') 'a front door that does not work is switched off again' $o

@@ -28,25 +28,28 @@ exports.start = async (port = 0) => {
   const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }) };
   const write = (r, k) => r.write(`id: t-${++n}\nevent: ${k}\ndata: ${JSON.stringify(said[k]())}\n\n`);
   const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said)) write(r, x); };
-  const web = f => fs.readFileSync(path.join(WEB, f), 'utf8');
+  // G.v: another version of every script. G.swFirst: runs before sw.js, to play a device whose store is full or broken.
+  const web = f => (f === 'sw.js' && G.swFirst || '') + fs.readFileSync(path.join(WEB, f), 'utf8') + (G.v && /^(?!sw).*\.js$/.test(f) ? `\n/* version ${G.v} */` : ''), hash = f => crypto.createHash('sha256').update(web(f)).digest('hex').slice(0, 12);
   const page = (name, choice) => {   // page.rs
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
     if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"`);
-    t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${crypto.createHash('sha256').update(web(n)).digest('hex').slice(0, 12)}"` : all);
+    t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     return (t + (G.mark || '')).replace('<script src="/gw/ui.js"></script>', `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
   };
   const server = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x'), p = u.pathname, post = q.method === 'POST';
     const send = (code, type, body, more = {}) => { r.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...more }); r.end(body); };
     const json = (o, code = 200) => send(code, 'application/json', JSON.stringify(o));
-    if (G.hang) return;
+    if (G.hang) return;                                      // no answer at all, and the open line goes quiet too
+    if (G.code) return send(G.code, 'text/plain', '');       // something in between answers, because Northstar itself is off
     if (G.away && p !== "/" && !/^\/[\w-]+\.(js|css)$/.test(p)) return q.socket.destroy();
     const file = /^\/[\w-]+\.(js|css|webmanifest|svg|png)$/.test(p) && path.join(WEB, p);
-    if (file && fs.existsSync(file)) return send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
+    if (file && fs.existsSync(file)) return /\.(js|css)$/.test(p) ? send(200, TYPES[p.split('.').pop()], p === '/frame.js' && G.broken ? 'import "nowhere";' : web(p.slice(1)), u.searchParams.get('v') === hash(p.slice(1)) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) : send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
     if (p === '/') {
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
+      if (G.noInside && u.searchParams.has('inside')) return send(200, TYPES.html, '<!doctype html><html lang="en" data-frame="new"><title>nothing</title></html>');
       return send(200, TYPES.html, page(on && !u.searchParams.has('inside') && !u.searchParams.has('full') ? 'frame.html' : 'index.html', G.frame));
     }
     if (p === '/api/v1/live') {
@@ -65,7 +68,8 @@ exports.start = async (port = 0) => {
         G.did.push([p, b]);
         const kind = { '/sdcpp/v1/img_gen': 'img_gen', '/sdcpp/v1/vid_gen': 'vid_gen', '/gw/voice/tts': 'voice', '/gw/music': 'music' }[p];
         if (kind) { const id = q.headers['x-northstar-ask'] || 'j_' + n; G.line.push({ id, kind, state: G.line.length ? 'waiting' : 'loading', asked: Date.now(), changed: Date.now(), title: b.prompt || b.text, mode: '', body: { prompt: b.prompt } }); say(); return json(kind.endsWith('_gen') ? { id, status: 'queued' } : { task: id }, 202); }
-        const [, id, what] = p.match(/^\/api\/v1\/jobs\/(\w+)\/(now|stop)$/) || [];
+        const [, id, what] = p.match(/^\/api\/v1\/jobs\/(\w+)\/(now|stop|again)$/) || [];
+        if (what === 'again') { const j = G.ended.find(j => j.id === id); if (!j) return json({ error: 'gone' }, 404); G.ended = G.ended.filter(x => x !== j); G.line.push({ ...j, id: j.id + 'x', state: 'waiting', why: undefined }); }
         if (what === 'stop') G.line = G.line.filter(j => j.id !== id);
         if (what === 'now') { const i = G.line.findIndex(j => j.id === id); if (i >= 0) G.line.unshift(...G.line.splice(i, 1)); }
         if (p === '/api/v1/jobs/clear') G.ended = G.ended.filter(j => j.state !== 'failed');
@@ -98,7 +102,8 @@ exports.start = async (port = 0) => {
       send(404, 'text/plain', '');
     });
   });
+  const beat = setInterval(() => { if (!G.hang) for (const r of streams) r.write('event: here\ndata: {}\n\n'); }, 1000); beat.unref();
   await new Promise(done => server.listen(port, '127.0.0.1', done));
-  return { G, say, streams, url: `http://127.0.0.1:${server.address().port}`, drop() { for (const r of streams) r.destroy(); streams.clear(); }, stop() { this.drop(); server.closeAllConnections(); return new Promise(done => server.close(done)); } };
+  return { G, say, streams, url: `http://127.0.0.1:${server.address().port}`, drop() { for (const r of streams) r.destroy(); streams.clear(); }, stop() { clearInterval(beat); this.drop(); server.closeAllConnections(); return new Promise(done => server.close(done)); } };
 };
-if (require.main === module) exports.start(+process.argv[2] || 1260).then(f => { console.log(f.url); setInterval(() => { for (const r of f.streams) r.write('event: here\ndata: {}\n\n'); }, 10000); });
+if (require.main === module) exports.start(+process.argv[2] || 1260).then(f => console.log(f.url));

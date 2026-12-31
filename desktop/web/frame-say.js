@@ -28,27 +28,42 @@ export function say(text, { kind = 'ok', action = null, details = '', seconds = 
 function place() { const d = [...document.querySelectorAll('dialog[open]')].pop() || document.body; if (box.parentNode !== d) d.append(box); }
 document.addEventListener('close', () => { const d = box.parentNode; if (d && d.tagName === 'DIALOG' && !d.open) document.body.append(box); }, true);
 
+// Copies what `from` says. Where the browser doesn't allow it, the text is marked, ready to copy by hand.
+function copyOf(from) {
+  const b = button('btn', 'Copy', async () => {
+    let ok = true; try { await navigator.clipboard.writeText(from.value ?? from.textContent); } catch { ok = false; if (from.select) { from.focus(); from.select(); } else getSelection().selectAllChildren(from); }
+    b.lastChild.textContent = ok ? 'Copied' : 'Marked: copy it now'; setTimeout(() => { b.lastChild.textContent = 'Copy'; }, 2500);
+  });
+  return b;
+}
+const row = (...l) => { const r = el('div', 'sheet-row'); r.append(...l); return r; };
 const why = sheet('why', 'What happened', 'small-sheet'), says = el('p'), raw = el('pre', 'raw');
-why.body.append(says, raw, (() => { const r = el('div', 'sheet-row'); r.append(
-  button('btn', 'Copy', async e => { const b = e.currentTarget; let ok = true; try { await navigator.clipboard.writeText(raw.textContent); } catch { ok = false; const s = getSelection(); s.selectAllChildren(raw); } b.lastChild.textContent = ok ? 'Copied' : 'Selected: copy it now'; setTimeout(() => { b.lastChild.textContent = 'Copy'; }, 2500); }),
-  button('btn', 'Report this problem', () => report(says.textContent, raw.textContent))); return r; })(),
-  el('p', 'note', 'A report opens on GitHub, filled in for you to read. Nothing is sent until you press Submit there. Names of folders, addresses and what you wrote are left out.'));
+why.body.append(says, raw, row(copyOf(raw), button('btn', 'Report this problem', () => report(says.textContent, raw.textContent))));
 function more(text, details) { says.textContent = text; says.hidden = text === String(details); raw.textContent = String(details).slice(0, 4000); why.open(); }
 
-// What a public report may hold: no folder of yours, no address, no name, no long text.
+// For a public report: takes out what it can recognize as a folder, an address, a key or your own words. It can't know every name of yours,
+// so the text is shown before it goes anywhere, and you take it there yourself.
 export function clean(t) {
+  const PLACE = '(?:file:\\/{2,3})?(?:\\b[a-z]:[\\\\/]|\\\\\\\\)';
   return String(t)
-    .replace(/\b[a-z]:\\[^\s"'<>|]*(?: [^\s"'<>|\\]*\\[^\s"'<>|]*)*/gi, '<a file>').replace(/(^|[\s"'(=])\/(?:users|home|mnt|var|tmp|opt)\/[^\s"')]+/gi, '$1<a file>')
+    .replace(new RegExp(`(["'\`])${PLACE}[^"'\`\\n]*\\1`, 'gi'), '$1<a file>$1').replace(new RegExp(`${PLACE}(?:[^"'<>|\\n]*?\\.\\w{1,8}\\b|[^\\s"'<>|]*)`, 'gi'), '<a file>')
+    .replace(/(^|[\s"'(=]|file:\/\/)\/(?:users|home|mnt|var|tmp|opt|volumes)\/[^\s"')]+/gi, '$1<a file>').replace(/(\/gw\/file\/)[^\s"')]+/gi, '$1<a file>')
+    .replace(/\b(\w*prompt|text|title|content|lyrics|message)(["']?\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\n]*)/gi, '$1$2...')
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<an address>').replace(/\bhttps?:\/\/(?!127\.0\.0\.1|localhost)[^\s"')]+/gi, '<a web address>')
-    .replace(/\b(?!127\.0\.0\.1\b)\d{1,3}(\.\d{1,3}){3}\b/g, '<an address>').replace(/\b[\w-]+(\.[\w-]+)*\.ts\.net\b/gi, '<a web address>').replace(/\b(hf_|gh[pousr]_|sk-|tskey-)[\w-]+/g, '<a key>')
-    .replace(/("(?:prompt|text|title|content|lyrics|message)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"..."').slice(0, 1500);
+    .replace(/\b(?!127\.0\.0\.1\b)\d{1,3}(\.\d{1,3}){3}\b/g, '<an address>').replace(/\b(?=[\da-f:]*\d)(?=[\da-f:]*::|(?:[\da-f]+:){4})[\da-f]{1,4}(?:::?[\da-f]{1,4}){1,7}\b/gi, '<an address>')
+    .replace(/\b[\w-]+(\.[\w-]+)*\.ts\.net\b/gi, '<a web address>').replace(/\b(hf_|gh[pousr]_|sk-|tskey-)[\w-]+/g, '<a key>')
+    .replace(/\b(project|computer|host|device|folder)(\s+)(?:(["'])[^"'\n]*\3|[A-Z][A-Z\d-]*\d*\b(?![a-z]))/g, '$1$2<a name>').slice(0, 1500);
+}
+const rep = sheet('report', 'Report this problem', 'small-sheet'), words = el('textarea', 'raw'); words.rows = 12; words.setAttribute('aria-label', 'Your report');
+{
+  const a = el('a', 'btn main', 'Open GitHub'); a.href = 'https://github.com/TheNeuroDev/Northstar-Studio/issues/new'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  rep.body.append(el('p', null, 'Everyone can read a report. Folders, addresses and what you wrote are taken out as far as Northstar can tell, so read it through first and change what you like.'), words,
+    row(copyOf(words), a), el('p', 'note', 'Copy it, open GitHub, and paste it there. Northstar itself sends nothing.'));
 }
 async function report(text, details) {
-  const tab = window.open('', '_blank'); if (tab) tab.opener = null;   // opened by the press itself, or the browser holds it back
-  let version = 'unknown'; try { const v = await (await fetch('/api/v1/version', { signal: AbortSignal.timeout(3000) })).json(); version = `${v.version} (${v.commit})`; } catch {}
-  const words = `**What happened**\n${clean(text)}\n\n**What I did just before**\n\n\n**Details**\n\`\`\`\n${clean(details)}\n\`\`\`\n\nNorthstar ${version}, ${/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone or iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'computer'}`;
-  const to = 'https://github.com/TheNeuroDev/Northstar-Studio/issues/new?title=' + encodeURIComponent(clean(text).slice(0, 90)) + '&body=' + encodeURIComponent(words);
-  if (tab) tab.location = to; else location.href = to;
+  const fill = version => { words.value = `${clean(text)}\n\nWhat I did just before:\n\n\nDetails:\n${clean(details)}\n\nNorthstar ${version}, ${/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone or iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'computer'}`; };
+  fill('(version unknown)'); const was = words.value; rep.open(); words.setSelectionRange(0, 0);
+  try { const v = await (await fetch('/api/v1/version', { signal: AbortSignal.timeout(3000) })).json(); if (words.value === was) fill(`${v.version} (${v.commit})`); } catch {}
 }
 
 // A question with two answers. It comes back with true or false. The safe answer has the focus.
@@ -62,15 +77,20 @@ export function question(title, text, yes, no = 'Not now', { danger = false } = 
   });
 }
 
-// Nothing works without your computer, so this says it in one place, over all sections, and goes by itself.
+// A sentence over all sections, with what you can do about it.
+export function cover(title, text, ...buttons) {
+  const c = el('div', 'away'), row = el('div', 'sheet-row'); c.setAttribute('role', 'alert'); row.append(...buttons);
+  c.append(icon('<path d="M4 4l16 16M8.5 16.5a5 5 0 017 0M5 12.8a10 10 0 014-2.4M2 9a15 15 0 014.5-2.8M19 12.8a10 10 0 00-2-1.4M22 9a15 15 0 00-9.5-4"/>'), el('h2', null, title), el('p', null, text), row);
+  return c;
+}
+// Nothing works without your computer, so this says it in one place, and goes by itself.
 let away = null;
 export function offline(is) {
   if (is === !!away) return;
   if (!is) { away.remove(); away = null; return; }
   const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  away = el('div', 'away'); away.setAttribute('role', 'alert');
-  const b = button('btn main', 'Try again', () => { b.lastChild.textContent = 'Looking...'; dispatchEvent(new Event('online')); setTimeout(() => { if (away) b.lastChild.textContent = 'Try again'; }, 4000); });
-  away.append(icon('<path d="M4 4l16 16M8.5 16.5a5 5 0 017 0M5 12.8a10 10 0 014-2.4M2 9a15 15 0 014.5-2.8M19 12.8a10 10 0 00-2-1.4M22 9a15 15 0 00-9.5-4"/>'), el('h2', null, here ? 'Northstar isn\'t running' : 'Can\'t reach your computer'),
-    el('p', null, here ? 'Start it again with its shortcut on this computer. This page goes on by itself once it is there.' : 'Is it on, and is this device connected to it (Tailscale)? This page goes on by itself once it answers.'), b);
+  const b = button('btn main', 'Try again', () => { b.lastChild.textContent = 'Looking...'; dispatchEvent(new Event('online')); setTimeout(() => { b.lastChild.textContent = 'Try again'; }, 4000); });
+  away = cover(here ? 'Northstar isn\'t running' : 'Can\'t reach your computer',
+    here ? 'Start it again with its shortcut on this computer. This page goes on by itself once it is there.' : 'Is it on, and is this device connected to it (Tailscale)? This page goes on by itself once it answers.', b);
   $('#page').append(away);
 }

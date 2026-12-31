@@ -36,5 +36,17 @@
 <script src="/gw/ui.js"></script>
 <script src="/sky.js"></script>
 <script type="module" src="/frame.js"></script>
+<script>
+// If this page's own scripts didn't start, nothing else could offer the way back. So it is here, and needs none of them.
+setTimeout(async () => {
+  if (window.NorthstarFrame) return;
+  const s = document.getElementById('splash'), b = document.createElement('button'); s.classList.add('stuck'); b.className = 'btn'; b.textContent = 'Back to the old look on this device';
+  s.append("Northstar didn't open.", b); try { sessionStorage.stuck || (sessionStorage.stuck = 1, caches.delete('northstar-page')); } catch {}   // perhaps only what is kept here is wrong
+  b.onclick = async () => {
+    try { await fetch('/api/v1/frame', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"use":"old"}' }); for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); await caches.delete('northstar-page'); } catch {}
+    location.replace('/'); location.reload();
+  };
+}, 12000);
+</script>
 </body>
 </html>

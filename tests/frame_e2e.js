@@ -1,6 +1,6 @@
 // The new frame (desktop\web\frame.html): its bar, its sections, Back, the news from the computer, Activity, messages, look, keyboard
 // and sizes. A made-up Northstar over a real connection (frame_fake.js), so a cut line is a cut line.
-//   node tests\frame_e2e.js [part ...] [--shots]     parts: open keep go back live activity say look keys sizes phone
+//   node tests\frame_e2e.js [part ...] [--shots]     parts: open keep trouble go back live activity say look keys sizes phone
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw; const fs = require('fs'), path = require('path'), fake = require('./frame_fake');
 const args = process.argv.slice(2), SHOTS = args.includes('--shots') ? path.join(__dirname, 'shots') : null, only = args.filter(a => !a.startsWith('--'));
@@ -11,7 +11,7 @@ let browser, runs = 0, fails = 0;
 const say = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}${c || got === undefined ? '' : ' -> ' + JSON.stringify(got)}`); return c; };
 
 // One page with a Northstar of its own. o.set changes that Northstar before the page opens.
-async function part(name, dev, fn, { at = '#chat', set, look, ...ctxo } = {}) {
+async function part(name, dev, fn, { at = '#chat', set, look, broken, ...ctxo } = {}) {
   const f = await fake.start(); if (set) set(f.G);
   const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ...ctxo }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(9000); p.setDefaultNavigationTimeout(40000);
   p.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300)));
@@ -26,10 +26,13 @@ async function part(name, dev, fn, { at = '#chat', set, look, ...ctxo } = {}) {
     job: (id, kind, state, more = {}) => ({ id, kind, state, title: 'a made-up ' + kind, asked: Date.now(), changed: Date.now(), ...more }),
   };
   try { await t.open(); await fn(t); } catch (e) { ok('ran to its end', false, String(e.stack || e).slice(0, 500)); }
-  ok('no script errors', !errors.length, errors); await ctx.close(); await f.stop();
+  if (!broken) ok('no script errors', !errors.length, errors); await ctx.close(); await f.stop();
 }
 const go = (p, where) => p.click(`#sections [data-go="${where}"]`);
 
+// A sentence, and what of it must not be in a public report.
+const LEAKS = [['at C:\\Users\\Ann B\\a trip.png', 'Ann'], ['at C:/Users/Ann/x.png', 'Ann'], ['"C:\\Users\\Ann B\\My trip to Rome.png"', 'Rome'], ['\\\\NAS-ANN\\models\\a.gguf', 'ANN'], ['file:///C:/Users/Ann/a.png', 'Ann'], ['D:\\Code\\secret-plan: failed', 'secret'], ['No project "secret plan" here', 'secret'],
+  ['prompt: my daughter Ann', 'Ann'], ["{'prompt': 'my daughter Ann'}", 'Ann'], ['{"negative_prompt":"Ann"}', 'Ann'], ['http://100.64.1.2:1240', '100.64'], ['[fd7a:115c:a1e0::1234]:1240', 'a1e0'], ['ann-pc.tail1234.ts.net', 'tail1234'], ['host ANN-PC gone', 'ANN'], ['http://localhost:1240/gw/file/2026/Ann.png', 'Ann'], ['to ann@example.test', 'example']];
 const PARTS = {
   // The switch per computer and per device, and the way out.
   async open() {
@@ -48,6 +51,16 @@ const PARTS = {
       await go(p, 'studio'); await p.waitForSelector('#top'); ok('Studio opens as a page of its own when chosen', p.url().startsWith(f.url + '/?full=1') && await p.locator('#goBtn').isVisible(), p.url());
       await p.locator('[data-view="chat"]:visible').first().click(); await p.waitForSelector('#sections'); ok('Chat there leads back into the frame', p.url().endsWith('/#chat'), p.url());
     }, { look: { full: true } });
+    const old = async p => { await p.waitForSelector('#top', { state: 'visible', timeout: 15000 }); return !(await p.locator('#sections').count()); };
+    await part('the page inside doesn\'t come', PHONE, async ({ p, G, ok, until, shot }) => {
+      await until('it says so', () => p.locator('.away').count(), 15000); await shot('phone-stuck'); await go(p, 'studio'); await p.click('text=Back to the old look on this device'); ok('and the way back is right there', await old(p));
+    }, { set: G => { G.noInside = true; } });
+    await part('its own scripts don\'t start', PHONE, async ({ p, f, ok, G }) => {
+      G.broken = true; G.v = 2; await p.reload(); await p.waitForSelector('#splash.stuck button', { timeout: 20000 }); await p.click('#splash button'); ok('the star gives way to the way back', await old(p));
+    }, { broken: true });
+    await part('back at today\'s gateway', WIDE, async ({ p, G, ok }) => {
+      await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); G.frame = 'old'; await p.click('text=Back to the old look on this device'); ok('the way back works there too', await old(p));
+    });
     await part('first start', WIDE, async ({ p, ok }) => {
       ok('the welcome has the whole window', await p.frameLocator('#old').locator('#welcome').isVisible() && !(await p.locator('#bar').isVisible()));
     }, { at: '', set: G => { G.ui = { setup: true }; } });
@@ -65,6 +78,31 @@ const PARTS = {
       await p.click('.away button'); await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
       G.frame = 'old'; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await until('switched off on the computer: the old look, right away', () => p.locator('#top').isVisible(), 15000);
       await p.reload(); await until('and nothing is kept any more', async () => await p.evaluate(async () => (await caches.keys()).length + (await navigator.serviceWorker.getRegistrations()).length) === 0);
+    });
+  },
+  // A device or a computer in trouble never costs the page, and never leaves an old version standing.
+  async trouble() {
+    const done = p => p.waitForSelector('#splash.done', { state: 'attached', timeout: 20000 }), mark = (p, m) => p.locator(`meta[name="${m}"]`).count(), fresh = p => p.evaluate(() => localStorage.removeItem('northstar.renewed'));
+    const kept = async (p, until) => { await until('it is kept', async () => await p.evaluate(async () => !!navigator.serviceWorker.controller)); await p.reload(); await done(p); await until('with both pages', () => p.evaluate(async () => { const b = await caches.open('northstar-page'); return await b.match('/') && await b.match('/?inside=1'); })); };
+    await part('Northstar is off, the computer is on', PHONE, async ({ p, G, f, ok, until }) => {
+      await kept(p, until); G.code = 502; f.drop(); await fresh(p); await p.reload(); await until('the page opens, and says that it can\'t reach the computer', async () => await p.locator('.away').isVisible() && await p.locator('#sections').count(), 20000);
+      await p.reload(); await until('and the next time too', async () => await p.locator('.away').isVisible() && await p.locator('#sections').count(), 20000);
+      G.code = 0; await until('it goes on by itself', async () => !(await p.locator('.away').count()), 12000); await p.reload(); await done(p); ok('and is still kept', await p.evaluate(async () => !!(await (await caches.open('northstar-page')).match('/'))));
+    });
+    const full = 'Cache.prototype.put = () => Promise.reject(new DOMException("full", "QuotaExceededError"));\n', none = 'CacheStorage.prototype.open = () => Promise.reject(new DOMException("broken", "UnknownError"));\n';
+    for (const [name, first] of [['no room left on the device', full], ['its store is broken', none]]) await part(name, PHONE, async ({ p, G, ok, until }) => {
+      await until('the frame has its helper', () => p.evaluate(() => !!navigator.serviceWorker.controller)); for (const i of [1, 2]) { await p.reload(); await done(p); ok(`opening ${i} after that shows the page`, await p.locator('#sections').count() === 1); }
+      G.mark = '<meta name="second">'; await fresh(p); await p.reload(); await done(p); ok('an update is there', await mark(p, 'second') === 1);
+      G.frame = 'old'; await fresh(p); await p.reload(); await until('and frame-old works', async () => await p.locator('#top').isVisible() && !(await p.locator('#sections').count()), 15000);
+    }, { set: G => { G.swFirst = first; } });
+    await part('kept, then no room for the update', PHONE, async ({ p, G, ok, until }) => {
+      await kept(p, until); G.swFirst = full; await p.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); }); await wait(600); G.mark = '<meta name="second">';
+      for (const i of [1, 2, 3]) { await fresh(p); await p.reload(); await done(p); await until(`opening ${i} is the new version, not the kept one`, () => mark(p, 'second')); }
+    });
+    await part('an update that is taken back', PHONE, async ({ p, G, ok, until }) => {
+      await kept(p, until); const at = await p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => k.url).find(u => u.includes('/core.js')));
+      G.v = 2; await p.evaluate(async at => { await (await caches.open('northstar-page')).delete(at); await (await fetch(at, { cache: 'reload' })).text(); }, at);
+      ok('today\'s content is never kept under an old name', await p.evaluate(async at => !(await (await caches.open('northstar-page')).match(at)), at));
     });
   },
   async go() {
@@ -98,12 +136,31 @@ const PARTS = {
       const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await wait(500); };
       await during('#actBtn'); ok('Activity, opened at that moment, stays open', await p.locator('#activity[open]').count() === 1); await p.goBack(); await until('and Back closes it', async () => !(await open()) && await at() === 'chat'); await wait(200);
       await during('[data-go="studio"]'); ok('and Studio, chosen at that moment, stays', await at() === 'studio', await where()); await p.goBack(); await until('and Back is Chat', async () => await at() === 'chat'); await wait(200);
+      await go(p, 'studio'); for (let i = 0; i < 3; i++) { await wait(150); await go(p, 'studio'); } await wait(200); await p.goBack(); await until('the same section pressed again adds no step', async () => await at() === 'chat'); await wait(200);
+      // A step back that a project in Code swallowed: nothing is heard of it here.
+      await p.click('#statusBtn'); await until('Status', open); await wait(200); await p.evaluate(() => { history.back = function () { delete history.back; }; }); await p.keyboard.press('Escape'); await wait(1400);
+      await p.click('#actBtn'); await until('Activity after a lost step', open); await wait(200); await p.goBack(); await until('Back closes it', async () => !(await open()) && await at() === 'chat'); await wait(200);
+      await go(p, 'studio'); await until('Studio', async () => await at() === 'studio'); await wait(200); await p.goBack(); await until('and Back leaves Studio', async () => await at() === 'chat'); await wait(200);
       await go(p, 'gallery'); await until('Gallery', async () => await at() === 'gallery'); await wait(200);
       await old().locator('#archive img').first().click(); await until('a picture opens over all', async () => await inside('#lb[open]') && !(await p.locator('#bar').isVisible())); await wait(150); await p.goBack(); await until('Back closes the picture', async () => !(await inside('#lb[open]')) && await p.locator('#bar').isVisible() && ['gallery', 'studio'].includes(await at())); await wait(150);
       await go(p, 'code'); await until('Code', async () => await at() === 'code'); await old().locator('#codeView >> text=demo').first().click(); await until('a project', () => inside('#codeView[data-state="workspace"]')); await wait(200); await p.goBack(); await until('Back leaves the project, not Code', async () => await inside('#codeView:not([data-state="workspace"])') && await at() === 'code');
       await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); ok('a reload stays in the section', await at() === 'code', await where());
       await wait(200); await p.goBack(); await until('and Back still works after it', async () => await at() !== 'code');
     });
+    // Forty presses without waiting, windows and sections and Back in between. When all is quiet, the history says what is shown.
+    await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
+      const log = await p.evaluate(async seed => {
+        const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
+        for (let i = 0; i < 40; i++) {
+          const d = document.querySelector('dialog[open]'), r = rnd(10);
+          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && history.state && history.state.i > 2) { history.back(); log.push('back'); } }
+          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (history.state && history.state.i > 2) { history.back(); log.push('back'); }
+          await new Promise(r => setTimeout(r, [5, 20, 40, 70, 130, 200][rnd(6)]));
+        }
+        await new Promise(r => setTimeout(r, 2500)); return log;
+      }, seed * 77);
+      const w = await where(), n = w.open.length + (w.at === 'manage' ? 1 : 0); ok('the history says what is shown', w.state && w.state.n === n && (w.state.at === w.at || w.at === 'manage' || w.at === 'gallery' && w.state.at === 'studio'), [w, log.slice(-8)]);
+    }, { look: { motion: 'off', hints: false } })));
   },
   // How things stand comes as news over one line. Cut it as often as you like: nothing is missed.
   async live() {
@@ -130,6 +187,18 @@ const PARTS = {
       await p.evaluate(() => window.later(8000)); await until('after some seconds it says so over the page', () => p.locator('.away').count(), 12000); await shot('phone-away');
       ok('and what to do', /Is it on/.test(await text('.away')) || /shortcut/.test(await text('.away'))); G.away = false; await p.click('.away button'); await until('and it goes by itself', async () => !(await p.locator('.away').count()));
     });
+    await part('the connection goes quiet', PHONE, async ({ p, f, G, until, ok, shot }) => {
+      await until('connected', () => f.streams.size === 1); await wait(1200); G.hang = true; const t = Date.now(); await until('it says so', () => p.locator('.away').isVisible(), 16000); ok(`within 12 seconds (${Date.now() - t} ms)`, Date.now() - t < 12000);
+      G.hang = false; await until('and goes on by itself', async () => !(await p.locator('.away').count()), 14000);
+    });
+    await part('airplane mode', PHONE, async ({ p, f, ctx, until }) => {
+      await until('connected', () => f.streams.size === 1); await ctx.setOffline(true); f.drop(); await until('the dot says it at once', async () => await p.locator('#statusBtn').getAttribute('data-state') === 'offline', 3000);
+      await until('and the page after some seconds', () => p.locator('.away').isVisible(), 11000); await ctx.setOffline(false); await until('and it goes on when it is over', async () => !(await p.locator('.away').count()), 9000);
+    });
+    await part('the way back to today\'s gateway, with a page open', WIDE, async ({ p, G, f, ok, until, text }) => {
+      await until('connected', () => f.streams.size === 1); G.live = false; f.drop(); await wait(9000); ok('it is not called away', !(await p.locator('.away').count()) && await text('#statusText') === 'Idle', await text('#statusText'));
+      G.st = { engine: 'image', ready: true }; await until('and still shows what changes', async () => await text('#statusText') === 'Ready');
+    });
     await part('an older engine room', WIDE, async ({ p, G, until, text }) => {
       await until('without that line it asks, as before', async () => await text('#statusText') === 'Idle'); G.st = { engine: 'image', ready: true }; await until('and still shows what changes', async () => await text('#statusText') === 'Ready');
     }, { set: G => { G.live = false; } });
@@ -149,6 +218,19 @@ const PARTS = {
       G.stopped = false; G.down = [{ id: 'd1', name: 'Model A', state: 'getting', bytes: 6e9, have: 3e9, speed: 3e7, left: 100, can: ['pause', 'stop'] }]; G.line = []; f.say(); await until('downloads: size, speed, time left', async () => /2\.8 of 5\.6 GB, 28\.6 MB a second, about 2 minutes left/.test(await dlg.innerText()));
       await dlg.getByRole('button', { name: 'Pause' }).click(); await until('Pause', () => G.did.some(d => d[0] === '/api/v1/downloads/d1/pause')); await p.keyboard.press('Escape'); await until('Esc closes it', async () => !(await p.locator('dialog[open]').count()));
       ok('and the focus is on its button again', await p.evaluate(() => document.activeElement.id) === 'actBtn');
+      // Ready, by a clock that is an hour behind this device's
+      G.ended = [job('j_5', 'img_gen', 'done', { changed: Date.now() - 36e5 }), job('j_6', 'img_gen', 'failed', { why: 'Made-up trouble.' })]; G.down = []; f.say(); await until('what is ready is told, whatever the clocks say', async () => /1 ready/.test(await label()));
+      await b.click(); await dlg.getByRole('button', { name: 'Try again' }).click(); await until('Try again puts a failed one back into the line', async () => G.did.some(d => d[0] === '/api/v1/jobs/j_6/again') && /Next/.test(await dlg.innerText()));
+      await dlg.getByRole('button', { name: 'Show' }).click(); const alive = await Promise.race([p.evaluate(() => true), wait(5000).then(() => false)]); ok('Show doesn\'t freeze the page', alive); if (!alive) throw new Error('the page hangs');
+      await until('and opens the gallery', async () => await p.evaluate(() => document.body.dataset.at) === 'gallery' && !(await p.locator('dialog[open]').count())); G.line = []; G.ended = [];
+      // Clips can't wait in the line: whoever ends them is asked first.
+      const q = p.locator('#question[open]'), clip = { id: 'clip-1', kind: 'clip', state: 'running', title: 'made-up clips' }; G.line = [job('j_7', 'img_gen', 'waiting')]; G.st = { engine: 'image', ready: true, holds: ['clip'], running: [clip, { ...G.line[0] }] }; f.say();
+      await b.click(); await dlg.locator('.job', { hasText: 'Picture' }).getByText('Run now').click(); await until('Run now asks before it ends the clips', async () => /clips being made for good/.test(await q.innerText())); await q.getByText('Leave it').click(); await wait(200); ok('no: nothing is sent', !G.did.some(d => d[0].endsWith('/j_7/now')));
+      await dlg.locator('.job', { hasText: 'Picture' }).getByText('Run now').click(); await q.getByText('Run now').click(); await until('yes: it is', () => G.did.some(d => d[0].endsWith('/j_7/now')));
+      await dlg.locator('.job', { hasText: 'Clips' }).getByRole('button', { name: 'Stop' }).click(); await until('the cross asks too', async () => /lost/.test(await q.innerText())); await q.getByText('Let it run').click(); await p.keyboard.press('Escape');
+      G.inUse = true; await p.click('#statusBtn'); await p.click('text=Free the graphics card'); await until('Free says what it ends', async () => /clips being made for good/.test(await q.innerText())); await q.getByText('Leave it').click();
+      G.st = { ...G.st, queue: false, holds: [] }; f.say(); await wait(300); await p.click('text=Free the graphics card'); await until('and without the line it promises none', async () => /for good/.test(await q.innerText()) && !/back into the line/.test(await q.innerText())); await q.getByText('Leave it').click(); await p.keyboard.press('Escape');
+      G.inUse = false; G.st = { engine: 'off', ready: false }; G.line = []; f.say();
       // From Studio into the line
       G.down = []; f.say(); await go(p, 'studio'); await old().fill('#imgPrompt', 'a made-up lighthouse'); await p.evaluate(() => { window.flew = 0; new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.className === 'fly') window.flew++; }).observe(document.body, { childList: true }); });
       await old().click('#goBtn'); await until('Generate flies to Activity', () => p.evaluate(() => window.flew)); await until('which has the job', async () => /under way|waiting/.test(await label()));
@@ -170,8 +252,9 @@ const PARTS = {
       {
         await p.click('text=Show details'); ok('its details are there to copy', /HTTP 500/.test(await p.locator('#why .raw').innerText())); await shot('phone-why');
         await ctx.route('https://github.com/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: 'made up' }));
-        const [tab] = await Promise.all([ctx.waitForEvent('page'), p.click('text=Report this problem')]); await tab.waitForURL(/github/); const u = decodeURIComponent(tab.url());
-        ok('a report is filled in, with nothing of yours in it', /issues\/new/.test(u) && !/Somebody|example\.test/i.test(u) && /1\.0\.0-test/.test(u), u); await tab.close();
+        await p.click('text=Report this problem'); const w = p.locator('#report textarea'); await until('a report is shown first, with nothing of yours in it', async () => /1\.0\.0-test/.test(await w.inputValue()) && !/Somebody|example\.test/i.test(await w.inputValue())); await shot('phone-report');
+        const [tab] = await Promise.all([ctx.waitForEvent('page'), p.click('text=Open GitHub')]); await tab.waitForURL(/github/); ok('and GitHub opens empty: only you send it', tab.url() === 'https://github.com/TheNeuroDev/Northstar-Studio/issues/new', tab.url()); await tab.close();
+        const { clean } = await p.evaluate(async l => { const m = await import('say'); return { clean: l.map(m.clean) }; }, LEAKS.map(l => l[0])); const bad = LEAKS.filter((l, i) => clean[i].includes(l[1])); ok('what could name you is taken out', !bad.length, bad); await p.keyboard.press('Escape');
       }
       await p.keyboard.press('Escape'); await p.locator('.say.error [aria-label="Close this message"]').click(); await old().evaluate(() => toast('Use a whole number from 1 to 99.', 'error')); await until('a word about what to do first has no report', async () => await p.locator('.say.error').count() === 1 && !(await p.locator('.say-row').count()));
     });

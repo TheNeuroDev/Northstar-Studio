@@ -27,6 +27,9 @@ export function stand(st, up) {
   if (on) return ['ready', 'Ready', `${name} is loaded and ready`];
   return ['idle', 'Idle', 'Nothing is loaded. The graphics card is free'];
 }
+// Clips and 3D models can't go back into the line: whoever takes the graphics card from them ends them for good. What would be lost, in words.
+const GONE = { clip: 'the clips being made', mesh: 'the 3D model being made', cad: 'the 3D model being made' };
+const lost = () => { const st = live.status || {}, h = st.queue && (st.holds || [])[0]; return h ? GONE[h] || 'the work of another program' : ''; };
 const money = c => c >= 100 ? '$' + (c / 100).toFixed(2) : (c >= 10 ? c.toFixed(1) : c.toFixed(2)) + '¢';
 const GB = b => (b / 2 ** 30).toFixed(b >= 10 * 2 ** 30 ? 0 : 1);
 const status = sheet('status', 'Status', 'side');
@@ -53,7 +56,7 @@ async function free() {
     try { await get('/gw/unload', { body: { force: false } }); }
     catch (e) {
       if (e.status !== 409) throw e;
-      if (!await question('Stop what is running?', 'Something still uses the graphics card. A job that is being made goes back into the line. An answer that is being written ends here.', 'Stop and free it', 'Leave it', { danger: true })) return;
+      if (!await question('Stop what is running?', !(live.status || {}).queue ? 'Something still uses the graphics card. What is being made or written ends here, for good.' : lost() ? `This stops ${lost()} for good. An answer that is being written ends too.` : 'Something still uses the graphics card. A job that is being made goes back into the line. An answer that is being written ends here.', 'Stop and free it', 'Leave it', { danger: true })) return;
       await get('/gw/unload', { body: { force: true } });
     }
     live.soon();
@@ -68,7 +71,8 @@ function keep(box, nodes) {
 
 /* ---------------- Activity ---------------- */
 const act = sheet('activity', 'Activity', 'side');
-let seen = Date.now();   // what was ready before this page opened is no news
+const seen = new Set(), first = new Set();   // what you have seen of what is ready. Not by time: two clocks may differ
+const see = l => { for (const x of [...l.done, ...l.downDone]) seen.add(x.id); };
 // How far a job is, 0 to 1, or null when its engine doesn't say.
 export function far(j) {
   const p = j.progress && (j.progress.progress || j.progress); if (!p || typeof p !== 'object') return null;
@@ -89,7 +93,7 @@ function drawActivity() {
   const l = lists(), moving = l.down.filter(d => d.state !== 'paused'), b = $('#actBtn'), ring = $('#ring');
   // The ring: the job that is being made, else the downloads together. It turns when nobody can say how far it is.
   const f = l.now.length ? far(l.now[0]) : moving.some(d => d.bytes) ? moving.reduce((n, d) => n + (d.have || 0), 0) / moving.reduce((n, d) => n + (d.bytes || 0), 0) : null;
-  const on = l.now.length + moving.length > 0, wrong = l.failed.length + l.downBad.length, news = l.done.filter(j => j.changed > seen).length + l.downDone.filter(d => d.changed > seen).length;
+  const on = l.now.length + moving.length > 0, wrong = l.failed.length + l.downBad.length, news = [...l.done, ...l.downDone].filter(x => !seen.has(x.id)).length;
   b.dataset.state = on ? (f == null ? 'turns' : 'fills') : 'rests'; ring.style.strokeDasharray = `${Math.round((f == null ? .28 : Math.max(.03, f)) * 100)} 100`;
   const count = $('#actCount'); count.hidden = !(wrong || l.wait.length || news); count.className = 'count' + (wrong ? ' wrong' : !l.wait.length && news ? ' news' : '');
   count.textContent = wrong ? '!' : l.wait.length || news || '';
@@ -122,8 +126,9 @@ function job(j) {
   if (['running', 'loading', 'saving'].includes(j.state)) t.append(bar(j.state === 'saving' ? 1 : j.state === 'loading' ? null : f));
   r.append(t);
   const at = '/api/v1/jobs/' + encodeURIComponent(j.id);
-  if (j.state === 'waiting' && !j.old) r.append(key(button('small', 'Run now', () => press(at + '/now')), 'now' + j.id));
-  if (['waiting', 'running', 'loading'].includes(j.state)) r.append(sign(j.state === 'waiting' ? 'Take it off the list' : 'Stop', 'stop' + j.id, () => j.old ? stopOld(j) : press(at + '/stop'), cross));
+  if (j.state === 'waiting' && !j.old) r.append(key(button('small', 'Run now', async () => { if (!lost() || await question('Run this one now?', `It stops ${lost()} for good.`, 'Run now', 'Leave it', { danger: true })) press(at + '/now'); }), 'now' + j.id));
+  if (['waiting', 'running', 'loading'].includes(j.state)) r.append(sign(j.state === 'waiting' ? 'Take it off the list' : 'Stop', 'stop' + j.id, async () => { if (j.state === 'waiting' || !GONE[j.kind] || await question(`Stop ${GONE[j.kind]}?`, 'What is done of it so far is lost.', 'Stop it', 'Let it run', { danger: true })) j.old ? stopOld(j) : press(at + '/stop'); }, cross));
+  if (j.state === 'failed' && !j.old) r.append(key(button('small', 'Try again', () => press(at + '/again')), 'again' + j.id));
   if (j.state === 'done') r.append(key(button('small', 'Show', () => { act.close(); to.go('gallery'); }), 'show' + j.id));
   return r;
 }
@@ -161,7 +166,7 @@ export function start(how) {
   to = how;
   $('#statusBtn').onclick = () => { status.open(); drawStatus(); };
   $('#actBtn').onclick = () => { act.open(); drawActivity(); };
-  act.d.addEventListener('close', () => { seen = Date.now(); drawActivity(); });
-  live.on(() => { drawStatus(); drawActivity(); });
+  act.d.addEventListener('close', () => { see(lists()); drawActivity(); });
+  live.on(kind => { if (!first.has(kind)) { first.add(kind); see(lists()); } drawStatus(); drawActivity(); });   // what was ready before this page opened is no news
   drawStatus(); drawActivity();
 }
