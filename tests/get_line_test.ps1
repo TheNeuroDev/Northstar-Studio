@@ -15,12 +15,21 @@ $more = "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheNeur
 $setup = "$env:LOCALAPPDATA\Northstar\Setup"
 # GitHub's own computers share addresses, which use up the questions its API answers without a sign-in. get.ps1 has no part in this.
 $auth = "`$PSDefaultParameterValues['Invoke-RestMethod:Headers'] = @{ Authorization = 'Bearer ' + `$env:GH_TOKEN }; "
-# Runs what a person pastes, in a new window's shell where scripts are switched off, as on a new Windows. $out
+# Runs a command line with Enter pressed whenever it asks, and stops it when it takes too long. $out, $code
+$enter = "$env:RUNNER_TEMP\enter.txt"; [IO.File]::WriteAllText($enter, "`r`n" * 50)
+function Go($command, [int]$secs = 240) {
+    [IO.File]::WriteAllText("$env:RUNNER_TEMP\go.cmd", "@echo off`r`n$command`r`nexit /b %errorlevel%`r`n")
+    $p = Start-Process cmd.exe "/c `"$env:RUNNER_TEMP\go.cmd`"" -RedirectStandardInput $enter -RedirectStandardOutput "$env:RUNNER_TEMP\go.txt" -RedirectStandardError "$env:RUNNER_TEMP\go.err" -NoNewWindow -PassThru; $null = $p.Handle
+    $late = -not $p.WaitForExit($secs * 1000); if ($late) { Start-Process taskkill.exe "/F /T /PID $($p.Id)" -NoNewWindow -Wait }
+    $script:code = if ($late) { -1 } else { $p.ExitCode }
+    $script:out = [string](Get-Content -Raw "$env:RUNNER_TEMP\go.txt") + [string](Get-Content -Raw "$env:RUNNER_TEMP\go.err")
+    ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+    if ($late) { "  FAIL stopped after $secs s"; $script:fails++ }
+}
+# What a person pastes, in a new window's shell where scripts are switched off, as on a new Windows.
 function Paste($what, $shell = 'powershell', $before = '') {
-    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("$auth$before`n$what"))
-    $script:out = (cmd /c "$shell -NoProfile -ExecutionPolicy Restricted -EncodedCommand $enc < nul 2>&1" | Out-String)
-    $ErrorActionPreference = $old; ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+    $env:PASTE = "$auth$before`n$what"
+    Go "$shell -NoProfile -ExecutionPolicy Restricted -Command `"iex `$env:PASTE`""
 }
 function Marked($dir) { @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue }) }
 function Version($eng) { ([IO.File]::ReadAllText("$eng\VERSION") -split ' ')[0] }
@@ -84,7 +93,7 @@ Check 'going back works the same way, and keeps them too' ((Version $eng) -eq $m
 Paste "$more -Version $Commit $few"
 
 "== remove it with the Uninstall.cmd the line put there"
-$out = (cmd /c "`"$setup\Uninstall.cmd`" -Yes < nul 2>&1" | Out-String); ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+Go "`"$setup\Uninstall.cmd`" -Yes"
 Check 'Northstar, its task and the downloaded files are gone' ($out -match 'Northstar is removed' -and -not (Test-Path $eng) -and -not (Test-Path (Split-Path $setup)) -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 Check 'your files are still there' ((Test-Path $files[0]) -and (Test-Path $files[1]) -and (Test-Path $files[2]) -and (Test-Path "$ns\models-kept\m.gguf"))
 
@@ -92,7 +101,7 @@ Check 'your files are still there' ((Test-Path $files[0]) -and (Test-Path $files
 $no = "$env:RUNNER_TEMP\no"; New-Item -ItemType Directory $no | Out-Null
 $t = [IO.File]::ReadAllText("$repo\Install.cmd").Replace('fltmc >nul 2>&1', 'cmd /c exit 1').Replace('Start-Process -Verb RunAs -FilePath $env:ns', "throw 'The operation was canceled by the user.'; Write-Host ")
 [IO.File]::WriteAllText("$no\Install.cmd", $t)
-$out = (cmd /c "`"$no\Install.cmd`" < nul 2>&1" | Out-String); $code = $LASTEXITCODE; "    $($out.Trim())"
+Go "`"$no\Install.cmd`""
 Check 'it ends with a plain sentence, no red error, and nothing runs' ($code -eq 1 -and $out -match 'Windows gave no permission .* so nothing was installed\.' -and $out -notmatch 'canceled|At line|plan')
 
 "== an account without administrator rights, with an administrator's password typed in"
@@ -102,23 +111,22 @@ $cred = New-Object Management.Automation.PSCredential("$env:COMPUTERNAME\$jo", (
 $box = 'C:\ns-box'; New-Item -ItemType Directory $box | Out-Null; & icacls.exe $box /grant "*${sid}:(OI)(CI)M" /Q | Out-Null
 # What this account pastes: the line itself. Its Install.cmd then asks Windows for permission.
 [IO.File]::WriteAllText("$box\line.ps1", "`$PSDefaultParameterValues['Invoke-RestMethod:Headers'] = @{ Authorization = 'Bearer ' + [IO.File]::ReadAllText('$box\t') }`r`n$more -Version $Commit -Plan`r`n'user: ' + [Security.Principal.WindowsIdentity]::GetCurrent().Name")
-[IO.File]::WriteAllText("$box\t", $env:GH_TOKEN)
-$p = Start-Process cmd.exe "/c powershell -NoProfile -ExecutionPolicy Bypass -File $box\line.ps1 < nul > $box\out.txt 2>&1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru
-if (-not $p.WaitForExit(240000)) { "    still waiting at Windows' permission (nobody is here to answer)"; & taskkill.exe /F /T /PID $p.Id 2>&1 | Out-Null }
+[IO.File]::WriteAllText("$box\t", $env:GH_TOKEN); Copy-Item $enter $box
+$p = Start-Process cmd.exe "/c powershell -NoProfile -ExecutionPolicy Bypass -File $box\line.ps1 < $box\enter.txt > $box\out.txt 2>&1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru
+if (-not $p.WaitForExit(120000)) { "    still waiting at Windows' permission (nobody is here to answer)"; & taskkill.exe /F /T /PID $p.Id 2>&1 | Out-Null }
 Remove-Item "$box\t"; Get-Content "$box\out.txt" | ForEach-Object { "    $_" }
 "    this computer's permission window (EnableLUA): $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA)"
 $joSetup = "C:\Users\$jo\AppData\Local\Northstar\Setup"
 Check 'the line works in its normal window, and the files are in its own folder' (Test-Path "$joSetup\Install.cmd")
 Check 'it installed nothing by itself' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 # What Windows starts once the password is typed: the same file, as the administrator, with -For.
-$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-$out = (cmd /c "`"$joSetup\Install.cmd`" -For $sid $few < nul 2>&1" | Out-String); $ErrorActionPreference = $old; ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+Go "`"$joSetup\Install.cmd`" -For $sid $few"
 $g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue; $a = Alive
 Check 'the plan names both accounts' ($out -match "for\s+\S*\\$jo, who is signed in here \($env:USERNAME only gives permission\)")
 Check 'Northstar runs as the account that asked, not as the administrator' ("$($g.Principal.UserId)" -match "$jo`$" -and $a -and (Invoke-CimMethod (Get-CimInstance Win32_Process -Filter "ProcessId=$($a.pid)") -MethodName GetOwnerSid).Sid -eq $sid)
 Check 'and without administrator rights' ($a.admin -eq $false -and $out -match 'ok\s+rights')
 Check 'the shortcuts are on that account''s Desktop and Start menu, none on the administrator''s' ((Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
-$out = (cmd /c "`"$joSetup\Uninstall.cmd`" -For $sid -Yes < nul 2>&1" | Out-String); ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+Go "`"$joSetup\Uninstall.cmd`" -For $sid -Yes"
 Check 'removing it clears that account''s shortcuts and downloaded files' ($out -match 'Northstar is removed' -and -not (Test-Path $joSetup) -and -not (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk"))
 
 if ($fails) { "$fails failed"; exit 1 }
