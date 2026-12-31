@@ -149,7 +149,7 @@ function gateway(S) {
     if (process.env.SHOTS) { await page.locator('#wcSum').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-ticked.png`) }); }
     await page.locator('[data-part="cad"] .wc-tick').click(); ok(await page.textContent('#wcNext') === 'Download 3.7 GB', `${sz}: a tick can be taken back`);
     S.install = { ready: 2, parts: [] }; await page.click('#wcNext'); await page.waitForFunction(() => /Chat and Code model/.test(document.querySelector('#wcTitle').textContent));
-    ok(sent('/gw/install').length === 1, `${sz}: going on starts it, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")');
+    ok(sent('/gw/install').length === 1, `${sz}: going on starts it, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")'); S.fitTries = 0;   // the model step's own test comes later
     await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
     ok(sent('/gw/install')[0].key === 'voice' && sent('/gw/install')[0].do === 'add', `${sz}: only what was ticked is installed`);
     S.install.parts.unshift({ key: 'llm', label: 'Chat', state: 'running', text: 'llama.cpp b12939', done: 430e6, total: 1000e6, error: '', again: 'page' }, { key: 'code', label: 'Code', state: 'running', text: 'trying to break out, to see that it holds', done: 0, total: 0, error: '', again: 'page' });

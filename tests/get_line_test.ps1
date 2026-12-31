@@ -142,7 +142,7 @@ $shut = $win.WaitForExit(120000); $tShut = $t.Elapsed.TotalSeconds
 "    MEASURED: from Enter to the page answering: $([Math]::Round($tPage, 1)) s; to the terminal closed: $([Math]::Round($tShut, 1)) s"
 Check 'the page answers, and the terminal closes by itself' ($page -and $shut)
 $s1 = (Invoke-RestMethod "$url/gw/status").install
-Check 'only Chat''s engine downloads by itself' ((@($s1.parts | ForEach-Object { $_.key }) -join) -eq 'llm' -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $($s1 | ConvertTo-Json -Compress -Depth 4)"
+Check 'only Chat''s engine downloads by itself' ((@($s1.parts | ForEach-Object { $_.key }) -join '') -eq 'llm' -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $($s1 | ConvertTo-Json -Compress -Depth 4)"
 $set = Invoke-RestMethod "$url/gw/setup"
 Check 'every other part says what it would download, and has nothing here yet' (-not @($set.checks | Where-Object { $_.key -ne 'llm' -and ($_.ok -or $_.get -lt 1e8) }).Count); "    $(@($set.checks | ForEach-Object { "$($_.key) $([Math]::Round($_.get / 1e9, 2)) GB" }) -join ', ')"
 $a = Ask '/gw/use' @{ engine = 'llm' }
