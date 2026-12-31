@@ -45,7 +45,7 @@ const Install = (() => {
     if (left) {
       t.append(el('b', null, p ? `Installing ${p.label}` : 'Installing the rest'), el('small', null, p ? how(p) : 'starting'));
       if (p) t.append(bar(p));
-      box.append(t, el('span', 'inst-n', `${i.ready} of ${i.ready + i.parts.length} ready`));
+      box.append(t); if (i.ready + i.parts.length > 1) box.append(el('span', 'inst-n', `${i.ready} of ${i.ready + i.parts.length} ready`));
     } else {
       t.append(el('b', null, bad.length === 1 ? `${bad[0].label} could not be installed` : `${bad.length} parts could not be installed`), el('small', null, bad[0].error));
       box.append(t);
