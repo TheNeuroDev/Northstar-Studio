@@ -38,7 +38,12 @@ Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorA
 try {
     [IO.File]::WriteAllText($runFile, ($run | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
     Start-ScheduledTask -TaskName $AgentTask
-    for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ((Test-Path -LiteralPath $out) -and (Select-String -LiteralPath $out -Pattern '^RESULT' -Quiet)) { break } }
+    # Its first start makes the agent's Windows profile, which takes minutes while other parts are being unpacked on the same
+    # drive: up to 5 minutes until it says something, then 90 seconds.
+    for ($i = $on = 0; $i -lt 300 -and $on -lt 90; $i++) {
+        Start-Sleep 1; if (-not (Test-Path -LiteralPath $out)) { if ($i -gt 30 -and (Get-ScheduledTask -TaskName $AgentTask).State -eq 'Ready') { break }; continue }   # Ready: it ended without a word
+        $on++; if (Select-String -LiteralPath $out -Pattern '^RESULT' -Quiet) { break }
+    }
 } finally {
     Stop-ScheduledTask -TaskName $AgentTask -ErrorAction SilentlyContinue
     if ($keep) { [IO.File]::WriteAllText($runFile, $keep, (New-Object Text.UTF8Encoding $false)) }
