@@ -1,6 +1,7 @@
 # First start: the welcome screen (web\setup.js). Everything it saves is an ordinary setting that can be changed later;
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
-#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, how, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
+#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, get, line, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
+#                    get: bytes to download when it isn't here (tools\install-state.ps1). line: only the install line can set it up (Code, without administrator rights)
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
 #   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
@@ -68,17 +69,17 @@ foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Fil
 # Code comes right after Chat and has uninstall_only: it goes only with Uninstall (see $SetupParts), and the page says so.
 function Setup-Checks {
     $i = Installed; $list = New-Object System.Collections.ArrayList
-    $add = { param($key, $label, $engine, $about, $ok, $how, $model, $modelOk) [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; need = $key -eq 'llm'; how = $how; removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
+    $add = { param($key, $label, $engine, $about, $ok, $model, $modelOk) $ok = $ok -and -not (Install-Pending $key); [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; get = [long]$InstallSizes[$key][0]; line = [bool]($key -eq 'code' -and -not (Install-CanRunCode)); removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
     $chat = Get-LlmCfg 'chat'; $chatModel = [bool](($chat.gguf -and (Test-Path -LiteralPath $chat.gguf)) -or $chat.mag_model)
     $imageModel = [bool](@($Profiles.Keys | Where-Object { $i[$_] }).Count)
-    & $add 'llm' 'Chat' 'llama.cpp' 'Runs your model. Chat and Code both need it.' (Test-Path -LiteralPath $chat.server) 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into llama.cpp in the Northstar folder.' 'chat' $chatModel
-    & $add 'code' 'Code' 'OpenCode' 'Lets your model write and run code in projects.' $i['code'] 'Run Install.cmd in the Northstar repo again (or tools\setup-code.ps1 in the Northstar folder). Tailscale is only needed to use it from your phone or laptop.' 'uses-code' $null
+    & $add 'llm' 'Chat' 'llama.cpp' 'Runs your model. Chat and Code both need it.' (Test-Path -LiteralPath $chat.server) 'chat' $chatModel
+    & $add 'code' 'Code' 'OpenCode' 'Lets your model write and run code in projects.' $i['code'] 'uses-code' $null
     if ($InstalledCache.wall) { $list[$list.Count - 1]['off'] = $InstalledCache.wall }   # its program is here, but its wall didn't hold: why it is off
-    & $add 'image' 'Image and video' 'stable-diffusion.cpp' 'Makes, edits and upscales pictures, and makes short videos, in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'Run Install.cmd in the Northstar repo again, or docs\INSTALL.md step 4: unzip its Windows CUDA build into sd in the Northstar folder.' 'studio' $imageModel
-    & $add 'voice' 'Voice' 'Chatterbox' 'Reads text aloud in your voice.' $i['voice'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.' 'studio' ([bool]$i['voice_model'])
-    & $add 'music' 'Music' 'ACE-Step' 'Makes songs from a description.' $i['music'] 'Run Install.cmd in the Northstar repo again, or tools\setup-audio.ps1 in the Northstar folder.' 'studio' ([bool]$i['music_model'])
-    & $add 'clip' 'Clip' 'autoclip' 'Cuts short captioned clips from a video.' $i['clip'] 'Run Install.cmd in the Northstar repo again, or tools\setup-clip.ps1 in the Northstar folder.' 'clip' ([bool]$i['clip_model'])
-    & $add 'cad' '3D CAD' 'CadQuery' 'Designs 3D parts you can print.' $i['cad'] 'Run tools\setup-cad.ps1 in the Northstar folder.' 'uses-chat' $null
+    & $add 'image' 'Image and video' 'stable-diffusion.cpp' 'Makes, edits and upscales pictures, and makes short videos, in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'studio' $imageModel
+    & $add 'voice' 'Voice' 'Chatterbox' 'Reads text aloud in your voice.' $i['voice'] 'studio' ([bool]$i['voice_model'])
+    & $add 'music' 'Music' 'ACE-Step' 'Makes songs from a description.' $i['music'] 'studio' ([bool]$i['music_model'])
+    & $add 'clip' 'Clip' 'autoclip' 'Cuts short captioned clips from a video.' $i['clip'] 'clip' ([bool]$i['clip_model'])
+    & $add 'cad' '3D CAD' 'CadQuery' 'Designs 3D parts you can print.' $i['cad'] 'uses-chat' $null
     return , $list.ToArray()
 }
 # Deletes a renamed part folder off the main loop, then answers.
@@ -132,6 +133,7 @@ function Handle-Setup($ctx, $m, $path) {
         $data = Read-Json $ctx; $key = if ($data -is [System.Collections.IDictionary]) { [string]$data['key'] } else { '' }
         if (-not $key -or -not $SetupParts.Contains($key)) { Send-Json $ctx 400 @{ error = 'That part can''t be removed here.' }; return $true }
         $part = $SetupParts[$key]; $run = Engine-Running
+        if ((Install-Pending $key) -in 'waiting', 'running') { Send-Json $ctx 409 @{ error = "$($part.label) is still being installed." }; return $true }
         $busy = (($key -in @('image', 'voice', 'music')) -and $run[$key]) -or (($key -eq 'clip') -and (Clip-Running)) -or (($key -eq 'cad') -and (Cad-Running))
         if ($busy) { Send-Json $ctx 409 @{ error = "$($part.label) is running right now. Free the GPU (the power button at the top) or wait for its job, then try again." }; return $true }
         $dirs = @($part.dirs | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
@@ -143,7 +145,7 @@ function Handle-Setup($ctx, $m, $path) {
             try { $to = "$d.removing-$tag"; [IO.Directory]::Move($d, $to); $moved += $to }
             catch { foreach ($x in $moved) { try { [IO.Directory]::Move($x, ($x -replace '\.removing-[0-9a-f]{8}$', '')) } catch {} }; Send-Json $ctx 409 @{ error = "A file of $($part.label) is in use, so nothing was removed. Close what uses it and try again." }; return $true }
         }
-        $InstalledCache.at = [DateTime]::MinValue
+        $InstalledCache.at = [DateTime]::MinValue; Set-InstallPart $key 'off'; Read-Install   # an update doesn't bring it back
         Log "setup: removing $key ($($dirs -join ', '))"
         Start-Work $PartRemoveScript @($ctx, [string[]]$moved, [string]$part.label) | Out-Null; return $true
     }
