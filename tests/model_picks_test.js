@@ -5,7 +5,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 let JSDOM; try { ({ JSDOM } = process.versions.bun ? require('jsdom@26.1.0') : require('jsdom')); } catch { console.log('model_picks_test: skipped (jsdom not installed)'); process.exit(3); }
-const { make, DOWNLOADS, GB } = require('./model_picks_fake.js');
+const { make, DOWNLOADS, GB, D, pick } = require('./model_picks_fake.js');
 const web = path.join(__dirname, '..', 'desktop', 'web'), read = f => fs.readFileSync(path.join(web, f), 'utf8');
 const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '');
 let fails = 0, runs = 0; const ok = (yes, what) => { runs++; if (!yes) fails++; console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}`); };
@@ -51,10 +51,10 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   ok(rows.length === 3 && rows.every(r => /^(Runs well|Runs, but slowly|Not recommended)$/.test(t(r.querySelector('.fit-tag')))), `Chat: every suggestion has its label (${all(box, '.fit-tag').map(t)})`);
   ok(/Example-9B/.test(t(rows[0].querySelector('b'))) && t(rows[0].querySelector('.fit-runs small')) === S.models[1].why, 'Chat: the best one runs well, with the server\'s own sentence');
   ok(!/\bFast\b|quickly|tok\/s|Speed/.test(t(box)), 'Chat: no speed that nobody measured');
-  ok(/^5\.6 GB download/.test(t(rows[0].querySelector('.fit-size'))), `Chat: the size stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
+  ok(/^about 5\.1 GB · can see images/.test(t(rows[0].querySelector('.fit-size'))), `Chat: about how big it is stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
   const slow = rows.find(r => /27B/.test(t(r))), small = rows.find(r => /4B/.test(t(r)));
   ok(t(slow.querySelector('.fit-tag')) === 'Runs, but slowly' && t(slow.querySelector(':scope > .btn')) === 'Try anyway' && !slow.querySelector(':scope > .btn.primary') && t(rows[0].querySelector(':scope > .btn')) === 'Download', 'Chat: one that runs slowly has Try anyway, a good one Download');
-  ok(/^3\.0 GB download · Not known if censored/.test(t(small.querySelector('.fit-size'))) && S.asked.filter(x => x.p === '/gw/models/hf').length === 1, `Chat: a size that wasn't known is asked for and filled in, only that one (${t(small.querySelector('.fit-size'))})`);
+  ok(/^about 2\.3 GB · Not known if censored/.test(t(small.querySelector('.fit-size'))) && !S.asked.some(x => x.p === '/gw/models/hf'), `Chat: no site is asked for anything before a press (${t(small.querySelector('.fit-size'))})`);
   // how much it reads at once
   const len = all(rows[0], '.fit-len input');
   ok(len.length === 3 && len[1].checked && t(rows[0].querySelector('.fit-len')) === 'How much it reads at onceShortabout 25 pagesMediumabout 50 pagesLongabout 200 pages' && rows[0].querySelector('.fit-len [role=radiogroup]'), 'Chat: Short, Medium and Long in pages, the best one chosen already, as real radio buttons');
@@ -67,6 +67,8 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   const sent = S.sent.filter(x => x.p === '/gw/models/download').map(x => x.b);
   ok(sent.length === 2 && sent[0].group === sent[1].group && sent[0].count === 2 && /mmproj/.test(sent[1].name) && sent[0].ctx === 131072 && sent[0].use.join() === 'chat,code', `Chat: three presses start one download (the model and its vision file), with the length that was chosen (${sent.map(b => b.name)})`);
   ok(dl.disabled && t(dl) === 'Downloading' && /^Downloading /.test(dl.getAttribute('aria-label')), 'Chat: then it says Downloading and stays off');
+  ok(/^3\.5 GB download/.test(t(rows[0].querySelector('.fit-size'))), `Chat: after the press the site has said how big it is, with the file for pictures (${t(rows[0].querySelector('.fit-size'))})`);
+  ok(sent.map(b => b.url).join() === 'https://huggingface.co/' + S.repo + '/resolve/main/' + S.repo.split('/')[1].replace('-GGUF', '') + '-Q4_K_M.gguf,https://huggingface.co/' + S.repo + '/resolve/main/mmproj-F16.gguf', `Chat: the address is the file itself, not a page about it (${sent.map(b => b.url)})`);
   await tick(400); ok(dl.disabled, 'Chat: as long as it does');
   S.downloads = S.downloads.map(d => ({ ...d, state: 'failed' })); S.tell('downloads', S.live()); ok(!dl.disabled && t(dl) === 'Try anyway', 'Chat: when the download has failed it can be pressed again'); await tick(5);
   ok(!P.open().length, 'the stream is closed when nobody listens any more');
@@ -148,7 +150,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   S = make({ old: true }); P = page(S); box = P.mount('chat'); const im = P.mount('image'); await tick(400);
   ok(all(box, '.fit-tag').map(t).join() === 'Runs well,Runs well,Runs, but slowly' || all(box, '.fit-tag').every(x => t(x)), `older server: labels from its own fields (${all(box, '.fit-tag').map(t)})`);
   ok(all(im, ':scope > .pk-row .fit-tag').map(t).join() === 'Runs well,Runs well' && /Runs, but slowly/.test(t(im.querySelector('.pk-more'))) && /Not recommended/.test(t(im.querySelector('.pk-more'))), 'older server: fits, tight and big become the three labels');
-  ok(all(box, '.fit-size').every(x => /^\d+\.\d GB download/.test(t(x))), `older server: the sizes are filled in too (${all(box, '.fit-size').map(t)})`);
+  ok(all(box, '.fit-size').every(x => /^about \d+(\.\d)? GB/.test(t(x))) && !S.asked.some(x => x.p === '/gw/models/hf'), `older server: no site is asked before a press either (${all(box, '.fit-size').map(t)})`);
   ok(box.querySelector('.fit-open').hidden && im.querySelector('.fit-open').hidden && !box.querySelector('.fit-len') && !/Not known if/.test(t(box) + t(im)), 'older server: no switch and no lengths, nothing half new');
   P.w.Models.open(); await tick(40); const o0 = S.asked.filter(x => x.p === '/gw/models').length;
   all(box, '.fit-row')[0].querySelector(':scope > .btn').click(); await tick(60);
@@ -156,5 +158,25 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   ok(S.asked.filter(x => x.p === '/gw/models').length >= o0 + 2 && /downloading 1 GB of 4 GB/.test(t(P.$('#mdDownloads'))) && P.btn(P.$('#mdDownloads'), 'Cancel') && !P.open().length && S.streams.length <= 2, 'older server: it asks every two seconds as before, with Cancel, and doesn\'t keep knocking for a stream');
   P.btn(P.$('#mdDownloads'), 'Cancel').click(); await tick(30); ok(S.sent.some(x => x.p === '/gw/models/cancel'), 'older server: Cancel');
   P.$('#modelsSheet').close();
+
+  /* ---- what the independent check planted, and nothing here saw ---- */
+  S = make(); S.parts = true; S.weekly = undefined;
+  Object.assign(S.picks.image[0], { left: 2 * GB }); Object.assign(S.picks.image[1], { left: 0 });
+  S.picks.image.push(pick('full', 'Example Full', 'Q8', 9 * GB, 9.5, { runs: 'well', open: false, disk_ok: false, gated: true }));
+  P = page(S); box = P.mount('chat'); const im2 = P.mount('image'); await tick(60); { const m = P.btn(im2, 'Show more') || all(im2, 'button').find(b => /more/i.test(t(b))); if (m) m.click(); const d = im2.querySelector('details'); if (d) d.open = true; }
+  all(box, '.fit-row')[0].querySelector(':scope > .btn').click(); await tick(60);
+  const many = S.sent.filter(x => x.p === '/gw/models/download').map(x => x.b);
+  ok(many.length === 4 && many.every(b => b.count === 4 && b.group === many[0].group) && many.slice(0, 3).every((b, i) => b.url.endsWith(`-0000${i + 1}-of-00003.gguf`) && b.name.endsWith(`-0000${i + 1}-of-00003.gguf`)), `a model in three parts: all of them are asked for, and the file for pictures (${many.map(b => b.name)})`);
+  const sizes = all(im2, '.fit-size').map(t);
+  ok(sizes.some(x => /^2\.0 GB download · the rest is here already/.test(x)) && sizes.some(x => /^Already on this computer/.test(x)), `a picture model that shares files says what still has to come (${sizes})`);
+  const full = all(im2, '.pk-row').find(r => /Example Full/.test(t(r)));
+  ok(full && full.querySelector(':scope > .btn').disabled && /not enough free space/.test(t(full)) && /Needs a Hugging Face token/.test(t(full)), 'without the space Download can\'t be pressed; that a token is needed is said');
+  const wide = P.w.document.createElement('div'); P.w.document.body.append(wide); P.w.Fit.mount(wide, {}); await tick(40);
+  ok(wide.querySelector('.fit-weekly input').checked === false && !S.asked.some(x => x.p === '/gw/models/hf' && x.q.get('repo') !== S.repo), 'the weekly list shows as off when the server doesn\'t say; the long list asks no site either');
+  S.downloads = [D('d_a', 'Gone', 'failed', { bytes: 4 * GB, have: 2 * GB, why: 'Broken.', can: ['clear'] }), D('d_b', 'Stays', 'failed', { bytes: 4 * GB, have: 2 * GB, why: 'Broken.', can: ['go-on', 'stop'] })];
+  S.tell('downloads', S.live()); P.w.Models.open(); await tick(60); const said = all(P.$('#mdDownloads'), '.md-row').map(t);
+  ok(/What has arrived is kept/.test(said.find(x => /Stays/.test(x))) && !/is kept/.test(said.find(x => /Gone/.test(x))), `"What has arrived is kept" only where it can go on (${said})`);
+  const mine = t(P.$('#modelsSheet'));
+  ok(/Example-4B-Q4_K_M\.gguf[^]*Runs well[^]*fits on your graphics card/.test(mine), 'Manage: a model that is here has its label too');
   console.log(fails ? `${fails} of ${runs} failed` : `all ${runs} ok`); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

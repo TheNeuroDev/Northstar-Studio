@@ -8,9 +8,9 @@
 'use strict';
 const Suggest = (() => {
   const G = 1073741824, sz = b => b < G ? Math.max(1, Math.round(b / 1048576)) + ' MB' : (b / G).toFixed(b >= 10 * G ? 0 : 1) + ' GB';
-  const size = b => typeof b !== 'number' ? 'Size not known yet' : b ? sz(b) + ' download' : 'already on this computer';
+  const size = b => typeof b !== 'number' ? 'Size not known yet' : b ? sz(b) + ' download' : 'Already on this computer';
   // The size stands out, the rest of the line doesn't.
-  function sizeLine(line, bytes, bits) { line.replaceChildren(el('b', null, size(bytes)), ...bits.filter(Boolean).map(x => ' · ' + x)); return line; }
+  function sizeLine(line, bytes, bits, about) { line.replaceChildren(el('b', null, typeof bytes !== 'number' && about ? `about ${sz(about)}` : size(bytes)), ...bits.filter(Boolean).map(x => ' · ' + x)); return line; }
   // "Runs well", "Runs, but slowly" or "Not recommended", and the sentence that says why. set() changes it in place.
   function label(state, why) {
     const box = el('div', 'fit-runs'), tag = el('span'), line = el('small');
@@ -185,7 +185,7 @@ const Fit = (() => {
   }
   async function start(...what) { let id = ''; for (const j of jobs(...what)) { const r = await post('/gw/models/download', j); id = id || r && r.id || ''; } return id; }
   const files = repo => req('/gw/models/hf?repo=' + encodeURIComponent(repo)).then(r => r.files);
-  // The file that Download gets: from the first of its sources that has one. Asked for once, for the size and for the download.
+  // The file that Download gets: from the first of its sources that has one. Asked for once.
   const found = new Map();
   function source(m) {
     const key = m.name + ' ' + m.quant;
@@ -195,6 +195,9 @@ const Fit = (() => {
     })().catch(e => { found.delete(key); throw e; }));
     return found.get(key);
   }
+  // What a file of so many billion parameters takes, by how far it was made smaller (Q4: a bit under five bits each).
+  const BITS = [['F32', 32], ['F16', 16], ['Q8', 8.5], ['Q6', 6.6], ['Q5', 5.7], ['Q4', 4.85], ['Q3', 3.9], ['Q2', 3], ['Q1', 2]];
+  const about = m => (m.params_b || 0) * 1e9 * (BITS.find(([q]) => (m.quant || '').toUpperCase().includes(q)) || [0, 4.85])[1] / 8;
   const GB = b => (b / 1073741824).toFixed(1) + ' GB';
   // A short name to start from: "org/Model-35B-A3B-it-GGUF" -> "Model-35B it". It becomes the file name, which is what
   // Chat, Code and Manage show.
@@ -278,15 +281,10 @@ const Fit = (() => {
       for (const m of list.slice(0, shown)) body.append(row(m));
       if (list.length > shown) { const more = el('button', 'btn fit-more', `Show more (${list.length - shown})`); more.type = 'button'; more.onclick = () => { shown += 12; draw(); }; body.append(more); }
     }
-    // The size line. A size that the answer doesn't have is asked for once the row is on the screen, one after another.
-    let asks = Promise.resolve();
-    const eye = typeof IntersectionObserver === 'function' ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { eye.unobserve(e.target); e.target._ask(); } }) : null;
+    // The size line. How big the file is only its site knows, and no site is asked before Download is pressed. Until then: worked out.
     function sizeLine(m, bits) {
-      const line = el('small', 'fit-size'), say = () => Suggest.sizeLine(line, m.bytes, [Suggest.openTag(m), ...bits]);
-      say(); if (typeof m.bytes === 'number') return line;
-      line._ask = () => { asks = asks.then(() => line.isConnected ? source(m) : null).then(got => { if (got && got.bytes) { m.bytes = got.bytes; say(); } }, () => {}); };
-      if (eye && !opts.simple) eye.observe(line); else queueMicrotask(line._ask); // setup shows three at most: all their sizes at once
-      return line;
+      const line = el('small', 'fit-size'), say = () => Suggest.sizeLine(line, m.bytes, [Suggest.openTag(m), ...bits], about(m));
+      say(); line._say = b => { m.bytes = b; say(); }; return line;
     }
     const sees = m => m.caps.includes('vision') ? 'can see images' : '';
     // One pick in setup: what it's for, how well it runs here and why, its size, how much it reads at once, then Download.
@@ -294,11 +292,11 @@ const Fit = (() => {
     function simpleRow({ role, label, reason, m }) {
       const r = el('div', 'md-row fit-row fit-simple'), t = el('div', 'md-t'), name = friendly(m.name);
       r.dataset.role = role;
-      const len = Suggest.lengths(m, () => { how.again(); b.say(Suggest.verb(how.state())); }), how = Suggest.chatLabel(m, res.system);
-      t.append(el('b', null, `${label} · ${name}`), how.box, el('small', 'fit-reason', reason), sizeLine(m, [sees(m)])); if (len) t.append(len);
+      const len = Suggest.lengths(m, () => { how.again(); b.say(Suggest.verb(how.state())); }), how = Suggest.chatLabel(m, res.system), size = sizeLine(m, [sees(m)]);
+      t.append(el('b', null, `${label} · ${name}`), how.box, el('small', 'fit-reason', reason), size); if (len) t.append(len);
       const b = Suggest.button(m.name, Suggest.verb(how.state()), name, async () => {
         const ok = await Suggest.press(m.name, async () => {
-          const got = await source(m);
+          const got = await source(m); if (got && got.bytes) size._say(got.bytes);
           if (!got) throw new Error(`Couldn't find a file of ${name} to download. More ways to add a model, below, lets you pick one yourself.`);
           return start(got.repo, got.all, got.f, name, m.caps.includes('vision'), opts.use || '', m._length && m._length.ctx);
         });

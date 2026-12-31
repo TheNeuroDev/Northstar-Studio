@@ -1,6 +1,6 @@
 //! Chat and Code models. llmfit (a small program, github.com/AlexsJones/llmfit) knows thousands by name and where their files are. What
 //! suits this computer is worked out here: llmfit's own guess called a 35B model fast on a 6 GB card, and nobody had measured it.
-use super::site::{File, Repo};
+use super::site::Repo;
 use crate::{data::json, models::{beside, config::write_whole, fit::{Room, Runs}}, platform};
 use serde_json::{Value, json};
 use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
@@ -13,11 +13,10 @@ const RELEASES: &str = "https://github.com/AlexsJones/llmfit/releases";
 const MOST: u64 = 160 << 20;
 
 /// What is known of a language model before it is here.
-pub struct About { /// Of its files; a guess from its size and quantization as long as `exact` is false.
-    pub bytes: u64, pub exact: bool, pub params_b: f64, /// Of a mixture of experts: so many billions work on each word (A3B: 3). 0: all of them.
+pub struct About { /// Of its files; worked out from its size and quantization.
+    pub bytes: u64, pub params_b: f64, /// Of a mixture of experts: so many billions work on each word (A3B: 3). 0: all of them.
     pub active: f64, /// The longest context it was made for, in tokens. 0: not known.
-    pub ctx: u64, /// Its file for pictures. 0: none, or not known yet.
-    pub eyes: u64 }
+    pub ctx: u64 }
 /// `contexts`: as in northstar/part-4/contract.md.
 pub struct Suits { pub runs: Runs, pub why: String, pub contexts: Vec<Value> }
 pub type Rule = fn(Room, &About) -> Suits;
@@ -105,14 +104,12 @@ pub fn values(b: &[u8]) -> Vec<(&[u8], &[u8])> {
 
 /// One model of llmfit's list, as the page gets it, with what it takes to say more once its files are read.
 #[derive(Clone, Debug)]
-pub struct Model { pub shown: Value, pub open: Option<bool>, pub quant: String, pub repos: Vec<String>, params_b: f64, active: f64, ctx: u64 }
+pub struct Model { pub shown: Value, pub open: Option<bool>, quant: String, params_b: f64, active: f64, ctx: u64 }
 impl Model {
-    pub fn runs(&self) -> &str { json::text(self.shown.get("runs")) }
-    /// Works out the label. `files`: how big its files are, and the one for pictures.
-    pub fn suit(&mut self, room: Room, rule: Rule, files: Option<(u64, u64)>) {
-        let bytes = files.map(|f| f.0);
-        let s = rule(room, &About { bytes: bytes.unwrap_or_else(|| guess(self.params_b, &self.quant)), exact: bytes.is_some(), params_b: self.params_b, active: self.active, ctx: self.ctx, eyes: files.map_or(0, |f| f.1) });
-        if let Some(o) = self.shown.as_object_mut() { o.insert("runs".into(), s.runs.word().into()); o.insert("why".into(), s.why.into()); o.insert("bytes".into(), json!(bytes)); o.insert("contexts".into(), s.contexts.into()); }
+    /// Works out the label. Nobody is asked how big the files are before somebody presses Download, so that is worked out too.
+    fn suit(&mut self, room: Room, rule: Rule) {
+        let s = rule(room, &About { bytes: guess(self.params_b, &self.quant), params_b: self.params_b, active: self.active, ctx: self.ctx });
+        if let Some(o) = self.shown.as_object_mut() { o.insert("runs".into(), s.runs.word().into()); o.insert("why".into(), s.why.into()); o.insert("contexts".into(), s.contexts.into()); }
     }
 }
 /// llmfit's answer: what it says of this computer, and the models that have files for llama.cpp and that it thinks can run at all.
@@ -135,8 +132,8 @@ pub fn read(b: &[u8], room: Room, rule: Rule, open: &super::open::Open) -> Resul
         let billions = json::number(m.get("params_b")).unwrap_or(0.0);
         // The name says it (35B-A3B). A mixture whose name doesn't: an eighth, as in most of them.
         let active = if json::yes(m.get("is_moe")) { t("name").split(['-', '_', ' ']).find_map(|w| w.strip_prefix(['A', 'a'])?.strip_suffix(['B', 'b'])?.parse::<f64>().ok()).unwrap_or(billions / 8.0) } else { 0.0 };
-        let mut m = Model { open: free, quant: t("best_quant").into(), repos, params_b: billions, active, ctx: json::number(m.get("context_length")).map_or(0, |n| n.max(0.0) as u64), shown };
-        m.suit(room, rule, None);
+        let mut m = Model { open: free, quant: t("best_quant").into(), params_b: billions, active, ctx: json::number(m.get("context_length")).map_or(0, |n| n.max(0.0) as u64), shown };
+        m.suit(room, rule);
         l.push(m);
     }
     let system = json!({ "gpu": json::text(system.get("gpu_name")), "vram_gb": system.get("gpu_vram_gb"), "ram_gb": system.get("total_ram_gb"), "backend": json::text(system.get("backend")) });
@@ -152,30 +149,6 @@ pub async fn ask(root: &Path, exe: &Path, use_: &str, room: Room) -> Result<Vec<
     run(exe, &a, &env, Duration::from_secs(60), MOST).await
 }
 
-// ---- its files ----
-/// A file beside a model that is none: for pictures (mmproj), a small helper that only speeds it up, a table from its making, an add-on.
-fn helper(path: &str) -> bool {
-    const TAGS: [&str; 5] = ["mmproj", "imatrix", "lora", "draft", "dflash"];
-    let start = |s: &str| TAGS.iter().chain(&["mtp"]).any(|t| s.strip_prefix(t).is_some_and(|r| r.is_empty() || r.starts_with(['-', '_', '.']))) || s.strip_prefix("eagle").is_some_and(|r| { let r = r.trim_start_matches(|c: char| c.is_ascii_digit()); r.is_empty() || r.starts_with(['-', '_', '.']) });
-    path.to_ascii_lowercase().split('/').any(|s| start(s) || s.split(['-', '_', '.']).skip(1).any(|w| TAGS.contains(&w)))
-}
-/// "name-00002-of-00005.gguf": its name without the number, and the number.
-fn split(path: &str) -> Option<(&str, u32)> {
-    let s = path.get(..path.len().checked_sub(5)?).filter(|_| path.to_ascii_lowercase().ends_with(".gguf"))?;
-    let (rest, all) = s.rsplit_once("-of-")?;
-    let (name, n) = rest.rsplit_once('-')?;
-    (all.len() == 5 && n.len() == 5 && all.bytes().all(|b| b.is_ascii_digit())).then(|| Some((name, n.parse().ok()?)))?
-}
-/// The files of the model in the size that was asked for ("Q4_K_M"); else Q4_K_M, else any Q4. Never a copy in full size.
-pub fn choose<'a>(files: &'a [File], quant: &str) -> Vec<&'a File> {
-    let words = |f: &File| f.name().to_ascii_uppercase();
-    let mains: Vec<&File> = files.iter().filter(|f| f.name().to_ascii_lowercase().ends_with(".gguf") && !helper(&f.path) && split(&f.path).is_none_or(|(_, n)| n == 1) && !["BF16", "FP16", "F16", "FP32", "F32"].iter().any(|w| words(f).split(['-', '_', '.']).any(|x| x == *w))).collect();
-    let tag = |q: &str| { let q = q.to_ascii_uppercase(); mains.iter().find(|f| { let w = words(f); w.match_indices(&q).any(|(i, _)| i > 0 && w.get(..i).is_some_and(|b| b.ends_with(['-', '_', '.'])) && w.get(i + q.len()..).is_some_and(|a| a.is_empty() || a.starts_with(['-', '.']))) }).copied() };
-    let Some(f) = Some(quant).filter(|q| !q.is_empty()).and_then(tag).or_else(|| tag("Q4_K_M")).or_else(|| mains.iter().find(|f| words(f).split(['-', '_', '.']).any(|w| w == "Q4" || w == "IQ4")).copied()) else { return Vec::new() };
-    match split(&f.path) { Some((n, _)) => files.iter().filter(|x| split(&x.path).is_some_and(|(m, _)| m == n)).collect(), None => vec![f] }
-}
-/// The file with which it can see: F16 if there is one.
-pub fn eyes(files: &[File]) -> Option<&File> { let l = || files.iter().filter(|f| f.name().to_ascii_lowercase().contains("mmproj")); l().find(|f| { let n = f.name().to_ascii_lowercase(); n.contains("f16") && !n.contains("bf16") }).or_else(|| l().next()) }
 /// GET /gw/models/hf: the model files of a repo, with the checksum the site gives and the version that was read (for the address).
 pub fn listing(asked: &str, r: &Arc<Repo>) -> Value { json!({ "repo": asked, "rev": r.rev, "files": r.files.iter().filter(|f| f.path.to_ascii_lowercase().ends_with(".gguf")).map(|f| json!({ "path": f.path, "bytes": f.bytes, "sha": f.sha })).collect::<Vec<_>>() }) }
 

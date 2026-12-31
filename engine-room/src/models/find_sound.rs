@@ -118,7 +118,7 @@ pub async fn voice(site: &Site, rules: &Value, l: &Look) -> (Vec<Value>, Vec<Pic
         super::fields(&mut put, &fits, l.room, &r, l.today, r.gated, Some(false));
         put("official", true.into()); put("parts", json!([]));
         let then = json!({ "do": "sound", "feature": "voice", "label": label, "variant": id, "class": t("class"), "language": "" });
-        (family(id, label, t("about"), doc, ""), Some(Pick { shown: o, name: label.into(), feature: "voice".into(), place: site.place, files, then, spare: 2 << 30, left_only: true, languages, open: Some(false) }))
+        (family(id, label, t("about"), doc, ""), Some(Pick { shown: o, name: label.into(), feature: "voice".into(), place: site.place, files, then, spare: 5 << 30, left_only: true, languages, open: Some(false) }))
     })).await;
     let (f, p): (Vec<_>, Vec<_>) = all.into_iter().unzip();
     (f, p.into_iter().flatten().collect())

@@ -15,10 +15,9 @@ pub fn finder(root: &Path, net: Arc<Net>, card: &Card) -> Finder {
 fn suits(room: Room, m: &About) -> Suits {
     if m.bytes == 0 { return super::find::language::coarse(room, m); }
     let h = fit::guess(m.bytes, m.params_b, m.active, m.ctx);
-    let l = fit::contexts(room, &h, m.eyes);
+    let l = fit::contexts(room, &h, 0);
     let Some(best) = l.iter().find(|c| c.best).or(l.first()) else { return super::find::language::coarse(room, m) };
-    let why = if m.exact { best.fits.why.clone() } else { format!("{} Worked out from its name, because its size isn't known yet.", best.fits.why) };
-    Suits { runs: best.fits.runs, why, contexts: l.iter().map(fit::Context::write).collect() }
+    Suits { runs: best.fits.runs, why: format!("{} Worked out from its name and size.", best.fits.why), contexts: l.iter().map(fit::Context::write).collect() }
 }
 
 pub fn mine(door: &Door, path: &str) -> Option<(Arc<Finder>, Arc<Fetch>)> {
@@ -73,7 +72,7 @@ mod tests {
     const GB: u64 = 1 << 30;
     #[test]
     fn what_a_chat_model_is_called_here() {
-        let of = |card: u64, ram: u64, bytes: f64, params_b: f64, active: f64| suits(Room { card: card * GB, ram: ram * GB }, &About { bytes: (bytes * GB as f64) as u64, exact: true, params_b, active, ctx: 262_144, eyes: 0 });
+        let of = |card: u64, ram: u64, bytes: f64, params_b: f64, active: f64| suits(Room { card: card * GB, ram: ram * GB }, &About { bytes: (bytes * GB as f64) as u64, params_b, active, ctx: 262_144 });
         // The laptop: a 35B mixture was called "Fast" there.
         for ram in [16, 24, 32] { assert_ne!(of(6, ram, 20.0, 35.0, 3.0).runs, Runs::Well, "{ram} GB"); }
         let small = of(6, 16, 2.5, 4.0, 0.0);

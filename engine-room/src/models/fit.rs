@@ -58,7 +58,12 @@ impl Room {
             "no" => None,
             "gpu" if card.vendor != Vendor::None => Some(
                 // Inside the processor: what it uses is gone from the rest. Split, so that nothing is counted twice.
-                if card.vendor == Vendor::Amd && card.memory < SMALL && ram > 0 { let own = (ram / 2).min(SHARED + SCREEN + SHARED / 20); Room { card: own, ram: ram - own } } else { Room { card: card.memory, ram } }),
+                if card.vendor == Vendor::Amd && card.memory < SMALL && ram > 0 {
+                    // What Windows and Northstar need goes off once, before the rest is split. A little stays for the engine itself.
+                    let free = ram.saturating_sub(SYSTEM);
+                    let own = (ram / 2).min(SHARED).min(free.saturating_sub(GB));
+                    if own == 0 { Room { card: 0, ram } } else { Room { card: (own + SCREEN) * 20 / 19, ram: free - own + SYSTEM } }
+                } else { Room { card: card.memory, ram } }),
             _ => Some(Room { card: 0, ram }),
         }
     }
@@ -148,6 +153,8 @@ pub fn needs(h: &Head, w: Way) -> Needs {
 pub struct Context { pub ctx: u64, pub name: &'static str, /// Of a book.
     pub pages: u64, pub best: bool, pub fits: Fits }
 impl Context { pub fn write(&self) -> serde_json::Value { let mut v = serde_json::json!({ "ctx": self.ctx, "name": self.name, "pages": self.pages, "runs": self.fits.runs.word() }); if self.best && let Some(o) = v.as_object_mut() { o.insert("best".into(), true.into()); } v } }
+/// For a computer on which none of the usual lengths runs: the longer one first.
+const SMALLER: [(u64, &str); 2] = [(16_384, "Small"), (8_192, "Tiny")];
 const LENGTHS: [(u64, &str); 3] = [(32_768, "Short"), (65_536, "Medium"), (131_072, "Long")];
 /// The lengths that make sense for this model on this computer. The longest one that runs well is the best one, and its label is the
 /// model's. There is always one, also when nothing runs here: a person can try it anyway. `eyes`: the size of its file for pictures, or 0.
@@ -155,6 +162,9 @@ pub fn contexts(room: Room, h: &Head, eyes: u64) -> Vec<Context> {
     let of = |ctx: u64, name| Context { ctx, name, pages: (ctx * 50).div_ceil(32_768), best: false, fits: chat(room, h, eyes, Way::usual(ctx)) };
     let mut l: Vec<Context> = LENGTHS.iter().filter(|(n, _)| h.ctx == 0 || *n <= h.ctx).map(|(n, t)| of(*n, t)).collect();
     if l.is_empty() { l.push(of(h.ctx, "Short")); }
+    // Everybody can have at least a small model: where none of the usual lengths runs at all, a shorter one may.
+    let how = |c: &Context| match c.fits.runs { Runs::Well => 0, Runs::Slowly => 1, Runs::No => 2 };
+    if l.iter().all(|c| c.fits.runs == Runs::No) { for (n, t) in SMALLER.iter().filter(|(n, _)| h.ctx == 0 || *n < h.ctx) { let c = of(*n, t); if l.first().is_none_or(|f| how(&c) < how(f)) { l.insert(0, c); } } }
     if l.iter().any(|c| c.fits.runs != Runs::No) { l.retain(|c| c.fits.runs != Runs::No); } else { l.truncate(1); }
     let best = l.iter().rposition(|c| c.fits.runs == Runs::Well).unwrap_or(0);
     if let Some(c) = l.get_mut(best) { c.best = true; }
@@ -205,14 +215,16 @@ fn per_word(h: &Head, bytes: u64) -> u64 {
 /// file's head before somebody relies on it. `billions`: its numbers, `active`: those of them that a word uses (A3B: 3), or 0.
 pub fn guess(bytes: u64, billions: f64, active: f64, ctx: u64) -> Head {
     let b = if billions.is_finite() && billions > 0.0 { billions } else { bytes as f64 / 0.6e9 };
-    let layers = if b < 6.0 { 36 } else if b < 20.0 { 40 } else if b < 45.0 { 48 } else { 80 };
+    // The small ones are shorter: 16 to 28 layers. The longest of them stands for all, so that no label promises too much.
+    let small = b < 3.5;
+    let layers = if small { 28 } else if b < 6.0 { 36 } else if b < 20.0 { 40 } else if b < 45.0 { 48 } else { 80 };
     let mix = active.is_finite() && active > 0.0 && active < b * 0.7;
     // Numbers kept for each word, by layer: 2 x 1024 in most plain models, half of that in mixtures.
     let kept = if mix { 512 } else { 1024 };
-    let words = bytes / 30;
+    let words = bytes / if small { 12 } else { 30 };
     let body = bytes.saturating_sub(2 * words) / layers;
     let experts = if mix { body / 10 * 9 } else { 0 };
-    let embd = if b < 6.0 || mix { 2560 } else if b < 45.0 { 4608 } else { 8192 };
+    let embd = if small { 2048 } else if b < 6.0 || mix { 2560 } else if b < 45.0 { 4608 } else { 8192 };
     Head { ctx, embd, heads: 32, ff: if mix { 0 } else { embd * 4 }, ff_expert: if mix { 1024 } else { 0 }, experts: if mix { (b / active * 8.0) as u64 } else { 0 }, experts_used: if mix { 8 } else { 0 }, keys: vec![kept; layers as usize], values: vec![kept; layers as usize], layers: vec![Layer { weights: body - experts, experts, looks_back: true, state: false }; layers as usize], words, words_out: words, parts: 1, ..Head::default() }
 }
 #[cfg(test)]
