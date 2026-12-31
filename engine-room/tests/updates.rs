@@ -346,8 +346,8 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         let files: Vec<(String, Vec<u8>)> = [("README.md", "not needed"), ("desktop/gateway.ps1", "new"), ("desktop/gw/http.ps1", "new"), ("desktop/web/index.html", "<html>new window.NORTHSTAR_UI</html>"), ("desktop/web/added.js", "new"), ("desktop/config/mine.json", "not mine"), ("desktop/VERSION", "abc1234")].iter().chain(more).map(|(n, b)| (format!("{name}/{n}"), b.as_bytes().to_vec())).chain([(format!("{name}/desktop/northstar"), program.to_vec())]).collect();
         let zip = zip::zip(&files.iter().map(|(n, b)| zip::one(n, b)).collect::<Vec<_>>());
         let at = format!("TheNeuroDev/Northstar-Studio/releases/download/{tag}");
-        let sums = format!("{}  {name}.zip\n", sha(&zip));
-        let l = vec![m.asset(&at, &format!("{name}.zip"), zip), m.asset(&at, "SHA256SUMS.txt", sums.into_bytes())];
+        let sums = format!("{}  {name}.pack\n", sha(&zip));
+        let l = vec![m.asset(&at, &format!("{name}.pack"), zip), m.asset(&at, "SHA256SUMS.txt", sums.into_bytes())];
         m.releases("TheNeuroDev/Northstar-Studio", &[(tag, l)]);
     }
     fn read(m: &Room, f: &str) -> String { std::fs::read_to_string(m.r.0.join(f)).unwrap_or_default() }
