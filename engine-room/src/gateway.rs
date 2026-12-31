@@ -64,3 +64,12 @@ pub fn rules_again(door: &Door) {
     platform::hide(&mut c);
     match c.spawn() { Ok(mut p) => { tokio::spawn(async move { let _ = p.wait().await; }); } Err(e) => log::line(&format!("Code's house rules could not be written again: {e}")) }
 }
+/// Starts Northstar's task again, once nothing is being made. From outside the task: stopping it ends this program too.
+pub fn start_again(root: &std::path::Path) -> std::io::Result<()> {
+    let script = root.join("tools").join("start-again.ps1");
+    if !cfg!(windows) || !script.is_file() { return Err(std::io::Error::other("tools\\start-again.ps1 is missing")); }
+    let mut c = tokio::process::Command::new("powershell.exe");
+    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    platform::hide(&mut c);
+    c.spawn().map(|mut p| { tokio::spawn(async move { let _ = p.wait().await; }); })
+}

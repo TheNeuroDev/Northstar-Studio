@@ -19,7 +19,7 @@ $walls = @(@($sb['denied']) + @(Get-AgentDrives | Where-Object { $_.FileSystem -
 $given = @(foreach ($g in @($sb['granted'])) { if ($g) { ([string]$g['path']).TrimEnd('\') } })
 $walls = @($walls | Where-Object { $given -notcontains $_.TrimEnd('\') })
 $open = @(Get-OpenPlaces $sb)
-$gwUp = try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/health' -TimeoutSec 10; $true } catch { $false }
+$gwUp = try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/health' -TimeoutSec 10; $true } catch { [int]$_.Exception.Response.StatusCode -eq 403 }   # 403: it runs, for another account than this one
 $probe = [ordered]@{
     ownerHome = "$env:SystemDrive\Users\$ownerName"; secrets = "$NorthstarRoot\secrets"; config = $LlmCfgDir; engine = $NorthstarRoot
     studio = $paths.studio; chats = $paths.chats; data = $paths.data; code = $paths.code; project = $(if ($proj) { $proj.FullName } else { '' })
@@ -38,7 +38,12 @@ Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorA
 try {
     [IO.File]::WriteAllText($runFile, ($run | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
     Start-ScheduledTask -TaskName $AgentTask
-    for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; if ((Test-Path -LiteralPath $out) -and (Select-String -LiteralPath $out -Pattern '^RESULT' -Quiet)) { break } }
+    # Its first start makes the agent's Windows profile, which takes minutes while other parts are being unpacked on the same
+    # drive: up to 5 minutes until it says something, then 90 seconds.
+    for ($i = $on = 0; $i -lt 300 -and $on -lt 90; $i++) {
+        Start-Sleep 1; if (-not (Test-Path -LiteralPath $out)) { if ($i -gt 30 -and (Get-ScheduledTask -TaskName $AgentTask).State -eq 'Ready') { break }; continue }   # Ready: it ended without a word
+        $on++; if (Select-String -LiteralPath $out -Pattern '^RESULT' -Quiet) { break }
+    }
 } finally {
     Stop-ScheduledTask -TaskName $AgentTask -ErrorAction SilentlyContinue
     if ($keep) { [IO.File]::WriteAllText($runFile, $keep, (New-Object Text.UTF8Encoding $false)) }

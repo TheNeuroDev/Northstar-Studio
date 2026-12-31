@@ -7,14 +7,19 @@ const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
   const STEPS = [['Welcome', hello], ['Your computer', pc], ['Chat model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
   let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
+  // Features ticked on Your computer. Nothing of them is downloaded until Next there. Chat is ticked at first, the others aren't.
+  const ticked = new Set(), PC = 1; let offered = false, passed = false;   // passed: gone on from there since the page opened
+  const picks = () => info.checks.filter(c => ticked.has(c.key) && !c.ok && !Install.part(c.key));
+  const noChat = () => !Install.part('llm') && info.checks.some(c => c.key === 'llm' && !c.ok);
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
   const say = e => toast(e.message, 'error', 5200);
 
   async function open(opts = {}) {
-    again = !!opts.again; feature = opts.feature || ''; step = Math.max(0, STEPS.findIndex(x => x[1].name === opts.step)); name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+    again = !!opts.again; feature = opts.feature || ''; step = Math.max(!again && store.get('setupAtPc') ? PC : 0, STEPS.findIndex(x => x[1].name === opts.step));   // closed there before Next: there again
+    name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this computer…'));
-    try { info = await req('/gw/setup'); models = await req('/gw/models'); draw(); sizes(); }
+    try { info = await req('/gw/setup'); models = await req('/gw/models'); if (!offered) { offered = true; if (noChat()) ticked.add('llm'); } draw(); sizes(); }
     catch (e) {
       const retry = btn('Try again', () => open({ again })), later = btn('Close', hide);
       box.replaceChildren(el('p', 'wc-wait', 'Setup could not start: ' + e.message), retry, later);
@@ -25,7 +30,7 @@ const Setup = (() => {
     try {
       for (const c of (await req('/gw/setup?sizes=1')).checks) { const mine = info.checks.find(x => x.key === c.key); if (mine && mine.ok) mine.bytes = c.bytes; }
     } catch { return; }
-    if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed, .wc-add[aria-expanded="true"]', box)) draw();
+    if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed', box)) draw();
   }
   function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; }
   // Finished or skipped: it won't open by itself again. A new app name is in the page's text, so that needs a reload.
@@ -48,14 +53,35 @@ const Setup = (() => {
   function draw() {
     clearTimeout(poll);
     const card = el('div', 'wc-card'), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body'), foot = el('div', 'wc-foot');
-    STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => { step = i; draw(); }, ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
+    STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => go(i), ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); b.dataset.step = i; if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
     head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
     const sky = el('div', 'starfield'); sky.append(el('i'));
-    card.append(head, body, foot); box.replaceChildren(sky, card);
+    const inst = el('div', 'inst wc-inst'), s = Install.strip(true); inst.hidden = !s; if (s) inst.append(s);   // what is still being installed
+    card.append(head, body, inst, foot); box.replaceChildren(sky, card);
     STEPS[step][1](body, foot);
-    if (step < STEPS.length - 1) foot.append(btn(step ? 'Next' : 'Get started', () => { step++; draw(); }, 'btn primary'));
+    if (step < STEPS.length - 1) { const next = btn(step ? 'Next' : 'Get started', () => go(step + 1), 'btn primary'); next.id = 'wcNext'; foot.append(next); }
+    if (step === PC) sum();
     box.scrollTop = 0; const h = $('#wcTitle'); h.tabIndex = -1; h.focus();
+  }
+  // Next on Your computer starts what is ticked there. A feature that can't be added (no room) keeps you there. While Chat
+  // isn't here, a jump ahead stops at that step first.
+  async function go(to) {
+    if (step < PC && to > PC && !passed && noChat()) to = PC;
+    if (step === PC && to > step) {
+      const b = $('#wcNext'); if (b) b.disabled = true;
+      for (const c of picks()) { if (await Install.act(c.key, 'add')) ticked.delete(c.key); else { draw(); return; } }
+      passed = true; store.set('setupAtPc', false);
+    }
+    step = to; draw();
+  }
+  // Under the list and on Next: how much the ticked features download, before anything of them is. Only Next starts them, so
+  // the names of the later steps wait for it too.
+  function sum() {
+    const on = picks(), n = on.length, bytes = on.reduce((t, c) => t + c.get, 0), line = $('#wcSum');
+    $('#wcNext').textContent = n ? 'Next · ' + Install.gb(bytes) : 'Next';
+    for (const b of $$('.wc-steps button', box)) b.disabled = n > 0 && +b.dataset.step > PC;
+    if (line) line.textContent = n ? `${n} ticked: ${Install.gb(bytes)} to download when you press Next, one after the other while you go on. Their models come on top: you pick those next.` : 'Nothing is ticked, so nothing is downloaded. You can add a feature later too, in Manage > Add or remove features.';
   }
   function title(body, text, note) { const h = el('h2', null, text); h.id = 'wcTitle'; body.append(h, el('p', 'wc-note', note)); }
 
@@ -92,9 +118,9 @@ const Setup = (() => {
 
   // Each part is a feature's engine (a program), not its models: the tag says whether the engine is here, and a line of
   // its own says where the feature's model comes from and whether one is here yet (gw\setup.ps1 Setup-Checks: model,
-  // model_ok), so "Engine installed" never reads as "its models are downloaded". The Chat engine is needed. An optional
-  // engine that is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that
-  // isn't has Add, which opens the steps to add it (the page can't install: that needs Install.cmd or a script on the computer).
+  // model_ok), so "Engine installed" never reads as "its models are downloaded". An
+  // engine that is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't
+  // has a tick and says what it downloads; Next starts it (gw\install.ps1), and then its row says how far it is (install.js).
   const MODEL = {
     chat: ok => ok ? 'Model: downloaded.' : 'Model: none yet. You pick it in the next step.',
     studio: (ok, c) => c.key === 'image' ? (ok ? 'Models: some downloaded. Add more in Your Studio.' : 'Models: none yet. You pick them in Your Studio.')
@@ -103,11 +129,37 @@ const Setup = (() => {
     'uses-chat': () => 'Model: none of its own. Your Chat model writes the parts.',
     'uses-code': () => 'Model: none of its own. It uses your Code model.',
   };
+  // A part that is still being installed, waits for it, or could not be.
+  function partRow(c, p) {
+    const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = false; r.dataset.part = c.key; r.dataset.inst = p.state;
+    name.append(c.label, el('span', 'wc-tag', { running: 'Installing', waiting: 'Waiting', failed: 'Not installed' }[p.state]));
+    head.append(name, acts); t.append(head, el('small', null, c.about));
+    if (p.state === 'running') t.append(el('small', 'wc-model', Install.how(p)), Install.bar(p));
+    if (p.state === 'failed') t.append(el('small', 'wc-how bad', p.error), ...(p.again === 'line' ? [el('small', 'wc-how', 'Paste the install line from the Northstar GitHub page again: this part needs an administrator.')] : []));
+    if (p.state === 'failed' && p.again === 'page') acts.append(btn('Try again', () => Install.act(c.key, 'add')));
+    if (p.state !== 'running') { const b = btn('Leave out', () => Install.act(c.key, 'skip')); b.setAttribute('aria-label', 'Leave out ' + c.label); acts.append(b); }
+    r.append(t); return r;
+  }
+  // Once per status answer: the strip above the buttons, and on the features step the rows. A part that came in, was added or
+  // left out changes what this computer has, so that is asked again. Not under someone's finger: a button that has the
+  // focus or waits for its second tap is left alone.
+  let was = '';
+  document.addEventListener('northstar-install', async () => {
+    if (box.hidden || !info) return;
+    const line = $('.wc-inst', box); if (line) { const s = Install.strip(true); line.hidden = !s; line.replaceChildren(...(s ? [s] : [])); }
+    const now = JSON.stringify((S.st && S.st.install && S.st.install.parts || []).map(p => [p.key, p.state])), changed = was !== now; was = now;
+    if (changed) { try { info = Object.assign(await req('/gw/setup'), { appName: info.appName }); } catch {} }
+    if (STEPS[step][1] !== pc || $('.wc-rm.armed', box)) return;
+    if (changed) { const at = box.scrollTop; draw(); box.scrollTop = at; sizes(); return; }
+    for (const p of (S.st && S.st.install && S.st.install.parts) || []) { const r = $(`.wc-check[data-part="${p.key}"]`, box), c = info.checks.find(x => x.key === p.key); if (r && c && p.state === 'running') r.replaceWith(partRow(c, p)); }
+  });
   function pc(body) {
-    title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. Nothing downloads on this page: Add shows how to install an engine, Remove deletes one. Models come in the next two steps.');
+    title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. Tick what you want. Nothing is downloaded until you press Next, and then it is installed while you go on.'); if (!again) store.set('setupAtPc', true);
     body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
+      const p = Install.part(c.key);
+      if (p) { list.append(partRow(c, p)); continue; }
       const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = c.ok; r.dataset.part = c.key;
       name.append(c.label, el('span', 'wc-tag', c.ok ? 'Engine installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : c.off ? 'Switched off' : 'Not installed'));
       head.append(name, acts);   // the button sits on the name's line
@@ -117,15 +169,16 @@ const Setup = (() => {
       if (c.uninstall_only) t.append(el('small', 'wc-keep', 'Once added, it stays until you uninstall Northstar, because it also sets up its own sign-in user and network settings.'));
       if (c.off) t.append(el('small', 'wc-how', c.off));   // Code without a wall that held: what to do is in the words
       else if (!c.ok) {
-        const how = el('small', 'wc-how', c.how); how.hidden = true; t.append(how);
-        const add = btn('Add', () => { how.hidden = !how.hidden; add.textContent = how.hidden ? 'Add' : 'Hide steps'; add.setAttribute('aria-expanded', !how.hidden); }, 'btn wc-add');
-        add.setAttribute('aria-label', 'Add ' + c.label); add.setAttribute('aria-expanded', 'false'); acts.append(add);
+        const l = el('label', 'toggle wc-tick'), i = el('input'); i.type = 'checkbox'; i.checked = ticked.has(c.key); i.setAttribute('aria-label', `Add ${c.label}, ${Install.gb(c.get)} to download`);
+        i.onchange = () => { if (i.checked) ticked.add(c.key); else ticked.delete(c.key); sum(); };
+        l.append(el('span', null, Install.gb(c.get)), i, el('span', 'switch')); acts.append(l);
+        if (c.line) t.append(el('small', 'wc-how', 'This part needs an administrator. Tick it, press Next, then paste the install line from the Northstar GitHub page again.'));
       }
       if (c.removable) {
         const rm = btn('Remove', async () => {
           if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = c.bytes ? `Free ${size(c.bytes)}?` : 'Sure?'; return; }
           rm.disabled = true; rm.textContent = 'Removing…';
-          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Run Install.cmd again to add it back.`, 'ok', 4200); } catch (e) { say(e); }
+          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Tick it to bring it back.`, 'ok', 4200); } catch (e) { say(e); }
           try { info = await req('/gw/setup'); sizes(); } catch {}
           draw();
         }, 'btn wc-rm');
@@ -134,7 +187,8 @@ const Setup = (() => {
       }
       r.append(t); list.append(r);
     }
-    body.append(list, el('small', 'md-note', 'Only Chat is needed. Removing a feature deletes its engine and its downloaded models; what you made with it stays.'),
+    const sumLine = el('p', 'wc-sum'); sumLine.id = 'wcSum'; sumLine.setAttribute('role', 'status');
+    body.append(list, sumLine, el('small', 'md-note', 'Code, Clip and 3D CAD need Chat too. Removing a feature deletes its engine and its downloaded models; what you made with it stays.'),
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
@@ -156,7 +210,7 @@ const Setup = (() => {
     const asked = parts.find(d => d.dataset.feature === feature); feature = ''; if (asked) asked.open = true;
   }
   function model(body) {
-    title(body, 'Pick your Chat and Code model', 'This one model answers you in Chat and writes code in Code. Studio\'s pictures, video, music and voice get their own models in the next step. Pick one that fits this computer: it is used as soon as it has downloaded.');
+    title(body, 'Pick your Chat and Code model', 'This one model answers you in Chat and writes code in Code. Studio\'s pictures, video, music and voice get their own models in the next step. Pick one that fits this computer: it is used as soon as it has downloaded.' + (noChat() ? ' You left Chat out, so a model you pick here waits until you add it.' : ''));
     const have = models.llm.files.filter(f => !f.vision), now = el('div', 'md-list');
     if (have.length) {
       body.append(el('h3', null, 'Already on this computer'), now);
