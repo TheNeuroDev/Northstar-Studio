@@ -166,7 +166,9 @@ function Installed {
     $v['clip'] = [bool](Clip-Installed); $v['clip_model'] = [bool](Clip-HasWhisper)   # Whisper, fetched by setup-clip.ps1
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
+    $v['image_engine'] = [bool](Test-Path -LiteralPath "$Root\sd\sd-server.exe")   # pictures and video: the program, whatever models there are
     # A part being installed has its folder long before it works (gw\install.ps1).
+    if (Install-Pending 'image') { $v['image_engine'] = $false }
     foreach ($k in 'voice', 'music', 'clip', 'cad', 'code') { if (Install-Pending $k) { $v[$k] = $false; if ($k -eq 'voice') { $v['speech'] = $false }; if ($k -eq 'code') { $InstalledCache.wall = '' } } }
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v

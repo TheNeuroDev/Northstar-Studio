@@ -2,9 +2,9 @@
 # far it is: <Engine>\install (tools\install-state.ps1). Log: <Engine>\logs\install-<kind>.log
 #   -Kind parts   Chat's engine, pictures, voice, music, Clip, 3D CAD. The gateway starts this (gw\install.ps1) as you,
 #                 without administrator rights, and again by itself after a restart. A cut-off download goes on.
-#   -Kind code    Code and its wall, which make a Windows account and so need administrator rights. Started by the installer
-#                 (scripts\install.ps1), through the task "Northstar Setup" when you are an administrator: it goes on after
-#                 a restart, and removes itself once Code is set up.
+#   -Kind code    Code and its wall, which make a Windows account and so need administrator rights. Started by the gateway
+#                 where Windows gave it those rights (an administrator's own Northstar), else by the installer
+#                 (scripts\install.ps1), which has them.
 param([ValidateSet('parts', 'code')][string]$Kind = 'parts')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -132,10 +132,9 @@ while ($true) {
     try {
         if ($key -eq 'code') { Install-Code } else { Install-Part $key }
         if (-not (Test-InstallPart $key)) { throw "Something is missing after its set-up. More in $Log" }
+        if ($key -in 'voice', 'music', 'clip', 'cad') { Say-Install 'tidying up'; Clear-SetupCache }
         Set-InstallPart $key 'ok'; Write-Output "$key is in after $([int]((Get-Date) - $t).TotalSeconds) s"
     } catch { Set-InstallPart $key 'failed' '' 0 0 $_.Exception.Message; Write-Output "$key FAILED after $([int]((Get-Date) - $t).TotalSeconds) s: $($_.Exception.Message) ($($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber))" }
 }
 try { Stop-Transcript | Out-Null } catch {}
 $lock.ReleaseMutex(); $lock.Dispose()
-$c = Get-InstallPart 'code'
-if ($Kind -eq 'code' -and $c -and $c['state'] -eq 'ok') { Unregister-ScheduledTask -TaskName $InstallTask -Confirm:$false -ErrorAction SilentlyContinue }

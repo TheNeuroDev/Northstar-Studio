@@ -1,12 +1,13 @@
 # The parts of Northstar that are still being installed while you use the page. Dot-sourced by gateway.ps1.
-# scripts\install.ps1 (or Add on the page) writes down what is wanted; tools\install-state.ps1 says where and how. The gateway
+# scripts\install.ps1 (Chat's engine) or a tick on the page (everything else) writes down what is wanted; tools\install-state.ps1 says where and how. The gateway
 # starts the installer for it, tools\install-parts.ps1, and starts it again when it was cut off (this PC was switched off).
 # It runs outside the gateway's task, so it goes on when the gateway restarts.
 #   /gw/status install    null = nothing going on, else {parts: [{key, label, state, text, done, total, error, again}], ready}
 #                         again: 'page' = Try again works here, 'line' = only the install line can (it needs an administrator)
 #   POST /gw/install {key, do}   do: add (also: try again) | skip (leave a waiting or failed part out)
+#                         409 {error, need, free} when the disk has no room for it
 . "$Root\tools\install-state.ps1"
-$InstallNow = @{ at = [DateTime]::MinValue; parts = [ordered]@{}; started = @{}; tries = @{}; task = $false; taskAt = [DateTime]::MinValue }
+$InstallNow = @{ at = [DateTime]::MinValue; parts = [ordered]@{}; started = @{}; tries = @{} }
 
 function Read-Install {
     $new = [ordered]@{}
@@ -22,17 +23,15 @@ function Read-Install {
 }
 # waiting | running | failed, or '' when the part is in, left out or was never asked for.
 function Install-Pending($key) { $p = $InstallNow.parts[$key]; if ($p -and $p['state'] -in 'waiting', 'running', 'failed') { return [string]$p['state'] }; return '' }
-# Is Code's own installer still there? Asked of Windows at most every 20 s (it takes a moment, and every page waits).
-function Install-CanRunCode {
-    if (((Get-Date) - $InstallNow.taskAt).TotalSeconds -ge 20) { $InstallNow.task = [bool](Get-ScheduledTask -TaskName $InstallTask -ErrorAction SilentlyContinue); $InstallNow.taskAt = Get-Date }
-    return $InstallNow.task
-}
+# Code makes a Windows account and locks folders, which only an administrator may. Windows gives this gateway those rights on
+# an administrator's own Northstar (docs\SECURITY.md, Gateway rights); without them only the install line can set Code up.
+function Install-CanRunCode { return [bool]$IsAdmin }
 function Start-Installer($kind) {
-    if ($kind -eq 'code') { Start-ScheduledTask -TaskName $InstallTask; return }
-    $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Root\tools\install-parts.ps1`""
+    $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Root\tools\install-parts.ps1`" -Kind $kind"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $Root }
     if ($r.ReturnValue -ne 0) { throw "Windows did not start the installer (error $($r.ReturnValue))" }
 }
+$InstallLine = 'Code makes a Windows account for its agent, which needs an administrator. Paste the install line from the Northstar GitHub page again: it does this part too.'
 function Tick-Install {
     $busy = @($InstallNow.parts.Values | Where-Object { $_['state'] -in 'waiting', 'running' }).Count
     if (((Get-Date) - $InstallNow.at).TotalSeconds -lt $(if ($busy) { 1.5 } else { 10 })) { return }
@@ -40,13 +39,13 @@ function Tick-Install {
     foreach ($kind in 'parts', 'code') {
         $open = @($InstallNow.parts.Keys | Where-Object { ($_ -eq 'code') -eq ($kind -eq 'code') -and $InstallNow.parts[$_]['state'] -in 'waiting', 'running' })
         if (-not $open.Count -or (Test-Installer $kind)) { continue }
-        # Time to begin: Code's is started by the installer itself, after this gateway answered.
-        $last = $InstallNow.started[$kind]; if (-not $last) { $InstallNow.started[$kind] = $last = if ($kind -eq 'code') { Get-Date } else { [DateTime]::MinValue } }
-        if (((Get-Date) - $last).TotalSeconds -lt $(if ($kind -eq 'code') { 60 } else { 15 })) { continue }
+        # Time to begin: the install line starts Code's itself, after this gateway answered.
+        $last = $InstallNow.started[$kind]; if (-not $last) { $InstallNow.started[$kind] = $last = if ($kind -eq 'code' -and -not (Install-CanRunCode)) { Get-Date } else { [DateTime]::MinValue } }
+        if (((Get-Date) - $last).TotalSeconds -lt $(if ($kind -eq 'code' -and -not (Install-CanRunCode)) { 60 } else { 15 })) { continue }
         $InstallNow.started[$kind] = Get-Date; $n = $InstallNow.tries[$kind] = 1 + [int]$InstallNow.tries[$kind]
         $why = ''
         if ($n -gt 3) { $why = "Its installer stopped by itself three times. $Root\logs\install-$kind.log may say why." }
-        elseif ($kind -eq 'code' -and -not (Install-CanRunCode)) { $why = 'It was cut off before it was done.' }
+        elseif ($kind -eq 'code' -and -not (Install-CanRunCode)) { $why = $InstallLine }
         else { try { Start-Installer $kind; Log "install: started for $($open -join ', ')" } catch { $why = "$($_.Exception.Message)" } }
         if ($why) { foreach ($k in $open) { Set-InstallPart $k 'failed' '' 0 0 $why }; $InstallNow.tries[$kind] = 0; Log "install: $($open -join ', ') failed: $why"; Read-Install }
     }
@@ -90,8 +89,13 @@ function Handle-Install($ctx, $m, $path) {
         if ($s -eq 'running' -and (Test-Installer $kind)) { Send-Json $ctx 409 @{ error = "$($InstallParts[$k]) is being installed right now. Let it finish, then remove it." }; return $true }
         if ($s) { Set-InstallPart $k 'off'; Log "install: $k left out" }
     } elseif ($s -notin 'waiting', 'running') {
-        if ($k -eq 'code' -and -not (Install-CanRunCode)) { Send-Json $ctx 409 @{ error = 'Code makes a Windows account for its agent, which needs an administrator. Paste the install line from the Northstar GitHub page again.' }; return $true }
-        Set-InstallPart $k 'waiting'; $InstallNow.tries.Clear(); $InstallNow.started[$kind] = [DateTime]::MinValue; Log "install: $k added"
+        # Room for it and for what already waits.
+        $also = @($InstallNow.parts.Keys | Where-Object { $_ -ne $k -and $InstallNow.parts[$_]['state'] -in 'waiting', 'running' }); $need = Get-RoomFor (@($k) + $also)
+        $free = try { (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Root))).AvailableFreeSpace } catch { [long]::MaxValue }
+        if ($free -lt $need) { Send-Json $ctx 409 @{ error = "$($InstallParts[$k])$(if ($also) { ' and what still waits before it' }) needs about $([Math]::Ceiling($need / 1e9)) GB of room, and this drive has $([Math]::Floor($free / 1e9)) GB left. Free some space, then try again."; need = $need; free = $free }; return $true }
+        # Remembered also where only the install line can do it: it then does what was ticked here.
+        if ($k -eq 'code' -and -not (Install-CanRunCode)) { Set-InstallPart $k 'failed' '' 0 0 $InstallLine; Log 'install: code ticked, waits for the install line' }
+        else { Set-InstallPart $k 'waiting'; $InstallNow.tries.Clear(); $InstallNow.started[$kind] = [DateTime]::MinValue; Log "install: $k added" }
     }
     $InstallNow.at = [DateTime]::MinValue; Tick-Install
     Send-Json $ctx 200 @{ ok = $true; install = (Install-Brief) }; return $true

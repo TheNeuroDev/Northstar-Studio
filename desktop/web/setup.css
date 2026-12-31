@@ -240,6 +240,10 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .pk-feature > summary { font-size: 15px; }
 .pk-feature > summary small { margin-left: 8px; font-weight: 400; color: var(--muted); }
 
+.wc-tick { padding: 0; border: 0; background: none; gap: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wc-tick::before { content: ''; position: absolute; inset: -10px -8px; }   /* a finger's height, though the switch is small */
+.wc-sum { margin: 12px 0 0; font-size: 13.5px; color: var(--muted); }
+
 /* What is still being installed (install.js): a row of the top bar on every view, so it covers
    nothing, and the same one in setup above its buttons. It slides in and out (.on, install.js). */
 .inst { display: flex; align-items: center; gap: 12px; }

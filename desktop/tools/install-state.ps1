@@ -9,7 +9,15 @@ $InstallRoot = Split-Path -Parent $PSScriptRoot
 $InstallDir = "$InstallRoot\install"
 # In the order they are installed. Code needs administrator rights, so it has an installer of its own beside the others.
 $InstallParts = [ordered]@{ llm = 'Chat'; image = 'Image and video'; voice = 'Voice'; music = 'Music'; clip = 'Clip'; cad = '3D CAD'; code = 'Code' }
-$InstallTask = 'Northstar Setup'   # Code's installer: a task with administrator rights, only until Code is set up
+# What each one downloads, keeps on the disk, and needs there while it is installed, in bytes. Measured on clean Windows
+# computers on 2026-12-31, each part alone. The page shows the first beside the part's tick, before anything of it is fetched.
+# Models you pick come on top. Measure again when a setup script gets another version of something large.
+$InstallSizes = @{
+    llm = @(795e6, 1.5e9, 4e9); image = @(983e6, 1.3e9, 4e9); voice = @(3708e6, 6.7e9, 12.5e9); music = @(4190e6, 7e9, 14e9)
+    clip = @(3395e6, 4.8e9, 5.5e9); cad = @(350e6, 1.2e9, 1.5e9); code = @(150e6, 0.5e9, 1e9)
+}
+# Room for these parts: what they all keep, and the most that one of them needs besides while it is installed.
+function Get-RoomFor([string[]]$keys) { $keep = 0; $more = 0; foreach ($k in $keys) { $s = $InstallSizes[$k]; $keep += $s[1]; $more = [Math]::Max($more, $s[2] - $s[1]) }; return [long]($keep + $more) }
 Add-Type -AssemblyName System.Web.Extensions
 $InstallSer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $InstallSeen = @{}
@@ -100,6 +108,9 @@ function Invoke-Setup([string]$exe, [string]$arguments, [string]$cwd, [string]$t
 function Invoke-SetupOk([string]$exe, [string]$arguments, [string]$cwd, [string]$text, [string]$log, [string]$grow = '') {
     if (Invoke-Setup $exe $arguments $cwd $text $log $grow) { throw "$text did not finish: $($script:SetupSaid.Trim()) More in $log" }
 }
+# uv keeps a second copy of everything it downloads (28 GB with every part in). A part that is in doesn't need it, and the
+# next one shares next to nothing with it, so it goes. It stays when a part failed: trying again then goes on from there.
+function Clear-SetupCache { $c = "$InstallRoot\tools\uv-cache"; if ([IO.Directory]::Exists($c)) { & cmd.exe /d /c "rd /s /q `"$c`"" 2>$null } }
 # uv starts all its big downloads together and names each with its size, then says when one is in.
 function Get-UvProgress([string]$t) {
     $size = @{ KiB = 1KB; MiB = 1MB; GiB = 1GB }; $on = [ordered]@{}; $done = [long]0; $total = [long]0

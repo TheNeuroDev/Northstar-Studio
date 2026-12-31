@@ -1,5 +1,5 @@
 # One-step installer (scripts\install.ps1, Install.cmd) and the uninstaller's -Root (desktop\tools\uninstall.ps1).
-# No admin, no network, changes nothing: the engine picker on real release file lists, the -Skip names, and both
+# No admin, no network, changes nothing: the engine picker on real release file lists, the -With names, and both
 # scripts' plan mode.   powershell -File tests\install_test.ps1
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -77,10 +77,16 @@ if ($env:OS -eq 'Windows_NT') {
         Check 'both of them: it says none was made' ($r.state -eq 'kept' -and $r.note -match '^none made: .*a\.lnk and .*b\.lnk open something else')
     } finally { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
     $ps = { param([string[]]$x) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File @x 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } }
-    $r = & $ps @($inst, '-Plan', '-Skip', 'clip,bogus')
-    Check 'an unknown part to skip is refused before anything runs' ($r.code -eq 2 -and $r.out -match 'Unknown part to skip: bogus')
-    $r = & $ps @($inst, '-Plan', '-Skip', 'clip,code')
-    Check 'plan mode lists every part, marks the skipped ones and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+skipped' -and $r.out -match 'code\s+skipped' -and $r.out -match 'gateway')
+    $new = "C:\ns-none-$PID"   # a folder that isn't there: a fresh install
+    $r = & $ps @($inst, '-Plan', '-With', 'clip,bogus')
+    Check 'an unknown part is refused before anything runs' ($r.code -eq 2 -and $r.out -match 'Unknown part: bogus')
+    $r = & $ps @($inst, '-Plan', '-Folder', $new)
+    Check 'a fresh install downloads Chat''s engine and nothing else; every other part waits for a tick, with its size' ($r.code -eq 0 -and $r.out -match 'llm\s+installed while' -and -not @('image', 'voice', 'music', 'clip', 'cad', 'code' | Where-Object { $r.out -notmatch "$_\s+waits for a tick on the page \([\d.]+ GB\)" }).Count)
+    if ($r.out -notmatch 'waits for') { $r.out }
+    $r = & $ps @($inst, '-Plan', '-Folder', $new, '-With', 'none')
+    Check '-With none: not even that' ($r.code -eq 0 -and $r.out -match 'llm\s+skipped' -and $r.out -match 'voice\s+skipped')
+    $r = & $ps @($inst, '-Plan', '-Folder', $new, '-With', 'clip,code')
+    Check 'plan mode lists every part, the ones asked for too, and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+installed while' -and $r.out -match 'code\s+installed while' -and $r.out -match 'music\s+waits' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
     Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+(Desktop and Start menu|none made)')
     Check 'plan mode promises only what the task asks for' ($r.out -match "rights\s+the gateway's task asks for normal rights, and what Windows gives it is checked")

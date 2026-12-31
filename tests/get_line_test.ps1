@@ -53,8 +53,8 @@ Check 'only its own folder is left' (@(Get-ChildItem (Split-Path $setup)).Count 
 
 "== PowerShell 7, options, a user folder with a space and an apostrophe"
 $real = $env:LOCALAPPDATA; $env:LOCALAPPDATA = "$env:RUNNER_TEMP\Jo O'Brien\Local"; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
-Paste "$more -Version $Commit -Plan -Skip clip,code -Folder D:\Elsewhere" 'pwsh'
-Check 'the plan has the options, and nothing changed' ($out -match 'Nothing changed \(plan only\)' -and $out -match 'clip\s+skipped' -and $out -match 'code\s+skipped' -and $out -match 'D:\\Elsewhere\\Engine')
+Paste "$more -Version $Commit -Plan -With clip,code -Folder D:\Elsewhere" 'pwsh'
+Check 'the plan has the options, and nothing changed' ($out -match 'Nothing changed \(plan only\)' -and $out -match 'clip\s+installed while' -and $out -match 'code\s+installed while' -and $out -match 'music\s+waits for a tick' -and $out -match 'D:\\Elsewhere\\Engine')
 Check 'the files are in that folder' (Test-Path -LiteralPath "$env:LOCALAPPDATA\Northstar\Setup\Install.cmd")
 $env:LOCALAPPDATA = $real
 
@@ -78,13 +78,18 @@ Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq
 
 "== install, use it, go to another version (main) and back with the line"
 Copy-Item "$env:SystemRoot\System32\where.exe" "$env:SystemRoot\System32\nvidia-smi.exe"   # stands in for the driver's program
-$few = '-Yes -Skip engines,audio,clip,code'; $ns = 'D:\Somewhere\Northstar'; $eng = "$ns\Engine"
+$few = '-Yes -With none'; $ns = 'D:\Somewhere\Northstar'; $eng = "$ns\Engine"
 Paste "$more -Version $Commit $few -Folder $ns"
 Check 'Northstar is in the folder that was asked for, and answers' ((Test-Path "$eng\gateway.ps1") -and (Alive) -and $Commit.StartsWith((Version $eng)))
 $files = "$ns\Studio\picture.png", "$ns\Chats\chat.json", "$ns\Code\demo\a.txt", "$eng\models\m.gguf", "$eng\secrets\s.txt", "$eng\config\chat-model.json"
 foreach ($f in $files) { New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, "{ `"mine`": `"$(Split-Path $f -Leaf)`" }") }
 $h = Hashes $files
-Paste "$more -Version main $few -Folder $ns"
+# Another version: main, or the commit before when this one is main. (One from before Dec 31's -With has -Skip.)
+$gh = @{ Authorization = "Bearer $env:GH_TOKEN" }; $api = 'https://api.github.com/repos/TheNeuroDev/Northstar-Studio'
+$other = [string]@(Invoke-RestMethod "$api/commits?sha=main&per_page=1" -Headers $gh)[0].sha
+$other = if ($other -eq $Commit) { [string]@((Invoke-RestMethod "$api/commits/$Commit" -Headers $gh).parents)[0].sha } else { 'main' }
+$there = (Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/$other/scripts/install.ps1").Content
+Paste "$more -Version $other $(if ($there -match '\[string\[\]\]\$With') { $few } else { '-Yes -Skip engines,audio,clip,code' }) -Folder $ns"
 Check 'another version goes over it, and your settings, chats, creations, models and passwords are the same files' (-not $Commit.StartsWith((Version $eng)) -and (Alive) -and (Hashes $files) -eq $h)
 Paste "$more -Version $Commit $few"   # no -Folder
 Check 'the line finds that folder by itself, and makes no second Northstar' ($Commit.StartsWith((Version $eng)) -and -not (Test-Path 'C:\Northstar'))
@@ -106,13 +111,13 @@ Check 'it ends with a plain sentence, no red error, and nothing runs' ($code -eq
 
 "== a normal window: the half with administrator rights has no window, this one shows what it says and opens the page"
 [IO.File]::WriteAllText("$no\scripts\start-install.ps1", $start); $ask = 'D:\Ask\Northstar'
-$w = [Diagnostics.Stopwatch]::StartNew(); Go "`"$no\Install.cmd`" -Skip engines,audio,clip,code -Folder $ask"
+$w = [Diagnostics.Stopwatch]::StartNew(); Go "`"$no\Install.cmd`" -With none -Folder $ask"
 "    MEASURED: normal window, from 'Yes' to closed: $([int]$w.Elapsed.TotalSeconds) s"
 Check 'it says that Northstar is ready, and ends without a question' ($code -eq 0 -and $out -match 'Northstar is ready after \d+ s' -and $out -notmatch 'Press any key')
 Check 'the page is opened by the account that asked' (@(1..20 | Where-Object { Start-Sleep -Milliseconds 500; Get-CimInstance Win32_Process | Where-Object { $_.Name -notin 'powershell.exe', 'pwsh.exe', 'cmd.exe' -and $_.CommandLine -like '*127.0.0.1:1240*' } } | Select-Object -First 1).Count -eq 1)
 Check 'Northstar answers' ([bool](Alive))
 Remove-Item "$ask\Engine\VERSION"   # so the next run has something to put back
-$p = Start-Process cmd.exe "/c `"$no\Install.cmd`" -Yes -Skip engines,audio,clip,code -Folder $ask" -PassThru
+$p = Start-Process cmd.exe "/c `"$no\Install.cmd`" -Yes -With none -Folder $ask" -PassThru
 for ($i = 0; $i -lt 100 -and -not ($half = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*\scripts\install.ps1*-Say*' })); $i++) { Start-Sleep -Milliseconds 100 }
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*start-install.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 for ($i = 0; $i -lt 120 -and (Get-Process -Id $half[0].ProcessId -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
@@ -120,7 +125,7 @@ Check 'closing that window early does not stop it: Northstar is installed and an
 Go "`"$no\Uninstall.cmd`" -Yes"
 Remove-Item 'D:\Ask' -Recurse -Force -ErrorAction SilentlyContinue
 
-"== the page first: Chat's engine and Code are installed while the page is used"
+"== the page first: Chat's engine is installed while the page is used, and Code when it is ticked there"
 $ns = 'D:\First\Northstar'; $eng = "$ns\Engine"; $url = 'http://127.0.0.1:1240'
 function St($k) { try { [IO.File]::ReadAllText("$eng\install\$k.json") | ConvertFrom-Json } catch { $null } }
 function Ask($path, $body) {   # as the page does. @{ code; said }
@@ -129,7 +134,7 @@ function Ask($path, $body) {   # as the page does. @{ code; said }
 }
 function Wait-For([scriptblock]$what, [int]$secs) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $secs) { if (& $what) { return $true }; Start-Sleep -Milliseconds 250 }; return $false }
 # A window like a person's: it stays open (-NoExit) unless the line closes it. Its own clock, from Enter.
-$env:PASTE = "$auth`n$more -Version $Commit -Yes -Skip audio,clip -Folder $ns"
+$env:PASTE = "$auth`n$more -Version $Commit -Yes -Folder $ns"
 $t = [Diagnostics.Stopwatch]::StartNew()
 $win = Start-Process powershell.exe '-NoProfile -NoExit -ExecutionPolicy Restricted -Command "iex $env:PASTE"' -PassThru
 $page = Wait-For { try { $null = Invoke-RestMethod "$url/gw/status" -TimeoutSec 5; $true } catch { $false } } 120; $tPage = $t.Elapsed.TotalSeconds
@@ -137,9 +142,9 @@ $shut = $win.WaitForExit(120000); $tShut = $t.Elapsed.TotalSeconds
 "    MEASURED: from Enter to the page answering: $([Math]::Round($tPage, 1)) s; to the terminal closed: $([Math]::Round($tShut, 1)) s"
 Check 'the page answers, and the terminal closes by itself' ($page -and $shut)
 $s1 = (Invoke-RestMethod "$url/gw/status").install
-Check 'the page knows at once what is still to come' (@($s1.parts | ForEach-Object { $_.key }) -contains 'code' -and @($s1.parts).Count -ge 2); "    $($s1 | ConvertTo-Json -Compress -Depth 4)"
-$a = Ask '/gw/install' @{ key = 'image'; do = 'skip' }
-Check 'a waiting part can be left out' ($a.code -eq 200 -and (St 'image').state -eq 'off')
+Check 'only Chat''s engine downloads by itself' ((@($s1.parts | ForEach-Object { $_.key }) -join) -eq 'llm' -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $($s1 | ConvertTo-Json -Compress -Depth 4)"
+$set = Invoke-RestMethod "$url/gw/setup"
+Check 'every other part says what it would download, and has nothing here yet' (-not @($set.checks | Where-Object { $_.key -ne 'llm' -and ($_.ok -or $_.get -lt 1e8) }).Count); "    $(@($set.checks | ForEach-Object { "$($_.key) $([Math]::Round($_.get / 1e9, 2)) GB" }) -join ', ')"
 $a = Ask '/gw/use' @{ engine = 'llm' }
 Check 'using Chat before its engine is there waits instead of failing' ($a.code -eq 409 -and $a.said -match '"installing"' -and $a.said -match '"part":"llm"'); "    $($a.said)"
 # The internet goes away in the middle of the download, for curl.exe alone (this test needs it).
@@ -156,13 +161,15 @@ Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled False
 $a = Ask '/gw/install' @{ key = 'llm'; do = 'add' }; $on = Wait-For { (St 'llm').state -eq 'running' } 60
 Check 'Try again starts it again' ($a.code -eq 200 -and $on)
 # The computer is switched off in the middle: everything of Northstar ends at once. Then Windows starts its tasks.
+# (Code was ticked by then: the gateway installs it, with the administrator rights Windows gives it here.)
+$a = Ask '/gw/install' @{ key = 'code'; do = 'add' }; Check 'a tick on the page installs Code too' ($a.code -eq 200 -and (Wait-For { (St 'code').state -eq 'running' } 60)); "    $($a.said)"
 $null = Wait-For { (St 'code').state -eq 'running' -and (St 'code').text -match 'agent' } 240
 "    off at: Chat $((St 'llm') | ConvertTo-Json -Compress), Code $((St 'code') | ConvertTo-Json -Compress)"
-'Northstar Setup', 'Northstar Gateway' | ForEach-Object { Stop-ScheduledTask $_ -ErrorAction SilentlyContinue }
+Stop-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$eng*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep 2
 Check 'nothing runs, and Code was not done' (-not (Alive) -and (St 'code').state -eq 'running')
-'Northstar Gateway', 'Northstar Setup' | ForEach-Object { Start-ScheduledTask $_ }
+Start-ScheduledTask 'Northstar Gateway'
 $null = Wait-For { [bool](Alive) } 60; $g1 = (Alive).pid
 $all = Wait-For { (St 'llm').state -in 'ok', 'failed' -and (St 'code').state -in 'ok', 'failed' } 1200
 "    Chat $((St 'llm') | ConvertTo-Json -Compress), Code $((St 'code') | ConvertTo-Json -Compress)"
@@ -172,22 +179,24 @@ if ((St 'llm').state -ne 'ok') { Get-Content "$eng\logs\install-parts.log" -Tail
 Check 'Chat''s engine is there and complete' ((Test-Path "$eng\llama.cpp\llama-server.exe") -and (Test-Path "$eng\llama.cpp\cublas64*.dll") -and -not @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue).Count)
 Check 'Code''s wall held' ((Get-Content -Raw "$eng\logs\install-code.log") -match 'RESULT PASS')
 Check 'the gateway was not restarted by any of it' ($g1 -and (Alive).pid -eq $g1)
-Check 'nothing is left to show, and pictures stay left out' ((Wait-For { $null -eq (Invoke-RestMethod "$url/gw/status").install } 20) -and (St 'image').state -eq 'off')
-Check 'the task with administrator rights is gone' (-not (Get-ScheduledTask 'Northstar Setup' -ErrorAction SilentlyContinue))
+Check 'nothing is left to show, and nothing else was downloaded' ((Wait-For { $null -eq (Invoke-RestMethod "$url/gw/status").install } 20) -and @(Get-ChildItem "$eng\install\*.json").Count -eq 2 -and -not (Test-Path "$eng\sd\sd-server.exe"))
+Check 'no task with administrator rights is left behind' (-not (Get-ScheduledTask 'Northstar Setup' -ErrorAction SilentlyContinue))
 $a = Ask '/gw/use' @{ engine = 'llm' }; Check 'Chat no longer waits for its engine' ($a.said -notmatch 'installing'); "    $($a.code)"
 $st = Invoke-RestMethod "$url/gw/status"; Check 'Code counts as installed' ($st.installed.code -eq $true -and -not $st.code_wall)
 
 "== update it with the line"
 $h = Hashes "$eng\llama.cpp\llama-server.exe"; $was = (Get-Item "$eng\llama.cpp\llama-server.exe").LastWriteTimeUtc
-$env:PASTE = "$auth`n$more -Version $Commit -Yes -Skip audio,clip"; $t.Restart()
+$env:PASTE = "$auth`n$more -Version $Commit -Yes"; $t.Restart()
 $win = Start-Process powershell.exe '-NoProfile -NoExit -ExecutionPolicy Restricted -Command "iex $env:PASTE"' -PassThru; $shut = $win.WaitForExit(180000)
 "    MEASURED: update, from Enter to the terminal closed: $([Math]::Round($t.Elapsed.TotalSeconds, 1)) s"
 Check 'the terminal closes, and the page answers' ($shut -and (Alive))
-Check 'Chat''s engine is kept, pictures stay left out, and only Code is checked again' ((St 'llm').state -eq 'ok' -and (Get-Item "$eng\llama.cpp\llama-server.exe").LastWriteTimeUtc -eq $was -and (St 'image').state -eq 'off' -and (St 'code').state -in 'waiting', 'running')
+Check 'Chat''s engine is kept, nothing is added, and only Code is checked again' ((St 'llm').state -eq 'ok' -and (Get-Item "$eng\llama.cpp\llama-server.exe").LastWriteTimeUtc -eq $was -and @(Get-ChildItem "$eng\install\*.json").Count -eq 2 -and (St 'code').state -in 'waiting', 'running')
 $null = Wait-For { (St 'code').state -in 'ok', 'failed' } 900; Check 'and its wall holds again' ((St 'code').state -eq 'ok'); "    after $([int]$t.Elapsed.TotalSeconds) s"
 
 "== remove it while a part is being installed"
-$null = Ask '/gw/install' @{ key = 'cad'; do = 'add' }; $busy = Wait-For { (St 'cad').state -eq 'running' -and (St 'cad').text -match 'CadQuery|Python|uv' } 60; "    $((St 'cad') | ConvertTo-Json -Compress)"
+$null = Ask '/gw/install' @{ key = 'cad'; do = 'add' }; $small = Wait-For { (St 'cad').state -in 'ok', 'failed' } 300
+Check 'a small part goes in with a tick, and leaves no second copy of its download' ($small -and (St 'cad').state -eq 'ok' -and -not (Test-Path "$eng\tools\uv-cache")); "    $((St 'cad') | ConvertTo-Json -Compress)"
+$null = Ask '/gw/install' @{ key = 'clip'; do = 'add' }; $busy = Wait-For { (St 'clip').state -eq 'running' -and (St 'clip').text -match 'autoclip|Python|uv|FFmpeg' } 60; "    $((St 'clip') | ConvertTo-Json -Compress)"
 Go "`"$setup\Uninstall.cmd`" -Yes" 600
 Check 'Northstar and its tasks are gone, also when it was busy' ($busy -and $out -match 'Northstar is removed' -and -not (Test-Path $eng) -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 Remove-NetFirewallRule -DisplayName 'ns-cut'; Remove-Item 'D:\First' -Recurse -Force -ErrorAction SilentlyContinue
@@ -212,7 +221,7 @@ Check 'it installed nothing by itself' (-not (Test-Path 'C:\Northstar') -and -no
 [IO.File]::WriteAllText("$box\signed-in.ps1", "while (Test-Path '$box\in') { if ((netsh http show urlacl 'url=http://+:1240/' | Out-String) -match '$jo') { powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\Jo\Northstar\Engine\gateway.ps1 }; Start-Sleep 1 }")
 Set-Content "$box\in" 'x'; $in = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $box\signed-in.ps1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru
 # What Windows starts once the password is typed: the same file, as the administrator, with -For.
-Go "powershell -NoProfile -ExecutionPolicy Bypass -File `"$joSetup\scripts\install.ps1`" -For $sid -Say `"$box\say.txt`" -Yes -Skip engines,audio,clip -Folder D:\Jo\Northstar"   # with Code: its wall is set up for the owner
+Go "powershell -NoProfile -ExecutionPolicy Bypass -File `"$joSetup\scripts\install.ps1`" -For $sid -Say `"$box\say.txt`" -Yes -With code -Folder D:\Jo\Northstar"   # with Code: its wall is set up for the owner
 $eng = 'D:\Jo\Northstar\Engine'
 Check 'its window hears that it is ready' ($code -eq 0 -and (Get-Content -Raw "$box\say.txt") -match 'Northstar is ready after \d+ s[\s\S]*end 0')
 $null = Wait-For { (St 'code').state -in 'ok', 'failed' } 900; "    Code $((St 'code') | ConvertTo-Json -Compress)"

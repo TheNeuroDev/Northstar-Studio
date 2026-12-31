@@ -20,13 +20,13 @@ function gateway(S) {
     if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
-        checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, how: '', removable: false, model: 'chat', model_ok: false },
-                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, how: '', removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
-                 { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, how: '', removable: true, model: 'studio', model_ok: false },
-                 { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, how: '', add: true, removable: false, model: 'studio', model_ok: false },
-                 { key: 'music', label: 'Music', engine: 'ACE-Step', about: 'Makes songs.', ok: !S.musicGone, how: '', add: true, removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB, model: 'studio', model_ok: !S.musicGone },
-                 { key: 'clip', label: 'Clip', engine: 'autoclip', about: 'Cuts clips.', ok: false, how: 'Run the clip setup.', add: false, removable: false, model: 'clip', model_ok: false },
-                 { key: 'cad', label: '3D CAD', engine: 'CadQuery', about: 'Designs parts.', ok: false, how: 'Run the CAD setup.', removable: false, model: 'uses-chat', model_ok: null }] });
+        checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, get: 0.8e9, removable: false, model: 'chat', model_ok: false },
+                 { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, get: 0.15e9, removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
+                 { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, get: 1e9, removable: true, model: 'studio', model_ok: false },
+                 { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, get: 3.7e9, removable: false, model: 'studio', model_ok: false },
+                 { key: 'music', label: 'Music', engine: 'ACE-Step', about: 'Makes songs.', ok: !S.musicGone, get: 4.2e9, removable: !S.musicGone, bytes: S.musicGone || !/sizes=1/.test(r.url()) ? 0 : 6.2 * GB, model: 'studio', model_ok: !S.musicGone },
+                 { key: 'clip', label: 'Clip', engine: 'autoclip', about: 'Cuts clips.', ok: false, get: 3.4e9, removable: false, model: 'clip', model_ok: false },
+                 { key: 'cad', label: '3D CAD', engine: 'CadQuery', about: 'Designs parts.', ok: false, get: 350e6, removable: false, model: 'uses-chat', model_ok: null }] });
       if (body.appName === 'bad<') return json({ error: 'Name: not that.' }, 400);
       Object.assign(S.set, body); return json({ ok: true });
     }
@@ -131,7 +131,7 @@ function gateway(S) {
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     await shot('1-welcome'); await next();
     ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-hw')), `${sz}: the PC check shows the hardware`);
-    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Add installs one, Remove deletes one/.test(await page.textContent('.wc-note')) && !(await page.isVisible('.wc-inst')), `${sz}: the step reads as features to pick; nothing being installed shows no strip`);
+    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Tick what else you want/.test(await page.textContent('.wc-note')) && !(await page.isVisible('.wc-inst')), `${sz}: the step reads as features to pick; nothing being installed shows no strip`);
     const modelLine = k => page.textContent(`[data-part="${k}"] .wc-model`);
     ok(/none yet\. You pick it in the next step/.test(await modelLine('llm')) && /none yet\. You pick them in Your Studio/.test(await modelLine('image')) && /Engine installed/.test(await page.textContent('[data-part="image"] .wc-tag')),
       `${sz}: an installed engine with no model says its model is not here yet, and where it comes from`);
@@ -141,12 +141,17 @@ function gateway(S) {
     ok((await page.$$eval('.wc-check', rs => rs.map(r => r.dataset.part).slice(0, 2).join())) === 'llm,code' && /stays until you uninstall Northstar/.test(await page.textContent('[data-part="code"] .wc-keep'))
       && !(await page.locator('[data-part="code"] button').count()), `${sz}: Code comes right after Chat, has no Remove, and says it goes only with Uninstall`);
     const voice = page.locator('[data-part="voice"]');
-    ok(/Not installed/.test(await voice.locator('.wc-tag').textContent()) && await voice.locator('button', { hasText: 'Add' }).isVisible() && !(await voice.locator('.wc-rm').count()) && !(await voice.locator('.wc-how').isVisible()), `${sz}: a missing part says Not installed and offers Add, not Remove`);
-    ok(/Run the clip setup/.test(await page.textContent('[data-part="clip"] .wc-how')) && !(await page.locator('[data-part="clip"] button').count()), `${sz}: a part the page can't add says how instead of offering Add`);
+    ok(/Not installed/.test(await voice.locator('.wc-tag').textContent()) && /^3\.7 GB$/.test((await voice.locator('.wc-tick').innerText()).trim()) && !(await voice.locator('input').isChecked()) && !(await voice.locator('.wc-rm').count()) && !(await voice.locator('.wc-how').isVisible()), `${sz}: a missing part says Not installed, and has a tick with its size, off`);
     // Installed while setup is open (gw\\install.ps1): one part at a time, real numbers only, leave out, a failure and trying again.
-    S.install = { ready: 2, parts: [] }; await voice.locator('button', { hasText: 'Add' }).click();
+    ok(/Nothing is downloaded until you tick it/.test(await page.textContent('#wcSum')) && await page.textContent('#wcNext') === 'Next', `${sz}: nothing ticked: nothing is downloaded, and it says so`);
+    await voice.locator('.wc-tick').click(); await page.locator('[data-part="cad"] .wc-tick').click();
+    ok(/2 ticked: 4\.0 GB|2 ticked: 4\.1 GB/.test(await page.textContent('#wcSum')) && /^Download 4\.[01] GB$/.test(await page.textContent('#wcNext')) && !sent('/gw/install').length, `${sz}: ticks add up before anything is downloaded, also on the button (${await page.textContent('#wcNext')})`);
+    if (process.env.SHOTS) { await page.locator('#wcSum').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-ticked.png`) }); }
+    await page.locator('[data-part="cad"] .wc-tick').click(); ok(await page.textContent('#wcNext') === 'Download 3.7 GB', `${sz}: a tick can be taken back`);
+    S.install = { ready: 2, parts: [] }; await page.click('#wcNext'); await page.waitForFunction(() => /Chat and Code model/.test(document.querySelector('#wcTitle').textContent));
+    ok(sent('/gw/install').length === 1, `${sz}: going on starts it, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")');
     await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
-    ok(sent('/gw/install')[0].key === 'voice' && sent('/gw/install')[0].do === 'add', `${sz}: Add starts installing it`);
+    ok(sent('/gw/install')[0].key === 'voice' && sent('/gw/install')[0].do === 'add', `${sz}: only what was ticked is installed`);
     S.install.parts.unshift({ key: 'llm', label: 'Chat', state: 'running', text: 'llama.cpp b12939', done: 430e6, total: 1000e6, error: '', again: 'page' }, { key: 'code', label: 'Code', state: 'running', text: 'trying to break out, to see that it holds', done: 0, total: 0, error: '', again: 'page' });
     S.install.parts.push({ key: 'clip', label: 'Clip', state: 'failed', text: '', done: 0, total: 0, error: 'The download was cut off.', again: 'page' });
     await page.waitForFunction(() => document.querySelector('[data-part="llm"][data-inst="running"]'));
@@ -171,7 +176,7 @@ function gateway(S) {
     S.install = null; await page.waitForFunction(() => (!document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden) && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
     ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: the strip goes, and it says so once`);
     ok(/Chat and Code both need it/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
-    ok(/Engine installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-add').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not Add`);
+    ok(/Engine installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-tick').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not a tick`);
     await shot('2-pc');
     await page.click('[data-part="music"] button:has-text("Remove")'); await page.waitForTimeout(200);
     ok(!sent('/gw/setup/remove').length && /Free 6\.2 GB\?/.test(await page.textContent('[data-part="music"] .wc-rm')), `${sz}: the first tap on Remove only asks, saying what it frees`);
@@ -278,7 +283,7 @@ function gateway(S) {
     ok(sent('/gw/picker/install-audio')[0].id === 'music|turbo|lm' && !('language' in sent('/gw/picker/install-audio')[0]) && /Downloading/.test(await page.textContent(mus + ' > summary')), `${sz}: a Music pick goes to its own install route`);
     await openSec('voice'); await page.locator(voi + ' .pk-acts').waitFor();
     if (sz === 'phone') {   // Voice's engine not installed here: it says how, and Skip moves on
-      ok(/Voice runs Chatterbox, which isn't installed on this computer yet/.test(await page.textContent(voi)) && !(await page.locator(voi + ' .pk-row').count()), `${sz}: with no voice engine, Voice says how to install it and offers no download`);
+      ok(/This feature isn't added yet/.test(await page.textContent(voi)) && /Add it/.test(await page.textContent(voi)) && !(await page.locator(voi + ' .pk-row').count()), `${sz}: with no voice engine, Voice offers to add it, and no model yet`);
       await page.locator(voi + ' button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(400);
       ok(sent('/gw/picker/skip').some(b => b.feature === 'voice'), `${sz}: Voice can be skipped`);
     } else {

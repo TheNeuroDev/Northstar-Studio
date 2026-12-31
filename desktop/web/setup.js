@@ -7,6 +7,7 @@ const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
   const STEPS = [['Welcome', hello], ['Your computer', pc], ['Chat model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
   let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
+  const ticked = new Set();   // features ticked on Your computer: nothing of them is downloaded until you go on
   const GB = b => Math.round(b / 1073741824) + ' GB';
   const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
   const say = e => toast(e.message, 'error', 5200);
@@ -48,15 +49,30 @@ const Setup = (() => {
   function draw() {
     clearTimeout(poll);
     const card = el('div', 'wc-card'), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body'), foot = el('div', 'wc-foot');
-    STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => { step = i; draw(); }, ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
+    STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => go(i), ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
     head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
     const sky = el('div', 'starfield'); sky.append(el('i'));
     const inst = el('div', 'inst wc-inst'), s = Install.strip(true); inst.hidden = !s; if (s) inst.append(s);   // what is still being installed
     card.append(head, body, inst, foot); box.replaceChildren(sky, card);
     STEPS[step][1](body, foot);
-    if (step < STEPS.length - 1) foot.append(btn(step ? 'Next' : 'Get started', () => { step++; draw(); }, 'btn primary'));
+    if (step < STEPS.length - 1) { const next = btn(step ? 'Next' : 'Get started', () => go(step + 1), 'btn primary'); next.id = 'wcNext'; foot.append(next); }
+    if (STEPS[step][1] === pc) sum();
     box.scrollTop = 0; const h = $('#wcTitle'); h.tabIndex = -1; h.focus();
+  }
+  // Going on from Your computer starts what is ticked there. A feature that can't be added (no room) keeps you there.
+  async function go(to) {
+    if (STEPS[step][1] === pc && to > step) {
+      const b = $('#wcNext'); if (b) b.disabled = true;
+      for (const k of [...ticked]) { if (await Install.act(k, 'add')) ticked.delete(k); else { draw(); return; } }
+    }
+    step = to; draw();
+  }
+  // Under the list and on Next: how much the ticked features download, before anything of them is.
+  function sum() {
+    const n = ticked.size, bytes = info.checks.reduce((t, c) => t + (ticked.has(c.key) ? c.get : 0), 0), line = $('#wcSum');
+    $('#wcNext').textContent = n ? 'Download ' + Install.gb(bytes) : 'Next';
+    if (line) line.textContent = n ? `${n} ticked: ${Install.gb(bytes)} to download, one after the other while you go on. Their models come on top: you pick those next.` : 'Nothing is downloaded until you tick it. You can add a feature later too, in Manage > Add or remove features.';
   }
   function title(body, text, note) { const h = el('h2', null, text); h.id = 'wcTitle'; body.append(h, el('p', 'wc-note', note)); }
 
@@ -95,7 +111,7 @@ const Setup = (() => {
   // its own says where the feature's model comes from and whether one is here yet (gw\setup.ps1 Setup-Checks: model,
   // model_ok), so "Engine installed" never reads as "its models are downloaded". The Chat engine is needed. An optional
   // engine that is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't
-  // has Add, which installs it (gw\install.ps1); while the install goes on each row says how far its part is (install.js).
+  // has a tick and says what it downloads; going on starts it (gw\install.ps1), and then its row says how far it is (install.js).
   const MODEL = {
     chat: ok => ok ? 'Model: downloaded.' : 'Model: none yet. You pick it in the next step.',
     studio: (ok, c) => c.key === 'image' ? (ok ? 'Models: some downloaded. Add more in Your Studio.' : 'Models: none yet. You pick them in Your Studio.')
@@ -129,7 +145,7 @@ const Setup = (() => {
     for (const p of (S.st && S.st.install && S.st.install.parts) || []) { const r = $(`.wc-check[data-part="${p.key}"]`, box), c = info.checks.find(x => x.key === p.key); if (r && c && p.state === 'running') r.replaceWith(partRow(c, p)); }
   });
   function pc(body) {
-    title(body, 'Pick your features', Install.going() ? 'Each feature runs on its own engine, a program on this computer. They are being installed now, one after the other. Leave out what you don\'t want, and go on: it doesn\'t wait for this.' : 'Each feature runs on its own engine, a program on this computer. Add installs one, Remove deletes one. Models come in the next two steps.');
+    title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. ' + (Install.part('llm') ? 'Chat is being installed now. ' : '') + 'Tick what else you want. It is installed while you go on.');
     body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
@@ -144,14 +160,16 @@ const Setup = (() => {
       if (c.uninstall_only) t.append(el('small', 'wc-keep', 'Once added, it stays until you uninstall Northstar, because it also sets up its own sign-in user and network settings.'));
       if (c.off) t.append(el('small', 'wc-how', c.off));   // Code without a wall that held: what to do is in the words
       else if (!c.ok) {
-        if (c.add) { const add = btn('Add', () => { add.disabled = true; Install.act(c.key, 'add'); }, 'btn wc-add'); add.setAttribute('aria-label', 'Add ' + c.label); acts.append(add); }
-        else t.append(el('small', 'wc-how', c.how));
+        const l = el('label', 'toggle wc-tick'), i = el('input'); i.type = 'checkbox'; i.checked = ticked.has(c.key); i.setAttribute('aria-label', `Add ${c.label}, ${Install.gb(c.get)} to download`);
+        i.onchange = () => { if (i.checked) ticked.add(c.key); else ticked.delete(c.key); sum(); };
+        l.append(el('span', null, Install.gb(c.get)), i, el('span', 'switch')); acts.append(l);
+        if (c.line) t.append(el('small', 'wc-how', 'This part needs an administrator. Tick it, go on, then paste the install line from the Northstar GitHub page again.'));
       }
       if (c.removable) {
         const rm = btn('Remove', async () => {
           if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = c.bytes ? `Free ${size(c.bytes)}?` : 'Sure?'; return; }
           rm.disabled = true; rm.textContent = 'Removing…';
-          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Add brings it back.`, 'ok', 4200); } catch (e) { say(e); }
+          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Tick it to bring it back.`, 'ok', 4200); } catch (e) { say(e); }
           try { info = await req('/gw/setup'); sizes(); } catch {}
           draw();
         }, 'btn wc-rm');
@@ -160,7 +178,8 @@ const Setup = (() => {
       }
       r.append(t); list.append(r);
     }
-    body.append(list, el('small', 'md-note', 'Only Chat is needed. Removing a feature deletes its engine and its downloaded models; what you made with it stays.'),
+    const sumLine = el('p', 'wc-sum'); sumLine.id = 'wcSum'; sumLine.setAttribute('role', 'status');
+    body.append(list, sumLine, el('small', 'md-note', 'Only Chat is needed. Removing a feature deletes its engine and its downloaded models; what you made with it stays.'),
       btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
   }
 
