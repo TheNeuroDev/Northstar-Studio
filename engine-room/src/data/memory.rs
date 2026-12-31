@@ -3,7 +3,7 @@ use super::{Data, Fault, ME, Res, gallery::mark_deleted, json, now, settings};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
 
-const MOST: usize = 200;
+pub const MOST: usize = 200;
 const LONGEST: usize = 1000;
 const TOPICS: [&str; 3] = ["about", "prefs", "projects"];
 pub fn topic(v: Option<&Value>) -> String { let t = json::text(v).to_lowercase(); if TOPICS.contains(&t.as_str()) { t } else { "other".into() } }
@@ -41,10 +41,10 @@ pub fn new_id() -> Res<String> {
 pub struct No(pub u16, pub &'static str);
 fn no<T>(code: u16, why: &'static str) -> Res<Result<T, No>> { Ok(Err(No(code, why))) }
 /// One line, single spaces.
-fn tidy(v: Option<&Value>) -> String { json::text(v).split_whitespace().collect::<Vec<_>>().join(" ") }
-fn long(t: &str) -> bool { t.encode_utf16().count() > LONGEST }
+pub fn tidy(v: Option<&Value>) -> String { json::text(v).split_whitespace().collect::<Vec<_>>().join(" ") }
+pub fn long(t: &str) -> bool { t.encode_utf16().count() > LONGEST }
 fn switch(c: &Connection, name: &str) -> Res<bool> { Ok(settings::get(c, "memory", name)?.is_none_or(|v| json::yes(Some(&v)))) }
-fn is_id(id: &str) -> bool { id.strip_prefix("m_").is_some_and(|r| r.len() == 12 && r.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) }
+pub fn is_id(id: &str) -> bool { id.strip_prefix("m_").is_some_and(|r| r.len() == 12 && r.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) }
 pub fn all(c: &Connection) -> Res<Value> { Ok(json!({ "enabled": switch(c, "enabled")?, "auto": switch(c, "auto")?, "items": notes(c)?.into_iter().map(|n| n.1).collect::<Vec<_>>() })) }
 
 impl Data {

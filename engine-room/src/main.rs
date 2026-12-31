@@ -333,6 +333,7 @@ async fn run(a: Args) -> Result<(), String> {
     });
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
     if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
+    if manage::on(&door) { let d = door.clone(); let _ = tokio::task::spawn_blocking(move || manage::moving::tidy(&d)).await; }
     let end = tokio_util::sync::CancellationToken::new();
     let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });
     settings::refresh_owner(&door.settings).await; // before the first request

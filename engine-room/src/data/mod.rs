@@ -10,6 +10,7 @@
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
 pub mod answers;
+pub mod bring;
 pub mod chats;
 pub mod downloads;
 pub mod gallery;
@@ -24,6 +25,8 @@ pub mod routes;
 pub mod settings;
 #[cfg(test)]
 pub mod tests;
+#[cfg(test)]
+mod bring_test;
 #[cfg(test)]
 mod import_test;
 #[cfg(test)]
@@ -242,6 +245,8 @@ impl Data {
         copy_of(&Connection::open(self.places.db())?, &self.places)?; // its own connection: saving goes on meanwhile
         Ok(true)
     }
+    /// A copy now, however new the last one is: before something big changes.
+    pub fn back_up_now(&self) -> Res<()> { copy_of(&Connection::open(self.places.db())?, &self.places) }
     /// How much is in it.
     pub fn counts(&self) -> Res<serde_json::Value> {
         let c = self.db()?;

@@ -77,3 +77,8 @@ pub fn space(folder: &std::path::Path) -> Option<(String, u64)> {
     let free = u64::from(s.f_bavail) * (s.f_frsize as u64);
     Some((std::fs::metadata(at).ok()?.dev().to_string(), free))
 }
+/// The folder that browsers save into.
+pub fn downloads() -> Option<PathBuf> { std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")).filter(|p| p.is_dir()) }
+/// Can this program open a window on the desktop? Comes with the Mac version.
+pub fn has_desktop() -> bool { false }
+pub fn show(_: &std::path::Path) -> bool { false }
