@@ -1,0 +1,22 @@
+# Throwaway. Never merged.
+name: Install time
+on:
+  push:
+    branches: ['ci/install-time']
+permissions:
+  contents: read
+jobs:
+  time:
+    name: Public line
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File probe.ps1
