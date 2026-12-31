@@ -6,6 +6,11 @@ export const wait = ms => new Promise(r => setTimeout(r, ms));
 export function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 export function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = d; return s; }   // d: only ever a drawing from this program
 export function button(cls, text, press, d) { const b = el('button', cls); b.type = 'button'; if (d) b.append(icon(d)); if (text) b.append(el('span', null, text)); b.onclick = press; return b; }
+// Money as an amount in the person's own currency and way of writing. Less than its smallest coin says so instead of 0.
+export function cash(n, cur) {
+  const how = c => new Intl.NumberFormat(undefined, { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }); let f; try { f = how(cur || 'USD'); } catch { f = how('USD'); }
+  const least = 10 ** -f.resolvedOptions().maximumFractionDigits; return n > 0 && n < least ? 'under ' + f.format(least) : f.format(+n || 0);
+}
 export const store = {
   get(k, or) { try { const v = localStorage.getItem('northstar.' + k); return v == null ? or : JSON.parse(v); } catch { return or; } },
   set(k, v) { try { localStorage.setItem('northstar.' + k, JSON.stringify(v)); } catch {} },

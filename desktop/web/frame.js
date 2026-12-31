@@ -179,7 +179,7 @@ function ready(anyway) {
   if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const m = performance.mark('northstar-ready'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight}`); }));   // tests\measure.js
 }
 look.start(() => api);
-activity.start({ go, act: k => { leave(); api?.act(k); }, inside: () => api });
+activity.start({ go, act: k => { if (k === 'cost' && OWN.manage) return go('manage', { at: 'power' }); leave(); api?.act(k); }, inside: () => api });
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {

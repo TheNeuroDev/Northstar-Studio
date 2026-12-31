@@ -10,6 +10,8 @@ const ALL = [
   () => import('manage-features'),   // Downloads (while there are any), Features
   () => import('manage-models'),
   () => import('manage-storage'),
+  () => import('manage-power'),
+  () => import('manage-remote'),
   () => import('manage-here'),       // This Northstar, Advanced
 ];
 

@@ -28,7 +28,12 @@ export function leave(n) {
   const t = ms(180), h = n.offsetHeight;
   if (!t || !h || !n.animate) { n.remove(); return Promise.resolve(); }
   const a = n.animate(calm() ? [{ opacity: 1 }, { opacity: 0 }] : [{ height: h + 'px', opacity: 1, overflow: 'hidden' }, { height: h + 'px', opacity: 0, overflow: 'hidden', offset: .45 }, { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }], { duration: t, easing: OUT, fill: 'forwards' });
-  return n.leaving = a.finished.catch(() => {}).then(() => n.remove());
+  const p = n.leaving = a.finished.catch(() => {}).then(() => { if (n.leaving === p) n.remove(); }); return p;
+}
+// There or not, for something that is kept: put() gives it its place. Turned around halfway, it stays.
+export function there(n, is, put) {
+  if (is === (n.isConnected && !n.leaving)) return; if (!is) return void leave(n);
+  n.leaving = null; n.inert = false; for (const a of n.getAnimations()) a.cancel(); put(); come(n);
 }
 // Words that change fade; a number just counts (motion-rules.md 9).
 export function words(n, text) {

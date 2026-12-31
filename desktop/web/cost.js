@@ -16,9 +16,11 @@ const Cost = (() => {
     cad: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     load: '<path d="M12 4v10M8 10l4 4 4-4M5 20h14"/>', idle: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
   };
-  const SUB = { create: 'Image', edit: 'Edit', upscale: 'Upscale', animate: 'Video', video: 'Video', voice: 'Voice', music: 'Song', clip: 'Clip' };
+  const SUB = { create: 'Image', edit: 'Edit', upscale: 'Upscale', animate: 'Video', video: 'Video', voice: 'Voice', music: 'Song', clip: 'Clip', cad: '3D model', mesh: '3D model' };
   let range = 'today', tab = 'studio', sum = null, det = null, detRange = null;
-  const money = c => { c = +c || 0; if (c >= 100) return '$' + (c / 100).toFixed(2); if (c >= 10) return c.toFixed(1) + '¢'; if (c >= 0.01) return c.toFixed(2) + '¢'; return c > 0 ? '<0.01¢' : '0¢'; };
+  // Cents, as the price file has them. Another currency than the dollar is written as that country writes it.
+  let cur = 'USD';
+  const money = c => { c = +c || 0; if (cur !== 'USD') try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, maximumFractionDigits: c > 0 && c < 1 ? 4 : undefined }).format(c / 100); } catch {} if (c >= 100) return '$' + (c / 100).toFixed(2); if (c >= 10) return c.toFixed(1) + '¢'; if (c >= 0.01) return c.toFixed(2) + '¢'; return c > 0 ? '<0.01¢' : '0¢'; };
   const energy = wh => { wh = +wh || 0; return wh >= 1000 ? (wh / 1000).toFixed(2) + ' kWh' : wh >= 10 ? Math.round(wh) + ' Wh' : wh.toFixed(1) + ' Wh'; };
   const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ICON.idle}</svg>`;
   const secs = s => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.max(1, s) + ' s';
@@ -55,7 +57,7 @@ const Cost = (() => {
   function onStatus(st) {
     live(st);
     const c = st && st.cost, pill = $('#costPill'); if (!pill) return;
-    pill.hidden = !c; if (!c) return;
+    pill.hidden = !c; if (!c) return; cur = c.currency || 'USD';
     const all = c.count === 'all';
     $('#costPillVal').textContent = money(all ? c.all_c : c.today_c);
     pill.classList.toggle('live', !!(st.busy > (st.waiting || 0) || (st.switching && st.switching.stage !== 'done')));
@@ -68,7 +70,7 @@ const Cost = (() => {
   function render() {
     for (const b of $$('#costRange button')) b.setAttribute('aria-pressed', b.dataset.r === range);
     if (!sum) { $('#costBig').textContent = '–'; $('#costSub').textContent = "Couldn't reach your computer."; return; }
-    const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {}, all = r.count === 'all';
+    const t = sum[range] || {}, p = sum.power || {}, r = sum.rate || {}, all = r.count === 'all'; cur = r.currency || 'USD';
     for (const b of $$('#costCount button')) b.setAttribute('aria-pressed', b.dataset.c === (all ? 'all' : 'work'));
     $('#costOn').checked = r.enabled !== false;
     // The engine room counts what the graphics card itself reports, and nothing else. The old way guesses the rest of the computer too.
@@ -94,11 +96,11 @@ const Cost = (() => {
       .map(([l, x]) => card && !all ? `<div><span>${l}</span><b>${esc(money(x.jobs_c))}</b><small>${esc(energy(x.jobs_wh))}</small></div>` : all ? `<div><span>${l}</span><b>${esc(money(x.cents))}</b><small>${esc(money(x.jobs_c))} work</small></div>`
         : `<div><span>${l}</span><b>${esc(money(x.jobs_c))}</b><small>${esc(money(x.cents))} with idle</small></div>`).join('');
     $('#costUtil').textContent = (r.utility || 'Rate').split(',')[0];
-    $('#costRateVal').textContent = (+r.total_c).toFixed(3) + '¢/kWh';
-    const inP = $('#ratePrice'); if (document.activeElement !== inP) inP.value = r.price_c;
+    $('#costRateVal').textContent = cur === 'USD' ? (+r.total_c).toFixed(3) + '¢/kWh' : money(r.total_c) + '/kWh'; $('#ratePrice').parentNode.firstChild.data = cur === 'USD' ? 'Price ¢/kWh' : `Price ${cur}/kWh`;
+    const inP = $('#ratePrice'); if (document.activeElement !== inP) inP.value = cur === 'USD' ? r.price_c : r.price_c / 100;
     const src = (r.sources || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">source ${i + 1}</a>`).join(', ');
-    $('#rateNote').innerHTML = `${esc([r.town, r.utility].filter(Boolean).join(': '))}. ${esc(r.price_c)}¢ per kWh: everything your bill charges per kWh, supply and delivery together. ` +
-      `Not sure? Your bill's total divided by the kWh you used, times 100 (for example $120 for 500 kWh is 24¢). ${+r.customer_charge ? `The $${esc(r.customer_charge)} monthly customer charge isn't counted. ` : ''}${src ? 'From ' + src + '. ' : ''}Changing the price re-prices all history. Tracking since ${esc(since)}.`;
+    $('#rateNote').innerHTML = `${esc([r.town, r.utility].filter(Boolean).join(': '))}. ${esc(cur === 'USD' ? r.price_c + '¢' : money(r.price_c))} per kWh: everything your bill charges per kWh, supply and delivery together. ` +
+      `Not sure? Your bill's total divided by the kWh you used, ${cur === 'USD' ? 'times 100 (for example $120 for 500 kWh is 24¢)' : 'for example 120 for 500 kWh is 0.24'}. ${+r.customer_charge ? `The $${esc(r.customer_charge)} monthly customer charge isn't counted. ` : ''}${src ? 'From ' + src + '. ' : ''}Changing the price re-prices all history. Tracking since ${esc(since)}.`;
     $('#powerNote').textContent = card ? `How it's measured: your graphics card${p.card ? ' (' + p.card + ')' : ''} reports its own power${p.w == null && p.doing ? ' (it reports nothing right now, so nothing is counted)' : ''}. ` +
       `The processor, the rest of the computer and the monitor aren't counted, so your computer costs more than this. What was counted before this change was partly estimated.`
       : `How it's measured: the GPU reports its own draw${p.gpu_measured ? '' : ' (not reading right now, using an estimate)'}` +
@@ -157,8 +159,8 @@ const Cost = (() => {
     });
     $('#rateSave').addEventListener('click', async () => {
       const s = parseFloat($('#ratePrice').value), btn = $('#rateSave');
-      if (!(s >= 0 && s <= 200)) { btn.textContent = 'Check the number'; setTimeout(() => btn.textContent = 'Save', 1800); return; }
-      try { sum = await post('/gw/energy/rate', { price_c: s }); btn.textContent = 'Saved'; render(); refreshStatus(); }
+      if (!(s >= 0 && (s <= 200 || cur !== 'USD'))) { btn.textContent = 'Check the number'; setTimeout(() => btn.textContent = 'Save', 1800); return; }
+      try { sum = await post('/gw/energy/rate', cur === 'USD' ? { price_c: s } : { price: s }); btn.textContent = 'Saved'; render(); refreshStatus(); }
       catch (e) { btn.textContent = 'Not saved'; }
       setTimeout(() => btn.textContent = 'Save', 1800);
     });
