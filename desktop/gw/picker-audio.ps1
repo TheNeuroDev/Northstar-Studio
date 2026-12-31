@@ -215,6 +215,7 @@ $AudioPickerScript = {
 
 # Is the engine there? (Install.cmd or tools\setup-audio.ps1 puts it in; the picker only chooses its model.)
 function AudioEngine-Ok($feature) {
+    if (Install-Pending $feature) { return $false }   # still being installed (gw\install.ps1)
     if ($feature -eq 'voice') { return [bool](Test-Path -LiteralPath "$Root\audio\voice\.venv\Scripts\python.exe") }
     return [bool](Test-Path -LiteralPath "$Root\audio\ace-step\.venv")
 }
@@ -326,7 +327,7 @@ function Handle-AudioPicker($ctx, $m, $path) {
     $c = $AudioPickCache[$feature]
     if (-not $p -or -not $c -or ((Get-Date) - $c.at).TotalHours -ge 24) { Send-Json $ctx 404 @{ error = 'That pick is out of date. Search again.' }; return $true }
     if (-not (AudioEngine-Ok $feature)) {
-        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
+        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this computer yet. Add it in setup's Your computer step (or run tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
     }
     $lang = [string]$data['language']; $langs = @($p.languages | Where-Object { $_ })
     if ($langs.Count) { if (-not $lang) { $lang = 'en' }; if ($lang -notin $langs) { Send-Json $ctx 400 @{ error = 'Choose one of the languages listed.' }; return $true } } else { $lang = '' }
