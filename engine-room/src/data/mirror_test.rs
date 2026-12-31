@@ -410,7 +410,8 @@ fn overlapping_saves_are_not_taken_for_another_program() {
     let say: Vec<String> = (0..40).map(|i| format!("{i}")).collect();
     std::thread::scope(|s| for n in 1..=say.len() {
         let (d, l) = (&d, &say[..n]);
-        s.spawn(move || { let t = chats::Turn::next(); d.save_chat_at(chat("c_overlap001", &l.iter().map(String::as_str).collect::<Vec<_>>()).to_string().as_bytes(), t).unwrap(); });
+        let t = chats::Turn::next(); // the moment it arrived: main.rs takes that before anything is done with it
+        s.spawn(move || { d.save_chat_at(chat("c_overlap001", &l.iter().map(String::as_str).collect::<Vec<_>>()).to_string().as_bytes(), t).unwrap(); });
         std::thread::sleep(std::time::Duration::from_millis(2));
     });
     d.write_old().unwrap();
