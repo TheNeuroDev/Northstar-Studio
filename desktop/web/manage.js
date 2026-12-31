@@ -16,6 +16,7 @@ const ALL = [
 export default async function make(box, { go, today }) {
   $('#manageCss').media = 'all';
   const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Parts of Manage'); inner.append(index, page); box.append(inner);
+  let at = '';   // which section the way through marks. Named before the sections are made: they may hide themselves at once
   const m = { go, today, info: await ask('/api/v1/manage'), parts: [], jump };
   for (const get of ALL) {
     let l; try { l = [(await get()).default].flat(); } catch (e) { console.error(e); l = [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A part of this page didn\'t open. Reload the page to try again.')) }]; }
@@ -26,7 +27,6 @@ export default async function make(box, { go, today }) {
     }
   }
   // The way through a long page, on wide windows only.
-  let at = '';
   function draw() {
     const l = m.parts.filter(p => !p.sec.hidden && p.title);
     index.replaceChildren(...l.map(p => { const b = button('', p.title, () => jump(p.id)); b.dataset.k = p.id; return b; })); mark(at, true);

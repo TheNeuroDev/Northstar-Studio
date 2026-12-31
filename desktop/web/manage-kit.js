@@ -96,7 +96,15 @@ export const note = t => el('p', 'note', t);
 
 /* ---------------- your computer ---------------- */
 // Its own sentence when it has one; the raw words only behind "Show details".
-export const wrong = (e, what = '') => { const own = e.status && e.data && e.data.error && !/exception|at line|hresult|0x8|\\w+Error:|stack/i.test(e.data.error); say(own ? e.data.error : what || 'That didn\'t work. Nothing was changed.', { kind: 'error', details: own && !e.data.details ? '' : (e.data && e.data.details) || e.message }); };
+const plain = e => e.status && e.data && e.data.error && !/exception|at line|hresult|0x8|\w+Error:|stack|null-valued|cannot (call|bind|index|convert)|not recognized as/i.test(e.data.error) ? e.data.error : '';
+export const wrong = (e, what = '') => { const own = plain(e); say(own || what || 'That didn\'t work. Nothing was changed.', { kind: 'error', details: own && !e.data.details ? '' : (e.data && e.data.details) || e.message }); };
+// In place of something that couldn't be read: what it is ("Your models"), whether the computer answered at all, and the way to try again.
+export function trouble(what, e, again) {
+  const n = el('div', 'trouble'), own = plain(e), raw = el('pre', 'raw', (e.data && e.data.details) || e.message), acts = el('div', 'mg-acts'); n.setAttribute('role', 'alert'); raw.hidden = true;
+  const more = button('small', 'Show details', () => { raw.hidden = !raw.hidden; more.lastChild.textContent = raw.hidden ? 'Show details' : 'Hide details'; more.setAttribute('aria-expanded', !raw.hidden); }); more.setAttribute('aria-expanded', 'false');
+  acts.append(button('btn', 'Try again', again)); if (!own || e.data.details) acts.append(more);
+  n.append(el('p', null, `${what} couldn't be read. ${own || (e.status ? 'Your computer answered, but something went wrong there.' : 'Your computer didn\'t answer in time.')}`), acts, raw); return n;
+}
 const BASE = '/api/v1/manage/';
 export const ask = (path, o) => get(path[0] === '/' ? path : BASE + path, { ms: 20000, ...o });
 export const post = (path, body = {}, o) => ask(path, { body, ...o });
