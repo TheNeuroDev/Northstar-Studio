@@ -107,7 +107,7 @@ Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
    irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex
    ```
 
-3. Click **Yes** when Windows asks for permission. The installer shows its plan, and nothing is installed until you press Enter there.
+3. Click **Yes** when Windows asks for permission. After a few seconds Northstar opens in your browser and the window closes. The rest is installed while you set it up and look around. The page shows how far it is, and you can leave out what you don't want.
 4. Say yes to a Northstar shortcut on your Desktop and Start menu. Northstar opens in your browser when the install is done: follow the welcome screen.
 
 The line downloads Northstar from this page, checks every file against GitHub's list and starts the installer. You can [read it first](get.ps1), and [what the check is worth](docs/INSTALL.md#the-install-line) is in the guide. Only paste lines like this from a page you trust.
