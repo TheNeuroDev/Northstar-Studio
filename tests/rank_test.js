@@ -113,4 +113,9 @@ const labels = fams.map(f => f.label);
 check(fams.filter(f => /^(image|edit)$/.test(f.feature)).every(f => f.about && !/\bGPUs?\b|\bsteps?\b|fine-tunes?|\b(larger|bigger|the small|than most)\b/i.test(f.about) && !labels.some(l => l !== f.label && !f.label.includes(l) && f.about.includes(l))),
   'image and edit descriptions use plain words and name no other model family');
 
+// "Stronger" is a comparison of two measured ratings: with only one of them there is nothing to compare.
+const L = (name, q, runs, b) => ({ name, params_b: b, quant: 'Q4_K_M', runs, quality: q, category: 'General', caps: [], date: '2026-10-01', repos: [], fit: 'good', run: 'gpu' });
+const cmp = llm([L('a/One-9B', undefined, 'well', 9), L('b/Two-27B', 99, 'slowly', 27)]);
+check(!cmp.some(p => p.role === 'strong') && llm([L('a/One-9B', 60, 'well', 9), L('b/Two-27B', 99, 'slowly', 27)]).length === 2, `nothing is called stronger without a rating to compare it with (${cmp.map(p => p.label)})`);
+
 console.log(fails ? `${fails} failed` : 'all ok'); process.exit(fails ? 1 : 0);

@@ -19,13 +19,13 @@ const DOWNLOADS = () => [
   D('d_stopped', 'Example Upscaler', 'stopped', { can: ['clear'] })];
 
 function make(o = {}) {
-  const S = { old: !!o.old, open: false, downloads: [], sent: [], asked: [], fail: null, n: 0, free: 214 * GB, tell: () => {}, installed: true };
+  const S = { old: !!o.old, open: false, downloads: [], sent: [], asked: [], fail: null, n: 0, free: 214 * GB, tell: () => {}, installed: true, weekly: false };
   S.models = [
-    chat('maker/Example-27B', 27, { quality: 90, runs: 'slowly', why: 'It needs 17.2 GB and 11.1 GB are free on the graphics card, so part of it runs from regular memory.', open: false, bytes: 16.8 * GB, run: 'cpu_offload', contexts: lengths(['Short', 16384, 25, 'slowly', 1], ['Medium', 32768, 50, 'no']) }),
-    chat('maker/Example-9B', 9, { quality: 84, runs: 'well', why: 'It needs 6.9 GB and 11.1 GB are free on the graphics card.', open: false, bytes: 5.6 * GB, caps: ['vision'], fit: 'perfect', contexts: lengths(['Short', 16384, 25, 'well'], ['Medium', 32768, 50, 'well', 1], ['Long', 131072, 200, 'slowly']) }),
-    chat('maker/Example-4B', 4, { quality: 70, runs: 'well', why: 'It needs 3.4 GB and 11.1 GB are free on the graphics card.', open: null, bytes: null, fit: 'perfect', contexts: lengths(['Long', 131072, 200, 'well', 1]) }),
-    chat('maker/Example-70B', 70, { quality: 95, runs: 'no', why: 'It needs 41 GB, more than the graphics card and the memory have together.', open: false, bytes: 41 * GB, fit: 'marginal', run: 'cpu_offload' }),
-    chat('fan/Example-9B-Uncensored', 9, { quality: 80, runs: 'well', why: 'It needs 6.9 GB and 11.1 GB are free on the graphics card.', open: true, bytes: 5.6 * GB, fit: 'perfect' })];
+    chat('maker/Example-27B', 27, { quality: 90, runs: 'slowly', why: 'It needs 17.2 GB and 11.1 GB are free on the graphics card, so part of it runs from regular memory.', open: false, run: 'cpu_offload', contexts: lengths(['Short', 16384, 25, 'slowly', 1], ['Medium', 32768, 50, 'no']) }),
+    chat('maker/Example-9B', 9, { quality: 84, runs: 'well', why: 'It needs 6.9 GB and 11.1 GB are free on the graphics card.', open: false, caps: ['vision'], fit: 'perfect', contexts: lengths(['Short', 16384, 25, 'well'], ['Medium', 32768, 50, 'well', 1], ['Long', 131072, 200, 'slowly']) }),
+    chat('maker/Example-4B', 4, { quality: 70, runs: 'well', why: 'It needs 3.4 GB and 11.1 GB are free on the graphics card.', open: null, fit: 'perfect', contexts: lengths(['Long', 131072, 200, 'well', 1]) }),
+    chat('maker/Example-70B', 70, { quality: 95, runs: 'no', why: 'It needs 41 GB, more than the graphics card and the memory have together.', open: false, fit: 'marginal', run: 'cpu_offload' }),
+    chat('fan/Example-9B-Uncensored', 9, { quality: 80, runs: 'well', why: 'It needs 6.9 GB and 11.1 GB are free on the graphics card.', open: true, fit: 'perfect' })];
   S.picks = {
     image: [pick('turbo', 'Example Turbo', 'Q8', 8.7 * GB, 10.2, { runs: 'well', why: 'Its largest part needs 7.9 GB and 11.1 GB are free on the graphics card.', open: false, about: 'Quick, photo-like pictures.', new: true }),
       pick('small', 'Example Turbo', 'Q4_K_M', 5.1 * GB, 6.1, { runs: 'well', why: 'Its largest part needs 4.8 GB and 11.1 GB are free on the graphics card.', open: null, about: 'Quick, photo-like pictures.' }),
@@ -51,13 +51,13 @@ function make(o = {}) {
       if (act[2] === 'clear') S.downloads = S.downloads.filter(x => x !== d); else { const [state, can] = acts[act[2]]; S.downloads = S.downloads.map(x => x === d ? { ...d, state, can, speed: null, left: null, trying: null } : x); }
       S.tell('downloads', S.live()); return [200, { ok: true }];
     }
-    if (p === '/gw/models/fit') return [200, Object.assign({ installed: S.installed, listed: '2026-12-28', weekly: false, system: { gpu: 'Example GPU', vram_gb: 12, ram_gb: 32 }, models: strip(S.models) }, S.old ? {} : { open_first: S.open })];
-    if (p === '/gw/models/hf') { const n = q.get('repo').split('/')[1].replace('-GGUF', ''); return [200, { repo: q.get('repo'), files: [{ path: n + '-Q4_K_M.gguf', bytes: 3 * GB }, { path: n + '-Q8_0.gguf', bytes: 5 * GB }, { path: 'mmproj-F16.gguf', bytes: GB / 2 }] }]; }
+    if (p === '/gw/models/fit') return [200, Object.assign({ installed: S.installed, listed: '2026-12-28', weekly: S.weekly, system: { gpu: 'Example GPU', vram_gb: 12, ram_gb: 32 }, models: strip(S.models) }, S.old ? {} : { open_first: S.open })];
+    if (p === '/gw/models/hf') { S.repo = q.get('repo'); const n = S.repo.split('/')[1].replace('-GGUF', ''); return [200, { repo: q.get('repo'), files: [...(S.parts ? [1, 2, 3].map(i => ({ path: `${n}-Q4_K_M-0000${i}-of-00003.gguf`, bytes: GB })) : [{ path: n + '-Q4_K_M.gguf', bytes: 3 * GB }]), { path: n + '-Q8_0.gguf', bytes: 5 * GB }, { path: 'mmproj-F16.gguf', bytes: GB / 2 }] }]; }
     if (p === '/gw/models/download') { const id = add(b.name.replace('.gguf', ''), { use: b.use || [] }); return [202, S.old ? { task: id } : { task: id, id }]; }
     if (p === '/gw/picker/install') { const x = Object.values(S.picks).flat().find(x => x.id === b.id), id = add(`${x.label} ${x.quant}`, { bytes: x.bytes }); return [202, Object.assign({ group: 'g', tasks: [id], label: x.label }, S.old ? {} : { id })]; }
     if (p === '/gw/picker') return [200, Object.assign({ source: 'huggingface', vram_gb: 12, free: S.free, skipped: [], families: [{ id: 'f', label: 'Example', ok: true }], picks: strip(S.picks[q.get('feature')] || []) }, S.old ? {} : { open_first: S.open })];
     if (p === '/gw/models/cancel') { S.downloads = S.downloads.filter(d => d.id !== b.task); return [200, { ok: true }]; }
-    if (p === '/gw/models') return [200, { llm: { dir: '', files: [{ path: 'Example-4B-Q4_K_M.gguf', bytes: 3 * GB, parts: 1, vision: false, complete: true, used: ['Chat'] }] }, image: { dir: '', folders: ['vae'], files: [] }, free: S.free, storage: [], engines: [], hf_token: true, downloads: S.downloads.map(oldTask) }];
+    if (p === '/gw/models') return [200, { llm: { dir: '', files: [{ path: 'Example-4B-Q4_K_M.gguf', bytes: 3 * GB, parts: 1, vision: false, complete: true, used: ['Chat'], ...(S.old ? {} : { runs: 'well', why: 'All of it fits on your graphics card.' }) }] }, image: { dir: '', folders: ['vae'], files: [] }, free: S.free, storage: [], engines: [], hf_token: true, downloads: S.downloads.map(oldTask) }];
     if (p === '/gw/setup') return [200, { first: false, gpu: 'Example GPU', vram_gb: 12, ram_gb: 32, free: S.free, ctx: 32768, cpu_moe: -1, appName: 'Northstar', accent: '', density: '', startView: 'studio', checks: [] }];
     if (p === '/gw/status') return [200, { engine: 'off', ready: false, llm: false, code: false, chat_model: 'Example', code_model: 'Example', busy: 0, tasks: 0, saved: 0, running: [], installed: {} }];
     if (p === '/gw/gallery') return [200, { items: [], count: 0 }];
