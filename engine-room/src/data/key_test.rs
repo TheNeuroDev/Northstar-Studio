@@ -335,6 +335,34 @@ fn a_key_file_with_dead_locks_does_not_hide_the_good_one() {
         assert!(h.read(FILES[0]) == h.read(FILES[1]) && !h.read(FILES[0]).contains("AAAA\""), "{bad}");
     }
 }
+/// The newer file has dead locks, and only it knows the code on the paper.
+#[test]
+fn a_code_that_only_the_dead_key_file_knows_is_kept() {
+    let h = home();
+    store(&h);
+    let p = h.places();
+    let older = h.read(FILES[1]);
+    let code = key::new_code(&p).unwrap();
+    assert!(key::confirm(&p, &code).unwrap());
+    elsewhere(&h);
+    h.write(FILES[1], &older);
+    assert_eq!(said(&h), Some(json!(SAID)));
+    elsewhere(&h);
+    assert!(key::recover(&p, &code).unwrap());
+    assert_eq!(said(&h), Some(json!(SAID)));
+}
+/// The second key file opens, but it belongs to another store: it is no help, and it is not written over the right one.
+#[test]
+fn a_second_key_file_of_another_store_does_not_count() {
+    let (h, other) = (home(), home());
+    store(&h);
+    store(&other);
+    elsewhere(&h);
+    h.write(FILES[1], other.read(FILES[0]));
+    let was = FILES.map(|f| h.read(f));
+    shut_out(&h);
+    assert_eq!(FILES.map(|f| h.read(f)), was);
+}
 /// A store from before the encryption has no key file, and nobody should look for one.
 #[test]
 fn a_readable_store_is_called_that() {

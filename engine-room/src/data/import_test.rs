@@ -59,10 +59,10 @@ fn a_thousand_chats_and_everything_else_come_over_and_are_the_same() {
     assert!(ok, "{text}");
     assert!(!h.0.join("Data").exists() && old(&h) == before && std::fs::read_dir(&h.0).unwrap().count() == 3, "a trial leaves nothing behind");
     // One that was ended in the middle left its folder. The next trial clears it, but no newer one and nothing of anybody else.
-    let left = ["Northstar-trial-1700000000000".to_string(), format!("Northstar-trial-{}", now() - 60_000), "Northstar-trial-mine".to_string()];
-    for f in &left { std::fs::create_dir_all(h.0.join(f).join("backups")).unwrap(); }
+    let left = ["Northstar-trial-1700000000000".to_string(), format!("Northstar-trial-{}", now() - 60_000), "Northstar-trial-mine".to_string(), "Northstar-trial-2".to_string(), "Northstar-trial-1600000000000".to_string()];
+    for f in &left { std::fs::create_dir_all(h.0.join(f).join("backups")).unwrap(); if !f.ends_with("1600000000000") { h.write(&format!("{f}/in-use"), ""); } }
     import::run(h.places(), true).unwrap();
-    assert_eq!(left.each_ref().map(|f| h.0.join(f).exists()), [false, true, true]);
+    assert_eq!(left.each_ref().map(|f| h.0.join(f).exists()), [false, true, true, true, true]);
     // The move.
     let t = std::time::Instant::now();
     let (text, ok) = import::run(h.places(), false).unwrap();
