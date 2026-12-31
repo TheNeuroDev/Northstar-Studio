@@ -1,0 +1,12 @@
+desktop-1-welcome.png
+desktop-2-pc.png
+desktop-2-pc-end.png
+desktop-2-pc-first.png
+desktop-2-pc-installing.png
+desktop-2-pc-remove.png
+desktop-2-pc-ticked.png
+desktop-2-pc-installing-end.png
+desktop-2-pc-remove-end.png
+desktop-3-model.png
+desktop-3-model-checking.png
+desktop-3-model-end.png

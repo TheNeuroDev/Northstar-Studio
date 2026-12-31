@@ -1,0 +1,2 @@
+phone-installing-chat.png
+phone-installing-studio.png

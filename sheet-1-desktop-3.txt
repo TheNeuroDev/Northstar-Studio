@@ -1,0 +1,10 @@
+desktop-4-prefs-size-tight.png
+desktop-4-prefs-size-spacious-end.png
+desktop-4-prefs-size-tight-end.png
+desktop-4-tailscale-shared.png
+desktop-4-tailscale-signin.png
+desktop-4-tailscale-shared-end.png
+desktop-4-tailscale-signin-end.png
+desktop-5-ready.png
+desktop-installing-chat.png
+desktop-installing-studio.png

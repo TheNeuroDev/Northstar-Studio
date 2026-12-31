@@ -1,0 +1,12 @@
+desktop-4-pings-sheet.png
+desktop-4-pings-quiet-off.png
+desktop-4-pings-quiet-on.png
+desktop-4-pings-quiet-off-end.png
+desktop-4-pings-quiet-on-end.png
+desktop-4-pings-sheet-end.png
+desktop-4-prefs-end.png
+desktop-4-prefs-off.png
+desktop-4-prefs-size.png
+desktop-4-prefs-off-end.png
+desktop-4-prefs-size-end.png
+desktop-4-prefs-size-spacious.png

@@ -1,0 +1,12 @@
+desktop-3-model-failed.png
+desktop-3-model-more-ways.png
+desktop-3b-studio.png
+desktop-3b-studio-closed.png
+desktop-3b-studio-end.png
+desktop-3b-studio-searching.png
+desktop-3c-studio-audio.png
+desktop-3c-studio-edit.png
+desktop-3c-studio-failed.png
+desktop-3c-studio-audio-end.png
+desktop-3c-studio-edit-end.png
+desktop-4-prefs.png
