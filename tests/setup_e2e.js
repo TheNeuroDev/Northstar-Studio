@@ -123,7 +123,7 @@ function gateway(S) {
     ok(/Welcome to Northstar/.test(await page.textContent('#wcTitle')) && !(await page.locator('.wc-body input.text-input').count()), `${sz}: the name is Northstar, with no box to change it`);
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     ok(S.set.accent === '#3b9dff' && await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--rose').includes('#3b9dff')), `${sz}: a color applies at once and is saved`);
-    ok(await page.isVisible('#welcome > .starfield') && await page.isVisible('.wc-hello .wc-sky') && await page.$eval('.wc-hello', b => getComputedStyle(b).textAlign) === 'center', `${sz}: the welcome step: star field behind, a constellation, text centered`);
+    ok(await page.isVisible('.ambient #sky') && await page.$eval('.shell', n => getComputedStyle(n).visibility) === 'hidden' && await page.isVisible('.wc-hello .wc-sky') && await page.$eval('.wc-hello', b => getComputedStyle(b).textAlign) === 'center', `${sz}: the welcome step: the space behind and nothing of the page, a constellation, text centered`);
     ok(await page.$$eval('.wc-colors .wc-color', bs => bs.slice(0, 5).every(b => /gradient/.test(getComputedStyle(b).backgroundImage))) && (await page.locator('.wc-own').count()) === 1, `${sz}: every color is a gradient, and the last one (a rainbow) picks your own`);
     await page.locator('.wc-own input').evaluate(i => { i.value = '#12ab34'; i.dispatchEvent(new Event('change')); }); await page.waitForTimeout(200);
     ok(S.set.accent === '#12ab34' && await page.$eval('.wc-own', o => o.classList.contains('on')), `${sz}: your own color is saved and marked`);

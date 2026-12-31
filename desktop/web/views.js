@@ -64,6 +64,7 @@ function applyView(v) {
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
   requestAnimationFrame(setTopH);
+  if (typeof Entrance !== 'undefined') Entrance.look(VIEWS.indexOf(v));   // the sections lie beside each other in the space: you move sideways
   if (v === 'chat') V.data = Chat.show();   // V.data: the view's own list is in (main.js waits for it before the loading screen goes)
   if (v === 'code') { V.data = Code.load(); VoiceControl.tick(); }
   if (v === 'studio') { layoutStage(); window.scrollTo({ top: 0 }); }
