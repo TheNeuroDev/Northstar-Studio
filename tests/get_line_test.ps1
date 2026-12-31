@@ -160,17 +160,18 @@ Check 'and it didn''t come another way: far less was received than the smallest 
 $set = Invoke-RestMethod "$url/gw/setup"
 Check 'every part says what it would download, and has nothing here yet' (-not @($set.checks | Where-Object { $_.ok -or $_.get -lt 1e8 }).Count); "    $(@($set.checks | ForEach-Object { "$($_.key) $([Math]::Round($_.get / 1e9, 2)) GB" }) -join ', ')"
 $a = Ask '/gw/use' @{ engine = 'llm' }; Check 'Chat says that it isn''t added yet' ($a.code -eq 503 -and $a.said -match 'added yet'); "    $($a.said)"
-# Next, with Chat ticked.
-$a = Ask '/gw/install' @{ key = 'llm'; do = 'add' }; $null = Wait-For { (Sources).Count } 60
-Check 'Next brings what was ticked and nothing else (and this test sees where it comes from)' ($a.code -eq 200 -and (Sources).Count -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $((Sources) -join ', ')"
-Stop-Process -Id $watch.Id -Force
-$a = Ask '/gw/use' @{ engine = 'llm' }
-Check 'using Chat before its engine is there waits instead of failing' ($a.code -eq 409 -and $a.said -match '"installing"' -and $a.said -match '"part":"llm"'); "    $($a.said)"
-# The internet goes away in the middle of the download, for curl.exe alone (this test needs it).
+# The internet goes away in the middle of the download, for curl.exe alone (this test needs it). These computers fetch the
+# whole file in a second or two, so it is cut as soon as the file on the disk grows.
 $null = New-NetFirewallRule -DisplayName 'ns-cut' -Direction Outbound -Program "$env:SystemRoot\System32\curl.exe" -Action Block -Enabled False
-$mid = Wait-For { $x = St 'llm'; $x.done -gt 5MB -and $x.done -lt $x.total } 120
+function Grown { foreach ($f in [IO.Directory]::GetFiles("$eng\install\download")) { try { $o = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete'); try { if ($o.Length -gt 2MB) { return $true } } finally { $o.Dispose() } } catch {} }; return $false }
+# Next, with Chat ticked.
+$a = Ask '/gw/install' @{ key = 'llm'; do = 'add' }; $u = Ask '/gw/use' @{ engine = 'llm' }
+$mid = $false; $w = [Diagnostics.Stopwatch]::StartNew(); while (-not $mid -and $w.Elapsed.TotalSeconds -lt 120) { if (Test-Path "$eng\install\download") { $mid = Grown }; if (-not $mid) { Start-Sleep -Milliseconds 20 } }
 Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled True; $x = St 'llm'; "    cut at: $($x | ConvertTo-Json -Compress)"
 $cut = Wait-For { (St 'llm').state -ne 'running' } 600; $x = St 'llm'; "    then: $($x | ConvertTo-Json -Compress)"
+Check 'using Chat before its engine is there waits instead of failing' ($u.code -eq 409 -and $u.said -match '"installing"' -and $u.said -match '"part":"llm"'); "    $($u.said)"
+Check 'Next brings what was ticked and nothing else (and this test sees where it comes from)' ($a.code -eq 200 -and (Sources).Count -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $((Sources) -join ', ')"
+Stop-Process -Id $watch.Id -Force
 $part = @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)[0]
 Check 'a download that is cut off ends as failed, in plain words, and keeps what it has' ($mid -and $cut -and $x.state -eq 'failed' -and $x.error -match 'cut off|could not be reached' -and $part.Length -gt 1MB)
 $null = Wait-For { $script:b = @((Invoke-RestMethod "$url/gw/status").install.parts | Where-Object { $_.key -eq 'llm' })[0]; $b.state -eq 'failed' } 15   # it looks every 1.5 s
