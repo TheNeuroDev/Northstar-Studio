@@ -3,7 +3,10 @@ on:
   push:
     branches: ['ci/space-pictures']
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: space-pictures
+  cancel-in-progress: true
 jobs:
   look:
     runs-on: windows-latest
@@ -11,25 +14,37 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        t: [page_start_e2e.js --shots, setup_e2e.js]
+        n: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - shell: pwsh
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'e2e'; New-Item -ItemType Directory -Force -Path $d | Out-Null
-          npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
+          npm install --prefix $d playwright-core@1 jsdom@26 typescript@5 bun@1 --no-audit --no-fund --loglevel=error
           "NODE_PATH=$d\node_modules" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BUN=$d\node_modules\bun\bin\bun.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           New-Item -ItemType Directory -Force tests\shots | Out-Null
-          "SHOTS=$PWD\tests\shots" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - shell: pwsh
-        run: node tests/${{ matrix.t }}
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: shots-${{ strategy.job-index }}
-          path: tests/shots
+      - if: matrix.n < 2
+        shell: pwsh
+        run: |
+          $env:SHOTS = "$PWD\tests\shots"
+          if (${{ matrix.n }} -eq 0) { node tests/page_start_e2e.js --shots } else { node tests/setup_e2e.js }; $bad = $LASTEXITCODE
+          python -m pip install --quiet pillow
+          python tests/sheet.py tests/shots sheet-${{ matrix.n }}
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git checkout --orphan ci/space-sheets-${{ matrix.n }} 2>&1 | Out-Null; git rm -r -q --cached . ; git add -f sheet-${{ matrix.n }}*; git commit -q -m sheets; git push -q -f origin ci/space-sheets-${{ matrix.n }}
+          exit $bad
+      - if: matrix.n >= 2
+        shell: pwsh
+        run: |
+          $all = (Get-ChildItem tests -File | Where-Object { $_.Name -in ([regex]::Matches((Get-Content tests\run.ps1 -Raw), '\|([a-z_0-9]+\.js)''') | ForEach-Object { $_.Groups[1].Value }) -and $_.Name -notin 'page_start_e2e.js', 'setup_e2e.js', 'cad_mesh_e2e.js' }).Name | Sort-Object
+          $bad = @(); $i = 0
+          foreach ($t in $all) { if (($i++ % 4) + 2 -ne ${{ matrix.n }}) { continue }; $s = Get-Date; node "tests/$t"; $c = $LASTEXITCODE; Write-Host "== RESULT $t $c $([int]((Get-Date) - $s).TotalSeconds)s"; if ($c) { $bad += $t } }
+          if (${{ matrix.n }} -eq 2) { node tests/measure_test.js; Write-Host "== RESULT measure_test.js $LASTEXITCODE" ; if ($LASTEXITCODE) { $bad += 'measure' } }
+          Write-Host "== BAD $($bad -join ' ')"; if ($bad) { exit 1 }
