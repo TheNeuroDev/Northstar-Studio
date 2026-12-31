@@ -21,6 +21,16 @@ defaults:
     working-directory: engine-room
 
 jobs:
+  probe:   # TEMPORARY, gone before this is ready
+    name: Probe (key before sign-in)
+    runs-on: windows-latest
+    defaults: { run: { working-directory: . } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\key_probe.ps1; exit 0
+
   build:
     name: Build and test (${{ matrix.name }})
     strategy:

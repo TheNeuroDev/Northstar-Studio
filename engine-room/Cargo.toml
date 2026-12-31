@@ -20,7 +20,7 @@ sha2 = "0.11"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] } # what is kept comes back exactly: the order of its fields, every digit
 getrandom = "0.4"
 if-addrs = "0.16"
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 base64 = "0.22"
 
 [target.'cfg(windows)'.dependencies]
