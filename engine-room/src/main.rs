@@ -23,7 +23,6 @@ mod page;
 mod pass;
 mod platform;
 mod seal;
-mod session;
 mod settings;
 
 use access::{Ask, Caller};
@@ -138,12 +137,12 @@ fn args() -> Result<Args, String> {
     Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data })
 }
 
-enum Do { Check, Old, Import(bool), Copy(PathBuf), Code, Recover, Locks, Unlock(u16), Out(String, PathBuf) }
+enum Do { Check, Old, Import(bool), Copy(PathBuf), Code, Recover, Locks, Out(String, PathBuf) }
 /// `northstar data ...`: for a person or a script.
 fn data_command() -> ExitCode {
     let mut a: Vec<String> = std::env::args().skip(2).collect();
     let root = a.iter().position(|x| x == "--root").and_then(|i| { a.remove(i); (i < a.len()).then(|| a.remove(i)) });
-    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), ["recovery-code"] => Some(Do::Code), ["recover"] => Some(Do::Recover), ["locks"] => Some(Do::Locks), ["unlock", port] => port.parse().ok().map(Do::Unlock), ["take-out", file, to] => Some(Do::Out(file.replace('\\', "/"), to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>\n       northstar data locks | recovery-code | recover | take-out <file> <to> --root <Northstar's Engine folder>"); return ExitCode::from(2) };
+    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), ["recovery-code"] => Some(Do::Code), ["recover"] => Some(Do::Recover), ["locks"] => Some(Do::Locks), ["take-out", file, to] => Some(Do::Out(file.replace('\\', "/"), to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>\n       northstar data locks | recovery-code | recover | take-out <file> <to> --root <Northstar's Engine folder>"); return ExitCode::from(2) };
     let settings = settings::Settings::new(root.into());
     // The old gateway looks at the same paths.json, so a slip in it is mended before it takes over.
     let mended = if matches!(what, Do::Old) { settings.mend_paths() } else { Ok(None) };
@@ -153,7 +152,6 @@ fn data_command() -> ExitCode {
         Do::Copy(to) => data::import::copy_to(places, &to),
         Do::Old => { let (text, back) = data::import::way_back(places); println!("{text}"); return ExitCode::from(match back { data::import::Back::Current => 0, data::import::Back::Owed => 1, data::import::Back::NoStore => 3 }); }
         Do::Locks => locks(&places).map(|t| (t.trim_end().to_string(), true)),
-        Do::Unlock(port) => session::answer(&places, port).map(|()| (String::new(), true)).map_err(data::Fault), // tools\ask-session.ps1
         Do::Code => recovery_code(&places),
         Do::Recover => recover(&places),
         Do::Out(file, to) => data::Data::open(places).and_then(|d| { let b = d.take_out(&file)?; data::at(&to, std::fs::File::create_new(&to).and_then(|mut f| std::io::Write::write_all(&mut f, &b)))?; Ok((format!("A readable copy is in {}.", to.display()), true)) }),
@@ -212,21 +210,16 @@ fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, St
     let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
     let places = match s.places() { Ok(p) => p, Err(e) => return if wanted { no(&e) } else { Err(e) } };
     if wanted && !places.data.join("northstar.db").exists() && !places.data.join("backups").exists() { return no(&"your data has not been moved into the store yet (northstar data import)"); }
-    let mut said = Vec::new();
     match &a.data {
         Some(to) => { log::line(&format!("a test copy with its own data in {}", to.display())); open(places.copy(to)).map(Some).map_err(|e| e.0) }
-        None => match open(places).or_else(|e| {
-            // Signed in, and locked all the same: the security chip has no key, and what Windows keeps opens only in the user's own session.
-            if !data::key::is_locked(&e) || platform::sign_ins().is_empty() { return Err(e); }
-            match session::ask(&s.root) { Ok(n) => { said = n; log::line("your own session opened the store's key"); open(s.places().map_err(data::Fault)?) } Err(w) => { log::line(&format!("your own session was asked for the store's key: {w}")); Err(e) } }
-        }) {
-            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); for m in mended.into_iter().chain(said) { d.notice(m); } Ok(Some(d)) }
+        None => match open(places) {
+            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); if let Some(m) = mended { d.notice(m); } Ok(Some(d)) }
             Err(e) => { if data::key::is_locked(&e) { tokio::spawn(after_sign_in(s.root.clone())); } no(&e) }
         },
     }
 }
-/// The key is with Windows' own keeping only, and nobody has signed in yet. The store is opened at a start, so after the sign-in
-/// Northstar's task starts once more, and asks that session for the key (session.rs). Once for each time that this account signs in, and never for one that was there
+/// The key is with Windows' own keeping only, and nobody has signed in yet. A program that was started before can't open it even
+/// afterwards, so Northstar's task has to start once more. Once for each time that this account signs in, and never for one that was there
 /// already: if it is locked all the same, starting again helps nothing.
 async fn after_sign_in(root: PathBuf) {
     let look = || async { tokio::task::spawn_blocking(platform::sign_ins).await.unwrap_or_default() };
@@ -239,19 +232,14 @@ async fn after_sign_in(root: PathBuf) {
     if let Err(e) = gateway::start_again(&root) { log::line(&format!("Northstar could not start again: {e}")); }
 }
 /// Old files that could not be written at once, and once a day what is due.
-async fn look_after(d: Arc<data::Data>, root: Option<PathBuf>) {
+async fn look_after(d: Arc<data::Data>) {
     let mut minutes = 0u32;
     loop {
         tokio::time::sleep(Duration::from_secs(60)).await;
         minutes += 1;
-        let (d, root) = (d.clone(), root.clone());
+        let d = d.clone();
         let (day, first) = (minutes.is_multiple_of(1440), minutes == 1);
-        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || { if day { d.daily() } else { d.write_old() }?; if !day && !first { return Ok::<(), data::Fault>(()); }
-            d.upkeep(false)?;
-            // Windows' own lock is looked after where it opens. A computer with a chip would else notice too late that it doesn't.
-            if let Some(root) = root && data::key::wants_session(&d.places) && !platform::sign_ins().is_empty() { match session::ask(&root) { Ok(n) => for n in n { d.notice(n); }, Err(e) => log::line(&format!("your own session was asked to look after the store's key: {e}")) } }
-            Ok(())
-        }).await { log::line(&format!("the store: {e}")); }
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || { if day { d.daily() } else { d.write_old() }?; if day || first { d.upkeep(!cfg!(windows) || !platform::sign_ins().is_empty()) } else { Ok(()) } }).await { log::line(&format!("the store: {e}")); }
     }
 }
 async fn run(a: Args) -> Result<(), String> {
@@ -280,7 +268,7 @@ async fn run(a: Args) -> Result<(), String> {
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
-    if let Some(d) = door.data.clone() { tokio::spawn(look_after(d, a.data.is_none().then(|| a.root.clone()))); }
+    if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
     settings::refresh_owner(&door.settings).await; // before the first request
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());

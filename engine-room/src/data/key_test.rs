@@ -206,13 +206,12 @@ fn a_missing_or_dead_lock_is_made_again() {
     // It runs, and then the lock is of no use any more: a cleared chip, a new password from an administrator.
     elsewhere(&h);
     let of = |h: &Home, kind: &str| file(h, FILES[0])["locks"].as_array().unwrap().iter().filter(|l| l["kind"] == kind).count();
-    let (own, before) = (crate::platform::keep::KEEPERS.iter().filter(|k| k.session).map(|k| k.kind).collect::<Vec<_>>(), file(&h, FILES[0]));
-    if !own.is_empty() { // what only opens with a sign-in is not made by the task, which has none
+    let (own, before) = (crate::platform::keep::KEEPERS.iter().filter(|k| k.sign_in).map(|k| k.kind).collect::<Vec<_>>(), file(&h, FILES[0]));
+    if !own.is_empty() { // before the sign-in a good one doesn't open either
         d.upkeep(false).unwrap();
-        assert!(own.iter().all(|k| of(&h, k) == before["locks"].as_array().unwrap().iter().filter(|l| l["kind"] == *k).count()) && key::wants_session(&h.places()));
+        assert!(own.iter().all(|k| of(&h, k) == before["locks"].as_array().unwrap().iter().filter(|l| l["kind"] == *k).count()));
     }
     d.upkeep(true).unwrap();
-    assert!(!key::wants_session(&h.places()));
     assert!(d.notices().len() == n && d.notices()[0].contains("Nothing is lost"), "{:?}", d.notices());
     d.upkeep(true).unwrap();
     assert_eq!(d.notices().len(), n);

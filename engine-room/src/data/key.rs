@@ -23,17 +23,6 @@ const LOCKED: &str = "The store is locked. ";
 /// No I, L, O or U: they look like 1, 0 and V.
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// The key as the user's own session gave it (session.rs). Only in memory, as long as this program runs.
-static GIVEN: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
-pub fn give(raw: [u8; 32]) { let _ = GIVEN.set(raw); }
-/// For that session's part: the key itself, when this account can open it there, and what `upkeep` says. A lock that no longer works is
-/// made again on the way.
-pub fn in_session(p: &Places) -> Res<([u8; 32], Vec<String>)> { let k = get(p)?; let n = upkeep(p, &k, true).unwrap_or_else(|e| vec![format!("The locks of the store's key could not be looked after: {e}")]); Ok((k.raw, n)) }
-/// Is there a lock that only the user's own session can look after, and that doesn't open here?
-pub fn wants_session(p: &Places) -> bool {
-    files(p).ok().and_then(|l| l.into_iter().next()).is_some_and(|v| KEEPERS.iter().any(|s| s.session && !locks(&v).iter().filter(|l| kind(l) == s.kind).take(s.keep).any(|l| sealed(l).and_then(|b| (s.open)(&b).ok()).is_some_and(|b| right(&v, b).is_some()))))
-}
-
 pub fn is_locked(f: &Fault) -> bool { f.0.starts_with(LOCKED) }
 
 pub struct Key { raw: [u8; 32], database: [u8; 32], files: [u8; 32], names: [u8; 32], id: [u8; 16] }
@@ -97,7 +86,6 @@ fn by_system(v: &Value) -> Result<Key, String> {
     for k in KEEPERS { for l in locks(v).iter().filter(|l| kind(l) == k.kind).take(k.keep) {
         match sealed(l).ok_or_else(|| "it is broken".to_string()).and_then(|b| (k.open)(&b)) { Ok(b) => match right(v, b) { Some(k) => return Ok(k), None => why.push(format!("{}: another key", k.kind)) }, Err(e) => why.push(format!("{}: {e}", k.kind)) }
     } }
-    if let Some(k) = GIVEN.get().and_then(|k| right(v, k.to_vec())) { return Ok(k); }
     Err(if why.is_empty() { "there is no lock of this system".into() } else { why.join("; ") })
 }
 /// Writes both key files, and reads each one back. The first is good before the second is touched.
@@ -109,9 +97,9 @@ fn write(p: &Places, v: &Value) -> Res<()> {
 /// A lock of each kind that the system can give now and that doesn't open the key yet. Each one is tried before it counts. The kinds
 /// that are new, and whether there was one before that has stopped working. Older ones stay behind it: this folder may have been on
 /// another computer, and may go back there.
-fn lock_here(v: &mut Value, k: &Key, session: bool) -> Vec<(&'static str, bool)> {
+fn lock_here(v: &mut Value, k: &Key, signed_in: bool) -> Vec<(&'static str, bool)> {
     let (mut new, mut say) = (Vec::new(), Vec::new());
-    for s in KEEPERS.iter().filter(|s| session || !s.session) {
+    for s in KEEPERS.iter().filter(|s| signed_in || !s.sign_in) {
         let mut old = locks(v).iter().filter(|l| kind(l) == s.kind).take(s.keep).peekable();
         let had = old.peek().is_some();
         if old.any(|l| sealed(l).and_then(|b| (s.open)(&b).ok()).is_some_and(|b| b == k.raw)) { continue; }
@@ -157,12 +145,12 @@ fn new(p: &Places) -> Res<Key> {
 }
 /// Soon after a start and once a day: a lock that the system couldn't give before, or that has stopped working. What a person should know
 /// about it. Nothing is lost by any of this: the key was open when it is called.
-/// `session`: this is the user's own session, not the task.
-pub fn upkeep(p: &Places, k: &Key, session: bool) -> Res<Vec<String>> {
+/// `signed_in`: whether the user is, at this computer. Before that Windows would refuse a good lock of its own.
+pub fn upkeep(p: &Places, k: &Key, signed_in: bool) -> Res<Vec<String>> {
     let _one = alone(p)?;
     let Some(mut v) = files(p)?.into_iter().next() else { return Ok(vec!["The key file of the store is gone from the disk. Northstar has the key open and works on. Restart it only after a copy of northstar.key is back in its place.".into()]) };
     if right(&v, k.raw.to_vec()).is_none() { return Ok(Vec::new()); }
-    let new = lock_here(&mut v, k, session);
+    let new = lock_here(&mut v, k, signed_in);
     if !new.is_empty() { write(p, &v)?; }
     Ok(new.iter().filter(|(_, had)| *had).map(|(kind, _)| match *kind {
         "chip" => "The computer's security chip no longer had Northstar's key: it was cleared, updated or replaced. It has it again. Nothing is lost.",

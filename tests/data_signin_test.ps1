@@ -36,28 +36,27 @@ function Last { return "$(Get-Content "$dir\asked.txt" -Tail 1 -ErrorAction Sile
 try {
     Register-ScheduledTask 'ns-set' -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File $dir\set.ps1") -User $u -Password $plain -RunLevel Highest | Out-Null
     Start-ScheduledTask 'ns-set'; $s = Until 60 { Test-Path "$dir\set.txt" }
-    Say ($s -and (Get-Content "$dir\moved.txt" -Raw) -match 'code 0') 'the data is in the store' (Get-Content "$dir\moved.txt" -Raw -ErrorAction SilentlyContinue)
+    Say ($null -ne $s -and (Get-Content "$dir\moved.txt" -Raw) -match 'code 0') 'the data is in the store' (Get-Content "$dir\moved.txt" -Raw -ErrorAction SilentlyContinue)
     # Windows remembers a sign-in for a while after it is over. After a restart of the computer it knows nothing of it, so wait for that.
     $s = Until 240 { Remove-Item "$dir\looked.txt" -ErrorAction SilentlyContinue; Start-ScheduledTask 'ns-look'; $null = Until 20 { Test-Path "$dir\looked.txt" }; Start-Sleep 5; "$(Get-Content "$dir\looked.txt" -Raw -ErrorAction SilentlyContinue)" -match 'windows: no' }
     Say ($null -ne $s) "Windows has forgotten that sign-in, after $s seconds" "$(Get-Content "$dir\looked.txt" -Raw -ErrorAction SilentlyContinue)"
     Start-ScheduledTask 'Northstar Gateway'; Start-ScheduledTask 'ns-ask'
     $s = Until 90 { (Last) -match 'c_signin0001' }
-    Say ($s -and (Last) -match 'The store is locked' -and (Last) -match 'opens it by itself after that') "before the sign-in it says that the store is locked, and shows the chats from the old files" (Last)
+    Say ($null -ne $s -and (Last) -match 'The store is locked' -and (Last) -match 'opens it by itself after that') "before the sign-in it says that the store is locked, and shows the chats from the old files" (Last)
     Start-Sleep 12; Say ((Last) -match 'The store is locked') 'and it doesn''t start again for nothing' (Last)
     # A real sign-in, with a desktop: a remote one from this computer to itself.
     Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0; Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' UserAuthentication 0; Start-Service TermService
     New-Item 'HKCU:\Software\Microsoft\Terminal Server Client' -Force | Out-Null; Set-ItemProperty 'HKCU:\Software\Microsoft\Terminal Server Client' AuthenticationLevelOverride 0
     Add-LocalGroupMember -SID 'S-1-5-32-555' -Member $u -ErrorAction SilentlyContinue; cmdkey /generic:TERMSRV/127.0.0.2 /user:$u /pass:$plain | Out-Null
     $p = Start-Process mstsc.exe '/v:127.0.0.2 /w:800 /h:600' -PassThru
-    $s = Until 120 { (Session) }; Say $s 'the account signs in to a desktop' "$(quser 2>&1)"
+    $s = Until 120 { (Session) }; Say ($null -ne $s) 'the account signs in to a desktop' "$(quser 2>&1)"
     $s = Until 120 { (Last) -match '"store":null' -and (Last) -match '"chats": ?1' }
-    Say $s "after the sign-in the store is open, $s seconds later, with nobody pressing anything" (Last)
+    Say ($null -ne $s) "after the sign-in the store is open, $s seconds later, with nobody pressing anything" (Last)
     Start-Sleep 15; Say ((Last) -match '"store":null') 'and it stays that way' (Last)
-    Say (-not (Get-ScheduledTask 'Northstar Key' -ErrorAction SilentlyContinue)) 'the task that asked for the key is gone again'
     Stop-Process $p -Force; Start-Sleep 5; Again
-    $s = Until 60 { (Last) -match '"store":null' }; Say $s "it opens at a start while the desktop is signed in but nobody looks at it, after $s seconds" (Last)
+    $s = Until 60 { (Last) -match '"store":null' }; Say ($null -ne $s) "it opens at a start while the desktop is signed in but nobody looks at it, after $s seconds" (Last)
     logoff (Session); Start-Sleep 8; Say ((Last) -match '"store":null') 'signing out closes nothing' (Last); Again
-    $s = Until 90 { (Last) -match 'c_signin0001' }; Say $s 'and a start after that shows the chats, from the store or from the old files' (Last)
+    $s = Until 90 { (Last) -match 'c_signin0001' }; Say ($null -ne $s) 'and a start after that shows the chats, from the store or from the old files' (Last)
     Say (-not (Get-ChildItem "$dir\Data" -Filter '*damaged*')) 'nothing was put aside'
 } finally {
     if ($bad) { quser; Get-Content "$root\logs\front-door.log" -Tail 40 -ErrorAction SilentlyContinue; Get-Content "$dir\asked.txt" -Tail 5 -ErrorAction SilentlyContinue }
