@@ -136,12 +136,17 @@ pub fn get(p: &Places) -> Res<Key> {
     // Either file will do: the locks in one of them can be broken although it can be read.
     let mut why = None;
     let open = l.iter().filter(|v| v.get("id") == first.get("id")).find_map(|v| match by_system(v) { Ok(k) => Some((v, k)), Err(e) => { why.get_or_insert(e); None } });
-    let (v, k) = open.ok_or_else(|| why.unwrap_or_default()).map_err(|e| Fault(format!("{LOCKED}Its key can't be opened by this account right now ({e}). Before you have signed in to this computer that is normal on one without a security chip: Northstar opens it by itself after that. On another computer, or after Windows was reset, your recovery code opens it: northstar data recover")))?;
-    let b = serde_json::to_vec_pretty(v).map_err(|e| Fault(e.to_string()))?;
+    let (v, k) = open.map(|(v, k)| {
+        // The file that can't be opened may be the newer one: a recovery code that only it knows is not lost.
+        let mut v = v.clone();
+        if v != *first && let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { for x in locks(first).iter().filter(|x| kind(x) == RECOVERY) { if !l.contains(x) { l.push(x.clone()); } } }
+        (v, k)
+    }).ok_or_else(|| why.unwrap_or_default()).map_err(|e| Fault(format!("{LOCKED}Its key can't be opened by this account right now ({e}). Before you have signed in to this computer that is normal on one without a security chip: Northstar opens it by itself after that. On another computer, or after Windows was reset, your recovery code opens it: northstar data recover")))?;
+    let b = serde_json::to_vec_pretty(&v).map_err(|e| Fault(e.to_string()))?;
     let mut same = true;
     for f in both(p) { same &= read_file(&f).ok().flatten().as_deref() == Some(&b); }
     // The key is open: a copy that can't be written now is no reason to stay closed.
-    if !same && let Err(e) = write(p, v) { log::line(&format!("the two key files are not the same yet: {e}")); }
+    if !same && let Err(e) = write(p, &v) { log::line(&format!("the two key files are not the same yet: {e}")); }
     Ok(k)
 }
 fn blank(k: &Key) -> Value { json!({ "about": "The key of Northstar's store, sealed. Keep this file with the database: without it nothing in there can be read.", "version": 1, "id": hex(&k.id), "locks": [] }) }
@@ -166,7 +171,7 @@ pub fn upkeep(p: &Places, k: &Key, signed_in: bool) -> Res<Vec<String>> {
         let mut v = blank(k);
         if whose(k, &p.db())? != Whose::Ours || lock_here(&mut v, k, signed_in).is_empty() { return Ok(vec!["The key file of the store is gone from the disk. Northstar has the key open and works on. Restart it only after a copy of northstar.key is back in its place.".into()]); }
         write(p, &v)?;
-        return Ok(vec!["The key file of the store was gone from the disk. Northstar wrote it again, and nothing is lost. The recovery code on your paper opens nothing any more: make a new recovery code.".into()]);
+        return Ok(vec!["The key file of the store was gone from the disk. Northstar wrote it again, and nothing is lost. The recovery code on your paper no longer opens the store on this computer, only copies of its folder that were made before now: make a new recovery code, then a new copy, then throw the old paper away.".into()]);
     };
     if right(&v, k.raw.to_vec()).is_none() { return Ok(Vec::new()); }
     let new = lock_here(&mut v, k, signed_in);
