@@ -79,7 +79,7 @@ const Setup = (() => {
   // the names of the later steps wait for it too.
   function sum() {
     const on = picks(), n = on.length, bytes = on.reduce((t, c) => t + c.get, 0), line = $('#wcSum');
-    $('#wcNext').textContent = n ? 'Next · Download ' + Install.gb(bytes) : 'Next';
+    $('#wcNext').textContent = n ? 'Next · ' + Install.gb(bytes) : 'Next';
     for (const b of $$('.wc-steps button', box)) b.disabled = n > 0 && +b.dataset.step > PC;
     if (line) line.textContent = n ? `${n} ticked: ${Install.gb(bytes)} to download when you press Next, one after the other while you go on. Their models come on top: you pick those next.` : 'Nothing is ticked, so nothing is downloaded. You can add a feature later too, in Manage > Add or remove features.';
   }

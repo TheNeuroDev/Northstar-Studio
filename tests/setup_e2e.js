@@ -148,7 +148,8 @@ function gateway(S) {
     // Installed while setup is open (gw\\install.ps1): one part at a time, real numbers only, leave out, a failure and trying again.
     const tick = k => page.locator(`[data-part="${k}"] .wc-tick`).click(), nextSays = () => page.textContent('#wcNext');
     const ticks = () => page.$$eval('.wc-tick input', is => is.filter(i => i.checked).map(i => i.closest('[data-part]').dataset.part).join());
-    ok(await ticks() === 'llm' && await nextSays() === 'Next · Download 800 MB' && /1 ticked: 800 MB to download when you press Next/.test(await page.textContent('#wcSum')), `${sz}: Chat is ticked at first and nothing else, and Next says how much it downloads (${await nextSays()})`);
+    ok(await ticks() === 'llm' && await nextSays() === 'Next · 800 MB' && /1 ticked: 800 MB to download when you press Next/.test(await page.textContent('#wcSum')), `${sz}: Chat is ticked at first and nothing else, and Next says how much it downloads (${await nextSays()})`);
+    ok(await page.$eval('#wcNext', b => b.offsetHeight) === await page.$eval('.wc-foot .btn', b => b.offsetHeight), `${sz}: its words stay on one line`);
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-first.png`) });
     await tick('llm');
     ok(/Nothing is ticked, so nothing is downloaded/.test(await page.textContent('#wcSum')) && await nextSays() === 'Next', `${sz}: Chat can be unticked too: then Next downloads nothing, and it says so`);
@@ -158,9 +159,9 @@ function gateway(S) {
     ok(/Pick your features/.test(await page.textContent('#wcTitle')) && await ticks() === 'llm' && !sent('/gw/install').length, `${sz}: closed before Next: nothing was downloaded, and it starts there again`);
     await tick('voice'); await tick('cad');
     ok(await page.$$eval('.wc-steps button', bs => bs.map(b => +b.disabled).join('')) === '001111', `${sz}: with something ticked only Next goes on, not a step's name`);
-    ok(/3 ticked: 4\.[89] GB/.test(await page.textContent('#wcSum')) && /^Next · Download 4\.[89] GB$/.test(await nextSays()) && !sent('/gw/install').length, `${sz}: ticks add up before anything is downloaded, also on the button (${await page.textContent('#wcNext')})`);
+    ok(/3 ticked: 4\.[89] GB/.test(await page.textContent('#wcSum')) && /^Next · 4\.[89] GB$/.test(await nextSays()) && !sent('/gw/install').length, `${sz}: ticks add up before anything is downloaded, also on the button (${await page.textContent('#wcNext')})`);
     if (process.env.SHOTS) { await page.locator('#wcSum').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-ticked.png`) }); }
-    await page.locator('[data-part="cad"] .wc-tick').click(); ok(await nextSays() === 'Next · Download 4.5 GB', `${sz}: a tick can be taken back`);
+    await page.locator('[data-part="cad"] .wc-tick').click(); ok(await nextSays() === 'Next · 4.5 GB', `${sz}: a tick can be taken back`);
     S.install = { ready: 2, parts: [] }; await page.click('#wcNext'); await page.waitForFunction(() => /Chat and Code model/.test(document.querySelector('#wcTitle').textContent));
     ok(sent('/gw/install').length === 2, `${sz}: Next starts them, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")'); S.fitTries = 0;   // the model step's own test comes later
     await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));

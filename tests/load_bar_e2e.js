@@ -102,7 +102,8 @@ async function route(r) {
       await page.waitForTimeout(1300); ok(S.chats === 1 && !(await bar()) && !(await page.inputValue('#chatInput')), `${sz}: once, and the bar is gone`);
     });
     // Chat was left out in setup: Chat and Code say so and offer it with its size. Nothing is loaded or downloaded before that press.
-    await part({ engine: 'off', noChat: true }, 'chat', async ({ page, bar, until, shot, uses }) => {
+    await part({ engine: 'off', noChat: true }, 'chat', async ({ page, bar, until, shot }) => {
+      const uses = () => S.sent.filter(x => x.p === '/gw/use' && x.body.engine !== 'image').length;   // Studio loads its own model on an idle card
       ok(/Chat isn't added yet.*Add it · 795 MB/.test(await bar()) && !uses(), `${sz}: Chat left out: the bar offers it with its size, and loads nothing (${await bar()})`); await shot('no-chat');
       await page.fill('#chatInput', 'hello'); await page.click('#sendBtn'); await page.waitForTimeout(300);
       ok(!uses() && await page.inputValue('#chatInput') === 'hello' && !S.sent.some(x => x.p === '/gw/install'), `${sz}: a message stays in its box, and nothing is downloaded for it`);
