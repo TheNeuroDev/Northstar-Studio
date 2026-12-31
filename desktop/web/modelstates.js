@@ -17,7 +17,10 @@ const ModelStates = (() => {
 
   // What a mode is missing: null when it has a model, else { title, text, acts: [[label, fn]] }.
   function missing(mode, i) {
-    const dl = S.st && S.st.downloads;
+    const dl = S.st && S.st.downloads, ip = Install.part(mode);
+    if (ip && ['voice', 'music', 'clip'].includes(mode)) return ip.state === 'failed'
+      ? { title: `${NAMES[mode]} could not be installed`, text: 'Setup\'s Your computer step says why, and tries again.', acts: [['Open setup', toSetup('pc')]] }
+      : { title: `${NAMES[mode]} is being installed`, text: 'The star at the top shows how far it is. You can use it as soon as it is in.', acts: [] };
     const wait = (what) => ({ title: `Your ${what} is downloading`, text: 'Studio can use it once it finishes. The download keeps going if you close this page.', acts: [] });
     if (mode === 'image') {
       if (imgReady(i).length) return null;

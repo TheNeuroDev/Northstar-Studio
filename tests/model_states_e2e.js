@@ -28,6 +28,7 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
       var useEditModel = k => { const m = EDIT_MODELS.find(x => x[0] === k); if (!m) return false; EDIT_PROFILE = k; PROFILE_LABEL.edit = m[1]; return true; };
       var stepRange = k => ({ kontext: [10, 40, 24], klein: [2, 12, 4] })[k] || [4, 60, 20];
       var MODES = ${JSON.stringify(MODES.map(k => ({ key: k })))}; var BRAND = { appName: 'Northstar' };
+      var Install = { part: k => (S.st.install || []).find(p => p.key === k) || null };   // web/install.js
       var engProfile = m => m; var $ = s => document.querySelector(s); var $$ = s => [...document.querySelectorAll(s)];
       function el(t, c, x) { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
       var post = async (u, b) => { calls.push(u + ' ' + JSON.stringify(b)); return { skipped: [b.feature] }; };
@@ -95,6 +96,11 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   await page.selectOption('#editModel', 'kontext');
   check(await page.evaluate('EDIT_PROFILE + cfg.edit.model + cfg.edit.steps + PROFILE_LABEL.edit') === 'kontextkontext24FLUX.1 Kontext Q4_K_M', 'switching edit model: Edit runs it, with its own step default');
   check(!errs.length, 'no script errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
+  // Still being installed (web/install.js): says so, offers nothing to install; a failure leads to setup.
+  await open([['qwen', 'Qwen']], { ...all, voice: false, voice_model: false }, { st: { install: [{ key: 'voice', state: 'running' }] } });
+  check(/Voice is being installed/.test(await q(card('voice'), 'e.textContent')) && !(await q(card('voice'), 'e.querySelectorAll("button").length')), 'a part that is being installed says so, with no button');
+  await open([['qwen', 'Qwen']], { ...all, voice: false, voice_model: false }, { st: { install: [{ key: 'voice', state: 'failed' }] } });
+  check(/Voice could not be installed/.test(await q(card('voice'), 'e.textContent')) && /Open setup/.test(await q(card('voice'), 'e.textContent')), 'one that failed leads to setup');
   await browser.close();
   console.log(fails ? `${fails} check(s) failed` : 'all ok'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -120,7 +120,7 @@ const PARTS = [
   part('Setup and settings', async () => {
     let r = (await get('/gw/setup')).json; has(r, { first: 'boolean', gpu: 'string', vram_gb: 'number', ram_gb: 'number', free: 'number', checks: 'array', appName: 'string', startView: 'string', ctx: 'number', cpu_moe: 'number' }, '/gw/setup');
     ok(r.first === true && r.ram_gb > 0 && r.free > 0, 'a first start, and it knows this computer\'s memory and free disk', { first: r.first, ram: r.ram_gb, free: r.free });
-    ok(['llm', 'image', 'voice', 'music', 'clip', 'cad', 'code'].every(k => r.checks.some(c => c.key === k && typeof c.ok === 'boolean' && c.label && c.how)), 'every feature is listed with how to add it');
+    ok(['llm', 'image', 'voice', 'music', 'clip', 'cad', 'code'].every(k => r.checks.some(c => c.key === k && typeof c.ok === 'boolean' && c.label && (c.add || c.how))), 'every feature is listed with how to add it');
     ok((await post('/gw/setup', { startView: 'chat', accent: '#3b9dff', ctx: 16384 })).code === 200, 'settings are saved'); r = (await get('/gw/setup')).json; ok(r.startView === 'chat' && r.accent === '#3b9dff' && r.ctx === 16384, 'and read back at once', r);
     for (const bad of [{ accent: 'red;}' }, { startView: 'x' }, { ctx: 5 }, { appName: '<b>' }]) ok((await post('/gw/setup', bad)).code === 400, `refused: ${JSON.stringify(bad)}`);
     ok((await post('/gw/setup/remove', { key: 'llm' })).code === 400 && (await post('/gw/setup/remove', { key: '../x' })).code === 400, 'the needed engine can\'t be removed');

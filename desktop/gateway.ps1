@@ -51,6 +51,7 @@
 #   GET  /gw/picker?feature=image, POST /gw/picker/install {id} | skip {feature, skip}   Studio model picks searched live (gw\picker.ps1)
 #   GET  /gw/picker?feature=music|voice, POST /gw/picker/install-audio {id, language}   Music and Voice picks (gw\picker-audio.ps1)
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, density, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
+#   POST /gw/install {key, do: add|skip}   parts still being installed; how far they are: /gw/status install (gw\install.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -302,6 +303,7 @@ function Start-LlmProxy($ctx, $target, $chat, $extra = '') {
 . "$Root\gw\fit.ps1"      # model picks for this PC's hardware (llmfit) + a Hugging Face repo's GGUF files
 . "$Root\gw\picker.ps1"   # Studio model picks searched live (setup's Your Studio step)
 . "$Root\gw\picker-audio.ps1"   # Music and Voice picks: their engine's own models (after picker.ps1)
+. "$Root\gw\install.ps1"  # what is still being installed (before setup.ps1, which shows it)
 . "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
 . "$Root\gw\remote.ps1"   # optional phone and laptop access: the welcome screen's Tailscale card
 . "$Root\gw\agentguard.ps1"
@@ -371,6 +373,7 @@ while ($listener.IsListening) {
         Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
     }
     $Lap.Restart(); try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }; Lap-Check 'Tick-Switch'
+    try { Tick-Install } catch { Log "install error: $_" }; Lap-Check 'Tick-Install'
     try { Tick-Tasks } catch { Log "task error: $_" }; Lap-Check 'Tick-Tasks'
     try { Tick-Energy } catch { Log "energy error: $_" }; Lap-Check 'Tick-Energy'
     try { Tick-Notify } catch { Log "notify error: $_" }; Lap-Check 'Tick-Notify'

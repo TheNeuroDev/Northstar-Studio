@@ -24,8 +24,9 @@ function viewReady(v) {
 // name, cost pill, phone pings button, display scale). Phones (PHONE, 640 px and under) always stack, in CSS.
 function fitTop() {
   const top = $('#top'), modes = $('#modes');
-  top.classList.remove('stacked');
+  top.classList.remove('stacked'); top.classList.add('measuring');
   if (modes.offsetParent && !matchMedia(PHONE).matches && modes.scrollWidth > modes.clientWidth + 1) top.classList.add('stacked');
+  top.classList.remove('measuring');
 }
 function setTopH() { fitTop(); document.documentElement.style.setProperty('--top-h', $('#top').offsetHeight + 'px'); }
 { let q = 0; const ro = new ResizeObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; setTopH(); }); }); for (const e of [$('#top'), $('#modes'), $('#top .top-right')]) ro.observe(e); }
@@ -102,7 +103,7 @@ async function startLoad(v, force) {
     const r = await api.use(n.engine, n.profile, force);
     if (r && r.ready) await refreshStatus();
   } catch (e) {
-    if (e.status === 409 && /switching/i.test(e.message)) L.retryAt = Date.now() + 2500;
+    if (e.status === 409 && (/switching/i.test(e.message) || e.data && e.data.error === 'installing')) L.retryAt = Date.now() + 2500;
     else if (e.status === 409 && ['media-busy', 'mesh-job', 'agent-job'].includes(e.data && e.data.error)) L.state = 'ask';
     else { L.state = 'error'; L.error = e.message; }
   }
@@ -133,7 +134,8 @@ function renderLoad() {
     const failed = !L && sw && sw.stage === 'error' && isFailFor(v, sw);
     state = L ? L.state : isSwitchingTo(v) ? 'loading' : failed ? 'error' : 'idle';
     if (state === 'loading') {
-      text = `Loading ${model}…` + (queued ? ' Your message goes out when it is ready.' : '');
+      const inst = !switching() && (Install.wait('llm') || (v === 'code' ? Install.wait('code') : ''));   // its engine isn't there yet
+      text = (inst || `Loading ${model}…`) + (queued ? ' Your message goes out when it is ready.' : '');
       const s = switching() ? sw.elapsed : L ? Math.round((Date.now() - L.t0) / 1000) : 0; if (s > 1) secs = s + ' s';
       if (queued) no = ["Don't send", cancelLoad];
     } else if (state === 'ask') {
@@ -144,7 +146,8 @@ function renderLoad() {
       go = ['Try again', () => startLoad(v, false)]; if (queued) no = ["Don't send", cancelLoad];
     } else {
       const other = st.engine && st.engine !== 'off' && runName(st) !== VIEW_COPY[v].name && !(onLlm(st) && st.same_model) ? ` and stops ${runName(st)}` : '';
-      text = `${model} isn't loaded. Sending a message loads it first${other}.`;
+      const inst = Install.wait('llm') || (v === 'code' ? Install.wait('code') : '');
+      text = inst ? `${inst} A message you send waits for it.` : `${model} isn't loaded. Sending a message loads it first${other}.`;
       go = ['Load now', () => startLoad(v, false)];
       if (queued) { Chat.unqueue(); Code.unqueue(); }   // nothing loads any more: the message stays in its box
     }

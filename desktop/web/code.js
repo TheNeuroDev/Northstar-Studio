@@ -366,7 +366,7 @@ const Code = (() => {
   }
   function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; wsLoadShow(); }
   // Why Code can't be used here: '' = it can, its wall isn't complete (the gateway's words), or it isn't installed.
-  const whyOff = () => (S.st && S.st.code_wall) || (isInstalled() ? '' : 'The coding workspace isn\'t installed on your computer yet (run tools\\setup-code.ps1 in the Northstar folder).');
+  const whyOff = () => Install.wait('code') || (S.st && S.st.code_wall) || (isInstalled() ? '' : 'The coding workspace isn\'t installed on your computer yet: setup\'s Your computer step says how to add it.');
   let offShown = '';
   function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } else if (state && whyOff() !== offShown) render(); tellModel(); }
   async function load() {
@@ -811,7 +811,7 @@ const Code = (() => {
       : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
     const gaps = wall && !open && ag.wall_open || [];   // a memory card, say: no Windows permissions to keep anyone out
-    if (gaps.length) $('#agWall').textContent += ` It can't cover ${gaps.join(', ')}: the agent can read and change what is there. Take a card or stick out or format it as NTFS, then run Install.cmd again.`;
+    if (gaps.length) $('#agWall').textContent += ` It can't cover ${gaps.join(', ')}: the agent can read and change what is there. Take a card or stick out or format it as NTFS, then paste the install line again.`;
     $('#agFoldersBox').hidden = !wall;
     const fl = $('#agFolders'); fl.innerHTML = '';
     const folders = ag.folders || [];

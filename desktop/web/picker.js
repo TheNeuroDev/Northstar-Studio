@@ -97,7 +97,11 @@ const Picker = (() => {
       }
       const acts = el('div', 'pk-acts');
       if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
-        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
+        const p = Install.part(feature);
+        out.push(el('div', 'ag-empty', p ? Install.wait(feature) + (p.state === 'failed' ? ' Setup\'s Your computer step says why.' : ' Its models show up here by themselves when it is in.')
+          : (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this computer yet. Add it in setup\'s Your computer step, then come back here.'));
+        const come = e => { if (!box.isConnected) document.removeEventListener('northstar-install', come); else if (e.detail.came.includes(feature)) { document.removeEventListener('northstar-install', come); load(true); } };
+        if (p) document.addEventListener('northstar-install', come);
         acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
         box.replaceChildren(...out); return;
       }

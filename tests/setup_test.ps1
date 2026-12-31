@@ -18,6 +18,7 @@ function Log($m) {}
 . "$desk\gw\models.ps1"
 function Update-OcModels {}   # would start mode.ps1
 . "$desk\gw\setup.ps1"
+function Install-Pending($k) { '' }; function Install-CanRunCode { $false }; function Set-InstallPart {}; function Read-Install {}   # gw\install.ps1: nothing is being installed
 # What the gateway gives the route: the request body in, the answer out.
 $script:body = @{}; $script:code = 0; $script:answer = $null; $script:work = $null
 function Read-Json($ctx) { return $script:body }
