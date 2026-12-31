@@ -213,7 +213,10 @@ async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Res
         let room = Room::of(&card, platform::ram().map_or(0, |r| r.1), "chat");
         let (a, b) = match fresh { Some((_, a, b)) => (a, b), None => { let (a, b) = d.data.as_ref().map_or((json!([]), json!([])), |x| sizes(&r, x)); if let Ok(mut s) = d.shelf.sizes.lock() { *s = Some((Instant::now(), a.clone(), b.clone())); } (a, b) } };
         let at = |k| folder(&r, k).unwrap_or_default();
-        let folders: Vec<String> = list(&at("image")).unwrap_or_default().into_iter().filter(|p| p.is_dir()).filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
+        // Those that the picture engine reads, there or not yet (a download or an upload makes them), and any other one there.
+        let mut folders: Vec<String> = ["diffusion_models", "text_encoders", "vae", "upscale_models"].map(String::from).into();
+        let more: Vec<String> = list(&at("image")).unwrap_or_default().into_iter().filter(|p| p.is_dir()).filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).filter(|n| !folders.contains(n)).collect();
+        folders.extend(more);
         json!({ "llm": { "dir": at("llm").display().to_string(), "files": shown(&r, "llm", &uses, &d.shelf, room) }, "image": { "dir": at("image").display().to_string(), "folders": folders, "files": shown(&r, "image", &uses, &d.shelf, None) },
             "free": platform::space(&at("llm")).map(|s| s.1), "storage": a, "engines": b })
     }).await;
@@ -236,8 +239,9 @@ fn as_before(d: &Value) -> Value {
 
 fn take(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
     let role = json::text(a.get("role"));
-    if !matches!(role, "chat" | "code") { return no(400, "role must be chat or code."); }
     let rel = json::text(a.get("path"));
+    if role == "upscale" { return match config::use_upscaler(root, &rel.replace('\\', "/")) { Ok(name) => (200, json!({ "ok": true, "role": role, "name": name })), Err((c, e)) => no(c, e) }; }
+    if !matches!(role, "chat" | "code") { return no(400, "role must be chat, code or upscale."); }
     if !place(root, "llm", rel).is_some_and(|p| p.is_file()) { return no(404, "There is no such model."); }
     match config::use_model(root, card, &[role], rel, None) { Ok(name) => (200, json!({ "ok": true, "role": role, "name": name })), Err(e) => no(409, e) }
 }

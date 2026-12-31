@@ -116,6 +116,22 @@ pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Optio
     }
     Ok(name)
 }
+/// Your own upscaler, or one from before: a file right in upscale_models. The engine takes only one with the mark of a whole file. One that you
+/// copied in yourself has none, so it gets it here, unless a half of it lies beside it.
+pub fn use_upscaler(root: &Path, rel: &str) -> Result<String, (u16, String)> {
+    let no = || (404, "There is no such upscaler: it has to be a finished .pth or .safetensors file in the folder upscale_models.".to_string());
+    let end = Path::new(rel).extension().is_some_and(|e| ["pth", "safetensors"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let name = rel.strip_prefix("upscale_models/").filter(|n| end && !n.contains('/')).map(stem).ok_or_else(no)?;
+    let full = super::place(root, "image", rel).filter(|p| p.is_file()).ok_or_else(no)?;
+    let (mark, half) = (super::done(&full), super::beside(&full, "part"));
+    if !mark.exists() {
+        if half.exists() { return Err(no()); }
+        write_whole(&mark, b"").map_err(|e| (500, e.to_string()))?;
+    }
+    super::setup::carry_out(root, &serde_json::json!({ "do": "upscale", "name": name })).map_err(|e| (409, e))?;
+    log::line(&format!("Upscale now has {name}"));
+    Ok(name)
+}
 /// After a file got another name: every setting that names it says the new one.
 pub fn renamed(root: &Path, kind: &str, old: &str, new: &str) -> Result<(), String> {
     if kind == "llm" {
