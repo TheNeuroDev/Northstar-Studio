@@ -269,7 +269,6 @@ impl In<'_> {
             }
             let Some((to, came)) = to else { p.not(format!("The project {name}: too many of that name are here.")); continue };
             if came == Came::Here || !self.really { p.one(came, bytes); continue; }
-            self.w.says(&format!("Taking in the project {name}"));
             // It gets its name once all of it is here. Code clears folders with this beginning away at its start.
             let part = dir.join(format!("{}{name}", moving::PROJECT));
             if part.exists() { at(&part, std::fs::remove_dir_all(&part))?; }
@@ -292,7 +291,6 @@ impl In<'_> {
             if beside(&to, "part").exists() { p.not(format!("{rel}: it is being downloaded on this PC.")); continue; }
             if let Ok(m) = std::fs::metadata(&to) { if m.len() == bytes { p.one(Came::Here, 0); } else { p.not(format!("{rel}: another model of that name is on this PC, and that stays.")); } continue; }
             if self.really {
-                self.w.says(&format!("Taking in the model {}", rel.rsplit('/').next().unwrap_or(&rel)));
                 if !self.file(&name, &beside(&to, "upload"), &to)? { p.not(format!("{rel} {DAMAGED}.")); continue; }
                 at(&to, std::fs::File::create(done(&to)))?;
             }

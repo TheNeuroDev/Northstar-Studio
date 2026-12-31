@@ -312,6 +312,14 @@ async fn with_a_password_and_from_another_device() {
     assert_eq!(code, 200, "{v}");
     let j = b.over().await;
     assert_eq!((j["state"].clone(), j["name"].clone()), (json!("password"), json!("My old PC.northstar")), "{j}");
+    // Every page that is open hears that much and no more: it can belong to somebody else.
+    let own = format!("http://127.0.0.1:{}", b.port);
+    let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+    let mut live = c.request(axum::http::Request::get(format!("{own}/api/v1/live")).header("origin", &own).body(Body::empty()).unwrap()).await.unwrap().into_body();
+    let mut news = String::new();
+    while !news.contains("event: manage") || !news.ends_with("\n\n") { news.push_str(&String::from_utf8_lossy(&live.frame().await.unwrap().unwrap().into_data().unwrap())); }
+    assert!(news.contains(r#"{"move":{"do":"in","state":"password"}}"#) && !news.contains("My old PC"), "{news}");
+    drop(live);
     let (code, v) = b.post("/api/v1/manage/move/look", json!({ "password": "correct horse" })).await;
     assert_eq!((code, v["error"].clone(), b.job().await["state"].clone()), (403, json!("That password doesn't open this file."), json!("password")));
     assert_eq!(b.go("look", json!({ "password": "corr\u{e9}ct horse" })).await["state"], "looked");

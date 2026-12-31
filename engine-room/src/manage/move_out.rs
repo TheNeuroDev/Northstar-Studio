@@ -222,12 +222,12 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
     o.text("gallery/gallery.jsonl", lines.as_bytes())?;
     if a.lost > 0 { left.push(format!("{} of the gallery had no file any more.", many(a.lost, "entry", "entries"))); }
     for g in &a.code {
-        w.says(&format!("Adding the project {}", g.name));
+        w.says("Adding your Code projects");
         for f in &g.files { o.file(&format!("code/{}/{}", g.id, f.rel), &f.path, f.bytes, f.ms, packs(&f.rel, f.bytes))?; }
         for e in g.empty.iter().map(|e| format!("{}/{e}", g.id)).chain(g.files.is_empty().then(|| g.id.clone())) { o.z.folder(&format!("code/{e}"), crate::data::now())?; }
     }
     for g in &a.models {
-        w.says(&format!("Adding the model {}", g.name));
+        w.says("Adding your models");
         for f in &g.files { o.file(&format!("models/{}/{}", g.kind, f.rel), &f.path, f.bytes, f.ms, false)?; }
     }
     // How Studio uses the picture models. Only the names inside their own folder: a whole path means nothing elsewhere.

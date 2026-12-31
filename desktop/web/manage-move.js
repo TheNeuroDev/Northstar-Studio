@@ -35,7 +35,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   const here = m.info.here, out = el('div', 'mv-stage'), into = el('div', 'mv-stage'), so = stage(out), si = stage(into);
   body.append(note('Everything of yours goes into one file: chats, memory, settings, voices and gallery. Take the file to the other PC, on a USB drive for example, and import it there. Importing only adds: nothing on that PC changes or disappears, and what is there already doesn\'t come twice.'),
     el('h3', null, 'Export to another PC'), out, el('h3', null, 'Import from another PC'), into);
-  let g = null, job = null, on = false, soon = 0, sending = null;
+  let g = null, job = null, on = false, soon = 0, sending = null, trying = false;   // trying: a password; its field stays meanwhile
   const press = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { wrong(e); } b.disabled = false; };
   const send = (what, o) => post('move/' + what, o, { ms: 60000 }), close = () => send('close').then(load);
 
@@ -108,7 +108,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   }
   const look = async p => { if (!p.trim()) return; await send('look', { path: p }); await load(); };
   function locked() {
-    const t = el('b'), p = field('Password', 'password', { autocomplete: 'off', maxLength: 200 }), n = el('small', 'mv-bad'), o = button('btn main', 'Open', async () => { o.disabled = true; words(n, ''); try { await send('look', { password: word(p.i) }); await load(); } catch (e) { if (e.status === 403) { words(n, e.message); p.i.select(); } else wrong(e); } o.disabled = false; }), x = button('btn', 'Cancel', () => press(x, close)); n.setAttribute('role', 'alert'); p.i.onkeydown = e => { if (e.key === 'Enter') o.click(); };
+    const t = el('b'), p = field('Password', 'password', { autocomplete: 'off', maxLength: 200 }), n = el('small', 'mv-bad'), o = button('btn main', 'Open', async () => { o.disabled = trying = true; words(n, ''); try { await send('look', { password: word(p.i) }); } catch (e) { if (e.status === 403) { words(n, e.message); p.i.select(); } else wrong(e); } trying = o.disabled = false; await load(); }), x = button('btn', 'Cancel', () => press(x, close)); n.setAttribute('role', 'alert'); p.i.onkeydown = e => { if (e.key === 'Enter') o.click(); };
     return { node: card(t, p.l, n, acts(o, x)), set(j) { words(t, `${j.name} is protected with a password.`); } };
   }
   function looked() {
@@ -128,6 +128,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
 
   /* ---------------- all of it ---------------- */
   function draw() {
+    if (trying) return;
     const o = job && job.do === 'out' ? job : null, i = job && job.do === 'in' ? job : null, busy = job && job.state === 'running';
     if (o) so(o.state, { running, done: made }[o.state] || bad(again.out), o); else so('choose', choose);
     if (i) si(i.state, { running, password: locked, looked, done }[i.state] || bad(again.in), i); else si('pick', pick);
@@ -141,7 +142,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   }
   return {
     show() { on = true; load(); }, hide() { on = false; clearTimeout(soon); },
-    // The news has the whole state each time. What only the program's answer has (a file that is found, new sizes) is fetched when something ended.
-    live(kind) { if (kind !== 'manage' || !g) return; const j = live.manage && live.manage.move || null, was = job && job.state; if (JSON.stringify(j) === JSON.stringify(job)) return; job = j; draw(); if (was === 'running' && (!j || j.state !== 'running')) load(); },
+    // The news says that something runs, and how far it is. How it ended (names, paths, what is new) only the owner's page may ask for.
+    live(kind) { if (kind !== 'manage' || !g) return; const j = live.manage && live.manage.move || null, was = job && job.state; if (j && j.state === 'running') { job = { ...j }; draw(); } else if ((j && j.state) !== was || (j && j.do) !== (job && job.do)) load(); },
   };
 } };

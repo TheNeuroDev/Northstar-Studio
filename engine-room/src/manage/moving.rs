@@ -137,7 +137,7 @@ impl Work {
         let t = self.said.lock().map(|mut s| { s.1 = Instant::now(); s.0.clone() }).unwrap_or_default();
         self.set(json!({ "do": self.what, "state": "running", "text": t, "done": self.done.load(SeqCst), "total": self.total.load(SeqCst) }));
     }
-    fn set(&self, v: Value) { if let Ok(mut n) = self.door.manage.moving.now.lock() { *n = v.clone(); } self.door.manage.works(&self.door.live, "move", v); }
+    fn set(&self, v: Value) { tell(&self.door, v); }
     pub fn says(&self, t: &str) { if let Ok(mut s) = self.said.lock() { s.0 = t.into(); } self.tell(); }
     pub fn total(&self, n: u64) { self.done.store(0, SeqCst); self.total.store(n, SeqCst); }
     pub fn stopped(&self) -> bool { self.stop.load(SeqCst) }
@@ -161,6 +161,14 @@ impl Work {
         log::line(&format!("move {}: {e}", self.what));
         json!({ "do": self.what, "state": "failed", "error": if disk_is_full(e) { format!("{FULL} {kept} Make room and start it again.") } else { format!("{what} {kept}") }, "details": e.0 })
     }
+}
+/// Keeps how it stands, and tells every open page. Those can belong to somebody else who may use Northstar, so the news has no path and no
+/// name of a file or a chat: only that something runs or has ended. The owner's page then asks.
+fn tell(door: &Door, v: Value) {
+    let of = |l: &[&str]| Value::Object(l.iter().filter_map(|k| Some((k.to_string(), v.get(*k)?.clone()))).collect());
+    let news = if v.is_null() { Value::Null } else if v.get("state") == Some(&json!("running")) { of(&["do", "state", "text", "done", "total"]) } else { of(&["do", "state"]) };
+    if let Ok(mut n) = door.manage.moving.now.lock() { *n = v; }
+    door.manage.works(&door.live, "move", news);
 }
 /// A name that is half the way to a whole one.
 pub fn half(p: &Path) -> PathBuf { let mut n = p.file_name().unwrap_or_default().to_os_string(); n.push(".half"); p.with_file_name(n) }
@@ -223,7 +231,7 @@ pub fn tidy(door: &Arc<Door>) {
     }
     for p in std::fs::read_dir(incoming(root)).into_iter().flatten().flatten().map(|e| e.path()) { if keep.as_ref() != Some(&p) { let _ = std::fs::remove_file(p); } }
     if keep.is_none() && !going.is_null() { let _ = note(root, "going", Value::Null); }
-    if !now.is_null() { if let Ok(mut n) = door.manage.moving.now.lock() { *n = now.clone(); } door.manage.works(&door.live, "move", now); }
+    if !now.is_null() { tell(door, now); }
 }
 /// The file that was looked at isn't wanted any more.
 pub fn forget(door: &Door) {
@@ -249,8 +257,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
             if m.job.lock().is_ok_and(|j| j.is_some()) { return Err(no(409, "It is still running. Stop it first.")); }
             let d = door.clone();
             let _ = tokio::task::spawn_blocking(move || forget(&d)).await;
-            if let Ok(mut n) = m.now.lock() { *n = Value::Null; }
-            door.manage.works(&door.live, "move", Value::Null);
+            tell(door, Value::Null);
             ok()
         }
         (true, "show") => {
