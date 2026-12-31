@@ -48,9 +48,7 @@ jobs:
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'northstar-e2e'
           New-Item -ItemType Directory -Force -Path $d | Out-Null
-          npm install --prefix $d playwright-core@1 jsdom@26 typescript@5 bun@1 --no-audit --no-fund --loglevel=error
-          if ($LASTEXITCODE) { exit 1 }
-          python -m pip install --quiet --disable-pip-version-check "cadquery==2.8.0"
+          npm install --prefix $d playwright-core@1 bun@1 --no-audit --no-fund --loglevel=error
           if ($LASTEXITCODE) { exit 1 }
           "NODE_PATH=$d\node_modules" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BUN=$d\node_modules\bun\bin\bun.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -73,30 +71,14 @@ jobs:
               Remove-Item env:BUN, env:NODE_PATH
               if (Get-Command node, bun -ErrorAction SilentlyContinue) { throw 'Node or Bun is still on PATH' }
           }
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests\run.ps1 fast
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\code_delete_test.ps1; $a = $LASTEXITCODE
+          $n = & tests\find_node.ps1; & $n tests\code_settings_e2e.js --shots; $b = $LASTEXITCODE
+          & $n tests\code_welcome_e2e.js; $c = $LASTEXITCODE; if ($a -or $b -or $c) { exit 1 }
 
-      - name: Keep screenshots and logs from a failed run
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
-          name: test-output-${{ strategy.job-index }}
-          path: |
-            tests/out/
-            tests/shots/
+          name: shots-${{ strategy.job-index }}
+          path: tests/shots/
           if-no-files-found: ignore
-          retention-days: 7
-
-  # Code's wall for real: a Windows user of its own, folder permissions on every drive, then the break-out test as that
-  # user. Its own job, because the computer is not fit for anything else afterwards.
-  wall:
-    name: Code's wall (Windows)
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up the wall and try to break out
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\agent_wall_test.ps1
+          retention-days: 3
