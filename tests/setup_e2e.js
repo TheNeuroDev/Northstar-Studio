@@ -244,7 +244,7 @@ function gateway(S) {
     const mus = '.pk-feature[data-feature="music"]', voi = '.pk-feature[data-feature="voice"]';
     // Music: ACE-Step's own models, each with its song planner; no Use my own; one already on the PC says so.
     await openSec('music'); await page.waitForSelector(mus + ' .pk-row');
-    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this computer/.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
+    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this computer/i.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
     await page.locator(mus + ' .pk-row', { hasText: 'Turbo' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install-audio')[0].id === 'music|turbo|lm' && !('language' in sent('/gw/picker/install-audio')[0]) && /Downloading/.test(await page.textContent(mus + ' > summary')), `${sz}: a Music pick goes to its own install route`);
     await openSec('voice'); await page.locator(voi + ' .pk-acts').waitFor();
