@@ -10,7 +10,7 @@ if (-not $env:GITHUB_ACTIONS) { Write-Output 'Runs only on GitHub: it installs a
 $fails = 0
 function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
 $repo = Split-Path -Parent $PSScriptRoot
-$line = [regex]::Match([IO.File]::ReadAllText("$repo\README.md"), '(?m)^irm https://\S+/get\.ps1 \| iex\r?$').Value.Trim().Replace('/main/', "/$Commit/")
+$line = [regex]::Match([IO.File]::ReadAllText("$repo\README.md"), '(?m)^\s*irm https://\S+/get\.ps1 \| iex\s*$').Value.Trim().Replace('/main/', "/$Commit/")
 $more = "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/$Commit/get.ps1)))"
 $setup = "$env:LOCALAPPDATA\Northstar\Setup"
 # GitHub's own computers share addresses, which use up the questions its API answers without a sign-in. get.ps1 has no part in this.
