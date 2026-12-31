@@ -23,7 +23,7 @@ http.createServer(async (q, r) => {
   if (p === '/api/debug/location' && m === 'GET') return send(200, [...loaded.keys()].map(directory => ({ directory })));
   if (p === '/api/debug/location' && m === 'DELETE') { if (!S.stuck && loaded.has(at)) { const w = loaded.get(at); if (w) w.close(); loaded.delete(at); } return send(204); }
   if (p === '/api/experimental/fs/watch' && m === 'DELETE') { load(at); const f = path.resolve(at, body.path), w = tabs.get(f); if (w) { w.close(); tabs.delete(f); } return send(204); }
-  if (p === '/api/session' && m === 'POST') { const id = 'ses_' + ++n, s = { id, title: 'Chat ' + n, location: body.location, time: { created: Date.now(), updated: Date.now() } }; sessions.set(id, s); load(body.location.directory); return send(200, { data: s }); }
+  if (p === '/api/session' && m === 'POST') { const id = 'ses_' + String(++n).padStart(6, '0'), s = { id, title: 'Chat ' + n, location: body.location, time: { created: Date.now(), updated: Date.now() } }; sessions.set(id, s); load(body.location.directory); return send(200, { data: s }); }
   if (p === '/api/session') return send(200, { data: [...sessions.values()].filter(s => s.location.directory === u.searchParams.get('directory')), cursor: {} });
   const id = (/^\/api\/session\/(ses_\d+)/.exec(p) || [])[1], s = sessions.get(id);
   if (s && m === 'DELETE') { sessions.delete(id); return send(204); }

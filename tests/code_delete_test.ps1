@@ -54,6 +54,19 @@ try {
     [void](Scene @{ active = @{}; broken = $true }); $r = Remove 'busy'; [void](Scene @{ broken = $false })
     Check ($r.failed.Count -eq 1 -and $r.failed[0].error -match "isn't answering" -and (Whole $a)) 'when Code can''t say whether it is, it stays' ($r | ConvertTo-Json -Compress -Depth 4)
 
+    '== the agent waits for something from Studio'
+    # Its turn has ended, so Code calls the project idle. The result still goes into the folder (gw\agentjob.ps1).
+    New-Item -ItemType Directory -Force "$($g.root)\audio\ace-step\.venv" | Out-Null
+    $w = Project 'waits'; $id = (Post '/gw/code/chats/new' @{ project = 'waits' }).id; $j = $null
+    for ($i = 0; $i -lt 20 -and -not $j.id; $i++) {   # what is installed is looked up every 30 s
+        if ($i) { Start-Sleep 2 }
+        $j = try { Post '/gw/agent/job' @{ session = $id; mode = 'music'; prompt = 'calm'; options = @{ instrumental = $true } } } catch { @{ why = "$_ $($_.ErrorDetails.Message)" } }
+    }
+    Start-Sleep 4
+    $r = Remove 'waits'; Check ($j.id -and $r.failed.Count -eq 1 -and $r.failed[0].error -match 'waits for something that Studio' -and (Whole $w)) 'it stays, and the message says what it waits for' "$($j | ConvertTo-Json -Compress) $($r | ConvertTo-Json -Compress -Depth 4)"
+    $r = try { Post '/gw/code/rename' @{ from = 'waits'; to = 'waited' } } catch { "$($_.ErrorDetails.Message)" }; Check ($r -match 'waits for something that Studio' -and (Whole $w)) 'and keeps its name' "$r"
+    [void](Post '/gw/agent/job/cancel' @{}); $r = Remove 'waits'; Check ($r.ok -and -not (Test-Path $w)) 'once that is stopped, it goes' ($r | ConvertTo-Json -Compress -Depth 4)
+
     '== something really holds it'
     [void](Scene @{ stuck = $true }); $r = Remove 'busy'; $e = $r.failed[0]
     Check ($r.failed.Count -eq 1 -and $e.error -match 'Code itself still has \.git open' -and $e.restart -eq $true -and (Whole $a)) 'Code that doesn''t let go: the message says it is Code, and offers its restart' ($r | ConvertTo-Json -Compress -Depth 4)

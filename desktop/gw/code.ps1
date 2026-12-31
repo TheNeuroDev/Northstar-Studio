@@ -588,6 +588,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
             if (@($Tasks.Values | Where-Object { $_.kind -eq 'import' -and $_.status -eq 'running' -and [string]$_.dir -eq $d }).Count) {
                 [void]$failed.Add([ordered]@{ name = [string]$n; error = 'It is still being imported. Delete it when that finishes.' }); continue
             }
+            if (AgentJob-In $d) { [void]$failed.Add([ordered]@{ name = [string]$n; error = 'The agent waits for something that Studio makes for it. Let that finish or stop it, then delete it.' }); continue }
             $dirs += [string]$d
         }
         Start-Work $OcWork @($ctx, 'remove', $dirs, $null, $null, $Code, $Root, $LogDir, $failed) | Out-Null; return $true
@@ -620,6 +621,7 @@ function Rename-CodeProject($from, $to) {
     foreach ($t in @($Tasks.Values)) {
         if ($t.kind -eq 'import' -and $t.status -eq 'running' -and [string]$t.dir -eq $old) { return & $fail 409 'This project is still being imported. Rename it when that finishes.' }
     }
+    if (AgentJob-In $old) { return & $fail 409 'The agent waits for something that Studio makes for this project. Let that finish or stop it, then rename.' }
     if (@(Get-ChildItem -LiteralPath $old -Recurse -Force -Filter '*-upload' -ErrorAction SilentlyContinue | Where-Object Name -match $UploadPartial | Select-Object -First 1).Count) {
         return & $fail 409 'Files are still uploading into this project. Rename it when they finish.'
     }
