@@ -349,7 +349,6 @@ pub fn end_program(p: &Program) -> bool {
 }
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "Scripts\\python.exe";
-/// What this computer calls itself.
 /// Which disk a folder is on (or will be), how much of it is free for this user, and how big it is.
 pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
@@ -363,6 +362,7 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     }
     Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free, all))
 }
+/// What this computer calls itself.
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
 /// The folder that browsers save into. It can have been moved, and then only the registry knows where.
 pub fn downloads() -> Option<PathBuf> {
@@ -379,6 +379,33 @@ pub fn show(p: &std::path::Path) -> bool {
     use std::os::windows::process::CommandExt;
     let Some(at) = std::env::var_os("WINDIR").filter(|_| has_desktop() && !p.to_string_lossy().contains('"')) else { return false };
     std::process::Command::new(PathBuf::from(at).join("explorer.exe")).raw_arg(format!("/select,\"{}\"", p.display())).spawn().is_ok()
+}
+/// A file that was unpacked may be run: Windows needs no word for that.
+pub fn runnable(_: &std::path::Path) {}
+fn quoted(t: &str) -> String { format!("'{}'", t.replace('\'', "''")) } // for PowerShell
+/// Handed over in PowerShell's own way (base64), so that no quote is lost and the script's words don't stand in its own command line, where it would find itself.
+fn powershell(script: &str) -> Result<String, String> {
+    use {base64::Engine, std::os::windows::process::CommandExt};
+    let script = base64::engine::general_purpose::STANDARD.encode(format!("$ProgressPreference = 'SilentlyContinue'; {script}").encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+    let o = std::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &script]).stdin(std::process::Stdio::null()).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
+    if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()) } else { Err(format!("{} {}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim())) }
+}
+/// Starts a program that goes on when this one and everything it belongs to is ended. Windows starts it itself (as gw\setup.ps1 has the
+/// uninstaller started), so that it isn't part of Northstar's scheduled task, and without a window.
+pub fn detached(exe: &std::path::Path, args: &[String]) -> Result<(), String> {
+    let line = std::iter::once(exe.display().to_string()).chain(args.iter().cloned()).map(|a| format!("\"{}\"", a.trim_end_matches('\\'))).collect::<Vec<_>>().join(" ");
+    powershell(&format!("$ErrorActionPreference = 'Stop'; $s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ ShowWindow = [uint16]0 }}; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = {}; CurrentDirectory = $env:TEMP; ProcessStartupInformation = $s }}; if ($r.ReturnValue -ne 0) {{ throw \"Windows error $($r.ReturnValue)\" }}", quoted(&line))).map(|_| ())
+}
+/// Ends Northstar with everything in it, or starts it: its scheduled task, as scripts\engine-room.ps1 does.
+pub fn northstar(root: &std::path::Path, on: bool) -> Result<(), String> {
+    if on { return powershell("$ErrorActionPreference = 'Stop'; Start-ScheduledTask -TaskName 'Northstar Gateway'").map(|_| ()); }
+    let (script, exe) = (quoted(&format!("*{}*", root.join("gateway.ps1").display())), quoted(&root.join("northstar.exe").display().to_string()));
+    powershell(&format!("$ErrorActionPreference = 'Stop'; Stop-ScheduledTask -TaskName 'Northstar Gateway'; $ErrorActionPreference = 'SilentlyContinue'
+Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object {{ $_.CommandLine -like {script} }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}
+for ($i = 0; $i -lt 40 -and (Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }}); $i++) {{ Start-Sleep -Milliseconds 250 }}
+Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }} | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+if (Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }}) {{ [Console]::Out.Write('northstar.exe does not end'); exit 1 }}; exit 0")).map(|_| ())
 }
 
 #[cfg(test)]
@@ -435,31 +462,4 @@ mod tests {
     }
     #[test]
     fn staying_awake_works_or_says_no() { drop(Awake::new("a test")); let _ = adapters(); }
-}
-/// A file that was unpacked may be run: Windows needs no word for that.
-pub fn runnable(_: &std::path::Path) {}
-fn quoted(t: &str) -> String { format!("'{}'", t.replace('\'', "''")) } // for PowerShell
-/// Handed over in PowerShell's own way (base64), so that no quote is lost and the script's words don't stand in its own command line, where it would find itself.
-fn powershell(script: &str) -> Result<String, String> {
-    use {base64::Engine, std::os::windows::process::CommandExt};
-    let script = base64::engine::general_purpose::STANDARD.encode(format!("$ProgressPreference = 'SilentlyContinue'; {script}").encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
-    let o = std::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &script]).stdin(std::process::Stdio::null()).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
-    if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()) } else { Err(format!("{} {}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim())) }
-}
-/// Starts a program that goes on when this one and everything it belongs to is ended. Windows starts it itself (as gw\setup.ps1 has the
-/// uninstaller started), so that it isn't part of Northstar's scheduled task, and without a window.
-pub fn detached(exe: &std::path::Path, args: &[String]) -> Result<(), String> {
-    let line = std::iter::once(exe.display().to_string()).chain(args.iter().cloned()).map(|a| format!("\"{}\"", a.trim_end_matches('\\'))).collect::<Vec<_>>().join(" ");
-    powershell(&format!("$ErrorActionPreference = 'Stop'; $s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ ShowWindow = [uint16]0 }}; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = {}; CurrentDirectory = $env:TEMP; ProcessStartupInformation = $s }}; if ($r.ReturnValue -ne 0) {{ throw \"Windows error $($r.ReturnValue)\" }}", quoted(&line))).map(|_| ())
-}
-/// Ends Northstar with everything in it, or starts it: its scheduled task, as scripts\engine-room.ps1 does.
-pub fn northstar(root: &std::path::Path, on: bool) -> Result<(), String> {
-    if on { return powershell("$ErrorActionPreference = 'Stop'; Start-ScheduledTask -TaskName 'Northstar Gateway'").map(|_| ()); }
-    let (script, exe) = (quoted(&format!("*{}*", root.join("gateway.ps1").display())), quoted(&root.join("northstar.exe").display().to_string()));
-    powershell(&format!("$ErrorActionPreference = 'Stop'; Stop-ScheduledTask -TaskName 'Northstar Gateway'; $ErrorActionPreference = 'SilentlyContinue'
-Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object {{ $_.CommandLine -like {script} }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}
-for ($i = 0; $i -lt 40 -and (Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }}); $i++) {{ Start-Sleep -Milliseconds 250 }}
-Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }} | Stop-Process -Force
-Start-Sleep -Milliseconds 500
-if (Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }}) {{ [Console]::Out.Write('northstar.exe does not end'); exit 1 }}; exit 0")).map(|_| ())
 }
