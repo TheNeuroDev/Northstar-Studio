@@ -98,9 +98,9 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   check(!errs.length, 'no script errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   // Still being installed (web/install.js): says so, offers nothing to install; a failure leads to setup.
   await open([['qwen', 'Qwen']], { ...all, voice: false, voice_model: false }, { st: { install: [{ key: 'voice', state: 'running' }] } });
-  ok(/Voice is being installed/.test(await q(card('voice'), 'e.textContent')) && !(await q(card('voice'), 'e.querySelectorAll("button").length')), 'a part that is being installed says so, with no button');
+  check(/Voice is being installed/.test(await q(card('voice'), 'e.textContent')) && !(await q(card('voice'), 'e.querySelectorAll("button").length')), 'a part that is being installed says so, with no button');
   await open([['qwen', 'Qwen']], { ...all, voice: false, voice_model: false }, { st: { install: [{ key: 'voice', state: 'failed' }] } });
-  ok(/Voice could not be installed/.test(await q(card('voice'), 'e.textContent')) && /Open setup/.test(await q(card('voice'), 'e.textContent')), 'one that failed leads to setup');
+  check(/Voice could not be installed/.test(await q(card('voice'), 'e.textContent')) && /Open setup/.test(await q(card('voice'), 'e.textContent')), 'one that failed leads to setup');
   await browser.close();
   console.log(fails ? `${fails} check(s) failed` : 'all ok'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
