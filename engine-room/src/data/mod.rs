@@ -5,6 +5,8 @@
 //!   Data\attachments\ab\ab12...  pictures that belong to a chat, named after their content
 //!   Data\backups\                a copy for each of the last seven days it was used
 //!
+//! The old files stay current beside it (mirror.rs), so going back loses nothing.
+//!
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
 pub mod chats;
@@ -12,6 +14,7 @@ pub mod gallery;
 pub mod import;
 pub mod json;
 pub mod memory;
+mod mirror;
 pub mod old;
 pub mod routes;
 mod settings;
@@ -21,6 +24,8 @@ mod tests;
 mod import_test;
 #[cfg(test)]
 mod gallery_test;
+#[cfg(test)]
+mod mirror_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
@@ -39,6 +44,7 @@ impl std::fmt::Display for Fault { fn fmt(&self, f: &mut std::fmt::Formatter) ->
 impl From<rusqlite::Error> for Fault { fn from(e: rusqlite::Error) -> Self { Fault(format!("database: {e}")) } }
 impl From<std::io::Error> for Fault { fn from(e: std::io::Error) -> Self { Fault(e.to_string()) } }
 pub type Res<T> = Result<T, Fault>;
+pub fn disk_is_full(e: &Fault) -> bool { ["disk is full", "No space left", "not enough space", "os error 112"].iter().any(|t| e.0.contains(t)) }
 pub fn at<T>(p: &Path, r: std::io::Result<T>) -> Res<T> { r.map_err(|e| Fault(format!("{}: {e}", p.display()))) }
 /// None: it is not there. A file that can't be read now (a backup, a virus scanner, a drive that is waking up) is tried again for a moment,
 /// and is an error after that. It never counts as empty: something would then be written over it.
@@ -87,6 +93,11 @@ pub struct Data {
     notices: Mutex<Vec<String>>,
     /// How far `feed` was read.
     fed: Mutex<u64>,
+    /// Which old file is behind, and how often it became so. One writer at a time.
+    marks: Mutex<mirror::Marks>,
+    writing: Mutex<()>,
+    /// Old files that could not be written a moment ago. No save waits for them again: the look once a minute does.
+    held: Mutex<std::collections::HashSet<String>>,
     turns: Mutex<chats::Turns>,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
@@ -166,7 +177,7 @@ impl Data {
                 let aside = format!("northstar.damaged-{}.db", now());
                 for end in ["", "-wal", "-shm"] { let from = places.data.join(format!("northstar.db{end}")); if from.exists() { at(&from, std::fs::rename(&from, places.data.join(format!("{aside}{end}"))))?; } }
                 if copy.is_some() { at(&half, std::fs::rename(&half, &db))?; }
-                notices.push(format!("The database was damaged ({e}). It was put aside as {aside}, and {}.", copy.map_or("a new one was started".into(), |p| format!("the copy {} took its place", p.file_name().unwrap_or_default().display()))));
+                notices.push(format!("The database was damaged ({e}). It was put aside as {}, and {}.", places.data.join(&aside).display(), copy.map_or("a new one was started".into(), |p| format!("the copy {} took its place", p.file_name().unwrap_or_default().display()))));
                 if copy.is_none() { connect(&db)? } else { match good(&db) { Ok(c) => c, Err(Bad::Now(e)) => return Err(e), Err(Bad::Damaged(e)) => return Err(Fault(format!("database: {e}"))) } }
             }
         };
@@ -180,17 +191,22 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), turns: Mutex::default(), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
-    pub fn begin(&self) -> Res<()> {
+    pub fn begin(&self) -> Res<()> { self.bring_together()?; self.daily() }
+    /// The store and the old files have the same afterwards. The old files are read first, always: what the old gateway wrote while it was
+    /// alone is newer than what the store still owes them.
+    pub fn bring_together(&self) -> Res<()> {
         for d in [self.places.chats.clone(), self.places.chats.join(".trash"), self.places.studio.clone(), self.places.data.join("unreadable")] { chats::no_halves(&d)?; }
         for p in self.catch_up()?.parts { for t in p.problems { log::line(&format!("{}: {t}", p.what)); } }
         self.settle()?;
         self.take_new()?;
-        self.daily()
+        self.write_old()?;
+        self.close_feed()?;
+        settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
     }
-    pub fn daily(&self) -> Res<()> { let n = self.prune()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }
@@ -207,7 +223,7 @@ impl Data {
         let c = self.db()?;
         let n = |q: &str| -> Res<i64> { Ok(c.query_row(q, [], |r| r.get(0))?) };
         let live = |t: &str| n(&format!("SELECT count(*) FROM {t} t WHERE NOT EXISTS(SELECT 1 FROM deleted d WHERE d.kind = '{t}' AND d.item = t.n)"));
-        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "notices": self.notices() }))
+        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "behind": n("SELECT count(*) FROM old_files WHERE stale = 1")?, "notices": self.notices() }))
     }
 }
 /// Oldest first.

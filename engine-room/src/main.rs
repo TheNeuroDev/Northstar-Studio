@@ -5,6 +5,8 @@
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
 //!                   ... --data <folder>                      with a store and lists of its own (data import --copy-to made it)
 //!   northstar data check --root ...                      looks over the store of chats, memory, settings and the gallery's list
+//!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
+//!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
@@ -130,16 +132,20 @@ fn args() -> Result<Args, String> {
     Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data })
 }
 
-enum Do { Check, Import(bool), Copy(PathBuf) }
+enum Do { Check, Old, Import(bool), Copy(PathBuf) }
 /// `northstar data ...`: for a person or a script.
 fn data_command() -> ExitCode {
     let mut a: Vec<String> = std::env::args().skip(2).collect();
     let root = a.iter().position(|x| x == "--root").and_then(|i| { a.remove(i); (i < a.len()).then(|| a.remove(i)) });
-    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), _ => None }) else { println!("usage: northstar data check --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
-    let Some(places) = settings::Settings::new(root.clone().into()).places() else { println!("{root} is not Northstar's Engine folder"); return ExitCode::from(1) };
+    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
+    let settings = settings::Settings::new(root.into());
+    // The old gateway looks at the same paths.json, so a slip in it is mended before it takes over.
+    let mended = if matches!(what, Do::Old) { settings.mend_paths() } else { Ok(None) };
+    let places = match mended.and_then(|m| { if let Some(m) = m { println!("{m}"); } settings.places() }) { Ok(p) => p, Err(e) => { println!("{e}"); return ExitCode::from(1) } };
     let r = match what {
         Do::Import(trial) => data::import::run(places, trial),
         Do::Copy(to) => data::import::copy_to(places, &to),
+        Do::Old => { let (text, back) = data::import::way_back(places); println!("{text}"); return ExitCode::from(match back { data::import::Back::Current => 0, data::import::Back::Owed => 1, data::import::Back::NoStore => 3 }); }
         Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((format!("{:#}\n{}", d.counts()?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }
@@ -158,6 +164,35 @@ fn main() -> ExitCode {
 async fn port_behind(port: u16) -> Option<u16> {
     for p in port.checked_add(1).into_iter().chain(1241..1441).filter(|p| *p < 49152 && *p != port) { if TcpListener::bind((Ipv4Addr::LOCALHOST, p)).await.is_ok() { return Some(p); } }
     None
+}
+/// The store, when it is in use: always in a test copy that has one, else when config\engine-room.json says so. If it can't be used the
+/// old gateway answers as before. Its files are current, so nothing is missing.
+fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, String> {
+    let open = |p: data::Places| data::Data::open(p).and_then(|d| { if a.data.is_none() { d.read_settings(true)?; if !data::import::done(&d)? { return Err(data::Fault("your data has not been moved into the store yet (northstar data import)".into())); } } d.begin()?; Ok(Arc::new(d)) });
+    let wanted = a.data.is_none() && a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new");
+    if !wanted && (a.data.is_none() || a.beside.is_none()) { return Ok(None); }
+    let no = |e: &dyn std::fmt::Display| { log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); Ok(None) };
+    let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
+    let places = match s.places() { Ok(p) => p, Err(e) => return if wanted { no(&e) } else { Err(e) } };
+    if wanted && !places.data.join("northstar.db").exists() && !places.data.join("backups").exists() { return no(&"your data has not been moved into the store yet (northstar data import)"); }
+    match &a.data {
+        Some(to) => { log::line(&format!("a test copy with its own data in {}", to.display())); open(places.copy(to)).map(Some).map_err(|e| e.0) }
+        None => match open(places) {
+            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); if let Some(m) = mended { d.notice(m); } Ok(Some(d)) }
+            Err(e) => no(&e),
+        },
+    }
+}
+/// Old files that could not be written at once, and once a day what is due.
+async fn look_after(d: Arc<data::Data>) {
+    let mut minutes = 0u32;
+    loop {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        minutes += 1;
+        let d = d.clone();
+        let day = minutes.is_multiple_of(1440);
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || if day { d.daily() } else { d.write_old() }).await { log::line(&format!("the store: {e}")); }
+    }
 }
 async fn run(a: Args) -> Result<(), String> {
     if !a.root.join("web").join("index.html").is_file() { return Err(format!("{} is not Northstar's Engine folder", a.root.display())); }
@@ -178,16 +213,14 @@ async fn run(a: Args) -> Result<(), String> {
     let mut http = HttpConnector::new();
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
-    let settings = settings::Settings::new(a.root);
-    let data = match (&a.data, settings.places()) {
-        (Some(to), Some(p)) if a.beside.is_some() => { let d = data::Data::open(p.copy(to)).and_then(|d| { d.begin()?; Ok(d) }).map_err(|e| e.0)?; log::line(&format!("chats, memory and the gallery's list come from the test copy in {}", to.display())); Some(Arc::new(d)) }
-        _ => None,
-    };
+    let settings = settings::Settings::new(a.root.clone());
+    let data = store(&a, &settings)?;
     let door = Arc::new(Door {
         data, settings, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
+    if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
     settings::refresh_owner(&door.settings).await; // before the first request
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());

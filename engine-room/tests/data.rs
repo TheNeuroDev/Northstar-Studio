@@ -135,6 +135,72 @@ async fn a_test_copy_never_touches_the_real_pictures() {
     assert_eq!(r.post("/api/v1/deleted/restore", json!({ "kind": "chats", "ids": ["c_goneback1"] })).await.1["restored"], 1);
     assert_eq!(r.get("/gw/chats/c_goneback1").await.1["title"], "T");
 }
+/// The program is ended 200 times in the middle of saving, deleting and restoring. Every save that was answered is there, whole; the
+/// one that was not answered is there whole or not at all; and at the next start the old files say the same as the store.
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn ended_two_hundred_times_in_the_middle_of_a_save() {
+    use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
+    let mut r = room();
+    let copy = r.root.join("Copy");
+    let picture = |n: usize| format!("data:image/png;base64,{}", "QUJD".repeat(20_000 + n));
+    // What each chat was when the last answer came, and what was on its way after that.
+    let sure: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
+    let (mut saves, mut random, begun, took) = (0usize, 12345u64, Instant::now(), Arc::new(Mutex::new(Vec::<f64>::new())));
+    let chat = move |id: &str, n: usize| json!({ "id": id, "updated": n, "title": format!("v{n}"), "messages": (0..=n % 40).map(|k| json!({ "id": format!("m{k}"), "role": "user", "text": format!("{id} {n} é漢👩‍👧 {}", "x".repeat(n * 37 % 3000)), "images": if k == 0 { json!([picture(n % 7)]) } else { Value::Null } })).collect::<Vec<_>>() });
+    for round in 0..200usize {
+        let port = r.port;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let workers: Vec<_> = (0..3).map(|w| { let (sure, chat, stop, took) = (sure.clone(), chat, stop.clone(), took.clone()); tokio::spawn(async move {
+            let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+            let own = format!("http://127.0.0.1:{port}");
+            let say = async |path: &str, v: Value| matches!(c.request(axum::http::Request::post(format!("{own}{path}")).header("origin", &own).body(Body::from(v.to_string())).unwrap()).await, Ok(a) if a.status() == 200);
+            let mut done = 0;
+            for i in 0.. {
+                if stop.load(SeqCst) { break; }
+                let id = format!("c_kill{w}00{}", i % 3);
+                let n = round * 1000 + i;
+                let at = Instant::now();
+                if !say("/gw/chats/save", chat(&id, n)).await { break; }
+                took.lock().unwrap().push(at.elapsed().as_secs_f64() * 1000.0);
+                sure.lock().unwrap().insert(id.clone(), n);
+                done += 1;
+                if i % 5 == 4 && (!say("/gw/chats/delete", json!({ "ids": [id] })).await || !say("/api/v1/deleted/restore", json!({ "kind": "chats", "ids": [id] })).await) { break; }
+                if i % 7 == 6 && !say("/gw/memory/add", json!({ "text": format!("{w} {n}") })).await { break; }
+            }
+            done
+        }) }).collect();
+        random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        // Three rounds of four: only once a save was answered, however slow the disk is, so the end comes in the middle of the next ones.
+        let had = took.lock().unwrap().len();
+        while round % 4 > 0 && took.lock().unwrap().len() == had && begun.elapsed().as_secs() < 300 { tokio::time::sleep(Duration::from_millis(1)).await; }
+        tokio::time::sleep(Duration::from_millis(5 + (random >> 33) % 60)).await;
+        r.door.kill().unwrap(); r.door.wait().unwrap();
+        stop.store(true, SeqCst);
+        for w in workers { saves += w.await.unwrap(); }
+        let (door, port) = start(&r.root, &["--data", copy.to_str().unwrap()]);
+        (r.door, r.port) = (door, port);
+        let have = sure.lock().unwrap().clone();
+        for (id, n) in have {
+            // A delete that was answered or not may have come after the save: then the chat waits in the trash, whole.
+            let (code, v) = r.get(&format!("/gw/chats/{id}")).await;
+            let v = if code == 200 { v } else { assert_eq!(r.post("/api/v1/deleted/restore", json!({ "kind": "chats", "ids": [id] })).await.1["restored"], 1, "round {round}: {id} is gone"); r.get(&format!("/gw/chats/{id}")).await.1 };
+            let is = v["updated"].as_u64().unwrap() as usize;
+            assert!(is >= n && v == chat(&id, is), "round {round}: {id} is version {is}, {n} was answered");
+            let old: Value = serde_json::from_slice(&std::fs::read(copy.join(format!("Chats/{id}.json"))).unwrap()).unwrap();
+            assert!(old == v, "round {round}: the old file of {id} is not the same");
+        }
+        if round % 20 == 0 { // a note that is full stays full: make room
+            let items = r.get("/gw/memory").await.1["items"].clone();
+            r.post("/gw/memory/delete", json!({ "ids": items.as_array().unwrap().iter().map(|i| i["id"].clone()).collect::<Vec<_>>() })).await;
+        }
+        assert_eq!(r.get("/gw/memory").await.1["items"], serde_json::from_slice::<Value>(&std::fs::read(copy.join("Chats/memory.json")).unwrap_or(b"{\"items\":[]}".to_vec())).unwrap()["items"], "round {round}: the notes");
+    }
+    let n = r.get("/api/v1/data").await.1;
+    let mut took = took.lock().unwrap().clone();
+    took.sort_by(f64::total_cmp);
+    println!("200 ends, {saves} answered saves, {:?}, a save took {:.0} ms, one in twenty over {:.0} ms: {n}", begun.elapsed(), took[took.len() / 2], took[took.len() * 19 / 20]);
+    assert!(saves >= 150 && n["behind"] == 0 && n["notices"].as_array().unwrap().is_empty(), "{saves} {n}");
+}
 /// A chat with photos is on its way from a slow phone, and is saved again without them meanwhile: the later one stays, although the first
 /// one is only whole after it.
 #[tokio::test(flavor = "multi_thread")]
@@ -175,4 +241,35 @@ async fn capital_letters_reach_the_store_too() {
     let r = room();
     assert_eq!(r.post("/GW/Chats/Save", json!({ "id": "c_CapItal01", "title": "T" })).await.0, 200);
     assert_eq!((r.get("/Gw/chats/c_CapItal01").await.1["title"].clone(), r.get("/GW/CHATS").await.1["chats"][0]["id"].clone(), r.get("/gw/chats/c_capital01").await.0), (json!("T"), json!("c_CapItal01"), 404));
+}
+/// A slip in paths.json: no command guesses another place, and none makes an empty store there.
+#[test]
+fn a_slip_in_paths_json_stops_every_command() {
+    let root = std::env::temp_dir().join(format!("ns-paths-{}", std::process::id()));
+    for d in ["Engine/config", "Mine/Chats", "Mine/Studio"] { std::fs::create_dir_all(root.join(d)).unwrap(); }
+    std::fs::write(root.join("Mine/Chats/c_mychat001.json"), r#"{"id":"c_mychat001","messages":[]}"#).unwrap();
+    let paths = json!({ "chats": root.join("Mine/Chats"), "studio": root.join("Mine/Studio") }).to_string();
+    let run = |a: &[&str]| { let o = Command::new(env!("CARGO_BIN_EXE_northstar")).arg("data").args(a).arg("--root").arg(root.join("Engine")).output().unwrap(); (o.status.success(), String::from_utf8(o.stdout).unwrap()) };
+    std::fs::write(root.join("Engine/config/paths.json"), format!("{paths},")).unwrap();
+    for a in [&["check"][..], &["import"], &["import", "--trial"], &["old-files"]] { let (ok, t) = run(a); assert!(!ok && t.contains("Mend that file first"), "{a:?}: {t}"); }
+    assert!(!root.join("Data").exists() && !root.join("Mine/Data").exists());
+    std::fs::write(root.join("Engine/config/paths.json"), &paths).unwrap();
+    let (ok, t) = run(&["import"]);
+    assert!(ok && root.join("Mine/Data/northstar.db").exists(), "{t}");
+    let (ok, t) = run(&["old-files"]);
+    assert!(ok && t.contains("The old files have everything that is in the store."), "{t}");
+    // The slip is mended here too: the old gateway reads the same file.
+    std::fs::write(root.join("Engine/config/paths.good"), &paths).unwrap();
+    std::fs::write(root.join("Engine/config/paths.json"), format!("{paths},")).unwrap();
+    let (ok, t) = run(&["old-files"]);
+    assert!(ok && t.contains("its last good content is back") && std::fs::read_to_string(root.join("Engine/config/paths.json")).unwrap() == paths, "{t}");
+    // One that can't be written: it says so, and is no success.
+    std::fs::remove_file(root.join("Mine/Chats/c_mychat001.json")).unwrap();
+    std::fs::create_dir_all(root.join("Mine/Chats/c_mychat001.json/x")).unwrap();
+    let db = rusqlite::Connection::open(root.join("Mine/Data/northstar.db")).unwrap();
+    db.execute("UPDATE old_files SET stale = 1", []).unwrap();
+    drop(db);
+    let (ok, t) = run(&["old-files"]);
+    assert!(!ok && t.contains("could not be brought up to date") && t.contains("c_mychat001"), "{t}");
+    std::fs::remove_dir_all(root).unwrap();
 }

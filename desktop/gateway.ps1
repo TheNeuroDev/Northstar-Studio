@@ -213,6 +213,16 @@ $ChatIndex = @{}
 foreach ($f in (Get-ChildItem -LiteralPath $Chats -Filter 'c_*.json' -File -ErrorAction SilentlyContinue)) {
     try { $c = $Json.DeserializeObject([IO.File]::ReadAllText($f.FullName, $Utf8)); $ChatIndex[[string]$c['id']] = Chat-Meta $c } catch { Log "bad chat file $($f.Name): $_" }
 }
+# A chat's row, for Cost details. With the front door's store in use, its file says whether it changed.
+$ChatAt = @{}
+function Chat-Row($id) {
+    if ($DataNew -and $id -match '^c_[A-Za-z0-9]{6,40}$') {
+        $f = Get-Item -LiteralPath "$Chats\$id.json" -ErrorAction SilentlyContinue
+        if (-not $f) { $ChatIndex.Remove($id) }
+        elseif ($ChatAt[$id] -ne $f.LastWriteTimeUtc.Ticks) { try { $ChatIndex[$id] = Chat-Meta $Json.DeserializeObject([IO.File]::ReadAllText($f.FullName, $Utf8)); $ChatAt[$id] = $f.LastWriteTimeUtc.Ticks } catch {} }
+    }
+    return $ChatIndex[$id]
+}
 
 # ---------------- /llm/* streaming proxy ----------------
 # Runs on a small runspace pool: chat answers stream for a minute or more, and the main loop must keep
@@ -327,6 +337,7 @@ function Reap-LlmJobs {
 
 # Deleted media and chats stay in .trash for 30 days, then go for good. Runs at start and once a day.
 function Prune-Trash {
+    if ($DataNew) { return }   # the front door does it
     $cut = (Get-Date).AddDays(-30); $n = 0; $bytes = 0L
     foreach ($d in $Trash, "$Chats\.trash") {
         foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cut })) {

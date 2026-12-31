@@ -32,6 +32,11 @@ pub fn notes(c: &Connection) -> Res<Vec<(i64, Value)>> {
     let l = q.query_map([ME], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
     Ok(l.into_iter().filter_map(|(n, b)| Some((n, json::read(b.as_bytes())?.0))).collect())
 }
+pub fn new_id() -> Res<String> {
+    let mut raw = [0u8; 6];
+    getrandom::fill(&mut raw).map_err(|e| Fault(e.to_string()))?;
+    Ok(format!("m_{}", raw.iter().map(|b| format!("{b:02x}")).collect::<String>()))
+}
 /// Refused, with the reason for the person.
 pub struct No(pub u16, pub &'static str);
 fn no<T>(code: u16, why: &'static str) -> Res<Result<T, No>> { Ok(Err(No(code, why))) }
@@ -40,7 +45,7 @@ fn tidy(v: Option<&Value>) -> String { json::text(v).split_whitespace().collect:
 fn long(t: &str) -> bool { t.encode_utf16().count() > LONGEST }
 fn switch(c: &Connection, name: &str) -> Res<bool> { Ok(settings::get(c, "memory", name)?.is_none_or(|v| json::yes(Some(&v)))) }
 fn is_id(id: &str) -> bool { id.strip_prefix("m_").is_some_and(|r| r.len() == 12 && r.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) }
-fn all(c: &Connection) -> Res<Value> { Ok(json!({ "enabled": switch(c, "enabled")?, "auto": switch(c, "auto")?, "items": notes(c)?.into_iter().map(|n| n.1).collect::<Vec<_>>() })) }
+pub fn all(c: &Connection) -> Res<Value> { Ok(json!({ "enabled": switch(c, "enabled")?, "auto": switch(c, "auto")?, "items": notes(c)?.into_iter().map(|n| n.1).collect::<Vec<_>>() })) }
 
 impl Data {
     pub fn notes(&self) -> Res<Vec<Value>> { Ok(notes(&*self.db()?)?.into_iter().map(|n| n.1).collect()) }
@@ -65,9 +70,7 @@ impl Data {
                     let from: String = if agent { "code".into() } else { json::text(ask.get("from")).chars().filter(char::is_ascii_alphabetic).collect() };
                     // The agent's tool marks its notes; without an account of its own the agent runs as you, and this is the switch's check.
                     if from == "code" && !(switch(&t, "enabled")? && switch(&t, "auto")?) { return no(403, "Saving memories automatically is off."); }
-                    let mut raw = [0u8; 6];
-                    getrandom::fill(&mut raw).map_err(|e| Fault(e.to_string()))?;
-                    let n = json!({ "id": format!("m_{}", raw.iter().map(|b| format!("{b:02x}")).collect::<String>()), "text": text, "at": now(), "from": from, "topic": topic(ask.get("topic")) });
+                    let n = json!({ "id": new_id()?, "text": text, "at": now(), "from": from, "topic": topic(ask.get("topic")) });
                     put_note(&t, &n)?;
                     item = Some(n);
                 }
@@ -107,7 +110,10 @@ impl Data {
         }
         let mut o = all(&t)?;
         if let (Some(i), Some(o)) = (item, o.as_object_mut()) { o.insert("item".into(), i); }
+        self.behind(&t, "memory.json")?;
         t.commit()?;
+        drop(c);
+        self.write_changed(&["memory.json".into()])?;
         Ok(Ok(o))
     }
 }

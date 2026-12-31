@@ -30,6 +30,13 @@ pub fn shut(path: PathBuf) -> Shut {
     assert!(std::fs::read(&path).is_err(), "it can still be read");
     s
 }
+/// A file that can be read, but not replaced: another program has it open.
+pub fn stuck(path: PathBuf) -> Shut {
+    #[cfg(unix)]
+    { use std::os::unix::fs::PermissionsExt; let dir = path.parent().unwrap().to_path_buf(); std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap(); Shut { path: dir } }
+    #[cfg(windows)]
+    { use std::os::windows::fs::OpenOptionsExt; Shut { _open: File::options().read(true).share_mode(1).open(&path).unwrap() } }
+}
 #[cfg(unix)]
 impl Drop for Shut { fn drop(&mut self) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o755)); } }
 

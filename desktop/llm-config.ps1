@@ -53,7 +53,7 @@ function Get-LlmCfg($role) {   # 'chat' | 'code' | 'freefall' (Code > Voice Cont
         if ($d.ContainsKey('gguf') -and $d['gguf'] -and -not $d['name']) { $c.name = [IO.Path]::GetFileNameWithoutExtension([string]$c.gguf) }
     }
     foreach ($k in 'name', 'gguf', 'mmproj', 'kv_type', 'extra_args', 'server') { $c[$k] = [string]$c[$k] }
-    $c.ctx = [int]$c.ctx; $c.cpu_moe = [int]$c.cpu_moe
+    $def = Get-LlmDefault; foreach ($k in 'ctx', 'cpu_moe') { $n = 0; $c[$k] = if ([int]::TryParse([string]$c[$k], [ref]$n)) { $n } else { $def[$k] } }   # a slip in the file must not take every page down
     # Magnitude: the model is its Magnitude ID (the llama.cpp settings above stay as they are for when you switch back).
     $e = Get-LlmEngine; $c.mag_model = ''
     if ($role -eq 'freefall') { $e.engine = 'llama' }   # a GGUF file, whatever runs Chat and Code

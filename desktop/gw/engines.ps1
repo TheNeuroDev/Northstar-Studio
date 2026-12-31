@@ -200,7 +200,7 @@ function Status {
         code_id = $models.code_id; code_loaded = [bool]($lst -and $lst['sig'] -eq $models.code_sig)
         chat_model = $models.chat; code_model = $models.code; same_model = $models.same; llm_engine = $models.engine   # llama | magnitude
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
-        switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $Gallery.Count; cost = (Energy-Brief)
+        switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $(Sync-Gallery; $Gallery.Count); cost = (Energy-Brief)
         answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
         downloads = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.kind2 -ne 'llm' -and $_.status -eq 'running' }).Count   # Studio says "downloading" only while one is

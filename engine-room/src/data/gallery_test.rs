@@ -120,8 +120,19 @@ fn a_broken_line_from_the_old_gateway_is_set_aside() {
     let d = h.open();
     d.begin().unwrap();
     let kept: Vec<String> = list(&h.0.join("Data/unreadable")).unwrap().iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
-    assert!(kept.contains(&bad.to_string()), "{kept:?}");
-    assert_eq!(ids(&d), "754321");
+    assert!(kept.contains(&bad.to_string()) && kept.contains(&line(8).to_string()[..30].to_string()), "{kept:?}");
+    assert!(!h.0.join("Studio/gallery-new.jsonl").exists() && ids(&d) == "754321");
+}
+/// Its last line has no end, and is whole: it counts at a start.
+#[test]
+fn the_last_line_counts_at_a_start() {
+    let h = home();
+    let d = five(&h);
+    h.write("Studio/2026-12/p6.png", "image 6");
+    h.write("Studio/gallery-new.jsonl", line(6).to_string());
+    assert_eq!(d.take_new().unwrap(), 0);
+    d.begin().unwrap();
+    assert_eq!(ids(&d), "654321");
 }
 #[test]
 fn saves_and_deletes_count_in_the_order_they_came_in() {

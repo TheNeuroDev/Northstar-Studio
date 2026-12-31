@@ -44,6 +44,41 @@ pub fn copy_to(places: Places, to: &Path) -> Res<(String, bool)> {
     drop(d);
     run(places.copy(to), false)
 }
+/// How the way back stands: the old files have everything; something could not be read or written now; or the store can't be used, and then
+/// the old files are untouched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Back { Current, Owed, NoStore }
+/// Before the way back, while Northstar is stopped: a full copy of the old files, then what the old gateway wrote while it was alone comes
+/// into the store, then the old files get what they lack. In this order nothing newer is ever written over.
+pub fn way_back(p: Places) -> (String, Back) {
+    let no_store = |why: String| (format!("{why}\nThe old files were left as they are. Whatever only the store has stays in the store."), Back::NoStore);
+    for d in [&p.chats, &p.studio] { if !d.is_dir() { return (format!("{} is not there. Is its drive on? Nothing was changed.", d.display()), Back::Owed); } }
+    let to = p.data.join("before").join(format!("{}-way-back", now()));
+    let mut text = match keep_all(&p, &to) {
+        Ok(n) => format!("A full copy of the old files first: {n} files, each read back and the same. It stays until you delete it:\n       {}\n", to.display()),
+        Err(e) if super::disk_is_full(&e) => return no_store(format!("The disk is full, so no full copy of the old files could be made ({e}).")),
+        Err(e) => return (format!("No full copy of the old files could be made, so nothing was changed: {e}"), Back::Owed),
+    };
+    if !p.db().exists() && !p.backups().exists() { return no_store(format!("{text}There is no store in {}. Is its drive on?", p.data.display())); }
+    // A program that looks at the database for a moment (a backup, a virus scanner) is waited for.
+    let mut d = Data::open(p.clone());
+    for _ in 0..4 { if d.is_ok() { break; } std::thread::sleep(std::time::Duration::from_millis(500)); d = Data::open(p.clone()); }
+    let d = match d { Ok(d) => d, Err(e) => return no_store(format!("{text}{}The store can't be opened: {e}", put_aside(&p))) };
+    let done = d.bring_together().and_then(|()| d.waiting());
+    for n in d.notices() { text.push_str(&n); text.push('\n'); }
+    text.push_str(&put_aside(&p));
+    match done {
+        Ok(l) if l.is_empty() => { text.push_str("The old files have everything that is in the store."); (text, Back::Current) }
+        Ok(l) => { text.push_str(&format!("{} old files could not be written: {}", l.len(), l.join(", "))); (text, Back::Owed) }
+        Err(e) if e.0.starts_with("database: ") => (format!("{text}The store can't be used: {e}\nNothing newer in the old files was written over. Whatever only the store has stays in the store."), Back::NoStore),
+        Err(e) => { text.push_str(&format!("The old files could not be brought up to date: {e}")); (text, Back::Owed) }
+    }
+}
+/// Every damaged database that was put aside, also at an earlier start: only there may be a change that never reached the old files.
+fn put_aside(p: &Places) -> String {
+    let l = match list(&p.data) { Ok(l) => l, Err(e) => return format!("Whether a damaged database lies there could not be looked up: {e}\n") };
+    l.iter().filter(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("northstar.damaged-") && n.ends_with(".db"))).map(|f| format!("Keep this file: {}. It is a damaged database that was put aside. A change that had not reached the old files by then may be only in it.\n", f.display())).collect()
+}
 /// The report as text, and whether everything matched.
 pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     let begun = std::time::Instant::now();
@@ -65,6 +100,7 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     let lost = d.read_settings(false)?;
     if lost.iter().any(|f| f == "paths.json") { return Err(Fault("config\\paths.json can't be read, so it isn't clear where your data is. Mend that file first.".into())); }
     let look = d.catch_up()?;
+    if again { d.write_old()?; } // what the store still owed the old files
     let (counts, off) = d.compare()?;
     say("What is in the store now:".into());
     for (k, v) in counts.as_object().into_iter().flatten() { say(format!("  {k:<26}{v}")); }

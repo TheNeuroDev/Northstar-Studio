@@ -1,12 +1,14 @@
 # The front door (engine-room\ in the repo, northstar.exe here): the program that takes every request, checks who is asking,
 # and hands the rest to this gateway. gateway.ps1 reads this file before anything else. config\engine-room.json says which
 # one answers on port 1240: { "door": "new" } is the program; anything else, no file or no program is this gateway itself.
+# "data": "new" beside it: chats, memory and the gallery's list come from the program's store. They count only with the door.
 # Switch: scripts\engine-room.ps1 in the repo. The way back needs nothing but that one word and a restart.
 #
 #   gateway.ps1 (the scheduled task) -> northstar.exe on 1240 -> gateway.ps1 again, behind it on 1241
 $BehindDoor = 0; $DoorKey = ''; $DoorWhy = ''
-if ($env:NORTHSTAR_BEHIND_DOOR -match '^\d{1,5}$' -and $env:NORTHSTAR_DOOR_KEY -match '^[0-9a-f]{64}$') { $BehindDoor = [int]$env:NORTHSTAR_BEHIND_DOOR; $DoorKey = $env:NORTHSTAR_DOOR_KEY }
-$env:NORTHSTAR_BEHIND_DOOR = $null; $env:NORTHSTAR_DOOR_KEY = $null   # not for the programs this gateway starts (Code's agent)
+$DataNew = $false   # chats, memory and the gallery's list are the front door's (engine-room\src\data): it keeps the old files current
+if ($env:NORTHSTAR_BEHIND_DOOR -match '^\d{1,5}$' -and $env:NORTHSTAR_DOOR_KEY -match '^[0-9a-f]{64}$') { $BehindDoor = [int]$env:NORTHSTAR_BEHIND_DOOR; $DoorKey = $env:NORTHSTAR_DOOR_KEY; $DataNew = $env:NORTHSTAR_DATA -eq 'new' }
+$env:NORTHSTAR_BEHIND_DOOR = $null; $env:NORTHSTAR_DOOR_KEY = $null; $env:NORTHSTAR_DATA = $null   # not for the programs this gateway starts (Code's agent)
 
 # A key that a test copy left behind (the computer was switched off meanwhile) opens nothing any more.
 if (-not $BehindDoor) { Remove-Item -LiteralPath "$Root\secrets\door-key.txt" -Force -ErrorAction SilentlyContinue }
