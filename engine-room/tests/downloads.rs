@@ -203,3 +203,57 @@ async fn a_pick_is_found_fetched_and_set_up() {
     assert_eq!(m.get("/gw/picker?feature=image").await["open_first"], true);
     assert_eq!((m.post("/api/v1/models/open", json!({ "open": "x" })).await.0, m.post("/api/v1/downloads", json!({ "pick": "made up" })).await.0, m.get("/gw/models/fit").await["installed"].clone()), (400, 404, json!(false)));
 }
+
+/// The same model file is brought in twice at once (two tabs, or pressed again while the first still runs).
+#[tokio::test(flavor = "multi_thread")]
+async fn check_the_same_upload_twice_at_once() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let m = room().await;
+    let bytes = |seed: u8| { let mut b = head(); b.extend((0..12_000_000usize).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))); b };
+    let send = async |b: Vec<u8>, wait: u64| {
+        let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+        c.write_all(format!("POST /gw/models/upload?kind=llm&name=mine.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: {1}\r\nconnection: close\r\n\r\n", m.port, b.len()).as_bytes()).await.unwrap();
+        for p in b.chunks(200_000) { if c.write_all(p).await.is_err() { break; } tokio::time::sleep(Duration::from_millis(wait)).await; }
+        let mut s = String::new(); let _ = c.read_to_string(&mut s).await; s.lines().next().unwrap_or_default().to_string() + " " + s.rsplit("\r\n\r\n").next().unwrap_or_default()
+    };
+    let (a, b) = (bytes(1), bytes(2));
+    let (x, y) = tokio::join!(send(a.clone(), 30), async { tokio::time::sleep(Duration::from_millis(100)).await; send(b.clone(), 45).await });
+    println!("{x}\n{y}");
+    let f = m.file("models/mine.gguf");
+    println!("marked as whole: {}, bytes {:?}", m.file("models/mine.gguf.done").is_some(), f.as_ref().map(Vec::len));
+    assert!(x.contains("200"), "{x}");
+    assert!(f.is_some_and(|f| f == a), "the first one was told that its file is here whole, and it isn't that file");
+    assert!(y.contains("409") && y.contains("being added already"), "{y}");
+}
+/// The program ends while a model is brought in: what stays, and does anybody see it?
+#[tokio::test(flavor = "multi_thread")]
+async fn check_half_an_upload_is_cleared_away() {
+    use tokio::io::AsyncWriteExt;
+    let mut m = room().await;
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+    c.write_all(format!("POST /gw/models/upload?kind=llm&name=big.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: 90000000\r\n\r\n", m.port).as_bytes()).await.unwrap();
+    c.write_all(&[head(), vec![7; 20_000_000]].concat()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    m.kill(); m.start();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let l = m.get("/gw/models").await;
+    let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| { let e = e.unwrap(); format!("{} {}", e.file_name().to_string_lossy(), e.metadata().unwrap().len()) }).collect();
+    assert!(!left.iter().any(|n| n.contains(".upload")) || l["llm"]["files"].to_string().contains("big"), "{left:?} stays, and Manage doesn't list it");
+}
+/// What is asked of the internet when a page only looks at Chat's suggestions, without a press.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn check_looking_at_suggestions_asks_nobody() {
+    use std::os::unix::fs::PermissionsExt;
+    let m = room().await;
+    let models: Vec<Value> = (0..8).map(|i| json!({ "name": format!("maker/Model-{i}B"), "parameter_count": "4B", "params_b": 4.0, "is_moe": false, "category": "Chat", "fit_level": "perfect", "run_mode": "gpu", "score": 90, "best_quant": "Q4_K_M", "context_length": 32768, "runnable": true, "capability_ids": [], "gguf_sources": [{ "repo": format!("maker/Model-{i}B-GGUF") }] })).collect();
+    let out = json!({ "system": { "gpu_name": "x", "gpu_vram_gb": 12, "total_ram_gb": 32, "backend": "CUDA" }, "models": models });
+    let p = m.r.0.join("tools/llmfit/llmfit"); std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(m.r.0.join("tools/llmfit/out.json"), out.to_string()).unwrap();
+    std::fs::write(&p, format!("#!/bin/sh\ncat '{}'\n", m.r.0.join("tools/llmfit/out.json").display())).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let l = m.get("/gw/models/fit").await;
+    println!("{} models, labels {:?}", l["models"].as_array().map_or(0, Vec::len), l["models"].as_array().unwrap().iter().map(|m| m["runs"].clone()).collect::<Vec<_>>());
+    let asked = m.site.asked.lock().unwrap().clone();
+    assert!(asked.is_empty(), "{} requests without a press: {asked:#?}", asked.len());
+}

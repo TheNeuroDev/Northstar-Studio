@@ -29,6 +29,8 @@ mod table {
     /// The same again when a voice is on the card too (Voice chat): it takes more while it speaks. How much is a guess; seen was only that
     /// Voice chat gets slow, 7 to 13 words a second, when 0.1 GB is free.
     pub const VOICE: u64 = 3 << 28;
+    /// This much of the computer's memory stays for Windows. The computer that was measured keeps 28.8 GB of experts in 32 GB, and that works.
+    pub const SYSTEM: u64 = 2 << 30;
     /// After this many days it is tried again.
     pub const DAYS: i64 = 30;
     pub const KEPT: usize = 50;
@@ -64,7 +66,7 @@ pub fn work_out(h: &Head, m: &Model, eyes: u64, free: u64, ram: u64) -> Option<W
     let beside = assumed::CUDA + table::LEFT + if eyes > 0 { eyes + assumed::EYES } else { 0 };
     let room = free.checked_sub(beside)?;
     // It fits as it is, or it is no mixture. And the memory has to be able to hold every expert.
-    if !h.is_mixture() || fit::needs(h, way(own.unwrap_or(table::USUAL), 0)).card() <= room || h.expert_bytes() > ram { return None; }
+    if !h.is_mixture() || fit::needs(h, way(own.unwrap_or(table::USUAL), 0)).card() <= room || h.expert_bytes() + table::SYSTEM > ram { return None; }
     let batch = own.unwrap_or(table::BATCH).min(most);
     let cache = room.checked_sub(fit::needs(h, way(batch, all)).card())?.min(h.expert_bytes());
     if cache < h.expert_bytes() / table::TENTH { return None; }

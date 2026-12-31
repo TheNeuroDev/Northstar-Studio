@@ -3,7 +3,7 @@
 use super::*;
 use crate::models::config::tests::{Home, card};
 
-fn seen(h: &Home, kind: &str) -> Vec<Value> { shown(&h.0, kind, &Uses::read(&h.0, &card()), &Shelf::default()) }
+fn seen(h: &Home, kind: &str) -> Vec<Value> { shown(&h.0, kind, &Uses::read(&h.0, &card()), &Shelf::default(), None) }
 fn a(v: Value) -> Map<String, Value> { v.as_object().unwrap().clone() }
 
 #[test]
@@ -17,6 +17,10 @@ fn what_uses_which_file() {
     let row = |n: &str| l.iter().find(|v| v["path"] == n).cloned().unwrap_or_else(|| panic!("{n}: {l:?}"));
     assert_eq!(l.len(), 4);
     assert_eq!((&row("A.gguf")["used"], &row("Eyes.gguf")["used"], &row("Eyes.gguf")["vision"], &row("B-00001-of-00002.gguf")["used"], &row("B-00001-of-00002.gguf")["parts"], &row("C.gguf")["complete"], &row("B-00001-of-00002.gguf")["complete"]), (&json!(["Chat"]), &json!(["Chat (vision)"]), &json!(true), &json!(["Code"]), &json!(2), &json!(false), &json!(true)));
+    let label = |n: &str, r| shown(&h.0, "llm", &Uses::read(&h.0, &card()), &Shelf::default(), Some(r)).into_iter().find(|v| v["path"] == n).unwrap();
+    let big = Room { card: 48 << 30, ram: 64 << 30 };
+    assert!(label("A.gguf", big)["runs"] == "well" && !label("A.gguf", big)["why"].as_str().unwrap().is_empty() && label("A.gguf", Room { card: 0, ram: 6 << 30 })["runs"] == "no", "the label comes from the model's own file");
+    assert!(["Eyes.gguf", "C.gguf"].iter().all(|n| label(n, big)["runs"].is_null()), "no model, or not all of it");
     for f in ["d/a.safetensors", "vae/v.safetensors", "d/old.safetensors", "upscale_models/up.pth", "d/e.gguf", "d/readme.txt"] { h.put(&format!("image-models/{f}"), "x"); }
     h.set("models.json", json!({ "profiles": { "turbo": { "label": "Turbo", "models": { "m": "d/a.safetensors", "vae": "vae/v.safetensors" } }, "ed": { "label": "Ed", "feature": "edit", "models": { "m": "d/e.gguf", "vae": "vae/v.safetensors" } }, "old": { "label": "Old", "models": { "m": "d/old.safetensors" } } }, "ui": { "picker": ["fast", "Fast one", ""], "alias": { "fast": "turbo" }, "upscaler": "up" } }));
     let l = seen(&h, "image");

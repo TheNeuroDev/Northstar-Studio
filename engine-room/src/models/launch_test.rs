@@ -14,7 +14,7 @@ fn model(extra: &str) -> Model { Model { name: "Made up".into(), gguf: "m.gguf".
 fn worked_out_from_what_is_free() {
     let h = big().read();
     let m = model("");
-    let w = |free: f64| work_out(&h, &m, 0, gb(free), gb(32.0));
+    let w = |free: f64| work_out(&h, &m, 0, gb(free), gb(36.0));
     // 11 GB free of 12: all experts in the memory, the card keeps 8 GB of them, and 1024 words are read at once.
     let x = w(11.0).unwrap();
     assert_eq!((x.aside, x.batch, x.cache_mib % 64), (40, Some(1024), 0));
@@ -33,15 +33,18 @@ fn worked_out_from_what_is_free() {
     }
     assert_eq!((w(5.0), w(0.0), w(48.0)), (None, None, None), "no room, and room for everything");
     assert_eq!(work_out(&h, &m, 0, gb(11.0), gb(16.0)), None, "the memory can't hold the experts");
-    assert!(work_out(&h, &m, gb(1.0), gb(11.0), gb(32.0)).unwrap().cache_mib + 1300 < x.cache_mib, "the file for pictures needs room too");
-    assert!(work_out(&h, &Model { ctx: 262_144, ..m.clone() }, 0, gb(11.0), gb(32.0)).unwrap().cache_mib < x.cache_mib, "a long context too");
-    assert_eq!(work_out(&made().remove(0).1.read(), &m, 0, gb(4.0), gb(32.0)), None, "no mixture");
-    assert_eq!(work_out(&h, &Model { ctx: 0, ..m }, 0, gb(11.0), gb(32.0)), None, "the model's own length, which can be anything");
+    // Windows needs some of it too. On the desktop 28.8 of 32 GB are in use, and that stays possible.
+    let least = h.expert_bytes() + 2 * GB;
+    assert!(work_out(&h, &m, 0, gb(11.0), least).is_some() && work_out(&h, &m, 0, gb(11.0), least - 1).is_none() && gb(28.82) + 2 * GB < gb(31.9) && gb(15.6) + 2 * GB > gb(16.0));
+    assert!(work_out(&h, &m, gb(1.0), gb(11.0), gb(36.0)).unwrap().cache_mib + 1300 < x.cache_mib, "the file for pictures needs room too");
+    assert!(work_out(&h, &Model { ctx: 262_144, ..m.clone() }, 0, gb(11.0), gb(36.0)).unwrap().cache_mib < x.cache_mib, "a long context too");
+    assert_eq!(work_out(&made().remove(0).1.read(), &m, 0, gb(4.0), gb(36.0)), None, "no mixture");
+    assert_eq!(work_out(&h, &Model { ctx: 0, ..m }, 0, gb(11.0), gb(36.0)), None, "the model's own length, which can be anything");
 }
 #[test]
 fn what_a_person_wrote_wins() {
     let h = big().read();
-    let w = |extra: &str| work_out(&h, &model(extra), 0, gb(11.0), gb(32.0));
+    let w = |extra: &str| work_out(&h, &model(extra), 0, gb(11.0), gb(36.0));
     let usual = w("").unwrap();
     assert_eq!(w("--temp 0.3 --cache-ram 2048 -t 8").unwrap(), usual);
     for own in ["--n-cpu-moe 30", "-ncmoe 30", "-cmoe", "--moe-cache-mib 4000", "-ngl 20", "-ot \"exps=CPU\"", "-c 8192", "--fit on", "-ctk f16", "-ub nonsense", "-ub", "-b 0", "--moe-cache-fit"] { assert_eq!(w(own), None, "{own}"); }
@@ -84,7 +87,7 @@ struct Room { r: Root, e: Arc<Engines>, _h: Home, used: Arc<AtomicU64> }
 /// 12 GB of which 1 is used, a made-up 33 GB model for Chat, and what config\northstar.json says.
 fn begin(h: Home, r: Root, card: Card, reads: bool) -> Room {
     let (e, _) = Engines::start(r.0.clone(), Arc::new(h.open()), http(), card, None, None).unwrap();
-    e.knows.ram.set(32 * GB).unwrap();
+    e.knows.ram.set(36 * GB).unwrap();
     let used = Arc::new(AtomicU64::new(GB));
     let u = used.clone();
     if reads { e.memory.set(Box::new(move || Some((u.load(SeqCst), 12 * GB)))); }

@@ -109,3 +109,17 @@ fn llmfit_comes_out_of_its_zip() {
     bad[70] ^= 1;
     assert!(unzip(&bad, "llmfit.exe").is_none() && unzip(&zip, "other.exe").is_none());
 }
+
+#[test]
+fn the_engines_settings_name_their_folders() {
+    let h = Home::new();
+    let is = |k: &str, r: &str| named(&h.0, k, r);
+    assert!(!is("music", "vae/model.safetensors") && !is("voice", "turbo/x.pt"), "nothing is set up");
+    h.put("config/music.json", r#"{"dit":"acestep-v15-xl-turbo","lm":"acestep-5Hz-lm-0.6B"}"#);
+    h.put("config/voice.json", r#"{"dir":"turbo"}"#);
+    for r in ["vae/m.safetensors", "Qwen3-Embedding-0.6B/m.safetensors", "acestep-v15-turbo/m.safetensors", "acestep-v15-xl-turbo/m.safetensors", "acestep-5Hz-lm-0.6B/config.json"] { assert!(is("music", r), "{r}"); }
+    assert!(!is("music", "acestep-v15-xl/m.safetensors") && !is("music", "acestep-v15-sft/m.safetensors"));
+    assert!(is("voice", "turbo\\x.pt") && !is("voice", "multilingual/x.pt"));
+    h.put("audio/ace-step/.env", "ACESTEP_CONFIG_PATH=acestep-v15-sft\r\n");
+    assert!(is("music", "acestep-v15-sft/m.safetensors"));
+}
