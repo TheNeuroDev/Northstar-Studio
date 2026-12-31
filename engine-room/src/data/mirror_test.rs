@@ -383,20 +383,16 @@ fn old_files_in_use_hold_up_no_other_save() {
     for i in 0..5 { d.save_chat(chat(&id(i), &["a"]).to_string().as_bytes()).unwrap(); }
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::rename(&p, h.0.join(id(i))).unwrap(); std::fs::create_dir_all(p.join("x")).unwrap(); d.save_chat(chat(&id(i), &["a", "b"]).to_string().as_bytes()).unwrap(); }
     drop(d);
-    // Not even the first save after a start. Meeting one of them takes 700 ms, every time; a busy computer alone is quicker at least once in five.
-    let took: Vec<_> = (0..5).map(|i| {
-        let d = h.open();
-        let t = std::time::Instant::now();
-        d.save_chat(chat(&format!("c_another{i:03}"), &["b"]).to_string().as_bytes()).unwrap();
-        assert!(d.change_memory("add", &json!({ "text": format!("Two {i}") }), false).unwrap().is_ok());
-        if i == 0 { d.delete_items(&say(&["j2-0"])).unwrap(); }
-        t.elapsed()
-    }).collect();
-    assert!(took.iter().any(|t| t.as_millis() < 600), "{took:?}");
-    let d = h.open();
+    // A file in use costs a save 700 ms (reading it is tried five times, mod.rs). Only a save that takes that long every time was held up: a slow disk isn't.
+    let quick = |what: &str, f: &mut dyn FnMut(usize)| { let mut l = Vec::new(); for n in 0..5 { let t = std::time::Instant::now(); f(n); l.push(t.elapsed().as_millis()); if l[n] < 600 { return; } } panic!("{what}: {l:?} ms"); };
+    let mut open = Some(h.open());
+    // Not even the first save after a start.
+    quick("a chat", &mut |n| { if n > 0 { open = None; open = Some(h.open()); } open.as_ref().unwrap().save_chat(chat(&format!("c_another{n:03}"), &["b"]).to_string().as_bytes()).unwrap(); });
+    let d = open.unwrap();
+    quick("a note", &mut |n| assert!(d.change_memory("add", &json!({ "text": format!("Two {n}") }), false).unwrap().is_ok()));
+    quick("a delete", &mut |n| assert_eq!(d.delete_items(&say(&[["j2-0", "j1-0", "j3-0"][n]])).unwrap().0.len(), 1));
     d.save_chat(chat(&id(1), &["a", "b", "b"]).to_string().as_bytes()).unwrap(); // this one meets its own file, once
-    let again: Vec<_> = (0..5).map(|_| { let t = std::time::Instant::now(); d.save_chat(chat(&id(1), &["a", "b", "c"]).to_string().as_bytes()).unwrap(); t.elapsed() }).collect();
-    assert!(again.iter().any(|t| t.as_millis() < 600), "{again:?}");
+    quick("the same chat again", &mut |n| d.save_chat(chat(&id(1), &["a", "b", &format!("c{n}")]).to_string().as_bytes()).map(|_| ()).unwrap());
     assert_eq!(d.waiting().unwrap().len(), 5);
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::remove_dir_all(&p).unwrap(); std::fs::rename(h.0.join(id(i)), &p).unwrap(); }
     d.write_old().unwrap();
