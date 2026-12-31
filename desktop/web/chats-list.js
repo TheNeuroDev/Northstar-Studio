@@ -3,7 +3,8 @@
 import { el, icon, button, get, store, arrows } from 'kit';
 import { say } from 'say';
 import { arrive, leave, rows, swap, word, menu, win } from 'chat-move';
-import { API, ask, I, S, sign, narrow, openChat, newChat, trouble } from 'chat';
+import { API, I, S, ask, narrow, sign, trouble } from 'chat-base';
+import { openChat, newChat } from 'chat';
 
 let all = [], sync = -1, now = new Set(), asked = 0;
 export const node = el('nav', 'list'); node.setAttribute('aria-label', 'Your chats');

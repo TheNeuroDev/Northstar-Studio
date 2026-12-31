@@ -39,7 +39,7 @@ async function part(name, dev, fn, { set, look, was, at = '#chat', late = false,
     smooth: async (what, run) => { await p.evaluate(() => __watch(true)); await run(); await wait(650); const bad = await p.evaluate(() => { __watch(false); return __bad; }); ok(`${what}: nothing is there or gone in one step`, !bad.length, bad); },
     chat: id => f.G.talk.chats.get(id), path: id => f.G.talk.path(f.G.talk.chats.get(id)),
   };
-  try { p = t.p = await open(); await fn(t); } catch (e) { ok('ran to its end', false, String(e.stack || e).slice(0, 600)); if (SHOTS) await p?.screenshot({ path: path.join(SHOTS, `chat-FAIL-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {}); }
+  try { p = t.p = await open(); let end; await Promise.race([fn(t), new Promise((_, no) => { end = setTimeout(() => no(new Error('it took too long')), 100000); })]); clearTimeout(end); } catch (e) { ok('ran to its end', false, String(e.stack || e).replace(/\x1b\[\d+m/g, '').replace(/\n\s*at .*node_modules.*/g, '').slice(0, 330)); if (SHOTS) await p?.screenshot({ path: path.join(SHOTS, `chat-FAIL-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {}); }
   ok('no script errors', !errors.length, errors); for (const c of mine) await c.close(); await f.stop();
 }
 const go = (p, where) => p.click(`#sections [data-go="${where}"]`);

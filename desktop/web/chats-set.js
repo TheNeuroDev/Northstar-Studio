@@ -3,7 +3,8 @@
 import { el, icon, button, get, arrows } from 'kit';
 import { say } from 'say';
 import { arrive, open as room, shut, rows, win } from 'chat-move';
-import { ask, I, S, sign, settings, trouble } from 'chat';
+import { I, S, ask, sign, trouble } from 'chat-base';
+import { settings } from 'chat';
 
 const save = async o => { const was = { ...S.set }; Object.assign(S.set, o); try { await ask('settings', o); } catch (e) { S.set = was; trouble(e, 'The setting was not saved.'); } await settings(); };
 

@@ -5,35 +5,19 @@
 import { $, el, icon, button, get, store, phone, wait } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
+import { API, I, S, ask, made, narrow, newAsk, sign, trouble } from 'chat-base';
 import { arrive, leave, open, shut, swap, word, menu, win } from 'chat-move';
 import { render, Growing } from 'chat-md';
 import * as list from 'chat-list';
 import * as box from 'chat-box';
 import * as talk from 'chat-talk';
 
-export const API = '/api/v1/chat/';
-export const ask = (what, body, ms) => get(API + what, { body, ms });
-const root = document.documentElement, letters = 'abcdefghijklmnopqrstuvwxyz0123456789';
-const made = (k, n) => { const r = crypto.getRandomValues(new Uint8Array(n)); return k + [...r].map(b => letters[b % 36]).join(''); };
-export const newAsk = () => made('a_', 16);
-export const narrow = matchMedia('(max-width: 900px)');   // from here on the list is a window, not a column
-export const I = {
-  pen: '<path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/>', copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V7A2.5 2.5 0 0013 4.500H7A2.5 2.5 0 004.5 7v6A2.5 2.5 0 007 15.500h1.5"/>',
-  again: '<path d="M19.5 12a7.5 7.5 0 11-2.2-5.300L19.5 9"/><path d="M19.5 4.500V9H15"/>', aloud: '<path d="M4.5 9.500v5h3.200l4.3 3.700V5.800L7.7 9.500z"/><path d="M15.5 9.200a4 4 0 010 5.600M18 6.700a7.5 7.5 0 010 10.6"/>', stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
-  down: '<path d="M12 5v14M6 13l6 6 6-6"/>', left: '<path d="M14.5 6l-6 6 6 6"/>', right: '<path d="M9.5 6l6 6-6 6"/>', chev: '<path d="M7 10l5 5 5-5"/>', check: '<path d="M5 12.500l4.5 4.500L19 7.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
-  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.500c2.5 2.4 3.7 5.3 3.7 8.500s-1.2 6.1-3.7 8.500c-2.5-2.4-3.7-5.3-3.7-8.500S9.5 5.9 12 3.500z"/>', think: '<path d="M9 18.500h6M10 21h4"/><path d="M12 3a6.2 6.2 0 00-3.6 11.200c.6.5 1 1.2 1 2v.3h5.200v-.3c0-.8.4-1.5 1-2A6.2 6.2 0 0012 3z"/>',
-  memory: '<path d="M7 4.500h10v15l-5-3.6-5 3.600z"/>', file: '<path d="M14 3.500H7.500A2 2 0 005.5 5.500v13a2 2 0 002 2h9a2 2 0 002-2V8z"/><path d="M14 3.500V8h4.500M9 12.500h6M9 16h4"/>', set: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', dots: '<circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/>',
-};
-export const sign = (name, d, run, cls = 'ib') => { const b = button(cls, '', run, d); b.title = name; b.setAttribute('aria-label', name); return b; };
-
-// What is open. at: place of all[0] on the branch that shows. all: the numbers of the loaded messages, in order. of: number -> message.
-export const S = { id: '', win: null, at: 0, all: [], of: new Map(), set: store.get('chats.set', { web: false, think: false, model: {}, memory: 'off', open: 'last' }), sending: [], loaded: false };
+const root = document.documentElement;
 let frame = { tell() {}, ready() {}, need() {}, act() {} };
 const nodes = new Map();   // number -> its row
 const page = el('section', 'chats'), main = el('div', 'talk'), scroll = el('div', 'thread'), msgs = el('div', 'msgs'), start = el('div', 'start'), foot = el('div', 'foot'), bar = el('div', 'standing');
 page.id = 'chat'; page.setAttribute('aria-label', 'Chat'); page.hidden = true; scroll.tabIndex = -1; msgs.setAttribute('role', 'log'); msgs.setAttribute('aria-label', 'Conversation'); msgs.setAttribute('aria-live', 'off');
 const heard = el('p', 'only-heard'); heard.setAttribute('role', 'status');   // for a screen reader: that an answer is there, not every word of it as it comes
-export const trouble = (e, what = 'That didn\'t work. Nothing was changed.') => say(e.status ? e.message : live.up === false ? 'Your computer doesn\'t answer. Nothing was changed.' : what, { kind: 'error', details: e.status ? `HTTP ${e.status}: ${e.message}` : e.message });
 
 /* ---------------- which chat ---------------- */
 export function openChat(id, to = 0) {

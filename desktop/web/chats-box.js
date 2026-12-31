@@ -3,7 +3,8 @@
 import { el, icon, button, get, store } from 'kit';
 import { say } from 'say';
 import { arrive, leave, open, shut, swap, menu, win } from 'chat-move';
-import { API, ask, I, S, sign, send, change, trouble, writingNow, models, pick, fileCard, settings } from 'chat';
+import { API, I, S, ask, sign, trouble } from 'chat-base';
+import { send, change, writingNow, models, pick, fileCard, settings } from 'chat';
 import * as talk from 'chat-talk';
 
 const MOST = 10, touch = matchMedia('(hover: none)');

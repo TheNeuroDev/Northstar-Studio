@@ -5,7 +5,7 @@ import { live } from 'live';
 import { say } from 'say';
 import { swap } from 'chat-move';
 import { plain } from 'chat-md';
-import { I, sign } from 'chat';
+import { I, sign } from 'chat-base';
 
 let ctx = null; const audio = () => ctx || (ctx = new (window.AudioContext || window.webkitAudioContext)());
 const post = (what, body, ms = 60000) => get('/gw/talk/' + what, { body, ms });
