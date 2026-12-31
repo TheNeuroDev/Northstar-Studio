@@ -33,8 +33,18 @@ pub fn change(root: &Path, name: &str, f: impl FnOnce(&mut Map<String, Value>) -
     let text = serde_json::to_string_pretty(&Value::Object(m)).map_err(|e| e.to_string())?;
     write_whole(&p, json::give_halves_back(text).as_bytes()).map_err(|e| format!("config\\{name} can't be written: {e}"))
 }
+const BASE: [&str; 2] = ["acestep-v15-turbo", "acestep-5hz-lm-1.7b"];
 /// Does a settings file name this model file? Then it is in use, and nothing that cleans up may delete it.
-pub fn named(root: &Path, rel: &str) -> bool {
+pub fn named(root: &Path, kind: &str, rel: &str) -> bool {
+    let says = |p: PathBuf| match read_file(&p) { Ok(None) => None, Ok(Some(b)) => Some(String::from_utf8_lossy(&b).to_lowercase()), Err(_) => Some("*".into()) };
+    if matches!(kind, "music" | "voice") {
+        // These settings name a folder, not its files.
+        let top = rel.split(['/', '\\']).next().unwrap_or(rel).to_lowercase();
+        let l: Vec<String> = [root.join("config").join(format!("{kind}.json")), root.join("audio").join("ace-step").join(".env")].into_iter().take(if kind == "music" { 2 } else { 1 }).filter_map(says).collect();
+        // ACE-Step looks for all folders of its main repo at its start, whichever model is in use.
+        let base = kind == "music" && (!top.starts_with("acestep-") || BASE.contains(&top.as_str()));
+        return !l.is_empty() && (base || l.iter().any(|t| t == "*" || t.split(|c: char| !(c.is_alphanumeric() || "-_.".contains(c))).any(|w| w == top)));
+    }
     let name = rel.rsplit(['/', '\\']).next().unwrap_or(rel).to_lowercase();
     // One that can't be read might name it.
     ["chat-model.json", "code-model.json", "freefall-model.json", "models.json"].iter().any(|f| match read_file(&root.join("config").join(f)) { Ok(None) => false, Ok(Some(b)) => String::from_utf8_lossy(&b).to_lowercase().contains(&name), Err(_) => true })
@@ -52,7 +62,7 @@ pub fn stem(file: &str) -> String { let s = file.rsplit_once('.').map_or(file, |
 /// Is this the file that lets a model see pictures, and no model itself?
 pub fn is_eyes(p: &Path) -> bool { p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("mmproj")) || (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gguf")) && gguf::arch(p).as_deref() == Some("clip")) }
 /// The file for pictures that belongs to a model: named after it, or the one beside it that shares the most of its name (16 letters at least).
-fn eyes_of(model: &Path) -> Option<PathBuf> {
+pub(super) fn eyes_of(model: &Path) -> Option<PathBuf> {
     let file = model.file_name()?.to_string_lossy().into_owned();
     let stem = stem(&file).to_lowercase();
     let mut best = (15, None);

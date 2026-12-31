@@ -398,15 +398,7 @@ fn find_labels_that_are_ours() {
     for bad in ["", "null", "[]", "{}", "{\"system\":5}", "oops"] { assert!(language::read(bad.as_bytes(), card(6.0), language::coarse, &o).is_err(), "{bad}"); }
 }
 #[test]
-fn find_the_right_file() {
-    let f = |p: &str| site::File { path: p.into(), bytes: 1, sha: String::new() };
-    let all = ["README.md", "mmproj-Q4_K_M.gguf", "model-BF16.gguf", "model-UD-Q4_K_XL.gguf", "model-Q4_K_M.gguf", "MTP/model-Q8_0.gguf", "model-Q8_0-00001-of-00003.gguf", "model-Q8_0-00002-of-00003.gguf", "model-Q8_0-00003-of-00003.gguf", "model-lora-Q8_0.gguf", "imatrix.gguf"].map(f);
-    let of = |l: &[site::File], q: &str| language::choose(l, q).iter().map(|f| f.path.clone()).collect::<Vec<_>>();
-    assert_eq!(of(&all, "Q8_0"), ["model-Q8_0-00001-of-00003.gguf", "model-Q8_0-00002-of-00003.gguf", "model-Q8_0-00003-of-00003.gguf"]);
-    assert_eq!(of(&all, "Q6_K"), ["model-Q4_K_M.gguf"]);
-    assert_eq!(of(&["mtp-m-Q4_K_M.gguf", "m-MTP-Q4_K_S.gguf"].map(f), ""), ["m-MTP-Q4_K_S.gguf"]);
-    assert_eq!(of(&["m-Q4.gguf", "m-F16.gguf"].map(f), "Q9"), ["m-Q4.gguf"]);
-    assert_eq!(of(&["m-F16.gguf", "é.gguf", "x"].map(f), "F16"), Vec::<String>::new());
+fn find_the_newest_llmfit() {
     assert_eq!(language::versions("/AlexsJones/llmfit/releases/tag/v1.4.2"), ["v1.4.2", "v1.4.1", "v1.4.0"]);
     for bad in ["", "/tag/v1.2", "/tag/vx.y.z", "/tag/v1.2.3.4", "/releases"] { assert!(language::versions(bad).is_empty(), "{bad}"); }
 }
@@ -458,7 +450,7 @@ async fn find_chat_models() {
     let names = |v: &Value| v["models"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     // The desktop's top suggestion was an uncensored one, and nobody had asked for that.
     assert!(c == 200 && names(&v) == ["Qwen/Qwen3-4B", "x/Unknown-4B", "p-e-w/Big-35B-heretic"] && v["open_first"] == false && v["weekly"] == false, "{v:#}");
-    assert_eq!((v["models"][0]["bytes"].as_u64(), v["models"][0]["runs"].as_str(), v["models"][1]["bytes"].as_u64()), (Some(gb(2.5)), Some("well"), None), "the size of the download");
+    assert!(v["models"][0]["bytes"].is_null() && v["models"][0]["runs"] == "well" && m.asked.lock().unwrap().is_empty(), "no site is asked before somebody presses Download");
     assert_eq!(std::fs::read_to_string(d.0.join("args")).unwrap(), "recommend --json --codes --runtime llamacpp -n 1000000 --use-case chat --ram 32768M\n");
     f.remember(true).unwrap();
     let (_, v) = f.answer("/gw/models/fit", "use=chat").await;

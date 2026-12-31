@@ -40,7 +40,7 @@ function gateway(S) {
       // Bigger isn't better by itself (web/rank.js): a dense 32B that spills into RAM, and a newer 9B that fits on the GPU and scores higher.
       { name: 'other/Dense-32B', params: '32B', params_b: 32, fit: 'good', run: 'cpu_offload', score: 55, quality: 92, tps: 3, date: '2026-03-01', caps: [], repos: ['a/Dense-32B-GGUF'], quant: 'Q4_K_M' },
       { name: 'fresh/Fresh-9B', params: '9B', params_b: 9, fit: 'perfect', run: 'gpu', score: 80, quality: 86, tps: 40, mem: 6.5, date: new Date().toISOString().slice(0, 10), caps: ['vision'], repos: ['a/Fresh-9B-GGUF'], quant: 'Q4_K_M' }] }));
-    if (p === '/gw/models/hf') return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] });
+    if (p === '/gw/models/hf') { S.hf = (S.hf || 0) + 1; return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] }); }
     if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
     // Studio's live picks (web/picker.js, gw/picker.ps1): 3 official fits, one too big, one community fine-tune.
     const pick = (id, label, quant, need, fit, official, nc) => ({ id, family: 'f', label, quant, bytes: (need - 1.5) * GB, need_gb: need, fit, disk_ok: true, official, nc: !!nc, gated: false, new: id === 'c',
@@ -168,7 +168,7 @@ function gateway(S) {
     const why = await page.locator('.fit-row .fit-reason').allTextContents();
     ok(/^Chats, helps with code, and can look at pictures you attach\. Released \w+ \d{4}\.$/.test(why[0]) && /Fits fully on your graphics card \(about 6\.5 of its 12 GB\)\./.test(fitRows[0]) && /runs from regular memory and replies come slowly/.test(fitRows[1]) && why.every(w => !/\bthan\b|best pick|\d+B\b/.test(w)),
       `${sz}: each pick says, on its own, what it's good at and why it suits this computer, naming no other model (${why.join(' | ')})`);
-    await page.waitForFunction(() => [...document.querySelectorAll('.wc-body .fit-size')].every(e => /^20 GB download/.test(e.textContent)), null, { timeout: 5000 }).then(() => ok(true, `${sz}: every pick says how big the download is before a press`), () => ok(false, `${sz}: every pick says how big the download is before a press`));
+    const sizes = await page.locator('.wc-body .fit-size').allTextContents(); ok(sizes.length === 3 && sizes.every(x => /^about \d+(\.\d)? GB/.test(x)) && !S.hf, `${sz}: every pick says about how big the download is, and no site was asked for it before a press (${sizes.join(' | ')})`);
     ok(!/tok\/s|\bFast\b/.test(await page.textContent('.wc-body')) && !(await page.locator('.wc-body .fit-uses').count()) && !(await page.locator('.wc-body .fit-sort').count()), `${sz}: no guessed speeds, no use filters or sort in setup`);
     ok(await page.locator('.wc-body button', { hasText: 'More ways to add a model' }).isVisible(), `${sz}: advanced users can find their own model`);
     await page.click('.wc-body button:has-text("More ways to add a model")'); await page.waitForTimeout(500);
