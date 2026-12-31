@@ -78,6 +78,11 @@ try {
     Check ($e.error -match "PowerShell.* \(process $($other[0].Id)\) has src\\app\\page\.js open" -and -not $e.restart -and (Whole $a)) 'another program: the message names it and the file' ($r | ConvertTo-Json -Compress -Depth 4)
     Check ($worst -lt 1000) "and the page stays quick while that is found out ($worst ms at most)"
     Stop-Process -Id $other[0].Id -Force; $r = Remove 'open'; Check $r.ok 'once it is closed, the project goes' ($r | ConvertTo-Json -Compress -Depth 4)
+    $mine = "$($g.tmp)\Other\opencode.exe"; New-Item -ItemType Directory -Force (Split-Path $mine) | Out-Null; Copy-Item -LiteralPath $node $mine; $a = Project 'yours'
+    $other += Start-Process $mine -ArgumentList '-e', "`"require('fs').openSync('$("$a\readme.md".Replace('\', '/'))','r+');setTimeout(()=>{},120000)`"" -WindowStyle Hidden -PassThru
+    Start-Sleep 3; $r = Remove 'yours'; $e = $r.failed[0]
+    Check ($e.error -match "\(process $($other[-1].Id)\) has readme\.md open" -and -not $e.restart -and (Whole $a)) 'an OpenCode of your own is another program, not Northstar''s Code' ($r | ConvertTo-Json -Compress -Depth 4)
+    Stop-Process -Id $other[-1].Id -Force; Start-Sleep 1; $r = Remove 'yours'; Check $r.ok 'and once it is closed, the project goes' ($r | ConvertTo-Json -Compress -Depth 4)
     $a = Project 'left'; [void](Scene @{ load = $a; run = $a }); Start-Sleep 2; $r = Remove 'left'; $e = $r.failed[0]
     Check ($e.error -match '^Windows Command Processor \(process \d+\), which the agent started, still has its folder open' -and (Whole $a)) 'a program the agent left running there: the message says the agent started it' ($r | ConvertTo-Json -Compress -Depth 4)
 
