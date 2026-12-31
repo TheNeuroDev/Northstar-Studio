@@ -1,12 +1,14 @@
-# Installs Northstar on this PC in one go: double-click Install.cmd in the repo (it asks for administrator rights), or
+# Installs Northstar on this PC in one go. The install line in the README (get.ps1) gets this repo and runs Install.cmd,
+# which asks for administrator rights and runs this. From a repo folder of your own: Install.cmd in it, or
 # in an administrator PowerShell, from the repo folder:
 #   powershell -ExecutionPolicy Bypass -File scripts\install.ps1                  everything (shows the plan, asks first)
 #   ... -Skip clip,code                                                             leave parts out: engines, audio, clip, code
 #   ... -Plan                                                                       only shows what it would do (no admin needed)
 #   ... -Yes                                                                        no question (for scripts)
 #   ... -NoShortcuts                                                               no Desktop / Start menu shortcuts (otherwise it asks)
-#   ... -Folder D:\Northstar                                                       where Northstar goes (default C:\Northstar)
+#   ... -Folder D:\Northstar                                                       where Northstar goes (default: where it is, else C:\Northstar)
 #   ... -GatewayAsAdmin                                                             keep the gateway running as administrator
+#   ... -For PC\name                                                                whose Northstar it is (default: whoever is signed in here; Install.cmd passes it)
 # Safe to run again: parts already installed are kept, parts that failed are tried again, and the code is updated.
 # In order (each part uses the repo's own setup script where there is one, so there is one way to install each thing):
 #   0. checks     Windows, administrator, NVIDIA driver, free disk, curl.exe and tar.exe
@@ -28,7 +30,7 @@
 #                 start them. -GatewayAsAdmin keeps it as administrator.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
-param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts, [switch]$GatewayAsAdmin)
+param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts, [switch]$GatewayAsAdmin, [string]$For)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -133,10 +135,22 @@ function Add-Shortcuts([string[]]$links, $icon) {
     return @{ state = 'ok'; note = "$($ours -join ' and ')$(if ($kept) { "; $kept" })" }
 }
 
+# The folder Northstar runs from, out of its task's arguments ('' when they name none): <Folder>\Engine\gateway.ps1.
+function Get-TaskFolder([string]$arguments) { if ($arguments -match '-File\s+"?([A-Za-z]:\\[^"]*?)\\Engine\\gateway\.ps1') { return $Matches[1] }; return '' }
+
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by tests\install_test.ps1: functions only
 
 # ---- What is here now ----
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+# Whose Northstar it is: whoever asked for it, also when another account gave the administrator rights.
+. "$Repo\desktop\tools\person.ps1"
+$who = Get-Person $For
+# Northstar is here already, in a folder picked with -Folder before: update that one instead of adding a second.
+$gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
+if (-not $PSBoundParameters.ContainsKey('Folder')) {
+    $at = Get-TaskFolder ([string]@($gt.Actions)[0].Arguments)
+    if ($at -and (Test-Path -LiteralPath "$at\Engine\gateway.ps1")) { $Folder = $at }
+}
 # The engine folder: <Folder>\Engine. Older setups kept it at C:\AI (a plain folder, or a link to the real folder):
 # when that holds Northstar it is used as it is, so running this again updates it in place.
 $old = Get-Item -LiteralPath 'C:\AI' -ErrorAction SilentlyContinue
@@ -155,18 +169,19 @@ $have = [ordered]@{
     tools = (Test-Path -LiteralPath "$NsDir\tools\uv\uv.exe") -and (Test-Path -LiteralPath "$NsDir\tools\ffmpeg\bin\ffmpeg.exe")
     audio = (Test-Path -LiteralPath "$NsDir\audio\voice\.venv\Scripts\python.exe") -and (Test-Path -LiteralPath "$NsDir\audio\ace-step\.venv")
     clip = Test-Path -LiteralPath "$NsDir\clip\.venv\Scripts\autoclip.exe"
-    gateway = [bool](Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue)
+    gateway = [bool]$gt
     code = Test-Path -LiteralPath "$NsDir\tools\opencode\opencode.exe"
 }
 
 # Desktop and Start menu shortcuts that open the page in your browser (through Explorer, like the end of the install).
-$Links = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Northstar.lnk'), "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Northstar.lnk")
+$Links = @((Join-Path $who.desktop 'Northstar.lnk'), "$($who.roaming)\Microsoft\Windows\Start Menu\Programs\Northstar.lnk")
 $haveLinks = @($Links | Where-Object { Test-OurLink $_ }).Count -eq $Links.Count
 $otherLinks = @($Links | Where-Object { (Test-OurLink $_) -eq $false })
 Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 $state = { param($k) if ($have[$k]) { 'already here: checked and kept' } else { 'install' } }
 Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $env:SystemDrive $([math]::Round($free / 1GB)) GB"
+Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)" } elseif ($who.me) { $who.name } else { "$($who.name), who is signed in here ($env:USERNAME only gives permission)" })
 Show 'core' "$(if ($have.core) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
 Show 'engines' $(if (-not (Wanted 'engines')) { 'skipped' } else { & $state 'engines' })
 Show 'tools' $(if (-not ((Wanted 'audio') -or (Wanted 'clip'))) { 'skipped (audio and clip are skipped)' } else { & $state 'tools' })
@@ -184,6 +199,7 @@ if ($Plan) { Write-Output 'Nothing changed (plan only).'; Done; exit 0 }
 $stop = @()
 if ($env:OS -ne 'Windows_NT') { $stop += 'Northstar runs on Windows 10 or 11 only.' }
 if (-not $isAdmin) { $stop += 'Run this as administrator: double-click Install.cmd, or use an administrator PowerShell.' }
+if ($GatewayAsAdmin -and -not $who.me) { $stop += "-GatewayAsAdmin needs an administrator's own account: $($who.name) has no administrator rights to give." }
 if (-not $smi) { $stop += 'No NVIDIA driver found (nvidia-smi). Northstar''s engines need an NVIDIA GPU with its driver installed.' }
 # A fresh install needs room for the engines (a rough figure: about 50 GB with voice, music and Clip; models need more).
 if ($free -and $free -lt 50GB -and -not $have.core) { $stop += "Only $([math]::Round($free / 1GB)) GB free on $env:SystemDrive. The engines alone need about 50 GB; models need more." }
@@ -214,6 +230,8 @@ try {
     }
     . "$NsDir\llm-config.ps1"; $p = Get-NorthstarPaths   # Studio, Chats and Code: where config\paths.json says, else C:\Northstar
     New-Item -ItemType Directory -Force -Path $p.studio, $p.chats, $p.code | Out-Null
+    # Made by an administrator for someone else: that account may change them.
+    if (-not $gt -and -not $who.me) { foreach ($d in $NsDir, $p.studio, $p.chats, $p.code) { & icacls.exe $d /grant "*$($who.sid):(OI)(CI)M" /Q | Out-Null; if ($LASTEXITCODE) { throw "could not give $($who.name) the folder $d" } } }
     Result 'core' 'ok' $(if ($Eng -ne $NsDir) { "$NsDir (= $Eng)" } else { $NsDir })
 } catch { Result 'core' 'FAILED' $_.Exception.Message; Stop-Transcript | Out-Null; Write-Output "log: $log"; Done; exit 1 }
 
@@ -286,10 +304,12 @@ try {
     $task = 'Northstar Gateway'
     if (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) {   # as in docs\INSTALL.md step 7
         $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$NsDir\gateway.ps1`""
-        $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+        $pr = New-ScheduledTaskPrincipal -UserId $who.name -LogonType S4U -RunLevel Highest
         $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
         Register-ScheduledTask $task -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings $s | Out-Null
     }
+    # An account without administrator rights can't listen on the port before it is reserved (setup-no-admin.ps1 does it again at the end).
+    if (-not $gt -and -not $who.me) { Native { & netsh http add urlacl "url=http://+:$Port/" "sddl=D:(A;;GX;;;$($who.sid))" 2>&1 } | Out-Null }
     # Restart, so the gateway runs the code just copied.
     if (Restart-Gateway) { Result 'gateway' 'ok' "http://127.0.0.1:$Port/" } else { Result 'gateway' 'FAILED' "no answer on port $Port after a minute: read $NsDir\logs\gateway.log" }
 } catch { Result 'gateway' 'FAILED' $_.Exception.Message }
@@ -362,12 +382,12 @@ $failed = @($Results | Where-Object { $_.state -eq 'FAILED' })
 Write-Output ''
 Write-Output "Northstar install finished in $([int]((Get-Date) - $t0).TotalMinutes) min$(if ($failed) { " with $($failed.Count) problem(s)" }):"
 $Results | ForEach-Object { Write-Output ("  {0,-7} {1}{2}" -f $_.state, $_.part, $(if ($_.note) { ": $($_.note)" })) }
-if ($failed) { Write-Output 'Fix what it says and run Install.cmd again: parts that are already installed are kept.' }
+if ($failed) { Write-Output 'Fix what it says and paste the install line again (or run Install.cmd): parts that are already installed are kept.' }
 Stop-Transcript | Out-Null
 Write-Output "log: $log"
 if (@($Results | Where-Object { $_.part -eq 'gateway' -and $_.state -eq 'ok' }).Count) {
     Write-Output "Open http://127.0.0.1:$Port/ in your browser. The welcome screen helps you pick a model."
-    if (-not $Yes) { Start-Process explorer.exe "http://127.0.0.1:$Port/" }   # through Explorer, so the browser doesn't run as admin
+    if (-not $Yes -and $who.me) { Start-Process explorer.exe "http://127.0.0.1:$Port/" }   # through Explorer, so the browser doesn't run as admin
 }
 Done
 exit [int][bool]$failed

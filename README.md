@@ -100,24 +100,21 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 
 Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
 
-**Download the ZIP**
+1. Press the Windows key, type **PowerShell** and press Enter. A normal window is enough: you don't need one opened as administrator.
+2. Paste this line and press Enter:
 
-> **Why "Unblock"?** Windows marks files downloaded from the internet. Because `Install.cmd` is a plain script, which can't carry a publisher's signature, Windows would then warn "Unknown publisher" before it runs. Unblocking the ZIP before you extract it removes that mark, so the warning doesn't appear. Skipped it? Click **Run** (or **More info**, then **Run anyway**). The whole installer is [`Install.cmd`](Install.cmd) and [`scripts/install.ps1`](scripts/install.ps1), if you'd like to read it first.
+   ```powershell
+   irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex
+   ```
 
-1. Click **Code > Download ZIP** at the top of this page. (When a version is published under [Releases](https://github.com/TheNeuroDev/Northstar-Studio/releases), its ZIP and `SHA256SUMS.txt` are there too.)
-2. Right-click the ZIP > **Properties** > tick **Unblock** > **OK**.
-3. Extract it to a folder you'll keep.
-4. Double-click **`Install.cmd`** and click **Yes** when Windows asks for administrator rights.
-5. When it asks, say yes to a Northstar shortcut on your Desktop and Start menu. Northstar opens in your browser when the install is done: follow the welcome screen.
+3. Click **Yes** when Windows asks for permission. The installer shows its plan, and nothing is installed until you press Enter there.
+4. Say yes to a Northstar shortcut on your Desktop and Start menu. Northstar opens in your browser when the install is done: follow the welcome screen.
 
-**Or use git, in a terminal**
+The line downloads Northstar from this page, checks every file against GitHub's list and starts the installer. You can [read it first](get.ps1), and [what the check is worth](docs/INSTALL.md#the-install-line) is in the guide. Only paste lines like this from a page you trust.
 
-1. `git clone https://github.com/TheNeuroDev/Northstar-Studio.git`
-2. `cd Northstar-Studio`
-3. `.\Install.cmd`, then answer its two questions (go ahead, and add shortcuts).
-4. Northstar opens in your browser when the install is done: follow the welcome screen.
+**To update,** paste the same line again. It updates the Northstar you have, in its own folder, and keeps your settings, chats, creations and models. Do the same where Northstar says to run `Install.cmd` again.
 
-Later, open Northstar from its Desktop or Start menu shortcut. Run `Install.cmd` again any time to update. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
+Later, open Northstar from its Desktop or Start menu shortcut. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
 
 
 <p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>
@@ -174,6 +171,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 | `desktop/web/` | The page: `index.html` plus small scripts and styles split by area (map in `AGENTS.md` section 9). |
 | `desktop/tools/` | Setup and download scripts, Code sign-in gate. |
 | `desktop/config/` | Model settings + `*.example.json` templates. |
+| `get.ps1` | The install line: downloads Northstar, checks it and starts `Install.cmd`. |
 | `Install.cmd`, `Uninstall.cmd` | Install or update Northstar, and remove it (`scripts/install.ps1`, `desktop/tools/uninstall.ps1`). |
 | `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Backup to a second PC: `scripts/extras/`. |
 | `tests/` | `tests\run.ps1 fast` runs the checks that need no running host computer; `smoke` and `live` run against your host computer. |

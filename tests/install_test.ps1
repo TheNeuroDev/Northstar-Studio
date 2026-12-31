@@ -56,6 +56,15 @@ Check 'setup-no-admin.ps1 says "without admin rights" only when the gateway has 
 $Undo = $true
 Check '-Undo: the same check the other way round' ((Get-RightsEnd $true).code -eq 0 -and (Get-RightsEnd $false).code -eq 1)
 
+# Without -Folder an update goes to the folder Northstar already runs from.
+Check 'the folder comes from the gateway task' ((Get-TaskFolder '-NoProfile -ExecutionPolicy Bypass -File "D:\My-AI\Northstar\Engine\gateway.ps1"') -eq 'D:\My-AI\Northstar' -and (Get-TaskFolder '-File C:\Northstar\Engine\gateway.ps1') -eq 'C:\Northstar')
+Check 'an older setup in C:\AI, or no task, gives none' ((Get-TaskFolder '-File "C:\AI\gateway.ps1"') -eq '' -and (Get-TaskFolder '') -eq '')
+# The install line (get.ps1; the real thing: get_line_test.ps1, on GitHub).
+$readme = [IO.File]::ReadAllText((Join-Path $repo 'README.md')); $get = [IO.File]::ReadAllText((Join-Path $repo 'get.ps1'))
+$line = 'irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex'
+Check 'README, INSTALL.md and get.ps1 give the same install line' ($readme.Contains($line) -and $get.Contains($line) -and [IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains($line))
+Check 'the README offers no ZIP and nothing to unblock' ($readme -notmatch '(?i)download zip|unblock|run anyway')
+
 if ($env:OS -eq 'Windows_NT') {
     # Shortcuts of the same name that open something else are kept, and the summary says so instead of "ok".
     $d = Join-Path $env:TEMP "ns-links-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $d | Out-Null

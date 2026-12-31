@@ -6,11 +6,28 @@ Moved out of `AGENTS.md` (16. Fresh install runbook (Windows)) so assistants onl
 Status: written from a real working setup and checked against its file layout, but **not yet run on a clean machine**. If a step fails, trust the machine, say what you saw, and fix this section afterwards (section 17).
 Do the steps in order. Each ends with a **Check**: don't move on until it passes. Anything needing admin rights or network changes is **[STOP]** until the user says go.
 
-**The one-step way.** `Install.cmd` in the repo (double-click; it asks for admin) runs steps 2, 4, 6, 6b, 7, 8 and 9 below for the user: `scripts\install.ps1`. It shows its plan first, keeps what is already installed, checks each part and ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%\northstar-install-*.log`. Options: `-Skip engines,audio,clip,code`, `-Plan` (changes nothing), `-Yes` (no question). It downloads no Chat, Code or image model (step 5 is the welcome screen's, or the user's), and it sets up Code at the host PC always; with Tailscale installed and signed in it also sets `publicHost` and publishes ports 443 and 8443 for phones and laptops. For an AI helping: run `-Plan` first and show it, and run the real install only with the user's OK (**[STOP]**). The steps below stay the reference for what it does and for fixing a part that failed.
+**The one-step way** is the install line below. It ends in `Install.cmd` (it asks for admin), which runs steps 2, 4, 6, 6b, 7, 8 and 9 below for the user: `scripts\install.ps1`. It shows its plan first, keeps what is already installed, checks each part and ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%\northstar-install-*.log`. Options: `-Skip engines,audio,clip,code`, `-Plan` (changes nothing), `-Yes` (no question). It downloads no Chat, Code or image model (step 5 is the welcome screen's, or the user's), and it sets up Code at the host PC always; with Tailscale installed and signed in it also sets `publicHost` and publishes ports 443 and 8443 for phones and laptops. For an AI helping: run `-Plan` first and show it, and run the real install only with the user's OK (**[STOP]**). The steps below stay the reference for what it does and for fixing a part that failed.
 
-### If Windows warns
-- **"Open File - Security Warning" / "Windows protected your PC", "Unknown publisher":** shown for a downloaded ZIP that wasn't unblocked. `Install.cmd` is a plain script, and scripts can't carry a publisher's signature. Click **Run** (or **More info**, then **Run anyway**). Unblocking the ZIP before extracting (right-click > Properties > Unblock) prevents it; a `git clone` never gets it. `Install.cmd` and `scripts\install.ps1` are the whole installer: read them first if you like. They download the engines from their official GitHub releases.
-- **"Do you want to allow this app to make changes to your device?":** the installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**.
+### The install line
+In PowerShell, in a normal window (Windows key, type PowerShell, Enter):
+```powershell
+irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex
+```
+With options, for the script (`-Version`) or for the installer (all the others):
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1))) -Folder D:\Northstar -Skip clip
+```
+- **What it does:** it downloads this repo (about 3 MB) into `%LOCALAPPDATA%\Northstar\Setup`, checks it and starts `Install.cmd` from there. It needs no Git and changes no Windows setting. `Uninstall.cmd` is in that folder too, and removes the folder with the rest.
+- **Which version:** the newest [release](https://github.com/TheNeuroDev/Northstar-Studio/releases), or `main` as long as there is none. `-Version v0.1.0` takes that one.
+- **What the check is worth:** every file is compared with the list GitHub keeps for that exact version, so a broken, mixed-up or changed download is thrown away before anything runs. The list comes from GitHub as well, so the check can't help if this repo or GitHub itself were taken over. Then the line would bring what the attacker put there. Nothing is signed.
+- **Northstar is already here:** it is updated in the folder it is in. Its program files are replaced. `config`, `secrets`, models, chats, creations and Code projects stay. A job that is running stops, because Northstar restarts.
+- **Going back:** the same line with `-Version` and the release you had before. Your files stay here as well. (Deployed with `scripts\deploy.ps1`? Then `scripts\rollback.ps1` still does it.)
+- **No warning about the file:** Windows puts a "downloaded from the internet" mark on what a browser saves, and warns about programs with that mark. Files that PowerShell fetches don't get it. Smart App Control, when it is on, also checks programs without the mark, so it can still block an engine that nobody signed.
+- **Your own copy of the repo** (to change the code): run `Install.cmd` in it. It does the same from there.
+
+### What Windows asks
+- **"Do you want to allow this app to make changes to your device?":** once. The installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**. After **No** it says so and nothing is installed; only the download stays in its folder.
+- **An account without administrator rights** is asked for an administrator's password. Northstar is still installed for the account that pasted the line: it runs as that account, and the shortcuts are on its Desktop. The plan's first lines name both.
 - The installer then shows its plan; press Enter to go on, then answer whether to add a Northstar shortcut to your Desktop and Start menu (it opens the page in your browser; `-NoShortcuts` skips the question). When it's done it opens Northstar in your browser. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`. Options: `-Plan` (only show the plan), `-NoShortcuts`, `-Folder D:\Northstar` (another place than `C:\Northstar`), `-Skip clip,code` (leave parts out). For phone and laptop access, install Tailscale and sign in before running it.
 
 ### Step 0. Ask the user first

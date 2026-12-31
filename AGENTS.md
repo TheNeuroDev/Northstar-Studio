@@ -321,7 +321,7 @@ Moved to [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md). Symptoms, checks 
 
 ## 16. Fresh install runbook (Windows)
 
-Moved to [`docs/INSTALL.md`](docs/INSTALL.md). A step-by-step install with a check after each step; read it only when setting Northstar up. The one-step way is `Install.cmd` in the repo (`scripts\install.ps1`, which runs the same steps and the repo's setup scripts); `Uninstall.cmd` and Manage > Uninstall Northstar remove it (`tools\uninstall.ps1`).
+Moved to [`docs/INSTALL.md`](docs/INSTALL.md). A step-by-step install with a check after each step; read it only when setting Northstar up. The one-step way is the install line in the README: `get.ps1` downloads the repo to `%LOCALAPPDATA%\Northstar\Setup`, checks it and starts `Install.cmd` (`scripts\install.ps1`, which runs the same steps and the repo's setup scripts). There is no ZIP to offer. `Uninstall.cmd` and Manage > Uninstall Northstar remove it (`tools\uninstall.ps1`).
 
 ## 17. Keeping this repo current (read before changing it)
 

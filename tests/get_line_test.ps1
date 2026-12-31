@@ -1,0 +1,125 @@
+# The install line for real: downloads Northstar with the line in the README, installs it, updates it, goes back, and
+# removes it, for this account and for one without administrator rights. It changes the computer and stands in for the
+# NVIDIA driver, so it runs only on GitHub (job "Install line" in .github\workflows\tests.yml), never in run.ps1.
+#   powershell -File tests\get_line_test.ps1 -Commit <the full commit to test, pushed>
+# The engines, voice, Clip and Code are skipped (gigabytes; Code's wall has agent_wall_test.ps1). What GitHub can't show:
+# a person's own Windows with its permission window, SmartScreen or Smart App Control.
+param([Parameter(Mandatory = $true)][string]$Commit)
+$ErrorActionPreference = 'Stop'
+if (-not $env:GITHUB_ACTIONS) { Write-Output 'Runs only on GitHub: it installs and removes Northstar.'; exit 2 }
+$fails = 0
+function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
+$repo = Split-Path -Parent $PSScriptRoot
+$line = [regex]::Match([IO.File]::ReadAllText("$repo\README.md"), '(?m)^irm https://\S+/get\.ps1 \| iex\r?$').Value.Trim().Replace('/main/', "/$Commit/")
+$more = "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/$Commit/get.ps1)))"
+$setup = "$env:LOCALAPPDATA\Northstar\Setup"
+# GitHub's own computers share addresses, which use up the questions its API answers without a sign-in. get.ps1 has no part in this.
+$auth = "`$PSDefaultParameterValues['Invoke-RestMethod:Headers'] = @{ Authorization = 'Bearer ' + `$env:GH_TOKEN }; "
+# Runs what a person pastes, in a new window's shell where scripts are switched off, as on a new Windows. $out
+function Paste($what, $shell = 'powershell', $before = '') {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("$auth$before`n$what"))
+    $script:out = (cmd /c "$shell -NoProfile -ExecutionPolicy Restricted -EncodedCommand $enc < nul 2>&1" | Out-String)
+    $ErrorActionPreference = $old; ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+}
+function Marked($dir) { @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue }) }
+function Version($eng) { ([IO.File]::ReadAllText("$eng\VERSION") -split ' ')[0] }
+function Alive { try { Invoke-RestMethod 'http://127.0.0.1:1240/gw/health' -TimeoutSec 60 } catch { $null } }
+function Hashes($files) { @($files | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }) -join ' ' }
+
+"== the README's line: $line"
+Check 'the README has the line' ($line -match '^irm ')
+if (Test-Path "$env:SystemRoot\System32\nvidia-smi.exe") { throw 'this computer has an NVIDIA driver' }
+Paste $line
+Check 'it says what it will do, and that the files match GitHub''s list' ($out -match 'Nothing is installed until you press Enter' -and $out -match 'All \d+ files match')
+Check 'the installer starts, shows its plan and stops without an NVIDIA card' ($out -match 'Northstar install: plan' -and $out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
+Check 'nothing is installed: no folder, no task' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
+$n = @(Get-ChildItem $setup -Recurse -File -Force).Count
+Check "none of the $n files is marked as downloaded from the internet" ($n -gt 300 -and -not (Marked $setup).Count)
+Set-Content "$env:TEMP\marked.cmd" 'x'; Set-Content "$env:TEMP\marked.cmd" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
+New-Item -ItemType Directory "$env:TEMP\marks" | Out-Null; Move-Item "$env:TEMP\marked.cmd" "$env:TEMP\marks\"
+Check '(this test sees such a mark when there is one)' ((Marked "$env:TEMP\marks").Count -eq 1)
+Check 'only its own folder is left' (@(Get-ChildItem (Split-Path $setup)).Count -eq 1)
+
+"== PowerShell 7, options, a user folder with a space and an apostrophe"
+$real = $env:LOCALAPPDATA; $env:LOCALAPPDATA = "$env:RUNNER_TEMP\Jo O'Brien\Local"; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+Paste "$more -Version $Commit -Plan -Skip clip,code -Folder D:\Elsewhere" 'pwsh'
+Check 'the plan has the options, and nothing changed' ($out -match 'Nothing changed \(plan only\)' -and $out -match 'clip\s+skipped' -and $out -match 'code\s+skipped' -and $out -match 'D:\\Elsewhere\\Engine')
+Check 'the files are in that folder' (Test-Path -LiteralPath "$env:LOCALAPPDATA\Northstar\Setup\Install.cmd")
+$env:LOCALAPPDATA = $real
+
+"== a download that isn't what GitHub lists, and a version that isn't there"
+$was = Hashes "$setup\Install.cmd"
+$bad = @'
+function Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $OutFile)
+    Microsoft.PowerShell.Utility\Invoke-WebRequest -UseBasicParsing $Uri -OutFile $OutFile
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $z = [IO.Compression.ZipFile]::Open($OutFile, 'Update'); $e = $z.Entries | Where-Object FullName -like '*/WHERE' | Select-Object -First 1
+    if ('WHERE' -eq 'extra.txt') { $e = $z.CreateEntry(($z.Entries[0].FullName -replace '/.*', '') + '/extra.txt') }
+    $s = $e.Open(); [void]$s.Seek(0, 'End'); $s.WriteByte(35); $s.Dispose(); $z.Dispose() }
+'@
+foreach ($f in 'scripts/install.ps1', 'Install.cmd', 'extra.txt') {
+    Paste "$more -Version $Commit -Plan" 'powershell' $bad.Replace('WHERE', $f)
+    Check "a changed or added file is refused: $f" ($out -match 'not what GitHub lists for this version' -and $out -notmatch 'Northstar install: plan')
+}
+Paste "$more -Version v99.0.0"
+Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan')
+Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
+
+"== install main, use it, update with the line, go back"
+Copy-Item "$env:SystemRoot\System32\where.exe" "$env:SystemRoot\System32\nvidia-smi.exe"   # stands in for the driver's program
+$few = '-Yes -Skip engines,audio,clip,code'; $ns = 'C:\Somewhere\Northstar'; $eng = "$ns\Engine"
+Paste "$more -Version main $few -Folder $ns"
+$main = Version $eng
+Check 'main is installed in the folder that was asked for, and answers' ((Alive) -and $main -match '^[0-9a-f]{7,}$')
+$files = "$ns\Studio\picture.png", "$ns\Chats\chat.json", "$ns\Code\demo\a.txt", "$eng\models\m.gguf", "$eng\secrets\s.txt", "$eng\config\chat-model.json"
+foreach ($f in $files) { New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, "{ `"mine`": `"$(Split-Path $f -Leaf)`" }") }
+$h = Hashes $files
+Paste "$more -Version $Commit $few"   # no -Folder
+Check 'the update finds that folder by itself and makes no second one' ((Version $eng) -eq $Commit.Substring(0, (Version $eng).Length) -and -not (Test-Path 'C:\Northstar'))
+Check 'it answers, and says it is the new version' ("$((Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/ui.js').Content)" -match (Version $eng))
+Check 'your settings, chats, creations, models and passwords are the same files' ((Hashes $files) -eq $h)
+Paste "$more -Version main $few -Folder $ns"
+Check 'going back works the same way, and keeps them too' ((Version $eng) -eq $main -and (Alive) -and (Hashes $files) -eq $h)
+Paste "$more -Version $Commit $few"
+
+"== remove it with the Uninstall.cmd the line put there"
+$out = (cmd /c "`"$setup\Uninstall.cmd`" -Yes < nul 2>&1" | Out-String); ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+Check 'Northstar, its task and the downloaded files are gone' ($out -match 'Northstar is removed' -and -not (Test-Path $eng) -and -not (Test-Path (Split-Path $setup)) -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
+Check 'your files are still there' ((Test-Path $files[0]) -and (Test-Path $files[1]) -and (Test-Path $files[2]) -and (Test-Path "$ns\models-kept\m.gguf"))
+
+"== 'No' in Windows' permission window"
+$no = "$env:RUNNER_TEMP\no"; New-Item -ItemType Directory $no | Out-Null
+$t = [IO.File]::ReadAllText("$repo\Install.cmd").Replace('fltmc >nul 2>&1', 'cmd /c exit 1').Replace('Start-Process -Verb RunAs -FilePath $env:ns', "throw 'The operation was canceled by the user.'; Write-Host ")
+[IO.File]::WriteAllText("$no\Install.cmd", $t)
+$out = (cmd /c "`"$no\Install.cmd`" < nul 2>&1" | Out-String); $code = $LASTEXITCODE; "    $($out.Trim())"
+Check 'it ends with a plain sentence, no red error, and nothing runs' ($code -eq 1 -and $out -match 'Windows gave no permission .* so nothing was installed\.' -and $out -notmatch 'canceled|At line|plan')
+
+"== an account without administrator rights, with an administrator's password typed in"
+$pw = "Ns-$([guid]::NewGuid())"; $jo = 'ns-jo'
+New-LocalUser $jo -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $jo
+$cred = New-Object Management.Automation.PSCredential("$env:COMPUTERNAME\$jo", (ConvertTo-SecureString $pw -AsPlainText -Force)); $sid = (Get-LocalUser $jo).SID.Value
+$box = 'C:\ns-box'; New-Item -ItemType Directory $box | Out-Null; & icacls.exe $box /grant "*${sid}:(OI)(CI)M" /Q | Out-Null
+# What this account pastes: the line itself. Its Install.cmd then asks Windows for permission.
+[IO.File]::WriteAllText("$box\line.ps1", "`$PSDefaultParameterValues['Invoke-RestMethod:Headers'] = @{ Authorization = 'Bearer ' + [IO.File]::ReadAllText('$box\t') }`r`n$more -Version $Commit -Plan`r`n'user: ' + [Security.Principal.WindowsIdentity]::GetCurrent().Name")
+[IO.File]::WriteAllText("$box\t", $env:GH_TOKEN)
+$p = Start-Process cmd.exe "/c powershell -NoProfile -ExecutionPolicy Bypass -File $box\line.ps1 < nul > $box\out.txt 2>&1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru
+if (-not $p.WaitForExit(240000)) { "    still waiting at Windows' permission (nobody is here to answer)"; & taskkill.exe /F /T /PID $p.Id 2>&1 | Out-Null }
+Remove-Item "$box\t"; Get-Content "$box\out.txt" | ForEach-Object { "    $_" }
+"    this computer's permission window (EnableLUA): $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA)"
+$joSetup = "C:\Users\$jo\AppData\Local\Northstar\Setup"
+Check 'the line works in its normal window, and the files are in its own folder' (Test-Path "$joSetup\Install.cmd")
+Check 'it installed nothing by itself' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
+# What Windows starts once the password is typed: the same file, as the administrator, with -For.
+$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$out = (cmd /c "`"$joSetup\Install.cmd`" -For $sid $few < nul 2>&1" | Out-String); $ErrorActionPreference = $old; ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+$g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue; $a = Alive
+Check 'the plan names both accounts' ($out -match "for\s+\S*\\$jo, who is signed in here \($env:USERNAME only gives permission\)")
+Check 'Northstar runs as the account that asked, not as the administrator' ("$($g.Principal.UserId)" -match "$jo`$" -and $a -and (Invoke-CimMethod (Get-CimInstance Win32_Process -Filter "ProcessId=$($a.pid)") -MethodName GetOwnerSid).Sid -eq $sid)
+Check 'and without administrator rights' ($a.admin -eq $false -and $out -match 'ok\s+rights')
+Check 'the shortcuts are on that account''s Desktop and Start menu, none on the administrator''s' ((Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
+$out = (cmd /c "`"$joSetup\Uninstall.cmd`" -For $sid -Yes < nul 2>&1" | Out-String); ($out.Trim() -split "`r?`n") | ForEach-Object { "    $_" }
+Check 'removing it clears that account''s shortcuts and downloaded files' ($out -match 'Northstar is removed' -and -not (Test-Path $joSetup) -and -not (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk"))
+
+if ($fails) { "$fails failed"; exit 1 }
+'all ok'

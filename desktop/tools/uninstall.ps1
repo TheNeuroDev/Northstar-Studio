@@ -7,7 +7,8 @@
 # Removes: Northstar's scheduled tasks ("Northstar ..."), its processes, its tailscale serve entries (only those that
 # point at Northstar's ports), its firewall rules, the NorthstarAgent user with its profile, rights and every folder
 # permission it was given, OpenCode's Northstar settings (%ProgramData%\opencode and the user's own, when they are
-# Northstar's), the engine folder (programs, settings, secrets, logs) and an older setup's C:\AI link, the test kit in %TEMP%,
+# Northstar's), the engine folder (programs, settings, secrets, logs) and an older setup's C:\AI link, the install files in
+# %LOCALAPPDATA%\Northstar\Setup (get.ps1 puts them there), the test kit in %TEMP%,
 # the voice engine's model download in the user's Hugging Face cache, and the launcher's Desktop/Start menu shortcuts.
 # "Your files" = Studio creations, Chats, Code projects, models (in the engine folder) and Code's chat history.
 # Without -DeleteMyFiles they stay where they are, with normal Windows permissions again, and models are moved out of
@@ -17,7 +18,8 @@
 # -Root <engine folder>: where Northstar is, for a copy of this script run from outside it (the Manage sheet's
 # Uninstall button runs one from %TEMP%, so this script is not inside the folder it deletes). Default: this script's.
 # Double-click Uninstall.cmd in the repo to run it as administrator.
-param([switch]$Yes, [switch]$DeleteMyFiles, [switch]$Plan, [string]$Root)
+# -For <account>: from Uninstall.cmd, who asked. Only used when no gateway task says whose Northstar this is.
+param([switch]$Yes, [switch]$DeleteMyFiles, [switch]$Plan, [string]$Root, [string]$For)
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $env:TEMP   # a shell sitting inside the engine folder would stop it from being deleted
 
@@ -55,23 +57,29 @@ $home2 = @($(if ($eng) { Split-Path $eng }), (Split-Path $paths.studio)) | Where
 $mine = @($paths.studio, $paths.chats, $paths.code)
 $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Northstar*' })
 $fw = @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyContinue)
-$ocCfg = Join-Path $env:USERPROFILE '.config\opencode'
+# Northstar belongs to the account its task runs as. An administrator can be removing it for someone else (their password
+# typed in after Uninstall.cmd asked): then that account's folders count, not the administrator's.
+$who = @{ me = $true; profile = $env:USERPROFILE; local = $env:LOCALAPPDATA; roaming = $env:APPDATA; desktop = [Environment]::GetFolderPath('Desktop') }
+$own = [string]($tasks | Where-Object { $_.TaskName -eq 'Northstar Gateway' } | Select-Object -First 1).Principal.UserId; if (-not $own) { $own = $For }
+if ($own -and (Test-Path -LiteralPath "$PSScriptRoot\person.ps1")) { . "$PSScriptRoot\person.ps1"; try { $who = Get-Person $own } catch { Write-Output "note: no folders found for $own, so this account's are used" } }
+$ocCfg = Join-Path $who.profile '.config\opencode'
 $ocOurs = (Test-Path -LiteralPath "$ocCfg\northstar-rules.md") -or ((Test-Path -LiteralPath "$ocCfg\AGENTS.md") -and (Select-String -LiteralPath "$ocCfg\AGENTS.md" -Pattern '^# Northstar Code rules' -Quiet))
 # OpenCode 2's system settings. OpenCode only reads them from %ProgramData%\opencode (that is why they can't live in
 # the Northstar folder) and Northstar locks the folder to administrators so no project can override them. They are
 # Northstar's when its house rules or its plugins are in there; anything else there belongs to someone else.
 $ocSys = "$env:ProgramData\opencode"
 $ocSysOurs = (Test-Path -LiteralPath "$ocSys\northstar-rules.md") -or [bool](Get-ChildItem -LiteralPath "$ocSys\plugins" -Filter 'northstar-*.js' -ErrorAction SilentlyContinue)
+$setup = "$($who.local)\Northstar\Setup"   # what the install line downloaded (get.ps1)
 $e2e = Join-Path $env:TEMP 'northstar-e2e'   # the page tests' browser kit (tests\run.ps1)
-$ocData = Join-Path $env:USERPROFILE '.local\share\opencode'   # Code's chat history when the agent runs as you
+$ocData = Join-Path $who.profile '.local\share\opencode'   # Code's chat history when the agent runs as you
 # The voice engine (Chatterbox) downloads its model into the user's Hugging Face cache, not the engine folder.
-$hf = if ($env:HF_HOME) { "$env:HF_HOME\hub" } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
+$hf = if ($env:HF_HOME -and $who.me) { "$env:HF_HOME\hub" } else { Join-Path $who.profile '.cache\huggingface\hub' }
 $hfOurs = @(Get-ChildItem -LiteralPath $hf -Directory -Filter 'models--ResembleAI--chatterbox*' -ErrorAction SilentlyContinue)
 # Desktop / Start menu shortcuts into Northstar: the launcher's (they start NorthstarLauncher.pyw), the installer's
 # (Explorer opening the page at 127.0.0.1:1240) and any that point
 # into the engine folder. Shortcuts to your files stay, unless the files are deleted (checked at the end).
 $sh = New-Object -ComObject WScript.Shell
-$lnkDirs = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'), "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
+$lnkDirs = $who.desktop, [Environment]::GetFolderPath('CommonDesktopDirectory'), "$($who.roaming)\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
 function Get-NsLinks([string[]]$into) {
     @(foreach ($d in $lnkDirs) { Get-ChildItem -LiteralPath $d -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object {
         $l = $sh.CreateShortcut($_.FullName); $tp = [string]$l.TargetPath
@@ -91,6 +99,7 @@ Show 'tailscale serve' ($serve | ForEach-Object { "https port $_" })
 Show 'firewall rules' ($fw.DisplayName)
 Show 'engine folder' (@($eng | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) + @($link | Where-Object { $_ } | ForEach-Object { "the link $_" }))
 Show 'OpenCode config' (@($ocCfg | Where-Object { $ocOurs }) + @($ocSys | Where-Object { $ocSysOurs }))
+Show 'install files' (@($setup) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'test kit' (@($e2e) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'voice model cache' ($hfOurs.FullName)
 Show 'shortcuts' ($lnks.FullName)
@@ -139,6 +148,10 @@ if ($u) {
 if ($ocOurs) { Remove-Item -LiteralPath $ocCfg -Recurse -Force; Write-Output "removed $ocCfg" }
 if ($ocSysOurs) { Remove-Item -LiteralPath $ocSys -Recurse -Force; Write-Output "removed $ocSys" }
 if (Test-Path -LiteralPath $e2e) { Remove-Item -LiteralPath $e2e -Recurse -Force; Write-Output "removed $e2e" }
+if (Test-Path -LiteralPath $setup) {
+    Remove-Item -LiteralPath $setup -Recurse -Force; Write-Output "removed $setup"
+    $d = Split-Path $setup; if (-not @(Get-ChildItem -LiteralPath $d -Force).Count) { Remove-Item -LiteralPath $d }
+}
 foreach ($x in $hfOurs) { Remove-Item -LiteralPath $x.FullName -Recurse -Force; Write-Output "removed $($x.FullName)" }
 foreach ($x in $lnks) { Remove-Item -LiteralPath $x.FullName -Force; Write-Output "removed shortcut $($x.FullName)" }
 if ($DeleteMyFiles) {
@@ -168,7 +181,7 @@ $left = @()
 $left += @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Northstar*' } | ForEach-Object { "task $($_.TaskName)" })
 if (Get-LocalUser $AgentUser -ErrorAction SilentlyContinue) { $left += "user $AgentUser" }
 $left += @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyContinue | ForEach-Object { "firewall rule $($_.DisplayName)" })
-foreach ($p in @($link, $eng, $e2e) + @($ocSys | Where-Object { $ocSysOurs }) + @($ocCfg | Where-Object { $ocOurs })) { if ($p -and (Test-Path -LiteralPath $p)) { $left += $p } }
+foreach ($p in @($link, $eng, $setup, $e2e) + @($ocSys | Where-Object { $ocSysOurs }) + @($ocCfg | Where-Object { $ocOurs })) { if ($p -and (Test-Path -LiteralPath $p)) { $left += $p } }
 if (Test-Path $ts) { $st = (& $ts serve status 2>$null | Out-String); if ($st -match '127\.0\.0\.1:(1240|4096|4097)') { $left += 'tailscale serve entry for Northstar' } }
 Stop-Transcript | Out-Null
 if ($left) { Write-Output "NOT fully removed (a file may be in use; restart the PC and run this again): $($left -join '; ')"; Write-Output "log: $log"; exit 1 }
