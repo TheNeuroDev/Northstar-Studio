@@ -22,6 +22,8 @@ $AgentJobMax = 60   # minutes a running job may take before it counts as failed
 
 function Test-AgentJobCall($m, $path) { return ($m -eq 'POST' -and $path -eq '/gw/agent/job' -and (Get-CodeSettings).studio) }
 function AgentJob-HoldsGpu { return ($AgentJobs.Count -gt 0 -and $AgentJobs[0].stage -in 'switching', 'running', 'returning') }
+# The agent's turn is over while it waits for a job, so Code calls the project idle. Its result still goes into that folder.
+function AgentJob-In($dir) { return [bool]@($AgentJobs | Where-Object { $_.stage -ne 'waking' -and $_.dir -and ([string]$_.dir).TrimEnd('\') -eq ([string]$dir).TrimEnd('\') }).Count }
 function AgentJob-Brief {
     if (-not $AgentJobs.Count) { return $null }
     $j = $AgentJobs[0]
@@ -105,6 +107,7 @@ function AgentJob-OcPost($pathAndQuery, $obj) {
 
 # The result goes into the project (the agent can't read the Studio folder): <project>\studio\<file name>.
 function AgentJob-Copy($j, $rels) {
+    if (-not (Test-Path -LiteralPath $j.dir)) { return , @() }   # deleted meanwhile: it does not come back for this
     $dest = Join-Path $j.dir 'studio'
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     $copied = New-Object System.Collections.ArrayList   # not $out: PowerShell names ignore case, and $Out is the Studio folder

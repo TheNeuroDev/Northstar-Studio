@@ -27,7 +27,7 @@
 #   POST /gw/talk/say {text, voice} -> {wav, sr, seconds, ms, engine, fallback}   one sentence of speech, answered at
 #        once: Chatterbox (GPU) for your voices when it is loaded and free, else Kokoro (CPU) stands in
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
-#   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
+#   POST /gw/clip     {upload, count, style, ratio, min?, max?} -> {task}   uploaded video -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
 #   POST /gw/cad      {prompt, from?, params?, tries?, limit?, write?, think?, check?} -> {task}   Studio > 3D Models: CAD part (gw\cad.ps1; a prompt needs engine llm), or {mesh: id, prompt, image?, size?} for a mesh model (gw\mesh.ps1; frees the GPU)
 #   POST /gw/cad/cancel {task}
@@ -294,7 +294,7 @@ function Start-LlmProxy($ctx, $target, $chat, $extra = '') {
 }
 # Chat: answers that survive a dropped connection.
 . "$Root\gw\llmstream.ps1"
-# Studio > Clip: YouTube link -> short clips with autoclip (C:\Northstar\Engine\clip, tools\setup-clip.ps1).
+# Studio > Clip: an uploaded video -> short clips with autoclip (C:\Northstar\Engine\clip, tools\setup-clip.ps1).
 . "$Root\gw\clip.ps1"
 # Studio > 3D Models: CAD parts (CadQuery in C:\Northstar\Engine\cad, tools\setup-cad.ps1; scripts written by the Chat model).
 . "$Root\gw\cad.ps1"

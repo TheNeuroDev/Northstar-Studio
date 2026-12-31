@@ -24,7 +24,7 @@ const LINES = [
   '2026-12-12 06:29:35.123 | INFO     | acestep.handler:initialize_service:412 - Loading DiT model weights from checkpoints/acestep-v15-turbo',
   'Composing',
 ];
-const KINDS = [['music', 'Test song'], ['voice', 'Hello there, this is a fairly long line of text to speak'], ['clip', 'https://www.youtube.com/watch?v=x']];
+const KINDS = [['music', 'Test song'], ['voice', 'Hello there, this is a fairly long line of text to speak'], ['clip', 'holiday-talk']];
 
 function gateway(G) {
   return async route => {

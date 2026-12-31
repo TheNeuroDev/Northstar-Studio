@@ -72,6 +72,7 @@ if ($Layer -eq 'fast') {
     Step 'A model is switched on however long its download takes (long_download_test.ps1)' { & $ps 'long_download_test.ps1' }
     Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'what the page may count on from any gateway, checked on the real one: files, guards, status, chats, memory, Code files, settings (contract_test.ps1)' { & $ps 'contract_test.ps1' @("$node" | Where-Object { $_ }) }
+    Step 'Code: a project is deleted and renamed while Code has it loaded, stays while the agent works, says who holds it (code_delete_test.ps1)' { & $ps 'code_delete_test.ps1' }
     Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
@@ -116,7 +117,7 @@ if ($Layer -eq 'fast') {
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
-        Step 'Model ranking: newer and faster beats bigger, reasons, Studio by quality (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
+        Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
         Step 'QR codes match a reference encoder (qr_test.js)' { & node (Join-Path $PSScriptRoot 'qr_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         Step 'Chat attachments: what goes to which model, text from files and PDFs (chat_attach_test.js)' { & node (Join-Path $PSScriptRoot 'chat_attach_test.js') }
@@ -142,7 +143,7 @@ if ($Layer -eq 'fast') {
             'Studio card titles and labels stay on one line in a narrow composer|studio_titles_e2e.js',
             'Layouts: phone, tablet (half-screen window), desktop, and the Size setting|tablet_layout_e2e.js',
             'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone|code_edit_e2e.js',
-            'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone|code_settings_e2e.js',
+            'Code settings: the window stays put, Private web search says when Code isn''t private yet, opened from the start page without a project, desktop + phone|code_settings_e2e.js',
             'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone|models_e2e.js',
             'Model suggestions on a 6 GB laptop: something for every kind, sizes, labels, a download that goes on, desktop + phone|model_picks_e2e.js',
             'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone|setup_e2e.js',

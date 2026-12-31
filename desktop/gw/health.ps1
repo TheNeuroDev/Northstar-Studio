@@ -52,7 +52,7 @@ function Health {
     # Helper processes with no job to belong to (a cancel or crash that didn't clean up).
     $strays = @()
     if (-not (Clip-Running)) {
-        $strays = @(Get-CimInstance Win32_Process -Filter "Name='yt-dlp.exe' OR Name='ffmpeg.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
+        $strays = @(Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -ne 'python.exe' -or $_.CommandLine -like '*clip_run.py*' } |
             ForEach-Object { "$($_.Name) pid $($_.ProcessId), started $(if ($_.CreationDate) { $_.CreationDate.ToString('MMM d HH:mm') })" })
         # ffmpeg is also used by the music engine while it saves a song
@@ -72,7 +72,7 @@ function Health {
         status = [string]$(if ($problems.Count) { 'warn' } else { 'ok' }); problems = [string[]]@($problems | ForEach-Object { [string]$_ })
         version = [string](Get-Version); deployed = [string]$deployed; started = $GatewayStarted.ToString('yyyy-MM-dd HH:mm:ss'); uptime_h = [double][Math]::Round(((Get-Date) - $GatewayStarted).TotalHours, 1)
         disk_free_gb = [double]$free; errors_24h = [int]$errs.Count; last_errors = [string[]]@($errs | Select-Object -Last 8 | ForEach-Object { [string]$_ })
-        pid = [int]$PID; folders = $folders; strays = [string[]]@($strays | ForEach-Object { [string]$_ }); logs = $logs; checked = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        pid = [int]$PID; admin = [bool]$IsAdmin; folders = $folders; strays = [string[]]@($strays | ForEach-Object { [string]$_ }); logs = $logs; checked = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     }
     $HealthCache.at = Get-Date; $HealthCache.value = $v
     return $v

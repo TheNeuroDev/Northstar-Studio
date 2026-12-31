@@ -472,12 +472,12 @@ async fn it_tries_again_by_itself_long_after_it_gave_up() {
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     let d = r.state(&id, "failed").await;
     assert!(d["code"] == "connection" && d["why"].as_str().unwrap().contains("by itself"), "{d}");
-    r.f.look.notify_one(); tokio::time::sleep(Duration::from_millis(400)).await; r.f.look.notify_one();
-    r.until(&id, |d| d["state"] != "failed").await;
+    // It looks around every five seconds; here it is told to.
+    let asked = w.site.asked(PA).len();
+    r.until(&id, |_| { r.f.look.notify_one(); w.site.asked(PA).len() > asked }).await;
     r.state(&id, "failed").await;
     w.site.put(PA, Made::of(&body));
-    tokio::time::sleep(Duration::from_millis(400)).await; r.f.look.notify_one();
-    r.state(&id, "done").await;
+    r.until(&id, |d| { r.f.look.notify_one(); d["state"] == "done" }).await;
     let said: Vec<bool> = std::iter::from_fn(|| r.heard.try_recv().ok()).map(|n| matches!(n, News::Done(_))).collect();
     assert_eq!(said, [false, true], "the person hears of it once, not every ten minutes");
 }

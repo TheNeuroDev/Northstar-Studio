@@ -463,3 +463,26 @@ async fn run_now_goes_on_at_once_after_it_cut_an_answer_off() {
     drop(m.e.talking("code", CancellationToken::new()));
     assert!(m.e.talks.busy(None));
 }
+/// Upscale uses the upscaler that was picked, not the first by name, and none that hasn't arrived whole. One that was renamed or deleted
+/// while its job waited: the job is made with the one that is picked now.
+#[tokio::test(flavor = "multi_thread")]
+async fn upscale_uses_what_was_picked() {
+    let m = room(json!({}));
+    let pick = |name: &str| { let mut c: Value = serde_json::from_slice(&std::fs::read(m.r.0.join("config/models.json")).unwrap()).unwrap(); c["ui"] = json!({ "upscaler": name }); m.r.set("models.json", &c); };
+    let now = || spec::upscaler(&m.r.0, &spec::Models::read(&m.r.0).unwrap()).unwrap();
+    for f in ["zz_photo.pth", "zz_photo.pth.done", "aa_half.pth", "zz_new.safetensors", "zz_new.safetensors.done"] { m.r.write(&format!("image-models/upscale_models/{f}"), "x"); }
+    assert_eq!(now().as_deref(), Some("up4"), "nothing picked: the first whole one");
+    for p in ["zz_photo", "zz_new"] { pick(p); assert_eq!(now().as_deref(), Some(p)); }
+    pick("aa_half");
+    assert_eq!(now().as_deref(), Some("up4"), "still arriving");
+    pick("zz_photo");
+    std::fs::create_dir_all(m.h.0.join("Studio/2026-12")).unwrap();
+    std::fs::write(m.h.0.join("Studio/2026-12/old.png"), "p").unwrap();
+    for (n, with) in [(1, "up4"), (2, "renamed_since")] {
+        m.e.add(id(n), "upscale", image(""), Map::new(), json!({ "source": { "id": "x-0", "file": "2026-12/old.png" }, "repeats": 1, "upscaler": with })).await.unwrap();
+        assert_eq!(m.ends(n).await, State::Done, "{}", m.now());
+        let made = m.e.data.job(&id(n)).unwrap().unwrap().made();
+        let e = m.e.data.gallery_entry(&made[0]).unwrap().unwrap();
+        assert_eq!(e["model"], format!("{} 4x", if n == 1 { "up4" } else { "zz_photo" }));
+    }
+}
