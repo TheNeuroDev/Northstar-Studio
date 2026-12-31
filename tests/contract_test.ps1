@@ -9,7 +9,7 @@ if (-not $Node) { 'skipped: no Node, Bun or OpenCode program found'; exit 3 }
 . (Join-Path $PSScriptRoot 'scratch_gateway.ps1')
 $g = $null; $code = 1
 try {
-    $g = Start-ScratchGateway 'contract'
+    $g = Start-ScratchGateway 'contract' @{ "'http://127.0.0.1:8099'" = "'http://127.0.0.1:$(Free-Port)'" }   # a port of its own: something else on this computer can have Chat's
     if (-not $g.up) { $g.why } else { & $Node (Join-Path $PSScriptRoot 'contract.js') $g.base; $code = $LASTEXITCODE }
     if (-not $code -and $env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core'))) {
         $page = @{ Origin = $g.base }; $say = { param($p, $b) [void](Invoke-RestMethod -UseBasicParsing -Method Post -ContentType 'application/json' -Headers $page -Body $b "$($g.base)$p") }
