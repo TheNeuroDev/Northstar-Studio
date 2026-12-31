@@ -219,7 +219,7 @@ const Entrance = (() => {
 
   // Every part starts smaller, along the line between its place and the star: that is what it looks like when it comes from
   // there. First the frame, then what is in it. Only what is on the screen moves.
-  const PARTS = '.siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
+  const PARTS = '.siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
   const IN = 'cubic-bezier(.16, .84, .3, 1)';
   function come(short) {
     if (motion() === 'off') return;
