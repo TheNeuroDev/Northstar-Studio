@@ -1,23 +1,23 @@
-// The features of the made-up computer. G.m.parts: the list, for a test to change; G.m.partsNo: the sentence that every change is refused with.
-const F = [['llm', 'Chat', 'Answers you with a model that runs on your computer.', 'llama.cpp', 'ggml-org/llama.cpp', 795e6, 1.5e9], ['code', 'Code', 'Lets your model write and run code in your projects.', 'OpenCode', 'anomalyco/opencode', 172e6, 3e8], ['image', 'Image and video', 'Makes, changes and enlarges pictures, and makes short videos.', 'stable-diffusion.cpp', 'leejet/stable-diffusion.cpp', 983e6, 1.3e9],
-  ['voice', 'Voice', 'Reads text aloud in a voice you give it, and talks with you in Chat.', 'Chatterbox', 'resemble-ai/chatterbox', 3708e6, 6.7e9], ['music', 'Music', 'Makes songs from a description.', 'ACE-Step 1.5', 'ace-step/ACE-Step-1.5', 419e7, 7e9], ['clip', 'Clip', 'Cuts short clips with captions out of a long video.', 'AutoClip', 'artbyjazi/autoclip', 3395e6, 4.8e9], ['cad', '3D models', 'Designs parts that you can print.', 'CadQuery', 'CadQuery/cadquery', 35e7, 1.2e9]];
-const GET = Object.fromEntries(F.map(f => [f[0], [f[5], f[6]]]));
+// The features of the made-up computer. G.m.parts: a test may change it; works.parts is what goes on (told as "manage").
+const GB = 1e9, by = (name, url) => ({ name, url });
 exports.start = (G, tell) => {
-  const HAS = { llm: 'has', image: 'has', voice: 'needs' };
-  G.m.parts = F.map(([key, name, about, by, repo, get, keep]) => {
-    const is = !['music', 'clip'].includes(key), stays = key === 'code' ? 'Code made a Windows account for its agent, so it goes only when you uninstall Northstar.' : '';
-    return { key, name, about, by: { name: by, url: 'https://github.com/' + repo }, in: is, get: is ? null : get, keep, runs: key === 'music' ? 'slowly' : 'well', why: key === 'music' ? 'Your graphics card is small for it, so it takes longer.' : 'Your graphics card has room for it.', removable: is && !stays, stays, model: HAS[key] || 'none', state: null, line: false };
-  });
-  const of = k => G.m.parts.find(p => p.key === k);
-  // What the page hears: G.m.toldParts() after a test changed a state.
-  G.m.toldParts = () => { const l = G.m.parts.filter(p => p.state).map(p => ({ key: p.key, ...p.state })); G.m.works.parts = l.length ? l : null; tell(); };
-  const state = (state, more = {}) => ({ state, text: '', done: 0, total: 0, error: '', again: false, line: false, ...more });
-  return { parts(b, post) {
-    if (!post) return { parts: G.m.parts.map(p => G.m.here ? p : { ...p, removable: false, stays: p.in && !p.stays ? 'A feature can only be removed at the computer that runs Northstar.' : p.stays }), free: 212e9, busy: (G.m.parts.find(p => p.state?.state === 'running') || {}).key || '' };
-    const p = of(b.key); if (!p) return [400, { error: 'Northstar has no such feature.' }]; if (G.m.partsNo) return [409, { error: G.m.partsNo }];
-    if (b.do === 'remove') { if (!G.m.here) return [403, { error: 'A feature can only be removed at the computer that runs Northstar.' }]; if (p.stays) return [409, { error: p.stays }]; [p.get, p.keep] = GET[p.key]; Object.assign(p, { in: false, removable: false, state: null }); }
-    else if (b.do === 'add') p.state = state(G.m.parts.some(x => x.state?.state === 'running') ? 'waiting' : 'running', { text: 'downloading it', done: 1e6, total: p.get || 1e9 });
-    else if (b.do === 'skip') p.state = null; else return [400, { error: 'use: add, skip or remove' }];
-    G.m.toldParts(); return { ok: true };
+  const part = (key, name, about, o) => ({ key, name, about, by: by('Test Engine ' + name, 'https://example.test/' + key), in: false, get: GB, keep: null, runs: 'well', why: '', removable: true, stays: '', model: 'none', state: null, ...o });
+  G.m.free = 81 * GB; G.m.busy = '';
+  G.m.parts = [
+    part('llm', 'Chat', 'Talk with a model that runs on this computer.', { in: true, keep: 1.2 * GB, model: 'has' }),
+    part('code', 'Code', 'A helper that writes and changes code in your projects.', { in: true, keep: .4 * GB, removable: false, stays: 'It stays until you uninstall Northstar, because it has a sign-in of its own.', model: 'has' }),
+    part('image', 'Image and video', 'Makes and changes pictures and short videos.', { get: 1.6 * GB, model: 'needs', why: 'Your graphics card has 12 GB.' }),
+    part('voice', 'Voice', 'Reads text aloud, in a voice you choose.', { get: 2.9 * GB, runs: 'slowly', why: 'Part of it runs on the processor.', model: 'needs' }),
+    part('music', 'Music', 'Makes songs from a description.', { get: 90 * GB, runs: 'no', why: 'It needs more memory than there is.', model: 'needs' }),
+    part('clip', 'Clip', 'Finds the best moments of a long video.', { in: true, keep: 3.1 * GB }),
+    part('cad', '3D models', 'Makes 3D models from a description.', { get: null })];
+  const works = () => { const l = G.m.parts.filter(p => p.state).map(p => ({ key: p.key, ...p.state })); if (l.length) G.m.works.parts = l; else delete G.m.works.parts; tell('manage'); };
+  // state: null = it is in now, 'out' = left out, or { state, text, done, total, error, again, line }.
+  G.m.part = (key, state) => { const p = G.m.parts.find(p => p.key === key); if (state === null) Object.assign(p, { in: true, keep: p.get, state }); else p.state = state === 'out' ? null : { text: '', done: 0, total: 0, error: '', again: true, line: false, ...state }; works(); };
+  return { parts: (b, post) => {
+    if (!post) return G.m.partsFail ? [500, { error: 'You cannot call a method on a null-valued expression.' }] : { parts: G.m.parts, free: G.m.free, busy: G.m.busy };
+    const p = G.m.parts.find(p => p.key === b.key); if (!p) return [404, { error: 'There is no such feature.' }];
+    if (b.do === 'remove') { if (!G.m.here) return [403, { error: 'Features can be removed only on the computer itself.' }]; if (G.m.held === p.key) return [409, { error: `${p.name} is working right now. Wait until it is done, then try again.` }]; Object.assign(p, { in: false, keep: null, get: 1.2 * GB }); works(); } else G.m.part(p.key, b.do === 'skip' ? 'out' : { state: 'waiting', text: '' });
+    return { ok: true };
   } };
 };
