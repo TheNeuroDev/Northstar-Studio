@@ -53,6 +53,7 @@
 .upd-offer-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .upd-link { display: inline-flex; align-items: center; min-height: 2rem; font-size: .8125rem; color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
 .upd-more .mg-acts { align-items: center; }
+@media (max-width: 640px) { .upd-link { min-height: 2.75rem; } }
 .upd-past > h3 { padding-bottom: 8px; }
 
 .copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
