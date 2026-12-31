@@ -23,6 +23,12 @@ const LOCKED: &str = "The store is locked. ";
 /// No I, L, O or U: they look like 1, 0 and V.
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+/// The key as the user's own session gave it (session.rs). Only in memory, as long as this program runs.
+static GIVEN: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+pub fn give(raw: [u8; 32]) { let _ = GIVEN.set(raw); }
+/// For that session's part: the key itself, when this account can open it.
+pub fn open_here(p: &Places) -> Res<[u8; 32]> { Ok(get(p)?.raw) }
+
 pub fn is_locked(f: &Fault) -> bool { f.0.starts_with(LOCKED) }
 
 pub struct Key { raw: [u8; 32], database: [u8; 32], files: [u8; 32], names: [u8; 32], id: [u8; 16] }
@@ -86,6 +92,7 @@ fn by_system(v: &Value) -> Result<Key, String> {
     for k in KEEPERS { for l in locks(v).iter().filter(|l| kind(l) == k.kind).take(k.keep) {
         match sealed(l).ok_or_else(|| "it is broken".to_string()).and_then(|b| (k.open)(&b)) { Ok(b) => match right(v, b) { Some(k) => return Ok(k), None => why.push(format!("{}: another key", k.kind)) }, Err(e) => why.push(format!("{}: {e}", k.kind)) }
     } }
+    if let Some(k) = GIVEN.get().and_then(|k| right(v, k.to_vec())) { return Ok(k); }
     Err(if why.is_empty() { "there is no lock of this system".into() } else { why.join("; ") })
 }
 /// Writes both key files, and reads each one back. The first is good before the second is touched.

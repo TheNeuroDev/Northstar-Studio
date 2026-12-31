@@ -29,6 +29,8 @@ foreach ($t in @(@('Northstar Gateway', "$d\Engine\gateway.ps1"), @('ns-ask', "$
 'done' | Set-Content "$d\set.txt"
 '@ | Set-Content "$dir\set.ps1"
 function Until($sec, [scriptblock]$ok) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $sec) { if (& $ok) { return [Math]::Round($w.Elapsed.TotalSeconds) }; Start-Sleep -Milliseconds 500 }; return $null }
+function Session { return ([regex]::Match((quser 2>&1 | Out-String), "$u\s+(?:\S+\s+)?(\d+)\s")).Groups[1].Value }
+function Again { Stop-ScheduledTask 'Northstar Gateway'; Start-Sleep 3; Remove-Item "$dir\asked.txt" -ErrorAction SilentlyContinue; Start-ScheduledTask 'Northstar Gateway'; Start-Sleep 3 }
 function Last { return "$(Get-Content "$dir\asked.txt" -Tail 1 -ErrorAction SilentlyContinue)" }
 try {
     Register-ScheduledTask 'ns-set' -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File $dir\set.ps1") -User $u -Password $plain -RunLevel Highest | Out-Null
@@ -39,14 +41,24 @@ try {
     $s = Until 90 { (Last) -match 'c_signin0001' }
     Say ($s -and (Last) -match 'The store is locked' -and (Last) -match 'opens it by itself after that') "before the sign-in it says that the store is locked, and shows the chats from the old files" (Last)
     Start-Sleep 12; Say ((Last) -match 'The store is locked') 'and it doesn''t start again for nothing' (Last)
-    $p = Start-Process powershell.exe -Credential (New-Object PSCredential $u, $pw) -WorkingDirectory C:\ -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 150' -PassThru
-    $s = Until 100 { (Last) -match '"store":null' -and (Last) -match '"chats": ?1' }
+    # A real sign-in, with a desktop: a remote one from this computer to itself.
+    Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0; Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' UserAuthentication 0; Start-Service TermService
+    New-Item 'HKCU:\Software\Microsoft\Terminal Server Client' -Force | Out-Null; Set-ItemProperty 'HKCU:\Software\Microsoft\Terminal Server Client' AuthenticationLevelOverride 0
+    Add-LocalGroupMember -SID 'S-1-5-32-555' -Member $u -ErrorAction SilentlyContinue; cmdkey /generic:TERMSRV/127.0.0.2 /user:$u /pass:$plain | Out-Null
+    $p = Start-Process mstsc.exe '/v:127.0.0.2 /w:800 /h:600' -PassThru
+    $s = Until 120 { (Session) }; Say $s 'the account signs in to a desktop' "$(quser 2>&1)"
+    $s = Until 120 { (Last) -match '"store":null' -and (Last) -match '"chats": ?1' }
     Say $s "after the sign-in the store is open, $s seconds later, with nobody pressing anything" (Last)
     Start-Sleep 15; Say ((Last) -match '"store":null') 'and it stays that way' (Last)
+    Say (-not (Get-ScheduledTask 'Northstar Key' -ErrorAction SilentlyContinue)) 'the task that asked for the key is gone again'
+    Stop-Process $p -Force; Start-Sleep 5; Again
+    $s = Until 60 { (Last) -match '"store":null' }; Say $s "it opens at a start while the desktop is signed in but nobody looks at it, after $s seconds" (Last)
+    logoff (Session); Start-Sleep 8; Say ((Last) -match '"store":null') 'signing out closes nothing' (Last); Again
+    $s = Until 90 { (Last) -match 'c_signin0001' }; Say ($s -and (Last) -match 'The store is locked') 'a start after that is locked again, as before a sign-in' (Last)
     Say (-not (Get-ChildItem "$dir\Data" -Filter '*damaged*')) 'nothing was put aside'
 } finally {
-    if ($bad) { Get-Content "$root\logs\front-door.log" -Tail 40 -ErrorAction SilentlyContinue; Get-Content "$dir\asked.txt" -Tail 5 -ErrorAction SilentlyContinue }
-    '' | Set-Content "$dir\stop"; if ($p) { Stop-Process $p -Force -ErrorAction SilentlyContinue }
+    if ($bad) { quser; Get-Content "$root\logs\front-door.log" -Tail 40 -ErrorAction SilentlyContinue; Get-Content "$dir\asked.txt" -Tail 5 -ErrorAction SilentlyContinue }
+    '' | Set-Content "$dir\stop"; if ($p) { Stop-Process $p -Force -ErrorAction SilentlyContinue }; if (Session) { logoff (Session) }
     foreach ($t in 'Northstar Gateway', 'ns-ask', 'ns-set') { Stop-ScheduledTask $t -ErrorAction SilentlyContinue; Unregister-ScheduledTask $t -Confirm:$false -ErrorAction SilentlyContinue }
     Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*C:\ns-signin*' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
