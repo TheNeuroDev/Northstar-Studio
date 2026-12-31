@@ -75,6 +75,8 @@ if ($Layer -eq 'fast') {
     Step 'Code: a project is deleted and renamed while Code has it loaded, stays while the agent works, says who holds it (code_delete_test.ps1)' { & $ps 'code_delete_test.ps1' }
     Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
+    Step 'uninstaller: only what is on the list is deleted, what is yours is moved out, OpenCode''s own settings stay, the window''s words (uninstall_test.ps1)' { & $ps 'uninstall_test.ps1' }
+    Step 'the copy to the second computer: no keys, no programs, Code''s chats whole (backup_host_test.ps1)' { & $ps 'backup_host_test.ps1' }
     Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'your data: what the scripts and the front door agree on (data_files_test.ps1)' { & $ps 'data_files_test.ps1' }
@@ -132,6 +134,7 @@ if ($Layer -eq 'fast') {
             'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
             'small repairs: high contrast, sheets stay open, dead buttons, pings, arrow keys, no connection, GPU notice, desktop + phone|page_repairs_e2e.js',
             'the new frame: switch, sections, Back, news and fifty cut lines, Activity, messages, keyboard, sizes, 70% for the chat|frame_e2e.js',
+            'Manage: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
             'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
             'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',
