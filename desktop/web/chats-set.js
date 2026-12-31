@@ -1,8 +1,8 @@
 // Chat: its settings on one open page, with a large heading for each part, and the small window at the first start. What can harm is red and says
 // why. Memory notes are the same as Code's (/gw/memory), the web search is config\search.json (/gw/search). Map: AGENTS.md "Code map".
-import { el, icon, button, get, arrows } from 'kit';
+import { el, button, get, arrows } from 'kit';
 import { say } from 'say';
-import { arrive, open as room, shut, rows, win } from 'chat-move';
+import { arrive, open as room, rows, win } from 'chat-move';
 import { I, S, ask, sign, trouble } from 'chat-base';
 import { settings } from 'chat';
 

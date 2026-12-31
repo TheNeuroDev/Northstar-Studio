@@ -1,8 +1,8 @@
 // Chat: the list of your chats. A column beside the conversation; on a small screen a window from the left. The pinned ones first, then Today,
 // Yesterday, This week and Older. Find looks inside every message. Map: AGENTS.md "Code map".
-import { el, icon, button, get, store, arrows } from 'kit';
+import { el, icon, button, get, arrows } from 'kit';
 import { say } from 'say';
-import { arrive, leave, rows, swap, word, menu, win } from 'chat-move';
+import { arrive, rows, swap, word, menu, win } from 'chat-move';
 import { API, I, S, ask, narrow, sign, trouble } from 'chat-base';
 import { openChat, newChat } from 'chat';
 
