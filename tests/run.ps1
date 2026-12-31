@@ -71,6 +71,7 @@ if ($Layer -eq 'fast') {
     Step 'A model is switched on however long its download takes (long_download_test.ps1)' { & $ps 'long_download_test.ps1' }
     Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'what the page may count on from any gateway, checked on the real one: files, guards, status, chats, memory, Code files, settings (contract_test.ps1)' { & $ps 'contract_test.ps1' @("$node" | Where-Object { $_ }) }
+    Step 'Code: a project is deleted and renamed while Code has it loaded, stays while the agent works, says who holds it (code_delete_test.ps1)' { & $ps 'code_delete_test.ps1' }
     Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
@@ -138,7 +139,7 @@ if ($Layer -eq 'fast') {
             'Studio card titles and labels stay on one line in a narrow composer|studio_titles_e2e.js',
             'Layouts: phone, tablet (half-screen window), desktop, and the Size setting|tablet_layout_e2e.js',
             'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone|code_edit_e2e.js',
-            'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone|code_settings_e2e.js',
+            'Code settings: the window stays put, Private web search says when Code isn''t private yet, opened from the start page without a project, desktop + phone|code_settings_e2e.js',
             'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone|models_e2e.js',
             'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone|setup_e2e.js',
             'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone|cost_e2e.js',
