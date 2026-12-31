@@ -134,10 +134,10 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     if !trial { super::chats::write_whole(&real.join("reports").join(format!("import-{}.txt", now())), o.as_bytes())?; }
     Ok((o, ok))
 }
-/// What a trial left that was ended in the middle. Only its own folders, and never one of the last day: that one may still be at work.
+/// What a trial left that was ended in the middle. Only its own folders (thirteen digits, and a store in it), and never one of the last day: that one may still be at work.
 fn clear_old_trials(data: &Path) {
     for f in data.parent().map(super::list).and_then(Result::ok).unwrap_or_default() {
-        let made = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Northstar-trial-")).and_then(|n| n.parse::<i64>().ok());
+        let made = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Northstar-trial-")).filter(|n| n.len() == 13 && f.join("in-use").is_file()).and_then(|n| n.parse::<i64>().ok());
         if made.is_some_and(|m| now() - m > 86_400_000) { let _ = std::fs::remove_dir_all(f); }
     }
 }
