@@ -204,7 +204,7 @@ async fn view(door: &Arc<Door>, who: &Caller) -> Value {
     if done { s.trouble = None; }
     let devices: Vec<Value> = n.net.devices.iter().map(|d| { let c = d.ips.iter().find_map(|i| s.came.get(i)); json!({ "name": d.name, "kind": kind(&d.os, c.map_or("", |c| c.agent.as_str())), "online": d.online, "at": c.map(|c| c.at) }) }).collect();
     let phone = s.phone.and_then(|ip| s.came.get(&ip).map(|c| (n.net.devices.iter().find(|d| d.ips.contains(&ip)), c))).map(|(d, c)| json!({ "kind": kind(d.map_or("", |d| d.os.as_str()), &c.agent), "name": d.map_or("", |d| d.name.as_str()), "at": c.at }));
-    let t = s.trouble.as_ref().map(|t| t.1.clone()).or(n.trouble);
+    let t = if n.step == "taken" { Some(taken(&n.page)) } else { s.trouble.as_ref().map(|t| t.1.clone()).or(n.trouble) };
     json!({
         "own": true, "here": here(who), "step": n.step, "name": n.net.name, "host": n.net.host, "address": if n.step == "on" { format!("https://{}/", n.net.host) } else { String::new() },
         "code": match &n.code { Port::Ours { .. } => "on", Port::Free => "off", Port::Taken(_) => "taken" }, "taken": if let Port::Taken(t) = &n.page { t.as_str() } else { "" }, "funnel": n.funnel,
@@ -250,7 +250,8 @@ async fn known(door: &Arc<Door>, host: &str) -> Result<(), String> {
 /// Shares both: the page, and Code, which has a port of its own (finding 59). What something else has already is never taken (finding 117).
 async fn share(door: &Arc<Door>, stop: &CancellationToken) -> Result<(), Trouble> {
     let n = look(door).await;
-    match (n.step, n.trouble) { ("share" | "on", _) => {} ("taken", _) => return Err(taken(&n.page)), (_, Some(t)) => return Err(t), _ => return Err(Trouble::from("Sign in to Tailscale first.".to_string())) }
+    match (n.step, n.trouble) { ("share" | "on", _) => {} ("taken", _) => return Err(Trouble(String::new(), String::new())), // the page says so for as long as it is so
+         (_, Some(t)) => return Err(t), _ => return Err(Trouble::from("Sign in to Tailscale first.".to_string())) }
     let port = door.manage.remote.port.load(SeqCst);
     let serve = async |at: u16, to: u16| { let (a, b) = (format!("--https={at}"), format!("http://127.0.0.1:{to}")); follow(&["serve", "--bg", "--yes", &a, &b], stop, |l| if let Some(u) = link(l, "tailscale.com") { show(door, stop, u); }).await };
     if n.page == Port::Free { serve(PAGE, port).await?; }
@@ -320,7 +321,7 @@ fn begin(door: &Arc<Door>, what: &'static str) -> Result<(), super::No> {
         if stop.is_cancelled() { if what == "share" && d.manage.remote.state.lock().is_ok_and(|s| s.busy != "share") { let _ = tokio::fs::remove_file(half).await; } return; }
         if what == "share" { let _ = tokio::fs::remove_file(half).await; }
         if let Err(t) = &r { log::line(&format!("the remote connection: {what}: {} {}", t.0, t.1.replace('\n', " "))); }
-        if let Ok(mut s) = d.manage.remote.state.lock() { (s.busy, s.link, s.trouble) = ("", String::new(), r.err().map(|t| (what, t))); }
+        if let Ok(mut s) = d.manage.remote.state.lock() { (s.busy, s.link, s.trouble) = ("", String::new(), r.err().filter(|t| !t.0.is_empty()).map(|t| (what, t))); }
         tell(&d);
     });
     Ok(())
