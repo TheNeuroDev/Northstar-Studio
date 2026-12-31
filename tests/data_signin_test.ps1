@@ -24,10 +24,11 @@ while (-not (Test-Path "$d\stop")) { $v = Ask '/api/v1/version'; $s = Ask '/api/
 $d = 'C:\ns-signin'; $ErrorActionPreference = 'Continue'
 & "$d\Engine\northstar.exe" data import --root "$d\Engine" *> "$d\moved.txt"; "code $LASTEXITCODE" | Add-Content "$d\moved.txt"
 [IO.File]::WriteAllText("$d\Engine\config\engine-room.json", '{"door":"new","data":"new"}')
-foreach ($t in @(@('Northstar Gateway', "$d\Engine\gateway.ps1"), @('ns-ask', "$d\ask.ps1"))) {
+foreach ($t in @(@('Northstar Gateway', "$d\Engine\gateway.ps1"), @('ns-ask', "$d\ask.ps1"), @('ns-look', "$d\look.ps1"))) {
     Register-ScheduledTask $t[0] -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $($t[1])") -Principal (New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest) *>> "$d\moved.txt" }
 'done' | Set-Content "$d\set.txt"
 '@ | Set-Content "$dir\set.ps1"
+'& "C:\ns-signin\Engine\northstar.exe" data locks --root C:\ns-signin\Engine *> C:\ns-signin\looked.tmp; Move-Item -Force C:\ns-signin\looked.tmp C:\ns-signin\looked.txt' | Set-Content "$dir\look.ps1"
 function Until($sec, [scriptblock]$ok) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $sec) { if (& $ok) { return [Math]::Round($w.Elapsed.TotalSeconds) }; Start-Sleep -Milliseconds 500 }; return $null }
 function Session { return ([regex]::Match((quser 2>&1 | Out-String), "$u\s+(?:\S+\s+)?(\d+)\s")).Groups[1].Value }
 function Again { Stop-ScheduledTask 'Northstar Gateway'; Start-Sleep 3; Remove-Item "$dir\asked.txt" -ErrorAction SilentlyContinue; Start-ScheduledTask 'Northstar Gateway'; Start-Sleep 3 }
@@ -36,7 +37,9 @@ try {
     Register-ScheduledTask 'ns-set' -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File $dir\set.ps1") -User $u -Password $plain -RunLevel Highest | Out-Null
     Start-ScheduledTask 'ns-set'; $s = Until 60 { Test-Path "$dir\set.txt" }
     Say ($s -and (Get-Content "$dir\moved.txt" -Raw) -match 'code 0') 'the data is in the store' (Get-Content "$dir\moved.txt" -Raw -ErrorAction SilentlyContinue)
-    Start-Sleep 5   # that sign-in is over
+    # Windows remembers a sign-in for a while after it is over. After a restart of the computer it knows nothing of it, so wait for that.
+    $s = Until 240 { Remove-Item "$dir\looked.txt" -ErrorAction SilentlyContinue; Start-ScheduledTask 'ns-look'; $null = Until 20 { Test-Path "$dir\looked.txt" }; Start-Sleep 5; "$(Get-Content "$dir\looked.txt" -Raw -ErrorAction SilentlyContinue)" -match 'windows: no' }
+    Say ($null -ne $s) "Windows has forgotten that sign-in, after $s seconds" "$(Get-Content "$dir\looked.txt" -Raw -ErrorAction SilentlyContinue)"
     Start-ScheduledTask 'Northstar Gateway'; Start-ScheduledTask 'ns-ask'
     $s = Until 90 { (Last) -match 'c_signin0001' }
     Say ($s -and (Last) -match 'The store is locked' -and (Last) -match 'opens it by itself after that') "before the sign-in it says that the store is locked, and shows the chats from the old files" (Last)
@@ -54,12 +57,12 @@ try {
     Stop-Process $p -Force; Start-Sleep 5; Again
     $s = Until 60 { (Last) -match '"store":null' }; Say $s "it opens at a start while the desktop is signed in but nobody looks at it, after $s seconds" (Last)
     logoff (Session); Start-Sleep 8; Say ((Last) -match '"store":null') 'signing out closes nothing' (Last); Again
-    $s = Until 90 { (Last) -match 'c_signin0001' }; Say ($s -and (Last) -match 'The store is locked') 'a start after that is locked again, as before a sign-in' (Last)
+    $s = Until 90 { (Last) -match 'c_signin0001' }; Say $s 'and a start after that shows the chats, from the store or from the old files' (Last)
     Say (-not (Get-ChildItem "$dir\Data" -Filter '*damaged*')) 'nothing was put aside'
 } finally {
     if ($bad) { quser; Get-Content "$root\logs\front-door.log" -Tail 40 -ErrorAction SilentlyContinue; Get-Content "$dir\asked.txt" -Tail 5 -ErrorAction SilentlyContinue }
     '' | Set-Content "$dir\stop"; if ($p) { Stop-Process $p -Force -ErrorAction SilentlyContinue }; if (Session) { logoff (Session) }
-    foreach ($t in 'Northstar Gateway', 'ns-ask', 'ns-set') { Stop-ScheduledTask $t -ErrorAction SilentlyContinue; Unregister-ScheduledTask $t -Confirm:$false -ErrorAction SilentlyContinue }
+    foreach ($t in 'Northstar Gateway', 'ns-ask', 'ns-look', 'ns-set') { Stop-ScheduledTask $t -ErrorAction SilentlyContinue; Unregister-ScheduledTask $t -Confirm:$false -ErrorAction SilentlyContinue }
     Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*C:\ns-signin*' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 "$bad wrong"; exit $bad

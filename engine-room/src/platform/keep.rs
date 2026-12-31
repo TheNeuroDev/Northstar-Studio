@@ -1,20 +1,23 @@
 //! Where the system keeps Northstar's key, so that nobody types anything at a start: each way seals the key into something that only
 //! this account on this computer can open again. More than one can be used for the same key; the first that opens it counts.
 //!
-//!   windows   Windows' own keeping for the account (DPAPI). Only while the account is signed in: Northstar's task starts before that
-//!   chip      a key inside the computer's security chip (TPM), for this account only. Works before anyone has signed in. It hangs on
+//!   windows   Windows' own keeping for the account (DPAPI). Only with a sign-in, which Northstar's task never has: it asks the session of
+//!             its user (session.rs)
+//!   chip      a key inside the computer's security chip (TPM), for this account only. Works before anyone has signed in. Making it takes the
+//!             rights of an administrator, which Northstar's task has. It hangs on
 //!             nothing that an update changes (no boot measurements), but a cleared or another chip has lost it: never the only way
 //!   keychain  a Mac's keychain. Northstar starts there when its user signs in, and then it is open
 //!   none      Linux, which only the tests use: kept as it is
 pub struct Keeper { pub kind: &'static str, /// How many of its locks are kept and tried, the newest first.
-    pub keep: usize, pub seal: fn(&[u8]) -> Result<Vec<u8>, String>, pub open: fn(&[u8]) -> Result<Vec<u8>, String> }
+    pub keep: usize, /// Made only in the user's own session, so that it surely opens there again.
+    pub session: bool, pub seal: fn(&[u8]) -> Result<Vec<u8>, String>, pub open: fn(&[u8]) -> Result<Vec<u8>, String> }
 
 #[cfg(windows)]
-pub const KEEPERS: &[Keeper] = &[Keeper { kind: "windows", keep: 4, seal: windows::seal, open: windows::open }, Keeper { kind: "chip", keep: 1, seal: windows::chip_seal, open: windows::chip_open }];
+pub const KEEPERS: &[Keeper] = &[Keeper { kind: "windows", keep: 4, session: true, seal: windows::seal, open: windows::open }, Keeper { kind: "chip", keep: 1, session: false, seal: windows::chip_seal, open: windows::chip_open }];
 #[cfg(target_os = "macos")]
-pub const KEEPERS: &[Keeper] = &[Keeper { kind: "keychain", keep: 4, seal: mac::seal, open: mac::open }];
+pub const KEEPERS: &[Keeper] = &[Keeper { kind: "keychain", keep: 4, session: false, seal: mac::seal, open: mac::open }];
 #[cfg(not(any(windows, target_os = "macos")))]
-pub const KEEPERS: &[Keeper] = &[Keeper { kind: "none", keep: 4, seal: |b| Ok(b.to_vec()), open: |b| Ok(b.to_vec()) }];
+pub const KEEPERS: &[Keeper] = &[Keeper { kind: "none", keep: 4, session: false, seal: |b| Ok(b.to_vec()), open: |b| Ok(b.to_vec()) }];
 
 #[cfg(windows)]
 pub mod windows {

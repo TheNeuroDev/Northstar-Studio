@@ -26,8 +26,13 @@ const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// The key as the user's own session gave it (session.rs). Only in memory, as long as this program runs.
 static GIVEN: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
 pub fn give(raw: [u8; 32]) { let _ = GIVEN.set(raw); }
-/// For that session's part: the key itself, when this account can open it.
-pub fn open_here(p: &Places) -> Res<[u8; 32]> { Ok(get(p)?.raw) }
+/// For that session's part: the key itself, when this account can open it there, and what `upkeep` says. A lock that no longer works is
+/// made again on the way.
+pub fn in_session(p: &Places) -> Res<([u8; 32], Vec<String>)> { let k = get(p)?; let n = upkeep(p, &k, true).unwrap_or_else(|e| vec![format!("The locks of the store's key could not be looked after: {e}")]); Ok((k.raw, n)) }
+/// Is there a lock that only the user's own session can look after, and that doesn't open here?
+pub fn wants_session(p: &Places) -> bool {
+    files(p).ok().and_then(|l| l.into_iter().next()).is_some_and(|v| KEEPERS.iter().any(|s| s.session && !locks(&v).iter().filter(|l| kind(l) == s.kind).take(s.keep).any(|l| sealed(l).and_then(|b| (s.open)(&b).ok()).is_some_and(|b| right(&v, b).is_some()))))
+}
 
 pub fn is_locked(f: &Fault) -> bool { f.0.starts_with(LOCKED) }
 
@@ -104,9 +109,9 @@ fn write(p: &Places, v: &Value) -> Res<()> {
 /// A lock of each kind that the system can give now and that doesn't open the key yet. Each one is tried before it counts. The kinds
 /// that are new, and whether there was one before that has stopped working. Older ones stay behind it: this folder may have been on
 /// another computer, and may go back there.
-fn lock_here(v: &mut Value, k: &Key) -> Vec<(&'static str, bool)> {
+fn lock_here(v: &mut Value, k: &Key, session: bool) -> Vec<(&'static str, bool)> {
     let (mut new, mut say) = (Vec::new(), Vec::new());
-    for s in KEEPERS {
+    for s in KEEPERS.iter().filter(|s| session || !s.session) {
         let mut old = locks(v).iter().filter(|l| kind(l) == s.kind).take(s.keep).peekable();
         let had = old.peek().is_some();
         if old.any(|l| sealed(l).and_then(|b| (s.open)(&b).ok()).is_some_and(|b| b == k.raw)) { continue; }
@@ -144,7 +149,7 @@ fn new(p: &Places) -> Res<Key> {
     getrandom::fill(&mut raw).map_err(|e| Fault(e.to_string()))?;
     let k = Key::new(raw)?;
     let mut v = json!({ "about": "The key of Northstar's store, sealed. Keep this file with the database: without it nothing in there can be read.", "version": 1, "id": hex(&k.id), "locks": [] });
-    if lock_here(&mut v, &k).is_empty() { return Err(Fault("This computer can't keep a key for your account right now. Sign in and try again. Nothing was made.".into())); }
+    if lock_here(&mut v, &k, true).is_empty() { return Err(Fault("This computer can't keep a key for your account right now. Sign in and try again. Nothing was made.".into())); }
     write(p, &v)?;
     // It counts only once it was read back from the disk and opened.
     let v = files(p)?;
@@ -152,11 +157,12 @@ fn new(p: &Places) -> Res<Key> {
 }
 /// Soon after a start and once a day: a lock that the system couldn't give before, or that has stopped working. What a person should know
 /// about it. Nothing is lost by any of this: the key was open when it is called.
-pub fn upkeep(p: &Places, k: &Key) -> Res<Vec<String>> {
+/// `session`: this is the user's own session, not the task.
+pub fn upkeep(p: &Places, k: &Key, session: bool) -> Res<Vec<String>> {
     let _one = alone(p)?;
     let Some(mut v) = files(p)?.into_iter().next() else { return Ok(vec!["The key file of the store is gone from the disk. Northstar has the key open and works on. Restart it only after a copy of northstar.key is back in its place.".into()]) };
     if right(&v, k.raw.to_vec()).is_none() { return Ok(Vec::new()); }
-    let new = lock_here(&mut v, k);
+    let new = lock_here(&mut v, k, session);
     if !new.is_empty() { write(p, &v)?; }
     Ok(new.iter().filter(|(_, had)| *had).map(|(kind, _)| match *kind {
         "chip" => "The computer's security chip no longer had Northstar's key: it was cleared, updated or replaced. It has it again. Nothing is lost.",
@@ -250,7 +256,7 @@ pub fn recover(p: &Places, code: &str) -> Res<bool> {
     for mut v in l {
         let Some((k, _)) = by_code(&v, &c)? else { continue };
         if p.db().exists() && whose(&k, &p.db())? == Whose::Other { return Err(Fault("The code is right for this key file, but the database beside it was made with another key. Nothing was changed.".into())); }
-        if by_system(&v).is_err() && lock_here(&mut v, &k).is_empty() { return Err(Fault("The code is right, but this computer can't keep a key for your account right now. Sign in and try again.".into())); }
+        if by_system(&v).is_err() && lock_here(&mut v, &k, true).is_empty() { return Err(Fault("The code is right, but this computer can't keep a key for your account right now. Sign in and try again.".into())); }
         write(p, &v)?;
         return Ok(true);
     }

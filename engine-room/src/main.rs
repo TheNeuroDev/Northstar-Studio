@@ -157,7 +157,7 @@ fn data_command() -> ExitCode {
         Do::Code => recovery_code(&places),
         Do::Recover => recover(&places),
         Do::Out(file, to) => data::Data::open(places).and_then(|d| { let b = d.take_out(&file)?; data::at(&to, std::fs::File::create_new(&to).and_then(|mut f| std::io::Write::write_all(&mut f, &b)))?; Ok((format!("A readable copy is in {}.", to.display()), true)) }),
-        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; d.upkeep()?; Ok((format!("{:#}\n{}{}", d.counts()?, locks(&d.places)?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
+        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; d.upkeep(true)?; Ok((format!("{:#}\n{}{}", d.counts()?, locks(&d.places)?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }
 }
@@ -212,14 +212,15 @@ fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, St
     let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
     let places = match s.places() { Ok(p) => p, Err(e) => return if wanted { no(&e) } else { Err(e) } };
     if wanted && !places.data.join("northstar.db").exists() && !places.data.join("backups").exists() { return no(&"your data has not been moved into the store yet (northstar data import)"); }
+    let mut said = Vec::new();
     match &a.data {
         Some(to) => { log::line(&format!("a test copy with its own data in {}", to.display())); open(places.copy(to)).map(Some).map_err(|e| e.0) }
         None => match open(places).or_else(|e| {
             // Signed in, and locked all the same: the security chip has no key, and what Windows keeps opens only in the user's own session.
             if !data::key::is_locked(&e) || platform::sign_ins().is_empty() { return Err(e); }
-            match session::ask(&s.root) { Ok(()) => { log::line("your own session opened the store's key"); open(s.places().map_err(data::Fault)?) } Err(w) => { log::line(&format!("your own session was asked for the store's key: {w}")); Err(e) } }
+            match session::ask(&s.root) { Ok(n) => { said = n; log::line("your own session opened the store's key"); open(s.places().map_err(data::Fault)?) } Err(w) => { log::line(&format!("your own session was asked for the store's key: {w}")); Err(e) } }
         }) {
-            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); if let Some(m) = mended { d.notice(m); } Ok(Some(d)) }
+            Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); for m in mended.into_iter().chain(said) { d.notice(m); } Ok(Some(d)) }
             Err(e) => { if data::key::is_locked(&e) { tokio::spawn(after_sign_in(s.root.clone())); } no(&e) }
         },
     }
@@ -238,14 +239,19 @@ async fn after_sign_in(root: PathBuf) {
     if let Err(e) = gateway::start_again(&root) { log::line(&format!("Northstar could not start again: {e}")); }
 }
 /// Old files that could not be written at once, and once a day what is due.
-async fn look_after(d: Arc<data::Data>) {
+async fn look_after(d: Arc<data::Data>, root: Option<PathBuf>) {
     let mut minutes = 0u32;
     loop {
         tokio::time::sleep(Duration::from_secs(60)).await;
         minutes += 1;
-        let d = d.clone();
+        let (d, root) = (d.clone(), root.clone());
         let (day, first) = (minutes.is_multiple_of(1440), minutes == 1);
-        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || { if day { d.daily() } else { d.write_old() }?; if day || first { d.upkeep() } else { Ok(()) } }).await { log::line(&format!("the store: {e}")); }
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || { if day { d.daily() } else { d.write_old() }?; if !day && !first { return Ok::<(), data::Fault>(()); }
+            d.upkeep(false)?;
+            // Windows' own lock is looked after where it opens. A computer with a chip would else notice too late that it doesn't.
+            if let Some(root) = root && data::key::wants_session(&d.places) && !platform::sign_ins().is_empty() { match session::ask(&root) { Ok(n) => for n in n { d.notice(n); }, Err(e) => log::line(&format!("your own session was asked to look after the store's key: {e}")) } }
+            Ok(())
+        }).await { log::line(&format!("the store: {e}")); }
     }
 }
 async fn run(a: Args) -> Result<(), String> {
@@ -274,7 +280,7 @@ async fn run(a: Args) -> Result<(), String> {
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
-    if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
+    if let Some(d) = door.data.clone() { tokio::spawn(look_after(d, a.data.is_none().then(|| a.root.clone()))); }
     settings::refresh_owner(&door.settings).await; // before the first request
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());

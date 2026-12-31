@@ -227,7 +227,7 @@ impl Data {
     }
     pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     /// The key's locks are looked over: not at the start itself, a security chip takes its time.
-    pub fn upkeep(&self) -> Res<()> { for n in key::upkeep(&self.places, &self.key)? { self.notice(n); } Ok(()) }
+    pub fn upkeep(&self, session: bool) -> Res<()> { for n in key::upkeep(&self.places, &self.key, session)? { self.notice(n); } Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }

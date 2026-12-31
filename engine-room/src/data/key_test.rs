@@ -200,24 +200,31 @@ fn a_missing_or_dead_lock_is_made_again() {
     let locks = |h: &Home| file(h, FILES[0])["locks"].as_array().unwrap().len();
     let n = locks(&h);
     let d = h.open();
-    d.upkeep().unwrap();
+    d.upkeep(true).unwrap();
     assert!(locks(&h) == n && d.notices().is_empty(), "one of each kind");
     assert_eq!(key::ways(&h.places()).unwrap().iter().filter(|w| w.1 == "yes").count(), n);
     // It runs, and then the lock is of no use any more: a cleared chip, a new password from an administrator.
     elsewhere(&h);
-    d.upkeep().unwrap();
+    let of = |h: &Home, kind: &str| file(h, FILES[0])["locks"].as_array().unwrap().iter().filter(|l| l["kind"] == kind).count();
+    let (own, before) = (crate::platform::keep::KEEPERS.iter().filter(|k| k.session).map(|k| k.kind).collect::<Vec<_>>(), file(&h, FILES[0]));
+    if !own.is_empty() { // what only opens with a sign-in is not made by the task, which has none
+        d.upkeep(false).unwrap();
+        assert!(own.iter().all(|k| of(&h, k) == before["locks"].as_array().unwrap().iter().filter(|l| l["kind"] == *k).count()) && key::wants_session(&h.places()));
+    }
+    d.upkeep(true).unwrap();
+    assert!(!key::wants_session(&h.places()));
     assert!(d.notices().len() == n && d.notices()[0].contains("Nothing is lost"), "{:?}", d.notices());
-    d.upkeep().unwrap();
+    d.upkeep(true).unwrap();
     assert_eq!(d.notices().len(), n);
     drop(d);
     assert_eq!(said(&h), Some(json!(SAID)));
     // It never grows without end.
-    for _ in 0..6 { let d = h.open(); elsewhere(&h); d.upkeep().unwrap(); }
+    for _ in 0..6 { let d = h.open(); elsewhere(&h); d.upkeep(true).unwrap(); }
     assert!(locks(&h) <= 5, "{}", locks(&h));
     // Both key files gone while it runs: it says so, and makes no other one.
     let d = h.open();
     for f in FILES { std::fs::remove_file(h.0.join(f)).unwrap(); }
-    d.upkeep().unwrap();
+    d.upkeep(true).unwrap();
     assert!(d.notices()[0].contains("key file") && FILES.iter().all(|f| !h.0.join(f).exists()));
 }
 /// A store that has no copy of its database yet, and one whose only database was put aside as damaged.

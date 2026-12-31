@@ -45,8 +45,8 @@ $was = (Get-FileHash "$d\Mine\Data\northstar.db").Hash
 $r = As-Other @('check'); Check 'another account, an administrator, reads every file and still can''t open it' ($r.code -eq 1 -and $r.text -match 'The store is locked') $r.text
 Check 'and nothing was replaced by that' ((Get-FileHash "$d\Mine\Data\northstar.db").Hash -eq $was -and -not (Get-ChildItem "$d\Mine\Data" -Filter '*damaged*'))
 $r = As-Owner @('make-task'); Check 'a task as Northstar''s own' ($r.code -eq 0) $r.text
-Start-Sleep 5
-$r = Before-SignIn
+# Windows remembers a sign-in for a while after it is over. After a restart of the computer it knows nothing of it, so wait for that.
+$t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep 5; $r = Before-SignIn } while (-not $chip -and $r.code -eq 0 -and $t.Elapsed.TotalSeconds -lt 240)
 if ($chip) { Check 'before anyone has signed in the chip opens it' ($r.code -eq 0 -and $r.text -match 'opens with windows: no') $r.text }
 else { Check 'before anyone has signed in, and with no chip, it stays locked and says why' ($r.code -eq 1 -and $r.text -match 'Before you have signed in to this computer that is normal') $r.text }
 Check 'and nothing was replaced by that' (-not (Get-ChildItem "$d\Mine\Data" -Filter '*damaged*'))
