@@ -122,13 +122,20 @@ Check 'it installed nothing by itself' (-not (Test-Path 'C:\Northstar') -and -no
 Set-Content "$box\in" 'x'; $in = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $box\signed-in.ps1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru
 # What Windows starts once the password is typed: the same file, as the administrator, with -For.
 Go "`"$joSetup\Install.cmd`" -For $sid -Yes -Skip engines,audio,clip -Folder D:\Jo\Northstar" 1200   # with Code: its wall is set up for the owner
-$g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue; $a = Alive
+$g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue
+# The gateway answers only the account it belongs to, so that account asks.
+[IO.File]::WriteAllText("$box\ask.ps1", "Invoke-RestMethod http://127.0.0.1:1240/gw/health -TimeoutSec 60 | ConvertTo-Json -Depth 5 | Set-Content $box\health.json")
+$null = (Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $box\ask.ps1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru).WaitForExit(90000)
+$a = Get-Content -Raw "$box\health.json" -ErrorAction SilentlyContinue | ConvertFrom-Json
+if (-not $a) { 'its log:'; Get-Content 'D:\Jo\Northstar\Engine\logs\gateway.log' -Tail 20 }
+$alien = try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/status' -TimeoutSec 20; 200 } catch { [int]$_.Exception.Response.StatusCode }
 "    its task: $($g.Principal.UserId), $($g.Principal.LogonType), $($g.Principal.RunLevel), $($g.Triggers | ForEach-Object { $_.CimClass.CimClassName })"
 Remove-Item "$box\in"
 Check 'the plan names both accounts' ($out -match "for\s+\S*\\$jo, who is signed in here \($env:USERNAME only gives permission\)\. Northstar starts when they sign in")
 Check 'Northstar runs as the account that asked, not as the administrator' ("$($g.Principal.UserId)" -match "$jo`$" -and "$($g.Triggers[0].CimClass.CimClassName)" -match 'Logon' -and $a -and (Invoke-CimMethod (Get-CimInstance Win32_Process -Filter "ProcessId=$($a.pid)") -MethodName GetOwnerSid).Sid -eq $sid)
+Check 'it answers that account, and not the administrator' ($a -and $alien -eq 403)
 Check 'and without administrator rights' ($a.admin -eq $false -and $out -match 'ok\s+rights')
-Check 'Code is set up for it, and its wall held' ($out -match 'ok\s+code' -and $out -match 'RESULT PASS')
+Check 'Code is set up for it, and its wall held' ($out -match 'ok\s+code' -and $out -match 'RESULT PASS' -and $out -notmatch "the gateway isn't running")
 Check 'the shortcuts are on that account''s Desktop and Start menu, none on the administrator''s' ((Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
 Go "`"$joSetup\Uninstall.cmd`" -For $sid -Yes"
 Check 'removing it clears that account''s shortcuts and downloaded files' ($out -match 'Northstar is removed' -and -not (Test-Path $joSetup) -and -not (Test-Path 'D:\Jo\Northstar\Engine') -and -not (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk"))

@@ -80,7 +80,7 @@ function Restart-Gateway {
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 2
     Start-ScheduledTask -TaskName 'Northstar Gateway'
-    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; return $true } catch {} }
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; return $true } catch { if ([int]$_.Exception.Response.StatusCode -eq 403) { return $true } } }   # 403: it answers, but only the account it belongs to
     return $false
 }
 function Get-Json($url) {

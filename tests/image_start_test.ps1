@@ -49,7 +49,7 @@ try {
     $script:Answer = & $reply 400 '{"code":"invalid_model_config","error":"unknown model or incorrect category: diffusion_model"}'; $script:Switch = & $new; Tick-Switch; Tick-Switch; $script:Switch.retryAt = [DateTime]::MinValue; Tick-Switch; Tick-Switch
     Check "a model that arrived while the image engine ran: the engine looks again, then loads it ($Urls)" ($Switch.stage -eq 'done' -and "$Urls" -eq 'load refresh load')
     $script:Answer = & $reply 404 ''; $script:Switch = & $new; Tick-Switch; Tick-Switch
-    Check "an image engine without that call: says what to do ($($Switch.error))" ($Switch.stage -eq 'error' -and $Switch.error -match 'too new' -and $Switch.error -match 'Install\.cmd')
+    Check "an image engine without that call: says what to do ($($Switch.error))" ($Switch.stage -eq 'error' -and $Switch.error -match 'too new' -and $Switch.error -match 'install line')
 
     # Only an edit or a video model, only an upscaler, and an older setup's own preload line.
     Remove-Item -LiteralPath (Join-Path $LlmCfgDir 'models.json'); [void](Add-ImageProfile 'video' 'Wan' 'wan21-t2v' ([ordered]@{ diffusion_model = 'diffusion_models/w.gguf' }) @() 'video'); & $run
