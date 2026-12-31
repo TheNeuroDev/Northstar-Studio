@@ -48,6 +48,13 @@ try {
     $hand = [IO.File]::Open($j.path, 'Open', 'Read', 'Read')
     try { [void](Ask $b '/api/v1/manage/move/look' (@{ path = $j.path } | ConvertTo-Json -Compress)); $k = Until-Over $b } finally { $hand.Dispose() }
     Say ($k.state -eq 'looked' -and @($k.parts | Where-Object { $_.new + $_.beside }).Count -eq 0) 'once more: nothing in it is new' ($k | ConvertTo-Json -Compress -Depth 5)
+    # Windows lets a program keep a file to itself. The rest is made all the same, it says that one is missing, and the next time it is there.
+    $shut = "$($a.home)\Code\my game\shut.db"; Put $shut 'one more'; $hand = [IO.File]::Open($shut, 'Open', 'ReadWrite', 'None')
+    try { [void](Ask $a '/api/v1/manage/move/out' '{"code":true}'); $j = Until-Over $a } finally { $hand.Dispose() }
+    Say ($j.state -eq 'done' -and "$($j.left)" -match '^1 file could not be read') 'a file that is open elsewhere: the rest is made, and it says so' ($j | ConvertTo-Json -Compress -Depth 5)
+    [void](Ask $b '/api/v1/manage/move/look' (@{ path = $j.path } | ConvertTo-Json -Compress)); $k = Until-Over $b; Say ($k.state -eq 'looked') 'and that file can be used' ($k | ConvertTo-Json -Compress -Depth 5)
+    [void](Ask $a '/api/v1/manage/move/out' '{"code":true}'); $j = Until-Over $a; [void](Ask $b '/api/v1/manage/move/look' (@{ path = $j.path } | ConvertTo-Json -Compress)); $k = Until-Over $b; if ($k.state -eq 'looked') { [void](Ask $b '/api/v1/manage/move/in' '{}'); $k = Until-Over $b }
+    $new = "$($b.home)\Code\my game-from-another-PC\shut.db"; Say ($k.state -eq 'done' -and (Test-Path -LiteralPath $new) -and [IO.File]::ReadAllText($new) -eq 'one more' -and -not (Test-Path -LiteralPath "$($b.home)\Code\my game\shut.db")) 'closed again it comes along, beside the project that is there already' ($k | ConvertTo-Json -Compress -Depth 5)
 } catch { Say $false 'ran to its end' "$_ $($_.ScriptStackTrace)" }
 finally {
     Remove-Item Env:\NORTHSTAR_TEST_DOWNLOADS -ErrorAction SilentlyContinue
