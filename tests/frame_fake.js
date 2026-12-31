@@ -85,6 +85,7 @@ exports.start = async (port = 0) => {
       if (p === '/gw/memory') return json({ enabled: true, items: [] });
       if (p === '/gw/search') return json({ enabled: true, installed: true, running: true, preview: true, fetch: true, engines: ['duckduckgo'], allEngines: ['duckduckgo'], route: 'tor', code: 'private', codeWaits: false });
       if (p === '/gw/code/projects') return json({ root: 'C:\\Northstar\\Code', port: 8443, localPort: server.address().port, publicHost: 'northstar.test', projects: ['demo', 'notes-app', 'site'].map((name, i) => ({ name, path: 'C:\\Northstar\\Code\\' + name, git: !i, modified: now - i * 864e5 })) });
+      if (p === '/gw/code/all') return json({ projects: ['demo', 'notes-app'].map((name, i) => ({ name, path: 'C:\\Northstar\\Code\\' + name, bytes: 2e6, files: 12, modified: now - i * 864e5 })), bytes: 4e6, free: 300 * GB });
       if (p === '/gw/code/chats') return json({ chats: [{ id: 'ses_demo1', title: 'Demo chat', updated: now }] });
       const files = k => Array.from({ length: k }, (_, i) => ({ path: `model-${i}.gguf`, file: `model-${i}.gguf`, name: i ? `Test Model ${i}` : MODEL, dir: '', bytes: (4 + i * 3) * GB, used: i ? [] : ['Chat', 'Code'], complete: true, parts: 1 }));
       if (p === '/gw/code/models') return json({ models: files(3), current: 'model-0.gguf' });

@@ -160,6 +160,13 @@ const PARTS = {
       await old().locator('#wsProjects').click(); await until('Projects leaves it', async () => !(await inside())); await wait(300); await p.click('#statusBtn'); await until('Status', open); await wait(200); await p.goBack().catch(() => {}); await until('one Back closes Status', async () => !(await open())); await wait(200);
       await go(p, 'chat'); await until('Chat', async () => await at() === 'chat'); await wait(200); await p.goBack().catch(() => {}); await until('and Back from Chat is Code', async () => await at() === 'code');
     });
+    // Code's settings, opened from its start page: no project, and Back leads to the start page again.
+    for (const [name, dev] of [['phone', PHONE], ['wide', WIDE]]) await part('Code\'s settings, ' + name, dev, async ({ p, old, at, until, ok, text, shot }) => {
+      const state = s => old().locator(`#codeView[data-state="${s}"]`).count(); await go(p, 'code'); await old().click('#codeSettings'); await until('they open', () => state('settings')); await until('with their name in the bar and no tabs', async () => await text('#where') === 'Settings' && !(await p.locator('#tabs button').count())); await shot(name + '-code-settings');
+      await wait(200); await p.goBack(); await until('Back leads to the start page', async () => await state('launcher') && await at() === 'code'); await until('which has its name again', async () => await text('#where') === 'Code'); await wait(200);
+      await old().click('#codeSettings'); await until('open again', () => state('settings')); await wait(200); await old().click('#wsProjects'); await until('its own way back works too', () => state('launcher')); await wait(300);
+      await go(p, 'chat'); await until('Chat', async () => await at() === 'chat'); await wait(200); await p.goBack(); await until('and Back from Chat is Code', async () => await at() === 'code'); ok('at its start', await state('launcher') === 1);
+    });
     // Forty presses without waiting, windows and sections and Back in between. When all is quiet, the history says what is shown.
     await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
       const log = await p.evaluate(async seed => {

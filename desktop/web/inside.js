@@ -13,14 +13,14 @@ const Inside = (() => {
   /* ---------------- what the frame shows for this page ---------------- */
   const D = { talk: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>', pen: '<path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/>', set: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>' };
   const ACTS = [{ k: 'new', l: 'New chat', i: D.pen, on: '#chatNewBtn' }, { k: 'talk', l: 'Voice chat', i: D.talk, on: '#voiceChatBtn' }, { k: 'set', l: 'Chat settings', i: D.set, on: '#chatSetBtn' }];
-  const inProject = () => $('#codeView').dataset.state === 'workspace';
+  const inProject = () => $('#codeView').dataset.state === 'workspace', inCode = () => ['workspace', 'settings'].includes($('#codeView').dataset.state);   // a project, or Code's settings without one
   const tabs = () => V.view === 'studio' ? $('#modes') : V.view === 'code' && inProject() ? $('#wsTabs') : null;
   const keyOf = b => b.dataset.mode || b.dataset.tab;
   const narrow = matchMedia('(max-width: 900px)');   // from here on the list of chats is a drawer (code.css)
   // Everything of this page that lies over it, the last one on top: how to close each.
   function layers() {
     const l = [];
-    if (V.view === 'code' && inProject()) l.push(() => $('#wsProjects').click());
+    if (V.view === 'code' && inCode()) l.push(() => $('#wsProjects').click());
     if (V.view === 'chat' && $('#chatRail').classList.contains('open')) l.push(() => $('#railClose').click());
     if (!$('#talkView').hidden) l.push(() => $('#talkClose').click());
     for (const d of $$('dialog[open]')) l.push(() => d === $('#lb') ? closeLb() : d.close());
@@ -30,7 +30,7 @@ const Inside = (() => {
   function tell() {
     const part = $('#modelsSheet').open ? 'manage' : V.view === 'studio' && gallery ? 'gallery' : '', box = part ? null : tabs(), list = box ? $$('button', box).filter(b => !b.hidden) : [], on = list.find(b => b.getAttribute('aria-selected') === 'true');
     frame.tell({
-      view: V.view, part, title: part ? '' : V.view === 'chat' ? $('#chatTitle').textContent : V.view === 'code' && inProject() ? $('#wsName').textContent : '',
+      view: V.view, part, title: part ? '' : V.view === 'chat' ? $('#chatTitle').textContent : V.view === 'code' && inCode() ? $('#wsName').textContent : '',
       menu: V.view === 'chat' && !part && narrow.matches, acts: V.view === 'chat' && !part ? ACTS.map(({ k, l, i }) => ({ k, l, i })) : [],
       tabs: list.map(b => ({ k: keyOf(b), l: [...b.childNodes].filter(n => n.nodeType === 3 || n.tagName === 'SPAN' && !n.className).map(n => n.textContent).join('').trim(), i: (b.querySelector('svg') || {}).innerHTML || '' })), tab: on ? keyOf(on) : '',
       over: layers().length, full: !$('#welcome').hidden || !$('#talkView').hidden || $('#lb').open,
