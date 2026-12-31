@@ -21,16 +21,6 @@ defaults:
     working-directory: engine-room
 
 jobs:
-  probe:   # TEMPORARY, gone before this is ready
-    name: Probe (key before sign-in)
-    runs-on: windows-latest
-    defaults: { run: { working-directory: . } }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\key_probe.ps1; exit 0
-
   build:
     name: Build and test (${{ matrix.name }})
     strategy:
@@ -99,6 +89,12 @@ jobs:
           $env:NORTHSTAR_TEST_DATA = 'new'
           foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
           exit $bad
+
+      # Another account, a start before anyone has signed in, and the recovery code: with real Windows accounts.
+      - name: Who can open the store
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_key_test.ps1 -Exe ..\built\northstar.exe; exit $LASTEXITCODE
 
       # The way back from every state it can start in: 42 of them, each with something new on both sides.
       - name: The way back from every state

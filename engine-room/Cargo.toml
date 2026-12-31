@@ -22,9 +22,10 @@ getrandom = "0.4"
 if-addrs = "0.16"
 rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 base64 = "0.22"
+openssl = "0.10" # what SQLCipher brings anyway: it seals what lies beside the database
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
+windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
 
 [profile.release]
 opt-level = "s"
