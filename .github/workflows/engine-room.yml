@@ -21,6 +21,16 @@ defaults:
     working-directory: engine-room
 
 jobs:
+  signin:   # TEMPORARY
+    name: Probe (sign-in)
+    runs-on: windows-latest
+    defaults: { run: { working-directory: . } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\signin_probe.ps1; exit 0
+
   chip:   # TEMPORARY, gone before this is ready: the same test without the ten minutes that the whole program takes
     name: Probe (chip)
     runs-on: windows-latest
