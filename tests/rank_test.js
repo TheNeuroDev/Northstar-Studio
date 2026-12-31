@@ -5,8 +5,7 @@
 // quality score is used (with the mixture-of-experts fix); a speed you measured wins over the guess; every penalty counts;
 // the label is the server's own when it sends one, else worked out from the older fit fields, and never names a speed;
 // each line says what the model is good at, names no other model and makes no comparison; a guess is never called a
-// rating; Studio ranks only by measured scores from gw\picker-families.json (no estimates), and keeps size order when
-// nothing is scored.
+// rating; Studio ranks Image and Edit by speed and detail, with nobody's rating, and keeps size order where no speed is known.
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'rank.js'), 'utf8');
@@ -82,20 +81,25 @@ check(llm([]).length === 0 && llm([M('a/One-7B', 7)]).length === 1, 'no models, 
 const three = llm([M('a/P-30B', 30, { quality: 88, _family: 'p' }), M('a/Q-27B', 27, { quality: 86, _family: 'q' }), M('a/P-4B', 4, { quality: 70, _family: 'p' }), M('a/P-14B', 14, { quality: 80, _family: 'p' })]);
 check(three.map(x => x.role).join() === 'best,lighter,also' && three[2].m.name === 'a/Q-27B', `Also good comes from another family (${three.map(x => x.role + ':' + x.m.name)})`);
 
-// Studio: measured scores only, from the families the search sent (gw\picker-families.json).
-const FAMS = [{ id: 'z-image-turbo', about: 'Quick, photo-like pictures.', score: { elo: 935 } }, { id: 'flux2-klein-4b', about: 'A small, quick model.', score: { elo: 835 } },
-  { id: 'sdxl', about: 'An older, very popular model.' }, { id: 'new-family', about: 'A model nobody has scored yet.' }];
+// Studio: speed per picture and detail, never a rating.
+const FAMS = [{ id: 'z-image-turbo', about: 'Quick, photo-like pictures.' }, { id: 'flux2-klein-4b', about: 'A small, quick model.' },
+  { id: 'sdxl', about: 'An older, very popular model.' }];
 const P = (id, label, family, quant, need, steps) => ({ id, label, family, quant, need_gb: need, bytes: (need - 1.5) * GB, parts: [], steps, fit: 'fits', disk_ok: true, official: true, feature: 'image' });
 const pk = [P('old', 'SDXL', 'sdxl', 'F16', 11, [10, 50, 25]), P('turbo', 'Z-Image Turbo', 'z-image-turbo', 'Q8_0', 10.2, [4, 20, 9]), P('turbo4', 'Z-Image Turbo', 'z-image-turbo', 'Q4_K_M', 6.1, [4, 20, 9]), P('klein', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q4_K_M', 8, [2, 12, 4])];
 r = studio(pk, FAMS);
-check(r[0].m.id === 'turbo' && r[0].label === 'Best for this computer', `the best-scored family comes first, not the one that needs the most GPU memory (${r.map(x => x.m.id)})`);
+check(r[0].m.id === 'turbo' && r[0].label === 'Best for this computer', `a quick model in full detail comes first, not the one that needs the most GPU memory (${r.map(x => x.m.id)})`);
 check(r[0].reason === 'Quick, photo-like pictures. This download keeps full detail.' && studioWhy(r[0].m, 12) === 'Fits in your graphics card\'s memory with about 1.8 GB to spare.', `its line: what it's good at, which version, and why it fits (${r[0].reason} ${studioWhy(r[0].m, 12)})`);
 check(r[1].m.id === 'turbo4' && r[1].label === 'Lighter' && /This download is compressed to save space and memory, at a small cost in detail\.$/.test(r[1].reason) && /about 5\.9 GB to spare/.test(studioWhy(r[1].m, 12)), `the lighter version says what it gives up and what it frees (${r[1].reason})`);
 check(r.every(p => alone(p.reason) && !pk.some(o => o !== p.m && p.reason.includes(o.label))), 'no Studio line names another model or compares with one');
-const unscored = studio([P('n', 'New Thing', 'new-family', 'Q8_0', 9, [4, 20, 8]), P('k', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q8_0', 9.5, [2, 12, 4])], FAMS);
-check(unscored[0].m.id === 'k' && unscored.length === 2 && unscored.every(p => !/rated higher/i.test(p.reason)) && unscored.find(p => p.m.id === 'n').reason.startsWith('A model nobody has scored yet.'), 'a family with no score comes after a measured one, with its own description, never said to be rated higher or lower');
-check(studio(pk, FAMS.map(f => ({ id: f.id, about: f.about }))) === null, 'with no measured score at all, size order is kept (null): no estimates');
-check(studio([P('m', 'ACE-Step', 'ace-step', '', 9, [])], []) === null, 'Music, Voice and families not rated yet keep size order');
+check(r[2].label === 'Also good' && r[2].m.id === 'klein' && !r.some(p => p.role === 'strong' || /rated/i.test(p.reason)), 'the third is another family, and none is said to be rated higher');
+const same = studio([P('small', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q8_0', 9.4, [2, 12, 4]), P('big', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q8_0', 20, [2, 12, 4])], FAMS);
+check(same[0].m.id === 'big' && same[1].label === 'Lighter', 'of two that are as quick and as detailed, the bigger model comes first and the smaller is the lighter one');
+const tie = nc => studio([Object.assign(P('paid', 'Z-Image Turbo', 'z-image-turbo', 'Q8_0', 11.9, [4, 20, 9]), { parts: [{ bytes: 4.3 * GB }] }), Object.assign(P('nc', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q8_0', 20.2, [2, 12, 4]), { nc })], FAMS);
+check(tie(true).map(x => x.m.id).join() === 'paid,nc', 'of two that fit equally well, the one that allows paid use comes first, and the non-commercial one is still offered');
+check(tie(false)[0].m.id === 'nc', 'with the same freedom to use both, size decides again');
+check(studio([P('paid4', 'Z-Image Turbo', 'z-image-turbo', 'Q4_K_M', 6.1, [4, 20, 9]), Object.assign(P('nc8', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q8_0', 20.2, [2, 12, 4]), { nc: true })], FAMS)[0].m.id === 'nc8', 'the license only breaks a tie: more detail still comes first');
+check(studio([P('k4', 'FLUX.2 Klein 9B', 'flux2-klein-9b', 'Q4_0', 14.3, [2, 12, 4]), P('k8', 'FLUX.2 Klein 4B', 'flux2-klein-4b', 'Q8_0', 10.3, [2, 12, 4])], FAMS)[0].m.id === 'k8', 'full detail comes before a bigger model that had to be compressed a lot');
+check(studio([P('v', 'Wan', 'wan', 'Q8_0', 11, [])], []) === null && studio([P('m', 'ACE-Step', 'ace-step', '', 9)], []) === null, 'Video, Music and Voice have no step list, so size order is kept (null)');
 check(studioWhy(pk[0], 0) === '' && /isn't known/.test(studioWhy(Object.assign({}, pk[0], { fit: 'unknown' }), 0)), 'with the GPU memory unknown it says nothing about fitting');
 check(studioWhy(Object.assign({}, pk[0], { fit: 'big', need_gb: 30 }), 12) === 'It needs about 30 GB of graphics memory, and your card has 12 GB.' && /may be slow or stop/.test(studioWhy(Object.assign({}, pk[0], { fit: 'tight', need_gb: 13 }), 12)), 'one that is too big or tight says what it needs and what there is');
 // The same family and file, one takes many more steps for each picture: the quick one first, although it needs less memory (which would lose the tie).
@@ -105,10 +109,20 @@ check(first(slowP, quickP) === 'quick' && first(midP, quickP) === 'quick' && fir
 check(first(Object.assign({}, slowP, { steps: [4, 20, 4], runs: 'slowly' }), quickP) === 'quick' && first(Object.assign({}, slowP, { steps: [4, 20, 4], runs: 'no' }), P('sd', 'SDXL', 'sdxl', 'Q8_0', 6, [4, 20, 40])) === 'sd', 'so does one that runs slowly here, and one that isn\'t recommended comes last');
 check(studioSpeed(pk[0]) === 'Moderate' && studioSpeed(pk[3]) === 'Quick', 'speed per picture follows model size times its steps');
 
-// gw\picker-families.json: scores only where measured, with the day checked; every about is plain enough to show.
-const fams = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'gw', 'picker-families.json'), 'utf8')).families;
-const scored = fams.filter(f => f.score);
-check(scored.length > 0 && scored.every(f => f.score.elo > 0 && /^\d{4}-\d\d-\d\d$/.test(f.score.checked) && /^(text-to-image|editing)$/.test(f.score.board) && !f.score.est), `scores carry their board and the day checked, and none is an estimate (${scored.map(f => f.id)})`);
+// Upscale: like every other model. The makers' own files first, a light one beside the best, and every license in the list.
+const U = (id, mb, license, o = {}) => ({ id, label: id, family: 'esrgan-4x', repo: 'x/' + id, quant: '', need_gb: 1.1, bytes: mb * 1048576, parts: [], steps: [], fit: 'fits', license, nc: false, feature: 'upscale', ...o });
+const UF = [{ id: 'esrgan-4x', about: 'Makes a picture 4 times bigger.' }], GH = { source: 'github' };
+const ups = [U('x4plus', 63.9, 'bsd-3-clause', GH), U('mosr', 16.4, 'cc-by', { ...GH, need_gb: 0.7, about: 'For photos. A small, quick file.' }), U('anime', 17.1, 'bsd-3-clause', { ...GH, about: 'For drawings and anime.' }),
+  U('sharp', 63.9, 'cc-by-nc-sa-4.0', { nc: true }), U('plain', 63.95, '')];
+r = studio(ups, UF);
+check(r.map(x => x.label + ':' + x.m.id).join() === 'Best for this computer:x4plus,Lighter:mosr,Also good:anime', `upscalers: the best for this computer, a light one and another good one (${r.map(x => x.label + ':' + x.m.id)})`);
+check(r[1].reason === 'For photos. A small, quick file.' && studioWhy(r[1].m, 8) === 'Fits in your graphics card\'s memory with about 7.3 GB to spare.' && /^Makes a picture 4 times bigger\./.test(r[0].reason), `each says what it is for and why it fits (${r[1].reason})`);
+check(studio(ups.slice(3), UF).map(x => x.m.id).join() === 'plain,sharp', 'among the rest a non-commercial one comes last, and is still offered');
+check(studio(ups.slice(1), UF)[0].m.id === 'mosr', 'where the full one does not fit (picker.js leaves it out), the light one is the best');
+
+// gw\picker-families.json: nobody's scores in it; every about is plain enough to show.
+const famText = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'gw', 'picker-families.json'), 'utf8'), fams = JSON.parse(famText).families;
+check(!/"score"|"elo"|artificial ?analysis/i.test(famText), 'the model families carry no scores from a ranking site');
 const labels = fams.map(f => f.label);
 check(fams.filter(f => /^(image|edit)$/.test(f.feature)).every(f => f.about && !/\bGPUs?\b|\bsteps?\b|fine-tunes?|\b(larger|bigger|the small|than most)\b/i.test(f.about) && !labels.some(l => l !== f.label && !f.label.includes(l) && f.about.includes(l))),
   'image and edit descriptions use plain words and name no other model family');

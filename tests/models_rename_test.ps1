@@ -1,6 +1,7 @@
 # Model rename (desktop\gw\models.ps1, POST /gw/models/rename): renaming the model Chat and Code use must re-point both
 # settings, also when that model has no vision file (mmproj ""). That case used to stop after the first setting, so
 # Code kept pointing at a file that no longer existed.
+# Also here: your own upscaler (POST /gw/models/use {role: upscale}), which a rename follows too.
 # No desktop, no GPU: fake files in a temp folder.   powershell -File tests\models_rename_test.ps1
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions
@@ -50,5 +51,16 @@ try {
     Check 'Chat''s vision file points at the new name' ((Get-LlmCfg 'chat').mmproj -eq $v2)
     Check 'Chat''s model is unchanged' ((Get-LlmCfg 'chat').gguf -eq $new)
     Check 'Code still has no vision file' ((Get-LlmCfg 'code').mmproj -eq '')
+
+    # Your own upscaler: "Use for Upscale" makes it the one Upscale runs on, and a rename keeps it that.
+    $script:Up = 'picked'; function Set-Upscaler($name) { $script:Up = $name; return '' }; function Get-UiConfig { return @{ upscaler = $script:Up } }; function Rename-InModelsJson($a, $b) {}
+    $ModelDirs.image = Join-Path $tmp 'image-models'; $ud = Join-Path $ModelDirs.image 'upscale_models'; New-Item -ItemType Directory -Force $ud, (Join-Path $ModelDirs.image 'vae') | Out-Null
+    foreach ($f in 'upscale_models/mine.pth', 'upscale_models/half.pth', 'vae/v.safetensors') { [IO.File]::WriteAllText((Join-Path $ModelDirs.image $f), 'x') }
+    foreach ($f in 'upscale_models/mine.pth.done', 'vae/v.safetensors.done') { [IO.File]::WriteAllText((Join-Path $ModelDirs.image $f), 'x') }
+    function Use-Up($path) { $script:Req = @{ role = 'upscale'; path = $path }; $script:Res = $null; [void](Handle-Models $null 'POST' '/gw/models/use'); return $script:Res.code }
+    Check 'your own upscaler can be used' ((Use-Up 'upscale_models/mine.pth') -eq 200 -and $script:Up -eq 'mine')
+    Check 'not an unfinished file, a file for something else, or one outside the folder' ((Use-Up 'upscale_models/half.pth') -eq 404 -and (Use-Up 'vae/v.safetensors') -eq 404 -and (Use-Up 'upscale_models/../vae/v.safetensors') -eq 404 -and (Use-Up 'upscale_models/none.pth') -eq 404 -and $script:Up -eq 'mine')
+    $script:Req = @{ kind = 'image'; path = 'upscale_models/mine.pth'; to = 'better' }; [void](Handle-Models $null 'POST' '/gw/models/rename')
+    Check 'renaming it keeps Upscale on it' ($script:Res.code -eq 200 -and $script:Up -eq 'better')
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "models_rename_test: $fails failed"; exit 1 } else { Write-Host 'models_rename_test: all passed'; exit 0 }

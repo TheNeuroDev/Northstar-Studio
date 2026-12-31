@@ -107,6 +107,10 @@ impl Fetch {
                 for p in &me.1.parts { if let Some(to) = models::place(&me.0, &p.kind, &p.rel) && waits(&to, p) { named(&to, &p.sha)?; } }
                 then(&me.0, &me.1).map_err(|e| Out::No(Fail::new("settings", e)))
             }).await??;
+            // From now on it needs these files, also when it is off the list: a paused one that brought some of them no longer takes them away.
+            let mine: Vec<_> = d.parts.iter().map(whose).collect();
+            let me = id.to_string();
+            let _ = self.ask(move |s| { for o in s.downloads()?.into_iter().filter(|o| o.id != me && o.state.kept()) { s.change_download(&o.id, |o| { let mut r = false; for p in &mut o.parts { if p.whole && !p.not_mine && mine.contains(&whose(p)) { p.not_mine = true; r = true; } } r })?; } Ok(()) }).await.inspect_err(|e| log::line(&format!("downloads: {e}")));
             let d = self.save(id, run, |d| d.state = State::Done).await?;
             log::line(&format!("download {id}: {} is here", d.name));
             let _ = self.news.send(News::Done(d));
@@ -118,13 +122,13 @@ impl Fetch {
         let to = self.file_of(p)?;
         let mut p = p.clone();
         // A file of that name is here, and how big the one on the site is isn't known: without that nobody can tell whether it is the same.
-        if p.bytes.is_none() && at(&to).is_some() { p = self.ask_about(id, run, i, &p).await?; }
+        if (p.bytes.is_none() || (p.sha.is_empty() && !p.whole && p.url.starts_with(HUGGING))) && at(&to).is_some() { p = self.ask_about(id, run, i, &p).await?; }
         let q = p.clone();
         let (end, t) = (run.end.clone(), to.clone());
         let seen = Self::blocking(move || seen(&t, &q, &end)).await??;
         if p.whole && seen == Seen::Here { return Ok(()); }
         if let Seen::Here = seen { let n = at(&to).unwrap_or(0); self.part(id, run, i, move |p| { p.whole = true; p.not_mine = true; p.have = n; p.bytes = Some(n); }).await?; return Ok(()); }
-        if p.whole { self.part(id, run, i, |p| { p.whole = false; p.have = 0; }).await?; } // somebody deleted it meanwhile
+        if p.whole { self.part(id, run, i, |p| { p.whole = false; p.not_mine = false; p.have = 0; }).await?; } // somebody deleted it meanwhile
         // Another one that is paused may have half of it: this one goes on from there.
         let mine = p.clone();
         let half = self.ask(move |s| Ok(s.downloads()?.into_iter().filter(|d| d.state.kept()).flat_map(|d| d.parts).filter(|x| whose(x) == whose(&mine) && !x.whole && x.have > mine.have && (x.url == mine.url || (!x.sha.is_empty() && x.sha == mine.sha))).max_by_key(|x| x.have))).await.ok().flatten();
@@ -386,6 +390,8 @@ fn seen(to: &Path, p: &Part, end: &CancellationToken) -> Step<Seen> {
     if waits(to, p) { return Ok(Seen::Here); }
     let (done, want) = (models::done(to), p.sha.to_ascii_lowercase());
     let mark = std::fs::read_to_string(&done).ok().map(|m| m.trim().to_ascii_lowercase());
+    // A small text file has no checksum, and two versions can be equally long. In an engine's own folder it is simply fetched again.
+    if want.is_empty() && !p.whole && replaces(p) && n < 1 << 20 { return Ok(Seen::Not); }
     let same = p.bytes == Some(n) && (want.is_empty() || match &mark {
         Some(m) if m.len() == 64 => *m == want,
         // This download checked it itself a moment ago.
