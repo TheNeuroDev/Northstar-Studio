@@ -123,7 +123,7 @@ async function fakeGateway(route, mode) {
     for (const mode of ['up', 'down']) {
       const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
       await ctx.route('**/*', r => fakeGateway(r, mode));
-      const page = await ctx.newPage(); const errs = [];
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
       page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
       const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${name}-${mode}-${tag}.png`) }); };
       await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
