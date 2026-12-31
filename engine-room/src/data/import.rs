@@ -87,6 +87,7 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     let real = places.data.clone();
     let p = Places { data: if trial { real.with_file_name(format!("Northstar-trial-{}", now())) } else { real.clone() }, ..places };
     let bin = Bin(trial.then(|| p.data.clone()));
+    if trial { clear_old_trials(&real); }
     let d = Data::open(p.clone())?;
     let mut o = String::new();
     let mut say = |t: String| { o.push_str(&t); o.push('\n'); };
@@ -135,6 +136,13 @@ pub fn run(places: Places, trial: bool) -> Res<(String, bool)> {
     if !trial { super::chats::write_whole(&real.join("reports").join(format!("import-{}.txt", now())), o.as_bytes())?; }
     Ok((o, ok))
 }
-/// A trial's folder is gone when the trial is over, however it ended.
+/// What a trial left that was ended in the middle. Only its own folders, and never one of the last day: that one may still be at work.
+fn clear_old_trials(data: &Path) {
+    for f in data.parent().map(super::list).and_then(Result::ok).unwrap_or_default() {
+        let made = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Northstar-trial-")).and_then(|n| n.parse::<i64>().ok());
+        if made.is_some_and(|m| now() - m > 86_400_000) { let _ = std::fs::remove_dir_all(f); }
+    }
+}
+/// A trial's folder is gone when the trial is over, unless the computer stopped in the middle (`clear_old_trials`).
 struct Bin(Option<PathBuf>);
 impl Drop for Bin { fn drop(&mut self) { if let Some(p) = &self.0 { let _ = std::fs::remove_dir_all(p); } } }

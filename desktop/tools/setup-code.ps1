@@ -12,6 +12,7 @@
 # set $Version and $Sha256 from the release page, run this again, then Restart workspace in Code > Settings.
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
 . "$Root\llm-config.ps1"   # Get-NorthstarPaths: where Code projects live
+. "$PSScriptRoot\install-state.ps1"   # Get-File: it tells the page how far it is
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Version = '2.5.1'
@@ -23,8 +24,7 @@ $have = if (Test-Path "$Dir\opencode.exe") { "$(& "$Dir\opencode.exe" --version 
 if ($have -ne $Version) {
     if (Get-Process opencode -ErrorAction SilentlyContinue) { throw 'OpenCode is running: stop the Code workspace first (mode.ps1 stop, or close Code), then run this again.' }
     $zip = Join-Path $env:TEMP "opencode-$Version-windows-x64.zip"
-    & curl.exe -L --fail -s -S -o $zip "https://github.com/anomalyco/opencode/releases/download/v$Version/opencode-windows-x64.zip"
-    if ($LASTEXITCODE) { throw "OpenCode download failed (curl exit $LASTEXITCODE)" }
+    Get-File "https://github.com/anomalyco/opencode/releases/download/v$Version/opencode-windows-x64.zip" $zip 'OpenCode'
     if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $Sha256) { Remove-Item $zip -Force; throw 'The OpenCode download does not match its expected SHA-256: nothing was installed.' }
     $tmp = "$Dir.new"; if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
     Expand-Archive -Path $zip -DestinationPath $tmp -Force
