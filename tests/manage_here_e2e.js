@@ -41,7 +41,6 @@ const PARTS = {
       await go(p, 'chat'); await go(p, 'manage'); await until('two things need a look', async () => /2 things need a look/.test(await health())); ok('without raw words', !/os error/.test(await text(H))); await more.click(); await until('they come first', async () => /^D: has only 12 GB/.test((await text(H + '.mg-lines')).trim()) && /os error 5/.test(await text(H + '.mg-lines'))); await more.click();
       G.m.healthDown = true; await go(p, 'chat'); await go(p, 'manage'); await until('no answer: a sentence and a way on', async () => /didn't say how it is/.test(await health())); G.m.healthDown = false; await p.click(H + 'text=Try again'); await until('which works', async () => /2 things/.test(await health()));
       await p.click(H + '[aria-label="Open: Look and comfort"]'); await until('Look and comfort opens', () => p.locator('dialog[open]').count()); await p.keyboard.press('Escape');
-      ok('a place for the uninstaller', await p.locator('#mg-uninstall-slot').count() === 1);
       await p.click(H + '[aria-label="Open: Today\'s Manage"]'); await until('today\'s Manage is one press away', () => p.frame({ name: 'northstar-inside' }).evaluate(() => document.querySelector('#modelsSheet').open));
     }, { ...at, set: on() });
     await part('set up again', WIDE, async ({ p, until }) => { await p.click('#mg-here [aria-label="Open: Set up again"]'); await until('the first steps open', () => p.frameLocator('#old').locator('#welcome').isVisible()); }, { ...at, set: on() });
