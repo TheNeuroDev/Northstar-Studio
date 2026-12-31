@@ -186,7 +186,7 @@ fn recovery_code(p: &data::Places) -> data::Res<(String, bool)> {
     let code = data::key::new_code(p)?;
     println!("Your recovery code:\n\n    {code}\n\nWrite it on paper, and keep it away from this computer. Together with the folder\n{} it opens your chats when Windows was reset, or on another computer. The paper alone opens\nnothing: keep a copy of that folder on another disk (made while Northstar is stopped, without the folder \"before\" in it,\nwhich anyone can read). Each computer has a code of its own: write its name on the paper too. Without the code, and without\nthis Windows account, nobody can open your chats again, and nobody can help. It is shown only now.\n", p.data.display());
     let ok = tries("Type it here from your paper, to check it:", |t| data::key::confirm(p, t))?;
-    Ok((if ok { "Right. This code counts from now on. An older one opens nothing any more.".into() } else { "It was not checked. It counts, but so does the one before it, if there was one. Run this again when you have pen and paper.".into() }, ok))
+    Ok((if ok { "Right. This code counts from now on. An older one no longer opens the store on this computer, but it still\nopens copies of the folder that were made before now. So make a new copy first, then throw the old paper away.".into() } else { "It was not checked. It counts, but so does the one before it, if there was one. Run this again when you have pen and paper.".into() }, ok))
 }
 fn recover(p: &data::Places) -> data::Res<(String, bool)> {
     let ok = tries("Your recovery code:", |t| data::key::recover(p, t))?;
@@ -226,14 +226,22 @@ fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, St
         },
     }
 }
+/// Whether one of these sign-ins is new since Northstar started again for one. They are written down first: what can't be written down
+/// is no reason to start again, or it would never end.
+fn new_sign_in(mark: &std::path::Path, now: &[i64]) -> bool {
+    let before = std::fs::read_to_string(mark).unwrap_or_default();
+    now.iter().any(|i| !before.lines().any(|b| b == i.to_string())) && std::fs::write(mark, now.iter().map(|i| format!("{i}\n")).collect::<String>()).is_ok()
+}
 /// The key is with Windows' own keeping only, and nobody has signed in yet. A program that was started before can't open it even
-/// afterwards, so Northstar's task has to start once more. Once for each time that this account signs in, and never for one that was there
-/// already: if it is locked all the same, starting again helps nothing.
+/// afterwards, so Northstar's task has to start once more. Once for each time that this account signs in, also for one that came while the task
+/// was still loading, and never twice for the same: if it is locked all the same, starting again helps nothing.
 async fn after_sign_in(root: PathBuf, known: Vec<i64>) {
     let look = || async { tokio::task::spawn_blocking(platform::sign_ins).await.unwrap_or_default() };
-    loop {
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        if look().await.iter().any(|i| !known.contains(i)) { break; }
+    let mark = root.join("logs").join("started-again-for.txt");
+    if !new_sign_in(&mark, &known) {
+        let mut now = known.clone();
+        while !now.iter().any(|i| !known.contains(i)) { tokio::time::sleep(Duration::from_secs(5)).await; now = look().await; }
+        new_sign_in(&mark, &now);
     }
     log::line("you have signed in: starting again, to open the store");
     if let Err(e) = gateway::start_again(&root) { log::line(&format!("Northstar could not start again: {e}")); }
@@ -341,4 +349,19 @@ async fn run(a: Args) -> Result<(), String> {
     tokio::select! { () = gone => log::line("what started it has ended: ending too"), () = stop => {} }
     if let Some(e) = &door.engines { e.end().await; }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    #[test]
+    fn it_starts_again_once_for_each_sign_in() {
+        let d = std::env::temp_dir().join(format!("ns-signin-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (mark, new) = (d.join("for.txt"), super::new_sign_in);
+        assert!(!new(&mark, &[]) && new(&mark, &[11]) && !new(&mark, &[11]), "one that came while the task was loading, once");
+        assert!(new(&mark, &[11, 12]) && !new(&mark, &[12]) && !new(&mark, &[12, 11]) && new(&mark, &[1]));
+        assert!(!new(&d, &[5]), "what can't be written down never counts, or it would start again for ever");
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }
