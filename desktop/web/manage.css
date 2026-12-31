@@ -64,3 +64,27 @@
   .mrow.wide > .mrow-a { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; padding-bottom: 4px; }
 }
 @media (forced-colors: active) { .card, .tag, .tick, .mg-index button { border: 1px solid CanvasText; } .twice.armed { forced-color-adjust: none; background: Mark; color: MarkText; } [aria-checked="true"] > .tick { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
+
+/* Move to another PC (manage-move.js) */
+.mv-stage { display: grid; gap: 12px; min-width: 0; transition: opacity .2s; }
+.mv-stage.waits { opacity: .5; } .mv-stage > :focus { outline: none; }
+.mv-side { flex: none !important; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.mv-head { padding: 4px 2px 0; }
+.mv-more { padding: 0 0 6px 34px; }
+.mv-more .tick-row { min-height: 2.5rem; padding-block: 4px; }
+.tick-row + .tick-row, .mv-more + .tick-row { border-top: 1px solid var(--line); }
+.mv-more .tick-row + .tick-row { border-top: 0; }
+.tick-row:disabled { opacity: .55; }
+.mv-pass { display: grid; gap: 12px; padding: 4px 16px 14px; }
+.mv-field { display: grid; gap: 6px; flex: 1; min-width: 0; font-size: .875rem; font-weight: 550; }
+.mv-field input { width: 100%; font-weight: 400; }
+.mv-path { display: flex; align-items: flex-end; gap: 8px; }
+.mv-list { display: grid; gap: 4px; padding-top: 8px; font-size: .875rem; }
+.mv-list ul { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
+.mv-list li { overflow-wrap: anywhere; }
+.mv-parts { display: grid; }
+.mv-parts .mrow { padding-inline: 0; min-height: 2.75rem; }
+.mv-parts .mv-list { padding: 0 0 8px; }
+.mv-bad { color: color-mix(in srgb, var(--bad), #fff 35%); font-size: .875rem; } .mv-bad:empty { display: none; }
+.card.pad small { color: var(--muted); font-size: .8125rem; }
+@media (max-width: 640px) { .mv-path { flex-direction: column; align-items: stretch; } .mv-more { padding-left: 18px; } }
