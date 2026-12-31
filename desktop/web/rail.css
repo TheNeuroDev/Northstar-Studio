@@ -29,7 +29,7 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .tips-wrap[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
 .tips-wrap > summary:hover { color: var(--text); }
 .tips-wrap[open] > .tips { margin-top: 12px; }
-.codev[data-state="workspace"] > .tips-wrap { display: none; }
+.codev:is([data-state="workspace"], [data-state="settings"]) > .tips-wrap { display: none; }
 .chat-recent { display: none; }
 
 /* Tablet layout (641 to 900 px, base.css "responsive"): the rail stays, a little narrower. */

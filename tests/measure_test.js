@@ -10,10 +10,11 @@ const start = fault => new Promise(done => {
   const s = http.createServer((q, r) => {
     const p = q.url.split('?')[0], send = (type, b, ms = 0) => setTimeout(() => { r.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); r.end(b); }, ms), json = (o, ms) => send('application/json', JSON.stringify(o), ms);
     if (q.method === 'POST') { posts.push(p); return json({ ok: true }); }
-    if (p === '/') return send('text/html', fs.readFileSync(path.join(WEB, 'index.html'), 'utf8').replace('<script src="/gw/ui.js"></script>', () => `<script>window.NORTHSTAR_UI = ${JSON.stringify(UI)};${bad}</script>`));
+    if (p === '/') return send('text/html', fs.readFileSync(path.join(WEB, 'index.html'), 'utf8').replace('<script src="/gw/ui.js"></script>', () => `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, setup: fault === 'setup' })};${bad}</script>`));
     const f = path.join(WEB, p.slice(1)); if (/^\/[\w-]+\.(js|css|webmanifest)$/.test(p) && fs.existsSync(f)) return send(p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : 'application/json', fs.readFileSync(f));
     if (p === '/gw/status') return json(STATUS, held ? 700 : 0);
-    if (p === '/gw/health') return json({ deployed: 'commit test / x' });
+    if (p === '/gw/health') return json(fault === 'setup' ? { version: 'abc1234', deployed: '' } : { deployed: 'commit test / x' });
+    if (p === '/gw/setup') return json({ first: true, appName: 'Northstar', checks: [] });
     if (p === '/gw/gallery') { if (q.headers['accept-encoding']) return q.headers['user-agent'].includes('Mozilla') ? json({ items: [], count: 0 }, fault === 'slowOpen' ? 1400 : 0) : send('application/json', huge); if (fault === 'oneLoop') { held = 1; } return send('application/json', huge); }
     if (p === '/gw/chats') return json({ chats: [] });
     return p.startsWith('/gw/') ? json({}) : (r.writeHead(404), r.end());
@@ -24,7 +25,7 @@ const kit = (url, only) => new Promise(done => { let o = '', e = ''; const p = s
 (async () => {
   let fails = 0; const check = (ok, m, more) => { if (!ok) fails++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${m}${ok || more === undefined ? '' : ': ' + more}`); };
   const runs = [];   // one after the other: side by side they would slow each other down
-  for (const [f, only] of [[null], ['slowOpen', 'open'], ['slowPress', 'press'], ['jank', 'scroll'], ['oneLoop', 'crawl']]) { const g = await start(f), r = await kit(g.url, only); g.s.close(); g.s.closeAllConnections && g.s.closeAllConnections(); runs.push({ f, ...r, posts: g.posts }); }
+  for (const [f, only] of [[null], ['slowOpen', 'open'], ['slowPress', 'press'], ['jank', 'scroll'], ['oneLoop', 'crawl'], ['setup', 'press'], ['setup', 'scroll']]) { const g = await start(f), r = await kit(g.url, only); g.s.close(); g.s.closeAllConnections && g.s.closeAllConnections(); runs.push({ f, ...r, posts: g.posts }); }
   const at = (f, id) => ((runs.find(x => x.f === f).j || {}).rows || []).find(x => x.id === id) || {};
   const clean = runs[0]; check(clean.code === 0 && clean.j && ['open', 'open-first', 'open-chat', 'press', 'chat-open', 'scroll', 'crawl'].every(id => at(null, id).n > 0), 'a healthy Northstar gives every row', clean.e);
   check(at(null, 'crawl').ok === true, 'and nobody waits for its slow device', JSON.stringify(at(null, 'crawl')));
@@ -34,5 +35,8 @@ const kit = (url, only) => new Promise(done => { let o = '', e = ''; const p = s
   check(at('slowPress', 'press').ok === false && at('slowPress', 'press').middle >= 150, 'work after a press shows in the time to react', JSON.stringify(at('slowPress', 'press')));
   check(at('jank', 'scroll').ok === false, 'work while scrolling shows as late frames', JSON.stringify(at('jank', 'scroll')));
   check(at('oneLoop', 'crawl').ok === false && at('oneLoop', 'crawl').middle >= 700, 'one that waits for a slow device is caught', JSON.stringify(at('oneLoop', 'crawl')));
+  const su = runs.filter(x => x.f === 'setup'), rowsOf = x => ((x.j || {}).rows || [])[0] || {};
+  check(su.length === 2 && su.every(x => x.code === 0) && rowsOf(su[0]).n > 5 && /setup window closed/.test(rowsOf(su[0]).note) && su[1].j.rows.some(r => r.id === 'scroll' && r.n > 0), 'an unfinished first-time setup: presses and scrolling are measured all the same, and it says so', JSON.stringify(su.map(x => x.j)));
+  check(su[0] && su[0].j && su[0].j.version === 'abc1234', "an installed Northstar's own version is written down (no deploy record)");
   console.log(fails ? `measure_test: ${fails} failed` : 'measure_test: all passed'); process.exit(fails ? 1 : 0);
 })();
