@@ -130,6 +130,9 @@ try {
     function RmPost($o) { $script:body = $o; $script:work = $null; [void](Handle-Setup $null 'POST' '/gw/setup/remove'); return $script:code }
     $music = Join-Path $tmp 'audio\ace-step'; New-Item -ItemType Directory -Force "$music\.venv" | Out-Null; [IO.File]::WriteAllText("$music\.venv\x.bin", 'abc')
     Check 'remove: the needed engine and Code are refused' ((RmPost @{ key = 'llm' }) -eq 400 -and (RmPost @{ key = 'code' }) -eq 400 -and (RmPost @{ key = '..' }) -eq 400 -and (Test-Path $music))
+    $script:here = $false
+    Check 'remove: refused from a phone, a laptop or the Code agent (review problem 203)' ((RmPost @{ key = 'music' }) -eq 403 -and $script:answer.error -match 'at the computer that runs Northstar' -and (Test-Path $music) -and -not $script:work)
+    $script:here = $true
     $script:running = @{ music = $true }
     Check 'remove: a part that is running is refused and kept' ((RmPost @{ key = 'music' }) -eq 409 -and (Test-Path $music) -and -not $script:work)
     $script:running = @{}

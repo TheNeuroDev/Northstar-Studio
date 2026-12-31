@@ -2,7 +2,8 @@
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
 #   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, how, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
-#   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
+#   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}. Only at this
+#                    computer, as uninstalling: gigabytes that a phone can't put back
 #   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
 # "First start" = setup was never finished or skipped, and no Chat, Code or image model is configured: an install that
@@ -129,6 +130,7 @@ $SetupScript = {
 function Handle-Setup($ctx, $m, $path) {
     if ($path -eq '/gw/setup/remove') {
         if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+        if (-not (Test-OwnerHere $ctx.Request)) { Log 'refused from another device or user: removing a feature'; Send-Json $ctx 403 @{ error = 'A feature can only be removed at the computer that runs Northstar, by the Windows user it runs as.' }; return $true }
         $data = Read-Json $ctx; $key = if ($data -is [System.Collections.IDictionary]) { [string]$data['key'] } else { '' }
         if (-not $key -or -not $SetupParts.Contains($key)) { Send-Json $ctx 400 @{ error = 'That part can''t be removed here.' }; return $true }
         $part = $SetupParts[$key]; $run = Engine-Running
