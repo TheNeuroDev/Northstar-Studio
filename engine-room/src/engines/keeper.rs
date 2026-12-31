@@ -401,8 +401,9 @@ impl Keeper {
             let i = id.clone();
             let begun = tokio::task::spawn_blocking(move || { let ask = d.job_ask(&i)?; Ok::<_, Fault>((d.move_job(&i, State::Running, |j| { let n = j.tries() + 1; j.body.insert("tries".into(), n.into()); j.body.insert("started".into(), crate::data::now().into()); })?, ask)) }).await;
             let done = match begun {
-                Ok(Ok((Some(job), Some(ask)))) => {
-                    let made = tokio::select! { m = work::make(&e.data, &job, ask, &at, &model, &e.progress, &stop) => m, () = async { let _ = ended.wait_for(Option::is_some).await; } => work::End::Hangs(String::new()) };
+                Ok(Ok((Some(job), Some(mut ask)))) => {
+                    let with = if job.kind == "upscale" { spec::upscaler_now(&e.root, crate::data::json::text(ask.get("upscaler"))).map(|u| if let Some(o) = ask.as_object_mut() { o.insert("upscaler".into(), u.into()); }) } else { Ok(()) };
+                    let made = if let Err(why) = with { work::End::Failed(why) } else { tokio::select! { m = work::make(&e.data, &job, ask, &at, &model, &e.progress, &stop) => m, () = async { let _ = ended.wait_for(Option::is_some).await; } => work::End::Hangs(String::new()) } };
                     finish(&e, job, made, &stop).await
                 }
                 Ok(Ok((None, _))) => Done::Stopped { clean: true },

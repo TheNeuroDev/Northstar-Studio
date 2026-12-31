@@ -79,6 +79,17 @@ Check 'every probe passed, the gateway''s too' ($code -eq 0 -and ($out -match '^
 $st = Invoke-RestMethod 'http://127.0.0.1:1240/gw/status'
 Check 'the gateway counts Code as installed' ($st.installed.code -eq $true -and $st.code_wall -eq '')
 
+''; '== the gateway''s rights: what it really has, not what its task asks for'
+$a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$eng\gateway.ps1`""
+Register-ScheduledTask -TaskName 'Northstar Gateway' -Action $a -Principal (New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType S4U -RunLevel Highest) | Out-Null
+"    Windows asks before giving admin rights (EnableLUA): $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA)"
+Run "$eng\tools\setup-no-admin.ps1"
+$h = Invoke-RestMethod 'http://127.0.0.1:1240/gw/health' -TimeoutSec 60
+Check 'the task asks for normal rights, and the gateway says it has an administrator''s' ((Get-ScheduledTask 'Northstar Gateway').Principal.RunLevel -eq 'Limited' -and $h.admin -eq $true)
+Check 'so the script doesn''t say "without admin rights"' ($code -eq 3 -and ($out -match 'Windows gave it administrator rights') -and -not ($out -match '^ok:'))
+Run "$eng\tools\setup-no-admin.ps1" @('-Undo')
+Check '-Undo: as admin, and it says so' ($code -eq 0 -and ($out -match '^ok: .*running as admin'))
+
 ''; '== set up again when nothing is wrong: no drive is written a second time'
 Run "$eng\tools\setup-agent-user.ps1"
 Check "it passes, much sooner ($secs s, the first took $first s)" ($code -eq 0 -and -not ($out -match 'keeping the agent out of') -and $secs -lt $first / 2)
@@ -98,7 +109,7 @@ Run "$eng\tools\setup-agent-user.ps1"
 Check 'setting it up again repairs it' ($code -eq 0 -and (Wall).state -eq 'ok')
 
 ''; '== taking it all away'
-Stop-Process -Id $gw.Id -Force
+Stop-ScheduledTask 'Northstar Gateway'; Stop-Process -Id $gw.Id -Force -ErrorAction SilentlyContinue
 $sid = (Get-LocalUser NorthstarAgent).SID.Value
 Run "$eng\tools\uninstall.ps1" @('-Yes')
 $left = @(foreach ($d in 'C:\', 'D:\', 'N:\', $env:PUBLIC, 'C:\Other stuff', 'C:\Northstar') { if ((Get-Acl -LiteralPath $d).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $sid }) { $d } })

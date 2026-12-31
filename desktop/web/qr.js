@@ -1,6 +1,8 @@
 // Northstar page: a small QR code maker (byte mode, error correction M, versions 1 to 10, up to 213 bytes), so a phone
 // can scan a link off the screen. Works offline, no library. Follows ISO/IEC 18004; the mask is picked by its penalty
 // score as the standard says. Checked against a decoder in tests/qr_test.js.
+// The steps follow Project Nayuki's QR Code generator library (https://www.nayuki.io/page/qr-code-generator-library).
+// Copyright (c) Project Nayuki, MIT License: the full text is in THIRD-PARTY-NOTICES.md.
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const QR = (() => {
