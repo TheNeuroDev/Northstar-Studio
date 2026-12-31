@@ -27,7 +27,7 @@ With options, for the script (`-Version`) or for the installer (all the others):
 
 ### What Windows asks
 - **"Do you want to allow this app to make changes to your device?":** once. The installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**. After **No** it says so and nothing is installed; only the download stays in its folder.
-- **An account without administrator rights** is asked for an administrator's password. Northstar is still installed for the account that pasted the line: it runs as that account, and the shortcuts are on its Desktop. The plan's first lines name both.
+- **An account without administrator rights** is asked for an administrator's password. Northstar is still installed for the account that pasted the line: it runs as that account, and the shortcuts are on its Desktop. The plan's first lines name both. It then starts when that account signs in, not with the computer, because Windows lets nobody set up the other kind for someone else.
 - The installer then shows its plan; press Enter to go on, then answer whether to add a Northstar shortcut to your Desktop and Start menu (it opens the page in your browser; `-NoShortcuts` skips the question). When it's done it opens Northstar in your browser. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`. Options: `-Plan` (only show the plan), `-NoShortcuts`, `-Folder D:\Northstar` (another place than `C:\Northstar`), `-Skip clip,code` (leave parts out). For phone and laptop access, install Tailscale and sign in before running it.
 
 ### Step 0. Ask the user first

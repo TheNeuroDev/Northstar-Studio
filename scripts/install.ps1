@@ -20,7 +20,8 @@
 #   3. tools      uv (Python manager) and ffmpeg (tools\install-ffmpeg.ps1), used by voice, music and Clip
 #   4. audio      voice and music engines (tools\setup-audio.ps1); their models are picked in setup's Your Studio step
 #   5. clip       Studio > Clip (tools\setup-clip.ps1)
-#   6. gateway    the "Northstar Gateway" task (starts at boot, as you), started and checked
+#   6. gateway    the "Northstar Gateway" task (starts at boot, as you), started and checked. An account without
+#                 administrator rights gets one that starts when it signs in
 #   7. code       OpenCode (tools\setup-code.ps1) and the agent user (tools\setup-agent-user.ps1): Code works at this PC
 #                 (http://127.0.0.1:1240). With Tailscale installed and signed in, also publicHost in
 #                 config\northstar.json and the page and Code on the tailnet (tailscale serve, ports 443 and 8443).
@@ -182,7 +183,7 @@ Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 $state = { param($k) if ($have[$k]) { 'already here: checked and kept' } else { 'install' } }
 Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $drive $([math]::Round($free / 1GB)) GB"
-Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)" } elseif ($who.me) { $who.name } else { "$($who.name), who is signed in here ($env:USERNAME only gives permission)" })
+Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)" } elseif ($who.me) { $who.name } else { "$($who.name), who is signed in here ($env:USERNAME only gives permission). Northstar starts when they sign in" })
 Show 'core' "$(if ($have.core) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
 Show 'engines' $(if (-not (Wanted 'engines')) { 'skipped' } else { & $state 'engines' })
 Show 'tools' $(if (-not ((Wanted 'audio') -or (Wanted 'clip'))) { 'skipped (audio and clip are skipped)' } else { & $state 'tools' })
@@ -305,12 +306,12 @@ try {
     $task = 'Northstar Gateway'
     if (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) {   # as in docs\INSTALL.md step 7
         $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$NsDir\gateway.ps1`""
-        if (-not $who.me) {   # an account without administrator rights may not start with the computer unless it is allowed to
-            . "$NsDir\tools\agent-lsa.ps1"; $e = [NsLsa]::Set($who.sid, 'SeBatchLogonRight', $true); if ($e) { throw "could not allow $($who.name) to run scheduled tasks (error $e)" }
-        }
-        $pr = New-ScheduledTaskPrincipal -UserId $who.name -LogonType S4U -RunLevel Highest
+        # Starts with the computer. Windows lets nobody set that up for another account (tried in every way on GitHub, Dec
+        # 2026: access denied), so there it starts when that account signs in.
+        $tr = if ($who.me) { New-ScheduledTaskTrigger -AtStartup } else { New-ScheduledTaskTrigger -AtLogOn -User $who.name }
+        $pr = if ($who.me) { New-ScheduledTaskPrincipal -UserId $who.name -LogonType S4U -RunLevel Highest } else { New-ScheduledTaskPrincipal -UserId $who.name -LogonType Interactive -RunLevel Limited }
         $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-        Register-ScheduledTask $task -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings $s | Out-Null
+        Register-ScheduledTask $task -Action $a -Trigger $tr -Principal $pr -Settings $s | Out-Null
     }
     # An account without administrator rights can't listen on the port before it is reserved (setup-no-admin.ps1 does it again at the end).
     if (-not $gt -and -not $who.me) { Native { & netsh http add urlacl "url=http://+:$Port/" "sddl=D:(A;;GX;;;$($who.sid))" 2>&1 } | Out-Null }
