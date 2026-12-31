@@ -1,4 +1,8 @@
-# Lets the Northstar gateway run WITHOUT administrator rights, so restarts and deploys need no admin prompt.
+# Lets the Northstar gateway work WITHOUT administrator rights, so restarts and deploys need no admin prompt.
+# When your account is an administrator Windows gives the gateway those rights all the same: it does that for every task
+# that starts at boot without a stored password, although the task says Limited (seen on two computers, Dec 2026). The
+# front door (northstar.exe) is started by the same task and has the same rights. So this asks the gateway what it really
+# has, and ends with exit code 3 when that is administrator rights. Everything else it sets up is done then.
 # Run once, in an administrator PowerShell (again any time: it repairs):
 #   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-no-admin.ps1              switch to no-admin
 #   ... -WithAgent                                                                          also run setup-agent-user.ps1 first
@@ -21,6 +25,13 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     throw 'Run this in an administrator PowerShell (right-click PowerShell > Run as administrator).'
 }
 function Say($t) { Write-Output "  $t" }
+# The last line and the exit code, from what the gateway says it has ($admin: true, false, or $null when it did not say).
+function Get-RightsEnd($admin) {
+    if ($null -eq $admin) { return @{ code = 1; text = "The gateway answers on port $Port but did not say which rights it has. Run this again." } }
+    if ($Undo) { return $(if ($admin) { @{ code = 0; text = "ok: the gateway answers on port $Port, running as admin" } } else { @{ code = 1; text = "The gateway answers on port $Port but still runs without admin rights." } }) }
+    if (-not $admin) { return @{ code = 0; text = "ok: the gateway answers on port $Port, running without admin rights" } }
+    return @{ code = 3; text = "The gateway answers on port $Port, but Windows gave it administrator rights although its task asks for normal ones (docs/SECURITY.md, Gateway rights). Northstar works as before." }
+}
 $GwTask = 'Northstar Gateway'
 $gt = Get-ScheduledTask -TaskName $GwTask -ErrorAction SilentlyContinue
 if (-not $gt) { throw "No scheduled task '$GwTask': set it up first (docs/INSTALL.md step 7)." }
@@ -73,4 +84,7 @@ for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
     try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; $ok = $true } catch {}
 }
 if (-not $ok) { Write-Output "The gateway did not answer on port $Port. Read $Root\logs\gateway.log; run this again with -Undo to go back."; exit 1 }
-Write-Output "ok: the gateway answers on port $Port, running $(if ($Undo) { 'as admin' } else { 'without admin rights' })"
+$admin = $null; try { $h = Invoke-RestMethod "http://127.0.0.1:$Port/gw/health" -TimeoutSec 60; if ($h.admin -is [bool]) { $admin = $h.admin } } catch {}
+$end = Get-RightsEnd $admin
+Write-Output $end.text
+exit $end.code

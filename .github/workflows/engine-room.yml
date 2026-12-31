@@ -4,7 +4,7 @@ name: Engine room
 
 on:
   pull_request:
-    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', '.github/workflows/engine-room.yml']
+    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
   push:
     branches: [main, 'ci/**']
   workflow_dispatch:
@@ -58,6 +58,14 @@ jobs:
           mkdir ../built && cp "target/release/${{ matrix.exe }}" ../built/
           cd ../built && ./${{ matrix.exe }} version && ls -l
           (sha256sum ${{ matrix.exe }} || shasum -a 256 ${{ matrix.exe }}) > SHA256SUMS.txt
+
+      # The license texts of what is inside travel with the program.
+      - name: Third-party notices
+        shell: bash
+        run: |
+          PY=$(command -v python || command -v python3)
+          "$PY" ../scripts/rust-notices.py --out ../built/THIRD-PARTY-NOTICES.md
+          "$PY" ../tests/rust_notices_test.py ../built/THIRD-PARTY-NOTICES.md
 
       # Real accounts and a real Windows service: what a pretend caller can't show.
       - name: Who may come in

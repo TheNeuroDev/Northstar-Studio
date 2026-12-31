@@ -15,6 +15,9 @@ $Voice = "http://127.0.0.1:$closed"; $Sd = $Voice; $Music = $Voice; $Llm = $Voic
 $open = Free-Port
 $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$open/"); $l.Start()
 try {
+    # Once without a watch: the first call also loads what it uses, which took 0.6 s on a busy computer. Waiting out
+    # Windows' retries would show in every call.
+    $null = Ping "http://127.0.0.1:$closed/health"
     $sw = [Diagnostics.Stopwatch]::StartNew(); $c = Ping "http://127.0.0.1:$closed/health"; $ms = $sw.ElapsedMilliseconds
     Check "a closed port answers 0 at once ($ms ms)" ($c -eq 0 -and $ms -lt 500)
     $sw.Restart(); $r = Engine-Ready 'code'; $ms = $sw.ElapsedMilliseconds
