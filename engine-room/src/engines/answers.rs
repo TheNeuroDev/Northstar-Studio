@@ -83,11 +83,12 @@ async fn write(e: &Arc<Engines>, id: &str, a: &Arc<Answer>, ask: Bytes) {
 /// The Chat model, loaded for this if need be: the page may be closed by now.
 async fn model(e: &Arc<Engines>, id: &str, stop: &CancellationToken) -> Result<At, String> {
     let by = format!("answer:{id}");
-    let r = tokio::select! { r = turn(e, &by) => r, () = stop.cancelled() => Err("Stopped.".into()), () = tokio::time::sleep(WAIT) => Err("The model had no turn within an hour. Press Regenerate to try again.".into()) };
+    let r = tokio::select! { r = turn(e, &by) => r.map_err(|t| if t == FREED { format!("{t} Press Regenerate to try again.") } else { t }), () = stop.cancelled() => Err("Stopped.".into()), () = tokio::time::sleep(WAIT) => Err("The model had no turn within an hour. Press Regenerate to try again.".into()) };
     if r.is_err() { e.send(super::Msg::Unwish(by)); }
     r
 }
-async fn turn(e: &Arc<Engines>, by: &str) -> Result<At, String> {
+/// Waits for the Chat model as long as it takes. Err: it can't be had, and why.
+pub async fn turn(e: &Arc<Engines>, by: &str) -> Result<At, String> {
     let mut seen = e.watch();
     // It asks once, again when something changed that can concern it, and now and then so that its wish goes on.
     let what = |s: &super::Seen| (s.stage, s.loaded.clone(), s.working.is_some(), s.stopped, s.trouble.as_ref().map(|t| t.at));
@@ -96,7 +97,7 @@ async fn turn(e: &Arc<Engines>, by: &str) -> Result<At, String> {
         let was = what(&seen.borrow_and_update());
         match e.want(Need::Chat, false, By::person(by).again(again)).await {
             UseSay::Ready => if let Some(at) = model_now(e) { return Ok(at); },
-            UseSay::No(t) => return Err(if t == FREED { format!("{t} Press Regenerate to try again.") } else { t }),
+            UseSay::No(t) => return Err(t),
             UseSay::Coming | UseSay::Busy => {}
         }
         again = true;

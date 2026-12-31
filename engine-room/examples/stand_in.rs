@@ -3,13 +3,16 @@
 //! `stand-in.json` beside the program, read again at each request:
 //!   {"load_ms": 300, "refuse": "CUDA error: out of memory", "job_ms": 500, "die": "job", "hang": true, "child": true}
 //! "refuse_if": "--an-option" refuses only when it is told that. `--help` lists the options of "knows", or two new ones.
+//! What the chat model says is "word0 word1 ..." ("words" of them), or goes by a "script": one step for each time that it is asked for an
+//! answer, in turn: {"text": "...", "think": "...", "tool": "web_search", "args": {...}, "finish": "length", "error": "...", "code": 400}.
+//! {"no_tools": true}, {"no_more": true}: it refuses tools, or to go on from half an answer. Every ask is a line of `asks.jsonl` there.
 //! It writes one line per start, job and end into `stand-in.log` there. (Not part of Northstar: `cargo build` leaves it out.)
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::possible_missing_else, clippy::zombie_processes)]
 use serde_json::{Value, json};
 use std::{collections::HashMap, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 struct Job { kind: String, ask: Value, begun: Option<Instant>, state: &'static str, ms: u64 }
-struct Me { what: &'static str, key: String, home: PathBuf, born: Instant, jobs: Mutex<HashMap<String, Job>>, loaded: Mutex<Value>, talks: Mutex<u32>, busy: Mutex<()> }
+struct Me { what: &'static str, key: String, home: PathBuf, born: Instant, jobs: Mutex<HashMap<String, Job>>, loaded: Mutex<Value>, talks: Mutex<u32>, busy: Mutex<()>, script: Mutex<(String, usize)> }
 impl Me {
     fn set(&self, name: &str) -> Value { std::fs::read(self.home.join("stand-in.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| v.get(self.what).and_then(|w| w.get(name)).or(v.get(name)).cloned().unwrap_or_default()).unwrap_or_default() }
     fn ms(&self, name: &str, usual: u64) -> u64 { self.set(name).as_u64().unwrap_or(usual) }
@@ -30,13 +33,13 @@ fn main() {
     if a.iter().any(|x| x == "--list-devices") { println!("Available devices:\n  Vulkan0: Built in (512 MiB)\n  Vulkan1: Red (12288 MiB, 12000 MiB free)"); return; }
     let env = |n: &str| std::env::var(n).unwrap_or_default();
     if a.iter().any(|x| x == "--help") {
-        let me = Me { what: "llm", key: String::new(), home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default() };
+        let me = Me { what: "llm", key: String::new(), home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default(), script: Mutex::default() };
         me.note("helps");
         println!("----- common params -----\n-c,    --ctx-size N   size of the context\n{}", me.set("knows").as_str().unwrap_or("-ub,   --ubatch-size N   physical batch\n--moe-cache-mib N   GPU cache size in MiB"));
         return;
     }
     let (what, port, key) = if a.iter().any(|x| x == "-m") { ("llm", after("--port"), env("LLAMA_API_KEY")) } else if a.iter().any(|x| x == "--listen-port") { ("image", after("--listen-port"), String::new()) } else if a.iter().any(|x| x == "acestep-api") { ("music", after("--port"), env("ACESTEP_API_KEY")) } else if a.iter().any(|x| x.contains("speech_server")) { ("speech", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) } else { ("voice", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) };
-    let me = Arc::new(Me { what, key, home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default() });
+    let me = Arc::new(Me { what, key, home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default(), script: Mutex::default() });
     me.note(&format!("starts {}", json!({ "args": a[1..], "cuda": env("CUDA_VISIBLE_DEVICES"), "vulkan": env("GGML_VK_VISIBLE_DEVICES"), "offline": env("HF_HUB_OFFLINE"), "door": env("NORTHSTAR_DOOR_KEY") })));
     if me.set("child") == true { std::process::Command::new(std::env::current_exe().unwrap()).arg("--sleep").spawn().unwrap(); }
     if me.set("refuse_if").as_str().is_some_and(|o| a.iter().any(|x| x == o)) { println!("load: CUDA error: out of memory"); std::process::exit(1); }
@@ -75,13 +78,28 @@ fn talk(me: &Me, w: &mut TcpStream, ask: &Value) -> std::io::Result<()> {
     *me.talks.lock().unwrap() += 1;
     me.note("answers");
     let (n, each) = (me.ms("words", 5), me.ms("word_ms", 20));
-    if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": "a title" } }] })); }
+    std::fs::OpenOptions::new().create(true).append(true).open(me.home.join("asks.jsonl"))?.write_all(format!("{ask}\n").as_bytes())?;
+    if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": me.set("title").as_str().unwrap_or("a title") } }] })); }
+    if me.set("no_tools") == true && ask.get("tools").is_some() { return send(w, 400, &json!({ "error": { "code": 400, "message": "this template knows no tools" } })); }
+    if me.set("no_more") == true && ask["messages"].as_array().and_then(|l| l.last()).is_some_and(|m| m["role"] == "assistant") { return send(w, 400, &json!({ "error": { "code": 400, "message": "the last one is the assistant" } })); }
+    let step = { let s = me.set("script"); let mut at = me.script.lock().unwrap(); let t = s.to_string(); if at.0 != t { *at = (t, 0); } at.1 += 1; s.get(at.1 - 1).cloned() };
+    if let Some(e) = step.as_ref().and_then(|s| s["error"].as_str()) { return send(w, step.as_ref().and_then(|s| s["code"].as_u64()).unwrap_or(500) as u16, &json!({ "error": { "message": e } })); }
     write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")?;
     let mut chunk = |t: String| -> std::io::Result<()> { write!(w, "{:x}\r\n{t}\r\n", t.len())?; w.flush() };
-    for i in 0..n {
+    let said: Vec<Value> = match &step {
+        Some(s) => s["think"].as_str().unwrap_or_default().split_inclusive(' ').map(|t| json!({ "reasoning_content": t })).chain(s["text"].as_str().unwrap_or_default().split_inclusive(' ').map(|t| json!({ "content": t }))).collect(),
+        None => (0..n).map(|i| json!({ "content": format!("word{i} ") })).collect(),
+    };
+    for (i, d) in said.iter().enumerate() {
         if i == 2 { me.dies("answer"); }
-        if let Err(e) = chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": format!("word{i} ") } }] }))) { me.note("hung up"); return Err(e); }
+        if let Err(e) = chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": d }] }))) { me.note("hung up"); return Err(e); }
         std::thread::sleep(Duration::from_millis(each));
+    }
+    if let Some(s) = &step {
+        // The name first and its words in two pieces, as the real one sends them.
+        if let Some(t) = s["tool"].as_str() { let a = s["args"].to_string(); let (x, y) = a.split_at(a.char_indices().nth(a.chars().count() / 2).map_or(0, |c| c.0)); for d in [json!({ "id": "call1", "type": "function", "function": { "name": t, "arguments": "" } }), json!({ "function": { "arguments": x } }), json!({ "function": { "arguments": y } })] { let mut d = d; d["index"] = json!(0); chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": { "tool_calls": [d] } }] })))?; } }
+        chunk(format!("data: {}\n\n", json!({ "choices": [{ "delta": {}, "finish_reason": s["finish"].as_str().unwrap_or(if s["tool"].is_string() { "tool_calls" } else { "stop" }) }] })))?;
+        chunk(format!("data: {}\n\n", json!({ "choices": [], "usage": { "prompt_tokens": 40, "completion_tokens": said.len(), "total_tokens": 40 + said.len() }, "timings": { "predicted_per_second": 50.4 } })))?;
     }
     chunk("data: [DONE]\n\n".into())?;
     chunk(String::new())?;
@@ -95,6 +113,8 @@ fn answer(me: &Me, post: bool, path: &str, ask: &Value) -> (u16, Value) {
     let fail = me.set("fail").as_str().map(str::to_string);
     let sync = |name: &str| { let _one = me.busy.lock().unwrap(); me.note(name); let end = Instant::now() + Duration::from_millis(job_ms); while Instant::now() < end { me.dies("job"); std::thread::sleep(Duration::from_millis(20)); } };
     match (me.what, post, path) {
+        ("llm", false, "/props") => (200, json!({ "default_generation_settings": { "n_ctx": me.ms("n_ctx", 8192) }, "modalities": { "vision": me.set("blind") != true, "audio": me.set("hears") == true } })),
+        ("llm", true, "/tokenize") => (200, json!({ "tokens": vec![7; ask["content"].as_str().unwrap_or_default().chars().count().div_ceil(4)] })),
         ("image", false, "/v1/models") | (_, false, "/health") => (200, json!({ "ok": true, "status": "ok" })),
         ("image", false, "/sdcpp/v1/models/status") => (200, me.loaded.lock().unwrap().clone()),
         ("image", true, "/sdcpp/v1/models/refresh") => { me.note("looks again"); *me.talks.lock().unwrap() = 1; (200, json!({})) }

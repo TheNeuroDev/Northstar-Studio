@@ -6,6 +6,7 @@
 //!                   ... --data <folder>                      with a store and lists of its own (data import --copy-to made it)
 //!                   ... --engines new                        and engines of its own: only while the other gateway has none loaded
 //!                   ... --downloads new                      and its own way to fetch models, into the real folders
+//!                   ... --chat new                           with the new Chat
 //!   northstar data check --root ...                      looks over the store of chats, memory, settings and the gallery's list
 //!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
 //!                                                        1: not all of it could be written now. 3: the store can't be used
@@ -13,6 +14,7 @@
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
+mod chat;
 mod data;
 mod engines;
 mod fetch;
@@ -57,6 +59,8 @@ pub struct Door {
     finder: Option<Arc<models::find::Finder>>,
     /// What was read of the model files on this computer.
     shelf: models::files::Shelf,
+    /// The new Chat, when the store and the engines are here. Whether it is on is one word in the settings.
+    chats: Option<Arc<chat::Chats>>,
     /// What changes by itself, for every open page.
     pub live: Arc<live::Live>,
 }
@@ -119,7 +123,12 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if models::files::mine(door, &path) { return models::files::serve(door, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
-    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
+    if let Some(c) = chat::mine(door, &path) { return chat::routes::serve(door, c, req).await; }
+    if path == "/api/v1/live" && method == Method::GET {
+        let open = req.uri().query().and_then(|q| q.split('&').find_map(|p| p.strip_prefix("chat="))).filter(|c| data::chats::good_id(c));
+        if let Some(c) = door.chats.as_ref().filter(|c| c.on()) { c.begin().await; }
+        return door.live.answer(req.headers(), door.chats.as_ref().filter(|c| c.on()).zip(open).map(|(c, id)| chat::Reader::new(c, id)));
+    }
     if path == "/api/v1/frame" && method == Method::POST {
         use http_body_util::{BodyExt, Limited};
         return match Limited::new(req.into_body(), 4096).collect().await { Ok(b) => page::choose(door, &b.to_bytes()), Err(_) => files::problem(400, "use: new or old") };
@@ -154,17 +163,17 @@ impl Door {
     }
 }
 
-struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32>, data: Option<PathBuf>, engines: bool, downloads: bool }
+struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32>, data: Option<PathBuf>, engines: bool, downloads: bool, chat: bool }
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs> [--data <folder of a test copy>]] [--parent <process>]\n       northstar version".into()) }
-    let (mut root, mut port, mut beside, mut parent, mut data, mut engines, mut downloads) = (None, 1240, None, None, None, false, false);
+    let (mut root, mut port, mut beside, mut parent, mut data, mut engines, mut downloads, mut chat) = (None, 1240, None, None, None, false, false, false);
     while let Some(k) = a.next() {
         let v = a.next().ok_or_else(|| format!("{k} needs a value"))?;
         let bad = |_| format!("{k}: {v} is not a number");
-        match k.as_str() { "--root" => root = Some(PathBuf::from(&v)), "--data" => data = Some(PathBuf::from(&v)), "--engines" => engines = v == "new", "--downloads" => downloads = v == "new", "--port" => port = v.parse().map_err(bad)?, "--beside" => beside = Some(v.parse().map_err(bad)?), "--parent" => parent = Some(v.parse().map_err(bad)?), _ => return Err(format!("{k} is not known")) }
+        match k.as_str() { "--root" => root = Some(PathBuf::from(&v)), "--data" => data = Some(PathBuf::from(&v)), "--engines" => engines = v == "new", "--downloads" => downloads = v == "new", "--chat" => chat = v == "new", "--port" => port = v.parse().map_err(bad)?, "--beside" => beside = Some(v.parse().map_err(bad)?), "--parent" => parent = Some(v.parse().map_err(bad)?), _ => return Err(format!("{k} is not known")) }
     }
-    Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data, engines, downloads })
+    Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data, engines, downloads, chat })
 }
 
 enum Do { Check, Old, Import(bool), Copy(PathBuf) }
@@ -323,12 +332,14 @@ async fn run(a: Args) -> Result<(), String> {
         _ => (None, None),
     };
     let finder = fetch.as_ref().zip(engines.as_ref()).map(|(f, e)| Arc::new(models::routes::finder(&settings.root, f.net.clone(), &e.card)));
+    let chats = data.as_ref().zip(engines.as_ref()).map(|(d, e)| chat::Chats::new(d.clone(), e.clone(), live.clone(), a.chat));
     let door = Arc::new(Door {
-        data, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(),
+        chats, data, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
+    if let Some(c) = &door.chats { c.start(&door); }
     if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
     let end = tokio_util::sync::CancellationToken::new();
     let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });

@@ -33,6 +33,8 @@ impl Root {
     const HOMES: [&str; 4] = ["llama.cpp", "sd", "tools/uv", "audio/voice/.venv"];
     /// What every stand-in does from now on.
     pub fn do_this(&self, v: &Value) { for d in Self::HOMES { let d = if d.ends_with(".venv") { self.0.join(d).join(PYTHON).parent().unwrap().to_path_buf() } else { self.0.join(d) }; let half = d.join("w"); std::fs::write(&half, v.to_string()).unwrap(); std::fs::rename(half, d.join("stand-in.json")).unwrap(); } }
+    /// Everything that the chat model was asked, in order.
+    pub fn asks(&self) -> Vec<Value> { std::fs::read_to_string(self.0.join("llama.cpp/asks.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect() }
     /// What the stand-ins did, one line each.
     pub fn log(&self) -> Vec<String> { Self::HOMES.iter().flat_map(|d| { let d = if d.ends_with(".venv") { self.0.join(d).join(PYTHON).parent().unwrap().to_path_buf() } else { self.0.join(d) }; std::fs::read_to_string(d.join("stand-in.log")).unwrap_or_default().lines().map(str::to_string).collect::<Vec<_>>() }).collect() }
 }
