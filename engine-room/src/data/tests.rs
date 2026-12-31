@@ -195,3 +195,19 @@ fn a_settings_file_that_is_locked_is_not_mended() {
     drop(s);
     assert_eq!((h.read("Engine/config/talk.json").as_str(), std::fs::read_dir(h.0.join("Engine/config")).unwrap().count()), (r#"{"fallback":"new"}"#, 1));
 }
+/// An update of Northstar that didn't work had changed the store before it fell over: the version from before gets the store it can read.
+#[test]
+fn after_an_update_that_failed_the_old_northstar_can_read_its_store_again() {
+    let h = home();
+    let d = h.open();
+    d.add_connection("example.test", "from before").unwrap();
+    copy_of(&d.db().unwrap(), &h.places()).unwrap(); // as Data::open does before it changes anything
+    drop(d);
+    let v = STEPS.len();
+    assert_eq!((store_version(&h.places()), put_version_back(&h.places(), v).unwrap()), (Some(v), false), "nothing to do");
+    { let c = Connection::open(h.places().db()).unwrap(); c.execute_batch(&format!("PRAGMA user_version = {}; CREATE TABLE newer(x);", v + 1)).unwrap(); }
+    assert!(Data::open(h.places()).is_err());
+    assert!(put_version_back(&h.places(), v).unwrap());
+    assert_eq!((store_version(&h.places()), h.open().connections().unwrap()[0]["host"].clone()), (Some(v), json!("example.test")));
+    assert!(list(&h.places().data).unwrap().iter().any(|p| p.file_name().unwrap().to_string_lossy().starts_with("northstar-newer-")), "what the newer one wrote is kept");
+}

@@ -164,6 +164,10 @@ async fn a_broken_update_comes_back_by_itself() {
     m.whole("b100", "a broken one").await;
     let v = m.see().await;
     assert_eq!((&v["history"][0]["how"], &v["history"][0]["to"], &m.item("llm").await["before"]), (&json!("back"), &json!("b200"), &json!("")));
+    // A tested one that didn't work here isn't pressed on anybody again.
+    m.world("b200", &json!({ "version": "200" }), true);
+    let v = m.check().await;
+    assert_eq!((&m.item("llm").await["offers"][0]["bad"], &v["news"], m.does(json!({ "do": "all" })).await.0), (&json!(true), &json!(0), 409), "{v:#}");
     // One that doesn't start at all never gets that far.
     m.world("b201", &json!({ "version": "201", "no_start": 3 }), true);
     m.check().await;

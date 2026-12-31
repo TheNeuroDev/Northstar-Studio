@@ -28,7 +28,7 @@ export function stand(st, up) {
   return ['idle', 'Idle', 'Nothing is loaded. The graphics card is free'];
 }
 // Clips and 3D models can't go back into the line: whoever takes the graphics card from them ends them for good. What would be lost, in words.
-const GONE = { clip: 'the clips being made', mesh: 'the 3D model being made', cad: 'the 3D model being made' };
+const GONE = { update: 'an update of one of Northstar\'s parts', clip: 'the clips being made', mesh: 'the 3D model being made', cad: 'the 3D model being made' };
 const lost = () => { const st = live.status || {}, h = st.queue && (st.holds || [])[0]; return h ? GONE[h] || 'the work of another program' : ''; };
 const money = c => c >= 100 ? '$' + (c / 100).toFixed(2) : (c >= 10 ? c.toFixed(1) : c.toFixed(2)) + '¢';
 const GB = b => (b / 2 ** 30).toFixed(b >= 10 * 2 ** 30 ? 0 : 1);

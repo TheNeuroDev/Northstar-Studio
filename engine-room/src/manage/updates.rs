@@ -32,6 +32,8 @@ pub struct Updates { /// manage\updates.json: { auto, checked, tried, trouble, f
 fn file(root: &Path, name: &str) -> PathBuf { swap::dir(root).join(name) }
 fn read(p: &Path) -> Map<String, Value> { std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
 fn save(p: &Path, m: &Map<String, Value>) { if let Err(e) = write_whole(p, Value::Object(m.clone()).to_string().as_bytes()) { log::line(&format!("the updates: {e}")); } }
+/// This version was tried here and didn't work (not: it was cut off). Update All and the dot leave it out, and it can still be tried by hand.
+fn was_bad(m: &Map<String, Value>, key: &str, version: &str) -> bool { m.get("history").and_then(Value::as_array).into_iter().flatten().any(|h| { let t = |k: &str| h.get(k).and_then(Value::as_str).unwrap_or_default(); t("key") == key && t("to") == version && t("how") == "back" && !t("details").is_empty() }) }
 impl Updates {
     fn kept<T>(&self, root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T {
         let mut k = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -41,7 +43,7 @@ impl Updates {
     fn run<T>(&self, f: impl FnOnce(&mut Run) -> T) -> T { f(&mut self.run.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) }
     fn found(&self, root: &Path, key: &str) -> Found { self.kept(root, |m| m.get("found").and_then(|f| f.get(key)).map(Found::read).unwrap_or_default()) }
     /// For the quiet dot: tested versions that are there to be had. An untested one of a project that brings out several a day would never let it go out.
-    pub fn news(&self, root: &Path) -> usize { self.kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(_, f)| Found::read(f).offers.iter().any(|o| o.tested)).count()) }
+    pub fn news(&self, root: &Path) -> usize { self.kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(k, f)| Found::read(f).offers.iter().any(|o| o.tested && !was_bad(m, k, &o.version))).count()) }
     /// For renew.rs.
     pub fn say(&self, door: &Door, key: &str, s: &'static str, text: &str) { state(door, key, s, text); }
     fn past(&self, root: &Path, key: &str, (from, to): (&str, &str), how: &str, (why, details): (&str, &str)) {
@@ -100,7 +102,7 @@ async fn list(door: &Arc<Door>, e: &Engines) -> Value {
     let items: Vec<Value> = l.into_iter().map(|(p, now)| {
         let f = u.found(root, p.key);
         // What is offered was worked out at the last look. Meanwhile it may be here.
-        let offers: Vec<Value> = f.offers.iter().filter(|o| now.is_empty() || projects::newer(&o.version, &now)).map(|o| json!({ "version": o.version, "tested": o.tested, "page": o.page, "date": o.date, "bytes": o.bytes() })).collect();
+        let offers: Vec<Value> = f.offers.iter().filter(|o| now.is_empty() || projects::newer(&o.version, &now)).map(|o| json!({ "version": o.version, "tested": o.tested, "page": o.page, "date": o.date, "bytes": o.bytes(), "bad": was_bad(&kept, p.key, &o.version) })).collect();
         let hold = match p.how { How::Shown => "Its new versions come with an update of Northstar, because the wall around its agent is tested with one exact version.".into(), How::Own => String::new(), _ => tested.hold(p.key) };
         json!({ "key": p.key, "name": p.name, "by": p.by, "page": format!("https://github.com/{}", p.repo), "now": now, "offers": offers, "newest": f.newest, "newer": !now.is_empty() && projects::newer(&f.newest, &now), "hold": hold, "trouble": f.trouble,
             "before": if before(root, &e.card, p) { if p.how == How::Own { renew::before(root).unwrap_or_default() } else { let b = word(&marks, p.key, "before"); if b.is_empty() { "?".into() } else { b } } } else { String::new() } })
@@ -127,7 +129,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
             let o = match a.text("version") { "" => l.first(), v => l.iter().find(|o| o.version == v) }.cloned().ok_or_else(|| no(409, "That version isn't there any more. Press \"Check for updates\" first."))?;
             add(door, p, Do::Update(Box::new(o)))?;
         }
-        "all" => { let mut n = 0; for p in &projects::ALL { if let Some(o) = u.found(root, p.key).offers.into_iter().find(|o| o.tested) && add(door, p, Do::Update(Box::new(o))).is_ok() { n += 1; } } if n == 0 { return Err(no(409, "There is nothing to update.")); } }
+        "all" => { let mut n = 0; for p in &projects::ALL { if let Some(o) = u.found(root, p.key).offers.into_iter().find(|o| o.tested && !u.kept(root, |m| was_bad(m, p.key, &o.version))) && add(door, p, Do::Update(Box::new(o))).is_ok() { n += 1; } } if n == 0 { return Err(no(409, "There is nothing to update.")); } }
         "back" => { let p = one()?; if !before(root, &e.card, p) { return Err(no(409, "The version before isn't there any more.")); } add(door, p, Do::Back)?; }
         "stop" => {
             let k = one()?.key;

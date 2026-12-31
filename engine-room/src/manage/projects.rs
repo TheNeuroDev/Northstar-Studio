@@ -137,7 +137,7 @@ fn wanted(p: &Project, card: &Card) -> Vec<(&'static str, bool)> {
         "llm" => vec![(r"^llama-.*-bin-win-cuda-?12[\d.]*-x64\.zip$", true), (r"^cudart-llama-bin-win-cuda-?12[\d.]*-x64\.zip$", false)],
         "image" if amd => vec![(r"^sd-.*-bin-win-vulkan-x64\.zip$", true)],
         "image" => vec![(r"^sd-.*-bin-win-cuda-?12[\d.]*-x64\.zip$", true), (r"^cudart-sd-bin-win-cu(da-?)?12[\d.]*-x64\.zip$", false)],
-        "northstar" => vec![(r"^northstar-studio-v[\w.-]+\.zip$", true), (r"^SHA256SUMS\.txt$", true)],
+        "northstar" => vec![(r"^northstar-(update|studio)-v[\w.-]+\.zip$", true), (r"^SHA256SUMS\.txt$", true)],
         _ => Vec::new(),
     }
 }
