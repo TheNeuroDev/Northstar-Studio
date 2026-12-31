@@ -1,4 +1,4 @@
-# Studio > Clip: a YouTube link or an uploaded video in, captioned short clips out (dot-sourced by gateway.ps1).
+# Studio > Clip: an uploaded video in, captioned short clips out (dot-sourced by gateway.ps1).
 #
 # Runs autoclip (github.com/artbyjazi/autoclip, MIT; installed by tools\setup-clip.ps1 into C:\Northstar\Engine\clip) through
 # tools\clip_run.py, which writes its progress to a JSON file this script polls. autoclip transcribes with
@@ -8,8 +8,8 @@
 #
 #   POST /gw/clip/upload?name=<file name>  raw body (a video file, <= 4 GB) -> {upload, bytes}
 #   POST /gw/clip/discard {upload}                                  drops an upload that was never clipped
-#   POST /gw/clip         {url | upload, count, style, ratio} -> {task}   needs the chat model loaded (engine llm)
-#                         url: a YouTube link (other videos: upload them)
+#   POST /gw/clip         {upload, count, style, ratio} -> {task}   needs the chat model loaded (engine llm)
+#                         {url}: links were removed 2026-12-30, an old page gets a 400 that says so
 #   POST /gw/clip/cancel  {task}                                    stops the job at its next check
 # One clip job at a time. Logs: C:\Northstar\Engine\logs\clip-<task>.log; autoclip's own files: C:\Northstar\Engine\clip\home.
 # Uploads land in C:\Northstar\Engine\clip\uploads\<id>\<name>. The job moves the file into autoclip's media store and deletes
@@ -76,13 +76,13 @@ $ClipUploadScript = {
     } catch {} finally { try { $res.Close() } catch {} }
 }
 # A clip job left running by the last gateway (restart or crash) has no task to report to and holds the GPU and its
-# folders: end it (with its yt-dlp / ffmpeg children) before the cleanup below.
+# folders: end it (with its ffmpeg children) before the cleanup below.
 $orphans = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='cmd.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*clip_run.py*' })
 foreach ($p in $orphans) { & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null; Log "clip: ended a job left over from before the restart ($($p.Name) pid $($p.ProcessId))" }
 if ($orphans.Count) { Start-Sleep -Seconds 1 }   # let Windows release its files
 Clip-PruneUploads 0   # nothing survives a gateway restart, so no upload is waiting on a job
 # Leftovers of older jobs (from before jobs cleaned up after themselves, or a job killed by a restart): no job
-# runs at gateway start, so autoclip's downloads, work and export folders and old status files can all go.
+# runs at gateway start, so autoclip's video, work and export folders and old status files can all go.
 foreach ($sub in 'media', 'work', 'exports') {
     foreach ($d in @(Get-ChildItem -LiteralPath "$ClipDir\home\$sub" -Directory -ErrorAction SilentlyContinue)) {
         try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop; Log "clip: removed old $sub\$($d.Name)" } catch {}
@@ -101,20 +101,18 @@ function Clip-HasWhisper {
 }
 function Clip-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'clip' -and $t.status -eq 'running') { return $t } }; return $null }
 
-# $file: an uploaded video (its upload folder is $upload), or $null for a YouTube link in $url.
-function Start-Clip($url, $count, $style, $ratio, $file, $upload, [int]$lenMin = 0, [int]$lenMax = 0) {
-    $title = if ($file) { [IO.Path]::GetFileNameWithoutExtension($file) } else { $url }
-    $t = New-Task 'clip' @{ url = $(if ($file) { '' } else { $url }); prompt = $title; count = $count; status_file = "$ClipDir\home\status-PENDING.json"; pct = 0.0; entries = @(); proc = $null; cancelAt = $null; upload = $upload }
+# $file: the uploaded video; $upload: its upload folder.
+function Start-Clip($count, $style, $ratio, $file, $upload, [int]$lenMin = 0, [int]$lenMax = 0) {
+    $t = New-Task 'clip' @{ prompt = [IO.Path]::GetFileNameWithoutExtension($file); count = $count; status_file = "$ClipDir\home\status-PENDING.json"; pct = 0.0; entries = @(); proc = $null; cancelAt = $null; upload = $upload }
     $t.status_file = "$ClipDir\home\status-$($t.id).json"
     $t.log = "$LogDir\clip-$($t.id).log"
-    if ($file) { $t.stage = 'prepare'; $t.progress = 'Reading your video' } else { $t.stage = 'download'; $t.progress = 'Fetching the video' }
+    $t.stage = 'prepare'; $t.progress = 'Reading your video'
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = "$env:SystemRoot\System32\cmd.exe"
-    # The link travels in an environment variable, not on the command line: no quoting or cmd.exe expansion.
+    # The file's path travels in an environment variable, not on the command line: no quoting or cmd.exe expansion.
     $psi.Arguments = "/d /c `"`"$ClipPy`" -I -u -X utf8 `"$ClipRun`" --status `"$($t.status_file)`" --count $count --style $style --ratio $ratio$(if ($lenMax) { " --min $lenMin --max $lenMax" }) >`"$($t.log)`" 2>&1`""
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $ClipDir
-    $psi.EnvironmentVariables['NORTHSTAR_CLIP_SOURCE'] = $(if ($file) { $file } else { $url })
-    if ($file) { $psi.EnvironmentVariables['NORTHSTAR_CLIP_UPLOAD'] = '1' }   # clip_run.py moves it in and deletes it after
+    $psi.EnvironmentVariables['NORTHSTAR_CLIP_SOURCE'] = $file   # clip_run.py moves it in and deletes it after
     $psi.EnvironmentVariables['AUTOCLIP_HOME'] = "$ClipDir\home"
     $psi.EnvironmentVariables['HF_HOME'] = "$ClipDir\hf"
     $psi.EnvironmentVariables['HF_HUB_DISABLE_TELEMETRY'] = '1'
@@ -125,7 +123,7 @@ function Start-Clip($url, $count, $style, $ratio, $file, $upload, [int]$lenMin =
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $psi.EnvironmentVariables['PATH'] = "$ClipFf;$ClipDir\.venv\Scripts;" + $psi.EnvironmentVariables['PATH']
     $t.proc = [Diagnostics.Process]::Start($psi)
-    Log "clip $($t.id) started: $(if ($file) { "upload $(Split-Path -Leaf $file)" } else { $url }) ($count clips, $style, $ratio$(if ($lenMax) { ", $lenMin-$lenMax s" }))"
+    Log "clip $($t.id) started: upload $(Split-Path -Leaf $file) ($count clips, $style, $ratio$(if ($lenMax) { ", $lenMin-$lenMax s" }))"
     return $t
 }
 
@@ -160,7 +158,7 @@ function Clip-Save($t, $s) {
         $title = ([string]$c['title']).Trim(); if (-not $title) { $title = "Clip $i" }
         $entry = [ordered]@{
             id = (NewId 'clip'); job = $t.id; kind = 'video'; mode = 'clip'; file = $rel; thumb = $thumbRel; mime = 'video/mp4'
-            prompt = $title; hook = [string]$c['hook']; source = [string]$s['title']; url = [string]$t.url
+            prompt = $title; hook = [string]$c['hook']; source = [string]$s['title']
             why = [string]$c['why']; said = [string]$c['said']   # for the page's "Instructions for AI" box
             rank = $i; score = [int]$c['score']; start = [double]$c['start']
             width = $p.w; height = $p.h; duration = [Math]::Round($p.dur, 2); fps = 30; ratio = [string]$s['ratio']
@@ -262,18 +260,11 @@ function Handle-Clip($ctx, $m, $path) {
     }
     if ($m -eq 'POST' -and $path -eq '/gw/clip') {
         $data = Read-Json $ctx
+        if (-not $data['upload']) { Send-Json $ctx 400 @{ error = $(if ($data['url']) { 'Clip no longer takes links. Save the video to your device, reload this page, then upload it.' } else { 'Upload a video first.' }) }; return $true }
         if (-not (Clip-Installed)) { Send-Json $ctx 409 @{ error = "The clip engine is not installed. Run $Root\tools\setup-clip.ps1 on your computer." }; return $true }
-        $file = $null; $upDir = $null
-        if ($data['upload']) {
-            $upDir = Clip-UploadDir ([string]$data['upload'])
-            if ($upDir) { $file = @(Get-ChildItem -LiteralPath $upDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in $ClipVideoExt } | Select-Object -First 1 | ForEach-Object { $_.FullName })[0] }
-            if (-not $file) { Send-Json $ctx 404 @{ error = 'That upload is gone (uploads are kept for 6 hours). Choose the video again.' }; return $true }
-        }
-        $url = ([string]$data['url']).Trim()
-        # YouTube links only; any other video is downloaded by hand and uploaded (share links removed 2026-12-10).
-        if (-not $file -and ($url.Length -gt 400 -or $url -notmatch '^https://(www\.|m\.|music\.)?(youtube\.com/(watch\?|shorts/|live/)|youtu\.be/)[\w\-?=&%.#/]+$')) {
-            Send-Json $ctx 400 @{ error = 'Paste a YouTube video link, or download the video and use Upload a video.' }; return $true
-        }
+        $file = $null; $upDir = Clip-UploadDir ([string]$data['upload'])
+        if ($upDir) { $file = @(Get-ChildItem -LiteralPath $upDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in $ClipVideoExt } | Select-Object -First 1 | ForEach-Object { $_.FullName })[0] }
+        if (-not $file) { Send-Json $ctx 404 @{ error = 'That upload is gone (uploads are kept for 6 hours). Choose the video again.' }; return $true }
         if (Clip-Running) { Send-Json $ctx 409 @{ error = 'A clip job is already running. Wait for it to finish, or cancel it.' }; return $true }
         if (-not (Engine-Ready 'llm')) { Send-Json $ctx 409 @{ error = 'needs-llm' }; return $true }
         if ($EngineRoom -and -not (Inside-Hold 'clip' 'llm')) { Send-Json $ctx 409 @{ error = $InsideBusy }; return $true }
@@ -286,7 +277,7 @@ function Handle-Clip($ctx, $m, $path) {
             $lenMin = [Math]::Max(5, [Math]::Min(150, [int]$data['min']))
             $lenMax = [Math]::Max($lenMin + 5, [Math]::Min(180, [int]$data['max']))
         }
-        $t = Start-Clip $url $count $style $ratio $file $upDir $lenMin $lenMax
+        $t = Start-Clip $count $style $ratio $file $upDir $lenMin $lenMax
         Send-Json $ctx 202 @{ task = $t.id }; return $true
     }
     if ($m -eq 'POST' -and $path -eq '/gw/clip/cancel') {
