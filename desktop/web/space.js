@@ -7,7 +7,7 @@
 // Runs before every other script (index.html). Map: AGENTS.md "Code map". Test: tests\page_start_e2e.js.
 //
 //   const space = Space(canvas, haze, { color, on }); on(event): 'arrive' = the page may come in now, 'rest' = everything has settled
-//   space.open({ motion, kind })                     motion: full | calm | off, kind: fresh | back
+//   space.open({ motion, kind })                     motion: full | calm | off
 //   space.progress(p)                                p 0 to 1, only ever the real progress. While it is not known, call nothing: you glide on, the star waits
 //   space.ready()  space.fail()  space.retry()  space.skip()  space.look(x)
 'use strict';
@@ -22,8 +22,10 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
   const seeded = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
   /* ---------------- timings, in milliseconds ---------------- */
-  // reach: the last stretch, longer when loading was so quick that the star is still far. flash: up and a breath at the top; it falls while the star already leaves.
-  const T = { reach: [340, 950], up: 100, top: 40, fall: 210, away: 1150, pageComes: 520, back: 200, backPage: 140, backAway: 560, quick: 300, calm: 460 };
+  // One entrance for every load, and nothing guesses how long that takes. first: the least you see of the space. reach: the last stretch to the star, from
+  // wherever you are: a little longer from far away. up and top: the flash, a sharp start and a moment to see it. fall: its rays go out while the star
+  // already leaves. From the flash on every opening takes the same time.
+  const T = { first: 120, reach: [340, 480], up: 100, top: 540, fall: 210, away: 1150, pageComes: 520, quick: 300, calm: 460 };
   const FLASH = 1.25;                                                             // how much bigger the star gets, at most
 
   /* ---------------- the north star's own shape (24 by 24 box, middle at 12,11) ---------------- */
@@ -42,7 +44,7 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
   const CLOUDS = [[.2, -.3, .3, .8, 1], [1.7, .4, .55, .95, 2], [.95, .55, .8, 1.05, 1], [1.3, -.5, .95, 1.1, 2], [.6, .05, .62, .75, 2]].map(([x, y, z, r, c]) => ({ x, y, z, r, c }));
 
   let w = 0, h = 0, cx = 0, cy = 0, S = 1, scale = 1, paint = null, motion = 'full';
-  let phase = 'rest', at = 0, age = 0, target = 0, shown = 0, start = 0, isReady = false, hurry = false, kind = 'fresh', told = true, stopped = false, off = T.quick;
+  let phase = 'rest', at = 0, age = 0, target = 0, shown = 0, start = 0, pace = 0, isReady = false, hurry = false, told = true, stopped = false, off = T.quick;
   let flow = 1, float = 0, skyA = 0;                                              // flow: 1 gliding, 0 standing still after a failure. float: how much you drift from side to side
   const cam = { x: 0, z: 0, vx: 0, vz: 0, to: 0 };
   let star = { ...POINT }, from = star, timer = 0, last = 0;
@@ -127,40 +129,39 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
 
   /* ---------------- time ---------------- */
   const enter = p => { phase = p; at = 0; from = { ...star }; start = shown; };
+  // From where you are and as fast as you already go, to standing at the star: no hitch between gliding and arriving.
+  const land = (t, ms) => { const v = Math.min(pace * ms, 3 * (1 - start)); return start + v * t * (1 - t) ** 2 + (1 - start) * t * t * (3 - 2 * t); };
   const tell = () => { if (!told) { told = true; on('arrive', phase); } };
   // While it loads: the nearer the star, the further the loading.
   function loading() {
     if (motion === 'off') return { r: FULL, white: 0, light: .8, a: 1, ray: 0 };
     const breath = Math.sin(age / 640) * flow, up = soft(0, 700, age), dim = mix(.5, 1, flow), p = shown;
     if (motion === 'calm') return { r: FULL, white: 0, light: (.62 + .3 * p + .12 * breath) * dim, a: up * mix(.6, 1, p) * mix(.75, 1, flow), ray: 0 };
-    if (kind === 'back') return { r: 15, white: 0, light: .9, a: soft(0, 140, age), ray: 0 };
-    return { r: FULL / (1 + 13 * (1 - p) ** 1.7), white: .3 * (1 - p) ** 2, light: mix(.8, 1, p) * (1 + .08 * breath) * dim, a: up * dim, ray: 0 };
+    return { r: FULL / (1 + 13 * (1 - p) ** 1.7), white: .3 * (1 - p) ** 2, light: mix(.8, 1, p) * (1 + .08 * breath) * dim, a: Math.max(up, soft(.5, .9, p)) * dim, ray: 0 };
   }
   function toPoint(t) { const e = glide(t); return { r: from.r * (POINT.r / from.r) ** e, white: mix(from.white, 1, e), light: mix(from.light, POINT.light, e), a: mix(from.a, POINT.a, soft(.55, 1, t)), ray: 0 }; }
   function step(dt) {
     at += dt; age += dt; const full = motion === 'full';
     skyA = near(skyA, bright(), dt, phase === 'rest' ? 700 : 420); flow = near(flow, stopped ? 0 : 1, dt, 420); float = near(float, full && phase !== 'rest' ? flow : 0, dt, phase === 'rest' ? 500 : 900);
     if (phase === 'load') {
-      shown = near(shown, target, dt, 420); star = loading();
-      if (isReady && age > (kind === 'back' ? 160 : 360)) { if (!full) { enter('calm'); if (motion === 'off') at = T.calm; } else enter(hurry ? 'quick' : kind === 'back' ? 'back' : 'reach'); }
+      const was = shown; shown = near(shown, target, dt, 420); pace = near(pace, (shown - was) / dt, dt, 90); star = loading();
+      if (isReady && age > (full ? T.first : 360)) { if (!full) { enter('calm'); if (motion === 'off') at = T.calm; } else enter(hurry ? 'quick' : 'reach'); }
     } else if (phase === 'reach') {                                               // the rest of the way, without a jump
-      const t = clamp(at / mix(...T.reach, 1 - start)); shown = mix(start, 1, glide(t)); star = loading(); if (t >= 1) enter('flash');
+      const ms = mix(...T.reach, 1 - start), t = clamp(at / ms); shown = land(t, ms); star = loading(); if (t >= 1) enter('flash');
     }
-    if (phase === 'flash') {                                                      // the glint on a tooth: up in a tenth of a second, once
-      const t = clamp(at / T.up), e = 1 - (1 - t) ** 3; star = { r: from.r * mix(1, FLASH, e), white: e, light: mix(from.light, 1.3, e), a: 1, ray: e };
+    if (phase === 'flash') {                                                      // the glint on a tooth: up in a tenth of a second, once, and long enough to see
+      const t = clamp(at / T.up), e = 1 - (1 - t) ** 3, on = clamp((at - T.up) / T.top), live = Math.sin(Math.PI * on);   // there at once; then the rays reach a little further and back, so it is never a still picture
+      star = { r: from.r * mix(1, FLASH, e), white: e, light: mix(from.light, 1.24 + .1 * live, e), a: 1, ray: e * (.86 + .14 * live) };
       if (at >= T.up + T.top) { off = T.away; enter('away'); }
     } else if (phase === 'away') {                                                // back into space at once; the rays go out on the way
       const fall = 1 - clamp(at / T.fall); star = { ...toPoint(at / T.away), ray: fall * fall * from.ray }; if (at >= T.pageComes) tell(); if (at >= T.away) enter('rest');
-    } else if (phase === 'back') {
-      const t = soft(0, T.back, at); star = { ...from, a: Math.max(from.a, .85), white: .6 * t, r: from.r * (1 + .15 * t) };
-      if (at >= T.backPage) tell(); if (at >= T.back) { off = T.backAway; enter('quick'); }
     } else if (phase === 'quick') { star = { ...toPoint(at / off), ray: from.ray * clamp(1 - at / 90) }; tell(); if (at >= off) enter('rest'); }
     else if (phase === 'calm') {                                                  // no flash: the big star fades while the page does the opposite
       const t = clamp(at / T.calm); star = t < .5 ? { ...from, a: from.a * (1 - soft(0, .5, t)) } : { ...POINT, a: POINT.a * soft(.5, 1, t) }; if (t > .2) tell(); if (t >= 1) enter('rest');
     }
     if (phase === 'rest') { star = { ...POINT }; tell(); }
     // the camera: a slow start, a steady glide, then with the star into the distance, and a long, soft stop while the page comes
-    const speed = !full || phase === 'rest' ? 0 : phase === 'away' ? .25 : phase === 'quick' || phase === 'back' ? .16 : (.042 + .03 * shown) * flow;
+    const speed = !full || phase === 'rest' ? 0 : phase === 'away' ? .25 : phase === 'quick' ? .16 : (.042 + .03 * shown) * flow;
     cam.vz = near(cam.vz, speed, dt, phase === 'rest' ? 620 : phase === 'load' ? 1100 : 300); cam.z += cam.vz * dt / 1000;
     if (full) { const k = 6.4, d = cam.x - cam.to, n = (cam.vx + k * d) * dt / 1000, e = Math.exp(-k * dt / 1000); cam.x = cam.to + (d + n) * e; cam.vx = (cam.vx - k * n) * e; } else { cam.x = cam.to; cam.vx = 0; }
   }
@@ -180,13 +181,13 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
   recolor(color); addEventListener('resize', fit);
   return {
     open(o) {
-      motion = o.motion || motion; kind = o.kind || 'fresh'; phase = 'load'; at = age = target = shown = 0; isReady = hurry = stopped = told = false; flow = 1; off = T.quick; if (kind !== 'back') { skyA = motion === 'off' ? 1 : Math.min(skyA, .2); cam.vz = 0; }
+      motion = o.motion || motion; phase = 'load'; at = age = target = shown = 0; isReady = hurry = stopped = told = false; flow = 1; off = T.quick; skyA = motion === 'off' ? 1 : Math.min(skyA, .2); cam.vz = 0;
       Object.assign(stats, { gaps: [], draw: 0, drawn: 0 }); star = loading(); fit(); wake();
     },
     progress(p) { target = clamp(Math.max(target, p)); if (motion !== 'off') wake(); },
     ready() { isReady = true; target = 1; wake(); },
     fail() { stopped = true; wake(); }, retry() { stopped = false; wake(); },
-    skip() { hurry = true; if (['reach', 'flash', 'away', 'back'].includes(phase)) enter('quick'); wake(); return phase; },
+    skip() { hurry = true; if (['reach', 'flash', 'away'].includes(phase)) enter('quick'); wake(); return phase; },
     look(x) { cam.to = x * .2; wake(); },
     motion(m) { motion = m; wake(); }, color(c) { recolor(c); draw(); }, fit,
     get phase() { return phase; }, get center() { return [cx, cy]; }, get moving() { return !!timer; }, get star() { return { ...star }; }, stats, step, draw, T,
@@ -201,7 +202,6 @@ const Entrance = (() => {
   const less = matchMedia('(prefers-reduced-motion: reduce)'), motion = () => root.dataset.motion || (less.matches ? 'calm' : 'full');
   const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, QUIET = 15000;   // QUIET: this long without a file, and the page isn't coming
   let sky = null, started = false, failed = false, inside = false, done = null, got = 0, heard = performance.now();
-  const seen = { get() { try { return sessionStorage.getItem('northstar.open'); } catch { return null; } }, set() { try { sessionStorage.setItem('northstar.open', '1'); } catch {} } };
 
   // Its text fades when it changes. What is being installed (the gateway puts it there) stays: that takes longest.
   function say(text) { if (line.textContent === text) return; line.classList.add('turn'); setTimeout(() => { line.textContent = text; line.classList.remove('turn'); }, 150); }
@@ -234,7 +234,7 @@ const Entrance = (() => {
     });
   }
   function arrive(phase) {
-    if (inside) return; inside = true; seen.set(); splash.classList.add('done'); removeEventListener('pointerdown', skip, true); removeEventListener('keydown', skip, true);
+    if (inside) return; inside = true; splash.classList.add('done'); removeEventListener('pointerdown', skip, true); removeEventListener('keydown', skip, true);
     try { come(phase !== 'away'); } catch {}   // an old browser: the page is simply there
     done();
   }
@@ -243,7 +243,7 @@ const Entrance = (() => {
 
   try {
     sky = Space(document.getElementById('sky'), document.getElementById('haze'), { color: root.style.getPropertyValue('--accent').trim(), on: (e, phase) => { if (e === 'arrive') arrive(phase); else moves(false); } });
-    moves(true); sky.open({ motion: motion(), kind: seen.get() ? 'back' : 'fresh' }); splash.classList.add('drawn', motion());
+    moves(true); sky.open({ motion: motion() }); splash.classList.add('drawn', motion());
   } catch (e) { sky = null; console.error('The space could not be drawn', e); }
   // A press or a key opens the page without the flash, as soon as it is there.
   function skip(e) { if (!sky || failed || e.target.closest && e.target.closest('button') || e.type === 'keydown' && (e.key === 'Tab' || e.key === 'Shift' || e.metaKey || e.ctrlKey || e.altKey)) return; sky.skip(); }

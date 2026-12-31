@@ -45,7 +45,7 @@ const check = (ok, msg) => { runs++; if (!ok) fails++; console.log((ok ? 'ok   '
   const open = async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: 'dark' });
     await ctx.route('**/*', gateway);
-    const page = await ctx.newPage(); page.errs = [];
+    const page = await require('./arrive')(ctx.newPage()); page.errs = [];
     page.on('pageerror', e => page.errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => typeof S !== 'undefined' && !!S.st);
     return page;

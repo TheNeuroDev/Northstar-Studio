@@ -70,7 +70,7 @@ const fake = async route => {
       reset();
       const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
       await ctx.route('**/*', fake);
-      const page = await ctx.newPage(); const errs = [];
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
       page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
       const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-settings-${sz}-${tag}.png`) }); };
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
@@ -131,7 +131,7 @@ const fake = async route => {
     for (const [sz, dev] of Object.entries({ desktop: { viewport: { width: 1366, height: 860 } }, phone: { ...devices['iPhone 13'] } })) {
       reset();
       const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.route('**/*', fake);
-      const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
+      const page = await require('./arrive')(ctx.newPage()), errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
       const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-settings-${sz}-${tag}.png`) }); };
       const start = async () => { await page.goto(ORIGIN + '/?' + Math.random() + '#code', { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#codeSettings', { timeout: 10000 }); await page.waitForTimeout(1200); asked = []; };
       const sees = async ids => (await Promise.all(ids.map(async i => await page.isVisible(i) ? i : ''))).filter(Boolean).join(' ');
