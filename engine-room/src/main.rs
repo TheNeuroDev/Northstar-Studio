@@ -20,6 +20,7 @@ mod files;
 mod gateway;
 mod live;
 mod log;
+mod manage;
 mod models;
 mod page;
 mod pass;
@@ -59,6 +60,7 @@ pub struct Door {
     shelf: models::files::Shelf,
     /// What changes by itself, for every open page.
     pub live: Arc<live::Live>,
+    manage: manage::Manage,
 }
 pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
 
@@ -118,6 +120,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
     if models::files::mine(door, &path) { return models::files::serve(door, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
+    if manage::mine(door, &path) { return manage::serve(door, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
     if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
     if path == "/api/v1/frame" && method == Method::POST {
@@ -324,7 +327,7 @@ async fn run(a: Args) -> Result<(), String> {
     };
     let finder = fetch.as_ref().zip(engines.as_ref()).map(|(f, e)| Arc::new(models::routes::finder(&settings.root, f.net.clone(), &e.card)));
     let door = Arc::new(Door {
-        data, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(),
+        data, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(), manage: manage::Manage::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });

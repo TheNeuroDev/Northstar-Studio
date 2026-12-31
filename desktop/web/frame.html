@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <!-- The head of index.html, up to its closing mark: page.rs puts it here, so there is one of it. -->
-<script type="importmap">{ "imports": { "kit": "/frame-kit.js", "live": "/frame-live.js", "say": "/frame-say.js", "activity": "/frame-activity.js", "look": "/frame-look.js" } }</script>
+<script type="importmap">{ "imports": { "kit": "/frame-kit.js", "live": "/frame-live.js", "say": "/frame-say.js", "activity": "/frame-activity.js", "look": "/frame-look.js",
+  "manage": "/manage.js", "manage-kit": "/manage-kit.js", "manage-features": "/manage-features.js", "manage-models": "/manage-models.js", "manage-storage": "/manage-storage.js", "manage-here": "/manage-here.js" } }</script>
 </head>
 <body>
 <div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
@@ -10,6 +11,7 @@
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/look.css">
 <link rel="stylesheet" href="/frame.css">
+<link rel="stylesheet" href="/manage.css" media="not all" id="manageCss">
 
 <div class="frame" id="frame">
   <header class="bar" id="bar">

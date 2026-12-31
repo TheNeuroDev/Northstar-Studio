@@ -14,14 +14,35 @@ let shows = { view: '', part: '', title: '', menu: false, tabs: [], tab: '', act
 /* ---------------- sections ---------------- */
 const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Manage' };
 const nav = [...$('#sections').querySelectorAll('button')];
-export function go(where, { back = false } = {}) {
+export function go(where, { back = false, today = false, ...o } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
   for (const o of [...over].reverse()) o.close();
+  if (OWN[where] && !today) { const was = mine; enter(where, o); if (!back && was !== where) note(where); return; }
+  leave();
   if (!api) return void missing();
   const again = steps && steps.at === where;
   api.show(where);
   if (!back && !again && where !== 'manage') note(where);   // Manage is a window over the section you are in
 }
+
+/* ---------------- sections that the frame draws itself ---------------- */
+// Today's page inside goes on under them: what plays or is made there doesn't stop. A section is a module whose default export is
+// make(box, { go, today }) -> { show(o), hide() } (today(f): f gets the page inside, which shows from then on); it is fetched when you open it for the first time. page.rs says which are new.
+const OWN = { ...(root.dataset.manage && { manage: () => import('manage') }) };
+const made = {}; let mine = '';   // the one that shows in place of the page inside, or ''
+function enter(where, o = {}) {
+  if (mine && mine !== where) made[mine].now?.hide?.();
+  mine = where; let s = made[where];
+  if (!s) {
+    s = made[where] = { box: el('section', 'own'), now: null, o }; s.box.id = 'own-' + where; s.box.tabIndex = -1; s.box.setAttribute('aria-label', NAMES[where]); page.append(s.box);
+    OWN[where]().then(async m => { s.now = await m.default(s.box, { go, today: f => { leave(); if (api) f(api); } }); if (mine === where) s.now.show?.(s.o); }).catch(e => {
+      console.error(e); s.box.replaceChildren(cover(`${NAMES[where]} didn't open`, 'Try it once more. Everything else still works.', button('btn main', 'Try again', () => { s.box.remove(); delete made[where]; if (mine === where) enter(where, s.o); }))); });
+  } else if (s.now) s.now.show?.(o); else s.o = o;
+  for (const k in made) made[k].box.hidden = k !== where;
+  page.classList.add('has-own'); draw(); settle();
+}
+function leave() { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); draw(); }
+
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);
 
@@ -39,26 +60,29 @@ function missing(is = true) {
 window.NorthstarFrame = {
   hello(a) { api = a; missing(false); if (keep && keep.controller) keep.controller.postMessage('right?'); look.pass(a); if (live.status) a.status(live.status); },
   ready() { ready(); },
-  tell(o) { shows = { ...shows, ...o }; draw(); settle(); },
+  // The page inside went somewhere by itself (you opened a result from Activity): then that is what you want to see.
+  tell(o) { const was = shows; shows = { ...shows, ...o }; if (mine && was.view && (shows.view !== was.view || shows.part && shows.part !== was.part)) leave(); draw(); settle(); },
+  open: (where, o) => OWN[where] ? (go(where, o), true) : false,
   // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
   hear(subject, f) { const now = () => { const v = live[subject]; if (v != null) f(v); }; now(); return live.on(kind => { if (kind === subject) now(); }); },
   say, status: () => live.up === true && live.status, fly: activity.fly, hint: look.hint, settings: () => look.open(),
 };
 function draw() {
-  const at = shows.part || shows.view, title = shows.title || NAMES[at] || 'Northstar';
-  document.body.dataset.at = at; document.title = shows.title && shows.title !== NAMES[at] ? `${shows.title} · Northstar` : 'Northstar';
+  const s = mine ? { ...shows, view: mine, part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false } : shows;
+  const at = s.part || s.view, title = s.title || NAMES[at] || 'Northstar';
+  document.body.dataset.at = at; document.title = s.title && s.title !== NAMES[at] ? `${s.title} · Northstar` : 'Northstar';
   for (const b of nav) { if (b.dataset.go === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   $('#where').textContent = title;
-  $('#menuBtn').hidden = !shows.menu;
-  const more = shows.acts.length > 0; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
+  $('#menuBtn').hidden = !s.menu;
+  const more = s.acts.length > 0; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
   if (up && (shows.part === 'manage') !== store.get('manage', false)) store.set('manage', shows.part === 'manage');
-  drawTabs(); drawActs();
-  frame.classList.toggle('whole', !!shows.full);
+  drawTabs(s); drawActs(s);
+  frame.classList.toggle('whole', !!s.full);
   if (at) look.hint(at);
 }
 // Tabs of the page inside (Studio's modes, a Code project's views), here so that they take no row of their own.
 let tabsAre = '';
-function drawTabs() {
+function drawTabs(shows) {
   const box = $('#tabs'), is = shows.tabs.map(t => t.k + t.l).join('|');
   box.hidden = !shows.tabs.length; frame.classList.toggle('has-tabs', !box.hidden);
   if (is !== tabsAre) {
@@ -73,7 +97,7 @@ function drawTabs() {
 }
 arrows($('#tabs'), () => [...$('#tabs').children], true);
 let actsAre = '';
-function drawActs() {
+function drawActs(shows) {
   const is = shows.acts.map(a => a.k + a.l).join('|'); if (is === actsAre) return; actsAre = is;
   $('#acts').replaceChildren(...shows.acts.map(a => { const b = button('ib', '', () => api.act(a.k), a.i); b.title = a.l; b.setAttribute('aria-label', a.l); return b; }));
 }
@@ -92,7 +116,7 @@ $('#menuBtn').onclick = () => api?.menu();
 // st.n: how many were open at this step. It is set right a moment later, when a window has opened or closed for good.
 // st.i: its number, counted from the first,, so that Back is told from Forward.
 let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
-const open = () => over.length + (shows.over || 0), here = () => shows.part === 'gallery' ? 'gallery' : shows.view;   // Manage is a window over a section
+const open = () => over.length + (mine ? 0 : shows.over || 0), here = () => mine || (shows.part === 'gallery' ? 'gallery' : shows.view);   // Manage is a window over a section
 function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); long = history.length; }
 function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
 heard.addEventListener('over', () => settle());
@@ -116,7 +140,7 @@ addEventListener('popstate', e => {
   const was = steps, own = moving; clearTimeout(moving); moving = 0;
   steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[location.hash.slice(1)] ? location.hash.slice(1) : shows.view, n: 0 }) };
   if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
-  if (open() > steps.n) { for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else api?.back(); } }
+  if (open() > steps.n) { for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else if (!mine) api?.back(); } }
   else if (NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
   else if (was && steps.i < was.i && steps.i > 0 && performance.now() - gaveUp > 3000) return history.back();   // an empty step: a press on Back never does nothing
   settle();
@@ -155,14 +179,14 @@ function ready(anyway) {
   if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const m = performance.mark('northstar-ready'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight}`); }));   // tests\measure.js
 }
 look.start(() => api);
-activity.start({ go, act: k => api?.act(k), inside: () => api });
+activity.start({ go, act: k => { leave(); api?.act(k); }, inside: () => api });
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {
-  const asked = location.hash.slice(1), below = asked === 'gallery' ? 'studio' : asked;   // to the page inside the gallery is a part of Studio
+  const asked = location.hash.slice(1), below = asked === 'gallery' ? 'studio' : OWN[asked] ? '' : asked;   // to the page inside the gallery is a part of Studio
   // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
   if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('ready', () => go('manage'), { once: true });
-  if (asked === 'gallery') heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
+  if (asked === 'gallery' || OWN[asked]) heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
   if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
   old.src = '/?inside=1#' + (below || (UI.setup ? '' : store.get('at', ''))); page.append(old);

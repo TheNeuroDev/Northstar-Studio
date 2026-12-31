@@ -1,0 +1,16 @@
+// The made-up computer behind the new Manage (frame_fake.js asks it for everything under /api/v1/manage). Each section has a file of its
+// own in tests\manage_fake\: exports.start = (G, tell) -> { '<path>': (body, post, url) => value or [code, value] }. G.m is what a test may
+// change, works what the page hears as "manage" while something goes on.
+const fs = require('fs'), path = require('path'), DIR = path.join(__dirname, 'manage_fake');
+exports.start = (G, tell) => {
+  G.m = { here: true, own: true, works: {} }; const all = { '': () => ({ version: '1.0.0-test', commit: 'abc1234', name: 'TEST-PC', here: G.m.here, own: G.m.own }) };
+  for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.js')).sort()) Object.assign(all, require(path.join(DIR, f)).start(G, tell));
+  return {
+    get works() { return G.m.works; },
+    async answer(p, b, post, u) {
+      if (post && !G.m.own) return [403, { error: 'Only the owner of this computer can change that, here or on a device with the same Tailscale account.' }];
+      const k = p.replace(/^\//, ''), f = all[k]; if (!f) return [404, { error: 'not found' }];
+      const r = await f(b, post, u); return Array.isArray(r) && typeof r[0] === 'number' ? r : [200, r];
+    },
+  };
+};

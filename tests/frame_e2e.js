@@ -370,11 +370,12 @@ const PARTS = {
     }, { look: { hints: false } });
   },
 };
-module.exports = { PARTS, part, go, wait, say, PHONE, WIDE, HALF };
-
-if (require.main === module) (async () => {
-  try { browser = await chromium.launch({ channel: 'msedge' }); } catch { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); }
-  const todo = only.length ? only : ['sizes', ...Object.keys(PARTS).filter(k => k !== 'sizes')];   // two at a time
+// For the tests of the frame's own sections (manage_*_e2e.js): their parts, two at a time, with the same helpers. order: what goes first.
+async function run(PARTS, first = []) {
+  try { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'msedge' }); } catch { browser = await chromium.launch(); }
+  const todo = only.length ? only.filter(k => PARTS[k]) : [...first, ...Object.keys(PARTS).filter(k => !first.includes(k))];
   await Promise.all([0, 1].map(async () => { while (todo.length) await PARTS[todo.shift()](); }));
   await browser.close(); console.log(`\n${runs - fails} of ${runs} ok`); process.exit(fails ? 1 : 0);
-})();
+}
+module.exports = { PARTS, part, go, wait, say, run, PHONE, WIDE, HALF };
+if (require.main === module) run(PARTS, ['sizes']);

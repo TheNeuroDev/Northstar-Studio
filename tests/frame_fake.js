@@ -14,7 +14,8 @@ const TALK = [
   ['assistant', 'A lake is usually calmer than the coast.\n\n1. **Pick a small town** with a public beach.\n2. **Go midweek** if you can.\n3. **Book a room with a kitchen**, so you eat when you like.\n\nWant a packing list too?'],
   ['user', 'Yes, for two days.'], ['assistant', 'Two shirts, one warm layer, swimwear, a towel, sandals, sunscreen, a book and a charger.']].map(([role, text]) => ({ role, text }));
 const world = () => ({
-  frame: 'new', live: true, away: false, hang: false,
+  frame: 'new', manage: '', live: true,   // manage: 'new' = Manage is the frame's own (manage_fake.js answers for it)
+  away: false, hang: false,
   st: { engine: 'off', ready: false }, line: [], ended: [], stopped: false, down: [], free: 81 * GB, did: [], uses: [], debug: [], asks: 0, unload: [],
 });
 const TYPES = { js: 'text/javascript', css: 'text/css', html: 'text/html; charset=utf-8', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png' };
@@ -25,7 +26,8 @@ exports.start = async (port = 0) => {
   const status = () => { G.asks++; return { profile: null, image: 'off', llm: ['llm', 'code'].includes(G.st.engine), code: false, ws: true, chat_model: MODEL, code_model: MODEL, same_model: true, busy: G.line.length, switching: null, pending: 0, tasks: 0, saved: gallery.length,
     cost: { today_c: 19.8, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: true, queue: true, wish: null, holds: [], running: G.line.map(j => ({ id: j.id, kind: j.kind, state: j.state, title: j.title, mode: j.mode, body: j.body })),
     installed: { music: true, edit: true, upscale: true, video: true, voice: true, fast: true, slow: true, code: true, clip: true, cad: true, image: true }, ...G.st }; };
-  const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }) };
+  const manage = require('./manage_fake').start(G, () => say('manage'));
+  const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }), manage: () => manage.works };
   const write = (r, k) => r.write(`id: t-${++n}\nevent: ${k}\ndata: ${JSON.stringify(said[k]())}\n\n`);
   const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said)) write(r, x); };
   // G.v: another version of every script. G.late: so long the next frame.js takes. G.swFirst: runs before sw.js, to play a device whose store is full or broken.
@@ -33,7 +35,7 @@ exports.start = async (port = 0) => {
   const page = (name, choice) => {   // page.rs
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
-    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"`);
+    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.manage ? ` data-manage="${G.manage}"` : ''}`);
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     return (t + (G.mark || '') + (G.each ? `<!-- ${Math.random()} -->` : '')).replace('<script src="/gw/ui.js"></script>', `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
   };
@@ -61,6 +63,7 @@ exports.start = async (port = 0) => {
     }
     let body = ''; q.on('data', d => { body += d; }); q.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
+      if (p.startsWith('/api/v1/manage') && G.manage) { if (post) G.did.push([p, b]); return void Promise.resolve(manage.answer(p.slice(15), b, post, u)).then(([code, o]) => json(o, code)); }
       if (p === '/gw/debug') { G.debug.push(...(b.lines || [])); return json({ ok: true }); }
       if (p === '/gw/status') return json(status());
       if (p === '/api/v1/jobs') return json(said.jobs());
