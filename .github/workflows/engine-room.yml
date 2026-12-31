@@ -37,12 +37,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, exe: northstar.exe }
-          - { name: Mac, os: macos-latest, exe: northstar }
+          - { name: Windows, os: windows-latest, exe: northstar.exe, perl: 'C:\Strawberry\perl\bin\perl.exe' }
+          - { name: Mac, os: macos-latest, exe: northstar, perl: perl }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: never
+      OPENSSL_SRC_PERL: ${{ matrix.perl }}   # Git's own perl, first in a bash step on Windows, lacks parts that OpenSSL's build needs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
