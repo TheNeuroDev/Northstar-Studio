@@ -143,7 +143,7 @@ function Model-Names {
 }
 
 # What's on disk (download .done markers). Only changes after a download, so re-checked at most every 30 s.
-$InstalledCache = @{ at = [DateTime]::MinValue; value = $null }
+$InstalledCache = @{ at = [DateTime]::MinValue; value = $null; wall = '' }   # wall: why Code is off although its program is here
 function Installed {
     if (((Get-Date) - $InstalledCache.at).TotalSeconds -lt 30 -and $InstalledCache.value) { return $InstalledCache.value }
     $v = @{}
@@ -159,7 +159,10 @@ function Installed {
     $v['speech'] = [bool](Test-Path "$Root\audio\speech\.venv\Scripts\python.exe")   # Talk: hearing + the Kokoro voice (CPU)
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['voice_model'] = [bool](VoiceModel-Ready); $v['music_model'] = [bool](MusicModel-Ready)   # a model picked for the engine (gw\picker-audio.ps1)
+    # Code counts as here only with a wall that held: a setup that stopped half way must not look finished.
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
+    $InstalledCache.wall = if ($v['code']) { Get-WallProblem (Get-CodeSettings) } else { '' }
+    if ($InstalledCache.wall) { $v['code'] = $false }
     $v['clip'] = [bool](Clip-Installed); $v['clip_model'] = [bool](Clip-HasWhisper)   # Whisper, fetched by setup-clip.ps1
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
@@ -202,9 +205,11 @@ function Status {
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $(Sync-Gallery; $Gallery.Count); cost = (Energy-Brief)
         answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
+        audio = (Audio-Names)   # the voice and music models' names (gw\picker-audio.ps1)
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
         downloads = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.kind2 -ne 'llm' -and $_.status -eq 'running' }).Count   # Studio says "downloading" only while one is
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
+        code_wall = [string]$InstalledCache.wall   # why Code is off although its program is here (Installed, above)
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
         agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
     }

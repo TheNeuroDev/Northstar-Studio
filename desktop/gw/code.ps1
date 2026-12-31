@@ -215,7 +215,8 @@ function Oc-Send($method, $pathAndQuery, $body = $null) {
 }
 # OpenCode calls (Code chats, the session list in Settings) run here, on a work runspace: OpenCode can take a
 # while to answer, and on the main loop each call made every page wait (up to 2 s per call, one per project).
-#   $op: list | new | rename | delete | all.  $dir: the project folder ('all': $extra = the response to fill in).
+#   $op: list | new | rename | delete | all | remove.  $dir: the project folder ('all': $extra = the response to fill in;
+#   'remove': $dir = the project folders to delete, $extra = the ones refused so far).
 $OcWork = {
     param($ctx, $op, $dir, $id, $title, $codeUrl, $root, $logDir, $extra)
     Add-Type -AssemblyName System.Web.Extensions
@@ -242,7 +243,7 @@ $OcWork = {
             $r = $http.SendAsync($msg).Result
             $txt = $r.Content.ReadAsStringAsync().Result
             return @{ ok = [bool]$r.IsSuccessStatusCode; data = $(if ($txt) { try { $json.DeserializeObject($txt) } catch { $null } }) }
-        } catch { return @{ ok = $false; data = $null } }
+        } catch { return @{ ok = $false; data = $null; off = $_.Exception.GetBaseException() -is [Net.Sockets.SocketException] } }   # off: nothing listens there
     }
     # Every chat OpenCode keeps for one folder ($archived 'false' = not archived, '' = all), following its pages.
     $list = {
@@ -281,17 +282,106 @@ $OcWork = {
         [Array]::Sort($k, $a)
         return , $a
     }
+    # Before a project is deleted: '' when Code is not working in it and has been told to let go of it, else why not.
+    # Code keeps a project loaded for an hour after its last use and watches folders inside it (.git, .opencode), and
+    # Windows moves no folder while something inside it is held. Only this project is let go; work in others goes on.
+    $letGo = {
+        param($d)
+        $in = { param($p) ("$p".TrimEnd('\') + '\').StartsWith("$d\", [StringComparison]::OrdinalIgnoreCase) }
+        $act = & $oc 'GET' '/session/active' $null
+        if ($act.off) { return '' }
+        if (-not $act.ok) { return "Code isn't answering, so Northstar can't tell whether the agent is working in it. Try again in a moment." }
+        foreach ($id in @($act.data['data'].Keys)) {
+            $at = ''; try { $at = [string](& $oc 'GET' "/session/$id" $null).data['data']['location']['directory'] } catch {}
+            if (-not $at -or (& $in $at)) { return 'The agent is working in it right now. Let it finish or stop it, then delete it.' }
+        }
+        foreach ($x in @((& $oc 'GET' '/debug/location' $null).data)) {
+            if ($x -and (& $in $x['directory'])) { [void](& $oc 'DELETE' "/debug/location?location%5Bdirectory%5D=$([Uri]::EscapeDataString([string]$x['directory']))" $null) }
+        }
+        return ''
+    }
+    # Which programs hold something inside $d, as far as Windows tells: @{ id; path }, folders before files, 5 s at most.
+    # Not this process: asking opens each file too.
+    $holders = {
+        param($d)
+        if (-not ('NsHeld' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class NsHeld {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint how, uint flags, IntPtr template);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationFile(SafeFileHandle h, [In, Out] IntPtr[] io, [In, Out] IntPtr[] buf, int size, int what);
+    public static long[] By(string path) {   // the processes that have this file or folder open (FileProcessIdsUsingFileInformation)
+        using (var h = CreateFileW(path, 0x80, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+            var buf = new IntPtr[512];
+            if (h.IsInvalid || NtQueryInformationFile(h, new IntPtr[2], buf, buf.Length * IntPtr.Size, 47) != 0) return new long[0];
+            var ids = new long[Math.Min((int)(buf[0].ToInt64() & 0xffff), buf.Length - 1)];
+            for (int i = 0; i < ids.Length; i++) ids[i] = buf[i + 1].ToInt64();
+            return ids;
+        }
+    }
+}
+'@
+        }
+        $end = [DateTime]::UtcNow.AddSeconds(5); $out = New-Object System.Collections.ArrayList; $dirs = New-Object System.Collections.ArrayList; [void]$dirs.Add($d)
+        $look = { param($p) foreach ($id in [NsHeld]::By($p)) { if ($id -ne $PID) { [void]$out.Add(@{ id = $id; path = $p }) } } }
+        for ($i = 0; $i -lt $dirs.Count -and [DateTime]::UtcNow -lt $end; $i++) {
+            & $look $dirs[$i]
+            try { foreach ($s in [IO.Directory]::GetDirectories($dirs[$i])) { if (-not ([IO.File]::GetAttributes($s) -band [IO.FileAttributes]::ReparsePoint)) { [void]$dirs.Add($s) } } } catch {}
+        }
+        for ($i = 0; $i -lt $dirs.Count -and -not $out.Count; $i++) {
+            try { foreach ($f in [IO.Directory]::GetFiles($dirs[$i])) { if ([DateTime]::UtcNow -ge $end) { break }; & $look $f } } catch {}
+        }
+        return , $out.ToArray()
+    }
     try {
         switch ($op) {
             'all' {
                 foreach ($p in $extra['projects']) { $p['sessions'] = & $sessions ([string]$p['path']) }
                 & $send 200 $extra
             }
-            'purge' {
-                # A deleted project's chats, for good (sub-agent runs included), so a new project of that name starts empty.
-                $n = 0
-                foreach ($x in (& $list $dir '')) { if ((& $oc 'DELETE' "/session/$($x['id'])" $null).ok) { $n++ } }
-                & $log "code chats of deleted project removed: $dir ($n)"
+            'remove' {
+                $gone = New-Object System.Collections.ArrayList; $aside = New-Object System.Collections.ArrayList
+                $code = [bool](Get-Process opencode -ErrorAction SilentlyContinue); $nameOf = { param($i) (Get-Process -Id $i -ErrorAction SilentlyContinue).Name }
+                foreach ($d in $dir) {
+                    # Move it aside first (one rename: all or nothing), so a locked file can't leave a half-deleted project.
+                    $tmp = Join-Path (Split-Path -Parent $d) ".deleting-$([DateTime]::Now.Ticks)"; $held = @(); $why = ''; $err = ''; $moved = $false
+                    for ($try = 1; $try -le 10 -and -not $moved; $try++) {   # Code lets go a moment after it was told to
+                        if ($code) { $why = & $letGo $d; if ($why) { break } }
+                        try { [IO.Directory]::Move($d, $tmp); $moved = $true; break } catch { $err = $_.Exception.GetBaseException().Message }
+                        if ($try -eq 5 -or $try -eq 10) { $held = & $holders $d }
+                        # A file opened in one of Code's tabs stays watched for a day, whatever is let go: end that by name.
+                        if ($try -eq 5) {
+                            foreach ($p in @($held | Where-Object { $_.path -ne $d -and (& $nameOf $_.id) -eq 'opencode' } | ForEach-Object { $_.path })) {
+                                if ([IO.Directory]::Exists($p)) { foreach ($f in @([IO.Directory]::GetFiles($p) | Select-Object -First 500)) { [void](& $oc 'DELETE' "/experimental/fs/watch?location%5Bdirectory%5D=$([Uri]::EscapeDataString($d))" @{ path = $f.Substring($d.Length + 1) }) } }
+                            }
+                        }
+                        if ($try -lt 10) { Start-Sleep -Milliseconds 200 }
+                    }
+                    if ($moved) {
+                        # Its chats go too, sub-agent runs included, so a new project of that name starts empty (with Code off they stay in OpenCode, hidden from it).
+                        $n = 0; if ($code) { foreach ($x in (& $list $d '')) { if ((& $oc 'DELETE' "/session/$($x['id'])" $null).ok) { $n++ } } }
+                        [void]$gone.Add([string](Split-Path -Leaf $d)); [void]$aside.Add($tmp); & $log "code project deleted: $d ($n chats)"; continue
+                    }
+                    $restart = $false
+                    if (-not $why) {
+                        # Something inside it always stops the move, the folder itself only when a program works in it: Code's own look at it doesn't.
+                        $h = @($held | Where-Object { $_.path -ne $d }) + @($held | Where-Object { (& $nameOf $_.id) -ne 'opencode' }) + $held | Select-Object -First 1
+                        $p = if ($h) { Get-Process -Id $h.id -ErrorAction SilentlyContinue }
+                        if (-not $p) { $why = 'Windows refuses to move its folder and shows no other program that has it open. If a download of it is running in Northstar, let it finish and try again.' }
+                        else {
+                            $what = if ($h.path -eq $d) { 'its folder' } else { $h.path.Substring($d.Length + 1) }
+                            $restart = $p.Name -eq 'opencode'; $by = $h.id; $mine = $false
+                            for ($i = 0; $i -lt 8 -and $by -and -not $mine; $i++) { $by = (Get-CimInstance Win32_Process -Filter "ProcessId=$by" -ErrorAction SilentlyContinue).ParentProcessId; $mine = $by -and (& $nameOf $by) -eq 'opencode' }
+                            $n = $null; try { $n = $p.MainModule.FileVersionInfo.FileDescription } catch {}; if (-not $n) { $n = $p.Name }
+                            $why = if ($restart) { "Code itself still has $what open. Restart the workspace (a reply in progress stops), then delete it again." }
+                                elseif ($mine) { "$n (process $($h.id)), which the agent started, still has $what open. Ask the agent to stop it, or end it in Task Manager." }
+                                else { "$n (process $($h.id)) has $what open. Close it there, then delete it again." }
+                        }
+                    }
+                    [void]$extra.Add([ordered]@{ name = [string](Split-Path -Leaf $d); error = [string]$why; restart = $restart }); & $log "code project delete refused: $d ($why$(if ($err) { " / $err" }))"
+                }
+                & $send 200 ([ordered]@{ ok = ($extra.Count -eq 0); deleted = $gone.ToArray(); failed = $extra.ToArray() })
+                foreach ($t in $aside) { try { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction Stop } catch { & $log "code: $t left for the next start ($($_.Exception.Message))" } }
             }
             'list' { & $send 200 ([ordered]@{ project = [string](Split-Path -Leaf $dir); chats = (& $sessions $dir) }) }
             'new' {
@@ -491,24 +581,16 @@ function Handle-CodeFiles($ctx, $m, $path) {
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/delete') {
         $data = Read-Json $ctx
-        $gone = New-Object System.Collections.ArrayList; $failed = New-Object System.Collections.ArrayList
-        $ws = Engine-Ready 'ws'
-        foreach ($n in @($data['names'])) {
+        $dirs = @(); $failed = New-Object System.Collections.ArrayList
+        foreach ($n in @($data['names'] | Select-Object -Unique)) {
             $d = Project-Dir ([string]$n)
             if (-not $d) { continue }
             if (@($Tasks.Values | Where-Object { $_.kind -eq 'import' -and $_.status -eq 'running' -and [string]$_.dir -eq $d }).Count) {
                 [void]$failed.Add([ordered]@{ name = [string]$n; error = 'It is still being imported. Delete it when that finishes.' }); continue
             }
-            # Move it aside first (one rename: all or nothing), so a locked file can't leave a half-deleted project.
-            $tmp = Join-Path $CodeRoot ".deleting-$([DateTime]::Now.Ticks)"
-            try { [IO.Directory]::Move($d, $tmp) }
-            catch { [void]$failed.Add([ordered]@{ name = [string]$n; error = 'A file in it is open (in Code, an editor or a terminal). Close it and try again.' }); Log "code project delete refused: $d ($($_.Exception.Message))"; continue }
-            [void]$gone.Add([string]$n); Log "code project deleted: $d"
-            # Its chats go too (if the workspace is down they stay in OpenCode, hidden from a new project of that name).
-            if ($ws) { Start-Work $OcWork @($null, 'purge', $d, $null, $null, $Code, $Root, $LogDir, $null) | Out-Null }
-            try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Log "code: $tmp left for the next start ($($_.Exception.Message))" }
+            $dirs += [string]$d
         }
-        Send-Json $ctx 200 ([ordered]@{ ok = ($failed.Count -eq 0); deleted = $gone.ToArray(); failed = $failed.ToArray() }); return $true
+        Start-Work $OcWork @($ctx, 'remove', $dirs, $null, $null, $Code, $Root, $LogDir, $failed) | Out-Null; return $true
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/rename') {
         $data = Read-Json $ctx
@@ -560,9 +642,11 @@ function Rename-CodeProject($from, $to) {
             return & $fail 409 'Northstar Code is working in this project right now. Let it finish (or stop it), then rename.'
         }
     }
-    # Rename the folder (a case-only change goes through a temporary name). Retries while file watchers let go.
+    # Rename the folder (a case-only change goes through a temporary name). Code watches folders inside a project it has
+    # loaded: it is told to let go of this one, and gets a moment to.
     $moved = $false; $err = $null
     for ($i = 0; $i -lt 6 -and -not $moved; $i++) {
+        [void](Oc-Send 'DELETE' "/debug/location?location%5Bdirectory%5D=$([Uri]::EscapeDataString($old))")
         try {
             if ($caseOnly) { $tmp = "$old.northstar-rename"; [IO.Directory]::Move($old, $tmp); [IO.Directory]::Move($tmp, $new) }
             else { [IO.Directory]::Move($old, $new) }
@@ -618,7 +702,7 @@ function Code-SettingsOut {
         github_token = [bool](Test-Path -LiteralPath $CodeGithubToken)   # only whether it exists; never its value
         github_tools = $sizes['github']; mcp = $list.ToArray(); catalog = $cat.ToArray(); workspace = [bool](Engine-Ready 'ws')
         gwadmin = [bool]$IsAdmin   # gw\setup.ps1: whether Northstar itself has admin rights (the agent's admin switch needs them)
-        sandbox = [bool](Get-AgentSandbox); folders = $fo.ToArray(); skills = @(Get-Skills)
+        sandbox = [bool](Get-AgentSandbox); wall_open = @(@(if ($aw = Get-AgentWall) { $aw['open'] }) | Where-Object { $_ } | ForEach-Object { [string]$_ }); folders = $fo.ToArray(); skills = @(Get-Skills)
         applying = [bool]((Test-CodeApplying) -or $script:CodeApplyAgain)   # the page waits for this before it reloads
     }
 }
@@ -775,6 +859,7 @@ function Handle-CodeSettings($ctx, $m, $path) {
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = 'Your computer is switching models. Try again in a moment.' }; return $true }
     # start: OpenCode alone, no model and no GPU change, so Code can be looked around (it is off after a reboot).
     if ($path -eq '/gw/code/settings/start') {
+        $w = Get-WallProblem (Get-CodeSettings); if ($w) { Send-Json $ctx 409 @{ error = $w }; return $true }
         if (-not (Engine-Ready 'ws') -and -not (Test-CodeApplying)) { Start-CodeApply 'workspace' }
         Send-Json $ctx 202 @{ ok = $true }; return $true
     }

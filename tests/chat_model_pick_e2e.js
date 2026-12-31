@@ -115,7 +115,7 @@ function gateway() {
   check(d.gw.state().useCalls === before && d.gw.state().chatModel === 'Model B' && /answer/i.test(await toasts()), 'desktop: no switch while an answer is being written, and it says why');
   d.gw.STATUS.answering = 0; await page.evaluate(() => refreshStatus());
   // The desktop refuses the switch: the choice goes back, so the pill never names a model that isn't running.
-  d.gw.failUse(true); await pick(1); await page.waitForTimeout(500);
+  d.gw.failUse(true); await pick(1); await page.waitForFunction(() => /GPU is busy/.test(document.body.textContent), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(300);
   check(d.gw.state().chatModel === 'Model B' && /GPU is busy/.test(await toasts()), 'desktop: a refused switch puts the old model back and shows the reason');
   d.gw.failUse(false);
   // A status refresh between the two requests still says "ready" for the old model: too early to say "Now using".

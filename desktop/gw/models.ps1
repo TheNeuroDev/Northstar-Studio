@@ -14,7 +14,8 @@
 #                                       setting that names it (chat-model.json, code-model.json, models.json)
 #   POST /gw/models/delete   {kind, paths, force}   409 {error, used} when a setting uses one, unless force
 #   POST /gw/models/engine-delete {key: music|voice|clip, dir, force}   deletes one part of an engine's model folder
-#   POST /gw/models/use      {role: chat|code, path}   makes it Chat's or Code's model (takes effect on the next load)
+#   POST /gw/models/use      {role: chat|code|upscale, path}   makes it Chat's or Code's model (takes effect on the next load), or
+#                                       the file Upscale uses (one in image-models\upscale_models)
 #   GET  /gw/models/engine             {engine: llama|magnitude, magnitude:{exe, found, chat, code, port, quitForGpu, loadTimeoutSec}}
 #   GET  /gw/models/magnitude[?refresh=1]   {models:[{id, name, ctx}]}: what Magnitude has; it is started for a moment if it isn't running
 #   POST /gw/models/engine   {engine?, magnitude?:{...same keys}}   which engine runs Chat and Code (northstar.json
@@ -444,7 +445,8 @@ function Handle-Models($ctx, $m, $path) {
     if ($m -eq 'GET' -and $path -eq '/gw/models/magnitude') { Handle-MagnitudeModels $ctx; return $true }
     if ($m -eq 'GET' -and $path -eq '/gw/models') {
         $free = Get-FreeBytes $ModelDirs.llm
-        $folders = @(if (Test-Path -LiteralPath $ModelDirs.image) { Get-ChildItem -LiteralPath $ModelDirs.image -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name } })
+        # The folders the image engine reads, there or not yet (a download or an upload makes them), and any other one there.
+        $folders = [string[]]@(@('diffusion_models', 'text_encoders', 'vae', 'upscale_models') + @(if (Test-Path -LiteralPath $ModelDirs.image) { Get-ChildItem -LiteralPath $ModelDirs.image -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name } }) | Select-Object -Unique)
         $dl = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and ($_.status -eq 'running' -or ((Get-Date) - $_.finished).TotalMinutes -lt 5) } | ForEach-Object {
             [ordered]@{ id = $_.id; kind = $_.kind2; name = $_.name; status = $_.status; stage = $_.stage; progress = $_.progress; error = $_.error; use = [string[]]@($_.use | Where-Object { $_ }) } })
         $out = [ordered]@{ llm = [ordered]@{ dir = [string]$ModelDirs.llm; files = (Model-List 'llm') }
@@ -502,7 +504,13 @@ function Handle-Models($ctx, $m, $path) {
     }
     if ($path -eq '/gw/models/use') {
         $data = Read-Json $ctx; $role = [string]$data['role']
-        if ($role -notin 'chat', 'code') { Send-Json $ctx 400 @{ error = 'role must be chat or code.' }; return $true }
+        if ($role -eq 'upscale') {
+            $full = Model-Full 'image' $data['path']
+            if (-not $full -or "$($data['path'])" -notmatch '^upscale_models[\\/][^\\/]+\.(pth|safetensors)$' -or -not (Test-Path -LiteralPath "$full.done")) { Send-Json $ctx 404 @{ error = 'No such upscaler: a finished .pth or .safetensors file in the upscale_models folder.' }; return $true }
+            $name = [IO.Path]::GetFileNameWithoutExtension($full); $bad = Set-Upscaler $name; if ($bad) { Send-Json $ctx 409 @{ error = $bad }; return $true }
+            Send-Json $ctx 200 ([ordered]@{ ok = $true; role = $role; name = $name }); return $true
+        }
+        if ($role -notin 'chat', 'code') { Send-Json $ctx 400 @{ error = 'role must be chat, code or upscale.' }; return $true }
         $full = Model-Full 'llm' $data['path']
         if (-not $full -or -not (Test-Path -LiteralPath $full -PathType Leaf) -or (Test-VisionFile $full)) { Send-Json $ctx 404 @{ error = 'No such model.' }; return $true }
         $r = Set-LlmModel $role $full
@@ -543,6 +551,8 @@ function Handle-Models($ctx, $m, $path) {
         } else {
             $base = $ModelDirs.image
             Rename-InModelsJson ($full.Substring($base.Length + 1) -replace '\\', '/') ($newFull.Substring($base.Length + 1) -replace '\\', '/')
+            # Upscale names its file without folder and ending.
+            if ((Split-Path -Leaf $dir) -eq 'upscale_models' -and [string](Get-UiConfig).upscaler -eq [IO.Path]::GetFileNameWithoutExtension($oldLeaf)) { [void](Set-Upscaler ([IO.Path]::GetFileNameWithoutExtension($newFull))) }
         }
         Log "model renamed: $kind $oldLeaf -> $(Split-Path -Leaf $newFull)"
         if ($kind -eq 'llm') { Update-OcModels }
