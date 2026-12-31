@@ -154,7 +154,7 @@ fn data_command() -> ExitCode {
         Do::Locks => locks(&places).map(|t| (t.trim_end().to_string(), true)),
         Do::Code => recovery_code(&places),
         Do::Recover => recover(&places),
-        Do::Out(file, to) => data::Data::open(places).and_then(|d| match d.read_sealed(&file)? { Some(b) => { data::at(&to, std::fs::File::create_new(&to).and_then(|mut f| std::io::Write::write_all(&mut f, &b)))?; Ok((format!("A readable copy is in {}.", to.display()), true)) } None => Err(data::Fault(format!("{file} is not there"))) }),
+        Do::Out(file, to) => data::Data::open(places).and_then(|d| { let b = d.take_out(&file)?; data::at(&to, std::fs::File::create_new(&to).and_then(|mut f| std::io::Write::write_all(&mut f, &b)))?; Ok((format!("A readable copy is in {}.", to.display()), true)) }),
         Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; d.upkeep()?; Ok((format!("{:#}\n{}{}", d.counts()?, locks(&d.places)?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }

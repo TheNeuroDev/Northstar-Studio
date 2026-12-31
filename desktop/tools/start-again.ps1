@@ -7,8 +7,9 @@ if (-not $Now) {
     $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Now"
     exit (Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $env:TEMP }).ReturnValue
 }
-$free = 0
+$free = 0; $until = (Get-Date).AddHours(6)
 while ($free -lt 2) {
+    if ((Get-Date) -gt $until) { exit 0 }   # it never came to rest, or doesn't answer: the next start opens the store
     $s = try { (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:1240/gw/status' -TimeoutSec 10).Content | ConvertFrom-Json } catch { $null }
     if ($s -and [int]$s.busy -eq 0 -and [int]$s.answering -eq 0 -and -not $s.clip -and -not ($s.switching -and $s.switching.stage -notin 'done', 'error')) { $free++ } else { $free = 0 }
     Start-Sleep -Seconds 2

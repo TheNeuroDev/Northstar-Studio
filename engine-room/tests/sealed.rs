@@ -113,6 +113,11 @@ fn the_sentence_is_in_no_file_after_the_move_a_check_and_damage() {
     let to = r.0.join("Mine/Chats/out.txt");
     assert_eq!(r.run(&["take-out", &name, to.to_str().unwrap()], "").0, Some(0));
     assert_eq!(std::fs::read(&to).unwrap(), std::fs::read(r.0.join("Mine/Chats/c_broken001.json")).unwrap());
+    // A wrong name does no harm, least of all that of the database.
+    let names = || { let mut l = r.stored(); l.sort(); l };
+    let was = names();
+    for bad in ["northstar.db", "unreadable/../northstar.db", "backups/northstar.key", "unreadable/none"] { let (code, t) = r.run(&["take-out", bad, r.0.join("Mine/Chats/no.txt").to_str().unwrap()], ""); assert!(code == Some(1) && !t.contains("readable copy is"), "{bad}: {t}"); }
+    assert!(names() == was && !r.0.join("Mine/Chats/no.txt").exists());
 }
 /// Ended at every moment of the move, and in the middle of saving: nothing readable is left anywhere, and the next start goes on.
 #[test]
@@ -176,6 +181,18 @@ fn a_person_makes_a_code_checks_it_and_opens_the_store_elsewhere_with_it() {
     let mut l = Vec::new();
     all(&r.0, &mut l);
     for f in &l { let b = std::fs::read(f).unwrap(); for c in [&unchecked, &paper] { for s in [c.clone(), c.replace('-', ""), c[..14].into()] { assert!(!b.windows(s.len()).any(|w| w == s.as_bytes()), "{}", f.display()); } } }
+    // Ended anywhere while a newer code is made: the one on paper still counts, below.
+    let begun = std::time::Instant::now();
+    assert_eq!(r.command(&["recovery-code"]).output().unwrap().status.code(), Some(1));
+    let whole = begun.elapsed().as_micros() as u64;
+    for i in 0..30 {
+        let mut p = r.command(&["recovery-code"]).spawn().unwrap();
+        std::thread::sleep(Duration::from_micros(whole * i / 28));
+        let _ = p.kill();
+        let _ = p.wait();
+        assert!(r.run(&["locks"], "").1.contains(": yes"), "ended after {i}/28");
+    }
+    assert_eq!(r.run(&["check"], "").0, Some(0));
     // Another computer: the system's lock opens nothing there.
     for f in ["northstar.key", "backups/northstar.key"] { let p = r.data().join(f); let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap(); for l in v["locks"].as_array_mut().unwrap() { if l["kind"] != "recovery" { l["sealed"] = json!("AAAA"); } } std::fs::write(&p, v.to_string()).unwrap(); }
     let (code, t) = r.run(&["check"], "");

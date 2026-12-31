@@ -143,7 +143,8 @@ impl From<rusqlite::Error> for Bad {
 }
 fn connect(p: &Path, k: &key::Key) -> rusqlite::Result<Connection> {
     let c = Connection::open(p)?;
-    c.execute_batch(&k.pragma())?; // before anything else: until then nothing in it can be read
+    // Before anything else: until then nothing in it can be read. An error says what went wrong and never the words that were sent: the key is in them.
+    c.execute_batch(&k.pragma()).map_err(|e| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(e.sqlite_error().map_or(rusqlite::ffi::SQLITE_ERROR, |e| e.extended_code.into())), Some("the key was not taken".into())))?;
     c.busy_timeout(Duration::from_secs(5))?;
     // FULL: what was saved is still there after a power cut, not only whole.
     c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
@@ -240,6 +241,13 @@ impl Data {
     }
     /// Writes a file of the store. `name`: where it is, from the store's folder. Nobody else can read it.
     pub fn write_sealed(&self, name: &str, b: &[u8]) -> Res<()> { chats::write_whole(&self.places.data.join(name), &self.key.seal(name, b)?) }
+    /// A readable copy of one of them, for a person. It only looks: nothing is put aside, whatever name was typed.
+    pub fn take_out(&self, name: &str) -> Res<Vec<u8>> {
+        let ours = ["unreadable/", "attachments/"].iter().any(|d| name.starts_with(d)) && !name.split('/').any(|p| p == "..");
+        if !ours { return Err(Fault(format!("{name}: only files in the store's folders unreadable and attachments are sealed one by one"))); }
+        let b = read_file(&self.places.data.join(name))?.ok_or_else(|| Fault(format!("{name} is not there")))?;
+        self.key.open(name, &b).ok_or_else(|| Fault(format!("{name} can't be opened: it is damaged, or was moved here from another place")))
+    }
     /// None: it is not there. One that was changed or damaged is put aside and counts as not there: it is never shown as something else.
     pub fn read_sealed(&self, name: &str) -> Res<Option<Vec<u8>>> {
         let p = self.places.data.join(name);
