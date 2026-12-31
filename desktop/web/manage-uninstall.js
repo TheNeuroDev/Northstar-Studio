@@ -3,7 +3,7 @@
 // nobody left to answer it. Program: engine-room\src\manage\uninstall.rs. Map: AGENTS.md "Code map".
 import { el, icon, button } from 'kit';
 import { live } from 'live';
-import { D, ask, post, twice, list, copy, words, come, leave, size, wrong, note } from 'manage-kit';
+import { D, ask, post, twice, list, copy, words, come, leave, size, wrong, note, gap } from 'manage-kit';
 
 const TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>', FOLDER = '<path d="M3.5 7.5a2 2 0 012-2h3.6l2 2.4h7.4a2 2 0 012 2v7.6a2 2 0 01-2 2h-13a2 2 0 01-2-2v-10z"/>';
 // A bulleted list whose lines stay while it changes.
@@ -14,7 +14,7 @@ function bullets(name) {
   return { h, ul, set: i => l.set(i) };
 }
 function make(body, m) {
-  const here = m.info.here, gone = bullets('What gets removed'), stay = bullets('What stays on your PC'), where = el('div', 'un-where'), act = el('div', 'un-act'), says = el('div', 'un-says'); says.setAttribute('role', 'status');
+  const none = gap(body, 'What gets removed'), here = m.info.here, gone = bullets('What gets removed'), stay = bullets('What stays on your PC'), where = el('div', 'un-where'), act = el('div', 'un-act'), says = el('div', 'un-says'); says.setAttribute('role', 'status');
   let data = null, models = false, at = '', poll = 0, seen = false, asked = false;
   body.classList.add('un');
 
@@ -68,9 +68,10 @@ function make(body, m) {
     else { row.hidden = false; words(before, data.needs_admin ? 'A window opens that shows how it goes. Before it starts, Windows asks for your permission and calls the program "Windows PowerShell", because that is what the uninstaller runs in. Press Yes there.' : 'A window opens that shows how it goes, and says when it is done.'); }
   }
   async function load() {
-    clearTimeout(poll); let d; try { d = await ask('uninstall'); } catch (e) { if (!data && seen) say(note(e.data?.error || 'This part can\'t be shown right now.')); return; }
+    clearTimeout(poll); let d; try { d = await ask('uninstall'); } catch (e) { if (!data) { for (const n of [...body.children]) n.hidden = true; none.fail(e, load); } return; }
+    if (!data) { none.over(); for (const n of [...body.children]) n.hidden = false; }
     data = d; draw(); follow(d.now); if (seen && data.models.bytes == null) poll = setTimeout(load, 1500);   // still being counted
   }
-  return { show() { seen = true; load(); }, hide() { seen = false; clearTimeout(poll); }, live(kind) { if (kind === 'manage' && data && !asked) follow(live.manage.uninstall || null); } };
+  return { show() { seen = true; return load(); }, hide() { seen = false; clearTimeout(poll); }, live(kind) { if (kind === 'manage' && data && !asked) follow(live.manage.uninstall || null); } };
 }
 export default { id: 'uninstall', title: 'Uninstall Northstar', make };
