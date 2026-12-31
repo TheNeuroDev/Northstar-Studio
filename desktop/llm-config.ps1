@@ -567,7 +567,7 @@ function Get-WallProblem($cs) {
     $w = Get-AgentWall
     if (-not $w -or $w['state'] -eq 'ok' -or -not $cs.fence) { return '' }
     $t = if ($w['state'] -eq 'failed') { "the agent's wall failed its test" } else { "the agent's wall was never finished" }
-    return "Code is off because $t$(if ($w['why']) { " ($($w['why']))" }). Run Install.cmd in the Northstar repo again on your computer."
+    return "Code is off because $t$(if ($w['why']) { " ($($w['why']))" }). Paste the install line from the Northstar GitHub page again on your computer."
 }
 # What the wall can't cover, as text ("E:\ (exFAT)"). Only NTFS and ReFS keep permissions: on a memory card or stick with
 # another file system every Windows user can read and change everything. A drive plugged in after setup has no rule yet,

@@ -95,7 +95,7 @@ const state = () => {
     await ctx.close();
   }
   // Code's program is there, but its wall isn't complete: the page says why Code is off and opens nothing.
-  const WHY = "Code is off because the agent's wall failed its test (2 of its checks). Run Install.cmd in the Northstar repo again on your computer.";
+  const WHY = "Code is off because the agent's wall failed its test (2 of its checks). Paste the install line from the Northstar GitHub page again on your computer.";
   for (const sz of ['phone', 'desktop']) {
     const asked = [], ctx = await browser.newContext({ ...sizes[sz], colorScheme: 'dark' });
     await ctx.route('**/*', gateway(PROJECTS, { ...STATUS, engine: 'off', ready: false, llm: false, code: false, ws: false, code_wall: WHY, installed: { ...STATUS.installed, code: false } }, asked));
