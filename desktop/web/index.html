@@ -49,7 +49,8 @@
 <!-- The star's own look, inside the page: the first thing on the screen waits for no other file. Your color is --accent (Send-Page). -->
 <style>
 html { background: #07070a; }
-.splash { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; }
+.splash { position: fixed; inset: 0; z-index: 120; display: grid; place-content: center; place-items: center; }
+.splash p { height: 0; margin: 0; padding: 0 20px; translate: 0 24px; font: 14px/1.5 system-ui, sans-serif; color: #a9a6b8; text-align: center; }   /* what is being installed (gw\install.ps1 Install-Line): the star stays in the middle */
 .splash svg { width: 72px; height: 72px; fill: var(--accent, #ff5d8f); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--accent, #ff5d8f) 75%, transparent)); transform-origin: 50% 45.83%; animation: splash-star 3.6s ease-in-out infinite; }   /* the star's middle is at 12,11 of its 24 by 24 box */
 .splash:not(.done) ~ * { visibility: hidden; }
 .splash.done { display: none; }
@@ -69,7 +70,7 @@ addEventListener('error', function (e) {
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
 <!-- Shown first, in your color, until your own data is in (main.js). Goes by itself if a script fails (base.css). -->
-<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></div>
+<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><p id="splashText"></p></div>
 <!-- After the star on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/base.css">
@@ -119,6 +120,7 @@ addEventListener('error', function (e) {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/></svg>
       </button>
     </div>
+    <div class="inst" id="instBar" role="region" aria-label="Still being installed" hidden></div>
   </header>
 
   <main class="studio" id="create">
@@ -1102,7 +1104,7 @@ addEventListener('error', function (e) {
     </section>
     <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
     <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
-      <div class="md-end"><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button><span class="md-version" id="mdVersion"></span></div>
+      <div class="md-end"><button class="btn" id="mdFeatures" type="button">Add or remove features</button><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button><span class="md-version" id="mdVersion"></span></div>
       <small class="md-note">Setup shows this computer's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
     </section>
   </div>
@@ -1192,6 +1194,7 @@ addEventListener('error', function (e) {
 <script src="/sky.js"></script>
 <script src="/qr.js"></script>
 <script src="/status.js"></script>
+<script src="/install.js"></script>
 <script src="/studio.js"></script>
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>

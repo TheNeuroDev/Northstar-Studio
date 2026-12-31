@@ -1,6 +1,6 @@
 //! Going back: the old files say the same as the store after every change, and going forward again finds what the old gateway did.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{import_test::{chat, picture, pictures}, tests::{Home, home, shut, stuck}, *};
+use super::{import_test::{chat, picture, pictures}, tests::{Home, home, raw, shut, stuck}, *};
 use serde_json::{Value, json};
 
 fn say(l: &[&str]) -> Vec<String> { l.iter().map(|s| s.to_string()).collect() }
@@ -383,16 +383,16 @@ fn old_files_in_use_hold_up_no_other_save() {
     for i in 0..5 { d.save_chat(chat(&id(i), &["a"]).to_string().as_bytes()).unwrap(); }
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::rename(&p, h.0.join(id(i))).unwrap(); std::fs::create_dir_all(p.join("x")).unwrap(); d.save_chat(chat(&id(i), &["a", "b"]).to_string().as_bytes()).unwrap(); }
     drop(d);
-    let d = h.open(); // not even the first save after a start
-    let t = std::time::Instant::now();
-    d.save_chat(chat("c_another001", &["b"]).to_string().as_bytes()).unwrap();
-    assert!(d.change_memory("add", &json!({ "text": "Two" }), false).unwrap().is_ok());
-    d.delete_items(&say(&["j2-0"])).unwrap();
-    assert!(t.elapsed().as_millis() < 600, "{:?}", t.elapsed());
+    // A file in use costs a save 700 ms (reading it is tried five times, mod.rs). Only a save that takes that long every time was held up: a slow disk isn't.
+    let quick = |what: &str, f: &mut dyn FnMut(usize)| { let mut l = Vec::new(); for n in 0..5 { let t = std::time::Instant::now(); f(n); l.push(t.elapsed().as_millis()); if l[n] < 600 { return; } } panic!("{what}: {l:?} ms"); };
+    let mut open = Some(h.open());
+    // Not even the first save after a start.
+    quick("a chat", &mut |n| { if n > 0 { open = None; open = Some(h.open()); } open.as_ref().unwrap().save_chat(chat(&format!("c_another{n:03}"), &["b"]).to_string().as_bytes()).unwrap(); });
+    let d = open.unwrap();
+    quick("a note", &mut |n| assert!(d.change_memory("add", &json!({ "text": format!("Two {n}") }), false).unwrap().is_ok()));
+    quick("a delete", &mut |n| assert_eq!(d.delete_items(&say(&[["j2-0", "j1-0", "j3-0"][n]])).unwrap().0.len(), 1));
     d.save_chat(chat(&id(1), &["a", "b", "b"]).to_string().as_bytes()).unwrap(); // this one meets its own file, once
-    let t = std::time::Instant::now();
-    d.save_chat(chat(&id(1), &["a", "b", "c"]).to_string().as_bytes()).unwrap();
-    assert!(t.elapsed().as_millis() < 600, "{:?}", t.elapsed());
+    quick("the same chat again", &mut |n| d.save_chat(chat(&id(1), &["a", "b", &format!("c{n}")]).to_string().as_bytes()).map(|_| ()).unwrap());
     assert_eq!(d.waiting().unwrap().len(), 5);
     for i in 0..5 { let p = h.0.join(format!("Chats/{}.json", id(i))); std::fs::remove_dir_all(&p).unwrap(); std::fs::rename(h.0.join(id(i)), &p).unwrap(); }
     d.write_old().unwrap();
@@ -478,7 +478,7 @@ fn the_way_back_from_every_state() {
                 "damaged" => std::fs::write(&db, "no database at all").unwrap(),
                 "damaged with every copy" => { for p in copies() { std::fs::write(p, "no copy either").unwrap(); } std::fs::write(&db, "no database at all").unwrap(); }
                 "missing" => std::fs::rename(h.0.join("Data"), h.0.join("elsewhere")).unwrap(),
-                "from a newer Northstar" => Connection::open(&db).unwrap().pragma_update(None, "user_version", 99).unwrap(),
+                "from a newer Northstar" => raw(&h).pragma_update(None, "user_version", 99).unwrap(),
                 "out of reach" => away = Some(shut(db.clone())),
                 _ => {}
             }
@@ -508,7 +508,7 @@ fn the_way_back_from_every_state() {
                 (NoStore, _) => { assert_eq!(files(&h), shown, "{what}: an old file was touched"); assert!(text.contains("left as they are"), "{what}: {text}"); assert!(store != "missing" || !db.exists(), "an empty store was made"); }
                 (Owed, _) => assert!(text.contains(if change == "a list in use" { "gallery.jsonl" } else { "c_first0001" }), "{what}: {text}"),
             }
-            if store == "from a newer Northstar" { assert_eq!(Connection::open(&db).unwrap().pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 99); }
+            if store == "from a newer Northstar" { assert_eq!(raw(&h).pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 99); }
             // And forward again once the store can be used: what both sides had is still there, also after a way back that could not finish.
             if store == "fine" || store == "out of reach" {
                 let d = h.open();
@@ -634,7 +634,7 @@ fn the_way_back_waits_for_a_store_that_is_just_being_read() {
 fn a_store_that_fails_after_it_was_opened_is_no_store() {
     let h = home();
     drop(moved(&h));
-    Connection::open(h.0.join("Data/northstar.db")).unwrap().execute_batch("DROP TABLE settings").unwrap();
+    raw(&h).execute_batch("DROP TABLE settings").unwrap();
     let was = h.read("Chats/c_first0001.json");
     let (text, back) = import::way_back(h.places());
     assert!(back == import::Back::NoStore && text.contains("no such table") && text.contains("Nothing newer"), "{back:?} {text}");
