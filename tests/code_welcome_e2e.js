@@ -18,7 +18,7 @@ const STATUS = { engine: 'code', ready: true, profile: 'fast', profile_label: 'T
   installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, code: true, clip: true } };
 const PROJECTS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ name: 'project-' + i, git: i === 1, modified: 1765000000000 - i * 864e5 }));
 
-function gateway(projects = PROJECTS) {
+function gateway(projects = PROJECTS, status = STATUS, asked = []) {
   return async route => {
     const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
@@ -29,7 +29,8 @@ function gateway(projects = PROJECTS) {
       return route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
     }
     if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
-    if (p === '/gw/status') return json(STATUS);
+    if (p === '/gw/status') return json(status);
+    if (p.startsWith('/gw/code/settings/')) asked.push(p);
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/memory') return json({ enabled: true, items: [] });
@@ -91,6 +92,19 @@ const state = () => {
     const s = await page.evaluate(state), buttons = await page.evaluate(() => [...document.querySelectorAll('#codeView button, #codeView a')].filter(b => b.offsetParent && /^New project/.test(b.textContent.trim())).map(b => b.id)), list = await page.innerText('#projGrid');
     check(s.goOnScreen && buttons.join() === 'codeNew', `${sz}, ${projects.length} projects: one New project button, on the first screen (${buttons.join() || 'none'}; bottom ${s.goBottom} of ${s.vh})`);
     check(projects.length ? (await page.locator('#projGrid > *').count()) === projects.length : /No projects yet/.test(list), `${sz}, ${projects.length} projects: the list ${projects.length ? 'holds only projects' : 'says so'}`);
+    await ctx.close();
+  }
+  // Code's program is there, but its wall isn't complete: the page says why Code is off and opens nothing.
+  const WHY = "Code is off because the agent's wall failed its test (2 of its checks). Run Install.cmd in the Northstar repo again on your computer.";
+  for (const sz of ['phone', 'desktop']) {
+    const asked = [], ctx = await browser.newContext({ ...sizes[sz], colorScheme: 'dark' });
+    await ctx.route('**/*', gateway(PROJECTS, { ...STATUS, engine: 'off', ready: false, llm: false, code: false, ws: false, code_wall: WHY, installed: { ...STATUS.installed, code: false } }, asked));
+    const page = await ctx.newPage(); await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => /wall/.test(document.querySelector('#codeNote').textContent), null, { timeout: 8000 }).catch(() => {});
+    check(await page.isVisible('#codeNote') && (await page.innerText('#codeNote')).trim() === WHY, `${sz}: a wall that isn't complete: the page says why Code is off`);
+    await page.click('#projGrid .proj'); await page.waitForTimeout(800);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-welcome-${sz}-wall.png`) });
+    check(await page.getAttribute('#codeView', 'data-state') === 'launcher' && !asked.length && !(await page.$('#wsStage iframe')), `${sz}: and a project doesn't open or start the workspace`);
     await ctx.close();
   }
   await browser.close();

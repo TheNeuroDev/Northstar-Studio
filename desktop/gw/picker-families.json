@@ -1,9 +1,9 @@
 {
-  "_readme": "Which image, edit, upscale and video models setup can offer (gw\\picker.ps1). One entry per stable-diffusion.cpp recipe Northstar knows how to fill. Northstar searches Hugging Face (then ModelScope) live for each entry's main file, so new quantizations and fine-tunes show up by themselves; a new model family needs a new entry here once stable-diffusion.cpp supports it. Files and recipes come from stable-diffusion.cpp's docs/models and examples/server/recipes (checked 2026-12-24 at commit c023fcaf). search: a repo id (owner/name) is read as is; anything with a colon is a Hugging Face filter tag. files: a regex on each file's path in the repo. parts: the other files the recipe needs; the first repo in repos that has a matching file is used, and prefer picks the biggest that fits. pair (Wan 2.2 A14B): a second main file from the same repo, found by swapping the words in swap in the main file's path; the two take turns on the GPU (sd-server runs with --offload-to-cpu), so only the bigger one counts toward GPU memory. video: what the Video tab sends this model (fps; inputs text, image or both; res: the Quality buttons it offers), stored on the models.json profile named video. Video recipes and slots are from docs/models/wan.md and examples/server/recipes/wan*.json, checked 2026-12-24 at commit 0a45f1e. gb: GPU memory beyond the files themselves (activations, VAE decode), a rough margin. feature: the Studio feature it serves (image, edit, upscale, video). label_file: name each pick after its file (upscalers, which have no quantizations). score (optional, only where measured, never an estimate): the family's Elo on Artificial Analysis's open-weights arena (artificialanalysis.ai/image/leaderboard, board text-to-image or editing, FLUX.2 dev = 1000) and the day it was checked; web\\rank.js ranks picks by it, then by speed per picture and fit, and a family without one is never said to score higher or lower. about is shown under each pick, so write it for someone who knows nothing about models.",
+  "_readme": "Which image, edit, upscale and video models setup can offer (gw\\picker.ps1). One entry per stable-diffusion.cpp recipe Northstar knows how to fill. Northstar searches Hugging Face (then ModelScope) live for each entry's main file, so new quantizations and fine-tunes show up by themselves; a new model family needs a new entry here once stable-diffusion.cpp supports it. Files and recipes come from stable-diffusion.cpp's docs/models and examples/server/recipes (checked 2026-12-24 at commit c023fcaf). search: a repo id (owner/name) is read as is; anything with a colon is a Hugging Face filter tag. files: a regex on each file's path in the repo. releases: files their makers put on a GitHub release (tag, size, SHA-256, license, about; gb when one needs less than its family), listed first and not searched for; only files the engine was seen to load. parts: the other files the recipe needs; the first repo in repos that has a matching file is used, and prefer picks the biggest that fits. pair (Wan 2.2 A14B): a second main file from the same repo, found by swapping the words in swap in the main file's path; the two take turns on the GPU (sd-server runs with --offload-to-cpu), so only the bigger one counts toward GPU memory. video: what the Video tab sends this model (fps; inputs text, image or both; res: the Quality buttons it offers), stored on the models.json profile named video. Video recipes and slots are from docs/models/wan.md and examples/server/recipes/wan*.json, checked 2026-12-24 at commit 0a45f1e. gb: GPU memory beyond the files themselves (activations, VAE decode), a rough margin. feature: the Studio feature it serves (image, edit, upscale, video). label_file: name each pick after its file (upscalers, which have no quantizations). about is shown under each pick, so write it for someone who knows nothing about models.",
   "updated": "2026-12-24",
   "families": [
     {
-      "id": "z-image-turbo", "feature": "image", "recipe": "z-image-turbo", "label": "Z-Image Turbo", "score": { "elo": 935, "board": "text-to-image", "checked": "2026-12-24" },
+      "id": "z-image-turbo", "feature": "image", "recipe": "z-image-turbo", "label": "Z-Image Turbo",
       "about": "Quick, photo-like pictures, and good at writing text inside them. Works well on smaller graphics cards.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/z_image.md",
       "steps": [4, 20, 9], "gb": 1.5,
@@ -29,7 +29,7 @@
       ]
     },
     {
-      "id": "flux2-klein-4b", "feature": "image", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B", "score": { "elo": 835, "board": "text-to-image", "checked": "2026-12-24" },
+      "id": "flux2-klein-4b", "feature": "image", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B",
       "about": "A compact, quick model from Black Forest Labs that makes sharp pictures, even on smaller graphics cards.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2,
@@ -42,7 +42,7 @@
       ]
     },
     {
-      "id": "flux2-klein-9b", "feature": "image", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B", "score": { "elo": 929, "board": "text-to-image", "checked": "2026-12-24" },
+      "id": "flux2-klein-9b", "feature": "image", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B",
       "about": "Black Forest Labs' Klein model in its full size: fine detail, and it needs a fair amount of graphics card memory.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2.5,
@@ -106,7 +106,7 @@
       ]
     },
     {
-      "id": "flux2-klein-4b-edit", "feature": "edit", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B", "score": { "elo": 935, "board": "editing", "checked": "2026-12-24" },
+      "id": "flux2-klein-4b-edit", "feature": "edit", "recipe": "flux2-klein-4b", "label": "FLUX.2 Klein 4B",
       "about": "Black Forest Labs' compact Klein model, for editing: quick, and fits smaller graphics cards. It shares its files with the Image model of the same name.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2,
@@ -119,7 +119,7 @@
       ]
     },
     {
-      "id": "flux2-klein-9b-edit", "feature": "edit", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B", "score": { "elo": 1009, "board": "editing", "checked": "2026-12-24" },
+      "id": "flux2-klein-9b-edit", "feature": "edit", "recipe": "flux2-klein-9b", "label": "FLUX.2 Klein 9B",
       "about": "Black Forest Labs' Klein model in its full size, for editing: fine detail, and it needs a fair amount of graphics card memory.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/flux2.md",
       "steps": [2, 12, 4], "gb": 2.5,
@@ -133,12 +133,20 @@
     },
     {
       "id": "esrgan-4x", "feature": "upscale", "recipe": "", "label": "ESRGAN 4x", "label_file": true,
-      "about": "4x upscalers of the ESRGAN kind. Each file is one upscaler: some suit photos, some drawings.",
+      "about": "Makes a picture 4 times bigger. Its page says what it was made for: some suit photos, some drawings.",
       "doc": "https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/esrgan.md",
       "steps": [], "gb": 1,
       "main": { "slot": "upscaler", "folder": "upscale_models",
                 "search": ["ai-forever/Real-ESRGAN", "lllyasviel/Annotators", "Kim2091/UltraSharp"],
-                "files": "(?i)^[^/]*(x4|4x)[^/]*\\.(pth|safetensors)$" },
+                "files": "(?i)^[^/]*(x4|4x)[^/]*\\.(pth|safetensors)$",
+                "releases": [
+                  { "repo": "xinntao/Real-ESRGAN", "tag": "v0.1.0", "file": "RealESRGAN_x4plus.pth", "bytes": 67040989, "license": "bsd-3-clause",
+                    "sha256": "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1", "about": "For photos and most other pictures. Also cleans up a blurry or grainy one." },
+                  { "repo": "Phhofm/models", "tag": "4xNomos2_hq_mosr", "file": "4xNomos2_hq_mosr.pth", "bytes": 17213494, "gb": 0.7, "license": "cc-by",
+                    "sha256": "c60dbfc7e6f7d27e03517d1bec3f3cbd16e8cd4288eefd1358952f73f8497ddc", "about": "For photos and made pictures that are already clean. A small, quick file." },
+                  { "repo": "xinntao/Real-ESRGAN", "tag": "v0.2.2.4", "file": "RealESRGAN_x4plus_anime_6B.pth", "bytes": 17938799, "license": "bsd-3-clause",
+                    "sha256": "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da", "about": "For drawings and anime. A small, quick file." }
+                ] },
       "parts": []
     },
     {
