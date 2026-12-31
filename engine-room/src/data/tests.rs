@@ -20,6 +20,9 @@ impl Home {
     pub fn read(&self, name: &str) -> String { std::fs::read_to_string(self.0.join(name)).unwrap() }
 }
 
+/// The database without the rest of the store: what another program does that knows the key.
+pub fn raw(h: &Home) -> Connection { connect(&h.places().db(), &key::get(&h.places()).unwrap()).unwrap() }
+
 /// A file that nobody can read while this lives: what a virus scanner or a backup does. (Run the tests as an ordinary user: root reads all.)
 pub struct Shut { #[cfg(unix)] path: PathBuf, #[cfg(windows)] _open: File }
 pub fn shut(path: PathBuf) -> Shut {
@@ -154,7 +157,7 @@ fn trouble_that_passes_is_no_damage() {
     d.back_up().unwrap();
     settings::set(&d.db().unwrap(), "x.json", "kept", &json!("newer than the copy")).unwrap();
     drop(d);
-    let o = Connection::open(h.0.join("Data/northstar.db")).unwrap();
+    let o = raw(&h);
     o.execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE owners SET name = 'x';").unwrap();
     assert!(Data::open(h.places()).err().unwrap().0.contains("locked"));
     drop(o);
