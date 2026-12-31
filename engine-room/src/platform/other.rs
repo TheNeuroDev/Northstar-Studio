@@ -86,3 +86,8 @@ pub fn detached(exe: &std::path::Path, args: &[String]) -> Result<(), String> {
 }
 /// Ends and starts Northstar itself: there is no service for it here yet.
 pub fn northstar(_: &std::path::Path, _: bool) -> Result<(), String> { Err("that comes with the Mac version".into()) }
+/// The folder that browsers save into.
+pub fn downloads() -> Option<PathBuf> { std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")).filter(|p| p.is_dir()) }
+/// Can this program open a window on the desktop? Comes with the Mac version.
+pub fn has_desktop() -> bool { false }
+pub fn show(_: &std::path::Path) -> bool { false }

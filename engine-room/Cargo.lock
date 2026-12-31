@@ -870,6 +870,7 @@ dependencies = [
  "nvml-wrapper",
  "regex-lite",
  "reqwest",
+ "ring",
  "rusqlite",
  "rustls",
  "serde_json",

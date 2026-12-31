@@ -86,6 +86,8 @@ impl Settings {
         let studio = self.studio()?;
         Some(crate::data::Places { data, config: self.root.join("config"), chats, feed: studio.join("gallery-new.jsonl"), pictures: studio.clone(), studio, voices: self.root.join("audio").join("voices") })
     }
+    /// Where Code keeps its projects, a folder for each (config\paths.json).
+    pub fn code(&self) -> Option<PathBuf> { self.folder("code", "Code") }
     /// Where the pictures, videos and songs are (config\paths.json).
     pub fn studio(&self) -> Option<PathBuf> {
         self.folder("studio", "Studio")

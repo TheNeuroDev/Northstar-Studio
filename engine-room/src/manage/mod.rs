@@ -4,6 +4,10 @@
 //! Two rules: nobody waits while a folder is counted (that goes on beside, and the last numbers are kept), and what changes this
 //! computer is only for its owner, here or on a device of their own account.
 pub mod health;
+pub mod lockbox;
+pub mod move_in;
+pub mod move_out;
+pub mod moving;
 pub mod parts;
 pub mod projects;
 pub mod renew;
@@ -13,6 +17,7 @@ pub mod storage;
 pub mod swap;
 pub mod unzip;
 pub mod updates;
+pub mod zip;
 
 use crate::{Caller, Door, engines::routes::say, files, page};
 use axum::{body::Body, http::{Method, Request, Response}};
@@ -36,6 +41,7 @@ pub struct Manage {
     /// Where Northstar answers (main.rs).
     pub port: std::sync::OnceLock<u16>,
     pub remote: remote::Remote,
+    pub moving: moving::Moving,
 }
 impl Manage {
     /// What this section is doing. Null: nothing any more.
@@ -81,6 +87,9 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
     let path = path.strip_prefix("/api/v1/manage").unwrap_or_default().trim_start_matches('/');
     // What changes something. Which of it is for this computer alone, each section says itself.
     if post && !own(door, who) { return files::problem(403, "Only the owner of this computer can change that, here or on a device with the same Tailscale account."); }
+    // Many gigabytes in or out: these two don't fit in memory.
+    if path == "move/upload" && post { return move_in::upload(door, who, req).await; }
+    if path == "move/file" && !post { return moving::file(door, who, req.headers()).await; }
     let body = if post {
         let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "That request is too big.") };
         let b = b.to_bytes();
@@ -93,6 +102,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "parts" => parts::answer(door, &ask).await,
         "storage" => storage::answer(door, &ask).await,
         "updates" => updates::answer(door, &ask).await,
+        "move" => moving::answer(door, &ask).await,
         "health" => health::answer(door, &ask).await,
         "power" => power::answer(door, &ask).await,
         "remote" => remote::answer(door, &ask).await,

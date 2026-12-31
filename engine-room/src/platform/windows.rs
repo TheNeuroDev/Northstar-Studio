@@ -14,7 +14,7 @@ use windows::{
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
             Performance::{PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW},
             Power::{PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest},
-            Registry::{HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
+            Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
             Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
             SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
             SystemServices::POWER_REQUEST_CONTEXT_VERSION,
@@ -354,6 +354,22 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free, all))
 }
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
+/// The folder that browsers save into. It can have been moved, and then only the registry knows where.
+pub fn downloads() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("USERPROFILE")?);
+    let moved = key(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders").and_then(|k| value(&k, "{374DE290-123F-4565-9164-39C4925E467B}")).map(|b| words(&b));
+    let moved = moved.and_then(|m| match m.strip_prefix("%USERPROFILE%\\") { Some(r) => Some(home.join(r)), None => Some(PathBuf::from(m)).filter(|p| p.is_absolute()) });
+    Some(moved.unwrap_or_else(|| home.join("Downloads"))).filter(|p| p.is_dir())
+}
+windows_link::link!("kernel32.dll" "system" fn ProcessIdToSessionId(process: u32, session: *mut u32) -> i32);
+/// Can this program open a window on the desktop? Not when it was started at boot, before anybody signed in.
+pub fn has_desktop() -> bool { let mut s = 0; unsafe { ProcessIdToSessionId(std::process::id(), &mut s) != 0 && s != 0 } }
+/// Opens the folder of a file, with the file marked.
+pub fn show(p: &std::path::Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    let Some(at) = std::env::var_os("WINDIR").filter(|_| has_desktop() && !p.to_string_lossy().contains('"')) else { return false };
+    std::process::Command::new(PathBuf::from(at).join("explorer.exe")).raw_arg(format!("/select,\"{}\"", p.display())).spawn().is_ok()
+}
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

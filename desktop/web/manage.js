@@ -13,6 +13,7 @@ const ALL = [
   () => import('manage-updates'),
   () => import('manage-power'),
   () => import('manage-remote'),
+  () => import('manage-move'),
   () => import('manage-here'),       // This Northstar, Advanced
 ];
 

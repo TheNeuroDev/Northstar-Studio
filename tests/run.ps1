@@ -137,6 +137,7 @@ if ($Layer -eq 'fast') {
             'Manage in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
             'Manage > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
             'Manage: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
+            'Manage, Move to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
             'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
             'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',
