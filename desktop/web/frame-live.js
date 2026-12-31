@@ -18,8 +18,13 @@ const hear = new Set(), QUIET = 7000, ANSWER = 3000, ONCE_MORE = 60000;
 let from = null, dog = 0, again = 0, tries = 0, asks = 0, heard = performance.now();   // asks: since when it is asked for instead, or 0
 
 function news(kind) { for (const f of hear) { try { f(kind); } catch (e) { console.error(e); } } }
-// "Away" is told again at every try: how long it lasts decides what is shown.
-function set(up) { if (up) heard = performance.now(); if (live.up === up && up) return; if (live.up !== up) { live.since = up || live.up == null ? performance.now() : heard; live.up = up; } news('up'); }
+// "Away" is told again at every try, and once more as soon as it has lasted long enough to be shown (LONG).
+export const LONG = 7000;
+function set(up) {
+  if (up) heard = performance.now(); if (live.up === up && up) return;
+  if (live.up !== up) { live.since = up || live.up == null ? performance.now() : heard; live.up = up; if (!up) setTimeout(() => { if (live.up === false) news('up'); }, Math.max(0, LONG + 50 - live.downFor())); }
+  news('up');
+}
 function take(kind, o) { live[kind] = o; news(kind); }
 
 function stop() { if (from) from.close(); from = null; clearTimeout(dog); clearTimeout(again); }

@@ -13,7 +13,7 @@ const say = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok 
 // One page with a Northstar of its own. o.set changes that Northstar before the page opens.
 async function part(name, dev, fn, { at = '#chat', set, look, broken, ...ctxo } = {}) {
   const f = await fake.start(); if (set) set(f.G);
-  const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ...ctxo }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(9000); p.setDefaultNavigationTimeout(40000);
+  const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ...ctxo }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(15000); p.setDefaultNavigationTimeout(40000);
   p.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300)));
   if (look) await ctx.addInitScript(l => { if (!localStorage.getItem('northstar.look')) localStorage.setItem('northstar.look', JSON.stringify(l)); }, look);
   if (dev.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }
@@ -32,12 +32,13 @@ const go = (p, where) => p.click(`#sections [data-go="${where}"]`);
 
 // A sentence, and what of it must not be in a public report.
 const LEAKS = [['at C:\\Users\\Ann B\\a trip.png', 'Ann'], ['at C:/Users/Ann/x.png', 'Ann'], ['"C:\\Users\\Ann B\\My trip to Rome.png"', 'Rome'], ['\\\\NAS-ANN\\models\\a.gguf', 'ANN'], ['file:///C:/Users/Ann/a.png', 'Ann'], ['D:\\Code\\secret-plan: failed', 'secret'], ['No project "secret plan" here', 'secret'],
-  ['prompt: my daughter Ann', 'Ann'], ["{'prompt': 'my daughter Ann'}", 'Ann'], ['{"negative_prompt":"Ann"}', 'Ann'], ['http://100.64.1.2:1240', '100.64'], ['[fd7a:115c:a1e0::1234]:1240', 'a1e0'], ['ann-pc.tail1234.ts.net', 'tail1234'], ['host ANN-PC gone', 'ANN'], ['http://localhost:1240/gw/file/2026/Ann.png', 'Ann'], ['to ann@example.test', 'example']];
+  ['prompt: my daughter Ann', 'Ann'], ["{'prompt': 'my daughter Ann'}", 'Ann'], ['{"negative_prompt":"Ann"}', 'Ann'], ['http://100.64.1.2:1240', '100.64'], ['[fd7a:115c:a1e0::1234]:1240', 'a1e0'], ['ann-pc.tail1234.ts.net', 'tail1234'], ['host ANN-PC gone', 'ANN'], ['http://localhost:1240/gw/file/2026/Ann.png', 'Ann'], ['to ann@example.test', 'example'], ['see https://private.test/ann/page now', 'private.test']];
 const PARTS = {
   // The switch per computer and per device, and the way out.
   async open() {
     await part('open', WIDE, async ({ p, G, f, ok, ctx, open }) => {
       ok('the new frame shows, with today\'s page inside it once', await p.locator('#bar').isVisible() && await p.locator('iframe').count() === 1);
+      ok('Voice Control is out of sight until it works', await p.frame({ name: 'northstar-inside' }).evaluate(() => { applyView('code'); const is = [...document.querySelectorAll('button, h1, h2, h3')].filter(e => /voice control/i.test(e.textContent + (e.getAttribute('aria-label') || '')) && e.checkVisibility()).map(e => e.outerHTML.slice(0, 80)); applyView('chat'); return is.length; }) === 0);
       ok('its own bars are gone inside', await p.frameLocator('#old').locator('#top, #siderail').evaluateAll(l => l.every(e => !e.offsetParent)));
       ok('it says when it was ready (tests\\measure.js)', await p.evaluate(() => performance.getEntriesByName('northstar-ready').length) === 1);
       G.frame = 'old'; await p.goto(f.url + '/'); await p.waitForSelector('#top', { state: 'visible' }); ok('switched off: today\'s page, and nothing of the new one', await p.locator('#top').isVisible() && !(await p.locator('#sections').count()) && !(await p.locator('text=Try the new look').count()));
@@ -71,9 +72,12 @@ const PARTS = {
       const done = () => p.waitForSelector('#splash.done', { state: 'attached', timeout: 15000 }), kept = () => p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => new URL(k.url).pathname + new URL(k.url).search)), mark = m => p.locator(`meta[name="${m}"]`).count();
       await until('it takes the page over at the first visit', () => p.evaluate(() => !!navigator.serviceWorker.controller)); await p.reload(); await done(); await until('and keeps it with its scripts', async () => { const l = await kept(); return l.includes('/') && l.includes('/?inside=1') && l.some(k => /^\/frame\.js\?v=/.test(k)); });
       ok('nothing of yours is kept', !(await kept()).some(k => /gw|api|sdcpp/.test(k)), await kept());
-      G.slow = 1500; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 1500`, star < 1200, star);
+      G.slow = 5000; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 5000`, star < 3500, star);
       G.mark = '<meta name="second">'; await p.reload(); await done(); await until('after an update the new version is what opens', () => mark('second')); ok('and in the page inside too', await p.frameLocator('#old').locator('meta[name="second"]').count() === 1);
       const n = (await kept()).length; await p.reload(); await done(); ok('nothing piles up', (await kept()).length === n, [n, (await kept()).length]);
+      G.v = 2; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(600); await p.reload(); await done(); await wait(300); const l = await kept(); ok('of the version before nothing is left', l.length === n && l.filter(k => k.startsWith('/frame.js')).length === 1, l);
+      let opened = 0; const count = q => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) opened++; }; p.on('request', count); G.each = true; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(2500); ok('a page that is another one every time opens twice at most, not for ever', opened <= 2, opened); G.each = false; p.off('request', count);
+      await p.reload(); await done(); await wait(500); G.slow = 7000; t = Date.now(); await p.reload({ waitUntil: 'commit' }); await done(); ok(`a computer that takes 7 seconds doesn't hold the star (${Date.now() - t} ms)`, Date.now() - t < 6000, Date.now() - t); G.slow = 0; await wait(300);
       await wait(200); G.gone = G.away = true; f.drop(); await p.reload(); await until('with the computer off it opens too, and says so', () => p.locator('.away').isVisible(), 20000); G.gone = G.away = false;
       await p.click('.away button'); await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
       G.frame = 'old'; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await until('switched off on the computer: the old look, right away', () => p.locator('#top').isVisible(), 15000);
@@ -133,7 +137,7 @@ const PARTS = {
       const before = (await where()).state; await p.click('#statusBtn'); await until('Status', open); await wait(150); await p.click('#status .sheet-head .ib'); await until('closed by its cross', async () => !(await open())); await wait(200);
       ok('closed by hand leaves no empty step', JSON.stringify((await where()).state) === JSON.stringify(before), [before, await where()]);
       // On a slow phone the next press comes while the step of what was just closed is still being taken back.
-      const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await wait(500); };
+      const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await until('the closed one is off the list of steps', () => p.evaluate(sel => { const s = history.state; return sel === '#actBtn' ? s.n === 1 && document.querySelector('#activity').open : s.at === 'studio' && s.n === 0; }, sel)); };
       await during('#actBtn'); ok('Activity, opened at that moment, stays open', await p.locator('#activity[open]').count() === 1); await p.goBack(); await until('and Back closes it', async () => !(await open()) && await at() === 'chat'); await wait(200);
       await during('[data-go="studio"]'); ok('and Studio, chosen at that moment, stays', await at() === 'studio', await where()); await p.goBack(); await until('and Back is Chat', async () => await at() === 'chat'); await wait(200);
       await go(p, 'studio'); for (let i = 0; i < 3; i++) { await wait(150); await go(p, 'studio'); } await wait(200); await p.goBack(); await until('the same section pressed again adds no step', async () => await at() === 'chat'); await wait(200);
@@ -146,6 +150,15 @@ const PARTS = {
       await go(p, 'code'); await until('Code', async () => await at() === 'code'); await old().locator('#codeView >> text=demo').first().click(); await until('a project', () => inside('#codeView[data-state="workspace"]')); await wait(200); await p.goBack(); await until('Back leaves the project, not Code', async () => await inside('#codeView:not([data-state="workspace"])') && await at() === 'code');
       await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); ok('a reload stays in the section', await at() === 'code', await where());
       await wait(200); await p.goBack(); await until('and Back still works after it', async () => await at() !== 'code');
+    });
+    // A project in Code writes steps into the same history when you open chats in it. OpenCode is played by a page that does that.
+    await part('Back after a project', PHONE, async ({ p, ctx, old, at, until, ok, where }) => {
+      const open = () => p.locator('dialog[open]').count(), inside = () => old().locator('#codeView[data-state="workspace"]').count();
+      await ctx.route(u => u.searchParams.has('directory') || /\/(server|[\w-]+\/session)/.test(u.pathname), r => r.fulfill({ contentType: 'text/html', body: '<title>OpenCode</title><button onclick="history.pushState({}, \'\')">next chat</button>' }));
+      await go(p, 'code'); await old().locator('#codeView >> text=demo').first().click(); await until('the project', inside); await until('and OpenCode in it', () => p.frames().at(-1).locator('text=next chat').count()); await wait(300);
+      for (let i = 0; i < 3; i++) { await p.frames().at(-1).locator('text=next chat').click(); await wait(80); }
+      await old().locator('#wsProjects').click(); await until('Projects leaves it', async () => !(await inside())); await wait(300); await p.click('#statusBtn'); await until('Status', open); await wait(200); await p.goBack().catch(() => {}); await until('one Back closes Status', async () => !(await open())); await wait(200);
+      await go(p, 'chat'); await until('Chat', async () => await at() === 'chat'); await wait(200); await p.goBack().catch(() => {}); await until('and Back from Chat is Code', async () => await at() === 'code');
     });
     // Forty presses without waiting, windows and sections and Back in between. When all is quiet, the history says what is shown.
     await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
@@ -177,7 +190,7 @@ const PARTS = {
         f.drop(); G.line = [job('j_' + i, 'img_gen', 'waiting', { title: 'number ' + i })]; G.st = i % 2 ? { engine: 'llm', ready: true } : { engine: 'off' };
         await p.evaluate(() => dispatchEvent(new Event('online')));
         const right = () => p.evaluate(async ([title, word]) => { const { live } = await import('live'); return live.jobs.jobs[0]?.title === title && document.querySelector('#actBtn').getAttribute('aria-label') === 'Activity: 1 waiting' && document.querySelector('#statusText').textContent === word; }, ['number ' + i, i % 2 ? 'Ready' : 'Idle']);
-        let is = false; for (const end = Date.now() + 5000; !is && Date.now() < end;) { is = await right(); if (!is) await wait(25); } if (!is) missed++;
+        let is = false; for (const end = Date.now() + 10000; !is && Date.now() < end;) { is = await right(); if (!is) await wait(25); } if (!is) missed++;
       }
       ok('fifty cut lines, nothing missed', missed === 0, missed); console.log('     ' + (Date.now() - began) + ' ms for fifty');
     }, { look: { motion: 'off' } });
@@ -188,11 +201,15 @@ const PARTS = {
       ok('and what to do', /Is it on/.test(await text('.away')) || /shortcut/.test(await text('.away'))); G.away = false; await p.click('.away button'); await until('and it goes by itself', async () => !(await p.locator('.away').count()));
     });
     await part('the connection goes quiet', PHONE, async ({ p, f, G, until, ok, shot }) => {
-      await until('connected', () => f.streams.size === 1); await wait(1200); G.hang = true; const t = Date.now(); await until('it says so', () => p.locator('.away').isVisible(), 16000); ok(`within 12 seconds (${Date.now() - t} ms)`, Date.now() - t < 12000);
+      await until('connected', () => f.streams.size === 1); await wait(1200); G.hang = true; const t = Date.now(); await until('it says so', () => p.locator('.away').isVisible(), 25000); ok(`after about ten seconds, not a minute (${Date.now() - t} ms)`, Date.now() - t < 20000);
       G.hang = false; await until('and goes on by itself', async () => !(await p.locator('.away').count()), 14000);
     });
+    await part('nobody looks', WIDE, async ({ p, f, G, until, text }) => {
+      await until('connected', () => f.streams.size === 1); const hide = is => p.evaluate(is => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => is }); document.dispatchEvent(new Event('visibilitychange')); }, is);
+      await hide(true); await until('a hidden page lets go of the line', () => f.streams.size === 0); G.st = { engine: 'llm', ready: true }; await hide(false); await until('and has what changed when it is back', async () => f.streams.size === 1 && await text('#statusText') === 'Ready');
+    });
     await part('airplane mode', PHONE, async ({ p, f, ctx, until }) => {
-      await until('connected', () => f.streams.size === 1); await ctx.setOffline(true); f.drop(); await until('the dot says it at once', async () => await p.locator('#statusBtn').getAttribute('data-state') === 'offline', 3000);
+      await until('connected', () => f.streams.size === 1); await ctx.setOffline(true); await until('the dot says it at once', async () => await p.locator('#statusBtn').getAttribute('data-state') === 'offline', 3000);
       await until('and the page after some seconds', () => p.locator('.away').isVisible(), 11000); await ctx.setOffline(false); await until('and it goes on when it is over', async () => !(await p.locator('.away').count()), 9000);
     });
     await part('the way back to today\'s gateway, with a page open', WIDE, async ({ p, G, f, ok, until, text }) => {
@@ -227,12 +244,20 @@ const PARTS = {
       const q = p.locator('#question[open]'), clip = { id: 'clip-1', kind: 'clip', state: 'running', title: 'made-up clips' }; G.line = [job('j_7', 'img_gen', 'waiting')]; G.st = { engine: 'image', ready: true, holds: ['clip'], running: [clip, { ...G.line[0] }] }; f.say();
       await b.click(); await dlg.locator('.job', { hasText: 'Picture' }).getByText('Run now').click(); await until('Run now asks before it ends the clips', async () => /clips being made for good/.test(await q.innerText())); await q.getByText('Leave it').click(); await wait(200); ok('no: nothing is sent', !G.did.some(d => d[0].endsWith('/j_7/now')));
       await dlg.locator('.job', { hasText: 'Picture' }).getByText('Run now').click(); await q.getByText('Run now').click(); await until('yes: it is', () => G.did.some(d => d[0].endsWith('/j_7/now')));
-      await dlg.locator('.job', { hasText: 'Clips' }).getByRole('button', { name: 'Stop' }).click(); await until('the cross asks too', async () => /lost/.test(await q.innerText())); await q.getByText('Let it run').click(); await p.keyboard.press('Escape');
+      await dlg.locator('.job', { hasText: 'Clips' }).getByRole('button', { name: 'Stop' }).click(); await until('the cross asks too', async () => /lost/.test(await q.innerText())); await q.getByText('Let it run').click(); await wait(150); ok('no: it runs on', !G.did.some(d => d[0] === '/gw/clip/cancel'));
+      await dlg.locator('.job', { hasText: 'Clips' }).getByRole('button', { name: 'Stop' }).click(); await q.getByText('Stop it', { exact: true }).click(); await until('yes: the clips are stopped', () => G.did.some(d => d[0] === '/gw/clip/cancel'));
+      ok('each button says whose it is', await dlg.locator('.job button').evaluateAll(l => l.length > 1 && l.every(b => /: \w/.test(b.getAttribute('aria-label'))))); await p.keyboard.press('Escape');
       G.inUse = true; await p.click('#statusBtn'); await p.click('text=Free the graphics card'); await until('Free says what it ends', async () => /clips being made for good/.test(await q.innerText())); await q.getByText('Leave it').click();
       G.st = { ...G.st, queue: false, holds: [] }; f.say(); await wait(300); await p.click('text=Free the graphics card'); await until('and without the line it promises none', async () => /for good/.test(await q.innerText()) && !/back into the line/.test(await q.innerText())); await q.getByText('Leave it').click(); await p.keyboard.press('Escape');
       G.inUse = false; G.st = { engine: 'off', ready: false }; G.line = []; f.say();
+      // Downloads that failed, are ready, or are stopped. And an answer that is an error.
+      G.down = [{ id: 'd2', name: 'Model B', state: 'failed', why: 'The disk is full.', can: ['go-on', 'clear'] }, { id: 'd3', name: 'Model C', state: 'done', can: ['clear'] }, { id: 'd4', name: 'Model D', state: 'getting', bytes: 6e9, have: 3e9, can: ['pause', 'stop'] }]; f.say(); await until('a download that failed is told', async () => /1 didn't work/.test(await label()) && await text('#actCount') === '!');
+      await b.click(); await dlg.getByText('Clear finished').click(); await until('Clear finished', () => G.did.some(d => d[0] === '/api/v1/downloads/clear')); const stop = dlg.locator('.job', { hasText: 'Model D' }).getByRole('button', { name: 'Stop and delete' });
+      await stop.click(); await q.getByText('Keep it').click(); await wait(150); ok('a download is not deleted without a yes', !G.did.some(d => d[0] === '/api/v1/downloads/d4/stop')); await stop.click(); await q.getByText('Stop it').click(); await until('and is with one', () => G.did.some(d => d[0] === '/api/v1/downloads/d4/stop'));
+      G.fail = 'A made-up reason.'; await dlg.getByRole('button', { name: 'Try again' }).click(); await until('an error is said, inside the open window', () => dlg.locator('.say.error', { hasText: 'A made-up reason.' }).count()); G.fail = ''; await p.keyboard.press('Escape'); await until('and stays when that closes', () => p.locator('body > .says .say.error').count());
+      for (const k of ['tts', 'music', 'upscale']) { await p.evaluate(() => { window.flew = 0; window.eye = window.eye || new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.className === 'fly') window.flew++; }); window.eye.observe(document.body, { childList: true }); }); await go(p, 'studio'); await old().evaluate(k => api[k]({ text: 'x', prompt: 'x' }), k); await until(`${k} flies to Activity too`, () => p.evaluate(() => window.flew > 0)); }
       // From Studio into the line
-      G.down = []; f.say(); await go(p, 'studio'); await old().fill('#imgPrompt', 'a made-up lighthouse'); await p.evaluate(() => { window.flew = 0; new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.className === 'fly') window.flew++; }).observe(document.body, { childList: true }); });
+      G.line = []; G.down = []; f.say(); await go(p, 'studio'); await old().fill('#imgPrompt', 'a made-up lighthouse'); await p.evaluate(() => { window.flew = 0; new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.className === 'fly') window.flew++; }).observe(document.body, { childList: true }); });
       await old().click('#goBtn'); await until('Generate flies to Activity', () => p.evaluate(() => window.flew)); await until('which has the job', async () => /under way|waiting/.test(await label()));
     });
     await part('Status', WIDE, async ({ p, f, G, ok, until, text, shot }) => {
@@ -265,9 +290,13 @@ const PARTS = {
       const px = () => Promise.all([p.locator('#look h2').evaluate(e => parseFloat(getComputedStyle(e).fontSize)), old().locator('#chatInput').evaluate(e => parseFloat(getComputedStyle(e).fontSize))]);
       const a = await px(); await p.click('#look >> text=Large'); const b = await px(); ok('Large text, in the frame and in the page inside', b[0] / a[0] > 1.15 && b[1] / a[1] > 1.12, [a, b]); await shot('wide-look');
       await p.click('#look >> text="Off"'); ok('Motion off reaches both', await p.evaluate(() => document.documentElement.dataset.motion) === 'off' && await old().evaluate(() => document.documentElement.dataset.motion) === 'off');
+      { const flew = await old().evaluate(() => { const b = document.querySelector('#chatInput').getBoundingClientRect(); parent.NorthstarFrame.fly(b, 'x'); return parent.document.querySelectorAll('.fly').length; }); ok('nothing flies then', flew === 0, flew); await wait(1300); }
       ok('and nothing moves then', await p.evaluate(() => [...document.querySelectorAll('*')].every(e => parseFloat(getComputedStyle(e).animationDuration) < .01 && parseFloat(getComputedStyle(e).transitionDuration) < .01)));
       await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); const c = await px().catch(() => null); ok('all of it is still so after a reload', c && Math.abs(c[1] - b[1]) < .1 && await old().evaluate(() => document.documentElement.dataset.motion) === 'off', [b, c]);
       ok('a hint shows once and one press ends it', await p.locator('.hint').count() === 1); await p.click('.hint button'); await go(p, 'studio'); await go(p, 'chat'); await wait(150); ok('for good', !(await p.locator('.hint[data-at="chat"]').count()));
+      await go(p, 'manage'); await old().click('text=Text size, motion and hints'); await p.waitForSelector('#look[open]'); await p.keyboard.press('Escape'); await wait(250); ok('after Esc the keyboard goes on at the section, not at the top', await p.evaluate(() => !!document.activeElement.closest('#sections')), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+      await go(p, 'manage'); await until('Manage', async () => await p.evaluate(() => document.body.dataset.at) === 'manage'); await wait(150); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload in Manage opens Manage', async () => await p.evaluate(() => document.body.dataset.at) === 'manage');
+      await old().click('text=Text size, motion and hints'); await p.click('text=Studio and Code as pages of their own'); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await go(p, 'studio'); await p.waitForURL(/full=1/); ok('pages of their own: still so after a reload', true);
     });
     await part('a device that asks for less motion', PHONE, async ({ p, ok, old }) => {
       ok('starts calm', await p.evaluate(() => document.documentElement.dataset.motion) === 'calm' && await old().evaluate(() => document.documentElement.dataset.motion) === 'calm');

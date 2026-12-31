@@ -90,7 +90,8 @@ export function lists() {
   };
 }
 function drawActivity() {
-  const l = lists(), moving = l.down.filter(d => d.state !== 'paused'), b = $('#actBtn'), ring = $('#ring');
+  const l = lists(); if (act.d.open) see(l);   // the list is before you
+  const moving = l.down.filter(d => d.state !== 'paused'), b = $('#actBtn'), ring = $('#ring');
   // The ring: the job that is being made, else the downloads together. It turns when nobody can say how far it is.
   const f = l.now.length ? far(l.now[0]) : moving.some(d => d.bytes) ? moving.reduce((n, d) => n + (d.have || 0), 0) / moving.reduce((n, d) => n + (d.bytes || 0), 0) : null;
   const on = l.now.length + moving.length > 0, wrong = l.failed.length + l.downBad.length, news = [...l.done, ...l.downDone].filter(x => !seen.has(x.id)).length;
@@ -117,6 +118,8 @@ async function press(url, body = {}) { try { await get(url, { body }); live.soon
 const cross = '<path d="M6 6l12 12M18 6L6 18"/>';
 function key(b, k) { b.dataset.key = k; return b; }
 function sign(name, k, run, d) { const b = key(button('ib', '', run, d), k); b.setAttribute('aria-label', name); b.title = name; return b; }
+// Two rows have the same buttons, so each says whose it is.
+function named(row, of) { for (const b of row.querySelectorAll('button')) b.setAttribute('aria-label', `${b.getAttribute('aria-label') || b.textContent}: ${of}`); return row; }
 const long = s => s < 50 ? 'less than a minute' : s < 5400 ? `about ${Math.round(s / 60) || 1} minute${Math.round(s / 60) > 1 ? 's' : ''}` : `about ${Math.round(s / 3600)} hours`;
 function job(j) {
   const r = el('div', 'job'), t = el('div', 'job-t'), title = j.title || (j.body && j.body.prompt) || '';
@@ -130,11 +133,12 @@ function job(j) {
   if (['waiting', 'running', 'loading'].includes(j.state)) r.append(sign(j.state === 'waiting' ? 'Take it off the list' : 'Stop', 'stop' + j.id, async () => { if (j.state === 'waiting' || !GONE[j.kind] || await question(`Stop ${GONE[j.kind]}?`, 'What is done of it so far is lost.', 'Stop it', 'Let it run', { danger: true })) j.old ? stopOld(j) : press(at + '/stop'); }, cross));
   if (j.state === 'failed' && !j.old) r.append(key(button('small', 'Try again', () => press(at + '/again')), 'again' + j.id));
   if (j.state === 'done') r.append(key(button('small', 'Show', () => { act.close(); to.go('gallery'); }), 'show' + j.id));
-  return r;
+  return named(r, what(j) + (title ? ', ' + title.slice(0, 80) : ''));
 }
 // Made by today's gateway, which has an address per kind.
 const stopOld = j => j.kind.endsWith('_gen') ? press(`/sdcpp/v1/jobs/${encodeURIComponent(j.id)}/cancel`) : press(j.kind === 'clip' ? '/gw/clip/cancel' : j.kind === 'cad' ? '/gw/cad/cancel' : '/gw/task/cancel', { task: j.id });
-function bar(f) { const b = el('div', 'meter' + (f == null ? ' turns' : '')), i = el('i'); if (f != null) i.style.width = Math.round(f * 100) + '%'; b.append(i); return b; }
+function bar(f) { const b = el('div', 'meter' + (f == null ? ' turns' : '')), i = el('i'); b.setAttribute('aria-hidden', 'true');   // the words beside it say it
+  if (f != null) i.style.width = Math.round(f * 100) + '%'; b.append(i); return b; }
 function download(d) {
   const r = el('div', 'job'), t = el('div', 'job-t'), f = d.bytes ? (d.have || 0) / d.bytes : null, at = '/api/v1/downloads/' + encodeURIComponent(d.id), can = d.can || [];
   const size = d.bytes ? `${GB(d.have || 0)} of ${GB(d.bytes)} GB` : '';
@@ -146,7 +150,7 @@ function download(d) {
   if (can.includes('go-on')) r.append(key(button('small', d.state === 'failed' ? 'Try again' : 'Go on', () => press(at + '/go-on')), 'on' + d.id));
   if (can.includes('stop')) r.append(sign('Stop and delete what arrived', 'stop' + d.id, async () => { if (await question('Stop this download?', 'What has arrived so far is deleted.', 'Stop it', 'Keep it', { danger: true })) press(at + '/stop'); }, cross));
   else if (can.includes('clear')) r.append(sign('Take it off the list', 'clear' + d.id, () => press(at + '/clear'), cross));
-  return r;
+  return named(r, d.name || 'Download');
 }
 
 /* ---------------- into the line ---------------- */
@@ -166,7 +170,7 @@ export function start(how) {
   to = how;
   $('#statusBtn').onclick = () => { status.open(); drawStatus(); };
   $('#actBtn').onclick = () => { act.open(); drawActivity(); };
-  act.d.addEventListener('close', () => { see(lists()); drawActivity(); });
+  act.d.addEventListener('close', drawActivity);
   live.on(kind => { if (!first.has(kind)) { first.add(kind); see(lists()); } drawStatus(); drawActivity(); });   // what was ready before this page opened is no news
   drawStatus(); drawActivity();
 }

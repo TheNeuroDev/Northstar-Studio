@@ -19,7 +19,7 @@ const forget = () => caches.delete(KEEP).catch(() => {});
 let trust = true;   // false: what is kept may be old and can't be replaced, so it is not used any more
 // Is what stands there still the right one? The frame asks as soon as the page inside it is there too.
 const checks = {};   // per page: a promise of 'same', 'new' or 'away'
-addEventListener('message', e => e.waitUntil(Promise.all(Object.values(checks)).then(l => e.source.postMessage({ page: l.includes('new') ? 'new' : l.includes('away') ? 'away' : 'same' }))));
+addEventListener('message', e => e.waitUntil(Promise.all(Object.values(checks)).then(l => e.source.postMessage({ page: l.includes('new') ? 'new' : l.includes('away') ? 'away' : 'same', kept: trust }))));
 async function page(e, at) {
   const b = await box(), had = trust ? await find(b, at) : undefined, was = had ? await had.clone().text().catch(() => null) : null;
   const news = (async () => {

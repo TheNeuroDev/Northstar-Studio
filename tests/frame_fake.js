@@ -35,7 +35,7 @@ exports.start = async (port = 0) => {
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
     if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"`);
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
-    return (t + (G.mark || '')).replace('<script src="/gw/ui.js"></script>', `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
+    return (t + (G.mark || '') + (G.each ? `<!-- ${Math.random()} -->` : '')).replace('<script src="/gw/ui.js"></script>', `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
   };
   const server = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x'), p = u.pathname, post = q.method === 'POST';
@@ -63,9 +63,9 @@ exports.start = async (port = 0) => {
       if (p === '/gw/status') return json(status());
       if (p === '/api/v1/jobs') return json(said.jobs());
       if (p === '/api/v1/version') return json({ version: '1.0.0-test', commit: 'abc1234' });
-      if (p === '/api/v1/frame' && post) return send(200, 'application/json', '{"ok":true}', { 'set-cookie': `northstar-frame=${b.use}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` });
+      if (p === '/api/v1/frame' && post) return G.frame === 'old' ? json({ error: 'switched off' }, 409) : send(200, 'application/json', '{"ok":true}', { 'set-cookie': `northstar-frame=${b.use}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` });
       if (post) {
-        G.did.push([p, b]);
+        G.did.push([p, b]); if (G.fail) return json({ error: G.fail }, 500);
         const kind = { '/sdcpp/v1/img_gen': 'img_gen', '/sdcpp/v1/vid_gen': 'vid_gen', '/gw/voice/tts': 'voice', '/gw/music': 'music' }[p];
         if (kind) { const id = q.headers['x-northstar-ask'] || 'j_' + n; G.line.push({ id, kind, state: G.line.length ? 'waiting' : 'loading', asked: Date.now(), changed: Date.now(), title: b.prompt || b.text, mode: '', body: { prompt: b.prompt } }); say(); return json(kind.endsWith('_gen') ? { id, status: 'queued' } : { task: id }, 202); }
         const [, id, what] = p.match(/^\/api\/v1\/jobs\/(\w+)\/(now|stop|again)$/) || [];

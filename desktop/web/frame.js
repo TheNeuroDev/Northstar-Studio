@@ -1,7 +1,7 @@
 // Northstar's frame: the top bar, the sections, and today's page inside it (/?inside=1, inside.js) for all that isn't rebuilt yet.
 // It opens once and stays, so what runs in it stays open while you switch. Map: AGENTS.md "Code map".
 import { $, UI, el, icon, button, store, over, heard, sheet, arrows, phone } from 'kit';
-import { live, begin } from 'live';
+import { live, begin, LONG } from 'live';
 import { say, offline, cover } from 'say';
 import * as activity from 'activity';
 import * as look from 'look';
@@ -51,6 +51,7 @@ function draw() {
   $('#where').textContent = title;
   $('#menuBtn').hidden = !shows.menu;
   const more = shows.acts.length > 0; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
+  if (up && (shows.part === 'manage') !== store.get('manage', false)) store.set('manage', shows.part === 'manage');
   drawTabs(); drawActs();
   frame.classList.toggle('whole', !!shows.full);
   if (at) look.hint(at);
@@ -90,10 +91,10 @@ $('#menuBtn').onclick = () => api?.menu();
 // Every section and everything that lies over the page is one step back. The page inside only says how many of its own are open.
 // st.n: how many were open at this step. It is set right a moment later, when a window has opened or closed for good.
 // st.i: its number, counted from the first,, so that Back is told from Forward.
-let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9;
+let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
 const open = () => over.length + (shows.over || 0), here = () => shows.part === 'gallery' ? 'gallery' : shows.view;   // Manage is a window over a section
-function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); }
-function note(where) { put({ at: where, n: 0 }); }
+function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); long = history.length; }
+function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
 heard.addEventListener('over', () => settle());
 function settle() { clearTimeout(soon); soon = setTimeout(() => {
   if (moving) return;
@@ -103,9 +104,12 @@ function settle() { clearTimeout(soon); soon = setTimeout(() => {
   const n = open();
   if (n > steps.n) put({ ...steps, n });
   else if (n < steps.n) {   // closed by hand: its step goes too
+    // Not when a project in Code has written steps of its own on top of it, in the same history: Back would take one of those, and
+    // nothing would be heard here. Then the step stays, as an empty one. (The same when it turns out so only afterwards.)
+    const empty = n => { steps = { ...steps, n }; history.replaceState(steps, ''); };
+    if (history.length > long) return empty(n);
     history.back();
-    // A project in Code writes steps of its own into the same history. When Back took one of those, nothing is heard here: the step stays, as an empty one.
-    moving = setTimeout(() => { moving = 0; gaveUp = performance.now(); steps = { ...steps, n: open() }; history.replaceState(steps, ''); settle(); }, 1000);
+    moving = setTimeout(() => { moving = 0; gaveUp = performance.now(); empty(0); settle(); }, 1000);
   }
 }, 60); }
 addEventListener('popstate', e => {
@@ -143,7 +147,7 @@ function renew() {
   if (!up) location.reload(); else say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
 }
 if (keep) {
-  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
+  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
@@ -152,10 +156,12 @@ function ready(anyway) {
 }
 look.start(() => api);
 activity.start({ go, act: k => api?.act(k), inside: () => api });
-live.on(() => { const away = live.up === false && live.downFor() > 7000; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
+live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {
   const asked = location.hash.slice(1), below = asked === 'gallery' ? 'studio' : asked;   // to the page inside the gallery is a part of Studio
+  // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('ready', () => go('manage'), { once: true });
   if (asked === 'gallery') heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
   if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
