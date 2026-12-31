@@ -9,7 +9,7 @@
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const Picker = (() => {
-  const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope' };
+  const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope', github: 'GitHub' };
   const NOUN = { image: 'image', edit: 'picture editing', upscale: 'upscaling', video: 'video', music: 'music', voice: 'voice' };
   const when = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); };
   // Large, Medium, Small: the biggest, middle and smallest picks that run well, among the model makers' own uploads. When none
@@ -18,11 +18,10 @@ const Picker = (() => {
     const like = (...states) => { const l = picks.filter(p => p.disk_ok !== false && states.includes(Rank.runs(p))), own = l.filter(p => p.official); return own.length < 3 ? l : own; };
     let ok = like('well'); if (!ok.length) ok = like('slowly', '');
     if (!ok.length && picks.length) return [{ size: 'Closest fit', p: picks.slice().sort((a, b) => (a.disk_ok === false) - (b.disk_ok === false) || (a.need_gb || a.bytes || 0) - (b.need_gb || b.bytes || 0))[0] }];
-    // Rated families (web\rank.js) instead: the best for this computer, a lighter one and a stronger but slower one (or
-    // another good one), by quality and speed, with a plain line on what it's good at in place of the about line. Music, Voice, upscalers and
-    // families not rated yet keep size order.
+    // Image, Edit and Upscale (web\rank.js) instead: the best for this computer, a lighter one and another good one, by speed and
+    // detail, with a plain line on what it's good at in place of the about line. Music, Voice and Video keep size order.
     const ranked = Rank.studio(ok, families);
-    if (ranked) return ranked.map(r => ({ size: r.label, p: r.m, about: r.reason }));
+    if (ranked) return ranked.map(r => ({ size: ranked.length === 1 && Rank.runs(r.m) !== 'well' ? 'Closest fit' : r.label, p: r.m, about: r.reason }));
     ok = ok.slice().sort((a, b) => b.need_gb - a.need_gb);
     if (!ok.length) return [];
     const idx = [...new Set([0, Math.floor((ok.length - 1) / 2), ok.length - 1])];
@@ -106,7 +105,7 @@ const Picker = (() => {
         fill(...out); return;
       }
       const picks = Suggest.half(res.picks || [], sw), top = three(picks, res.families);
-      out.push(el('small', 'md-note', `Found on ${src} for ${res.vram_gb ? `a graphics card with ${res.vram_gb} GB` : 'this computer'}. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file.' : 'Sizes count everything that the model needs.'))));
+      out.push(el('small', 'md-note', `Found on ${src} for ${res.vram_gb ? `a graphics card with ${res.vram_gb} GB` : 'this computer'}. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file, from its maker\'s own page where there is one.' : 'Sizes count everything that the model needs.'))));
       if (top.length) for (const { size, p, about } of top) out.push(row(p, size, about));
       else out.push((res.picks || []).length ? Suggest.noneHere(`${NOUN[feature] || ''} model`, sw) : el('div', 'ag-empty', 'The search found no model this time.'));
       const place = p => ['well', 'slowly', '', 'no'].indexOf(Rank.runs(p));
@@ -127,7 +126,7 @@ const Picker = (() => {
       const d = el('details', 'wc-more pk-own'), s = el('summary', null, 'Use my own'), fam = el('select', 'text-input'), url = el('input', 'text-input'), go = btnEl('Check it', check), list = el('div');
       for (const f of res.families || []) { const o = el('option', null, f.label); o.value = f.id; fam.append(o); }
       fam.setAttribute('aria-label', 'Kind of model'); url.placeholder = 'https://huggingface.co/owner/model'; url.setAttribute('aria-label', 'Model page link'); url.spellcheck = false; url.autocomplete = 'off';
-      d.append(s, el('small', 'md-note', 'Paste the page of a model of one of these kinds (a fine-tune or another quantization). Northstar checks that its engine can load the files.'), fam, url, go, list);
+      d.append(s, el('small', 'md-note', 'Paste the page of a model of one of these kinds (a fine-tune or another quantization). Northstar checks that its engine can load the files.' + (feature === 'upscale' ? ' An upscaler file you already have goes in through Manage > Add a model (Image & video, folder upscale_models), then Use for Upscale.' : '')), fam, url, go, list);
       async function check() {
         go.disabled = true; list.replaceChildren(el('div', 'ag-empty', 'Checking…'));
         try {
