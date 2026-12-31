@@ -168,7 +168,7 @@ function gateway(S) {
     await page.evaluate(() => goView('studio', { passive: true }));
     await page.waitForTimeout(400); await page.click('#instBar .inst-x'); await page.waitForTimeout(700); ok(!(await page.isVisible('#instBar')) && !(await page.evaluate(() => document.querySelector('#top').classList.contains('has-inst'))), `${sz}: it can be hidden`);
     await page.evaluate(() => { document.querySelector('#welcome').hidden = false; document.querySelector('.shell').inert = true; });
-    S.install = null; await page.waitForFunction(() => !document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden);
+    S.install = null; await page.waitForFunction(() => (!document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden) && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
     ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: the strip goes, and it says so once`);
     ok(/Chat and Code both need it/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
     ok(/Engine installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-add').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not Add`);
