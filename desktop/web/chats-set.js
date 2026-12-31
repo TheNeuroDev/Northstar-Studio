@@ -2,7 +2,7 @@
 // why. Memory notes are the same as Code's (/gw/memory), the web search is config\search.json (/gw/search). Map: AGENTS.md "Code map".
 import { el, button, get, arrows } from 'kit';
 import { say } from 'say';
-import { arrive, open as room, rows, win } from 'chat-move';
+import { arrive, open as room, shut, rows, win } from 'chat-move';
 import { I, S, ask, sign, trouble } from 'chat-base';
 import { settings } from 'chat';
 
@@ -48,7 +48,7 @@ function wrap(name, x) { const l = el('label', 'field'); l.append(el('b', null, 
 
 /* ----- web search ----- */
 const ENGINES = { duckduckgo: 'DuckDuckGo', brave: 'Brave', bing: 'Bing', google: 'Google', qwant: 'Qwant', stackoverflow: 'Stack Overflow', github: 'GitHub', mdn: 'MDN', pypi: 'PyPI' };
-const saveWeb = async o => { try { web = await get('/gw/search', { body: o }); } catch (e) { trouble(e, 'The setting was not saved.'); } again(); };
+const saveWeb = async o => { const was = web.installed; try { web = await get('/gw/search', { body: o }); if (web.installed === was) return void settings(); } catch (e) { trouble(e, 'The setting was not saved.'); } again(); };   // what was pressed shows it already; drawn anew only when that isn't so
 function again() { const at = page.body.querySelector('[data-part="web"]'), key = document.activeElement && document.activeElement.dataset.k; if (at) { const n = webPart(); at.replaceWith(n); if (key) n.querySelector(`[data-k="${key}"]`)?.focus(); } settings(); }
 function webPart() {
   const s = S.set, l = []; let about = 'The model searches when a question needs it. Only the search words go out, never your message.';
@@ -59,8 +59,8 @@ function webPart() {
     if (web) {
       l.push(turn('Read the pages it finds', 'Without cookies and scripts, on the same way out.', !!web.fetch, v => saveWeb({ fetch: v })), el('h4', null, 'The way out'));
       const proxy = el('input', 'text'); proxy.value = web.proxy || ''; proxy.placeholder = 'socks5h://127.0.0.1:1080'; proxy.spellcheck = false; proxy.setAttribute('aria-label', 'Address of your proxy'); proxy.onchange = () => saveWeb({ proxy: proxy.value.trim(), route: 'proxy' }); const pw = wrap('Address of your proxy', proxy); pw.hidden = web.route !== 'proxy';
-      l.push(pickOne('The way out', [['tor', 'Through Tor', 'Search engines see a Tor address, not yours. Slower, and some refuse it at times.'], ['proxy', 'Through my own proxy', 'They see the address of your proxy or VPN.'], ['direct', 'Directly', '', 'Search engines and every page it reads see your home address.']], web.route, v => { if (v === 'proxy' && !proxy.value.trim()) { pw.hidden = false; room(pw); proxy.focus(); return; } saveWeb({ route: v }); }), pw, el('h4', null, 'Search engines'));
-      const g = el('div', 'ticks'); for (const k of web.allEngines || []) { const on = (web.engines || []).includes(k), b = button('tick', ENGINES[k] || k, () => { const next = (web.allEngines || []).filter(x => x === k ? !on : (web.engines || []).includes(x)); next.length ? saveWeb({ engines: next }) : say('Keep at least one.', { kind: 'info' }); }, I.check); b.dataset.k = k; b.setAttribute('role', 'checkbox'); b.setAttribute('aria-checked', on); g.append(b); } l.push(g);
+      l.push(pickOne('The way out', [['tor', 'Through Tor', 'Search engines see a Tor address, not yours. Slower, and some refuse it at times.'], ['proxy', 'Through my own proxy', 'They see the address of your proxy or VPN.'], ['direct', 'Directly', '', 'Search engines and every page it reads see your home address.']], web.route, v => { if (v === 'proxy' && pw.hidden) { pw.hidden = false; room(pw); } else if (v !== 'proxy' && !pw.hidden) shut(pw, 'row', { keep: true }); if (v === 'proxy' && !proxy.value.trim()) return proxy.focus(); saveWeb({ route: v }); }), pw, el('h4', null, 'Search engines'));
+      const g = el('div', 'ticks'); for (const k of web.allEngines || []) { const on = (web.engines || []).includes(k), b = button('tick', ENGINES[k] || k, () => { const next = (web.allEngines || []).filter(x => (x === k) !== (web.engines || []).includes(x)); if (next.length) { b.setAttribute('aria-checked', next.includes(k)); web.engines = next; saveWeb({ engines: next }); } else say('Keep at least one.', { kind: 'info' }); }, I.check); b.dataset.k = k; b.setAttribute('role', 'checkbox'); b.setAttribute('aria-checked', on); g.append(b); } l.push(g);
     }
   }
   const p = part('Web search', about, ...l); p.dataset.part = 'web'; return p;

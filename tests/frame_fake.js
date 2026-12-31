@@ -107,7 +107,7 @@ exports.start = async (port = 0) => {
       send(404, 'text/plain', '');
     });
   });
-  const chats = require('./chats_fake')(G, now);   // the new Chat's side of it (G.chat = true shows it)
+  G.tell = k => say(k); const chats = require('./chats_fake')(G, now);   // the new Chat's side of it (G.chat = true shows it)
   const beat = setInterval(() => { if (!G.hang) for (const r of streams) r.write('event: here\ndata: {}\n\n'); }, 1000); beat.unref();
   await new Promise(done => server.listen(port, '127.0.0.1', done));
   return { G, say, streams, chats, url: `http://127.0.0.1:${server.address().port}`, drop() { for (const r of streams) r.destroy(); streams.clear(); }, stop() { clearInterval(beat); this.drop(); server.closeAllConnections(); return new Promise(done => server.close(done)); } };

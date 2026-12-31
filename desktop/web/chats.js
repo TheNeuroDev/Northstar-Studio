@@ -118,9 +118,10 @@ function mine(r, m) {
   if (m.files && m.files.length) { const p = el('div', 'files'); p.append(...m.files.map(f => fileCard(f))); l.push(p); }
   if (m.text) { const b = el('div', 'bubble'); b.textContent = m.text; b.dir = 'auto'; l.push(b); }
   const acts = el('div', 'acts'); if (m.n) { acts.append(sign('Edit this message', I.pen, () => box.edit(m), 'mini')); if (m.text) { const c = sign('Copy', I.copy, () => copy(m.text, c), 'mini'); acts.append(c); } const b = branches(m); if (b) { acts.append(b); acts.classList.add('stays'); } }
-  l.push(acts); r.replaceChildren(...l);
+  const touch = matchMedia('(hover: none)').matches; acts.hidden = touch && !acts.classList.contains('stays') && !r.classList.contains('on'); l.push(acts); r.replaceChildren(...l);
   // A finger has no "over it": a tap on the message brings its buttons.
-  r.onclick = e => { if (!matchMedia('(hover: none)').matches || e.target.closest('button, a') || String(getSelection())) return; const on = !r.classList.contains('on'); for (const o of msgs.querySelectorAll('.mine.on')) if (o !== r) o.classList.remove('on'); r.classList.toggle('on', on); };
+  const turn = (o, on) => { const a = o.querySelector('.acts'); o.classList.toggle('on', on); if (!a || a.classList.contains('stays')) return; if (on) { a.hidden = false; open(a); } else shut(a, 'row', { keep: true }).then(() => { if (o.classList.contains('on')) a.hidden = false; }); };
+  r.onclick = e => { if (!touch || !m.n || e.target.closest('button, a') || String(getSelection())) return; for (const o of msgs.querySelectorAll('.mine.on')) if (o !== r) turn(o, false); turn(r, !r.classList.contains('on')); };
 }
 
 /* ----- an answer ----- */
@@ -150,7 +151,7 @@ function grow(r, m) {
     p.full = f.text; p.src = '';
     try { if (!p.grows) { p.grows = new Growing(p.body); } p.grows.set(f.text); } catch (e) { console.error(e); p.grows = null; p.body.textContent = f.text; }
   }
-  word2(p.line, f.text && !f.step ? '' : f.step || (m.state === 'waiting' ? 'Waiting for its turn' : f.think ? '' : 'Reading your message'));
+  word2(p.line, m.asks || f.text && !f.step ? '' : f.step || (m.state === 'waiting' ? 'Waiting for its turn' : f.think ? '' : 'Reading your message'));
 }
 function word2(e, text) { if (e.dataset.is === text) return; e.dataset.is = text; if (!text) { if (!e.hidden) shut(e, 'row', { keep: true }).then(() => { if (e.dataset.is) e.hidden = false; }); return; } if (e.hidden) { e.hidden = false; e.replaceChildren(el('i', 'dot'), el('span', null, text)); open(e); } else word(e.lastChild, text); }
 function thoughts(p, text, now, m) {
@@ -335,6 +336,7 @@ export async function begin(f) {
   live.on((kind, o) => { if (kind === 'chat') heardChat(o); else if (kind === 'piece') heardPiece(o); else { if (kind === 'chats') list.news(o); if (['status', 'downloads', 'up'].includes(kind)) { drawStanding(); if (kind === 'status') tellFrame(); } } });
   narrow.addEventListener('change', () => { tellFrame(); drawStart(); });
   box.begin(); const set = settings(), first = list.load();
+  if (!store.get('chats.set', null)) await Promise.race([set, wait(1500)]);
   let id = S.set.open === 'new' ? '' : store.get('chats.open', null);
   if (id === null) { await Promise.race([first, wait(1500)]); id = (list.recent(1)[0] || {}).id || ''; }   // this device was never here: the newest one
   S.id = '\n'; openChat(id); first.then(() => { drawStart(); tellFrame(); });

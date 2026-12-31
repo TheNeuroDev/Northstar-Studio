@@ -65,7 +65,7 @@ async function change(c, o) { const was = { ...c }; Object.assign(c, o); draw();
 function rename(c) {
   const r = nodes.get(c.id), b = r.firstChild, i = el('input', 'rename'); i.value = c.title || ''; i.maxLength = 120; i.setAttribute('aria-label', 'Name of this chat'); let done = false;
   const end = keep => { if (done) return; done = true; i.replaceWith(b); arrive(b, 'fade'); b.focus(); const v = i.value.trim(); if (keep && v && v !== c.title) change(c, { title: v }); };
-  i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') { e.preventDefault(); end(false); } }; i.onblur = () => end(true); b.replaceWith(i); arrive(i, 'fade'); i.focus(); i.select();
+  i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); end(true); } if (e.key === 'Escape') { e.preventDefault(); end(false); } }; i.onblur = () => end(true); b.replaceWith(i); arrive(i, 'fade'); i.focus(); i.select();
 }
 async function remove(c) {
   const at = all.indexOf(c), open = S.id === c.id; all = all.filter(x => x !== c); draw(); if (open) newChat();
