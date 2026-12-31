@@ -11,11 +11,12 @@ let browser, runs = 0, fails = 0;
 const say = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}${c || got === undefined ? '' : ' -> ' + JSON.stringify(got)}`); return c; };
 
 // One page with a Northstar of its own. o.set changes that Northstar before the page opens.
-async function part(name, dev, fn, { at = '#chat', set, look, broken, ...ctxo } = {}) {
+async function part(name, dev, fn, { at = '#chat', set, look, was, broken, ...ctxo } = {}) {
   const f = await fake.start(); if (set) set(f.G);
   const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ...ctxo }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(15000); p.setDefaultNavigationTimeout(40000);
   p.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300)));
   if (look) await ctx.addInitScript(l => { if (!localStorage.getItem('northstar.look')) localStorage.setItem('northstar.look', JSON.stringify(l)); }, look);
+  if (was) await ctx.addInitScript(w => { for (const k in w) if (localStorage.getItem(k) === null) localStorage.setItem(k, w[k]); }, was);
   if (dev.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }
   const ok = (n, c, got) => say(`${name}: ${n}`, c, got), t = {
     f, G: f.G, p, ctx, ok, old: () => p.frame({ name: 'northstar-inside' }),
@@ -48,6 +49,9 @@ const PARTS = {
       await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); await p.click('text=Back to the old look on this device'); await p.waitForSelector('#top');
       ok('and one press takes it back', !(await p.locator('#sections').count()));
     });
+    await part('Voice Control was open last', WIDE, async ({ p, ok, old, at, until }) => {
+      await go(p, 'code'); await until('Code', async () => await at() === 'code'); await wait(600); ok('and it stays out of sight', !(await old().locator('.vc-head').evaluateAll(l => l.filter(e => e.checkVisibility()).length)));
+    }, { was: { 'northstar.code.pane': '"voice"' } });
     await part('full pages', PHONE, async ({ p, ok, f }) => {
       await go(p, 'studio'); await p.waitForSelector('#top'); ok('Studio opens as a page of its own when chosen', p.url().startsWith(f.url + '/?full=1') && await p.locator('#goBtn').isVisible(), p.url());
       await p.locator('[data-view="chat"]:visible').first().click(); await p.waitForSelector('#sections'); ok('Chat there leads back into the frame', p.url().endsWith('/#chat'), p.url());
@@ -56,9 +60,15 @@ const PARTS = {
     await part('the page inside doesn\'t come', PHONE, async ({ p, G, ok, until, shot }) => {
       await until('it says so', () => p.locator('.away').count(), 15000); await shot('phone-stuck'); await go(p, 'studio'); await p.click('text=Back to the old look on this device'); ok('and the way back is right there', await old(p));
     }, { set: G => { G.noInside = true; } });
-    await part('its own scripts don\'t start', PHONE, async ({ p, f, ok, G }) => {
-      G.broken = true; G.v = 2; await p.reload(); await p.waitForSelector('#splash.stuck button', { timeout: 20000 }); await p.click('#splash button'); ok('the star gives way to the way back', await old(p));
-    }, { broken: true });
+    const stuck = async (p, G) => { G.broken = true; G.v = 2; await p.reload(); await p.waitForSelector('#splash.stuck button', { timeout: 20000 }); G.broken = false; };
+    await Promise.all([part('its own scripts don\'t start', PHONE, async ({ p, ok, G, shot }) => {
+      await stuck(p, G); await shot('phone-not-open'); await p.click('text=Back to the old look on this device'); ok('the star gives way to the way back', await old(p));
+    }, { broken: true }), part('its own scripts didn\'t start', PHONE, async ({ p, G, until }) => {
+      await stuck(p, G); await p.click('#splash >> text=Try again'); await until('Try again opens it', () => p.locator('#sections').isVisible(), 15000);
+    }, { broken: true }), part('its own scripts are slow', PHONE, async ({ p, ok, at, until }) => {   // `open` waited for them
+      ok('it had said so, with a way back', await p.locator('#splash.stuck button').count() === 2); await until('and that is gone once they are there', async () => !(await p.locator('#splash').isVisible()) && await p.locator('#sections').isVisible());
+      await go(p, 'studio'); await until('every section can be reached', async () => await at() === 'studio');
+    }, { set: G => { G.late = 13500; } })]);
     await part('back at today\'s gateway', WIDE, async ({ p, G, ok }) => {
       await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); G.frame = 'old'; await p.click('text=Back to the old look on this device'); ok('the way back works there too', await old(p));
     });
@@ -184,6 +194,10 @@ const PARTS = {
   },
   // How things stand comes as news over one line. Cut it as often as you like: nothing is missed.
   async live() {
+    // Long enough that the pauses between two tries would have grown past what anybody waits for.
+    const long = part('away for three quarters of a minute', PHONE, async ({ p, f, G, until }) => {
+      await until('connected', () => f.streams.size === 1); G.away = true; f.drop(); await wait(45000); G.away = false; await until('it comes back by itself within twelve seconds', async () => f.streams.size === 1 && !(await p.locator('.away').count()), 12000);
+    });
     await part('news', WIDE, async ({ p, f, G, ok, until, old, text, job }) => {
       await until('connected, over one line', () => f.streams.size === 1); await until('nothing loaded: Idle', async () => await text('#statusText') === 'Idle');
       const asks = G.asks; G.st = { engine: 'llm', ready: true }; f.say('status'); await until('a loaded model shows at once', async () => await text('#statusText') === 'Ready', 1500);
@@ -226,6 +240,7 @@ const PARTS = {
     await part('an older engine room', WIDE, async ({ p, G, until, text }) => {
       await until('without that line it asks, as before', async () => await text('#statusText') === 'Idle'); G.st = { engine: 'image', ready: true }; await until('and still shows what changes', async () => await text('#statusText') === 'Ready');
     }, { set: G => { G.live = false; } });
+    await long;
   },
   async activity() {
     await part('Activity', WIDE, async ({ p, f, G, ok, until, old, text, job, shot }) => {

@@ -12,7 +12,7 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 
 /* the loading star ends (its look is in the page itself) */
 .splash { background: var(--bg); }
-.splash.stuck { display: grid; align-content: center; justify-items: center; gap: 20px; animation: none; } .splash.stuck ~ * { visibility: hidden; }
+.splash.stuck:not(.done) { display: grid; align-content: center; justify-items: center; gap: 20px; } .splash.stuck:not(.done) ~ * { visibility: hidden; }   /* a slow start may still come: then all of this goes */
 .splash.done ~ .frame { animation: come .25s ease-out; }
 @keyframes come { from { opacity: 0; } }
 

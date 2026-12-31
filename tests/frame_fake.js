@@ -28,7 +28,7 @@ exports.start = async (port = 0) => {
   const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }) };
   const write = (r, k) => r.write(`id: t-${++n}\nevent: ${k}\ndata: ${JSON.stringify(said[k]())}\n\n`);
   const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said)) write(r, x); };
-  // G.v: another version of every script. G.swFirst: runs before sw.js, to play a device whose store is full or broken.
+  // G.v: another version of every script. G.late: so long the next frame.js takes. G.swFirst: runs before sw.js, to play a device whose store is full or broken.
   const web = f => (f === 'sw.js' && G.swFirst || '') + fs.readFileSync(path.join(WEB, f), 'utf8') + (G.v && /^(?!sw).*\.js$/.test(f) ? `\n/* version ${G.v} */` : ''), hash = f => crypto.createHash('sha256').update(web(f)).digest('hex').slice(0, 12);
   const page = (name, choice) => {   // page.rs
     let t = web(name);
@@ -45,7 +45,9 @@ exports.start = async (port = 0) => {
     if (G.code) return send(G.code, 'text/plain', '');       // something in between answers, because Northstar itself is off
     if (G.away && p !== "/" && !/^\/[\w-]+\.(js|css)$/.test(p)) return q.socket.destroy();
     const file = /^\/[\w-]+\.(js|css|webmanifest|svg|png)$/.test(p) && path.join(WEB, p);
-    if (file && fs.existsSync(file)) return /\.(js|css)$/.test(p) ? send(200, TYPES[p.split('.').pop()], p === '/frame.js' && G.broken ? 'import "nowhere";' : web(p.slice(1)), u.searchParams.get('v') === hash(p.slice(1)) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) : send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
+    if (p === '/frame.js' && G.broken) return send(200, TYPES.js, 'import "nowhere";');   // never kept: a repaired one has another name
+    if (p === '/frame.js' && G.late) { const ms = G.late; G.late = 0; return setTimeout(() => server.emit('request', q, r), ms); }
+    if (file && fs.existsSync(file)) return /\.(js|css)$/.test(p) ? send(200, TYPES[p.split('.').pop()], web(p.slice(1)), u.searchParams.get('v') === hash(p.slice(1)) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) : send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
     if (p === '/') {
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
