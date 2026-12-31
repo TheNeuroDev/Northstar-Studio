@@ -20,7 +20,7 @@ pub fn root() -> Root {
     for f in [format!("llama.cpp/llama-server{x}"), format!("sd/sd-server{x}"), format!("audio/voice/.venv/{}", PYTHON), format!("audio/speech/.venv/{}", PYTHON), format!("tools/uv/uv{x}")] { let p = r.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); if std::fs::hard_link(stand_in(), &p).is_err() { std::fs::copy(stand_in(), &p).unwrap(); } }
     for d in ["audio/ace-step/.venv", "config", "web"] { std::fs::create_dir_all(r.join(d)).unwrap(); }
     let r = Root(r);
-    for f in ["models/chat.gguf", "models/code.gguf", "image-models/fast.gguf", "image-models/fine.gguf", "image-models/film.gguf", "image-models/upscale_models/up4.pth"] { r.write(f, "model"); }
+    for f in ["models/chat.gguf", "models/code.gguf", "image-models/fast.gguf", "image-models/fine.gguf", "image-models/film.gguf", "image-models/upscale_models/up4.pth", "image-models/upscale_models/up4.pth.done"] { r.write(f, "model"); }
     r.set("chat-model.json", &json!({ "name": "Made up", "gguf": r.0.join("models/chat.gguf"), "extra_args": "--host 0.0.0.0" }));
     r.set("code-model.json", &json!({ "name": "Qwen made up", "gguf": r.0.join("models/code.gguf"), "cpu_moe": -1, "ctx": "40000" }));
     let p = |n: &str| json!({ "label": n.to_uppercase(), "recipe": format!("{n}-recipe"), "models": { "diffusion_model": format!("{n}.gguf") } });
