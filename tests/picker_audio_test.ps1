@@ -158,6 +158,7 @@ try {
     foreach ($p in @($r.picks) + @($rv.picks)) { $p['source'] = 'huggingface'; $AudioPickCache.picks[$p.id] = $p }
     $sent = New-Object System.Collections.ArrayList; $dls = New-Object System.Collections.ArrayList; $script:body = $null
     function Read-Json($ctx) { return $script:body }
+    function Install-Pending($k) { '' }   # gw\install.ps1: nothing is being installed
     function Send-Json($ctx, $code, $obj) { [void]$sent.Add(@{ code = $code; obj = $obj }) }
     function Log($m) {}
     function Notify { }
