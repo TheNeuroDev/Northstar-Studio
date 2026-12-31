@@ -481,5 +481,22 @@ async fn it_tries_again_by_itself_long_after_it_gave_up() {
     let said: Vec<bool> = std::iter::from_fn(|| r.heard.try_recv().ok()).map(|n| matches!(n, News::Done(_))).collect();
     assert_eq!(said, [false, true], "the person hears of it once, not every ten minutes");
 }
+/// The page asks for a model in parts file by file, and was closed after the first.
+#[tokio::test]
+async fn half_a_set_is_never_called_ready() {
+    let w = World::new().await;
+    let (a, b) = (model(50_000, 1), model(60_000, 2));
+    let (one, two) = ("m-00001-of-00002.gguf", "m-00002-of-00002.gguf");
+    for (n, b) in [(one, &a), (two, &b)] { w.site.put(&format!("/models.example/{n}"), Made::of(b)); }
+    let r = w.start();
+    let ask = |n: &str, b: &[u8]| order("M", vec![part(&format!("https://models.example/{n}"), n, Some(b))]);
+    let id = r.f.add(ask(one, &a), Some(("g1".into(), 2))).await.unwrap();
+    let d = r.state(&id, "failed").await;
+    assert!(d["why"].as_str().unwrap().contains("Only 1 of the 2 files") && r.done.lock().unwrap().is_empty(), "{d}");
+    // The missing one is asked for after all: it goes on from there.
+    assert_eq!(r.f.add(ask(two, &b), Some(("g1".into(), 2))).await.unwrap(), id);
+    r.state(&id, "done").await;
+    assert_eq!((w.file(one).unwrap(), w.file(two).unwrap(), w.site.asked(&format!("/models.example/{one}")).len()), (a, b, 1));
+}
 #[path = "check_test.rs"]
 mod check_test;
