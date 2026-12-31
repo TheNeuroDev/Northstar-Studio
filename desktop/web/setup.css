@@ -48,6 +48,7 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-steps { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .wc-steps button, .wc-skip { min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--faint); font-size: 13px; }
 .wc-steps button:hover, .wc-skip:hover { color: var(--text); }
+.wc-steps button:disabled { opacity: .4; cursor: default; }
 .wc-steps button[aria-current] { background: var(--surface-3); color: var(--text); }
 .wc-skip { flex-shrink: 0; }
 /* Phones: one row. The step you're on keeps its name; the others become short bars you can still tap (named for screen readers). */
@@ -239,6 +240,10 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .pk-feature { border-top: 1px solid var(--line-2); padding: 10px 0; }
 .pk-feature > summary { font-size: 15px; }
 .pk-feature > summary small { margin-left: 8px; font-weight: 400; color: var(--muted); }
+
+.wc-tick { padding: 0; border: 0; background: none; gap: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wc-tick::before { content: ''; position: absolute; inset: -10px -8px; }   /* a finger's height, though the switch is small */
+.wc-sum { margin: 12px 0 0; font-size: 13.5px; color: var(--muted); }
 
 /* What is still being installed (install.js): a row of the top bar on every view, so it covers
    nothing, and the same one in setup above its buttons. It slides in and out (.on, install.js). */

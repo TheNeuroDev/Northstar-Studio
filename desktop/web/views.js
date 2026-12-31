@@ -12,6 +12,8 @@ const llmUp = () => !!(S.st && S.reachable && S.st.engine === 'llm' && S.st.read
 const codeUp = () => !!(S.st && S.reachable && S.st.engine === 'code' && S.st.ready && S.st.code && S.st.code_loaded !== false && !switching());
 // OpenCode itself needs no GPU: it can be open (chats, files) while its model isn't loaded.
 const wsUp = () => !!(S.st && S.reachable && (S.st.ws || S.st.code));
+// Chat's engine was left out in setup: Chat and Code offer to add it instead of loading a model.
+const noChatEngine = () => !!(S.st && S.st.installed && S.st.installed.llm === false) && !Install.part('llm');
 const onLlm = st => !!st && (st.engine === 'llm' || st.engine === 'code');
 function viewNeed(v) { return v === 'studio' ? needFor(cfg.mode) : VIEW_NEED[v]; }
 function viewReady(v) {
@@ -75,7 +77,7 @@ function goView(v, opts = {}) {
   if (V.load && V.load.view !== v) V.load = null;   // the load goes on; the bar follows the open view
   showOffline(v !== 'studio' && !S.reachable && S.downN >= 2);
   renderLoad();
-  if (!S.st || !S.reachable || v === 'studio' || opts.passive || viewReady(v) || switching()) return;
+  if (!S.st || !S.reachable || v === 'studio' || opts.passive || noChatEngine() || viewReady(v) || switching()) return;
   const st = S.st, handoff = onLlm(st) && st.ready && st.same_model && (v === 'chat' || st.code_loaded !== false);
   // By itself only when that stops nothing: Chat <-> Code on the same model (a quick hand-off), or an idle GPU that wasn't
   // freed on purpose. Wait a moment first: quick taps back and forth (seen 2026-12-05: 10 hand-offs in 8 s from one phone) send only the last one.
@@ -88,6 +90,7 @@ function isSwitchingTo(v) {
 }
 // Loads the model Chat or Code needs. Asks first when that would stop something, unless force.
 async function startLoad(v, force) {
+  if (noChatEngine()) { V.load = null; renderLoad(); return; }
   const st = S.st, n = VIEW_NEED[v];
   const L = V.load = { view: v, force, state: 'loading', t0: Date.now(), error: null, retryAt: 0, sawSwitch: false };
   clearInterval(V.loadTimer); V.loadTimer = setInterval(renderLoad, 1000);
@@ -144,6 +147,10 @@ function renderLoad() {
     } else if (state === 'error') {
       text = `Couldn't load ${model}. ` + (plainError((L ? L.error : sw.error) || '') || 'The model did not load.');
       go = ['Try again', () => startLoad(v, false)]; if (queued) no = ["Don't send", cancelLoad];
+    } else if (noChatEngine()) {
+      text = v === 'code' ? 'Code needs Chat\'s engine, and it isn\'t added yet.' : 'Chat isn\'t added yet. It runs your model on your computer.';
+      go = ['Add it' + Install.size('llm'), () => Install.act('llm', 'add').then(renderLoad)];
+      if (queued) { Chat.unqueue(); Code.unqueue(); }   // the message stays in its box
     } else {
       const other = st.engine && st.engine !== 'off' && runName(st) !== VIEW_COPY[v].name && !(onLlm(st) && st.same_model) ? ` and stops ${runName(st)}` : '';
       const inst = Install.wait('llm') || (v === 'code' ? Install.wait('code') : '');

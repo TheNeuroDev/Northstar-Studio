@@ -98,7 +98,7 @@ One small PowerShell gateway serves the page and switches the GPU between engine
 
 ## Quick start
 
-Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
+Windows 10 or 11 with an NVIDIA GPU. The page is there in seconds. How long the rest takes depends on what you tick and the models you pick.
 
 1. Press the Windows key, type **PowerShell** and press Enter. A normal window is enough: you don't need one opened as administrator.
 2. Paste this line and press Enter:
@@ -107,14 +107,14 @@ Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
    irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex
    ```
 
-3. Click **Yes** when Windows asks for permission. After a few seconds Northstar opens in your browser and the window closes. The rest is installed while you set it up and look around. The page shows how far it is, and you can leave out what you don't want.
-4. Say yes to a Northstar shortcut on your Desktop and Start menu. Northstar opens in your browser when the install is done: follow the welcome screen.
+3. Click **Yes** when Windows asks for permission. After a few seconds Northstar opens in your browser and the window closes. Nothing else has been downloaded yet.
+4. Follow the welcome screen in your browser. Tick the features you want: each one says how much it downloads. They are fetched when you press **Next**, and installed while you go on. Chat (0.8 GB) is ticked for you. Next time, open Northstar from its shortcut on your Desktop or in the Start menu.
 
 The line downloads Northstar from this page, checks every file against GitHub's list and starts the installer. You can [read it first](get.ps1), and [what the check is worth](docs/INSTALL.md#the-install-line) is in the guide. Only paste lines like this from a page you trust.
 
 **To update,** paste the same line again. It updates the Northstar you have, in its own folder, and keeps your settings, chats, creations and models.
 
-Later, open Northstar from its Desktop or Start menu shortcut. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
+Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
 
 
 <p align="center"><img src="docs/assets/readme/divider.svg" alt="" width="100%"></p>

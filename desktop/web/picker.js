@@ -37,9 +37,11 @@ const Picker = (() => {
     return t.map(([s, c]) => el('span', 'pk-tag ' + c, s));
   }
   function mount(box, opts = {}) {
-    const feature = opts.feature || 'image';
+    const feature = opts.feature || 'image', key = ['voice', 'music'].includes(feature) ? feature : 'image';   // key: the part it runs on
     let res = null, more = false;
     async function load(refresh) {
+      // Pictures and video: a model can download before their engine is in, but not when nobody asked for the engine.
+      if (key === 'image' && !Install.part(key) && S.st && S.st.installed && S.st.installed.image_engine === false) { res = { engine: false, picks: [] }; draw(); return; }
       box.replaceChildren(searching());
       try { res = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); draw(); }
       catch (e) { box.replaceChildren(el('div', 'ag-empty pk-fail', `The model search didn't finish: ${e.message}`), btnEl('Try again', () => load(true))); }
@@ -97,12 +99,13 @@ const Picker = (() => {
       }
       const acts = el('div', 'pk-acts');
       if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
-        const p = Install.part(feature);
-        out.push(el('div', 'ag-empty', p ? Install.wait(feature) + (p.state === 'failed' ? ' Setup\'s Your computer step says why.' : ' Its models show up here by themselves when it is in.')
-          : (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this computer yet. Add it in setup\'s Your computer step, then come back here.'));
-        const come = e => { if (!box.isConnected) document.removeEventListener('northstar-install', come); else if (e.detail.came.includes(feature)) { document.removeEventListener('northstar-install', come); load(true); } };
-        if (p) document.addEventListener('northstar-install', come);
-        acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
+        const p = Install.part(key);
+        out.push(el('div', 'ag-empty', p ? Install.wait(p.key) + (p.state === 'failed' ? ' Setup\'s Your computer step says why.' : ' Its models show up here by themselves when it is in.')
+          : 'This feature isn\'t added yet. Its models show up here once it is in.'));
+        const come = e => { if (!box.isConnected) document.removeEventListener('northstar-install', come); else if (e.detail.came.includes(key)) { document.removeEventListener('northstar-install', come); load(true); } };
+        document.addEventListener('northstar-install', come);
+        const again = btnEl('Check again', () => load(true));
+        acts.append(p ? again : btnEl('Add it' + Install.size(key), async e => { e.target.disabled = true; if (await Install.act(key, 'add')) { draw(); if (key === 'image') load(); } else e.target.disabled = false; }, 'btn primary'), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
         box.replaceChildren(...out); return;
       }
       const top = three(res.picks, res.vram_gb, res.families);

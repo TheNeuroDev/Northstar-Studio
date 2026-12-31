@@ -386,7 +386,7 @@ function cadSync() {   // called by syncComposer
     }
   }
   if (cfg.mode === 'cad' && !cadModelsAsked) { cadModelsAsked = true; cadLoadModels(); }
-  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? Install.wait('cad') || 'The 3D Models engine is not installed on your computer yet: add it in setup\'s Your computer step.' : '');
+  setNote('#cadNote', ((S.st && S.st.installed) || {}).cad === false ? Install.wait('cad') || '3D CAD isn\'t added yet.' : '');
 }
 /* ----- the model that writes the parts: your Chat model, or any model you added (Manage > Models & files) ----- */
 // Nothing is bundled: the list is the GGUF files in your models folder. A picked model loads as the Chat model when

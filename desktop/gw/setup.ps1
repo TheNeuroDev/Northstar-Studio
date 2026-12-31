@@ -1,6 +1,7 @@
 # First start: the welcome screen (web\setup.js). Everything it saves is an ordinary setting that can be changed later;
 # this file only covers the ones no other route owns. Dot-sourced by gateway.ps1.
-#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, how, add, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
+#   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, get, line, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
+#                    get: bytes to download when it isn't here (tools\install-state.ps1). line: only the install line can set it up (Code, without administrator rights)
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
 #   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
@@ -68,19 +69,17 @@ foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Fil
 # Code comes right after Chat and has uninstall_only: it goes only with Uninstall (see $SetupParts), and the page says so.
 function Setup-Checks {
     $i = Installed; $list = New-Object System.Collections.ArrayList
-    # add: the page can install it itself (gw\install.ps1); Code only while its own installer is still there.
-    $canCode = Install-CanRunCode
-    $add = { param($key, $label, $engine, $about, $ok, $how, $model, $modelOk) $ok = $ok -and -not (Install-Pending $key); [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; need = $key -eq 'llm'; how = $how; add = [bool]($key -ne 'code' -or $canCode); removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
+    $add = { param($key, $label, $engine, $about, $ok, $model, $modelOk) $ok = $ok -and -not (Install-Pending $key); [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; get = [long]$InstallSizes[$key][0]; line = [bool]($key -eq 'code' -and -not (Install-CanRunCode)); removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
     $chat = Get-LlmCfg 'chat'; $chatModel = [bool](($chat.gguf -and (Test-Path -LiteralPath $chat.gguf)) -or $chat.mag_model)
     $imageModel = [bool](@($Profiles.Keys | Where-Object { $i[$_] }).Count)
-    & $add 'llm' 'Chat' 'llama.cpp' 'Runs your model. Chat and Code both need it.' (Test-Path -LiteralPath $chat.server) '' 'chat' $chatModel
-    & $add 'code' 'Code' 'OpenCode' 'Lets your model write and run code in projects.' $i['code'] 'Code makes a Windows account for its agent, which needs an administrator: paste the install line from the Northstar GitHub page again. Tailscale is only needed to use it from your phone or laptop.' 'uses-code' $null
+    & $add 'llm' 'Chat' 'llama.cpp' 'Runs your model. Chat and Code both need it.' (Test-Path -LiteralPath $chat.server) 'chat' $chatModel
+    & $add 'code' 'Code' 'OpenCode' 'Lets your model write and run code in projects.' $i['code'] 'uses-code' $null
     if ($InstalledCache.wall) { $list[$list.Count - 1]['off'] = $InstalledCache.wall }   # its program is here, but its wall didn't hold: why it is off
-    & $add 'image' 'Image and video' 'stable-diffusion.cpp' 'Makes, edits and upscales pictures, and makes short videos, in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") '' 'studio' $imageModel
-    & $add 'voice' 'Voice' 'Chatterbox' 'Reads text aloud in your voice.' $i['voice'] '' 'studio' ([bool]$i['voice_model'])
-    & $add 'music' 'Music' 'ACE-Step' 'Makes songs from a description.' $i['music'] '' 'studio' ([bool]$i['music_model'])
-    & $add 'clip' 'Clip' 'autoclip' 'Cuts short captioned clips from a video.' $i['clip'] '' 'clip' ([bool]$i['clip_model'])
-    & $add 'cad' '3D CAD' 'CadQuery' 'Designs 3D parts you can print.' $i['cad'] '' 'uses-chat' $null
+    & $add 'image' 'Image and video' 'stable-diffusion.cpp' 'Makes, edits and upscales pictures, and makes short videos, in Studio.' (Test-Path -LiteralPath "$Root\sd\sd-server.exe") 'studio' $imageModel
+    & $add 'voice' 'Voice' 'Chatterbox' 'Reads text aloud in your voice.' $i['voice'] 'studio' ([bool]$i['voice_model'])
+    & $add 'music' 'Music' 'ACE-Step' 'Makes songs from a description.' $i['music'] 'studio' ([bool]$i['music_model'])
+    & $add 'clip' 'Clip' 'autoclip' 'Cuts short captioned clips from a video.' $i['clip'] 'clip' ([bool]$i['clip_model'])
+    & $add 'cad' '3D CAD' 'CadQuery' 'Designs 3D parts you can print.' $i['cad'] 'uses-chat' $null
     return , $list.ToArray()
 }
 # Deletes a renamed part folder off the main loop, then answers.

@@ -11,6 +11,8 @@ const Install = (() => {
   const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB';
   // "torch · 1.2 of 2.5 GB", "Whisper… · 640 MB so far", "unpacking llama.cpp"
   const how = p => p.text + (p.total > 0 ? ` · ${p.total >= 1e9 ? (p.done / 1e9).toFixed(1) : gb(p.done)} of ${gb(p.total)}` : p.done > 0 ? ` · ${gb(p.done)} so far` : '');
+  // What adding a part downloads (/gw/setup get, measured): ' · 3.4 GB'. '' where that isn't known.
+  const size = key => { const b = UI.parts && UI.parts[key]; return b ? ' · ' + gb(b) : ''; };
   let hidden = '', busy = null;
 
   // The bar under a part's name. null = no size known: it moves, and says no number.
@@ -23,12 +25,14 @@ const Install = (() => {
   // One line for a part that something waits for: why it isn't there yet. '' when it is.
   function wait(key) {
     const p = part(key); if (!p) return '';
-    if (p.state === 'failed') return `${p.label} could not be installed.`;
+    if (p.state === 'failed') return p.again === 'line' ? p.error : `${p.label} could not be installed.`;
     return p.state === 'running' ? `${p.label} is being installed: ${how(p)}${pct(p) === null ? '' : ` (${pct(p)}%)`}.` : `${p.label} is installed soon: other parts are first.`;
   }
+  // true = done; false = it said why not.
   async function act(key, what) {
-    try { const r = await post('/gw/install', { key, do: what }); if (S.st) S.st.install = r.install; } catch (e) { toast(e.message, 'error', 6000); }
-    render(); pollStatusSoon();
+    let ok = true;
+    try { const r = await post('/gw/install', { key, do: what }); if (S.st) S.st.install = r.install; } catch (e) { ok = false; toast(e.message, 'error', 6000); }
+    render(); pollStatusSoon(); return ok;
   }
   const open = () => Setup.open({ again: true, step: 'pc' });
   // The strip's inside, for the page and for setup's card.
@@ -41,7 +45,7 @@ const Install = (() => {
     if (left) {
       t.append(el('b', null, p ? `Installing ${p.label}` : 'Installing the rest'), el('small', null, p ? how(p) : 'starting'));
       if (p) t.append(bar(p));
-      box.append(t, el('span', 'inst-n', `${i.ready} of ${i.ready + i.parts.length} ready`));
+      box.append(t); if (i.ready + i.parts.length > 1) box.append(el('span', 'inst-n', `${i.ready} of ${i.ready + i.parts.length} ready`));
     } else {
       t.append(el('b', null, bad.length === 1 ? `${bad[0].label} could not be installed` : `${bad.length} parts could not be installed`), el('small', null, bad[0].error));
       box.append(t);
@@ -75,5 +79,5 @@ const Install = (() => {
     busy = keys; render();
     document.dispatchEvent(new CustomEvent('northstar-install', { detail: { came } }));
   }
-  return { part, wait, how, bar, act, strip, onStatus, going: () => !!(busy && busy.length) };
+  return { part, wait, how, bar, act, gb, size, strip, onStatus, going: () => !!(busy && busy.length) };
 })();

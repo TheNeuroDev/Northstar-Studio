@@ -1,7 +1,7 @@
 # Gets Northstar from this repo and starts its installer. This is the install line in the README, pasted into PowerShell:
 #   irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex
 # With options (the installer's own are in scripts\install.ps1):
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1))) -Folder D:\Northstar -Skip clip
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1))) -Folder D:\Northstar -With clip
 #   ... -Plan            only shows what the installer would do
 #   ... -Version v0.1.0  that release (or a branch or commit) instead of the newest release; without any release: main
 # What it does, in order: asks GitHub which version is newest, downloads that one commit over HTTPS, compares every file
@@ -40,8 +40,8 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         Write-Host "Northstar $name ($($sha.Substring(0, 7))), from github.com/$repo"
         Write-Host "  1. Its files (about 3 MB) go to $dir"
         Write-Host '  2. Windows asks for permission: click Yes. (An account without administrator rights needs an administrator''s password.)'
-        Write-Host '  3. Northstar opens in your browser, and you are done here. The rest (about 12 GB the first time) is installed while'
-        Write-Host '     you use it, without a window. The page shows how far it is and lets you leave parts out. Code gets a Windows account for its agent.'
+        Write-Host '  3. Northstar opens in your browser, and you are done here. Setup asks which features you want.'
+        Write-Host '     Each one says how much it downloads. Nothing of them is fetched until you press Next there.'
         Write-Host '  Is Northstar here already? Then its program is updated. Your settings, chats, creations and models stay.'
         Write-Host ''
 
@@ -87,7 +87,7 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
     # PowerShell 7 hands its own module folders on to Windows PowerShell, which then can't load its modules.
     $ErrorActionPreference = 'Continue'
     $modules = $env:PSModulePath; $env:PSModulePath = $null
-    $o = @($Options | Where-Object { $null -ne $_ } | ForEach-Object { @($_) -join ',' })   # -Skip clip,code arrives as a list
+    $o = @($Options | Where-Object { $null -ne $_ } | ForEach-Object { @($_) -join ',' })   # -With clip,code arrives as a list
     try { & "$dir\Install.cmd" @o } finally { $env:PSModulePath = $modules }
     # A window opened just for this closes by itself. One that was used for something else before stays.
     if (-not $LASTEXITCODE -and $o -notcontains '-Plan' -and -not @(Get-History).Count -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and $Host.Name -eq 'ConsoleHost') { [Environment]::Exit(0) }

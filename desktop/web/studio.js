@@ -207,7 +207,7 @@ function syncComposer() {
   // notes
   const i = (S.st && S.st.installed) || {};
   setNote('#editNote', i.edit === false ? 'The editing model is still downloading on your computer.' : '');
-  setNote('#clipNote', i.clip === false ? Install.wait('clip') || 'The clip engine is not installed on your computer yet: add it in setup\'s Your computer step.' : '');
+  setNote('#clipNote', i.clip === false ? Install.wait('clip') || 'Clip isn\'t added yet.' : '');
   setNote('#vidNote', i.video === false ? 'The video model is still downloading on your computer. It will appear here when it finishes.' : '');
   syncGo();
 }

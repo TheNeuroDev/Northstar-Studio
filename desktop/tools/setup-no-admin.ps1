@@ -71,7 +71,7 @@ if (-not $KeepRunning) {
     Say "$GwTask runs $(if ($Undo) { 'as admin' } else { 'at normal rights' })"
 }
 $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
-foreach ($n in $GwTask, $AgentTask, $AgentTaskOwner, 'Northstar Setup') {   # the last one: Code's installer, so the page can start it again
+foreach ($n in $GwTask, $AgentTask, $AgentTaskOwner) {
     try { $t = $svc.GetFolder('\').GetTask($n) } catch { continue }
     $sd = $t.GetSecurityDescriptor(4) -replace "\(A;[^)]*;;;$ownerSid\)", ''   # 4 = the access list only
     if (-not $Undo) { $sd += "(A;;FA;;;$ownerSid)" }

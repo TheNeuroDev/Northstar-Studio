@@ -169,7 +169,7 @@ const settle = async (g, ms = 400) => { for (let i = 0; i < ms / 10; i++) { awai
 
   // 7. The speech server: not installed, starting, failed.
   g = page(); g.P.has.speech = false; g.el('#voiceChatBtn').onclick(); await tick(5);
-  check(g.el('#talkView').hidden && /setup-audio/.test(g.toasts.join(' ')), 'speech server not installed: says how to install it, Talk stays closed');
+  check(g.el('#talkView').hidden && /Add it in Manage/.test(g.toasts.join(" ")), 'speech server not installed: says how to install it, Talk stays closed');
   g = page(); g.P.st = { speech: 'starting', busy: 0 }; let n = 0;
   g.P.onRefresh = () => { if (++n === 3) g.P.st = { speech: 'ready', busy: 0 }; };
   g.el('#voiceChatBtn').onclick(); await tick(40);
