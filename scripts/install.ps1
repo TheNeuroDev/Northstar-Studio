@@ -22,9 +22,10 @@
 #   7. code       OpenCode (tools\setup-code.ps1) and the agent user (tools\setup-agent-user.ps1): Code works at this PC
 #                 (http://127.0.0.1:1240). With Tailscale installed and signed in, also publicHost in
 #                 config\northstar.json and the page and Code on the tailnet (tailscale serve, ports 443 and 8443).
-#   8. rights     the gateway runs WITHOUT administrator rights (tools\setup-no-admin.ps1: your account gets only the
-#                 two things it needed admin for, its port and Code's house rules folder). Last, so the Code agent's
-#                 tasks exist by then and your account may start them. -GatewayAsAdmin keeps it as administrator.
+#   8. rights     the gateway needs no administrator rights (tools\setup-no-admin.ps1: your account gets only the
+#                 two things it needed admin for, its port and Code's house rules folder). Windows can give them to it
+#                 anyway, and then this says so. Last, so the Code agent's tasks exist by then and your account may
+#                 start them. -GatewayAsAdmin keeps it as administrator.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
 param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts, [switch]$GatewayAsAdmin)
@@ -115,6 +116,23 @@ function Get-Asset($asset, $dest) {
     return 'no checksum listed for this release'
 }
 
+# $null = none there, $true = opens this PC's page, $false = someone else's of the same name (one that opens another
+# computer's Northstar, the launcher's, your own to a folder): kept as it is, so this PC's Northstar has no shortcut there.
+function Test-OurLink($l) { if (Test-Path -LiteralPath $l) { [string](New-Object -ComObject WScript.Shell).CreateShortcut($l).Arguments -like "*127.0.0.1:$Port*" } }
+# Makes the shortcuts that aren't someone else's. @{ state; note } for the summary: 'kept' when it made none.
+function Add-Shortcuts([string[]]$links, $icon) {
+    $sh = New-Object -ComObject WScript.Shell
+    $other = @($links | Where-Object { (Test-OurLink $_) -eq $false }); $ours = @($links | Where-Object { $other -notcontains $_ })
+    foreach ($l in $ours) {
+        $x = $sh.CreateShortcut($l)
+        $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
+        $x.IconLocation = "$icon,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
+    }
+    $kept = if ($other.Count -gt 1) { "$($other -join ' and ') open something else and are kept" } elseif ($other) { "$other opens something else and is kept" } else { '' }
+    if (-not $ours) { return @{ state = 'kept'; note = "none made: $kept. This computer's Northstar opens at http://127.0.0.1:$Port/" } }
+    return @{ state = 'ok'; note = "$($ours -join ' and ')$(if ($kept) { "; $kept" })" }
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by tests\install_test.ps1: functions only
 
 # ---- What is here now ----
@@ -143,7 +161,8 @@ $have = [ordered]@{
 
 # Desktop and Start menu shortcuts that open the page in your browser (through Explorer, like the end of the install).
 $Links = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Northstar.lnk'), "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Northstar.lnk")
-$haveLinks = @($Links | Where-Object { Test-Path -LiteralPath $_ }).Count -eq $Links.Count
+$haveLinks = @($Links | Where-Object { Test-OurLink $_ }).Count -eq $Links.Count
+$otherLinks = @($Links | Where-Object { (Test-OurLink $_) -eq $false })
 Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 $state = { param($k) if ($have[$k]) { 'already here: checked and kept' } else { 'install' } }
@@ -154,9 +173,10 @@ Show 'tools' $(if (-not ((Wanted 'audio') -or (Wanted 'clip'))) { 'skipped (audi
 Show 'audio' $(if (-not (Wanted 'audio')) { 'skipped' } else { & $state 'audio' })
 Show 'clip' $(if (-not (Wanted 'clip')) { 'skipped' } else { & $state 'clip' })
 Show 'gateway' $(if ($have.gateway) { 'task exists: restarted' } else { 'register the "Northstar Gateway" task and start it' })
-Show 'shortcuts' $(if ($NoShortcuts) { 'skipped' } elseif ($haveLinks) { 'Desktop and Start menu "Northstar": already there, kept' } else { 'Desktop and Start menu "Northstar", which opens the page (it asks first)' })
+Show 'shortcuts' $(if ($NoShortcuts) { 'skipped' } elseif ($haveLinks) { 'Desktop and Start menu "Northstar": already there, kept' } elseif ($otherLinks.Count -eq $Links.Count) { 'none made: the "Northstar" shortcuts you have open something else, and are kept' } else { "Desktop and Start menu `"Northstar`", which opens the page (it asks first)$(if ($otherLinks) { "; $($otherLinks -join ', ') opens something else and is kept" })" })
 Show 'code' $(if (-not (Wanted 'code')) { 'skipped' } elseif (-not $tsHost) { "$(& $state 'code'), at this PC only (no Tailscale: phones and laptops can't reach it), with the agent user" } else { "$(& $state 'code'), at this PC and on https://$tsHost (port 443 and 8443), with the agent user" })
-Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway runs without administrator rights (tools\setup-no-admin.ps1)' })
+if (Wanted 'code') { Write-Output "            (a Windows user, NorthstarAgent, that may only use the Code folder: Northstar's folders are locked to you, and every drive gets a rule that keeps it out. Minutes on a full drive)" }
+Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway''s task asks for normal rights, and what Windows gives it is checked (tools\setup-no-admin.ps1)' })
 Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; Done; exit 0 }
 
@@ -173,7 +193,7 @@ if ($stop) { Write-Output ''; Write-Output 'Nothing changed:'; $stop | ForEach-O
 if (-not $Yes) {
     if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) { Write-Output 'Nothing changed. Run again with -Yes to install.'; exit 0 }
     if ((Read-Host 'Press Enter to install (type N to cancel)') -match '^\s*n') { Write-Output 'Cancelled. Nothing changed.'; Done; exit 0 }
-    if (-not $NoShortcuts -and -not $haveLinks) { $NoShortcuts = (Read-Host 'Add Northstar to your Desktop and Start menu, so you never type the address? (Y/n)') -match '^\s*n' }
+    if (-not $NoShortcuts -and -not $haveLinks -and $otherLinks.Count -lt $Links.Count) { $NoShortcuts = (Read-Host 'Add Northstar to your Desktop and Start menu, so you never type the address? (Y/n)') -match '^\s*n' }
 }
 $log = Join-Path $env:TEMP "northstar-install-$(Get-Date -Format yyyyMMdd-HHmmss).log"
 Start-Transcript -LiteralPath $log | Out-Null
@@ -280,18 +300,10 @@ if ($NoShortcuts) { Result 'shortcuts' 'skipped' '' }
 else {
     try {
         Copy-Item -LiteralPath "$Repo\northstar-icon.ico" -Destination "$NsDir\northstar.ico" -Force
-        $sh = New-Object -ComObject WScript.Shell
-        $kept = ''
-        foreach ($l in $Links) {
-            $x = $sh.CreateShortcut($l)
-            # Another shortcut of the same name (the launcher's, or your own to a folder) is not ours: keep it.
-            if ((Test-Path -LiteralPath $l) -and $x.Arguments -notlike "*127.0.0.1:$Port*") { $kept += " (kept your own $l)"; continue }
-            $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
-            $x.IconLocation = "$NsDir\northstar.ico,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
-        }
+        $r = Add-Shortcuts $Links "$NsDir\northstar.ico"
         # Windows keeps shortcut icons in a cache: ask it to redraw them, so a new icon shows without a sign-out.
         try { & "$env:WINDIR\System32\ie4uinit.exe" -show 2>$null } catch {}
-        Result 'shortcuts' 'ok' "Northstar on your Desktop and in the Start menu$kept"
+        Result 'shortcuts' $r.state $r.note
     } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
 }
 
@@ -312,8 +324,10 @@ else {
             Native { & $Ts serve --bg --https=443 "http://127.0.0.1:$Port" 2>&1 } | Out-Null
             if ($LASTEXITCODE) { throw 'tailscale serve failed: turn on HTTPS certificates in the Tailscale admin console' }
         }
+        # A fresh install: Code stays off until its wall is up and tested, also when a step before that stops.
+        if (-not $have.code -and -not (Get-AgentWall)) { Set-AgentWall 'unfinished' 'its set-up stopped half way' }
         if (Run-Script "$NsDir\tools\setup-code.ps1") { throw 'tools\setup-code.ps1 stopped (see above)' }
-        if (Run-Script "$NsDir\tools\setup-agent-user.ps1") { throw 'tools\setup-agent-user.ps1 stopped (see above)' }
+        if (Run-Script "$NsDir\tools\setup-agent-user.ps1") { throw 'the agent''s wall is not complete (see above), so Code stays off. Everything else works' }
         # The gateway reads publicHost and what is installed when it starts.
         if (-not (Restart-Gateway)) { throw "the gateway did not come back: read $NsDir\logs\gateway.log" }
         $where = if ($tsHost) { "http://127.0.0.1:$Port and https://$tsHost" } else { "http://127.0.0.1:$Port (install Tailscale and run Install.cmd again to use it from your phone or laptop)" }
@@ -324,7 +338,8 @@ else {
 # ---- 8. Gateway rights: without admin unless -GatewayAsAdmin ----
 # The task is registered as admin in step 6 (it can't listen on its port without the reservation this makes). The
 # script gives your account just the port and Code's house rules folder, sets the task to normal rights, lets your
-# account start and stop the Northstar tasks (the agent's, made in step 7, too), restarts the gateway and checks it.
+# account start and stop the Northstar tasks (the agent's, made in step 7, too), restarts the gateway and asks it which
+# rights it really has: Windows can give a task more than it asks for.
 Step 'rights'
 try {
     $gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
@@ -333,8 +348,13 @@ try {
         if ($gt.Principal.RunLevel -eq 'Highest') { Result 'rights' 'ok' 'the gateway runs as administrator (-GatewayAsAdmin)' }
         elseif (Run-Script "$NsDir\tools\setup-no-admin.ps1" @('-Undo')) { throw 'tools\setup-no-admin.ps1 -Undo stopped (see above)' }
         else { Result 'rights' 'ok' 'the gateway runs as administrator again (-GatewayAsAdmin)' }
-    } elseif (Run-Script "$NsDir\tools\setup-no-admin.ps1") { throw "tools\setup-no-admin.ps1 stopped (see above). Install.cmd -GatewayAsAdmin keeps the gateway as administrator" }
-    else { Result 'rights' 'ok' 'the gateway runs without administrator rights' }
+    } else {
+        switch (Run-Script "$NsDir\tools\setup-no-admin.ps1") {
+            0 { Result 'rights' 'ok' 'the gateway runs without administrator rights' }
+            3 { Result 'rights' 'admin' 'Windows gave the gateway administrator rights although its task asks for normal ones. Northstar works as before (docs\SECURITY.md, Gateway rights)' }
+            default { throw "tools\setup-no-admin.ps1 stopped (see above). Install.cmd -GatewayAsAdmin keeps the gateway as administrator" }
+        }
+    }
 } catch { Result 'rights' 'FAILED' $_.Exception.Message }
 
 # ---- Summary ----

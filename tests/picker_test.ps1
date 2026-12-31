@@ -39,8 +39,11 @@ $fakeRepos = @{
         tree = @(@{ type = 'file'; path = 'flux1-kontext-dev-Q4_K_M.gguf'; lfs = @{ oid = 'k4'; size = [long](6.9 * $GB) } }, @{ type = 'file'; path = 'flux1-kontext-dev-Q8_0.gguf'; lfs = @{ oid = 'k8'; size = [long](12.7 * $GB) } }) }
     'comfyanonymous/flux_text_encoders' = @{ info = @{ sha = 'te' }; tree = @(@{ type = 'file'; path = 'clip_l.safetensors'; lfs = @{ oid = 'cl'; size = [long](0.25 * $GB) } },
         @{ type = 'file'; path = 't5xxl_fp16.safetensors'; lfs = @{ oid = 't16'; size = [long](9.8 * $GB) } }, @{ type = 'file'; path = 't5xxl_fp8_e4m3fn.safetensors'; lfs = @{ oid = 't8'; size = [long](4.9 * $GB) } }) }
-    'ai-forever/Real-ESRGAN' = @{ info = @{ sha = 'e1'; cardData = @{ license = 'bsd-3-clause' }; downloads = 20000 }
+    'ai-forever/Real-ESRGAN' = @{ info = @{ sha = 'e1'; downloads = 20000 }
         tree = @(@{ type = 'file'; path = 'RealESRGAN_x2.pth'; lfs = @{ oid = 'e2'; size = 67000000 } }, @{ type = 'file'; path = 'RealESRGAN_x4.pth'; lfs = @{ oid = 'e4'; size = 67000000 } }, @{ type = 'file'; path = 'README.md'; size = 300 }) }
+    'lllyasviel/Annotators' = @{ info = @{ sha = 'an'; cardData = @{ license = 'other' } }; tree = @(@{ type = 'file'; path = 'RealESRGAN_x4plus.pth'; lfs = @{ oid = '4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1'; size = 67040989 } }) }
+    'Kim2091/UltraSharp' = @{ info = @{ sha = 'us'; cardData = @{ license = 'cc-by-nc-sa-4.0' } }; tree = @(@{ type = 'file'; path = '4x-UltraSharp.pth'; lfs = @{ oid = 'u4'; size = 66961958 } }) }
+    'me/My-4x' = @{ info = @{ sha = 'mm' }; tree = @(@{ type = 'file'; path = 'mine_x4.safetensors'; lfs = @{ oid = 'm4'; size = 60000000 } }) }
 }
 $fakeCalls = New-Object System.Collections.ArrayList
 $fake = {
@@ -91,8 +94,39 @@ Check 'a Kontext pick carries all three other files and its recipe' ($k4 -and $k
 Check 'on 24 GB the small Kontext keeps the full T5, the big one gets the smaller T5' ((($k4.parts | Where-Object { $_.slot -eq 't5xxl' }).path -eq 't5xxl_fp16.safetensors') -and ((@($re.picks | Where-Object { $_.file -eq 'flux1-kontext-dev-Q8_0.gguf' })[0].parts | Where-Object { $_.slot -eq 't5xxl' }).path -eq 't5xxl_fp8_e4m3fn.safetensors'))
 Check 'a license named in license_name (license: other) is shown and flagged non-commercial' ($k4.nc -and $k4.license -match 'non-commercial')
 $ru = & $PickerCore $rules 'upscale' 8 (300 * $GB) $fake $null $now
-Check 'upscale: only 4x files, each named after its file, nothing else to download' (@($ru.picks).Count -eq 1 -and $ru.picks[0].file -eq 'RealESRGAN_x4.pth' -and $ru.picks[0].label -eq 'RealESRGAN_x4' -and $ru.picks[0].feature -eq 'upscale' -and @($ru.picks[0].parts).Count -eq 0 -and $ru.picks[0].folder -eq 'upscale_models' -and $ru.picks[0].fit -eq 'fits')
+$up = @{}; foreach ($x in @($ru.picks)) { $up[$x.file] = $x }; $x4 = $up['RealESRGAN_x4plus.pth']
+Check 'upscale: the makers'' own files first, in the rules'' order, then the 4x files of the other sources' ((@($ru.picks | ForEach-Object { $_.file }) -join ',') -eq 'RealESRGAN_x4plus.pth,4xNomos2_hq_mosr.pth,RealESRGAN_x4plus_anime_6B.pth,RealESRGAN_x4.pth,4x-UltraSharp.pth')
+Check 'each named after its file, nothing else to download' ($x4.label -eq 'RealESRGAN_x4plus' -and $x4.feature -eq 'upscale' -and @($x4.parts).Count -eq 0 -and $x4.folder -eq 'upscale_models' -and $x4.fit -eq 'fits')
+Check 'a copy of the maker''s file at another uploader is listed once, from its maker' (@($ru.picks | Where-Object { $_.file -eq 'RealESRGAN_x4plus.pth' }).Count -eq 1 -and $x4.repo -eq 'xinntao/Real-ESRGAN' -and $x4.source -eq 'github')
+Check 'every license is said: its name, non-commercial, or none stated' ($x4.license -eq 'bsd-3-clause' -and -not $x4.nc -and $up['4x-UltraSharp.pth'].nc -and -not $up['RealESRGAN_x4.pth'].license -and -not $up['RealESRGAN_x4.pth'].nc)
+Check 'a release is fetched from its own page on GitHub, and checked' ((Picker-Url $x4.source $x4.repo $x4.rev $x4.file) -eq 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth' -and $x4.sha -match '^[0-9a-f]{64}$' -and $x4.bytes -eq 67040989)
+$mo = $up['4xNomos2_hq_mosr.pth']
+Check 'each needs its own memory, so the fit check can choose' ($x4.need_gb -eq 1.1 -and $mo.need_gb -eq 0.7 -and (@((& $PickerCore $rules 'upscale' 1 (300 * $GB) $fake $null $now).picks | Where-Object { $_.fit -eq 'fits' } | ForEach-Object { $_.file }) -join ',') -eq '4xNomos2_hq_mosr.pth')
+Check 'the light ones say what they are for' ($mo.about -match 'photos' -and $up['RealESRGAN_x4plus_anime_6B.pth'].about -match 'drawings' -and $up['RealESRGAN_x4plus_anime_6B.pth'].rev -eq 'v0.2.2.4')
+$ro = & $PickerCore $rules 'upscale' 8 (300 * $GB) $fake @{ repo = 'me/My-4x'; family = 'esrgan-4x' } $now
+Check 'Use my own shows only what is on that page' (@($ro.picks).Count -eq 1 -and $ro.picks[0].file -eq 'mine_x4.safetensors')
+$rh = & $PickerCore $rules 'upscale' 8 (300 * $GB) { param($k, $a, $x) throw 'HTTP 503' } $null $now
+Check 'the makers'' files are there also when the other sources don''t answer' (@($rh.picks).Count -eq 3 -and $rh.families[0].ok)
 Check 'upscale repos that are not there are skipped, not an error' (@($ru.families).Count -eq 1 -and $ru.families[0].ok)
+# ---- a repack has its original's license, also when its own page states none (FLUX.2 Klein 9B's does) ----
+$big = 'black-forest-labs/FLUX.2-klein-9B'; $mkl = { param($p, $g) @{ type = 'file'; path = $p; lfs = @{ oid = "sha-$p"; size = [long]($g * $GB) } } }
+$fakeRepos[$big] = @{ info = @{ sha = 'o'; gated = 'auto'; cardData = @{ license = 'other'; license_name = 'flux-non-commercial-license' } }; tree = @() }
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'] = @{ info = @{ sha = 'n9'; downloads = 9000; cardData = @{ base_model = @($big) }; tags = @('gguf', "base_model:$big", "base_model:quantized:$big") }; tree = @((& $mkl 'flux-2-klein-9b-Q4_0.gguf' 5.2)) }
+$fakeRepos['unsloth/Qwen3-8B-GGUF'] = @{ info = @{ sha = 'q' }; tree = @((& $mkl 'Qwen3-8B-Q4_K_M.gguf' 4.7)) }
+$fakeRepos['Comfy-Org/flux2-klein-9B'] = @{ info = @{ sha = 'v' }; tree = @((& $mkl 'split_files/vae/flux2-vae.safetensors' 0.3)) }
+$k9 = { @((& $PickerCore $rules 'image' 24 (300 * $GB) $fake $null $now).picks | Where-Object { $_.repo -eq 'leejet/FLUX.2-klein-9B-GGUF' })[0] }
+$fakeCalls.Clear(); $p9 = & $k9
+Check 'a repack without a license shows its original''s, and is tagged non-commercial' ($p9.nc -and $p9.license -eq 'flux-non-commercial-license')
+Check 'the original is asked once' (@($fakeCalls | Where-Object { $_ -eq "info $big" }).Count -eq 1)
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['tags'] = @(); $p9 = & $k9
+Check 'also when it does not say what it is a repack of (ModelScope never does)' ($p9.nc -and $p9.license -eq 'flux-non-commercial-license')
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['tags'] = @("base_model:quantized:$big"); $fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['cardData'] = @{ license = 'apache-2.0' }; $p9 = & $k9
+Check 'a repack that states a freer license than its original does not get it' ($p9.nc -and $p9.license -eq 'flux-non-commercial-license')
+$fakeRepos['leejet/FLUX.2-klein-9B-GGUF'].info['cardData'] = @{}; $fakeRepos.Remove($big); $p9 = & $k9
+Check 'an original that can''t be read leaves the license open, and the pick stays' ($p9 -and -not $p9.nc -and -not $p9.license)
+Check 'a license of its own stays when the original is not known' ($q8.license -eq 'apache-2.0' -and -not $q8.nc)
+Check 'no rating from anyone is kept or sent' (-not @($rules['families'] | Where-Object { $_.ContainsKey('score') }).Count -and -not $r.families[0].Contains('score'))
+
 # ---- video: Wan 2.2 TI2V 5B, Wan 2.1 T2V 1.3B and the Wan 2.2 A14B pair (low-noise file + its high-noise twin) ----
 $mk = { param($p, $g) @{ type = 'file'; path = $p; lfs = @{ oid = "sha-$p"; size = [long]($g * $GB) } } }
 $fakeRepos['QuantStack/Wan2.2-TI2V-5B-GGUF'] = @{ info = @{ sha = 't1'; cardData = @{ license = 'apache-2.0' }; downloads = 9000 }
