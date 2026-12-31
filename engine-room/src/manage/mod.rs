@@ -7,6 +7,8 @@ pub mod health;
 pub mod parts;
 pub mod projects;
 pub mod renew;
+pub mod power;
+pub mod remote;
 pub mod storage;
 pub mod swap;
 pub mod unzip;
@@ -33,6 +35,7 @@ pub struct Manage {
     pub updates: updates::Updates,
     /// Where Northstar answers (main.rs).
     pub port: std::sync::OnceLock<u16>,
+    pub remote: remote::Remote,
 }
 impl Manage {
     /// What this section is doing. Null: nothing any more.
@@ -91,6 +94,8 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "storage" => storage::answer(door, &ask).await,
         "updates" => updates::answer(door, &ask).await,
         "health" => health::answer(door, &ask).await,
+        "power" => power::answer(door, &ask).await,
+        "remote" => remote::answer(door, &ask).await,
         _ => Err(no(404, "not found")),
     };
     match r { Ok(v) => say(200, &v), Err((code, t)) => files::problem(code, &t) }

@@ -185,7 +185,7 @@ function ready(anyway) {
 }
 if (OWN.manage) live.on(kind => { if (kind === 'manage' && live.manage?.updates) dot(live.manage.updates.news > 0); });
 look.start(() => api);
-activity.start({ go, act: k => { leave(); api?.act(k); }, inside: () => api });
+activity.start({ go, act: k => { if (k === 'cost' && OWN.manage) return go('manage', { at: 'power' }); leave(); api?.act(k); }, inside: () => api });
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {

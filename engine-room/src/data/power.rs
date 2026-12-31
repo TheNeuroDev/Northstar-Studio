@@ -64,6 +64,12 @@ impl Data {
         }
         Ok(o)
     }
+    /// What the card itself measured, by day and feature (clips under their own name). Nothing of the old list: that is partly guessed.
+    pub fn power_days(&self, from: &str) -> Res<Vec<(String, String, f64)>> {
+        Ok(self.db()?.prepare_cached("SELECT day, CASE WHEN sub = 'clip' THEN 'clip' ELSE kind END k, sum(wh) FROM power WHERE owner = ?1 AND day >= ?2 GROUP BY day, k ORDER BY day")?.query_map((ME, from), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?)
+    }
+    /// The first day that was measured, and whether the old list has something from before.
+    pub fn power_measured(&self) -> Res<(Option<String>, bool)> { Ok(self.db()?.query_row("SELECT (SELECT min(day) FROM power WHERE owner = ?1), EXISTS(SELECT 1 FROM power_old WHERE owner = ?1 AND kind <> '' AND old > 0)", [ME], |r| Ok((r.get(0)?, r.get(1)?)))?) }
     pub fn power_since(&self) -> Res<Option<String>> { Ok(self.db()?.query_row("SELECT min(d) FROM (SELECT min(day) d FROM power WHERE owner = ?1 UNION ALL SELECT min(name) FROM power_old WHERE owner = ?1 AND kind <> '')", [ME], |r| r.get(0))?) }
     /// Each item since then, the newest first. One from the old list counts on the day it ended: that list knows no other.
     pub fn power_items(&self, from: &str) -> Res<Vec<Item>> {

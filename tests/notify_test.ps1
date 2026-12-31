@@ -60,14 +60,18 @@ try {
     function Notify-OcRead($t) { return $Json.DeserializeObject($t.json) }
     function Notify-OcAsync($p) { return $null }
     $sent = New-Object System.Collections.ArrayList
-    function Notify($type, $short) { [void]$sent.Add("$type $short") }
+    $details = New-Object System.Collections.ArrayList
+    function Notify($type, $short, $detail) { [void]$sent.Add("$type $short"); [void]$details.Add([string]$detail) }
     $tick = { param($rows) $NotifyOc.since = 0; $NotifyOc.list = @{ IsCompleted = $true; json = '{"data":[' + ($rows -join ',') + ']}' }; Tick-Notify }
     $main = { param($busy, $idle) '{"id":"ses_main","outcome":"succeeded","time":{"busy":' + $busy + ',"idle":' + $idle + '},"location":{"directory":"C:\\\\Code\\\\demo"}}' }
     $sub = { param($busy, $idle) '{"id":"ses_sub","parentID":"ses_main","outcome":"succeeded","time":{"busy":' + $busy + ',"idle":' + $idle + '},"location":{"directory":"C:\\\\Code\\\\demo"}}' }
     & $tick @((& $main 10 20), (& $sub 19 0)); & $tick @((& $main 10 20), (& $sub 19 30))
     Check 'no "finished" ping while a subagent works, nor when it ends' ($sent.Count -eq 0)
     & $tick @((& $main 31 40), (& $sub 19 30))
-    Check 'one ping when the main chat really finishes' ($sent.Count -eq 1 -and $sent[0] -eq 'codeDone Code finished in demo')
+    Check 'one ping when the main chat really finishes' ($sent.Count -eq 1 -and $sent[0] -eq 'codeDone Code finished')
+    & $tick @('{"id":"ses_main","outcome":"failed","title":"a chat","time":{"busy":50,"idle":60},"location":{"directory":"C:\\Code\\demo"}}')
+    $NotifyOc.busy = @{ ses_main = 'demo' }; $NotifyOc.perms['ses_main'] = @{ IsCompleted = $true; json = '{"data":[{"id":"per_1","action":"edit"}]}' }; $NotifyOc.list = @{ IsCompleted = $false }; Tick-Notify
+    Check 'the project is named only in the details, for every ping of Code' ($sent.Count -eq 3 -and -not ($sent -match 'demo') -and $sent[2] -eq 'codeAsk Code needs your OK' -and ($details -join '|') -eq 'demo|demo, a chat|demo, edit')
     $l.Stop()
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 if ($fails) { "notify_test: $fails FAILED"; exit 1 } else { 'notify_test: all passed' }
