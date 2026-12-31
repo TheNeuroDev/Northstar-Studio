@@ -9,7 +9,10 @@ use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc,
 
 #[path = "../src/engines/made_up.rs"]
 mod made_up;
+mod open;
 use made_up::{Root, root};
+#[allow(unused_imports)] // platform\keep.rs looks for it here, and not on every system
+use open::seal;
 
 /// The old gateway, as far as it is needed: its part of the status, and a list of what it was told.
 #[derive(Clone, Default)]
@@ -277,7 +280,7 @@ async fn the_old_way_goes_on_with_the_cost_that_was_measured_here() {
     m.door.kill().unwrap();
     m.door.wait().unwrap();
     let day = |wh: &str| format!("INSERT INTO power(owner, day, kind, item, sub, wh, ms, first, last) VALUES(1, '2026-12-05', 'image', 'job:j_{wh}', '', {wh}, 1, 1, 1)");
-    rusqlite::Connection::open(m.to.join("northstar.db")).unwrap().execute_batch(&day("2.5")).unwrap();
+    open::open(&m.to).execute_batch(&day("2.5")).unwrap();
     (m.door, m.port) = start_with(&m.r, &m.to, m.old_port, "old");
     let l: Value = serde_json::from_str(&std::fs::read_to_string(m.to.join("ledger.json")).unwrap()).unwrap();
     assert_eq!(l["days"]["2026-12-05"]["image"].as_f64(), Some(2.5));
