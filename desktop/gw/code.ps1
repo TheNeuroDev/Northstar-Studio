@@ -216,7 +216,8 @@ function Oc-Send($method, $pathAndQuery, $body = $null) {
 # OpenCode calls (Code chats, the session list in Settings) run here, on a work runspace: OpenCode can take a
 # while to answer, and on the main loop each call made every page wait (up to 2 s per call, one per project).
 #   $op: list | new | rename | delete | all | remove.  $dir: the project folder ('all': $extra = the response to fill in;
-#   'remove': $dir = the project folders to delete, $extra = the ones refused so far).
+#   'remove': $dir = the project folders to delete, $extra = the ones refused so far, $id = Northstar's own folders: another OpenCode
+#   on this computer is a program like any other).
 $OcWork = {
     param($ctx, $op, $dir, $id, $title, $codeUrl, $root, $logDir, $extra)
     Add-Type -AssemblyName System.Web.Extensions
@@ -341,7 +342,8 @@ public static class NsHeld {
             }
             'remove' {
                 $gone = New-Object System.Collections.ArrayList; $aside = New-Object System.Collections.ArrayList
-                $code = [bool](Get-Process opencode -ErrorAction SilentlyContinue); $nameOf = { param($i) (Get-Process -Id $i -ErrorAction SilentlyContinue).Name }
+                $ours = { param($p) if ($p.Name -ne 'opencode') { return $false }; $x = $p.Path; -not $x -or [bool]@($id | Where-Object { $x.StartsWith($_, 'OrdinalIgnoreCase') }).Count }   # as Get-OwnProcess
+                $code = [bool]@(Get-Process | Where-Object { & $ours $_ }).Count; $isCode = { param($i) $p = Get-Process -Id $i -ErrorAction SilentlyContinue; $p -and (& $ours $p) }
                 foreach ($d in $dir) {
                     # Move it aside first (one rename: all or nothing), so a locked file can't leave a half-deleted project.
                     $tmp = Join-Path (Split-Path -Parent $d) ".deleting-$([DateTime]::Now.Ticks)"; $held = @(); $why = ''; $err = ''; $moved = $false
@@ -351,7 +353,7 @@ public static class NsHeld {
                         if ($try -eq 5 -or $try -eq 10) { $held = & $holders $d }
                         # A file opened in one of Code's tabs stays watched for a day, whatever is let go: end that by name.
                         if ($try -eq 5) {
-                            foreach ($p in @($held | Where-Object { $_.path -ne $d -and (& $nameOf $_.id) -eq 'opencode' } | ForEach-Object { $_.path })) {
+                            foreach ($p in @($held | Where-Object { $_.path -ne $d -and (& $isCode $_.id) } | ForEach-Object { $_.path })) {
                                 if ([IO.Directory]::Exists($p)) { foreach ($f in @([IO.Directory]::GetFiles($p) | Select-Object -First 500)) { [void](& $oc 'DELETE' "/experimental/fs/watch?location%5Bdirectory%5D=$([Uri]::EscapeDataString($d))" @{ path = $f.Substring($d.Length + 1) }) } }
                             }
                         }
@@ -365,13 +367,13 @@ public static class NsHeld {
                     $restart = $false
                     if (-not $why) {
                         # Something inside it always stops the move, the folder itself only when a program works in it: Code's own look at it doesn't.
-                        $h = @($held | Where-Object { $_.path -ne $d }) + @($held | Where-Object { (& $nameOf $_.id) -ne 'opencode' }) + $held | Select-Object -First 1
+                        $h = @($held | Where-Object { $_.path -ne $d }) + @($held | Where-Object { -not (& $isCode $_.id) }) + $held | Select-Object -First 1
                         $p = if ($h) { Get-Process -Id $h.id -ErrorAction SilentlyContinue }
                         if (-not $p) { $why = 'Windows refuses to move its folder and shows no other program that has it open. If a download of it is running in Northstar, let it finish and try again.' }
                         else {
                             $what = if ($h.path -eq $d) { 'its folder' } else { $h.path.Substring($d.Length + 1) }
-                            $restart = $p.Name -eq 'opencode'; $by = $h.id; $mine = $false
-                            for ($i = 0; $i -lt 8 -and $by -and -not $mine; $i++) { $by = (Get-CimInstance Win32_Process -Filter "ProcessId=$by" -ErrorAction SilentlyContinue).ParentProcessId; $mine = $by -and (& $nameOf $by) -eq 'opencode' }
+                            $restart = [bool](& $ours $p); $by = $h.id; $mine = $false
+                            for ($i = 0; $i -lt 8 -and $by -and -not $mine; $i++) { $by = (Get-CimInstance Win32_Process -Filter "ProcessId=$by" -ErrorAction SilentlyContinue).ParentProcessId; $mine = $by -and (& $isCode $by) }
                             $n = $null; try { $n = $p.MainModule.FileVersionInfo.FileDescription } catch {}; if (-not $n) { $n = $p.Name }
                             $why = if ($restart) { "Code itself still has $what open. Restart the workspace (a reply in progress stops), then delete it again." }
                                 elseif ($mine) { "$n (process $($h.id)), which the agent started, still has $what open. Ask the agent to stop it, or end it in Task Manager." }
@@ -591,7 +593,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
             if (AgentJob-In $d) { [void]$failed.Add([ordered]@{ name = [string]$n; error = 'The agent waits for something that Studio makes for it. Let that finish or stop it, then delete it.' }); continue }
             $dirs += [string]$d
         }
-        Start-Work $OcWork @($ctx, 'remove', $dirs, $null, $null, $Code, $Root, $LogDir, $failed) | Out-Null; return $true
+        Start-Work $OcWork @($ctx, 'remove', $dirs, $NorthstarHomes, $null, $Code, $Root, $LogDir, $failed) | Out-Null; return $true
     }
     if ($m -eq 'POST' -and $path -eq '/gw/code/rename') {
         $data = Read-Json $ctx
