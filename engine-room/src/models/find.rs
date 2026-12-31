@@ -201,8 +201,8 @@ impl Finder {
         }
         (200, o)
     }
-    /// ACE-Step's and Chatterbox's own downloads leave no mark: there a file of the right size counts too.
-    fn here(&self, f: &Piece) -> bool { place(&self.root, f.kind, &f.rel).is_some_and(|p| is_here(&p) || (f.kind != "image" && std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == f.bytes))) }
+    /// Here, and as big as it should be: another version of it has another size. ACE-Step's and Chatterbox's own downloads leave no mark.
+    fn here(&self, f: &Piece) -> bool { place(&self.root, f.kind, &f.rel).is_some_and(|p| (f.kind != "image" || is_here(&p)) && std::fs::metadata(&p).is_ok_and(|m| m.is_file() && (f.bytes == 0 || m.len() == f.bytes))) }
     /// Is the engine there? Install.cmd or tools\setup-audio.ps1 puts it in; here only its model is chosen.
     fn engine(&self, kind: &str) -> bool { let a = self.root.join("audio"); if kind == "voice" { a.join("voice").join(".venv").join(platform::PYTHON).is_file() } else { a.join("ace-step").join(".venv").is_dir() } }
 

@@ -5,9 +5,10 @@ use crate::{Door, data::{Data, json, list, ms}, engines::{card::Card, inside, ro
 use axum::{body::Body, http::{Method, Request, Response}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
-use std::{collections::{BTreeMap, HashMap}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime}};
+use std::{collections::{BTreeMap, HashMap, HashSet}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime}};
 use tokio::io::AsyncWriteExt;
 
+const COMING: &str = "This model is being downloaded right now. Wait until it is ready, or press Stop at the download first.";
 const IN_USE: &str = "An engine is using this file right now. Free the graphics card (at the top) and try again.";
 /// So much stays free after anything is brought in.
 const SPARE: u64 = 5 << 30;
@@ -15,7 +16,11 @@ type Stamp = (u64, Option<SystemTime>);
 
 /// What was read once and is still true.
 #[derive(Default)]
-pub struct Shelf { eyes: Mutex<HashMap<PathBuf, (Stamp, bool)>>, sizes: Mutex<Option<(Instant, Value, Value)>>, walking: tokio::sync::Mutex<()> }
+pub struct Shelf { eyes: Mutex<HashMap<PathBuf, (Stamp, bool)>>, sizes: Mutex<Option<(Instant, Value, Value)>>, walking: tokio::sync::Mutex<()>, bringing: Mutex<HashSet<String>> }
+/// One file that is being brought in. Two at once would write into the same half.
+struct Bringing<'a>(&'a Shelf, String);
+impl<'a> Bringing<'a> { fn new(s: &'a Shelf, to: &Path) -> Option<Self> { let k = to.to_string_lossy().to_lowercase(); s.bringing.lock().is_ok_and(|mut l| l.insert(k.clone())).then_some(Bringing(s, k)) } }
+impl Drop for Bringing<'_> { fn drop(&mut self) { if let Ok(mut l) = self.0.bringing.lock() { l.remove(&self.1); } } }
 impl Shelf {
     fn eyes(&self, p: &Path, s: Stamp) -> bool {
         if let Ok(k) = self.eyes.lock() && let Some((was, y)) = k.get(p) && *was == s { return *y; }
@@ -34,13 +39,21 @@ pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     let (root, card) = (door.settings.root.clone(), e.card.clone());
     match (req.method(), low.as_str()) {
         (&Method::GET, "/gw/models") => return all(door, &f, root, card).await,
-        (&Method::POST, "/gw/models/upload") => return upload(door, &root, req).await,
+        (&Method::POST, "/gw/models/upload") => return upload(door, &f, &root, req).await,
         (&Method::POST, "/gw/models") | (&Method::GET, _) => return files::problem(405, "method"),
         (&Method::POST, _) => {}
         _ => return files::problem(405, "method"),
     }
     let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "That request is too big.") };
     let Some((Value::Object(a), _)) = json::read(&b.to_bytes()) else { return files::problem(400, "That request can't be read.") };
+    if low != "/gw/models/use" {
+        let (kind, rels) = if low == "/gw/models/engine-delete" { (json::text(a.get("key")), vec![json::text(a.get("dir")).to_string()]) } else {
+            let l: Vec<&str> = match a.get("paths").or(a.get("path")) { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).collect(), Some(Value::String(s)) => vec![s], _ => Vec::new() };
+            // All parts of a split one.
+            (json::text(a.get("kind")), l.into_iter().flat_map(|r| { let (d, n) = r.rsplit_once(['/', '\\']).map_or(("", r), |(d, n)| (d, n)); gguf::parts(n).into_iter().map(move |n| if d.is_empty() { n } else { format!("{d}/{n}") }) }).collect())
+        };
+        if f.needs(kind, &rels).await { return files::problem(409, COMING); }
+    }
     let loaded = { let s = inside::state(&e); let of = |k: &str| json::text(s.get(k).and_then(|l| l.get("engine"))).to_string(); (of("loaded"), of("to")) };
     let r = tokio::task::spawn_blocking(move || match low.as_str() {
         "/gw/models/use" => take(&root, &card, &a),
@@ -279,8 +292,17 @@ fn delete_part(root: &Path, a: &Map<String, Value>, runs: impl Fn(&str) -> bool)
     match std::fs::remove_dir_all(&full) { Ok(()) => { log::line(&format!("{key} model deleted: {dir}")); (200, json!({ "ok": true, "deleted": [dir], "failed": [] })) } Err(e) => { log::line(&format!("delete {}: {e}", full.display())); (200, json!({ "ok": true, "deleted": [], "failed": [{ "path": dir, "error": IN_USE }] })) } }
 }
 
+/// What an upload that this program did not see the end of left behind. Nobody can go on with it, and nothing shows it.
+pub fn clear_halves(root: &Path) {
+    for dir in ["llm", "image"].into_iter().filter_map(|k| folder(root, k)) {
+        let mut old = Vec::new();
+        below(&dir, &mut |p, _| if p.extension().is_some_and(|e| e == "upload") && ENDS.contains(&p.with_extension("").extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase().as_str()) { old.push(p.to_path_buf()); });
+        for p in old { match std::fs::remove_file(&p) { Ok(()) => log::line(&format!("half of an upload cleared away: {}", p.display())), Err(e) => log::line(&format!("{}: {e}", p.display())) } }
+    }
+}
+
 /// Bring your own model: the file as it is. It gets its name only when all of it is here.
-async fn upload(door: &Arc<Door>, root: &Path, req: Request<Body>) -> Response<Body> {
+async fn upload(door: &Arc<Door>, f: &Arc<Fetch>, root: &Path, req: Request<Body>) -> Response<Body> {
     let q = req.uri().query().unwrap_or_default().to_string();
     let arg = |n: &str| q.split('&').find_map(|p| p.strip_prefix(n)?.strip_prefix('=')).and_then(|v| files::decode(&v.replace('+', " "))).unwrap_or_default();
     let (kind, name, dir) = (arg("kind"), safe_name(&arg("name")), safe_name(&arg("folder")));
@@ -288,13 +310,16 @@ async fn upload(door: &Arc<Door>, root: &Path, req: Request<Body>) -> Response<B
     if !matches!(kind.as_str(), "llm" | "image") || !ENDS.contains(&end.as_str()) { return files::problem(400, "Choose a model file (.gguf, .safetensors, .ckpt, .pt, .pth, .bin or .onnx)."); }
     let rel = if kind == "image" && !dir.is_empty() { format!("{dir}/{name}") } else { name.clone() };
     let Some(to) = place(root, &kind, &rel) else { return files::problem(400, "That file name can't be used.") };
+    let Some(_mine) = Bringing::new(&door.shelf, &to) else { return files::problem(409, &format!("{rel} is being added already. Wait until that is done.")) };
+    if f.needs(&kind, std::slice::from_ref(&rel)).await { return files::problem(409, COMING); }
     if to.exists() || beside(&to, "part").exists() { return files::problem(409, &format!("There is already a model called {rel}. Rename or delete it first.")); }
     let says: u64 = req.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
-    let most = platform::space(&to).map_or(0, |(_, free)| free.saturating_sub(SPARE));
+    let owed = f.owed(&kind).await;
+    let most = platform::space(&to).map_or(0, |(_, free)| free.saturating_sub(SPARE + owed));
     if most == 0 || says > most { return files::problem(507, "Not enough free space on your computer for this file."); }
     let half = beside(&to, "upload");
     let r = bring(req.into_body(), &half, says, most, &name).await;
-    let r = match r { Ok(n) => tokio::fs::rename(&half, &to).await.and_then(|()| std::fs::File::create(done(&to)).map(|_| n)).map_err(|e| (500, e.to_string())), Err(e) => Err(e) };
+    let r = match r { Ok(_) if to.exists() => Err((409, format!("There is already a model called {rel}. Rename or delete it first."))), Ok(n) => tokio::fs::rename(&half, &to).await.and_then(|()| std::fs::File::create(done(&to)).map(|_| n)).map_err(|e| (500, e.to_string())), Err(e) => Err(e) };
     match r {
         Ok(n) => { log::line(&format!("{kind} model brought in: {rel} ({n} bytes)")); door.shelf.changed(); door.tell("/gw/inside/models", &json!({})).await; say(200, &json!({ "ok": true, "bytes": n, "path": rel })) }
         Err((c, t)) => { let _ = tokio::fs::remove_file(&half).await; log::line(&format!("a model that was brought in: {t}")); files::problem(c, &t) }

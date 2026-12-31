@@ -5,7 +5,8 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State { Waiting, Looking, Getting, Checking, Finishing, Done, Paused, Failed, Stopped }
+pub enum State { Waiting, Looking, Getting, Checking, Finishing, Done, Paused, Failed, Stopped, /// A word that this program doesn't know: a newer Northstar wrote it. Everything about it stays as it is.
+    Newer }
 impl State {
     pub const ALL: [(State, &str); 9] = [(State::Waiting, "waiting"), (State::Looking, "looking"), (State::Getting, "getting"), (State::Checking, "checking"), (State::Finishing, "finishing"), (State::Done, "done"), (State::Paused, "paused"), (State::Failed, "failed"), (State::Stopped, "stopped")];
     pub fn word(self) -> &'static str { State::ALL.iter().find(|(s, _)| *s == self).map_or("", |(_, w)| w) }
@@ -58,7 +59,7 @@ fn read(r: &Row) -> rusqlite::Result<Download> {
     let b = match json::read(r.get::<_, String>(5)?.as_bytes()).map(|v| v.0) { Some(Value::Object(o)) => o, _ => Map::new() };
     let t = |k: &str| json::text(b.get(k)).to_string();
     // A word that is not known comes from a newer Northstar: it is left as it is.
-    Ok(Download { n: r.get(0)?, id: r.get(1)?, state: State::of(&r.get::<_, String>(2)?).unwrap_or(State::Stopped), asked: r.get(3)?, changed: r.get(4)?, name: t("name"), feature: t("feature"), parts: b.get("parts").and_then(Value::as_array).into_iter().flatten().map(Part::read).collect(), then: b.get("then").cloned().unwrap_or_default(), code: t("code"), why: t("why") })
+    Ok(Download { n: r.get(0)?, id: r.get(1)?, state: State::of(&r.get::<_, String>(2)?).unwrap_or(State::Newer), asked: r.get(3)?, changed: r.get(4)?, name: t("name"), feature: t("feature"), parts: b.get("parts").and_then(Value::as_array).into_iter().flatten().map(Part::read).collect(), then: b.get("then").cloned().unwrap_or_default(), code: t("code"), why: t("why") })
 }
 fn one(c: &Connection, id: &str) -> Res<Option<Download>> { Ok(c.query_row(&format!("SELECT {FIELDS} FROM downloads WHERE owner = ?1 AND id = ?2"), (ME, id), read).optional()?) }
 pub fn good_id(id: &str) -> bool { id.strip_prefix("d_").is_some_and(|r| (8..=40).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
@@ -82,7 +83,7 @@ impl Data {
         let mut c = self.db()?;
         let t = c.transaction()?;
         let Some(mut d) = one(&t, id)? else { return Ok(None) };
-        if f(&mut d) {
+        if d.state != State::Newer && f(&mut d) {
             d.changed = now();
             if t.execute("UPDATE downloads SET state = ?2, changed = ?3, body = ?4 WHERE n = ?1", (d.n, d.state.word(), d.changed, d.body()))? != 1 { return Err(Fault(format!("download {id} is not in the store any more"))); }
         }
