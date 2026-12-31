@@ -2,9 +2,9 @@
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 /* ---------------- composer ---------------- */
-const T = { image: $('#imgPrompt'), edit: $('#editPrompt'), video: $('#vidPrompt'), voice: $('#voiceText'), music: $('#musicPrompt'), clip: $('#clipUrl'), cad: $('#cadPrompt') };
-const TKEY = { image: 'prompt', edit: 'prompt', video: 'prompt', voice: 'text', music: 'prompt', clip: 'prompt', cad: 'prompt' };
-const COUNT = { image: '#imgCount', edit: '#editCount', video: '#vidCount', voice: '#voiceCount', music: '#musicCount', clip: '#clipUrlState', cad: '#cadCount' };
+const T = { image: $('#imgPrompt'), edit: $('#editPrompt'), video: $('#vidPrompt'), voice: $('#voiceText'), music: $('#musicPrompt'), cad: $('#cadPrompt') };
+const TKEY = { image: 'prompt', edit: 'prompt', video: 'prompt', voice: 'text', music: 'prompt', cad: 'prompt' };
+const COUNT = { image: '#imgCount', edit: '#editCount', video: '#vidCount', voice: '#voiceCount', music: '#musicCount', cad: '#cadCount' };
 
 function segButtons(container, items, get, set) {
   const box = $(container); box.innerHTML = '';
@@ -96,7 +96,6 @@ function buildComposer() {
   $('#musicDur').addEventListener('input', e => { cfg.music.duration = +e.target.value; save(); syncComposer(); });
 
   // clip
-  segButtons('#clipSources', CLIP_SOURCES, () => cfg.clip.source, k => { cfg.clip.source = k; });
   $('#clipFileInput').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) clipUpload(f); };
   renderClipFile();
   segButtons('#clipCounts', CLIP_COUNTS, () => cfg.clip.count, k => { cfg.clip.count = +k; });
@@ -105,12 +104,6 @@ $('#clipLen').addEventListener('input', e => { cfg.clip.len = CLIP_LENS[+e.targe
   segButtons('#clipRatios', CLIP_RATIOS, () => cfg.clip.ratio, k => { cfg.clip.ratio = k; });
   segButtons('#clipStyles', CLIP_STYLES, () => cfg.clip.style, k => { cfg.clip.style = k; });
   cadBuild();
-  T.clip.addEventListener('input', () => { if (/\n/.test(T.clip.value)) { T.clip.value = T.clip.value.replace(/\s+/g, ''); cfg.clip.prompt = T.clip.value; save(); } syncGo(); });
-  T.clip.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); go(); } });   // Ctrl+Enter: the shared handler
-  $('#clipPaste').onclick = async () => {
-    try { const v = (await navigator.clipboard.readText()).trim(); if (!v) return; T.clip.value = v; T.clip.dispatchEvent(new Event('input')); }
-    catch { T.clip.focus(); toast('Long-press the box and choose Paste.', 'info', 2600); }
-  };
 
   for (const m of ['image', 'edit', 'video', 'music']) buildSeed(m);
   buildSource('edit'); buildSource('video');
@@ -124,7 +117,6 @@ $('#clipLen').addEventListener('input', e => { cfg.clip.len = CLIP_LENS[+e.targe
   setMode(cfg.mode, false);
 }
 function countFor(mode) {
-  if (mode === 'clip') { const v = T.clip.value.trim(); $('#clipUrlState').textContent = !v ? '' : clipUrlKind(v); $('#clipUrlState').classList.toggle('bad', !!v && !clipUrlOk(v)); return; }
   const n = T[mode].value.length; $(COUNT[mode]).textContent = mode === 'voice' ? `${n} / 6000` : n; }
 function autosize(ta) { const min = ta.classList.contains('line') ? 50 : ta.classList.contains('short') ? 92 : ta.classList.contains('mono') ? 140 : 120; ta.style.height = 'auto'; ta.style.height = Math.min(360, Math.max(min, ta.scrollHeight)) + 'px'; }
 function insertAtCursor(ta, text) {
@@ -204,9 +196,6 @@ function syncComposer() {
   $('#musicDurOut').textContent = fmtDur(cfg.music.duration);
   $('#musicDur').style.setProperty('--p', ((cfg.music.duration - 10) / 230 * 100) + '%');
   // clip
-  const fromFile = cfg.clip.source === 'file';
-  $('#clipFileField').hidden = !fromFile; $('#clipLinkField').hidden = fromFile;
-  $('#clipSourceNote').textContent = CLIP_SOURCE_NOTE[cfg.clip.source] || '';
   $('#clipRatioNote').textContent = CLIP_RATIO_NOTE[cfg.clip.ratio] || '';
   { const t = cfg.clip.len || 0, r = clipLenRange(t), i = Math.max(0, CLIP_LENS.indexOf(t));
     $('#clipLenOut').textContent = t ? `about ${t < 60 ? t + ' s' : fmtDur(t)}` : 'Auto';
@@ -235,10 +224,9 @@ function syncGo() {
   else if (mode === 'edit' && !S.src.edit) { label = 'Choose an image to edit'; disabled = true; }
   else if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { label = 'Choose an image to start from'; disabled = true; }
   else if (mode === 'clip' && clipTask()) { label = 'Clipping…'; disabled = true; }
-  else if (mode === 'clip' && cfg.clip.source === 'file' && !S.clipUp) { label = 'Choose a video'; disabled = true; }
-  else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status === 'uploading') { label = `Uploading… ${clipUpPct()}%`; disabled = true; }
-  else if (mode === 'clip' && cfg.clip.source === 'file' && S.clipUp.status !== 'ready') { label = 'Choose the video again'; disabled = true; }
-  else if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(T.clip.value.trim())) { label = 'Paste a video link'; disabled = true; }
+  else if (mode === 'clip' && !S.clipUp) { label = 'Choose a video'; disabled = true; }
+  else if (mode === 'clip' && S.clipUp.status === 'uploading') { label = `Uploading… ${clipUpPct()}%`; disabled = true; }
+  else if (mode === 'clip' && S.clipUp.status !== 'ready') { label = 'Choose the video again'; disabled = true; }
   else if (mode === 'cad' && cadGoLabel()) [label, sub, disabled] = cadGoLabel();   // a running job, or Change / Rebuild an earlier model (Rebuild needs no AI)
   else if (S.pending && sameNeed(S.pending.need, need)) { label = 'Loading model…'; disabled = true; }
   else if (isReady(need) || (lineOn() && IN_LINE.includes(mode))) {
@@ -506,12 +494,11 @@ function go(over) {
   const mode = cfg.mode;
   const ta = T[mode];
   if (mode === 'cad' && cfg.cad.kind === 'mesh') { if (cadTask()) toast('A 3D model is already being made.', 'info'); else cadMeshGo(over); return; }   // a mesh model: the desktop frees the GPU itself
-  const needsText = (mode !== 'music' || !cfg.music.instrumental) && !(mode === 'clip' && cfg.clip.source === 'file') && !(mode === 'cad' && cadFrom());
+  const needsText = (mode !== 'music' || !cfg.music.instrumental) && mode !== 'clip' && !(mode === 'cad' && cadFrom());
   if (needsText && !ta.value.trim() && !(over && over.prompt)) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
   if (mode === 'edit' && !S.src.edit) { shake($('.src[data-src="edit"]')); return; }
   if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { shake($('.src[data-src="video"]')); return; }
-  if (mode === 'clip' && cfg.clip.source === 'file' && !(S.clipUp && S.clipUp.status === 'ready')) { shake($('#clipFile')); return; }
-  if (mode === 'clip' && cfg.clip.source !== 'file' && !clipUrlOk(ta.value.trim())) { shake(ta.closest('.prompt-wrap')); ta.focus(); return; }
+  if (mode === 'clip' && !(S.clipUp && S.clipUp.status === 'ready')) { shake($('#clipFile')); return; }
   if (mode === 'clip' && clipTask()) { toast('A clip job is already running.', 'info'); return; }
   if (mode === 'cad' && cadTask()) { toast('A 3D model is already being made.', 'info'); return; }
   if (mode === 'cad' && cadRebuild()) { runCad(snapshot(mode, over)); return; }   // new dimensions only: CadQuery rebuilds the script, no Chat model needed
@@ -589,15 +576,15 @@ async function runMusic(s) {
   catch (e) { toast('Could not start: ' + e.message, 'error', 5000); pollStatusSoon(); }
 }
 async function runClip(s) {
-  const up = s.source === 'file' ? S.clipUp : null;
-  if (s.source === 'file' && !(up && up.status === 'ready')) { toast('Choose a video first.', 'info'); return; }
-  const body = up ? { upload: up.id, count: s.count, ratio: s.ratio, style: s.style } : { url: s.prompt.trim(), count: s.count, ratio: s.ratio, style: s.style };
+  const up = S.clipUp;
+  if (!(up && up.status === 'ready')) { toast('Choose a video first.', 'info'); return; }
+  const body = { upload: up.id, count: s.count, ratio: s.ratio, style: s.style };
   const lr = clipLenRange(s.len || 0);
   if (lr) { body.min = lr[0]; body.max = lr[1]; }
   try {
     const r = await api.clip(body);
-    addTask(r.task, 'clip', 'Clipping', up ? up.name.replace(/\.[^.]+$/, '') : 'Video link');
-    if (up && S.clipUp === up) { S.clipUp = null; renderClipFile(); }   // the job owns the file now and deletes it when done
+    addTask(r.task, 'clip', 'Clipping', up.name.replace(/\.[^.]+$/, ''));
+    if (S.clipUp === up) { S.clipUp = null; renderClipFile(); }   // the job owns the file now and deletes it when done
   }
   catch (e) {
     if (e.status === 409 && e.message === 'needs-llm') { toast('The Chat model stopped before the job started. Press Make clips again.', 'error', 6000); pollStatusSoon(); return; }
@@ -693,7 +680,7 @@ function runUpscale(it) {
 
 /* ---------------- background work: sd jobs + gateway tasks ---------------- */
 const TASK_LABEL = { clip: 'Clipping', voice: 'Speaking', music: 'Composing', upscale: 'Upscaling 4×', cad: 'Modeling' };
-const TASK_TITLE = { clip: 'Video link', voice: 'Voice', music: 'Instrumental', upscale: 'Image', cad: '3D model' };
+const TASK_TITLE = { clip: 'Video', voice: 'Voice', music: 'Instrumental', upscale: 'Image', cad: '3D model' };
 function addTask(id, kind, label, title, source) {
   S.seen.add(id);
   S.tasks.set(id, { id, kind, label, title, source, t0: Date.now(), status: 'running', stage: 'starting', progress: '', errors: 0 });

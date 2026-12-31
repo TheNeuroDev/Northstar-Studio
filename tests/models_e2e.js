@@ -22,7 +22,9 @@ function state() {
             { path: 'vae/fast-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: true, used: ['Image: Test Fast (Fast, Edit)'] },
             { path: 'vae/old-vae.safetensors', bytes: GB / 4, parts: 1, vision: false, complete: false, used: [] },
             { path: 'diffusion_models/vid-high-Q4_K_M.gguf', bytes: 9 * GB, parts: 1, vision: false, complete: true, used: [] },
-            { path: 'diffusion_models/vid-low-Q4_K_M.gguf', bytes: 9 * GB, parts: 1, vision: false, complete: true, used: [] }] };
+            { path: 'diffusion_models/vid-low-Q4_K_M.gguf', bytes: 9 * GB, parts: 1, vision: false, complete: true, used: [] },
+            { path: 'upscale_models/picked-4x.pth', bytes: GB / 16, parts: 1, vision: false, complete: true, used: ['Upscale'] },
+            { path: 'upscale_models/my-own.pth', bytes: GB / 16, parts: 1, vision: false, complete: true, used: [] }] };
 }
 function gateway(S) {
   return async route => {
@@ -68,6 +70,7 @@ function gateway(S) {
                   { key: 'voice', label: 'Voice engine models (Hugging Face download cache)', path: 'C:\\U\\.cache\\huggingface\\hub', bytes: 4 * GB, used: 'Voice', parts: [{ dir: 'models--Org--voice-model', name: 'Org/voice-model', bytes: 4 * GB }] }],
         storage: [{ key: 'studio', label: 'Studio creations', path: 'C:\\N\\Studio', bytes: 5 * GB, files: 120 }, { key: 'chats', label: 'Chats', path: 'C:\\N\\Chats', bytes: 2e6, files: 9 },
                   { key: 'code', label: 'Code projects', path: 'C:\\N\\Code', bytes: 4e8, files: 300 }, { key: 'models', label: 'Chat and Code models', path: 'C:\\E\\models', bytes: 30 * GB, files: 4 }] });
+      if (p === '/gw/models/use' && body.role === 'upscale') { for (const f of S.image) f.used = f.used.filter(x => x !== 'Upscale').concat(f.path === body.path ? 'Upscale' : []); return json({ ok: true, role: 'upscale', name: 'my-own' }); }
       if (p === '/gw/models/use') { for (const f of S.llm) { f.used = f.used.filter(x => x !== (body.role === 'chat' ? 'Chat' : 'Code')); if (f.path === body.path) f.used.push(body.role === 'chat' ? 'Chat' : 'Code'); } return json({ ok: true, name: body.path }); }
       if (p === '/gw/models/rename') { const f = list(body.kind).find(x => x.path === body.path); f.path = f.path.replace(/[^/]+$/, body.to); return json({ ok: true, path: f.path, code: f.used.includes('Code') }); }
       if (p === '/gw/models/engine-delete') { if (body.key === 'music' && !body.force && body.dir === 'turbo') return json({ error: 'in-use', used: [{ path: body.dir, used: ['Music'] }] }, 409); S.musicParts = S.musicParts.filter(x => x.dir !== body.dir); return json({ ok: true, deleted: [body.dir], failed: [] }); }
@@ -125,8 +128,12 @@ function gateway(S) {
     const llmOrder = await page.$$eval('#mdLlm > *', ns => ns.map(n => n.classList.contains('md-sub') ? 'SUB' : n.dataset.name));
     ok(llmOrder.join('|') === 'chat-model|SUB|example-35B-A3B-instruct-quantized-spare-model', `${sz}: unused models come under Not currently used (${llmOrder.join('|')})`);
     ok(await grp('Test Fast').locator('summary .md-inuse').textContent() === 'In use · Fast, Edit' && (await grp('Test Fast').locator('.md-row').count()) === 2, `${sz}: an image model's files sit under the image setting that uses them`);
-    ok(/Not currently used · 2 models · 18 GB/.test(await page.textContent('#mdImage .md-sub')) && (await grp('vid').locator('.md-row').count()) === 2, `${sz}: high/low parts of an unused model are grouped (${await page.textContent('#mdImage .md-sub')})`);
+    ok(/Not currently used · 3 models · 18 GB/.test(await page.textContent('#mdImage .md-sub')) && (await grp('vid').locator('.md-row').count()) === 2, `${sz}: high/low parts of an unused model are grouped (${await page.textContent('#mdImage .md-sub')})`);
     ok(/Music engine models/.test(await page.textContent('#mdEngines')) && await page.locator('#mdEngines details').count() === 2 && (await grp('Voice engine').locator('summary .md-inuse').textContent()) === 'In use · Voice', `${sz}: voice and music engine models are listed with their tag`);
+    const mine = grp('my-own'), picked = grp('picked-4x'); await mine.evaluate(d => { d.open = true; }); await picked.evaluate(d => { d.open = true; });
+    ok(await mine.getByText('Use for Upscale').count() === 1 && !(await picked.getByText('Use for Upscale').count()) && !(await grp('vid').getByText('Use for Upscale').count()), `${sz}: your own upscaler has Use for Upscale; the one in use and other models don't`);
+    await mine.getByText('Use for Upscale').click(); await page.waitForTimeout(400);
+    ok(last().p === '/gw/models/use' && last().body.role === 'upscale' && last().body.path === 'upscale_models/my-own.pth' && await grp('my-own').locator('summary .md-inuse').textContent() === 'In use · Upscale', `${sz}: and then Upscale runs on it`);
     await page.locator('#mdEngines details').first().evaluate(d => { d.open = true; });
     const edel = page.locator('#mdEngines .md-row', { hasText: 'lm-small' }).locator('.ag-rm'); await edel.click(); await edel.click(); await page.waitForTimeout(400);
     ok(last().p === '/gw/models/engine-delete' && last().body.key === 'music' && last().body.dir === 'lm-small' && !(await page.locator('#mdEngines .md-row', { hasText: 'lm-small' }).count()), `${sz}: an engine model part can be deleted (2 taps)`);
@@ -166,6 +173,7 @@ function gateway(S) {
     ok(last().body.force === true && (await row('renamed.gguf').count()) === 0, `${sz}: a 3rd tap deletes it anyway`);
     const vae = row('old-vae').locator('.ag-rm'); await vae.click(); await vae.click(); await page.waitForTimeout(400);
     ok((await row('old-vae').count()) === 0 && last().body.kind === 'image', `${sz}: an unused image file goes on the 2nd tap`);
+    const odel = grp('picked-4x').locator('summary .ag-rm'); await odel.click(); await odel.click(); await page.waitForTimeout(400);   // the upscaler from before
     const gdel = grp('vid').locator('summary .ag-rm'); await gdel.click(); await gdel.click(); await page.waitForTimeout(400);
     ok(last().p === '/gw/models/delete' && last().body.paths.join() === 'diffusion_models/vid-high-Q4_K_M.gguf,diffusion_models/vid-low-Q4_K_M.gguf' && (await grp('vid').count()) === 0, `${sz}: deleting a model deletes all its files`);
     ok(!(await page.locator('#mdImage .md-sub').count()), `${sz}: Not currently used goes away when nothing is unused`);

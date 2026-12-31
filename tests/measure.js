@@ -15,6 +15,7 @@ const rows = [], row = (id, what, unit, values, limit, note = '') => { const wor
 const not = (id, what, note) => { rows.push({ id, what, unit: '', middle: null, worst: null, n: 0, limit: null, ok: null, note: 'not measured: ' + note }); say(`skip ${what}: ${note}`); };
 const get = p => fetch(BASE + p, { signal: AbortSignal.timeout(30000) }), json = async p => (await get(p)).json();
 const post = async (p, body) => { const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) }); return { code: r.status, json: await r.json().catch(() => null) }; };
+let SETUP = '';   // said beside the numbers when the first-time setup isn't finished here
 const idle = s => !(s.busy > 0 || s.answering > 0 || s.clip || s.switching && !['done', 'error'].includes(s.switching.stage));
 
 const BIG = 'c_measure1000', LINES = ['A short answer.', 'Some text with **bold**, *italic* and `code`, long enough to wrap onto a second line on most screens and a third on a phone.', '- first point\n- second point with more words\n- third point', '```js\nconst x = 1;\nfor (let i = 0; i < 10; i++) console.log(i);\n```', '| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |'];
@@ -42,6 +43,13 @@ async function quiet(browser, hash, setup) {
     if (u.pathname === '/gw/chats/' + BIG) return send(r, chat);
     return m === 'GET' ? r.continue() : send(r, { ok: true, ready: true }); });
   const page = await c.newPage(); await page.goto(BASE + '/' + hash); await page.waitForFunction(() => performance.getEntriesByName('northstar-ready').length, null, { timeout: 30000 });
+  // On an install whose first-time setup isn't finished, its window covers the page. "Skip setup" closes it here only: what
+  // the page sends stays in this browser (above), so Northstar still shows its setup the next time you open it.
+  if (await page.evaluate(() => !document.querySelector('#welcome').hidden)) {
+    try { await page.click('.wc-skip, #welcome > button:has-text("Close")', { timeout: 60000 }); await page.waitForSelector('#welcome', { state: 'hidden', timeout: 5000 }); }
+    catch { await c.close(); throw new Error('the first-time setup window covers the page and could not be closed. Finish or skip setup in Northstar, then measure again'); }
+    if (!SETUP) say('     Setup is not finished on this Northstar. Its window is closed in the test browser only.'); SETUP = ', with the unfinished setup window closed';
+  }
   return { c, page };
 }
 // Pressing: the browser's own time from a press to the next picture it shows (Event Timing). It rounds to 8 ms and
@@ -58,7 +66,7 @@ async function presses(page, until) {
   return out;
 }
 const WATCH_PRESS = () => { window.__ev = []; new PerformanceObserver(l => { for (const e of l.getEntries()) if (/^(pointerdown|pointerup|mousedown|mouseup|click)$/.test(e.name)) window.__ev.push(e.duration); }).observe({ type: 'event', durationThreshold: 16, buffered: false }); };
-const pressRow = (id, what, list, more = '') => { const slow = [...list].sort((a, b) => b.ms - a.ms)[0]; row(id, what, 'ms', list.map(x => x.ms), 100, `slowest: ${slow.name}${more}`); };
+const pressRow = (id, what, list, more = SETUP) => { const slow = [...list].sort((a, b) => b.ms - a.ms)[0]; row(id, what, 'ms', list.map(x => x.ms), 100, `slowest: ${slow.name}${more}`); };
 async function pressing(browser) { const { c, page } = await quiet(browser, '', WATCH_PRESS); const list = await presses(page, n => n < (QUICK ? 1 : 3)); await c.close(); pressRow('press', 'a press reacts', list); }
 
 // Scrolling a chat of 1,000 messages: the share of frames that come late (more than half a frame after they were due).
@@ -100,14 +108,14 @@ async function job(browser, kind) {
   await c.close(); await sleep(3000); const made = ((await json('/gw/gallery')).items || []).filter(x => x.job === r.json.id).map(x => x.id); if (made.length) await post('/gw/delete', { ids: made });
   if (before.engine === 'off') await post('/gw/unload', {}); else if (before.engine !== 'image' || before.profile !== profile) await post('/gw/use', { engine: before.engine, profile: before.profile || '', force: true });
   if (s !== 'completed') return not(id, what, 'the job ended as: ' + s);
-  pressRow(id, what, list, `, ${list.length} presses in the job's first ${secs} s`);
+  pressRow(id, what, list, `, ${list.length} presses in the job's first ${secs} s${SETUP}`);
 }
 
 (async () => {
   let browser, code = 0; const out = { page: 1, browser: '', headed: false, version: '', rows };
   try {
     const s = await json('/gw/status'); if (!idle(s)) throw new Error('Northstar is working right now (a job, an answer or a model loading). Try again when it is idle.');
-    out.version = String((await json('/gw/health').catch(() => ({}))).deployed || '').split(' / ')[0];
+    const h = await json('/gw/health').catch(() => ({})); out.version = String(h.version || h.deployed || '').split(' / ')[0];   // deployed: before the gateway knew its version
     // A window you can see is measured with the graphics card, like yours. Without a screen it runs hidden, and says so.
     for (const o of [...(has('--headless') ? [] : [{ channel: 'msedge', headless: false }]), { channel: 'msedge' }, {}]) { try { browser = await pw.chromium.launch(o); out.headed = o.headless === false; break; } catch {} }
     if (!browser) throw new Error('Microsoft Edge could not be started.'); out.browser = browser.version();
