@@ -29,7 +29,7 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
 .tips-wrap[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
 .tips-wrap > summary:hover { color: var(--text); }
 .tips-wrap[open] > .tips { margin-top: 12px; }
-.codev[data-state="workspace"] > .tips-wrap { display: none; }
+.codev:is([data-state="workspace"], [data-state="settings"]) > .tips-wrap { display: none; }
 .chat-recent { display: none; }
 
 /* Tablet layout (641 to 900 px, base.css "responsive"): the rail stays, a little narrower. */
@@ -71,6 +71,7 @@ body:not([data-view="studio"]) .rail-arch .count { display: none; }
   .stage:has(.canvas.is-empty) .meta { display: none; }
   .ideas { margin-top: 0; flex-direction: row; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .ideas::-webkit-scrollbar { display: none; }
+  .idea { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one row to swipe: the prompt box stays on the first screen */
   .hero .idea { flex: none; max-width: 230px; }
   .go-wrap { bottom: var(--tab-h); }
   .siderail, .sel-bar, .toasts { translate: 0 var(--vv-b, 0px); }   /* follow the screen when iOS offsets the layout viewport (views.js) */
