@@ -2,7 +2,7 @@
 name: Look
 on: { push: { branches: ['try/**'] } }
 permissions: { contents: read }
-concurrency: { group: look-${{ github.ref }}, cancel-in-progress: true }
+concurrency: { group: 'look-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   look:
     runs-on: ubuntu-latest
