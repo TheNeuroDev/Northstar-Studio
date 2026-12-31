@@ -51,6 +51,7 @@ try {
     Check 'unknown parts and actions are refused' ((Post 'x' 'add') -eq 400 -and (Post 'llm' 'x') -eq 400 -and (Post '..\..\a' 'add') -eq 400)
     # The sizes the page shows, and the room they need.
     Check 'every part has its measured sizes: download, kept, needed meanwhile' (-not @($InstallParts.Keys | Where-Object { $s = $InstallSizes[$_]; @($s).Count -ne 3 -or $s[0] -lt 1e8 -or $s[1] -lt $s[0] -or $s[2] -lt $s[1] }).Count)
+    Check 'one part needs its own room, none needs nothing' (-not @($InstallParts.Keys | Where-Object { (Get-RoomFor $_) -ne [long]$InstallSizes[$_][2] }).Count -and (Get-RoomFor @()) -eq 0)
     Check 'two parts: both are kept, and one at a time needs more' ((Get-RoomFor 'voice', 'cad') -eq [long]($InstallSizes.voice[1] + $InstallSizes.cad[1] + ($InstallSizes.voice[2] - $InstallSizes.voice[1])))
     $keep = $InstallSizes.music; $InstallSizes.music = @(1e9, 1e15, 1e15)
     Check 'no room for it: refused before anything is downloaded, and it says how much' ((Post 'music' 'add') -eq 409 -and $answer.error -match 'needs about \d+ GB of room' -and (Get-InstallPart 'music')['state'] -eq 'off'); $InstallSizes.music = $keep

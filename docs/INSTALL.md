@@ -41,7 +41,7 @@ Only Chat's engine comes by itself. Everything else waits for a tick in setup's 
 | Music (ACE-Step) | 4.2 GB | 7.0 GB | PyTorch 3.2 GB, FFmpeg 0.12 GB |
 | Clip (autoclip) | 3.4 GB | 4.8 GB | Whisper 1.6 GB, NVIDIA's cuDNN 0.70 GB and cuBLAS 0.55 GB |
 | 3D CAD (CadQuery) | 0.35 GB | 1.2 GB | VTK 0.08 GB |
-| Code (OpenCode) | 0.15 GB | 0.5 GB | OpenCode 0.13 GB |
+| Code (OpenCode) | 0.17 GB | 0.3 GB | OpenCode 0.14 GB |
 
 PyTorch is large because it brings NVIDIA's libraries for the graphics card with it. Voice and Music each need another version of it. While Voice or Music is installed it needs about twice its room for a few minutes.
 

@@ -14,10 +14,10 @@ $InstallParts = [ordered]@{ llm = 'Chat'; image = 'Image and video'; voice = 'Vo
 # Models you pick come on top. Measure again when a setup script gets another version of something large.
 $InstallSizes = @{
     llm = @(795e6, 1.5e9, 4e9); image = @(983e6, 1.3e9, 4e9); voice = @(3708e6, 6.7e9, 12.5e9); music = @(4190e6, 7e9, 14e9)
-    clip = @(3395e6, 4.8e9, 5.5e9); cad = @(350e6, 1.2e9, 1.5e9); code = @(150e6, 0.5e9, 1e9)
+    clip = @(3395e6, 4.8e9, 5.5e9); cad = @(350e6, 1.2e9, 1.5e9); code = @(172e6, 0.3e9, 0.5e9)
 }
 # Room for these parts: what they all keep, and the most that one of them needs besides while it is installed.
-function Get-RoomFor([string[]]$keys) { $keep = 0; $more = 0; foreach ($k in $keys) { $s = $InstallSizes[$k]; $keep += $s[1]; $more = [Math]::Max($more, $s[2] - $s[1]) }; return [long]($keep + $more) }
+function Get-RoomFor([string[]]$keys) { $keep = 0.0; $more = 0.0; foreach ($k in $keys) { $s = $InstallSizes[$k]; $keep += $s[1]; if ($s[2] - $s[1] -gt $more) { $more = $s[2] - $s[1] } }; return [long]($keep + $more) }
 Add-Type -AssemblyName System.Web.Extensions
 $InstallSer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $InstallSeen = @{}
