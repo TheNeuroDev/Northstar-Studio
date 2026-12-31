@@ -32,7 +32,7 @@ const go = (p, where) => p.click(`#sections [data-go="${where}"]`);
 
 // A sentence, and what of it must not be in a public report.
 const LEAKS = [['at C:\\Users\\Ann B\\a trip.png', 'Ann'], ['at C:/Users/Ann/x.png', 'Ann'], ['"C:\\Users\\Ann B\\My trip to Rome.png"', 'Rome'], ['\\\\NAS-ANN\\models\\a.gguf', 'ANN'], ['file:///C:/Users/Ann/a.png', 'Ann'], ['D:\\Code\\secret-plan: failed', 'secret'], ['No project "secret plan" here', 'secret'],
-  ['prompt: my daughter Ann', 'Ann'], ["{'prompt': 'my daughter Ann'}", 'Ann'], ['{"negative_prompt":"Ann"}', 'Ann'], ['http://100.64.1.2:1240', '100.64'], ['[fd7a:115c:a1e0::1234]:1240', 'a1e0'], ['ann-pc.tail1234.ts.net', 'tail1234'], ['host ANN-PC gone', 'ANN'], ['http://localhost:1240/gw/file/2026/Ann.png', 'Ann'], ['to ann@example.test', 'example'], ['see https://private.test/ann/page now', 'private.test']];
+  ['prompt: my daughter Ann', 'Ann'], ["{'prompt': 'my daughter Ann'}", 'Ann'], ['{"negative_prompt":"Ann"}', 'Ann'], ['http://100.100.0.0:1240', '100.100'], ['[fd7a:115c:a1e0::1234]:1240', 'a1e0'], ['ann-pc.example.ts.net', 'example'], ['host ANN-PC gone', 'ANN'], ['http://localhost:1240/gw/file/2026/Ann.png', 'Ann'], ['to ann@example.test', 'example'], ['see https://private.test/ann/page now', 'private.test']];
 const PARTS = {
   // The switch per computer and per device, and the way out.
   async open() {
