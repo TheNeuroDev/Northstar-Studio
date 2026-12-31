@@ -1,0 +1,8 @@
+[package]
+name = "chip_probe"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "process"] }
+[workspace]

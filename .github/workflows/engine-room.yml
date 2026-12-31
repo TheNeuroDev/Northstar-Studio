@@ -21,6 +21,19 @@ defaults:
     working-directory: engine-room
 
 jobs:
+  chip:   # TEMPORARY, gone before this is ready: the same test without the ten minutes that the whole program takes
+    name: Probe (chip)
+    runs-on: windows-latest
+    defaults: { run: { working-directory: tests/chip_probe } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - shell: powershell
+        run: |
+          cargo test --no-run
+          $unit = Get-ChildItem target\debug -Recurse -Filter 'chip_probe-*.exe' | Select-Object -Last 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File ..\data_chip_test.ps1 -Unit $unit.FullName; exit $LASTEXITCODE
+
   build:
     name: Build and test (${{ matrix.name }})
     strategy:
@@ -97,7 +110,8 @@ jobs:
         run: |
           $unit = Get-ChildItem target\debug -Recurse -Filter 'northstar-*.exe' | Sort-Object LastWriteTime | Where-Object { (& $_.FullName --list 2>$null) -match 'the_way_of_the_chip' } | Select-Object -Last 1
           if (-not $unit) { 'the program with its own tests was not found'; exit 1 }; $bad = 0
-          "== data_key_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_key_test.ps1 -Exe ..\built\northstar.exe -Unit $unit.FullName; if ($LASTEXITCODE) { $bad++ }
+          "== data_chip_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_chip_test.ps1 -Unit $unit.FullName; if ($LASTEXITCODE) { $bad++ }
+          "== data_key_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_key_test.ps1 -Exe ..\built\northstar.exe; if ($LASTEXITCODE) { $bad++ }
           "== data_signin_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_signin_test.ps1 -Exe ..\built\northstar.exe; if ($LASTEXITCODE) { $bad++ }
           exit $bad
 

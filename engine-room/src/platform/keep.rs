@@ -48,13 +48,13 @@ pub mod windows {
             let mut p = Owned::<NCRYPT_PROV_HANDLE>::default();
             NCryptOpenStorageProvider(&mut *p, provider, 0).map_err(word)?;
             let mut k = Owned::<NCRYPT_KEY_HANDLE>::default();
-            if !new { NCryptOpenKey(*p, &mut *k, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG | NCRYPT_SILENT_FLAG).map_err(word)?; return Ok(Made(k, p)); }
-            NCryptCreatePersistedKey(*p, &mut *k, BCRYPT_RSA_ALGORITHM, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG | NCRYPT_OVERWRITE_KEY_FLAG).map_err(word)?;
+            if !new { NCryptOpenKey(*p, &mut *k, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG | NCRYPT_SILENT_FLAG).map_err(|e| format!("finding the key: {}", word(e)))?; return Ok(Made(k, p)); }
+            NCryptCreatePersistedKey(*p, &mut *k, BCRYPT_RSA_ALGORITHM, &name, CERT_KEY_SPEC(0), NCRYPT_MACHINE_KEY_FLAG | NCRYPT_OVERWRITE_KEY_FLAG).map_err(|e| format!("making a key: {}", word(e)))?;
             NCryptSetProperty((*k).into(), NCRYPT_LENGTH_PROPERTY, &2048u32.to_ne_bytes(), NCRYPT_FLAGS(0)).map_err(word)?;
             let sd = Local::from_words(&format!("O:{me}D:P(A;;GA;;;{me})(A;;GA;;;SY)"))?;
             let bytes = std::slice::from_raw_parts(sd.0.0.cast::<u8>(), GetSecurityDescriptorLength(sd.0) as usize);
-            NCryptSetProperty((*k).into(), NCRYPT_SECURITY_DESCR_PROPERTY, bytes, NCRYPT_FLAGS(DACL_SECURITY_INFORMATION.0)).map_err(word)?;
-            NCryptFinalizeKey(*k, NCRYPT_SILENT_FLAG).map_err(word)?;
+            NCryptSetProperty((*k).into(), NCRYPT_SECURITY_DESCR_PROPERTY, bytes, NCRYPT_FLAGS(DACL_SECURITY_INFORMATION.0)).map_err(|e| format!("closing the key to others: {}", word(e)))?;
+            NCryptFinalizeKey(*k, NCRYPT_SILENT_FLAG).map_err(|e| format!("keeping the key: {}", word(e)))?;
             Ok(Made(k, p))
         }
     }
