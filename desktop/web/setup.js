@@ -125,7 +125,7 @@ const Setup = (() => {
         const rm = btn('Remove', async () => {
           if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = c.bytes ? `Free ${size(c.bytes)}?` : 'Sure?'; return; }
           rm.disabled = true; rm.textContent = 'Removing…';
-          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Run Install.cmd again to add it back.`, 'ok', 4200); } catch (e) { say(e); }
+          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Paste the install line again to add it back.`, 'ok', 4200); } catch (e) { say(e); }
           try { info = await req('/gw/setup'); sizes(); } catch {}
           draw();
         }, 'btn wc-rm');

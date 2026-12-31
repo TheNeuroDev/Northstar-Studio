@@ -112,7 +112,7 @@ Windows 10 or 11 with an NVIDIA GPU. About an hour, mostly downloads.
 
 The line downloads Northstar from this page, checks every file against GitHub's list and starts the installer. You can [read it first](get.ps1), and [what the check is worth](docs/INSTALL.md#the-install-line) is in the guide. Only paste lines like this from a page you trust.
 
-**To update,** paste the same line again. It updates the Northstar you have, in its own folder, and keeps your settings, chats, creations and models. Do the same where Northstar says to run `Install.cmd` again.
+**To update,** paste the same line again. It updates the Northstar you have, in its own folder, and keeps your settings, chats, creations and models.
 
 Later, open Northstar from its Desktop or Start menu shortcut. Installing by hand, options, or phone access: [docs/INSTALL.md](docs/INSTALL.md).
 

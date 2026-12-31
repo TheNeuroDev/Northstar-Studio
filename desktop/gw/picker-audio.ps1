@@ -326,7 +326,7 @@ function Handle-AudioPicker($ctx, $m, $path) {
     $c = $AudioPickCache[$feature]
     if (-not $p -or -not $c -or ((Get-Date) - $c.at).TotalHours -ge 24) { Send-Json $ctx 404 @{ error = 'That pick is out of date. Search again.' }; return $true }
     if (-not (AudioEngine-Ok $feature)) {
-        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
+        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this computer yet. Paste the install line from the Northstar GitHub page again (or tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
     }
     $lang = [string]$data['language']; $langs = @($p.languages | Where-Object { $_ })
     if ($langs.Count) { if (-not $lang) { $lang = 'en' }; if ($lang -notin $langs) { Send-Json $ctx 400 @{ error = 'Choose one of the languages listed.' }; return $true } } else { $lang = '' }
