@@ -4,7 +4,8 @@
 // Checks: a red switch far down the list, answered with either button, leaves the tabs and the workspace on screen (the
 // focus going back to the hidden checkbox used to scroll the whole Code window out of its frame); turning Private web
 // search on while Code runs says Code is not private yet, in Code's and in Chat's settings, until Restart Code; after
-// it the switches say private; no script errors.
+// it the switches say private; no script errors. Then Settings from Code's start page: it opens without opening, loading or
+// asking for any project, also with Code off, and goes back to the start page; a project deleted there is let go of first.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path');
@@ -19,7 +20,7 @@ const STATUS = { engine: 'code', ready: true, profile: null, image: 'off', llm: 
   installed: { music: true, quality: true, edit: true, upscale: true, real: true, video: true, voice: true, fast: true, code: true, clip: true } };
 const PROJ = { name: 'demo', path: 'C:\\Northstar\\Code\\demo', git: false, modified: 1765000000000 };
 
-let AGENT, SEARCH, STARTED, applies;
+let AGENT, SEARCH, STARTED, applies, ws, projects, asked, onDelete;
 const sig = () => SEARCH.enabled ? `private ${SEARCH.preview} ${SEARCH.fetch}` : 'usual';   // like Get-SearchCodeSig (llm-config.ps1)
 const search = () => ({ ...SEARCH, installed: true, running: false, allEngines: ['duckduckgo', 'brave', 'bing'], setup: '', code: STARTED.split(' ')[0], codeWaits: STARTED !== sig() });
 function reset() {
@@ -27,11 +28,12 @@ function reset() {
     github: true, github_token: true, github_tools: { tools: 29, tokens: 10237, shown: false },
     mcp: [{ name: 'my-docs', title: 'my-docs', enabled: true, kind: 'remote', host: 'docs.example.com', asks: true, tools: { tools: 3, tokens: 276, shown: true } }, { name: 'new', title: 'new', enabled: true, kind: 'remote', host: 'new.example.com', asks: true }] };
   SEARCH = { enabled: false, route: 'tor', proxy: '', preview: true, fetch: true, chatPages: 2, engines: ['duckduckgo'], idleStopMin: 15, timeoutSec: 20, perMinute: 10 };
-  STARTED = 'usual'; applies = 0;
+  STARTED = 'usual'; applies = 0; ws = true; projects = [PROJ]; asked = []; onDelete = () => ({ ok: true, deleted: ['demo'], failed: [] });
 }
 const fake = async route => {
   const rq = route.request(), u = new URL(rq.url()), p = u.pathname, post = rq.method() === 'POST';
   const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
+  if (u.origin !== ORIGIN || /^\/gw\/code\/(chats|tree|settings\/start)/.test(p)) asked.push(p);
   if (u.origin !== ORIGIN) {   // the workspace address: signed in, and a stand-in OpenCode page
     const cors = { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true' };
     if (p === '/__northstar/check') return route.fulfill({ status: 204, headers: cors, body: '' });
@@ -40,15 +42,16 @@ const fake = async route => {
   const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(html|js|css|webmanifest)$/.test(p) ? p.slice(1) : null;
   if (file) { const f = path.join(WEB, file); return fs.existsSync(f) ? route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' }) : route.fulfill({ status: 404, body: '' }); }
   if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
-  if (p === '/gw/status') return json(STATUS);
+  if (p === '/gw/status') return json({ ...STATUS, ws, engine: ws ? 'code' : 'off', ready: ws, code: ws, llm: ws });
   if (p === '/gw/gallery') return json({ items: [], count: 0 });
   if (p === '/gw/chats') return json({ chats: [] });
   if (p === '/gw/memory') return json({ enabled: true, items: [] });
-  if (p === '/gw/code/projects') return json({ root: 'C:\\Northstar\\Code', port: 8443, projects: [PROJ], publicHost: 'northstar.test' });
+  if (p === '/gw/code/projects') return json({ root: 'C:\\Northstar\\Code', port: 8443, projects, publicHost: 'northstar.test' });
   if (p === '/gw/code/chats') return json({ chats: [{ id: 'ses_demo1', title: 'Demo chat', updated: 1765000000000 }] });
   if (p === '/gw/code/models') return json({ models: [], current: null });
   if (p === '/gw/code/tree') return json({ project: 'demo', path: PROJ.path, files: [], count: 0, bytes: 0, last: 0, truncated: false });
-  if (p === '/gw/code/all') return json({ projects: [PROJ], bytes: 0, free: 1e11 });
+  if (p === '/gw/code/all') return json({ projects, bytes: 0, free: 1e11 });
+  if (p === '/gw/code/delete') { const r = await onDelete(); projects = projects.filter(x => !r.deleted.includes(x.name)); return json(r); }
   if (p === '/gw/code/profile') return json({ text: '' });
   if (p === '/gw/code/settings/apply') { applies++; STARTED = sig(); return json({ ok: true, applying: true }, 202); }
   if (p === '/gw/code/settings') { if (post) for (const [k, v] of Object.entries(rq.postDataJSON() || {})) if (k in AGENT) AGENT[k] = v; return json(AGENT); }
@@ -122,6 +125,47 @@ const fake = async route => {
       await page.locator('#agSearchBox .toggle .switch').first().click();
       await page.waitForSelector('#agSearchBox .ps-wait', { timeout: 4000 }).catch(() => {});
       check(!SEARCH.enabled && /still searches privately/.test(await note('#agSearchBox')), `${sz}: off: says Code stays private until it restarts`);
+      check(errs.length === 0, `${sz}: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
+      await ctx.close();
+    }
+    for (const [sz, dev] of Object.entries({ desktop: { viewport: { width: 1366, height: 860 } }, phone: { ...devices['iPhone 13'] } })) {
+      reset();
+      const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.route('**/*', fake);
+      const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
+      const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-settings-${sz}-${tag}.png`) }); };
+      const start = async () => { await page.goto(ORIGIN + '/?' + Math.random() + '#code', { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#codeSettings', { timeout: 10000 }); await page.waitForTimeout(1200); asked = []; };
+      const sees = async ids => (await Promise.all(ids.map(async i => await page.isVisible(i) ? i : ''))).filter(Boolean).join(' ');
+      const OF_PROJECT = ['#wsStage iframe', '#wsLoad', '#wsTabs', '#wsChats', '#wsRename', '#wsUpload', '#wsReload', '#wsNewTab', '#wsAuth'];
+      await start(); await page.locator('#projGrid a.proj').first().click(); await page.waitForSelector('#wsStage iframe', { timeout: 8000 });   // the project the page would come back to
+      await start();
+      check((await page.innerText('#codeSettings')).trim() === 'Settings', `${sz}: the start page's button is called Settings`);
+      await page.click('#codeSettings'); await page.waitForFunction(() => document.querySelectorAll('#agMcp .ag-row').length > 1, null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(2500);
+      await shot('from-start');
+      check(await page.isVisible('#wsSet') && await page.isVisible('#agHabits + .switch') && /demo/.test(await page.innerText('#setList')), `${sz}: it opens the settings, with the list of projects`);
+      check(!asked.length && !(await page.$('#wsStage iframe')) && !(await sees(OF_PROJECT)), `${sz}: and no project: nothing of one is asked for or shown (asked: ${asked.join(' ') || 'nothing'}; shown: ${await sees(OF_PROJECT) || 'nothing'})`);
+      await page.locator('#agHabits + .switch').click(); await page.waitForSelector('#agApply', { state: 'visible', timeout: 4000 }).catch(() => {}); await page.click('#agApply', { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(2500);
+      check(AGENT.habits === false && applies === 1 && !(await page.$('#wsStage iframe')) && await page.isVisible('#wsSet'), `${sz}: a switch is saved and the workspace restarted from there, still without a project`);
+      await page.click('#wsProjects'); await page.waitForTimeout(400);
+      check(await page.isVisible('#codeNew') && await page.isVisible('#projGrid a.proj') && !(await page.isVisible('#wsSet')), `${sz}: back leads to the start page`);
+      await page.locator('#projGrid a.proj').first().click(); await page.waitForSelector('#wsStage iframe', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(1700);
+      check(await page.getAttribute('#wsTabs [data-tab="ws"]', 'aria-selected') === 'true' && await page.isVisible('#wsStage iframe') && await page.innerText('#wsName') === 'demo', `${sz}: a project opens on its workspace`);
+      await page.click('#wsTabs [data-tab="set"]'); await page.waitForTimeout(400);
+      check(await page.isVisible('#wsSet') && await page.isVisible('#wsTabs') && await page.innerText('#wsName') === 'demo', `${sz}: Settings inside it work as before`);
+
+      // Deleting it, from the start page's Settings: the page lets go of it first, and says what the gateway says when it can't go.
+      await page.click('#wsProjects'); await page.click('#codeSettings'); await page.waitForSelector('#setList .set-row'); await page.waitForTimeout(500);
+      let was = -1;
+      const del = async () => { await page.locator('#setList .set-row input').first().check(); await page.click('#setDel'); await page.click('#setYes'); await page.waitForTimeout(900); };
+      onDelete = async () => { was = await page.locator('#wsStage iframe').count(); return { ok: false, deleted: [], failed: [{ name: 'demo', error: 'Code itself still has .git open. Restart the workspace (a reply in progress stops), then delete it again.', restart: true }] }; };
+      await del(); await shot('delete-refused');
+      check(was === 0, `${sz}: the open project is let go before it is deleted (${was} pages of it open)`);
+      check(/Code itself still has \.git open/.test(await page.evaluate(() => document.body.innerText)) && await page.isVisible('#toasts .t-act'), `${sz}: refused because of Code: the reason is shown, with Restart workspace`);
+      await page.click('#toasts .t-act').catch(() => {}); await page.waitForTimeout(2200); check(applies === 2 && !(await page.$('#wsStage iframe')), `${sz}: and that restarts it, still without a project`);
+      onDelete = () => ({ ok: true, deleted: ['demo'], failed: [] }); await del();
+      check(/No projects yet/.test(await page.innerText('#setList')) && !(await page.evaluate(() => Object.values(localStorage).join())).includes('ses_demo1'), `${sz}: deleted: gone from the list, and the page doesn't come back to it`);
+
+      reset(); ws = false; await start(); await page.click('#codeSettings'); await page.waitForFunction(() => document.querySelectorAll('#agMcp .ag-row').length > 1, null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(1500);
+      check(await page.isVisible('#wsSet') && !asked.length, `${sz}: with Code off they open too, and don't start it (asked: ${asked.join(' ') || 'nothing'})`);
       check(errs.length === 0, `${sz}: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
       await ctx.close();
     }
