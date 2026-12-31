@@ -121,6 +121,7 @@ if ($Layer -eq 'fast') {
         Step 'QR codes match a reference encoder (qr_test.js)' { & node (Join-Path $PSScriptRoot 'qr_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         Step 'Chat attachments: what goes to which model, text from files and PDFs (chat_attach_test.js)' { & node (Join-Path $PSScriptRoot 'chat_attach_test.js') }
+        Step 'The new Chat reads files: text, Word, PDF, scans, what is broken or locked (chats_files_test.js)' { & node (Join-Path $PSScriptRoot 'chats_files_test.js') }
         Step 'Chat microphone types what you say (dictate_logic_test.js)' { & node (Join-Path $PSScriptRoot 'dictate_logic_test.js') }
         Step 'Phone tab bar stays put while iOS rubber-bands the page (tabbar_pin_test.js)' { & node (Join-Path $PSScriptRoot 'tabbar_pin_test.js') }
         $pages = @(
@@ -154,6 +155,7 @@ if ($Layer -eq 'fast') {
             'Code opens at http://127.0.0.1 without Tailscale, real ports and cookies; other local pages refused|code_local_e2e.js',
             'Code start page shows its welcome, desktop + phones|code_welcome_e2e.js',
             'Code > Voice Control: chips, key, setup, pop-up on phones and tablets|voice_control_e2e.js',
+            'The new Chat reads files in a real browser: pictures, scanned pages, Word, video, sound, desktop + phone|chats_files_e2e.js',
             'Chat typing stays fast in long chats, message box + Latest on phones|chat_typing_e2e.js',
             'Studio Model tab: make, 3D view, dimensions, Rebuild, gallery viewer, desktop + phone|cad_e2e.js',
             'Studio 3D Models viewer: views, measure, section cut, open STL/OBJ/3MF/GLB/STEP, desktop + phone|cad_viewer_e2e.js',
