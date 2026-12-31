@@ -1,0 +1,22 @@
+# Throwaway: what each part downloads and takes, measured. Never merged.
+name: Part sizes
+on:
+  push:
+    branches: ['ci/part-sizes']
+permissions:
+  contents: read
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [llm, image, voice, music, clip, cad, code]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File sizes.ps1 -Part ${{ matrix.part }}
