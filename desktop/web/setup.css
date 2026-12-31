@@ -48,6 +48,7 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-steps { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .wc-steps button, .wc-skip { min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--faint); font-size: 13px; }
 .wc-steps button:hover, .wc-skip:hover { color: var(--text); }
+.wc-steps button:disabled { opacity: .4; cursor: default; }
 .wc-steps button[aria-current] { background: var(--surface-3); color: var(--text); }
 .wc-skip { flex-shrink: 0; }
 /* Phones: one row. The step you're on keeps its name; the others become short bars you can still tap (named for screen readers). */

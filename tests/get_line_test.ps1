@@ -2,8 +2,8 @@
 # and removes it, for this account and for one without administrator rights. It changes the computer and stands in for the
 # NVIDIA driver, so it runs only on GitHub (job "Install line" in .github\workflows\tests.yml), never in run.ps1.
 #   powershell -File tests\get_line_test.ps1 -Commit <the full commit to test, pushed>
-# Voice, music, Clip and pictures are left out (gigabytes, and pictures need a graphics card's driver); Chat's engine and Code
-# are installed for real while the test uses the page. What GitHub can't show: a person's own Windows with its permission
+# Voice, music, Clip and pictures are left out (gigabytes, and pictures need a graphics card's driver). The install itself may
+# fetch no engine at all; then Chat's and Code are ticked and installed for real while the test uses the page. What GitHub can't show: a person's own Windows with its permission
 # window, SmartScreen or Smart App Control, and a real restart (the test stops everything and starts what Windows would).
 param([Parameter(Mandatory = $true)][string]$Commit)
 $ErrorActionPreference = 'Stop'
@@ -125,7 +125,7 @@ Check 'closing that window early does not stop it: Northstar is installed and an
 Go "`"$no\Uninstall.cmd`" -Yes"
 Remove-Item 'D:\Ask' -Recurse -Force -ErrorAction SilentlyContinue
 
-"== the page first: Chat's engine is installed while the page is used, and Code when it is ticked there"
+"== the page first: nothing is downloaded for any feature until it is ticked there; then Chat's engine and Code are"
 $ns = 'D:\First\Northstar'; $eng = "$ns\Engine"; $url = 'http://127.0.0.1:1240'
 function St($k) { try { [IO.File]::ReadAllText("$eng\install\$k.json") | ConvertFrom-Json } catch { $null } }
 function Ask($path, $body) {   # as the page does. @{ code; said }
@@ -133,6 +133,12 @@ function Ask($path, $body) {   # as the page does. @{ code; said }
     catch { $e = $_; $x = $e.Exception.Response; if (-not $x) { return @{ code = 0; said = "$e" } }; return @{ code = [int]$x.StatusCode; said = "$($e.ErrorDetails.Message)" } }
 }
 function Wait-For([scriptblock]$what, [int]$secs) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $secs) { if (& $what) { return $true }; Start-Sleep -Milliseconds 250 }; return $false }
+# Every name this computer looks up from here on, whoever asks: the engines come from places nothing else here needs.
+$seen = "$env:RUNNER_TEMP\names.txt"; Clear-DnsClientCache
+$watch = Start-Process powershell.exe "-NoProfile -Command `"while (`$true) { Get-DnsClientCache | ForEach-Object { `$_.Entry } | Add-Content '$seen'; Start-Sleep -Milliseconds 700 }`"" -WindowStyle Hidden -PassThru
+$from = 'release-assets\.|objects\.githubusercontent|pypi\.org|pythonhosted|pytorch\.org|huggingface|hf\.co|astral\.sh|gyan\.dev|nvidia\.com|npmjs|opencode'
+function Sources { @(Get-Content $seen -ErrorAction SilentlyContinue | Where-Object { $_ -match $from } | Sort-Object -Unique) }
+function Got { [long](Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }; $got = Got
 # A window like a person's: it stays open (-NoExit) unless the line closes it. Its own clock, from Enter.
 $env:PASTE = "$auth`n$more -Version $Commit -Yes -Folder $ns"
 $t = [Diagnostics.Stopwatch]::StartNew()
@@ -145,10 +151,19 @@ if (-not $page) {   # why: what the installer and the gateway wrote
     Get-ChildItem $env:TEMP -Filter 'northstar-install-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { Get-Content $_.FullName -Tail 60 }
     Get-Content "$eng\logs\gateway.log" -Tail 30 -ErrorAction SilentlyContinue; Get-ChildItem "$eng\install" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 3 -ErrorAction SilentlyContinue }; exit 1
 }
-$s1 = (Invoke-RestMethod "$url/gw/status").install
-Check 'only Chat''s engine downloads by itself' ((@($s1.parts | ForEach-Object { $_.key }) -join '') -eq 'llm' -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $($s1 | ConvertTo-Json -Compress -Depth 4)"
+# Half a minute on the page, as someone does who reads the list of features and has not pressed Next yet.
+for ($i = 0; $i -lt 15; $i++) { $s1 = Invoke-RestMethod "$url/gw/status"; $null = Invoke-RestMethod "$url/gw/setup"; Start-Sleep 2 }
+"    MEASURED: received by the whole computer from Enter until now: $([Math]::Round(((Got) - $got) / 1MB)) MB (Northstar's own files are 3 MB; the browser fetches its own things too)"
+"    looked up: $(@(Get-Content $seen | Sort-Object -Unique) -join ', ')"
+Check 'nothing is downloaded for any feature: no engine''s source was looked up, nothing waits, no engine folder is there' (-not (Sources).Count -and @(Get-Content $seen).Count -and $null -eq $s1.install -and -not @(Get-ChildItem "$eng\install" -File -Recurse -ErrorAction SilentlyContinue).Count -and -not @('llama.cpp', 'sd', 'audio\voice\.venv', 'audio\ace-step', 'clip', 'cad', 'tools\opencode', 'tools\uv-cache' | Where-Object { Test-Path "$eng\$_" }).Count); "    $((Sources) -join ', ')"
+Check 'and it didn''t come another way: far less was received than the smallest engine' (((Got) - $got) -lt 300MB)
 $set = Invoke-RestMethod "$url/gw/setup"
-Check 'every other part says what it would download, and has nothing here yet' (-not @($set.checks | Where-Object { $_.key -ne 'llm' -and ($_.ok -or $_.get -lt 1e8) }).Count); "    $(@($set.checks | ForEach-Object { "$($_.key) $([Math]::Round($_.get / 1e9, 2)) GB" }) -join ', ')"
+Check 'every part says what it would download, and has nothing here yet' (-not @($set.checks | Where-Object { $_.ok -or $_.get -lt 1e8 }).Count); "    $(@($set.checks | ForEach-Object { "$($_.key) $([Math]::Round($_.get / 1e9, 2)) GB" }) -join ', ')"
+$a = Ask '/gw/use' @{ engine = 'llm' }; Check 'Chat says that it isn''t added yet' ($a.code -eq 503 -and $a.said -match 'added yet'); "    $($a.said)"
+# Next, with Chat ticked.
+$a = Ask '/gw/install' @{ key = 'llm'; do = 'add' }; $null = Wait-For { (Sources).Count } 60
+Check 'Next brings what was ticked and nothing else (and this test sees where it comes from)' ($a.code -eq 200 -and (Sources).Count -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $((Sources) -join ', ')"
+Stop-Process -Id $watch.Id -Force
 $a = Ask '/gw/use' @{ engine = 'llm' }
 Check 'using Chat before its engine is there waits instead of failing' ($a.code -eq 409 -and $a.said -match '"installing"' -and $a.said -match '"part":"llm"'); "    $($a.said)"
 # The internet goes away in the middle of the download, for curl.exe alone (this test needs it).

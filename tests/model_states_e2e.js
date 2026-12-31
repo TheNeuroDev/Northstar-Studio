@@ -107,6 +107,10 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   check(/^Add it · 3\.7 GB$/.test(await q(card('voice') + ' button.primary', 'e.textContent')) && (await page.evaluate('calls')).includes('install voice add'), 'a part that isn\'t added: a button that adds it, with its size');
   check((await Promise.all(['image', 'edit', 'video'].map(m => q(card(m), 'e.textContent')))).every(t => /aren't added yet/.test(t) && /Add it/.test(t)), 'pictures, Edit and Video: their one engine first');
   await page.click(card('video') + ' button.primary'); check((await page.evaluate('calls')).includes('install image add'), 'and that adds the engine they share');
+  // Chat left out: Clip and 3D Models offer Chat first, with its size, not a model for it.
+  await open([], { ...parts, llm: false, clip: true, cad: true });
+  check((await Promise.all(['clip', 'cad'].map(m => q(card(m), 'e.textContent')))).every(t => /Add Chat · 3\.7 GB/.test(t) && !/Pick a Chat model/.test(t)), 'Chat left out: Clip and 3D Models offer to add it');
+  await page.click(card('clip') + ' button.primary'); check((await page.evaluate('calls')).includes('install llm add'), 'and one press adds it');
   await browser.close();
   console.log(fails ? `${fails} check(s) failed` : 'all ok'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

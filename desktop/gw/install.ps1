@@ -1,5 +1,5 @@
 # The parts of Northstar that are still being installed while you use the page. Dot-sourced by gateway.ps1.
-# scripts\install.ps1 (Chat's engine) or a tick on the page (everything else) writes down what is wanted; tools\install-state.ps1 says where and how. The gateway
+# A tick on the page writes down what is wanted (or scripts\install.ps1 -With); tools\install-state.ps1 says where and how. The gateway
 # starts the installer for it, tools\install-parts.ps1, and starts it again when it was cut off (this PC was switched off).
 # It runs outside the gateway's task, so it goes on when the gateway restarts.
 #   /gw/status install    null = nothing going on, else {parts: [{key, label, state, text, done, total, error, again}], ready}
@@ -78,6 +78,8 @@ function Send-InstallWait($ctx, $engine) {
         else { Send-Json $ctx 409 @{ error = 'installing'; part = $k } }
         return $true
     }
+    # Left out in setup: say so before anything is stopped for it. The page offers it before it comes to this.
+    if ('llm' -in @($need) -and -not (Installed)['llm']) { Send-Json $ctx 503 @{ error = "Chat isn't added yet. Add it in Manage > Add or remove features." }; return $true }
     return $false
 }
 function Handle-Install($ctx, $m, $path) {

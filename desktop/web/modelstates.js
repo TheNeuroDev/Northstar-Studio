@@ -5,12 +5,15 @@
 'use strict';
 const ModelStates = (() => {
   // Keys of /gw/status installed that are parts, not image profiles (an image profile's key is its models.json name).
-  const PARTS = new Set(['image_engine', 'edit', 'upscale', 'voice', 'speech', 'music', 'voice_model', 'music_model', 'code', 'clip', 'cad', 'mesh', 'video']);
+  const PARTS = new Set(['llm', 'image_engine', 'edit', 'upscale', 'voice', 'speech', 'music', 'voice_model', 'music_model', 'code', 'clip', 'cad', 'mesh', 'video']);
   const NAMES = { image: 'Image', edit: 'Edit', video: 'Video', voice: 'Voice', music: 'Music', clip: 'Clip', cad: '3D Models' };
   let sig = '';
   const skipped = () => [].concat(UI.skipped || []);
   const inst = () => (S.st && S.st.installed) || null;
-  const chatModel = () => !!(S.st && S.st.chat_model);
+  const noChat = i => i.llm === false && !Install.part('llm');
+  const chatModel = () => !!(S.st && S.st.chat_model) && !noChat(inst() || {});
+  // Clip and 3D Models run on Chat: its engine first, then a model for it.
+  const needChat = i => noChat(i) ? ['Add Chat' + Install.size('llm'), () => Install.act('llm', 'add')] : ['Pick a Chat model', toSetup('model')];
   const imgReady = i => IMG_MODELS.filter(m => m[0] === UI.preloadProfile || i[engProfile(m[0])] !== false);
   const cadKinds = i => [i.cad !== false && chatModel() ? 'code' : '', i.mesh === true ? 'mesh' : ''].filter(Boolean);
   const toSetup = (step, feature) => () => Setup.open({ again: true, step, feature });
@@ -51,15 +54,15 @@ const ModelStates = (() => {
     if (mode === 'clip') {
       const eng = i.clip !== false, chat = chatModel();
       if (eng && chat) return null;
-      const acts = []; if (!eng) acts.push(add); if (!chat) acts.push(['Pick a Chat model', toSetup('model')]);
+      const acts = []; if (!eng) acts.push(add); if (!chat) acts.push(needChat(i));
       return { title: 'Clip needs ' + (!eng && !chat ? 'two things' : 'one more thing'),
-        text: !eng && !chat ? 'Clip needs its engine to find the words and a Chat model to pick the best moments.' : !eng ? 'Clip needs its engine to find the words in a video.' : 'Clip needs a Chat model to pick the best moments.', acts };
+        text: !eng && !chat ? 'Clip needs its engine to find the words and a Chat model to pick the best moments.' : !eng ? 'Clip needs its engine to find the words in a video.' : noChat(i) ? 'Clip needs Chat to pick the best moments.' : 'Clip needs a Chat model to pick the best moments.', acts };
     }
     if (mode === 'cad') {
       if (cadKinds(i).length) return null;
-      const acts = chatModel() ? [add] : [['Pick a Chat model', toSetup('model')]];
+      const acts = chatModel() ? [add] : [needChat(i)];
       return { title: 'Nothing to make 3D models with yet',
-        text: (chatModel() ? 'CAD code needs CadQuery.' : 'CAD code uses your Chat model, and none is picked yet.') + ' You can also add your own mesh model (docs/INSTALL.md, step 6d).', acts };
+        text: (chatModel() ? 'CAD code needs CadQuery.' : noChat(i) ? 'CAD code uses Chat, which isn\'t added yet.' : 'CAD code uses your Chat model, and none is picked yet.') + ' You can also add your own mesh model (docs/INSTALL.md, step 6d).', acts };
     }
     return null;
   }

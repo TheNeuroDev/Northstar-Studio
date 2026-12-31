@@ -107,8 +107,8 @@ Windows 10 or 11 with an NVIDIA GPU. The page is there in seconds. How long the 
    irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex
    ```
 
-3. Click **Yes** when Windows asks for permission. After a few seconds Northstar opens in your browser and the window closes. Chat's engine (0.8 GB) is installed while you look around.
-4. Follow the welcome screen in your browser. Tick the features you want: each one says how much it downloads, and nothing of it is fetched before that. Next time, open Northstar from its shortcut on your Desktop or in the Start menu.
+3. Click **Yes** when Windows asks for permission. After a few seconds Northstar opens in your browser and the window closes. Nothing else has been downloaded yet.
+4. Follow the welcome screen in your browser. Tick the features you want: each one says how much it downloads. They are fetched when you press **Next**, and installed while you go on. Chat (0.8 GB) is ticked for you. Next time, open Northstar from its shortcut on your Desktop or in the Start menu.
 
 The line downloads Northstar from this page, checks every file against GitHub's list and starts the installer. You can [read it first](get.ps1), and [what the check is worth](docs/INSTALL.md#the-install-line) is in the guide. Only paste lines like this from a page you trust.
 

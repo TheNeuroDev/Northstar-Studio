@@ -10,7 +10,7 @@ $InstallDir = "$InstallRoot\install"
 # In the order they are installed. Code needs administrator rights, so it has an installer of its own beside the others.
 $InstallParts = [ordered]@{ llm = 'Chat'; image = 'Image and video'; voice = 'Voice'; music = 'Music'; clip = 'Clip'; cad = '3D CAD'; code = 'Code' }
 # What each one downloads, keeps on the disk, and needs there while it is installed, in bytes. Measured on clean Windows
-# computers on 2026-12-31, each part alone. The page shows the first beside the part's tick, before anything of it is fetched.
+# computers on 2026-12-31, each part alone. The page shows the first beside the part's tick and the sum on Next: nothing of it is fetched before that press.
 # Models you pick come on top. Measure again when a setup script gets another version of something large.
 $InstallSizes = @{
     llm = @(795e6, 1.5e9, 4e9); image = @(983e6, 1.3e9, 4e9); voice = @(3708e6, 6.7e9, 12.5e9); music = @(4190e6, 7e9, 14e9)

@@ -40,8 +40,8 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         Write-Host "Northstar $name ($($sha.Substring(0, 7))), from github.com/$repo"
         Write-Host "  1. Its files (about 3 MB) go to $dir"
         Write-Host '  2. Windows asks for permission: click Yes. (An account without administrator rights needs an administrator''s password.)'
-        Write-Host '  3. Northstar opens in your browser, and you are done here. Chat''s engine (0.8 GB) is installed while you look around.'
-        Write-Host '     Pictures, voice, music, clips, 3D and Code wait until you tick them there; it says first how much each one downloads.'
+        Write-Host '  3. Northstar opens in your browser, and you are done here. Setup asks which features you want.'
+        Write-Host '     Each one says how much it downloads. Nothing of them is fetched until you press Next there.'
         Write-Host '  Is Northstar here already? Then its program is updated. Your settings, chats, creations and models stay.'
         Write-Host ''
 

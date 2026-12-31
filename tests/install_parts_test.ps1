@@ -10,6 +10,7 @@ New-Item -ItemType Directory -Force "$Root\tools" | Out-Null; Copy-Item "$desk\t
 $InstalledCache = @{ at = Get-Date; wall = '' }; $script:log = @(); $script:began = @(); $script:ocm = 0
 function Log($m) { $script:log += $m }
 function Update-OcModels { $script:ocm++ }
+$script:chatIn = $true; function Installed { return @{ llm = $script:chatIn } }
 function Send-Json($ctx, [int]$code, $obj) { $script:code = $code; $script:answer = $obj }
 function Read-Json($ctx) { return $script:body }
 . "$desk\gw\install.ps1"
@@ -33,6 +34,7 @@ try {
     Check 'a part that is being installed can''t be left out' ((Post 'llm' 'skip') -eq 409); Check 'a waiting one can' ((Post 'voice' 'skip') -eq 200 -and (Get-InstallPart 'voice')['state'] -eq 'off')
     $InstalledCache.at = Get-Date; Set-InstallPart 'llm' 'ok'; Tick
     Check 'finished: what is installed is looked up again, and nothing is left to show' ($InstalledCache.at -eq [DateTime]::MinValue -and $null -eq (Install-Brief) -and -not (Send-InstallWait $null 'llm'))
+    $script:chatIn = $false; Check 'Chat was left out: Chat, Code and Talk say so, pictures don''t care' (@('llm', 'code', 'talk' | Where-Object { (Send-InstallWait $null $_) -and $code -eq 503 -and $answer.error -match 'Chat isn''t added yet' }).Count -eq 3 -and -not (Send-InstallWait $null 'image')); $script:chatIn = $true
     $mx.ReleaseMutex(); $mx.Dispose(); Check 'an installer that ended is not taken for a living one' (-not (Test-Installer 'parts'))
     # Cut off: 'running' with nobody at it. Started again, three times at most.
     $script:began = @(); Set-InstallPart 'music' 'running' 'x'; 1..5 | ForEach-Object { $InstallNow.started['parts'] = [DateTime]::MinValue; Tick }

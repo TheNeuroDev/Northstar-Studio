@@ -69,7 +69,7 @@ foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Fil
 # Code comes right after Chat and has uninstall_only: it goes only with Uninstall (see $SetupParts), and the page says so.
 function Setup-Checks {
     $i = Installed; $list = New-Object System.Collections.ArrayList
-    $add = { param($key, $label, $engine, $about, $ok, $model, $modelOk) $ok = $ok -and -not (Install-Pending $key); [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; need = $key -eq 'llm'; get = [long]$InstallSizes[$key][0]; line = [bool]($key -eq 'code' -and -not (Install-CanRunCode)); removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
+    $add = { param($key, $label, $engine, $about, $ok, $model, $modelOk) $ok = $ok -and -not (Install-Pending $key); [void]$list.Add([ordered]@{ key = $key; label = $label; engine = $engine; about = $about; ok = [bool]$ok; get = [long]$InstallSizes[$key][0]; line = [bool]($key -eq 'code' -and -not (Install-CanRunCode)); removable = [bool]($ok -and $SetupParts.Contains($key)); uninstall_only = $key -eq 'code'; bytes = 0; model = $model; model_ok = $modelOk }) }
     $chat = Get-LlmCfg 'chat'; $chatModel = [bool](($chat.gguf -and (Test-Path -LiteralPath $chat.gguf)) -or $chat.mag_model)
     $imageModel = [bool](@($Profiles.Keys | Where-Object { $i[$_] }).Count)
     & $add 'llm' 'Chat' 'llama.cpp' 'Runs your model. Chat and Code both need it.' (Test-Path -LiteralPath $chat.server) 'chat' $chatModel

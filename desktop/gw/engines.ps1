@@ -167,6 +167,7 @@ function Installed {
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
     $v['image_engine'] = [bool](Test-Path -LiteralPath "$Root\sd\sd-server.exe")   # pictures and video: the program, whatever models there are
+    $v['llm'] = [bool](((Get-LlmEngine).engine -eq 'magnitude' -or (Test-Path -LiteralPath (Get-LlmCfg 'chat').server)) -and -not (Install-Pending 'llm'))   # Chat's program: Code, Clip and 3D CAD use it too
     # A part being installed has its folder long before it works (gw\install.ps1).
     if (Install-Pending 'image') { $v['image_engine'] = $false }
     foreach ($k in 'voice', 'music', 'clip', 'cad', 'code') { if (Install-Pending $k) { $v[$k] = $false; if ($k -eq 'voice') { $v['speech'] = $false }; if ($k -eq 'code') { $InstalledCache.wall = '' } } }

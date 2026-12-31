@@ -15,7 +15,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const gate = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'tools', 'code-gate.js'), 'utf8').replace(/\r\n/g, '\n');
 const FRAME = /\nfunction frameModels\([^)]*\) \{\n[\s\S]*?\n\}\n/.exec(gate)[0];
 const ORIGIN = 'https://northstar.test', WS = ORIGIN + ':8443', LOAD = 1300;
-const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] },
+const UI = { parts: { llm: 795e6 }, labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test model']], steps: { fast: [4, 12, 8, ''] },
   engines: { voice: 'Test Voice', music: 'Test Music' }, defaultModel: 'fast', editProfile: 'fast', fallbackProfile: 'fast', preloadProfile: 'fast' };
 const MODELS = [['model-a', 'Model A'], ['model-b', 'Model B']], nameOf = id => MODELS.find(m => m[0] === id)[1];
 // The parts of OpenCode's page the chooser script uses, checked against OpenCode 2.5.1.
@@ -38,7 +38,7 @@ function status() {
   return { engine: S.engine, ready: S.engine !== 'off', profile: S.engine === 'image' ? 'fast' : null, image: 'off', llm: on, code: S.engine === 'code' && S.ws, ws: S.ws,
     code_id: S.cfg, code_loaded: on && S.loaded === S.cfg, chat_model: 'Chat Model', code_model: nameOf(S.cfg), same_model: false, busy: S.busy,
     switching: S.sw && { engine: S.sw.engine, profile: null, stage: S.sw.stage, elapsed: Math.round((Date.now() - S.sw.t) / 1000), error: S.sw.error || null },
-    pending: 0, tasks: 0, saved: 0, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: S.parked, running: [], installed: { fast: true, code: true, video: true, voice: true, music: true, edit: true, upscale: true, clip: true } };
+    pending: 0, tasks: 0, saved: 0, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: S.parked, running: [], install: S.adding ? { ready: 0, parts: [{ key: 'llm', label: 'Chat', state: 'waiting', text: '', done: 0, total: 0, error: '', again: 'page' }] } : null, installed: { llm: !S.noChat, fast: true, code: true, video: true, voice: true, music: true, edit: true, upscale: true, clip: true } };
 }
 async function route(r) {
   const q = r.request(), u = new URL(q.url()), p = u.pathname, post = q.method() === 'POST';
@@ -60,6 +60,7 @@ async function route(r) {
   if (post) S.sent.push({ p, body });
   if (p === '/gw/status') return json(status());
   if (p === '/gw/use') { S.parked = false; if (S.sw && S.sw.stage === 'engine') return json({ ok: true, switching: true }, 202); S.engine = 'off'; S.loaded = ''; S.sw = { engine: body.engine, stage: 'engine', t: Date.now(), model: S.cfg }; return json({ ok: true, switching: true }, 202); }
+  if (p === '/gw/install') { S.adding = true; return json({ ok: true, install: status().install }); }
   if (p === '/gw/gallery') return json({ items: [], count: 0 });
   if (p === '/gw/chats') return json({ chats: [] });
   if (p === '/gw/memory') return json({ enabled: true, items: [] });
@@ -99,6 +100,15 @@ async function route(r) {
       await page.click('#sendBtn');
       ok(await until(() => S.chats === 1) && await until(async () => /Hello back/.test(await page.textContent('#msgs'))), `${sz}: the message goes out when the model is ready`);
       await page.waitForTimeout(1300); ok(S.chats === 1 && !(await bar()) && !(await page.inputValue('#chatInput')), `${sz}: once, and the bar is gone`);
+    });
+    // Chat was left out in setup: Chat and Code say so and offer it with its size. Nothing is loaded or downloaded before that press.
+    await part({ engine: 'off', noChat: true }, 'chat', async ({ page, bar, until, shot, uses }) => {
+      ok(/Chat isn't added yet.*Add it · 795 MB/.test(await bar()) && !uses(), `${sz}: Chat left out: the bar offers it with its size, and loads nothing (${await bar()})`); await shot('no-chat');
+      await page.fill('#chatInput', 'hello'); await page.click('#sendBtn'); await page.waitForTimeout(300);
+      ok(!uses() && await page.inputValue('#chatInput') === 'hello' && !S.sent.some(x => x.p === '/gw/install'), `${sz}: a message stays in its box, and nothing is downloaded for it`);
+      await page.click('#views [data-view="code"]'); ok(await until(async () => /Code needs Chat's engine/.test(await bar())) && !uses(), `${sz}: Code says that it needs Chat`);
+      await page.click('#views [data-view="chat"]'); await page.click('.chat-compose .lb-go');
+      ok(await until(() => S.sent.some(x => x.p === '/gw/install' && x.body.key === 'llm')) && await until(async () => /Chat is installed soon/.test(await bar())), `${sz}: Add it starts it, and the bar says so`);
     });
     await part({ busy: 1 }, 'chat', async ({ page, bar, uses, shot }) => {
       await page.click('.chat-compose .lb-go'); ok(!uses() && /still making something/.test(await bar()), `${sz}: running Studio work is asked about first`); await shot('ask');

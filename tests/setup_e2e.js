@@ -20,7 +20,7 @@ function gateway(S) {
     if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
       if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
-        checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: true, need: true, get: 0.8e9, removable: false, model: 'chat', model_ok: false },
+        checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: !!S.chatIn, get: 0.8e9, removable: false, model: 'chat', model_ok: false },
                  { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, get: 0.15e9, removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, get: 1e9, removable: true, model: 'studio', model_ok: false },
                  { key: 'voice', label: 'Voice', engine: 'Chatterbox', about: 'Reads aloud.', ok: false, get: 3.7e9, removable: false, model: 'studio', model_ok: false },
@@ -129,9 +129,12 @@ function gateway(S) {
     ok(S.set.accent === '#12ab34' && await page.$eval('.wc-own', o => o.classList.contains('on')), `${sz}: your own color is saved and marked`);
     ok(await page.$$eval('.wc-colors .wc-color', bs => bs.every(b => { const c = getComputedStyle(b); return c.borderTopWidth === '0px' && c.borderRadius === '50%' && c.width === c.height; })), `${sz}: every color is a true circle, the rainbow too: no border that shows a square edge`);
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
-    await shot('1-welcome'); await next();
+    await shot('1-welcome');
+    await page.click('.wc-steps button[data-step="3"]');
+    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && !sent('/gw/install').length, `${sz}: without Chat a jump ahead stops at the features first, and downloads nothing`);
+    await page.click('.wc-foot button:has-text("Back")'); await next();
     ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-hw')), `${sz}: the PC check shows the hardware`);
-    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Tick what else you want/.test(await page.textContent('.wc-note')) && !(await page.isVisible('.wc-inst')), `${sz}: the step reads as features to pick; nothing being installed shows no strip`);
+    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Tick what you want\. Nothing is downloaded until you press Next/.test(await page.textContent('.wc-note')) && !(await page.isVisible('.wc-inst')), `${sz}: the step reads as features to pick; nothing being installed shows no strip`);
     const modelLine = k => page.textContent(`[data-part="${k}"] .wc-model`);
     ok(/none yet\. You pick it in the next step/.test(await modelLine('llm')) && /none yet\. You pick them in Your Studio/.test(await modelLine('image')) && /Engine installed/.test(await page.textContent('[data-part="image"] .wc-tag')),
       `${sz}: an installed engine with no model says its model is not here yet, and where it comes from`);
@@ -143,16 +146,26 @@ function gateway(S) {
     const voice = page.locator('[data-part="voice"]');
     ok(/Not installed/.test(await voice.locator('.wc-tag').textContent()) && /^3\.7 GB$/.test((await voice.locator('.wc-tick').innerText()).trim()) && !(await voice.locator('input').isChecked()) && !(await voice.locator('.wc-rm').count()) && !(await voice.locator('.wc-how').isVisible()), `${sz}: a missing part says Not installed, and has a tick with its size, off`);
     // Installed while setup is open (gw\\install.ps1): one part at a time, real numbers only, leave out, a failure and trying again.
-    ok(/Nothing is downloaded until you tick it/.test(await page.textContent('#wcSum')) && await page.textContent('#wcNext') === 'Next', `${sz}: nothing ticked: nothing is downloaded, and it says so`);
-    await voice.locator('.wc-tick').click(); await page.locator('[data-part="cad"] .wc-tick').click();
-    ok(/2 ticked: 4\.0 GB|2 ticked: 4\.1 GB/.test(await page.textContent('#wcSum')) && /^Download 4\.[01] GB$/.test(await page.textContent('#wcNext')) && !sent('/gw/install').length, `${sz}: ticks add up before anything is downloaded, also on the button (${await page.textContent('#wcNext')})`);
+    const tick = k => page.locator(`[data-part="${k}"] .wc-tick`).click(), nextSays = () => page.textContent('#wcNext');
+    const ticks = () => page.$$eval('.wc-tick input', is => is.filter(i => i.checked).map(i => i.closest('[data-part]').dataset.part).join());
+    ok(await ticks() === 'llm' && await nextSays() === 'Next · Download 800 MB' && /1 ticked: 800 MB to download when you press Next/.test(await page.textContent('#wcSum')), `${sz}: Chat is ticked at first and nothing else, and Next says how much it downloads (${await nextSays()})`);
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-first.png`) });
+    await tick('llm');
+    ok(/Nothing is ticked, so nothing is downloaded/.test(await page.textContent('#wcSum')) && await nextSays() === 'Next', `${sz}: Chat can be unticked too: then Next downloads nothing, and it says so`);
+    await tick('llm'); await tick('voice');
+    // Closed before Next (the browser, the computer): nothing was downloaded, and setup opens there again.
+    await load();
+    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && await ticks() === 'llm' && !sent('/gw/install').length, `${sz}: closed before Next: nothing was downloaded, and it starts there again`);
+    await tick('voice'); await tick('cad');
+    ok(await page.$$eval('.wc-steps button', bs => bs.map(b => +b.disabled).join('')) === '001111', `${sz}: with something ticked only Next goes on, not a step's name`);
+    ok(/3 ticked: 4\.[89] GB/.test(await page.textContent('#wcSum')) && /^Next · Download 4\.[89] GB$/.test(await nextSays()) && !sent('/gw/install').length, `${sz}: ticks add up before anything is downloaded, also on the button (${await page.textContent('#wcNext')})`);
     if (process.env.SHOTS) { await page.locator('#wcSum').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-ticked.png`) }); }
-    await page.locator('[data-part="cad"] .wc-tick').click(); ok(await page.textContent('#wcNext') === 'Download 3.7 GB', `${sz}: a tick can be taken back`);
+    await page.locator('[data-part="cad"] .wc-tick').click(); ok(await nextSays() === 'Next · Download 4.5 GB', `${sz}: a tick can be taken back`);
     S.install = { ready: 2, parts: [] }; await page.click('#wcNext'); await page.waitForFunction(() => /Chat and Code model/.test(document.querySelector('#wcTitle').textContent));
-    ok(sent('/gw/install').length === 1, `${sz}: going on starts it, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")'); S.fitTries = 0;   // the model step's own test comes later
+    ok(sent('/gw/install').length === 2, `${sz}: Next starts them, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")'); S.fitTries = 0;   // the model step's own test comes later
     await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
-    ok(sent('/gw/install')[0].key === 'voice' && sent('/gw/install')[0].do === 'add', `${sz}: only what was ticked is installed`);
-    S.install.parts.unshift({ key: 'llm', label: 'Chat', state: 'running', text: 'llama.cpp b12939', done: 430e6, total: 1000e6, error: '', again: 'page' }, { key: 'code', label: 'Code', state: 'running', text: 'trying to break out, to see that it holds', done: 0, total: 0, error: '', again: 'page' });
+    ok(sent('/gw/install').map(b => b.do + ' ' + b.key).join() === 'add llm,add voice', `${sz}: only what was ticked is installed`);
+    S.install.parts = S.install.parts.filter(p => p.key !== 'llm'); S.install.parts.unshift({ key: 'llm', label: 'Chat', state: 'running', text: 'llama.cpp b12939', done: 430e6, total: 1000e6, error: '', again: 'page' }, { key: 'code', label: 'Code', state: 'running', text: 'trying to break out, to see that it holds', done: 0, total: 0, error: '', again: 'page' });
     S.install.parts.push({ key: 'clip', label: 'Clip', state: 'failed', text: '', done: 0, total: 0, error: 'The download was cut off.', again: 'page' });
     await page.waitForFunction(() => document.querySelector('[data-part="llm"][data-inst="running"]'));
     ok(/llama\.cpp b12939 · 0\.4 of 1\.0 GB/.test(await page.textContent('[data-part="llm"]')) && (await page.getAttribute('[data-part="llm"] .inst-bar', 'aria-valuenow')) === '43' && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the part being installed shows what is downloaded and how far, and Chat can't be left out`);
@@ -173,7 +186,7 @@ function gateway(S) {
     await page.evaluate(() => goView('studio', { passive: true }));
     await page.waitForTimeout(400); await page.click('#instBar .inst-x'); await page.waitForTimeout(700); ok(!(await page.isVisible('#instBar')) && !(await page.evaluate(() => document.querySelector('#top').classList.contains('has-inst'))), `${sz}: it can be hidden`);
     await page.evaluate(() => { document.querySelector('#welcome').hidden = false; document.querySelector('.shell').inert = true; });
-    S.install = null; await page.waitForFunction(() => (!document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden) && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
+    S.install = null; S.chatIn = true; await page.waitForFunction(() => (!document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden) && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
     ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: the strip goes, and it says so once`);
     ok(/Chat and Code both need it/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
     ok(/Engine installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-tick').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not a tick`);

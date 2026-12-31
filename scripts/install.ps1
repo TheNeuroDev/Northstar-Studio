@@ -1,9 +1,9 @@
 # Installs Northstar on this PC. The install line in the README (get.ps1) gets this repo and runs Install.cmd, which asks
 # Windows for permission (scripts\start-install.ps1) and runs this. From a repo folder of your own: Install.cmd in it, or in
 # an administrator PowerShell, from the repo folder:
-#   powershell -ExecutionPolicy Bypass -File scripts\install.ps1                  the page and Chat's engine; an update: what is here
-#   ... -With voice,clip                                                            these parts too, without a tick on the page: image, voice, music, clip, cad, code, or all
-#   ... -With none                                                                  no part at all, not even Chat's engine
+#   powershell -ExecutionPolicy Bypass -File scripts\install.ps1                  only the page; an update: what is here
+#   ... -With voice,clip                                                            these parts too, without a tick on the page: chat, image, voice, music, clip, cad, code, or all
+#   ... -With none                                                                  no part at all: an update leaves what is here alone
 #   ... -Plan                                                                       only shows what it would do (no admin needed)
 #   ... -Yes                                                                        doesn't open the page (for scripts)
 #   ... -NoShortcuts                                                               no Desktop / Start menu shortcuts
@@ -11,16 +11,16 @@
 #   ... -GatewayAsAdmin                                                             keep the gateway running as administrator
 #   ... -For PC\name                                                                whose Northstar it is (default: whoever is signed in here; Install.cmd passes it)
 #   ... -Say <file>                                                                 what to tell the person goes there too, and "end <exit code>" last
-# It asks nothing and is done in seconds: it puts in what the page needs and opens it. Chat's engine is installed afterwards
-# without a window, by tools\install-parts.ps1, and the page shows how far it is (gw\install.ps1). Everything else waits until
-# it is ticked on the page, which says first what it downloads.
+# It asks nothing and is done in seconds: it puts in what the page needs and opens it. No engine is downloaded until
+# you tick it on the page, which says first how big it is, and press Next. Then tools\install-parts.ps1 installs it without a
+# window, and the page shows how far it is (gw\install.ps1).
 # Safe to run again: parts already installed are kept, parts that failed are tried again, and the code is updated.
 # In order (each part uses the repo's own setup script where there is one, so there is one way to install each thing):
 #   0. checks     Windows, administrator, NVIDIA driver, free disk, curl.exe and tar.exe
 #   1. core       the engine folder <Folder>\Engine with this repo's desktop\ copied into it, its logs, secrets, models
 #                 and image-models folders, and the Studio, Chats and Code folders beside it. Everything is in <Folder>.
 #                 An older setup's C:\AI (a plain folder or a link) is used as it is, so an update never moves it.
-#   2. parts      what is still to be installed is written down for the page: Chat's engine, and what you named with -With. An
+#   2. parts      what is still to be installed is written down for the page: on a new install only what you named with -With. An
 #                 update looks after what is here or was asked for, and adds or removes nothing
 #   3. network    with Tailscale installed and signed in: publicHost in config\northstar.json and the page on the tailnet
 #                 (tailscale serve, port 443; Code's port 8443 comes with Code)
@@ -38,7 +38,7 @@ param([string[]]$With = @(), [switch]$Plan, [switch]$Yes, [string]$Folder = 'C:\
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
-$Parts = 'image', 'voice', 'music', 'clip', 'cad', 'code'
+$Parts = 'chat', 'image', 'voice', 'music', 'clip', 'cad', 'code'
 $Ts = "${env:ProgramFiles}\Tailscale\tailscale.exe"
 $Port = 1240
 $Utf8 = New-Object Text.UTF8Encoding($false)
@@ -51,6 +51,7 @@ $With = @($With | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ } | 
 $bad = @($With | Where-Object { $_ -notin $Parts + 'all', 'none' })
 if ($bad) { Tell "Unknown part: $($bad -join ', '). Parts: $($Parts -join ', '), or all, or none."; Leave 2 }
 if ($With -contains 'all') { $With = $Parts }
+$With = @($With | ForEach-Object { if ($_ -eq 'chat') { 'llm' } else { $_ } })   # its name in the files
 $Folder = $Folder.TrimEnd('\')
 if ($Folder -notmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { Tell "-Folder must be a plain folder path like C:\Northstar (no spaces or quotes), not '$Folder'."; Leave 2 }
 
@@ -124,7 +125,7 @@ foreach ($k in $InstallParts.Keys) {
     $do[$k] = if ($With -contains 'none') { 'skipped' }
               elseif ($st -eq 'off' -and $With -notcontains $k) { 'left out' }
               elseif ($k -ne 'code' -and $here -and (($st -eq 'ok' -and [string]$was['by'] -eq (Get-InstallBy $k)) -or (-not $st -and $k -in 'llm', 'image', 'cad'))) { 'here' }
-              elseif ($here -or $k -eq 'llm' -or $With -contains $k -or $st -in 'waiting', 'running', 'failed') { 'install' }
+              elseif ($here -or $With -contains $k -or $st -in 'waiting', 'running', 'failed') { 'install' }
               else { 'ask' }
 }
 
@@ -158,9 +159,9 @@ if ($env:OS -ne 'Windows_NT') { $stop += 'Northstar runs on Windows 10 or 11 onl
 if (-not $isAdmin) { $stop += 'Run this as administrator: double-click Install.cmd, or use an administrator PowerShell.' }
 if ($GatewayAsAdmin -and -not $who.me) { $stop += "-GatewayAsAdmin needs an administrator's own account: $($who.name) has no administrator rights to give." }
 if (-not $smi) { $stop += 'No NVIDIA driver found (nvidia-smi). Northstar''s engines need an NVIDIA GPU with its driver installed.' }
-# A fresh install needs room for what it installs, and a first model.
-$need = 5e9 + (Get-RoomFor @($do.Keys | Where-Object { $do[$_] -eq 'install' }))
-if ($free -and $free -lt $need -and -not $haveCore) { $stop += "Only $([math]::Round($free / 1e9)) GB free on $drive. This needs about $([math]::Ceiling($need / 1e9)) GB, a small model included." }
+# A fresh install needs room for what it installs, or at least for Chat later, and a first model.
+$need = 5e9 + (Get-RoomFor @($do.Keys | Where-Object { $_ -eq 'llm' -or $do[$_] -eq 'install' }))
+if ($free -and $free -lt $need -and -not $haveCore) { $stop += "Only $([math]::Round($free / 1e9)) GB free on $drive. $(if (@($do.Values) -contains 'install') { 'What you asked for, Chat' } else { 'Chat' }) and a small model need about $([math]::Ceiling($need / 1e9)) GB." }
 foreach ($x in 'curl.exe', 'tar.exe') { if (-not (Get-Command $x -ErrorAction SilentlyContinue)) { $stop += "$x is missing (it comes with Windows 10 and 11)." } }
 if (-not (Test-Path -LiteralPath "$Repo\desktop\gateway.ps1")) { $stop += "Run this from the Northstar repo folder: $Repo\desktop is missing." }
 if ($stop) { Tell ''; Tell 'Nothing changed:'; $stop | ForEach-Object { Tell "  - $_" }; Leave 1 }
@@ -269,7 +270,7 @@ Stop-Transcript | Out-Null
 if ($up) {
     Tell "Northstar is ready after $([int]((Get-Date) - $t0).TotalSeconds) s: http://127.0.0.1:$Port/"
     if ($rest) { Tell "Still to come, while you use it: $(@($rest | ForEach-Object { $InstallParts[$_] }) -join ', '). The page shows how far it is." }
-    if (@($do.Values) -contains 'ask') { Tell 'Pictures, voice, music and the other features: tick what you want in setup, on the page.' }
+    if (@($do.Values) -contains 'ask') { Tell $(if ($haveCore) { 'More features: Manage > Add or remove features, on the page.' } else { 'Tick the features you want in setup, on the page, and press Next. Nothing of them is downloaded before that.' }) }
     if (-not $Yes -and -not $Say -and $who.me) { Start-Process explorer.exe "http://127.0.0.1:$Port/" }   # through Explorer, so the browser doesn't run as admin
 }
 foreach ($x in $failed) { Tell "  $($x.part) did not work: $($x.note)" }

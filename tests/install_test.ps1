@@ -81,12 +81,12 @@ if ($env:OS -eq 'Windows_NT') {
     $r = & $ps @($inst, '-Plan', '-With', 'clip,bogus')
     Check 'an unknown part is refused before anything runs' ($r.code -eq 2 -and $r.out -match 'Unknown part: bogus')
     $r = & $ps @($inst, '-Plan', '-Folder', $new)
-    Check 'a fresh install downloads Chat''s engine and nothing else; every other part waits for a tick, with its size' ($r.code -eq 0 -and $r.out -match 'llm\s+installed while' -and -not @('image', 'voice', 'music', 'clip', 'cad', 'code' | Where-Object { $r.out -notmatch "$_\s+waits for a tick on the page \([\d.]+ GB\)" }).Count)
+    Check 'a fresh install downloads no part: every one waits for a tick, with its size' ($r.code -eq 0 -and $r.out -notmatch 'installed while' -and -not @('llm', 'image', 'voice', 'music', 'clip', 'cad', 'code' | Where-Object { $r.out -notmatch "$_\s+waits for a tick on the page \([\d.]+ GB\)" }).Count)
     if ($r.out -notmatch 'waits for') { $r.out }
     $r = & $ps @($inst, '-Plan', '-Folder', $new, '-With', 'none')
-    Check '-With none: not even that' ($r.code -eq 0 -and $r.out -match 'llm\s+skipped' -and $r.out -match 'voice\s+skipped')
-    $r = & $ps @($inst, '-Plan', '-Folder', $new, '-With', 'clip,code')
-    Check 'plan mode lists every part, the ones asked for too, and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+installed while' -and $r.out -match 'code\s+installed while' -and $r.out -match 'music\s+waits' -and $r.out -match 'gateway')
+    Check '-With none: no part is looked at' ($r.code -eq 0 -and $r.out -match 'llm\s+skipped' -and $r.out -match 'voice\s+skipped')
+    $r = & $ps @($inst, '-Plan', '-Folder', $new, '-With', 'chat,clip,code')
+    Check 'plan mode lists every part, the ones asked for too, and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'llm\s+installed while' -and $r.out -match 'clip\s+installed while' -and $r.out -match 'code\s+installed while' -and $r.out -match 'music\s+waits' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
     Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+(Desktop and Start menu|none made)')
     Check 'plan mode promises only what the task asks for' ($r.out -match "rights\s+the gateway's task asks for normal rights, and what Windows gives it is checked")
