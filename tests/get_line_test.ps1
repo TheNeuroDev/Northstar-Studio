@@ -1,5 +1,5 @@
-# The install line for real: downloads Northstar with the line in the README, installs it, updates it, goes back, and
-# removes it, for this account and for one without administrator rights. It changes the computer and stands in for the
+# The install line for real: downloads Northstar with the line in the README, installs it, changes its version and back,
+# and removes it, for this account and for one without administrator rights. It changes the computer and stands in for the
 # NVIDIA driver, so it runs only on GitHub (job "Install line" in .github\workflows\tests.yml), never in run.ps1.
 #   powershell -File tests\get_line_test.ps1 -Commit <the full commit to test, pushed>
 # The engines, voice, Clip and Code are skipped (gigabytes; Code's wall has agent_wall_test.ps1). What GitHub can't show:
@@ -75,22 +75,19 @@ Paste "$more -Version v99.0.0"
 Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan')
 Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
 
-"== install main, use it, update with the line, go back"
+"== install, use it, go to another version (main) and back with the line"
 Copy-Item "$env:SystemRoot\System32\where.exe" "$env:SystemRoot\System32\nvidia-smi.exe"   # stands in for the driver's program
 $few = '-Yes -Skip engines,audio,clip,code'; $ns = 'D:\Somewhere\Northstar'; $eng = "$ns\Engine"
-Paste "$more -Version main $few -Folder $ns"
-$main = Version $eng
-Check 'main is installed in the folder that was asked for, and answers' ((Alive) -and $main -match '^[0-9a-f]{7,}$')
+Paste "$more -Version $Commit $few -Folder $ns"
+Check 'Northstar is in the folder that was asked for, and answers' ((Test-Path "$eng\gateway.ps1") -and (Alive) -and $Commit.StartsWith((Version $eng)))
 $files = "$ns\Studio\picture.png", "$ns\Chats\chat.json", "$ns\Code\demo\a.txt", "$eng\models\m.gguf", "$eng\secrets\s.txt", "$eng\config\chat-model.json"
 foreach ($f in $files) { New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, "{ `"mine`": `"$(Split-Path $f -Leaf)`" }") }
 $h = Hashes $files
-Paste "$more -Version $Commit $few"   # no -Folder
-Check 'the update finds that folder by itself and makes no second one' ((Version $eng) -eq $Commit.Substring(0, (Version $eng).Length) -and -not (Test-Path 'C:\Northstar'))
-Check 'it answers, and says it is the new version' ("$((Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/ui.js').Content)" -match (Version $eng))
-Check 'your settings, chats, creations, models and passwords are the same files' ((Hashes $files) -eq $h)
 Paste "$more -Version main $few -Folder $ns"
-Check 'going back works the same way, and keeps them too' ((Version $eng) -eq $main -and (Alive) -and (Hashes $files) -eq $h)
-Paste "$more -Version $Commit $few"
+Check 'another version goes over it, and your settings, chats, creations, models and passwords are the same files' (-not $Commit.StartsWith((Version $eng)) -and (Alive) -and (Hashes $files) -eq $h)
+Paste "$more -Version $Commit $few"   # no -Folder
+Check 'the line finds that folder by itself, and makes no second Northstar' ($Commit.StartsWith((Version $eng)) -and -not (Test-Path 'C:\Northstar'))
+Check 'it answers, says it is the new version, and your files are still the same' ("$((Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/ui.js').Content)" -match (Version $eng) -and (Hashes $files) -eq $h)
 
 "== remove it with the Uninstall.cmd the line put there"
 Go "`"$setup\Uninstall.cmd`" -Yes"
