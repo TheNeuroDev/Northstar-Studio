@@ -115,6 +115,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
             return files::problem(e.code, &e.say);
         }
     };
+    if let Caller::Tailnet { .. } = who { manage::remote::came(door, req.headers()); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, req).await; }
     if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
@@ -337,6 +338,7 @@ async fn run(a: Args) -> Result<(), String> {
     let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });
     settings::refresh_owner(&door.settings).await; // before the first request
     tokio::spawn(told::tell(door.clone()));
+    manage::remote::start(&door, port);
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());
     // Until the gateway answers, a page that is opened waits for it instead of showing an error.

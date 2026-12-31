@@ -5,6 +5,8 @@
 //! computer is only for its owner, here or on a device of their own account.
 pub mod health;
 pub mod parts;
+pub mod power;
+pub mod remote;
 pub mod storage;
 
 use crate::{Caller, Door, engines::routes::say, files, page};
@@ -23,6 +25,7 @@ pub struct Manage {
     /// What goes on right now, by section. The open pages hear of it as "manage" (live.rs).
     works: Mutex<Map<String, Value>>,
     pub sizes: storage::Sizes,
+    pub remote: remote::Remote,
 }
 impl Manage {
     /// What this section is doing. Null: nothing any more.
@@ -70,6 +73,8 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "parts" => parts::answer(door, &ask).await,
         "storage" => storage::answer(door, &ask).await,
         "health" => health::answer(door, &ask).await,
+        "power" => power::answer(door, &ask).await,
+        "remote" => remote::answer(door, &ask).await,
         _ => Err(no(404, "not found")),
     };
     match r { Ok(v) => say(200, &v), Err((code, t)) => files::problem(code, &t) }

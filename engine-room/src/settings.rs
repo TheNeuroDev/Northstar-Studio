@@ -106,7 +106,7 @@ pub fn read_owner(status: &str) -> String {
 }
 /// Asks Tailscale who that is, and writes it down for Code's sign-in gate (config\tailnet-owner.txt), which has the same rule.
 pub async fn refresh_owner(s: &Settings) {
-    let Some(exe) = platform::tailscale() else { return };
+    let Some(exe) = crate::manage::remote::program() else { return };
     let mut c = tokio::process::Command::new(exe);
     c.args(["status", "--json"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     platform::hide(&mut c);

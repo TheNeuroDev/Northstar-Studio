@@ -192,9 +192,14 @@ function Use-RemoteHost {
     if (-not $h -or $h -notmatch '^[A-Za-z0-9.-]{1,253}$' -or $h -eq $PublicHost) { return }
     $bad = Set-NorthstarCfg @{ publicHost = $h }
     if ($bad) { $Remote.error = $bad; return }
+    Set-RemoteHost $h
+    Log "remote: shared with the tailnet as $h"
+}
+# From now on, without a restart: also when the front door saved the name itself (/gw/inside/host, gw\engineroom.ps1).
+function Set-RemoteHost([string]$h) {
+    if ($h -notmatch '^[A-Za-z0-9.-]{1,253}$') { return }
     $script:PublicHost = $h
     $script:OriginOk = '^https?://(' + [regex]::Escape($h) + '|127\.0\.0\.1|localhost)(:\d+)?$'
-    Log "remote: shared with the tailnet as $h"
 }
 
 function Handle-Remote($ctx, $m, $path) {

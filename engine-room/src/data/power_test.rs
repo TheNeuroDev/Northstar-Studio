@@ -30,6 +30,21 @@ fn what_was_before_stays_and_is_kept_apart() {
     let kept: String = d.db().unwrap().query_row("SELECT group_concat(body) FROM power_old", [], |r| r.get(0)).unwrap();
     assert!(!kept.contains("secret"), "no text of yours is kept here");
 }
+/// No estimates in Manage: what the old gateway counted is partly guessed, so it stays out there.
+#[test]
+fn only_what_was_measured_is_told_by_day() {
+    let h = home();
+    h.write("Engine/energy/ledger.json", BEFORE);
+    let d = h.open();
+    assert_eq!(d.power_measured().unwrap(), (None, false));
+    d.take_ledger(&h.0.join("Engine/energy/ledger.json")).unwrap();
+    assert_eq!((d.power_measured().unwrap(), d.power_days("").unwrap()), ((None, true), Vec::new()));
+    add(&d, "2026-12-01", &[("image", "job:j_1", 1.0), ("image", "job:j_2", 2.0), ("idle", "", 0.5)]);
+    d.add_power("2026-12-02", &HashMap::from([(Work { kind: "video", item: String::new(), sub: "clip".into() }, Used { wh: 4.0, ..Used::default() }), (work("video", "job:j_3"), Used { wh: 8.0, ..Used::default() })])).unwrap();
+    let l = |a: &str, b: &str, n| (a.to_string(), b.to_string(), n);
+    assert_eq!(d.power_days("").unwrap(), [l("2026-12-01", "idle", 0.5), l("2026-12-01", "image", 3.0), l("2026-12-02", "clip", 4.0), l("2026-12-02", "video", 8.0)]);
+    assert_eq!((d.power_days("2026-12-02").unwrap().len(), d.power_measured().unwrap()), (2, (Some("2026-12-01".into()), true)));
+}
 #[test]
 fn back_and_forth_counts_everything_once() {
     let h = home();

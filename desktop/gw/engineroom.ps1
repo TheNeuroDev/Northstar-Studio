@@ -157,6 +157,10 @@ function Handle-Inside($ctx, $m, $path) {
         }
         Send-Json $ctx 200 @{ ok = $true }; return $true
     }
+    if ($path -eq '/gw/inside/host') {   # the front door shared Northstar with the tailnet and saved its name (engine-room\src\manage\remote.rs)
+        $script:NorthstarCfg = Get-NorthstarCfg; Set-RemoteHost ([string]$d['host'])
+        Send-Json $ctx 200 @{ ok = $true }; return $true
+    }
     if ($path -eq '/gw/inside/models') {   # the front door changed a model or its settings (engine-room\src\models): read them again, and tell the person
         $script:ModelsCfg = Get-ModelsCfg; $script:Profiles = $ModelsCfg.profiles; $script:EditProfile = (Get-UiConfig).editProfile
         $script:NorthstarCfg = Get-NorthstarCfg; $InstalledCache.at = [DateTime]::MinValue; $ModelCache.at = [DateTime]::MinValue
