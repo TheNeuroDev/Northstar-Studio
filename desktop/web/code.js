@@ -366,7 +366,7 @@ const Code = (() => {
   }
   function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; wsLoadShow(); }
   // Why Code can't be used here: '' = it can, its wall isn't complete (the gateway's words), or it isn't installed.
-  const whyOff = () => (S.st && S.st.code_wall) || (isInstalled() ? '' : 'The coding workspace isn\'t installed on your computer yet (run tools\\setup-code.ps1 in the Northstar folder).');
+  const whyOff = () => Install.wait('code') || (S.st && S.st.code_wall) || (isInstalled() ? '' : 'The coding workspace isn\'t installed on your computer yet: setup\'s Your computer step says how to add it.');
   let offShown = '';
   function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } else if (state && whyOff() !== offShown) render(); tellModel(); }
   async function load() {

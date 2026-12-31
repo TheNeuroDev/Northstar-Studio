@@ -2,8 +2,9 @@
 # and removes it, for this account and for one without administrator rights. It changes the computer and stands in for the
 # NVIDIA driver, so it runs only on GitHub (job "Install line" in .github\workflows\tests.yml), never in run.ps1.
 #   powershell -File tests\get_line_test.ps1 -Commit <the full commit to test, pushed>
-# The engines, voice and Clip are skipped (gigabytes). What GitHub can't show:
-# a person's own Windows with its permission window, SmartScreen or Smart App Control.
+# Voice, music, Clip and pictures are left out (gigabytes, and pictures need a graphics card's driver); Chat's engine and Code
+# are installed for real while the test uses the page. What GitHub can't show: a person's own Windows with its permission
+# window, SmartScreen or Smart App Control, and a real restart (the test stops everything and starts what Windows would).
 param([Parameter(Mandatory = $true)][string]$Commit)
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { Write-Output 'Runs only on GitHub: it installs and removes Northstar.'; exit 2 }
@@ -40,7 +41,7 @@ function Hashes($files) { @($files | ForEach-Object { (Get-FileHash -LiteralPath
 Check 'the README has the line' ($line -match '^irm ')
 if (Test-Path "$env:SystemRoot\System32\nvidia-smi.exe") { throw 'this computer has an NVIDIA driver' }
 Paste $line
-Check 'it says what it will do, and that the files match GitHub''s list' ($out -match 'Nothing is installed until you press Enter' -and $out -match 'All \d+ files match')
+Check 'it says what it will do, and that the files match GitHub''s list' ($out -match 'Windows asks for permission' -and $out -match 'you are done here' -and $out -match 'All \d+ files match')
 Check 'the installer starts, shows its plan and stops without an NVIDIA card' ($out -match 'Northstar install: plan' -and $out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
 Check 'nothing is installed: no folder, no task' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 $n = @(Get-ChildItem $setup -Recurse -File -Force).Count
@@ -95,11 +96,101 @@ Check 'Northstar, its task and the downloaded files are gone' ($out -match 'Nort
 Check 'your files are still there' ((Test-Path $files[0]) -and (Test-Path $files[1]) -and (Test-Path $files[2]) -and (Test-Path "$ns\models-kept\m.gguf"))
 
 "== 'No' in Windows' permission window"
-$no = "$env:RUNNER_TEMP\no"; New-Item -ItemType Directory $no | Out-Null
-$t = [IO.File]::ReadAllText("$repo\Install.cmd").Replace('fltmc >nul 2>&1', 'cmd /c exit 1').Replace('Start-Process -Verb RunAs -FilePath $env:ns', "throw 'The operation was canceled by the user.'; Write-Host ")
-[IO.File]::WriteAllText("$no\Install.cmd", $t)
+# The files of a normal window: here every window has administrator rights already, so these are told that theirs hasn't.
+$no = "$env:RUNNER_TEMP\no"; New-Item -ItemType Directory $no | Out-Null; Copy-Item "$repo\*" $no -Recurse
+[IO.File]::WriteAllText("$no\Install.cmd", [IO.File]::ReadAllText("$repo\Install.cmd").Replace('fltmc >nul 2>&1', 'cmd /c exit 1'))
+$start = [IO.File]::ReadAllText("$repo\scripts\start-install.ps1")
+[IO.File]::WriteAllText("$no\scripts\start-install.ps1", $start.Replace('$p = Start-Process -Verb RunAs', "throw 'The operation was canceled by the user.'; `$p = Start-Process -Verb RunAs"))
 Go "`"$no\Install.cmd`""
 Check 'it ends with a plain sentence, no red error, and nothing runs' ($code -eq 1 -and $out -match 'Windows gave no permission .* so nothing was installed\.' -and $out -notmatch 'canceled|At line|plan'); "    (exit $code)"
+
+"== a normal window: the half with administrator rights has no window, this one shows what it says and opens the page"
+[IO.File]::WriteAllText("$no\scripts\start-install.ps1", $start); $ask = 'D:\Ask\Northstar'
+$w = [Diagnostics.Stopwatch]::StartNew(); Go "`"$no\Install.cmd`" -Skip engines,audio,clip,code -Folder $ask"
+"    MEASURED: normal window, from 'Yes' to closed: $([int]$w.Elapsed.TotalSeconds) s"
+Check 'it says that Northstar is ready, and ends without a question' ($code -eq 0 -and $out -match 'Northstar is ready after \d+ s' -and $out -notmatch 'Press any key')
+Check 'the page is opened by the account that asked' (@(1..20 | Where-Object { Start-Sleep -Milliseconds 500; Get-CimInstance Win32_Process | Where-Object { $_.Name -notin 'powershell.exe', 'pwsh.exe', 'cmd.exe' -and $_.CommandLine -like '*127.0.0.1:1240*' } } | Select-Object -First 1).Count -eq 1)
+Check 'Northstar answers' ([bool](Alive))
+Remove-Item "$ask\Engine\VERSION"   # so the next run has something to put back
+$p = Start-Process cmd.exe "/c `"$no\Install.cmd`" -Yes -Skip engines,audio,clip,code -Folder $ask" -PassThru
+for ($i = 0; $i -lt 100 -and -not ($half = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*\scripts\install.ps1*-Say*' })); $i++) { Start-Sleep -Milliseconds 100 }
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*start-install.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+for ($i = 0; $i -lt 120 -and (Get-Process -Id $half[0].ProcessId -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+Check 'closing that window early does not stop it: Northstar is installed and answers' ($half.Count -eq 1 -and (Test-Path "$ask\Engine\VERSION") -and (Alive))
+Go "`"$no\Uninstall.cmd`" -Yes"
+Remove-Item 'D:\Ask' -Recurse -Force -ErrorAction SilentlyContinue
+
+"== the page first: Chat's engine and Code are installed while the page is used"
+$ns = 'D:\First\Northstar'; $eng = "$ns\Engine"; $url = 'http://127.0.0.1:1240'
+function St($k) { try { [IO.File]::ReadAllText("$eng\install\$k.json") | ConvertFrom-Json } catch { $null } }
+function Ask($path, $body) {   # as the page does. @{ code; said }
+    try { $r = Invoke-WebRequest -UseBasicParsing "$url$path" -Method Post -Body ($body | ConvertTo-Json) -ContentType 'application/json' -Headers @{ Origin = $url } -TimeoutSec 30; return @{ code = [int]$r.StatusCode; said = $r.Content } }
+    catch { $x = $_.Exception.Response; if (-not $x) { return @{ code = 0; said = "$_" } }; return @{ code = [int]$x.StatusCode; said = (New-Object IO.StreamReader $x.GetResponseStream()).ReadToEnd() } }
+}
+function Wait-For([scriptblock]$what, [int]$secs) { $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $secs) { if (& $what) { return $true }; Start-Sleep -Milliseconds 250 }; return $false }
+# A window like a person's: it stays open (-NoExit) unless the line closes it. Its own clock, from Enter.
+$env:PASTE = "$auth`n$more -Version $Commit -Yes -Skip audio,clip -Folder $ns"
+$t = [Diagnostics.Stopwatch]::StartNew()
+$win = Start-Process powershell.exe '-NoProfile -NoExit -ExecutionPolicy Restricted -Command "iex $env:PASTE"' -PassThru
+$page = Wait-For { try { $null = Invoke-RestMethod "$url/gw/status" -TimeoutSec 5; $true } catch { $false } } 120; $tPage = $t.Elapsed.TotalSeconds
+$shut = $win.WaitForExit(120000); $tShut = $t.Elapsed.TotalSeconds
+"    MEASURED: from Enter to the page answering: $([Math]::Round($tPage, 1)) s; to the terminal closed: $([Math]::Round($tShut, 1)) s"
+Check 'the page answers, and the terminal closes by itself' ($page -and $shut)
+$s1 = (Invoke-RestMethod "$url/gw/status").install
+Check 'the page knows at once what is still to come' (@($s1.parts | ForEach-Object { $_.key }) -contains 'code' -and @($s1.parts).Count -ge 2); "    $($s1 | ConvertTo-Json -Compress -Depth 4)"
+$a = Ask '/gw/install' @{ key = 'image'; do = 'skip' }
+Check 'a waiting part can be left out' ($a.code -eq 200 -and (St 'image').state -eq 'off')
+$a = Ask '/gw/use' @{ engine = 'llm' }
+Check 'using Chat before its engine is there waits instead of failing' ($a.code -eq 409 -and $a.said -match '"installing"' -and $a.said -match '"part":"llm"'); "    $($a.said)"
+# The internet goes away in the middle of the download, for curl.exe alone (this test needs it).
+$null = New-NetFirewallRule -DisplayName 'ns-cut' -Direction Outbound -Program "$env:SystemRoot\System32\curl.exe" -Action Block -Enabled False
+$mid = Wait-For { $x = St 'llm'; $x.done -gt 5MB -and $x.done -lt $x.total } 120
+Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled True; $x = St 'llm'; "    cut at: $($x | ConvertTo-Json -Compress)"
+$cut = Wait-For { (St 'llm').state -ne 'running' } 600; $x = St 'llm'; "    then: $($x | ConvertTo-Json -Compress)"
+$part = @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)[0]
+Check 'a download that is cut off ends as failed, in plain words, and keeps what it has' ($mid -and $cut -and $x.state -eq 'failed' -and $x.error -match 'cut off|could not be reached' -and $part.Length -gt 1MB)
+$b = @((Invoke-RestMethod "$url/gw/status").install.parts | Where-Object { $_.key -eq 'llm' })[0]
+Check 'the page says so, with a way to try again' ($b.state -eq 'failed' -and $b.again -eq 'page' -and $b.error)
+$had = $part.Length; $file = $part.FullName
+Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled False
+$a = Ask '/gw/install' @{ key = 'llm'; do = 'add' }; $on = Wait-For { (St 'llm').state -eq 'running' } 60
+Check 'Try again starts it again' ($a.code -eq 200 -and $on)
+# The computer is switched off in the middle: everything of Northstar ends at once. Then Windows starts its tasks.
+$null = Wait-For { (St 'code').state -eq 'running' -and (St 'code').text -match 'agent' } 240
+"    off at: Chat $((St 'llm') | ConvertTo-Json -Compress), Code $((St 'code') | ConvertTo-Json -Compress)"
+'Northstar Setup', 'Northstar Gateway' | ForEach-Object { Stop-ScheduledTask $_ -ErrorAction SilentlyContinue }
+Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$eng*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep 2
+Check 'nothing runs, and Code was not done' (-not (Alive) -and (St 'code').state -eq 'running')
+'Northstar Gateway', 'Northstar Setup' | ForEach-Object { Start-ScheduledTask $_ }
+$null = Wait-For { [bool](Alive) } 60; $g1 = (Alive).pid
+$all = Wait-For { (St 'llm').state -in 'ok', 'failed' -and (St 'code').state -in 'ok', 'failed' } 1200
+"    Chat $((St 'llm') | ConvertTo-Json -Compress), Code $((St 'code') | ConvertTo-Json -Compress)"
+Check 'after a restart both go on by themselves, to the end' ($all -and (St 'llm').state -eq 'ok' -and (St 'code').state -eq 'ok')
+if ((St 'code').state -ne 'ok') { Get-Content "$eng\logs\install-code.log" -Tail 60 }
+if ((St 'llm').state -ne 'ok') { Get-Content "$eng\logs\install-parts.log" -Tail 40 }
+Check 'Chat''s engine is there and complete' ((Test-Path "$eng\llama.cpp\llama-server.exe") -and (Test-Path "$eng\llama.cpp\cublas64*.dll") -and -not @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue).Count)
+Check 'Code''s wall held' ((Get-Content -Raw "$eng\logs\install-code.log") -match 'RESULT PASS')
+Check 'the gateway was not restarted by any of it' ($g1 -and (Alive).pid -eq $g1)
+Check 'nothing is left to show, and pictures stay left out' ((Wait-For { $null -eq (Invoke-RestMethod "$url/gw/status").install } 20) -and (St 'image').state -eq 'off')
+Check 'the task with administrator rights is gone' (-not (Get-ScheduledTask 'Northstar Setup' -ErrorAction SilentlyContinue))
+$a = Ask '/gw/use' @{ engine = 'llm' }; Check 'Chat no longer waits for its engine' ($a.said -notmatch 'installing'); "    $($a.code)"
+$st = Invoke-RestMethod "$url/gw/status"; Check 'Code counts as installed' ($st.installed.code -eq $true -and -not $st.code_wall)
+
+"== update it with the line"
+$h = Hashes "$eng\llama.cpp\llama-server.exe"; $was = (Get-Item "$eng\llama.cpp\llama-server.exe").LastWriteTimeUtc
+$env:PASTE = "$auth`n$more -Version $Commit -Yes -Skip audio,clip"; $t.Restart()
+$win = Start-Process powershell.exe '-NoProfile -NoExit -ExecutionPolicy Restricted -Command "iex $env:PASTE"' -PassThru; $shut = $win.WaitForExit(180000)
+"    MEASURED: update, from Enter to the terminal closed: $([Math]::Round($t.Elapsed.TotalSeconds, 1)) s"
+Check 'the terminal closes, and the page answers' ($shut -and (Alive))
+Check 'Chat''s engine is kept, pictures stay left out, and only Code is checked again' ((St 'llm').state -eq 'ok' -and (Get-Item "$eng\llama.cpp\llama-server.exe").LastWriteTimeUtc -eq $was -and (St 'image').state -eq 'off' -and (St 'code').state -in 'waiting', 'running')
+$null = Wait-For { (St 'code').state -in 'ok', 'failed' } 900; Check 'and its wall holds again' ((St 'code').state -eq 'ok'); "    after $([int]$t.Elapsed.TotalSeconds) s"
+
+"== remove it while a part is being installed"
+$null = Ask '/gw/install' @{ key = 'cad'; do = 'add' }; $busy = Wait-For { (St 'cad').state -eq 'running' -and (St 'cad').text -match 'CadQuery|Python|uv' } 60; "    $((St 'cad') | ConvertTo-Json -Compress)"
+Go "`"$setup\Uninstall.cmd`" -Yes" 600
+Check 'Northstar and its tasks are gone, also when it was busy' ($busy -and $out -match 'Northstar is removed' -and -not (Test-Path $eng) -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
+Remove-NetFirewallRule -DisplayName 'ns-cut'; Remove-Item 'D:\First' -Recurse -Force -ErrorAction SilentlyContinue
 
 "== an account without administrator rights, with an administrator's password typed in"
 $pw = "Ns-$([guid]::NewGuid())"; $jo = 'ns-jo'
@@ -121,7 +212,11 @@ Check 'it installed nothing by itself' (-not (Test-Path 'C:\Northstar') -and -no
 [IO.File]::WriteAllText("$box\signed-in.ps1", "while (Test-Path '$box\in') { if ((netsh http show urlacl 'url=http://+:1240/' | Out-String) -match '$jo') { powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\Jo\Northstar\Engine\gateway.ps1 }; Start-Sleep 1 }")
 Set-Content "$box\in" 'x'; $in = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $box\signed-in.ps1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru
 # What Windows starts once the password is typed: the same file, as the administrator, with -For.
-Go "`"$joSetup\Install.cmd`" -For $sid -Yes -Skip engines,audio,clip -Folder D:\Jo\Northstar" 1200   # with Code: its wall is set up for the owner
+Go "powershell -NoProfile -ExecutionPolicy Bypass -File `"$joSetup\scripts\install.ps1`" -For $sid -Say `"$box\say.txt`" -Yes -Skip engines,audio,clip -Folder D:\Jo\Northstar"   # with Code: its wall is set up for the owner
+$eng = 'D:\Jo\Northstar\Engine'
+Check 'its window hears that it is ready' ($code -eq 0 -and (Get-Content -Raw "$box\say.txt") -match 'Northstar is ready after \d+ s[\s\S]*end 0')
+$null = Wait-For { (St 'code').state -in 'ok', 'failed' } 900; "    Code $((St 'code') | ConvertTo-Json -Compress)"
+$codeLog = [string](Get-Content -Raw "$eng\logs\install-code.log")
 $g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue
 # The gateway answers only the account it belongs to, so that account asks.
 [IO.File]::WriteAllText("$box\ask.ps1", "Invoke-RestMethod http://127.0.0.1:1240/gw/health -TimeoutSec 60 | ConvertTo-Json -Depth 5 | Set-Content $box\health.json")
@@ -134,8 +229,9 @@ Remove-Item "$box\in"
 Check 'the plan names both accounts' ($out -match "for\s+\S*\\$jo, who is signed in here \($env:USERNAME only gives permission\)\. Northstar starts when they sign in")
 Check 'Northstar runs as the account that asked, not as the administrator' ("$($g.Principal.UserId)" -match "$jo`$" -and "$($g.Triggers[0].CimClass.CimClassName)" -match 'Logon' -and $a -and (Invoke-CimMethod (Get-CimInstance Win32_Process -Filter "ProcessId=$($a.pid)") -MethodName GetOwnerSid).Sid -eq $sid)
 Check 'it answers that account, and not the administrator' ($a -and $alien -eq 403)
-Check 'and without administrator rights' ($a.admin -eq $false -and $out -match 'ok\s+rights')
-Check 'Code is set up for it, and its wall held' ($out -match 'ok\s+code' -and $out -match 'RESULT PASS' -and $out -notmatch "the gateway isn't running")
+Check 'and without administrator rights' ($a.admin -eq $false -and $out -match 'ok gateway: \S+ without administrator rights')
+Check 'Code is set up for it, and its wall held' ((St 'code').state -eq 'ok' -and $codeLog -match 'RESULT PASS' -and $codeLog -notmatch "the gateway isn't running")
+Check 'no task with administrator rights is made for it' (-not (Get-ScheduledTask 'Northstar Setup' -ErrorAction SilentlyContinue))
 Check 'the shortcuts are on that account''s Desktop and Start menu, none on the administrator''s' ((Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
 Go "`"$joSetup\Uninstall.cmd`" -For $sid -Yes"
 Check 'removing it clears that account''s shortcuts and downloaded files' ($out -match 'Northstar is removed' -and -not (Test-Path $joSetup) -and -not (Test-Path 'D:\Jo\Northstar\Engine') -and -not (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk"))

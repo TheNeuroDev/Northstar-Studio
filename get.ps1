@@ -6,7 +6,8 @@
 #   ... -Version v0.1.0  that release (or a branch or commit) instead of the newest release; without any release: main
 # What it does, in order: asks GitHub which version is newest, downloads that one commit over HTTPS, compares every file
 # with the list GitHub keeps for the commit, puts the files in %LOCALAPPDATA%\Northstar\Setup (replacing what an earlier
-# run put there, nothing else) and runs Install.cmd from it, which shows its plan and asks before it installs.
+# run put there, nothing else) and runs Install.cmd from it. That asks Windows for permission, puts in what Northstar's page
+# needs and opens it, which takes seconds; then this window closes. Everything else is installed while you use the page.
 # What the check is worth: docs\INSTALL.md. It needs no Git, and it changes no Windows setting.
 # It uses .NET instead of Expand-Archive and Get-FileHash, which Windows PowerShell can't load where scripts are switched
 # off (the normal setting of a new Windows). Everything is inside a function, so half a download runs nothing.
@@ -38,8 +39,9 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         Write-Host ''
         Write-Host "Northstar $name ($($sha.Substring(0, 7))), from github.com/$repo"
         Write-Host "  1. Its files (about 3 MB) go to $dir"
-        Write-Host '  2. The installer opens. Windows asks for permission: click Yes. (An account without administrator rights needs an administrator''s password.)'
-        Write-Host '  3. It shows its plan. Nothing is installed until you press Enter there.'
+        Write-Host '  2. Windows asks for permission: click Yes. (An account without administrator rights needs an administrator''s password.)'
+        Write-Host '  3. Northstar opens in your browser, and you are done here. The rest (about 12 GB the first time) is installed while'
+        Write-Host '     you use it, without a window. The page shows how far it is and lets you leave parts out. Code gets a Windows account for its agent.'
         Write-Host '  Is Northstar here already? Then its program is updated. Your settings, chats, creations and models stay.'
         Write-Host ''
 
@@ -87,8 +89,7 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
     $modules = $env:PSModulePath; $env:PSModulePath = $null
     $o = @($Options | Where-Object { $null -ne $_ } | ForEach-Object { @($_) -join ',' })   # -Skip clip,code arrives as a list
     try { & "$dir\Install.cmd" @o } finally { $env:PSModulePath = $modules }
-    if (-not $LASTEXITCODE -and -not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        Write-Host 'The installer has a window of its own now. You can close this one.'
-    }
+    # A window opened just for this closes by itself. One that was used for something else before stays.
+    if (-not $LASTEXITCODE -and $o -notcontains '-Plan' -and -not @(Get-History).Count -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and $Host.Name -eq 'ConsoleHost') { [Environment]::Exit(0) }
 }
 Get-Northstar $Version $Options

@@ -166,6 +166,8 @@ function Installed {
     $v['clip'] = [bool](Clip-Installed); $v['clip_model'] = [bool](Clip-HasWhisper)   # Whisper, fetched by setup-clip.ps1
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
+    # A part being installed has its folder long before it works (gw\install.ps1).
+    foreach ($k in 'voice', 'music', 'clip', 'cad', 'code') { if (Install-Pending $k) { $v[$k] = $false; if ($k -eq 'voice') { $v['speech'] = $false }; if ($k -eq 'code') { $InstalledCache.wall = '' } } }
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v
 }
@@ -211,6 +213,7 @@ function Status {
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
         code_wall = [string]$InstalledCache.wall   # why Code is off although its program is here (Installed, above)
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
+        install = (Install-Brief)       # what is still being installed (gw\install.ps1)
         agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
     }
 }

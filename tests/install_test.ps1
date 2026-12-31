@@ -6,7 +6,8 @@ $fails = 0
 function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
 $repo = Split-Path -Parent $PSScriptRoot
 $inst = Join-Path $repo 'scripts\install.ps1'
-. $inst   # functions and the engine list only (it stops before doing anything when dot-sourced)
+. $inst   # functions only (it stops before doing anything when dot-sourced)
+. (Join-Path $repo 'desktop\tools\install-parts.ps1')   # the same: the engine list and how a release is picked
 
 # Asset names as GitHub lists them (llama.cpp b12939, stable-diffusion.cpp master-920), plus older spellings.
 $a = { param([string[]]$n) @($n | ForEach-Object { [pscustomobject]@{ name = $_ } }) }
@@ -39,16 +40,12 @@ Check "stable-diffusion.cpp: the release Northstar works with, not the newest ($
 Check 'docs\INSTALL.md names the same release' ([IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains([string]$S.tag))
 Check 'llama.cpp: no pin, the newest' (-not $L.tag)
 
-# The gateway runs without admin rights by default: the last step runs tools\setup-no-admin.ps1, after Code (so the
-# agent's tasks exist and your account gets to start them); -GatewayAsAdmin keeps admin (or puts it back with -Undo).
+# The page opens on a gateway that has its rights already and is started once; -GatewayAsAdmin keeps admin.
 $src = [IO.File]::ReadAllText($inst)
-$iRights = $src.IndexOf("Step 'rights'"); $iCode = $src.IndexOf("Step 'code'"); $iSum = $src.IndexOf('# ---- Summary ----')
-$rights = if ($iRights -ge 0 -and $iSum -gt $iRights) { $src.Substring($iRights, $iSum - $iRights) } else { '' }
-Check 'the rights step comes after Code and before the summary' ($iRights -gt $iCode -and $iCode -gt 0 -and $rights)
-Check 'by default it runs setup-no-admin.ps1 (no admin for the gateway)' ($rights -match 'switch \(Run-Script "\$NsDir\\tools\\setup-no-admin\.ps1"\)')
-Check '-GatewayAsAdmin is a switch, and only it keeps or restores admin (-Undo)' ($src -match '\[switch\]\$GatewayAsAdmin' -and $rights -match "if \(\`$GatewayAsAdmin\)" -and $rights -match "setup-no-admin\.ps1`" @\('-Undo'\)")
+Check 'the gateway is started once, by setup-no-admin.ps1; only -GatewayAsAdmin keeps or restores admin (-Undo)' ($src -match '\[switch\]\$GatewayAsAdmin' -and $src -match "\`$undo = @\(if \(\`$GatewayAsAdmin\) \{ '-Undo' \}\)" -and ([regex]::Matches($src, 'Run-Script "\$NsDir')).Count -eq 1 -and $src -notmatch "Start-ScheduledTask -TaskName 'Northstar Gateway'")
+Check 'the installer asks no question' ($src -notmatch 'Read-Host')
 $na = [IO.File]::ReadAllText((Join-Path $repo 'desktop\tools\setup-no-admin.ps1'))
-Check 'setup-no-admin.ps1 sets the task to normal rights and restarts and checks the gateway' ($na -match "'Limited'" -and $na -match 'Start-ScheduledTask -TaskName \$GwTask' -and $na -match '/gw/status')
+Check 'setup-no-admin.ps1 sets the task to normal rights and restarts and checks the gateway' ($na -match "'Limited'" -and $na -match 'Start-ScheduledTask -TaskName \$GwTask' -and $na -match '/gw/status' -and $na.IndexOf('if ($KeepRunning) { Write-Output') -lt $na.IndexOf('Stop-ScheduledTask'))
 # What it says about the rights comes from the gateway, not from what the task asks for. (The real run: agent_wall_test.ps1.)
 . ([scriptblock]::Create(([Management.Automation.Language.Parser]::ParseInput($na, [ref]$null, [ref]$null).Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-RightsEnd' }, $true)).Extent.Text))
 $Undo = $false; $has = Get-RightsEnd $true; $none = Get-RightsEnd $false; $mute = Get-RightsEnd $null
@@ -102,7 +99,7 @@ if ($env:OS -eq 'Windows_NT') {
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     # Install.cmd and Uninstall.cmd ask for admin, then run these two scripts.
     $cmd = Get-Content -Raw (Join-Path $repo 'Install.cmd'); $ucmd = Get-Content -Raw (Join-Path $repo 'Uninstall.cmd')
-    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'scripts\\install\.ps1' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $cmd -match 'RunAs' -and $ucmd -match 'RunAs')
+    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'start-install' -and [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')) -match 'RunAs[^\r\n]*\$list' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $ucmd -match 'RunAs')
 } else { '  skip plan-mode runs (not Windows)' }
 
 if ($fails) { "$fails failed"; exit 1 }

@@ -25,7 +25,7 @@ const Setup = (() => {
     try {
       for (const c of (await req('/gw/setup?sizes=1')).checks) { const mine = info.checks.find(x => x.key === c.key); if (mine && mine.ok) mine.bytes = c.bytes; }
     } catch { return; }
-    if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed, .wc-add[aria-expanded="true"]', box)) draw();
+    if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed', box)) draw();
   }
   function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; }
   // Finished or skipped: it won't open by itself again. A new app name is in the page's text, so that needs a reload.
@@ -52,7 +52,8 @@ const Setup = (() => {
     head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
     const sky = el('div', 'starfield'); sky.append(el('i'));
-    card.append(head, body, foot); box.replaceChildren(sky, card);
+    const inst = el('div', 'inst wc-inst'), s = Install.strip(true); inst.hidden = !s; if (s) inst.append(s);   // what is still being installed
+    card.append(head, body, inst, foot); box.replaceChildren(sky, card);
     STEPS[step][1](body, foot);
     if (step < STEPS.length - 1) foot.append(btn(step ? 'Next' : 'Get started', () => { step++; draw(); }, 'btn primary'));
     box.scrollTop = 0; const h = $('#wcTitle'); h.tabIndex = -1; h.focus();
@@ -93,8 +94,8 @@ const Setup = (() => {
   // Each part is a feature's engine (a program), not its models: the tag says whether the engine is here, and a line of
   // its own says where the feature's model comes from and whether one is here yet (gw\setup.ps1 Setup-Checks: model,
   // model_ok), so "Engine installed" never reads as "its models are downloaded". The Chat engine is needed. An optional
-  // engine that is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that
-  // isn't has Add, which opens the steps to add it (the page can't install: that needs Install.cmd or a script on the computer).
+  // engine that is installed can be removed with two taps: the first turns the button into "Free 6.2 GB?". One that isn't
+  // has Add, which installs it (gw\install.ps1); while the install goes on each row says how far its part is (install.js).
   const MODEL = {
     chat: ok => ok ? 'Model: downloaded.' : 'Model: none yet. You pick it in the next step.',
     studio: (ok, c) => c.key === 'image' ? (ok ? 'Models: some downloaded. Add more in Your Studio.' : 'Models: none yet. You pick them in Your Studio.')
@@ -103,11 +104,37 @@ const Setup = (() => {
     'uses-chat': () => 'Model: none of its own. Your Chat model writes the parts.',
     'uses-code': () => 'Model: none of its own. It uses your Code model.',
   };
+  // A part that is still being installed, waits for it, or could not be.
+  function partRow(c, p) {
+    const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = false; r.dataset.part = c.key; r.dataset.inst = p.state;
+    name.append(c.label, el('span', 'wc-tag', { running: 'Installing', waiting: 'Waiting', failed: 'Not installed' }[p.state]));
+    head.append(name, acts); t.append(head, el('small', null, c.about));
+    if (p.state === 'running') t.append(el('small', 'wc-model', Install.how(p)), Install.bar(p));
+    if (p.state === 'failed') t.append(el('small', 'wc-how bad', p.error), ...(p.again === 'line' ? [el('small', 'wc-how', 'Paste the install line from the Northstar GitHub page again: this part needs an administrator.')] : []));
+    if (p.state === 'failed' && p.again === 'page') acts.append(btn('Try again', () => Install.act(c.key, 'add')));
+    if (p.state !== 'running' && !c.need) { const b = btn('Leave out', () => Install.act(c.key, 'skip')); b.setAttribute('aria-label', 'Leave out ' + c.label); acts.append(b); }
+    r.append(t); return r;
+  }
+  // Once per status answer: the strip above the buttons, and on the features step the rows. A part that came in, was added or
+  // left out changes what this computer has, so that is asked again. Not under someone's finger: a button that has the
+  // focus or waits for its second tap is left alone.
+  let was = '';
+  document.addEventListener('northstar-install', async () => {
+    if (box.hidden || !info) return;
+    const line = $('.wc-inst', box); if (line) { const s = Install.strip(true); line.hidden = !s; line.replaceChildren(...(s ? [s] : [])); }
+    const now = JSON.stringify((S.st && S.st.install && S.st.install.parts || []).map(p => [p.key, p.state])), changed = was !== now; was = now;
+    if (changed) { try { info = Object.assign(await req('/gw/setup'), { appName: info.appName }); } catch {} }
+    if (STEPS[step][1] !== pc || $('.wc-rm.armed', box)) return;
+    if (changed) { const at = box.scrollTop; draw(); box.scrollTop = at; sizes(); return; }
+    for (const p of (S.st && S.st.install && S.st.install.parts) || []) { const r = $(`.wc-check[data-part="${p.key}"]`, box), c = info.checks.find(x => x.key === p.key); if (r && c && p.state === 'running') r.replaceWith(partRow(c, p)); }
+  });
   function pc(body) {
-    title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. Nothing downloads on this page: Add shows how to install an engine, Remove deletes one. Models come in the next two steps.');
+    title(body, 'Pick your features', Install.going() ? 'Each feature runs on its own engine, a program on this computer. They are being installed now, one after the other. Leave out what you don\'t want, and go on: it doesn\'t wait for this.' : 'Each feature runs on its own engine, a program on this computer. Add installs one, Remove deletes one. Models come in the next two steps.');
     body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
+      const p = Install.part(c.key);
+      if (p) { list.append(partRow(c, p)); continue; }
       const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = c.ok; r.dataset.part = c.key;
       name.append(c.label, el('span', 'wc-tag', c.ok ? 'Engine installed' + (c.bytes ? ' · ' + size(c.bytes) : '') : c.off ? 'Switched off' : 'Not installed'));
       head.append(name, acts);   // the button sits on the name's line
@@ -117,15 +144,14 @@ const Setup = (() => {
       if (c.uninstall_only) t.append(el('small', 'wc-keep', 'Once added, it stays until you uninstall Northstar, because it also sets up its own sign-in user and network settings.'));
       if (c.off) t.append(el('small', 'wc-how', c.off));   // Code without a wall that held: what to do is in the words
       else if (!c.ok) {
-        const how = el('small', 'wc-how', c.how); how.hidden = true; t.append(how);
-        const add = btn('Add', () => { how.hidden = !how.hidden; add.textContent = how.hidden ? 'Add' : 'Hide steps'; add.setAttribute('aria-expanded', !how.hidden); }, 'btn wc-add');
-        add.setAttribute('aria-label', 'Add ' + c.label); add.setAttribute('aria-expanded', 'false'); acts.append(add);
+        if (c.add) { const add = btn('Add', () => { add.disabled = true; Install.act(c.key, 'add'); }, 'btn wc-add'); add.setAttribute('aria-label', 'Add ' + c.label); acts.append(add); }
+        else t.append(el('small', 'wc-how', c.how));
       }
       if (c.removable) {
         const rm = btn('Remove', async () => {
           if (!rm.classList.contains('armed')) { rm.classList.add('armed'); rm.textContent = c.bytes ? `Free ${size(c.bytes)}?` : 'Sure?'; return; }
           rm.disabled = true; rm.textContent = 'Removing…';
-          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Paste the install line again to add it back.`, 'ok', 4200); } catch (e) { say(e); }
+          try { await post('/gw/setup/remove', { key: c.key }); toast(`${c.label} removed. Add brings it back.`, 'ok', 4200); } catch (e) { say(e); }
           try { info = await req('/gw/setup'); sizes(); } catch {}
           draw();
         }, 'btn wc-rm');
