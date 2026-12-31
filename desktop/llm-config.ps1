@@ -546,6 +546,51 @@ function Get-AgentSandbox {
     return $null
 }
 function Save-AgentSandbox($d) { [IO.File]::WriteAllText($AgentSandboxFile, ($d | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false)) }
+# Did the wall hold? config\agent-wall.json: { state, why, open }. setup-agent-user.ps1 writes 'unfinished' before it
+# changes anything, and only a break-out test in which every probe passed (agent-sandbox-test.ps1) writes 'ok'. Code
+# doesn't start on anything but 'ok' (mode.ps1), so a setup that stopped half way can't be used by mistake. No file: the
+# wall was never set up, or by a version from before 2026-12-30; Code then works as it did.
+# open: what the wall can't cover on this PC (Get-OpenPlaces); Code > Settings names it.
+$AgentWallFile = "$LlmCfgDir\agent-wall.json"
+function Get-AgentWall {
+    if (-not (Test-Path -LiteralPath $AgentWallFile)) { return $null }
+    try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($AgentWallFile)); if ($d -and $d['state']) { return $d } } catch {}
+    return @{ state = 'unfinished'; why = "config\agent-wall.json can't be read"; open = @() }
+}
+function Set-AgentWall($state, $why = '', $open = @()) {
+    $d = [ordered]@{ state = $state; why = [string]$why; open = @($open | Where-Object { $_ }) }
+    [IO.File]::WriteAllText($AgentWallFile, ($d | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+}
+# '' = Code may start; otherwise why not, in words for the page. With the fence switched off (only you can, at this PC)
+# the agent runs as you and there is no wall to check.
+function Get-WallProblem($cs) {
+    $w = Get-AgentWall
+    if (-not $w -or $w['state'] -eq 'ok' -or -not $cs.fence) { return '' }
+    $t = if ($w['state'] -eq 'failed') { "the agent's wall failed its test" } else { "the agent's wall was never finished" }
+    return "Code is off because $t$(if ($w['why']) { " ($($w['why']))" }). Run Install.cmd in the Northstar repo again on your computer."
+}
+# What the wall can't cover, as text ("E:\ (exFAT)"). Only NTFS and ReFS keep permissions: on a memory card or stick with
+# another file system every Windows user can read and change everything. A drive plugged in after setup has no rule yet,
+# and Windows can refuse one on a folder of its own ('refused', from setup). What you gave the agent yourself isn't listed.
+function Get-AgentDrives { @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction SilentlyContinue | Where-Object { $_.FileSystem -and $_.DeviceID -ne $env:SystemDrive }) }   # no file system: an empty card slot
+function Get-OpenPlaces($sb) {
+    $mine = @(foreach ($g in @($sb['granted'])) { if ($g) { ([string]$g['path']).TrimEnd('\') } })
+    foreach ($v in Get-AgentDrives) {
+        if ($mine -contains $v.DeviceID) { continue }
+        if ($v.FileSystem -notin 'NTFS', 'ReFS') { "$($v.DeviceID)\ ($($v.FileSystem))" }
+        elseif (-not (Test-AgentDeny "$($v.DeviceID)\" $sb['sid'])) { "$($v.DeviceID)\ (new since setup)" }
+    }
+    foreach ($p in @($sb['refused'])) { if ($p -and $mine -notcontains $p -and (Test-Path -LiteralPath $p)) { "$p (Windows refused the rule)" } }
+}
+# Does a deny keep this user out of everything below $path? Its own entry always does. One it inherits doesn't when the
+# folder also carries permissions of its own: Windows lets those win over inherited ones (seen on GitHub, C:\PostgreSQL).
+function Test-AgentDeny($path, $sid) {
+    try { $acl = Get-Acl -LiteralPath $path } catch { return $false }
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    $deny = @($rules | Where-Object { $_.AccessControlType -eq 'Deny' -and $_.IdentityReference.Value -eq $sid -and "$($_.FileSystemRights)" -match 'FullControl' -and $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' })
+    if (@($deny | Where-Object { -not $_.IsInherited }).Count) { return $true }
+    return [bool]($deny.Count -and -not @($rules | Where-Object { $_.AccessControlType -eq 'Allow' -and -not $_.IsInherited }).Count)
+}
 # OpenCode's folders. Both the agent user and "the agent runs as you" use them, so chats survive switching.
 function Get-OcDirs {
     $sb = Get-AgentSandbox
