@@ -23,6 +23,8 @@ pub struct Manage {
     /// What goes on right now, by section. The open pages hear of it as "manage" (live.rs).
     works: Mutex<Map<String, Value>>,
     pub sizes: storage::Sizes,
+    pub parts: parts::Parts,
+    pub since: health::Since,
 }
 impl Manage {
     /// What this section is doing. Null: nothing any more.
@@ -43,9 +45,19 @@ pub fn here(who: &Caller) -> bool { matches!(who, Caller::Owner) || (cfg!(debug_
 pub fn own(door: &Door, who: &Caller) -> bool {
     here(who) || matches!(who, Caller::Tailnet { login } if !login.is_empty() && *login == door.settings.rules().tailnet_owner)
 }
+/// Once, at the start of the program.
+pub fn begin(door: &Arc<Door>) { if on(door) { parts::finish(door.settings.root.clone()); } }
+/// The words of a system or of a script are nothing for a person: then the sentence is `or`, and the words are the details.
+pub fn plain(t: &str, or: &str) -> (String, String) {
+    let low = t.to_lowercase();
+    let raw = t.trim().is_empty() || t.chars().count() > 400 || t.trim().contains('\n') || ["exception", " at line", "hresult", " 0x", "(0x", "error:", "os error", "stack trace", "you cannot call", "null-valued", "cannot bind", "traceback", "database:"].iter().any(|w| low.contains(w));
+    if raw { (or.into(), t.trim().into()) } else { (t.trim().into(), String::new()) }
+}
 /// Who asks, what for, and what they sent along.
+#[allow(dead_code)] // the first sections need no query
 pub struct Ask<'a> { pub who: &'a Caller, pub post: bool, /// Below /api/v1/manage/, in small letters.
     pub path: &'a str, pub query: &'a str, pub body: Map<String, Value> }
+#[allow(dead_code)]
 impl Ask<'_> {
     pub fn text(&self, k: &str) -> &str { self.body.get(k).and_then(Value::as_str).unwrap_or_default() }
     pub fn yes(&self, k: &str) -> bool { self.body.get(k) == Some(&Value::Bool(true)) }

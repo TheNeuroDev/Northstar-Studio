@@ -59,11 +59,18 @@ impl Door {
         if r.status() != StatusCode::OK { return None; }
         Some(r.into_body().collect().await.ok()?.to_bytes())
     }
+    fn word(&self, path: &str, what: &serde_json::Value) -> Option<Request<Body>> { Request::builder().method(Method::POST).uri(self.address(path)?).header(header::HOST, &self.upstream).header(header::CONTENT_TYPE, "application/json").header("x-northstar-door", &self.key).header("x-northstar-caller", "owner").header("x-northstar-host", "127.0.0.1").header(header::ORIGIN, "http://127.0.0.1").body(Body::from(what.to_string())).ok() }
+    /// Has the gateway do something: the code of its answer, and what it said (null: nothing that can be read). None: it isn't there.
+    pub async fn order(&self, path: &str, what: &serde_json::Value) -> Option<(u16, serde_json::Value)> {
+        let r = self.client.request(self.word(path, what)?).await.ok()?;
+        let code = r.status().as_u16();
+        Some((code, r.into_body().collect().await.ok().and_then(|b| crate::data::json::read(&b.to_bytes())).map(|v| v.0).unwrap_or_default()))
+    }
     /// Tells the gateway something (gw\engineroom.ps1). It may be starting again just now: then it is told a little later.
     pub async fn tell(&self, path: &str, what: &serde_json::Value) {
         for wait in [0, 3, 15, 60] {
             tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-            let Some(r) = self.address(path).and_then(|u| Request::builder().method(Method::POST).uri(u).header(header::HOST, &self.upstream).header(header::CONTENT_TYPE, "application/json").header("x-northstar-door", &self.key).header("x-northstar-caller", "owner").header("x-northstar-host", "127.0.0.1").header(header::ORIGIN, "http://127.0.0.1").body(Body::from(what.to_string())).ok()) else { return };
+            let Some(r) = self.word(path, what) else { return };
             if self.client.request(r).await.is_ok_and(|r| r.status().is_success()) { return; }
         }
         log::line(&format!("the gateway could not be told: {path}"));

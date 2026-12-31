@@ -71,7 +71,7 @@ fn stamp(p: &Path) -> Option<Stamp> { std::fs::metadata(p).ok().filter(std::fs::
 /// All files of one model: a split one is given by its first.
 fn parts(p: &Path) -> Vec<PathBuf> { gguf::parts(&p.file_name().unwrap_or_default().to_string_lossy()).into_iter().map(|n| p.with_file_name(n)).filter(|p| p.is_file()).collect() }
 /// Every file below a folder. A link is not followed: it would count something twice, or lead anywhere.
-fn below(dir: &Path, f: &mut impl FnMut(&Path, &std::fs::Metadata)) {
+pub(crate) fn below(dir: &Path, f: &mut impl FnMut(&Path, &std::fs::Metadata)) {
     let mut all = vec![dir.to_path_buf()];
     while let Some(d) = all.pop() {
         for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
@@ -179,10 +179,12 @@ fn chosen(root: &Path, key: &str) -> String {
         _ => String::new(),
     }
 }
+/// Where Code's projects are.
+pub(crate) fn code_folder(root: &Path) -> PathBuf { spec::settings(root, "paths.json").ok().flatten().map(|c| json::text(c.get("code")).to_string()).filter(|c| !c.is_empty()).map_or_else(|| root.parent().unwrap_or(root).join("Code"), PathBuf::from) }
 fn sizes(root: &Path, data: &Data) -> (Value, Value) {
     let p = &data.places;
     let mut storage = Vec::new();
-    let code = spec::settings(root, "paths.json").ok().flatten().map(|c| json::text(c.get("code")).to_string()).filter(|c| !c.is_empty()).map_or_else(|| root.parent().unwrap_or(root).join("Code"), PathBuf::from);
+    let code = code_folder(root);
     for (key, label, path) in [("studio", "Studio creations", p.pictures.clone()), ("chats", "Chats", p.chats.clone()), ("code", "Code projects", code), ("models", "Chat and Code models", folder(root, "llm").unwrap_or_default()), ("image-models", "Image models", folder(root, "image").unwrap_or_default())] {
         let (b, n) = size(&path);
         storage.push(json!({ "key": key, "label": label, "path": path.display().to_string(), "bytes": b, "files": n }));

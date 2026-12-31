@@ -332,6 +332,7 @@ async fn run(a: Args) -> Result<(), String> {
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
+    manage::begin(&door);
     if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
     let end = tokio_util::sync::CancellationToken::new();
     let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });

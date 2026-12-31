@@ -340,18 +340,18 @@ pub fn end_program(p: &Program) -> bool {
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "Scripts\\python.exe";
 /// What this computer calls itself.
-/// Which disk a folder is on (or will be), and how much of it is free for this user.
-pub fn space(folder: &std::path::Path) -> Option<(String, u64)> {
+/// Which disk a folder is on (or will be), how much of it is free for this user, and how big it is.
+pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     let at = folder.ancestors().find(|p| p.exists())?;
     let wide: Vec<u16> = at.as_os_str().encode_wide().chain([0]).collect();
     let mut volume = [0u16; 512];
-    let mut free = 0u64;
+    let (mut free, mut all) = (0u64, 0u64);
     unsafe {
-        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None).ok()?;
+        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), Some(&mut all), None).ok()?;
         GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut volume).ok()?;
     }
-    Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free))
+    Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free, all))
 }
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
 
