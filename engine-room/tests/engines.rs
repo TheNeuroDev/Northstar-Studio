@@ -174,6 +174,20 @@ async fn a_page_hears_what_moves_and_asks_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_failed_can_be_tried_again() {
+    let m = room(json!({ "job_ms": 300, "fail": "made-up trouble" })).await;
+    let a = m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("made up")).await;
+    assert_eq!(a.0, 202, "{a:?}");
+    let failed = |v: &Value, id: &str| v["ended"].as_array().unwrap().iter().any(|j| j["id"] == json!(id) && j["state"] == "failed");
+    m.until("/api/v1/jobs", "it fails", |v| failed(v, "j_00000001")).await;
+    let (c, a) = m.post("/api/v1/jobs/j_00000001/again", json!({})).await;
+    let id = a["id"].as_str().unwrap_or_default().to_string();
+    assert!(c == 200 && !id.is_empty(), "{c} {a}");
+    let v = m.until("/api/v1/jobs", "the same is made once more", |v| failed(v, &id)).await;
+    assert!(!failed(&v, "j_00000001"), "only one of them is on the list: {v}");
+    assert_eq!(m.post("/api/v1/jobs/j_00000001/again", json!({})).await.0, 404);
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn what_cant_be_made_is_said_at_once() {
     let m = room(json!({})).await;
     let no = async |path: &str, h: &[(&str, &str)], v: Value| { let (c, a) = m.ask("POST", path, h, v).await; assert!((400..500).contains(&c), "{path}: {c} {a}"); a["error"].as_str().unwrap().to_string() };

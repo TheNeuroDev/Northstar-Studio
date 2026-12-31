@@ -188,6 +188,13 @@ impl Engines {
         self.send(if agent { Msg::LookOnly } else { Msg::Look });
         Ok(j)
     }
+    /// A job that failed, once more.
+    pub async fn again(&self, id: String) -> Result<Option<Job>, Fault> {
+        let d = self.data.clone();
+        let j = tokio::task::spawn_blocking(move || d.job_again(&id)).await.map_err(|_| Fault("the store did not answer".into()))??;
+        self.send(Msg::Look);
+        Ok(j)
+    }
     pub fn talking(self: &Arc<Self>, who: &str, stop: CancellationToken) -> Talking {
         let pause = if who == "code" { CODE_PAUSE } else { CHAT_PAUSE };
         let n = self.talks.open.lock().map_or(0, |mut o| { o.0 += 1; let n = o.0; o.1.insert(n, Speaker { stop: stop.clone(), pause, who: who.into() }); n });
