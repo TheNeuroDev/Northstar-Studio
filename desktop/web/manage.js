@@ -11,6 +11,7 @@ const ALL = [
   () => import('manage-models'),
   () => import('manage-storage'),
   () => import('manage-here'),       // This Northstar, Advanced
+  () => import('manage-uninstall'),  // before Advanced, which is always the last
 ];
 
 export default async function make(box, { go, today }) {
@@ -20,8 +21,8 @@ export default async function make(box, { go, today }) {
   for (const get of ALL) {
     let l; try { l = [(await get()).default].flat(); } catch (e) { console.error(e); l = [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A part of this page didn\'t open. Reload the page to try again.')) }]; }
     for (const s of l) {
-      const sec = el('section', 'mg-sec'), h = el('h2', null, s.title), body = el('div', 'mg-body'); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body); page.append(sec);
-      const p = { ...s, sec, now: null }; m.parts.push(p);
+      const sec = el('section', 'mg-sec'), h = el('h2', null, s.title), body = el('div', 'mg-body'); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body);
+      const p = { ...s, sec, now: null }, end = m.parts.findIndex(p => p.id === 'advanced'); page.insertBefore(sec, end < 0 ? null : m.parts[end].sec); m.parts.splice(end < 0 ? m.parts.length : end, 0, p);
       try { p.now = s.make(body, m, { show(is) { sec.hidden = !is; draw(); } }) || {}; } catch (e) { console.error(e); body.append(el('p', 'note', 'This part didn\'t open. Reload the page to try again.')); p.now = {}; }
     }
   }

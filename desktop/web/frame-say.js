@@ -88,6 +88,8 @@ let away = null;
 export function offline(is) {
   if (is === !!away) return;
   if (!is) { away.remove(); away = null; return; }
+  // Being uninstalled (manage-uninstall.js): then this is how it should be.
+  if (document.documentElement.dataset.removing) { away = cover('Northstar no longer answers here', 'That is right: it is being removed. The window on this computer shows how it goes, and says when it is done. You can close this page.'); return void $('#page').append(away); }
   const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const b = button('btn main', 'Try again', () => { b.lastChild.textContent = 'Looking...'; dispatchEvent(new Event('online')); setTimeout(() => { b.lastChild.textContent = 'Try again'; }, 4000); });
   away = cover(here ? 'Northstar isn\'t running' : 'Can\'t reach your computer',

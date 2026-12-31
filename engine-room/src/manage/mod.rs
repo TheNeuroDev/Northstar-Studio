@@ -6,6 +6,7 @@
 pub mod health;
 pub mod parts;
 pub mod storage;
+pub mod uninstall;
 
 use crate::{Caller, Door, engines::routes::say, files, page};
 use axum::{body::Body, http::{Method, Request, Response}};
@@ -23,6 +24,7 @@ pub struct Manage {
     /// What goes on right now, by section. The open pages hear of it as "manage" (live.rs).
     works: Mutex<Map<String, Value>>,
     pub sizes: storage::Sizes,
+    pub end: uninstall::End,
 }
 impl Manage {
     /// What this section is doing. Null: nothing any more.
@@ -70,6 +72,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "parts" => parts::answer(door, &ask).await,
         "storage" => storage::answer(door, &ask).await,
         "health" => health::answer(door, &ask).await,
+        "uninstall" => uninstall::answer(door, &ask).await,
         _ => Err(no(404, "not found")),
     };
     match r { Ok(v) => say(200, &v), Err((code, t)) => files::problem(code, &t) }

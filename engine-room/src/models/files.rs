@@ -81,7 +81,7 @@ fn below(dir: &Path, f: &mut impl FnMut(&Path, &std::fs::Metadata)) {
         }
     }
 }
-fn size(dir: &Path) -> (u64, u64) { let (mut b, mut n) = (0, 0); below(dir, &mut |_, m| { b += m.len(); n += 1; }); (b, n) }
+pub fn size(dir: &Path) -> (u64, u64) { let (mut b, mut n) = (0, 0); below(dir, &mut |_, m| { b += m.len(); n += 1; }); (b, n) }
 
 /// What the settings use, read once for the whole list.
 struct Uses { language: Vec<(PathBuf, String)>, image: BTreeMap<String, Vec<String>>, upscaler: String }
