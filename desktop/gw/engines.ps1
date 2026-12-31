@@ -166,6 +166,11 @@ function Installed {
     $v['clip'] = [bool](Clip-Installed); $v['clip_model'] = [bool](Clip-HasWhisper)   # Whisper, fetched by setup-clip.ps1
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
+    $v['image_engine'] = [bool](Test-Path -LiteralPath "$Root\sd\sd-server.exe")   # pictures and video: the program, whatever models there are
+    $v['llm'] = [bool](((Get-LlmEngine).engine -eq 'magnitude' -or (Test-Path -LiteralPath (Get-LlmCfg 'chat').server)) -and -not (Install-Pending 'llm'))   # Chat's program: Code, Clip and 3D CAD use it too
+    # A part being installed has its folder long before it works (gw\install.ps1).
+    if (Install-Pending 'image') { $v['image_engine'] = $false }
+    foreach ($k in 'voice', 'music', 'clip', 'cad', 'code') { if (Install-Pending $k) { $v[$k] = $false; if ($k -eq 'voice') { $v['speech'] = $false }; if ($k -eq 'code') { $InstalledCache.wall = '' } } }
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v
 }
@@ -211,6 +216,7 @@ function Status {
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
         code_wall = [string]$InstalledCache.wall   # why Code is off although its program is here (Installed, above)
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
+        install = (Install-Brief)       # what is still being installed (gw\install.ps1)
         agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
     }
 }
@@ -282,7 +288,7 @@ function Tick-Switch {
                 }
                 $msg = try { ($Json.DeserializeObject($body))['error'] } catch { $body }
                 # stable-diffusion.cpp dropped models/load (and upscale) on 2026-11-24: scripts\install.ps1 pins the last release that has them.
-                if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and run Install.cmd again: it gets the version that works" }
+                if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and paste the install line from the Northstar GitHub page again: it gets the version that works" }
                 $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed ($code): $body"
             } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)" }
         }

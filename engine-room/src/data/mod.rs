@@ -4,6 +4,10 @@
 //!   Data\northstar.db            the database
 //!   Data\attachments\ab\ab12...  pictures that belong to a chat, named after their content
 //!   Data\backups\                a copy for each of the last seven days it was used
+//!   Data\northstar.key          the key to all of it, sealed (key.rs)
+//!
+//! All of it is encrypted: the database with its log and copies, the pictures, and what could not be read. Not yet: the old files beside
+//! it, and the full copies of them (Data\before). Those are what going back needs, until 1.0 is out.
 //!
 //! The old files stay current beside it (mirror.rs), so going back loses nothing.
 //!
@@ -15,6 +19,7 @@ pub mod gallery;
 pub mod import;
 pub mod jobs;
 pub mod json;
+pub mod key;
 pub mod memory;
 mod mirror;
 pub mod old;
@@ -23,6 +28,8 @@ pub mod routes;
 pub mod settings;
 #[cfg(test)]
 pub mod tests;
+#[cfg(test)]
+mod key_test;
 #[cfg(test)]
 mod import_test;
 #[cfg(test)]
@@ -43,6 +50,9 @@ pub const ME: i64 = 1;
 pub const HERE: i64 = 1;
 const DAY: i64 = 86_400_000;
 const COPIES: usize = 7;
+
+/// Why the store isn't used although it should be, in words for the person. Not there: it is used, or nobody asked for it.
+pub static OFF: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// What went wrong, in words for the log.
 #[derive(Debug)]
@@ -97,6 +107,7 @@ impl Places {
 
 pub struct Data {
     pub places: Places,
+    key: key::Key,
     db: Mutex<Connection>,
     /// What the person should know: a broken file that was replaced, a chat that can't be read.
     notices: Mutex<Vec<String>>,
@@ -148,8 +159,10 @@ enum Bad { Damaged(String), Now(Fault) }
 impl From<rusqlite::Error> for Bad {
     fn from(e: rusqlite::Error) -> Self { match e.sqlite_error_code() { Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => Bad::Damaged(e.to_string()), _ => Bad::Now(e.into()) } }
 }
-fn connect(p: &Path) -> rusqlite::Result<Connection> {
+fn connect(p: &Path, k: &key::Key) -> rusqlite::Result<Connection> {
     let c = Connection::open(p)?;
+    // Before anything else: until then nothing in it can be read. An error says what went wrong and never the words that were sent: the key is in them.
+    c.execute_batch(&k.pragma()).map_err(|e| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(e.sqlite_error().map_or(rusqlite::ffi::SQLITE_ERROR, |e| e.extended_code.into())), Some("the key was not taken".into())))?;
     c.busy_timeout(Duration::from_secs(5))?;
     // FULL: what was saved is still there after a power cut, not only whole.
     c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
@@ -174,9 +187,10 @@ impl Data {
         let free = (0..60).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(50)); } mine.try_lock().is_ok() });
         if !free { return Err(Fault(format!("{} is in use by another Northstar", places.data.display()))); }
         let mut notices = Vec::new();
+        let key = key::get(&places)?; // a key that can't be opened now is no damage: nothing below is reached then
         let all = copies(&places)?;
         let good = |p: &Path| -> Result<Connection, Bad> {
-            let c = connect(p)?;
+            let c = connect(p, &key)?;
             check(&c)?;
             if version(&c)? > STEPS.len() { return Err(Bad::Now(Fault("this database comes from a newer Northstar".into()))); }
             if version(&c)? == 0 && !all.is_empty() { return Err(Bad::Damaged("it is empty".into())); } // there are copies, so there was one
@@ -190,13 +204,18 @@ impl Data {
                 // The good copy is ready before anything is moved. One that can't be looked at now is no reason to go on without it.
                 let mut copy = None;
                 for p in all.iter().rev() { match good(p) { Ok(_) => { copy = Some(p); break; } Err(Bad::Damaged(_)) => {} Err(Bad::Now(e)) => return Err(e) } }
+                if copy.is_none() { match key::whose(&key, &db)? {
+                    key::Whose::Other => return Err(Fault(format!("{} was made with another key, or its beginning is damaged, and there is no good copy. Nothing was changed. If its own northstar.key turns up, put it beside it.", db.display()))),
+                    key::Whose::Plain => return Err(key::before_that(&db)),
+                    key::Whose::Ours | key::Whose::Broken => {}
+                } }
                 let half = db.with_extension("half");
                 if let Some(p) = copy { at(p, std::fs::copy(p, &half).and_then(|_| File::options().write(true).open(&half)?.sync_all()))?; }
                 let aside = format!("northstar.damaged-{}.db", now());
                 for end in ["", "-wal", "-shm"] { let from = places.data.join(format!("northstar.db{end}")); if from.exists() { at(&from, std::fs::rename(&from, places.data.join(format!("{aside}{end}"))))?; } }
                 if copy.is_some() { at(&half, std::fs::rename(&half, &db))?; }
                 notices.push(format!("The database was damaged ({e}). It was put aside as {}, and {}.", places.data.join(&aside).display(), copy.map_or("a new one was started".into(), |p| format!("the copy {} took its place", p.file_name().unwrap_or_default().display()))));
-                if copy.is_none() { connect(&db)? } else { match good(&db) { Ok(c) => c, Err(Bad::Now(e)) => return Err(e), Err(Bad::Damaged(e)) => return Err(Fault(format!("database: {e}"))) } }
+                if copy.is_none() { connect(&db, &key)? } else { match good(&db) { Ok(c) => c, Err(Bad::Now(e)) => return Err(e), Err(Bad::Damaged(e)) => return Err(Fault(format!("database: {e}"))) } }
             }
         };
         if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
@@ -209,14 +228,14 @@ impl Data {
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), _mine: mine })
+        Ok(Data { places, key, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
     pub fn begin(&self) -> Res<()> { self.bring_together()?; self.daily() }
     /// The store and the old files have the same afterwards. The old files are read first, always: what the old gateway wrote while it was
     /// alone is newer than what the store still owes them.
     pub fn bring_together(&self) -> Res<()> {
-        for d in [self.places.chats.clone(), self.places.chats.join(".trash"), self.places.studio.clone(), self.places.data.join("unreadable")] { chats::no_halves(&d)?; }
+        for d in [self.places.chats.clone(), self.places.chats.join(".trash"), self.places.studio.clone(), self.places.data.clone(), self.places.backups(), self.places.data.join("unreadable")] { chats::no_halves(&d)?; }
         for p in self.catch_up()?.parts { for t in p.problems { log::line(&format!("{}: {t}", p.what)); } }
         self.settle()?;
         self.take_new()?;
@@ -225,6 +244,8 @@ impl Data {
         settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
     }
     pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; self.prune_answers()?; self.prune_power()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    /// The key's locks are looked over: not at the start itself, a security chip takes its time.
+    pub fn upkeep(&self, signed_in: bool) -> Res<()> { for n in key::upkeep(&self.places, &self.key, signed_in)? { self.notice(n); } Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     pub fn notice(&self, text: String) { log::line(&text); if let Ok(mut n) = self.notices.lock() && !n.contains(&text) { n.push(text); } }
     pub fn notices(&self) -> Vec<String> { self.notices.lock().map(|n| n.clone()).unwrap_or_default() }
@@ -233,15 +254,32 @@ impl Data {
     pub fn back_up(&self) -> Res<bool> {
         let newest = copies(&self.places)?.last().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).map_or(0, ms);
         if (0..DAY * 5 / 6).contains(&(now() - newest)) { return Ok(false); }
-        copy_of(&Connection::open(self.places.db())?, &self.places)?; // its own connection: saving goes on meanwhile
+        copy_of(&connect(&self.places.db(), &self.key)?, &self.places)?; // its own connection: saving goes on meanwhile
         Ok(true)
+    }
+    /// Writes a file of the store. `name`: where it is, from the store's folder. Nobody else can read it.
+    pub fn write_sealed(&self, name: &str, b: &[u8]) -> Res<()> { chats::write_whole(&self.places.data.join(name), &self.key.seal(name, b)?) }
+    /// A readable copy of one of them, for a person. It only looks: nothing is put aside, whatever name was typed.
+    pub fn take_out(&self, name: &str) -> Res<Vec<u8>> {
+        let ours = ["unreadable/", "attachments/"].iter().any(|d| name.starts_with(d)) && !name.split('/').any(|p| p == "..");
+        if !ours { return Err(Fault(format!("{name}: only files in the store's folders unreadable and attachments are sealed one by one"))); }
+        let b = read_file(&self.places.data.join(name))?.ok_or_else(|| Fault(format!("{name} is not there")))?;
+        self.key.open(name, &b).ok_or_else(|| Fault(format!("{name} can't be opened: it is damaged, or was moved here from another place")))
+    }
+    /// None: it is not there. One that was changed or damaged is put aside and counts as not there: it is never shown as something else.
+    pub fn read_sealed(&self, name: &str) -> Res<Option<Vec<u8>>> {
+        let p = self.places.data.join(name);
+        let Some(b) = read_file(&p)? else { return Ok(None) };
+        let open = self.key.open(name, &b);
+        if open.is_none() { log::line(&format!("{} is damaged, and was put aside", p.display())); at(&p, std::fs::rename(&p, p.with_extension("damaged")))?; }
+        Ok(open)
     }
     /// How much is in it.
     pub fn counts(&self) -> Res<serde_json::Value> {
         let c = self.db()?;
         let n = |q: &str| -> Res<i64> { Ok(c.query_row(q, [], |r| r.get(0))?) };
         let live = |t: &str| n(&format!("SELECT count(*) FROM {t} t WHERE NOT EXISTS(SELECT 1 FROM deleted d WHERE d.kind = '{t}' AND d.item = t.n)"));
-        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "behind": n("SELECT count(*) FROM old_files WHERE stale = 1")?, "notices": self.notices() }))
+        Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "behind": n("SELECT count(*) FROM old_files WHERE stale = 1")?, "recovery": key::recovery(&self.places)?, "notices": self.notices() }))
     }
 }
 /// Oldest first.

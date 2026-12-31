@@ -64,12 +64,12 @@ async function requestSwitch(force) {
   const p = S.pending; if (!p) return;
   p.requested = true; p.askedAt = Date.now(); p.llm = false; p.error = null;
   try {
-    const r = await api.use(p.need.engine, p.need.profile, force); p.wait = false;
+    const r = await api.use(p.need.engine, p.need.profile, force); p.wait = false; p.inst = '';
     if (r && r.ready) { await refreshStatus(); return; }
   } catch (e) {
     if (e.status === 409 && e.data && e.data.error === 'llm-busy') { p.llm = true; p.requested = false; }
-    else if (e.status === 409) { p.requested = false; p.retryAt = Date.now() + 2500; p.wait = ['media-busy', 'mesh-job'].includes(e.data && e.data.error); }   // a job has the GPU: wait for it
-    else { p.error = e.message; p.wait = false; }
+    else if (e.status === 409) { p.requested = false; p.retryAt = Date.now() + 2500; p.wait = ['media-busy', 'mesh-job'].includes(e.data && e.data.error); p.inst = e.data && e.data.error === 'installing' ? e.data.part : ''; }   // a job has the GPU, or its engine is still being installed: wait for it
+    else { p.error = e.message; p.wait = false; p.inst = ''; }
   }
   renderEngine();
 }
@@ -106,7 +106,7 @@ function pollStatusSoon() { clearTimeout(statusTimer); statusTimer = setTimeout(
 async function tickStatus() {
   clearTimeout(statusTimer);
   if (!document.hidden || S.pending || V.load) await refreshStatus();
-  statusTimer = setTimeout(tickStatus, (S.pending || switching() || V.boot || V.load) ? 1000 : 4000);
+  statusTimer = setTimeout(tickStatus, (S.pending || switching() || V.boot || V.load) ? 1000 : Install.going() ? 2000 : 4000);
 }
 async function refreshStatus() {
   try {
@@ -138,6 +138,7 @@ async function refreshStatus() {
   onStatus();
   if (V.view === 'code') Code.sync();
   renderEngine();
+  Install.onStatus();
   try { Cost.onStatus(S.reachable ? S.st : null); } catch {}
   onViewStatus();
 }
@@ -253,6 +254,11 @@ function renderOverlay() {
     text.textContent = `Your computer runs one model at a time. Switching stops Chat (and Code) so ${p.label} can load.${st && st.clip ? ' The clips being made are lost.' : ''}`;
     $('#wakeLabel').textContent = 'Stop Chat and switch'; go.disabled = false;
     go.onclick = () => requestSwitch(true).then(pollStatusSoon);
+  } else if (p && p.inst) {
+    show = true;
+    title.innerHTML = 'Still <em>being installed.</em>';
+    text.textContent = `${Install.wait(p.inst)} Yours starts by itself after that, as long as this page stays open.`;
+    go.style.display = 'none'; cancel.textContent = 'Cancel';
   } else if (p && p.wait) {
     // Never stopped by itself: the new job waits here, unless "Run now instead" is pressed.
     show = true;
@@ -281,7 +287,7 @@ function renderOverlay() {
     cancel.textContent = p ? 'Cancel' : 'Hide';
   }
   cancel.onclick = () => {
-    if (S.pending) { const w = S.pending.wait; S.pending = null; toast(w ? 'Cancelled. The other job goes on.' : 'Cancelled. The model keeps loading in the background.', 'info', 2600); }
+    if (S.pending) { const w = S.pending.wait, k = S.pending.inst; S.pending = null; toast(k ? 'Cancelled. The install goes on.' : w ? 'Cancelled. The other job goes on.' : 'Cancelled. The model keeps loading in the background.', 'info', 2600); }
     else if (st && st.switching) S.dismissed = st.switching.engine + '/' + (st.switching.profile || '');
     renderEngine();
   };
