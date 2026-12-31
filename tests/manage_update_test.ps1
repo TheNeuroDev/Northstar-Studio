@@ -29,11 +29,11 @@ function Put-File($path, $text) { New-Item -ItemType Directory -Force (Split-Pat
 function Put-Release($tag, [scriptblock]$change, [bool]$right = $true) {
     $n = "northstar-update-$tag"; $p = "$dir\pack\$n"; $at = "$site\github.com\TheNeuroDev\Northstar-Studio\releases\download\$tag"
     New-Item -ItemType Directory -Force $p, $at | Out-Null; Copy-Item (Join-Path $repo 'desktop') "$p\desktop" -Recurse; Copy-Item $Exe "$p\desktop\northstar.exe"; & $change "$p\desktop"
-    [IO.Compression.ZipFile]::CreateFromDirectory("$dir\pack", "$at\$n.zip"); Remove-Item "$dir\pack" -Recurse -Force
-    $sum = (Get-FileHash "$at\$n.zip").Hash.ToLower(); if (-not $right) { $sum = '0' * 64 }
-    [IO.File]::WriteAllText("$at\SHA256SUMS.txt", "$sum  $n.zip`n", $u8)
+    [IO.Compression.ZipFile]::CreateFromDirectory("$dir\pack", "$at\$n.pack"); Remove-Item "$dir\pack" -Recurse -Force
+    $sum = (Get-FileHash "$at\$n.pack").Hash.ToLower(); if (-not $right) { $sum = '0' * 64 }
+    [IO.File]::WriteAllText("$at\SHA256SUMS.txt", "$sum  $n.pack`n", $u8)
     $u = "https://github.com/TheNeuroDev/Northstar-Studio/releases/download/$tag"
-    $assets = @(@{ name = "$n.zip"; size = (Get-Item "$at\$n.zip").Length; browser_download_url = "$u/$n.zip" }, @{ name = 'SHA256SUMS.txt'; size = (Get-Item "$at\SHA256SUMS.txt").Length; browser_download_url = "$u/SHA256SUMS.txt" })
+    $assets = @(@{ name = "$n.pack"; size = (Get-Item "$at\$n.pack").Length; browser_download_url = "$u/$n.pack" }, @{ name = 'SHA256SUMS.txt'; size = (Get-Item "$at\SHA256SUMS.txt").Length; browser_download_url = "$u/SHA256SUMS.txt" })
     Put-File "$site\api.github.com\repos\TheNeuroDev\Northstar-Studio\releases" (ConvertTo-Json @(@{ tag_name = $tag; published_at = '2026-12-31T00:00:00Z'; assets = $assets }) -Depth 6)
 }
 # Presses "Check for updates" and Northstar's own Update, and waits until it is told how that ended.
