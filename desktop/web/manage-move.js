@@ -68,7 +68,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
     const WHAT = { models: ['Models', 'They are big. The other PC can also download them again.'], code: ['Code projects', 'As they are, with keys that you keep in their files. Without folders that are made again, such as node_modules and .venv.'] };
     return { node: c, set() {
       const l = g.kinds || []; go.disabled = !l.length;
-      if (!l.length) { if (!rows.size) { const r = row({ name: 'Counting\u2026' }); rows.set('', r); kinds.append(r.row); } return; }
+      if (!l.length) { if (!rows.size) { const r = row({ name: 'Counting' }); rows.set('', r); kinds.append(r.row); } return; }
       if (rows.has('')) { rows.get('').row.remove(); rows.delete(''); }
       for (const k of l) {
         const side = k.n ? dot(k.n.toLocaleString(), k.bytes && size(k.bytes)) : 'none';
@@ -141,7 +141,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
     if (on && (!g || g.counting)) soon = setTimeout(load, 1000);
   }
   return {
-    show() { on = true; load(); }, hide() { on = false; clearTimeout(soon); },
+    show() { on = true; return load(); }, hide() { on = false; clearTimeout(soon); },
     // The news says that something runs, and how far it is. How it ended (names, paths, what is new) only the owner's page may ask for.
     live(kind) { if (kind !== 'manage' || !g) return; const j = live.manage && live.manage.move || null, was = job && job.state; if (j && j.state === 'running') { job = { ...j }; draw(); } else if ((j && j.state) !== was || (j && j.do) !== (job && job.do)) load(); },
   };
