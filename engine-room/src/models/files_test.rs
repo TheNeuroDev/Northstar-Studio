@@ -21,7 +21,7 @@ fn what_uses_which_file() {
     let big = Room { card: 48 << 30, ram: 64 << 30 };
     assert!(label("A.gguf", big)["runs"] == "well" && !label("A.gguf", big)["why"].as_str().unwrap().is_empty() && label("A.gguf", Room { card: 0, ram: 6 << 30 })["runs"] == "no", "the label comes from the model's own file");
     assert!(["Eyes.gguf", "C.gguf"].iter().all(|n| label(n, big)["runs"].is_null()), "no model, or not all of it");
-    for f in ["d/a.safetensors", "vae/v.safetensors", "d/old.safetensors", "upscale_models/up.pth", "d/e.gguf", "d/readme.txt"] { h.put(&format!("image-models/{f}"), "x"); }
+    for f in ["d/a.safetensors", "vae/v.safetensors", "d/old.safetensors", "upscale_models/up.pth", "upscale_models/up.pth.done", "d/e.gguf", "d/readme.txt"] { h.put(&format!("image-models/{f}"), "x"); }
     h.set("models.json", json!({ "profiles": { "turbo": { "label": "Turbo", "models": { "m": "d/a.safetensors", "vae": "vae/v.safetensors" } }, "ed": { "label": "Ed", "feature": "edit", "models": { "m": "d/e.gguf", "vae": "vae/v.safetensors" } }, "old": { "label": "Old", "models": { "m": "d/old.safetensors" } } }, "ui": { "picker": ["fast", "Fast one", ""], "alias": { "fast": "turbo" }, "upscaler": "up" } }));
     let l = seen(&h, "image");
     let used = |n: &str| l.iter().find(|v| v["path"] == n).unwrap()["used"].clone();

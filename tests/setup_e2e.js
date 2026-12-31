@@ -48,14 +48,14 @@ function gateway(S) {
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'edit') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'k', label: 'FLUX.1 Kontext', ok: true }],
       picks: [Object.assign(pick('k1', 'FLUX.1 Kontext', 'Q4_K_M', 11, 'fits', true, true), { feature: 'edit', family: 'k' })] });
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'upscale') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'u', label: 'ESRGAN 4x', ok: true }],
-      picks: [Object.assign(pick('u1', 'RealESRGAN_x4plus', '', 1.06, 'fits', true), { feature: 'upscale', family: 'u', bytes: 67e6 })] });
+      picks: [Object.assign(pick('u1', 'RealESRGAN_x4plus', '', 1.1, 'fits', true), { feature: 'upscale', family: 'u', bytes: 67e6, source: 'github', about: 'For photos and most other pictures.' }), Object.assign(pick('u2', '4xNomos2_hq_mosr', '', 0.7, 'fits', true), { feature: 'upscale', family: 'u', bytes: 17e6, source: 'github' }), Object.assign(pick('u3', '4x-UltraSharp', '', 1.1, 'fits', true, true), { feature: 'upscale', family: 'u', bytes: 67e6 })] });
     // Video's picks (feature=video): one that fits, the big A14B pair that doesn't.
     if (p === '/gw/picker' && !route.__counted) { route.__counted = true; S.searches = (S.searches || 0) + 1; }   // how many Studio searches ran
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'video' && !S.videoFailed) { S.videoFailed = true; return json({ error: 'test failure' }, 500); }   // the first video search fails
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'image' && !S.imageWaited) { S.imageWaited = true; return new Promise(res => setTimeout(res, 2500)).then(() => gateway(S)(route)); }   // the first image search is slow
     if (p === '/gw/picker' && u.searchParams.get('feature') === 'video') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'v', label: 'Wan 2.2 TI2V 5B', ok: true }],
       picks: [Object.assign(pick('v1', 'Wan 2.2 TI2V 5B', 'Q8_0', 11, 'fits', true), { feature: 'video' }), Object.assign(pick('v2', 'Wan 2.2 T2V A14B', 'Q4_K_M', 20, 'big', true), { feature: 'video' })] });
-    if (p === '/gw/picker' && u.searchParams.get('feature') === 'image') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'z-image-turbo', label: 'Z-Image Turbo', ok: true, about: 'Quick, photo-like pictures.', score: { elo: 935, board: 'text-to-image', checked: '2026-12-24' } }, { id: 'flux2-klein-4b', label: 'FLUX.2 Klein 4B', ok: true, about: 'A small, quick model.', score: { elo: 835, board: 'text-to-image', checked: '2026-12-24' } }, { id: 'sdxl', label: 'SDXL', ok: true, about: 'An older, very popular model.' }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
+    if (p === '/gw/picker' && u.searchParams.get('feature') === 'image') return json({ source: 'huggingface', vram_gb: 12, free: 300 * GB, skipped: [], families: [{ id: 'z-image-turbo', label: 'Z-Image Turbo', ok: true, about: 'Quick, photo-like pictures.' }, { id: 'flux2-klein-4b', label: 'FLUX.2 Klein 4B', ok: true, about: 'A small, quick model.' }, { id: 'sdxl', label: 'SDXL', ok: true, about: 'An older, very popular model.' }, { id: 'g', label: 'Gone Family', ok: false, why: 'No file found that this engine can load.' }],
       picks: [pick('a', 'Z-Image Turbo', 'Q8_0', 10.2, 'fits', true), pick('b', 'Z-Image Turbo', 'Q4_K_M', 6.1, 'fits', true), pick('c', 'FLUX.2 Klein 4B', 'Q4_K_M', 8, 'fits', true), pick('d', 'Huge Model', 'F16', 30, 'big', true), pick('e', 'Fine-tune', 'Q8_0', 9, 'fits', false, true), pick('s', 'SDXL', 'F16', 11, 'fits', true)]
         .map(x => Object.assign(x, { family: { a: 'z-image-turbo', b: 'z-image-turbo', c: 'flux2-klein-4b', s: 'sdxl' }[x.id] || 'f', steps: { c: [2, 12, 4], s: [10, 50, 25] }[x.id] || [4, 20, 9] })) });
     // Music and Voice (gw/picker-audio.ps1): their engine's own models, no Use my own, their own install route.
@@ -207,7 +207,7 @@ function gateway(S) {
     const img = page.locator('.pk-feature[data-feature="image"]');
     ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature; only the one you opened is open`);
     const tops = await img.locator(':scope > div > .pk-row .md-t > b').allTextContents();
-    ok(tops.join('|') === 'Best for this computer · Z-Image Turbo Q8_0|Lighter · Z-Image Turbo Q4_K_M|Also good · FLUX.2 Klein 4B Q4_K_M', `${sz}: three picks that fit, ranked by quality and speed (not by GPU memory, so the bigger SDXL isn't first), from the makers' own uploads (${tops.join('|')})`);
+    ok(tops.join('|') === 'Best for this computer · Z-Image Turbo Q8_0|Lighter · Z-Image Turbo Q4_K_M|Also good · FLUX.2 Klein 4B Q4_K_M', `${sz}: three picks that fit, ranked by speed and detail (not by GPU memory, so the bigger SDXL isn't first), from the makers' own uploads (${tops.join('|')})`);
     const pkWhy = await img.locator(':scope > div > .pk-row .md-t > small:first-of-type').allTextContents();
     ok(pkWhy[0] === 'Quick, photo-like pictures. This download keeps full detail.' && /Runs wellFits in your graphics card's memory with about 1\.8 GB to spare\./.test(await img.locator('.pk-row').first().textContent()) && /This download is compressed to save space and memory, at a small cost in detail/.test(pkWhy[1]) && !/smaller version/.test(pkWhy.join()) && pkWhy.every(w => !/SDXL|\bthan\b|best pick|scores?/.test(w)),
       `${sz}: each Studio pick says what it's good at and why it fits, naming no model that isn't shown (${pkWhy.join(' | ')})`);
@@ -229,6 +229,9 @@ function gateway(S) {
     ok(sent('/gw/picker/skip').some(b => b.feature === 'edit') && /Skipped/.test(await edit.locator(':scope > summary').textContent()) && !(await up.evaluate(d => d.open)), `${sz}: Skip on Edit remembers it and opens nothing else`);
     await openSec('upscale'); await up.locator('.pk-row').first().waitFor();
     ok(/one small file/.test(await up.textContent()) && /RealESRGAN_x4plus/.test(await up.textContent()), `${sz}: Upscale lists upscalers by file name`);
+    ok(await up.locator('.pk-row > .md-t > b').evaluateAll(bs => bs.map(b => b.textContent).join('|')) === 'Best for this computer · RealESRGAN_x4plus|Lighter · 4xNomos2_hq_mosr|Also good · 4x-UltraSharp', `${sz}: the best one for this computer first, a lighter one and another good one`);
+    ok(/For photos and most other pictures\. Fits in your graphics card's memory/.test(await up.locator('.pk-row').first().textContent()) && /64 MB download · License: apache-2\.0/.test(await up.locator('.pk-row').first().textContent()) && /Non-commercial/.test(await up.locator('.pk-row').nth(2).textContent()), `${sz}: each says what it is for, its size and its license`);
+    ok(/Use for Upscale/.test(await up.locator('.pk-own').textContent()), `${sz}: and where a file of your own goes`);
     await up.locator('.pk-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install').some(b => b.id === 'u1' && b.feature === 'upscale'), `${sz}: an upscaler installs by its id`);
     const vid = page.locator('.pk-feature[data-feature="video"]');
@@ -318,15 +321,15 @@ function gateway(S) {
     const times = page.locator('#ntQuietTimes');
     ok(!(await page.$eval('#ntQuiet', i => i.checked)) && !(await times.isVisible()), `${sz}: with Quiet hours off, no From and To boxes`);
     await page.$eval('#ntQuiet', i => i.closest('.field').scrollIntoView({ block: 'center' })); await shot('4-pings-quiet-off');
-    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await times.waitFor({ state: 'visible' }).catch(() => {}); await page.waitForTimeout(300);
     await shot('4-pings-quiet-on');
     ok(S.notify.quiet.on === true && await times.isVisible() && await page.inputValue('#ntFrom') === '22:00' && await page.inputValue('#ntTo') === '07:00', `${sz}: Quiet hours on shows From and To, with the saved hours`);
     await page.fill('#ntFrom', '21:30'); await page.locator('#ntFrom').dispatchEvent('change'); await page.waitForTimeout(300);
-    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await times.waitFor({ state: 'hidden' }).catch(() => {}); await page.waitForTimeout(300);
     ok(S.notify.quiet.on === false && !(await times.isVisible()), `${sz}: off again hides them`);
-    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await times.waitFor({ state: 'visible' }).catch(() => {}); await page.waitForTimeout(300);
     ok(await times.isVisible() && await page.inputValue('#ntFrom') === '21:30', `${sz}: and on again brings back the hours you set`);
-    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await page.waitForTimeout(300);
+    await page.locator('#notifySheet .toggle', { hasText: 'Quiet hours' }).click(); await times.waitFor({ state: 'hidden' }).catch(() => {}); await page.waitForTimeout(300);
     const shown = await page.$$eval('#notifySheet [hidden], #welcome [hidden]', es => es.filter(e => getComputedStyle(e).display !== 'none').map(e => e.id || e.className));
     ok(!shown.length, `${sz}: nothing marked hidden shows anyway, in phone pings or setup (${shown.join(', ') || 'none'})`);
     await shot('4-pings-sheet'); await page.click('#notifySheet [data-close]'); await page.waitForTimeout(200);

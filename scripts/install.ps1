@@ -22,9 +22,10 @@
 #   7. code       OpenCode (tools\setup-code.ps1) and the agent user (tools\setup-agent-user.ps1): Code works at this PC
 #                 (http://127.0.0.1:1240). With Tailscale installed and signed in, also publicHost in
 #                 config\northstar.json and the page and Code on the tailnet (tailscale serve, ports 443 and 8443).
-#   8. rights     the gateway runs WITHOUT administrator rights (tools\setup-no-admin.ps1: your account gets only the
-#                 two things it needed admin for, its port and Code's house rules folder). Last, so the Code agent's
-#                 tasks exist by then and your account may start them. -GatewayAsAdmin keeps it as administrator.
+#   8. rights     the gateway needs no administrator rights (tools\setup-no-admin.ps1: your account gets only the
+#                 two things it needed admin for, its port and Code's house rules folder). Windows can give them to it
+#                 anyway, and then this says so. Last, so the Code agent's tasks exist by then and your account may
+#                 start them. -GatewayAsAdmin keeps it as administrator.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
 param([string[]]$Skip = @(), [switch]$Plan, [switch]$Yes, [switch]$Pause, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts, [switch]$GatewayAsAdmin)
@@ -176,7 +177,7 @@ Show 'gateway' $(if ($have.gateway) { 'task exists: restarted' } else { 'registe
 Show 'shortcuts' $(if ($NoShortcuts) { 'skipped' } elseif ($haveLinks) { 'Desktop and Start menu "Northstar": already there, kept' } elseif ($otherLinks.Count -eq $Links.Count) { 'none made: the "Northstar" shortcuts you have open something else, and are kept' } else { "Desktop and Start menu `"Northstar`", which opens the page (it asks first)$(if ($otherLinks) { "; $($otherLinks -join ', ') opens something else and is kept" })" })
 Show 'code' $(if (-not (Wanted 'code')) { 'skipped' } elseif (-not $tsHost) { "$(& $state 'code'), at this PC only (no Tailscale: phones and laptops can't reach it), with the agent user" } else { "$(& $state 'code'), at this PC and on https://$tsHost (port 443 and 8443), with the agent user" })
 if (Wanted 'code') { Write-Output "            (a Windows user, NorthstarAgent, that may only use the Code folder: Northstar's folders are locked to you, and every drive gets a rule that keeps it out. Minutes on a full drive)" }
-Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway runs without administrator rights (tools\setup-no-admin.ps1)' })
+Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway''s task asks for normal rights, and what Windows gives it is checked (tools\setup-no-admin.ps1)' })
 Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; Done; exit 0 }
 
@@ -338,7 +339,8 @@ else {
 # ---- 8. Gateway rights: without admin unless -GatewayAsAdmin ----
 # The task is registered as admin in step 6 (it can't listen on its port without the reservation this makes). The
 # script gives your account just the port and Code's house rules folder, sets the task to normal rights, lets your
-# account start and stop the Northstar tasks (the agent's, made in step 7, too), restarts the gateway and checks it.
+# account start and stop the Northstar tasks (the agent's, made in step 7, too), restarts the gateway and asks it which
+# rights it really has: Windows can give a task more than it asks for.
 Step 'rights'
 try {
     $gt = Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue
@@ -347,8 +349,13 @@ try {
         if ($gt.Principal.RunLevel -eq 'Highest') { Result 'rights' 'ok' 'the gateway runs as administrator (-GatewayAsAdmin)' }
         elseif (Run-Script "$NsDir\tools\setup-no-admin.ps1" @('-Undo')) { throw 'tools\setup-no-admin.ps1 -Undo stopped (see above)' }
         else { Result 'rights' 'ok' 'the gateway runs as administrator again (-GatewayAsAdmin)' }
-    } elseif (Run-Script "$NsDir\tools\setup-no-admin.ps1") { throw "tools\setup-no-admin.ps1 stopped (see above). Install.cmd -GatewayAsAdmin keeps the gateway as administrator" }
-    else { Result 'rights' 'ok' 'the gateway runs without administrator rights' }
+    } else {
+        switch (Run-Script "$NsDir\tools\setup-no-admin.ps1") {
+            0 { Result 'rights' 'ok' 'the gateway runs without administrator rights' }
+            3 { Result 'rights' 'admin' 'Windows gave the gateway administrator rights although its task asks for normal ones. Northstar works as before (docs\SECURITY.md, Gateway rights)' }
+            default { throw "tools\setup-no-admin.ps1 stopped (see above). Install.cmd -GatewayAsAdmin keeps the gateway as administrator" }
+        }
+    }
 } catch { Result 'rights' 'FAILED' $_.Exception.Message }
 
 # ---- Summary ----
