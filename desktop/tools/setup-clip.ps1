@@ -1,12 +1,12 @@
 # Installs the Clip engine: autoclip (github.com/artbyjazi/autoclip, MIT) into C:\Northstar\Engine\clip.
-# Studio > Clip runs it through tools\clip_run.py: YouTube link in, captioned vertical clips out.
+# Studio > Clip runs it through tools\clip_run.py: an uploaded video in, captioned vertical clips out.
 # Everything runs locally: Whisper (faster-whisper) for the transcript, your own llama-server (northstar-chat)
 # to pick the moments, MediaPipe for speaker tracking, ffmpeg for the export. No API keys, no telemetry.
 #
 #   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-clip.ps1
 #   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\setup-clip.ps1 -Commit <sha>   # a newer autoclip
 #
-# Layout (all under C:\Northstar\Engine\clip, keep it out of any synced folder: it holds a venv and downloaded videos):
+# Layout (all under C:\Northstar\Engine\clip, keep it out of any synced folder: it holds a venv and uploaded videos):
 #   src\      autoclip source at the pinned commit      .venv\   its Python 3.11 environment
 #   home\     AUTOCLIP_HOME: config.json, database, media\, work\, exports\     hf\   Whisper model cache
 # Re-running is safe: it reinstalls the package and rewrites config.json, and keeps home\ and hf\.
@@ -41,6 +41,7 @@ $Py = "$Dir\.venv\Scripts\python.exe"
 
 Write-Host '3/5 autoclip + CUDA libraries for Whisper (a few GB the first time)'
 & $Uv pip install --python $Py "$Dir\src[gpu]"; if ($LASTEXITCODE) { throw 'pip install failed' }
+& $Uv pip uninstall --python $Py yt-dlp   # autoclip's video downloader: Clip takes uploads only, and nothing else uses it
 
 Write-Host '4/5 face-tracking models and the Whisper model'
 & "$Dir\.venv\Scripts\autoclip.exe" fetch-models; if ($LASTEXITCODE) { throw 'fetch-models failed' }
@@ -53,7 +54,6 @@ $cfg = [ordered]@{
     providers = [ordered]@{ openai = [ordered]@{ model = 'northstar-chat'; base_url = 'http://127.0.0.1:8099/v1' } }
     whisper = [ordered]@{ model = $Whisper; compute_type = ''; language = ''; diarization = $false }
     clips = [ordered]@{ min_duration_s = 20; max_duration_s = 75; max_clips = 3 }
-    ingest = [ordered]@{ cookies_from_browser = ''; prefer_youtube_captions = $false }
     export = [ordered]@{ ratio = '9:16'; caption_style = 'bold_pop'; prefer_hardware_encoder = $true }
 }
 [IO.File]::WriteAllText("$Dir\home\config.json", ($cfg | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))   # no BOM: Python's json refuses one

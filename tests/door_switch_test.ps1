@@ -11,12 +11,13 @@ New-Item -ItemType Directory -Force $dir | Out-Null; Copy-Item (Join-Path $repo 
 $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $root\gateway.ps1"
 Register-ScheduledTask -TaskName 'Northstar Gateway' -Action $a -Principal (New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest) | Out-Null
 function Room([string[]]$x) { $ErrorActionPreference = 'Continue'; $o = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\scripts\engine-room.ps1" @x -Root $root 2>&1 | Out-String).Trim(); Write-Host "       $($x -join ' '): $($o -replace '\s+', ' ')"; return $o }
-$built = "$dir\built"; New-Item -ItemType Directory -Force $built | Out-Null; Copy-Item $Exe "$built\northstar.exe"
+$built = "$dir\built"; New-Item -ItemType Directory -Force $built | Out-Null; Copy-Item $Exe "$built\northstar.exe"; [IO.File]::WriteAllText("$built\THIRD-PARTY-NOTICES.md", 'notices')
 [IO.File]::WriteAllText("$built\SHA256SUMS.txt", "$('0' * 64)  northstar.exe`n")
 try {
     Say ((Room get, -From, $built) -match 'checksum differs' -and -not (Test-Path "$root\northstar.exe")) 'a file that is not what GitHub built is not taken'
     [IO.File]::WriteAllText("$built\SHA256SUMS.txt", "$((Get-FileHash "$built\northstar.exe").Hash.ToLower())  northstar.exe`n")
     Say ((Room get, -From, $built) -match 'is in place') 'northstar.exe is put in place'
+    Say ((Get-Content "$root\THIRD-PARTY-NOTICES.md" -ErrorAction SilentlyContinue) -eq 'notices') 'with the licenses of what is in it'
     $o = Room old; Say ($o -match 'gateway alone, [\d.]+ seconds') 'the gateway runs by itself' $o
     $o = Room try; Say ($o -match 'The test copy runs') 'a test copy runs beside it' $o
     $r = try { Invoke-RestMethod -UseBasicParsing 'http://127.0.0.1:1250/gw/whoami' } catch { $_ }; Say ($r.who -eq 'owner') 'and answers' "$r"

@@ -135,6 +135,7 @@ switch ($Do) {
             Remove-Item "$Root\northstar.old*.exe" -Force -ErrorAction SilentlyContinue
             if (Test-Path -LiteralPath $Exe) { Rename-Item -LiteralPath $Exe "northstar.old-$(Get-Date -Format 'yyyyMMddHHmmss').exe" }
             Copy-Item -LiteralPath $new $Exe
+            if (Test-Path -LiteralPath "$From\THIRD-PARTY-NOTICES.md") { Copy-Item -LiteralPath "$From\THIRD-PARTY-NOTICES.md" $Root -Force }   # the licenses of what is in it
             "$v is in place. It is used from the next start$(if (Running-Door) { ': run this again with "new" to start it now' } else { ' after "new"' })."
         } finally { if ($tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue } }
     }

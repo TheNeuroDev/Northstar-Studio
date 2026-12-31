@@ -123,3 +123,30 @@ fn the_engines_settings_name_their_folders() {
     h.put("audio/ace-step/.env", "ACESTEP_CONFIG_PATH=acestep-v15-sft\r\n");
     assert!(is("music", "acestep-v15-sft/m.safetensors"));
 }
+
+/// A settings file that can't be read right now (a virus scanner has it) might name the model: then nothing deletes it.
+#[test]
+fn settings_that_cannot_be_read_protect_every_model() {
+    for (kind, file, rel) in [("llm", "chat-model.json", "a.gguf"), ("image", "models.json", "d/a.gguf"), ("music", "music.json", "acestep-v15-sft/m.safetensors"), ("voice", "voice.json", "turbo/x.pt")] {
+        let h = Home::new();
+        assert!(!named(&h.0, kind, rel), "{kind}: nothing names it");
+        std::fs::create_dir_all(h.0.join("config").join(file)).unwrap(); // a folder of that name: reading it is an error
+        assert!(named(&h.0, kind, rel), "{kind}: {file} could not be read");
+    }
+}
+/// Manage's label is about the longest talk that runs here. "Use for Chat" has to start it with no longer one.
+#[test]
+fn a_small_computer_starts_it_as_short_as_its_label_says() {
+    let h = Home::new();
+    h.model("A.gguf");
+    let p = h.0.join("models").join("A.gguf");
+    let head = gguf::read(&p).unwrap();
+    let at = |ram: u64| Room { card: 0, ram };
+    let runs = |ram, ctx| fit::chat(at(ram), &head, 0, fit::Way::usual(ctx)).runs != Runs::No;
+    // The computer on which 8,192 words fit and 32,768 don't.
+    let ram = (0..4000).map(|i| (5 << 30) + i * (16 << 20)).find(|r| runs(*r, 8_192)).unwrap();
+    assert!(!runs(ram, 32_768));
+    let best = fit::contexts(at(ram), &head, 0).into_iter().find(|c| c.best).unwrap();
+    assert_eq!((shorter(at(ram), &p, 32_768), best.fits.runs != Runs::No), (Some(best.ctx), true));
+    assert_eq!((shorter(at(64 << 30), &p, 32_768), shorter(at(5 << 30), &p, 32_768), shorter(at(ram), &p, best.ctx)), (None, None, None), "it runs as it is set, or it never runs");
+}

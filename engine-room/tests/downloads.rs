@@ -165,6 +165,10 @@ async fn bring_your_own_model() {
     assert_eq!(send("kind=image&folder=vae&name=v.pth", [b"PK".as_slice(), &[0; 100]].concat(), None).await, 200);
     assert!(m.file("image-models/vae/v.pth").is_some());
     for (q, b, code) in [("kind=llm&name=My+own%20model.gguf", head(), 409), ("kind=llm&name=x.exe", head(), 400), ("kind=llm&name=page.gguf", vec![b'<'; 500], 400), ("kind=other&name=x.gguf", head(), 400), ("kind=llm&name=", head(), 400), ("kind=llm&name=short.gguf", b"GGUF".to_vec(), 400)] { assert_eq!(send(q, b, None).await, code, "{q}"); }
+    // Half of a paused download lies there: that name is taken too.
+    std::fs::write(m.r.0.join("models/paused.gguf.part"), head()).unwrap();
+    assert_eq!((send("kind=llm&name=paused.gguf", head(), None).await, m.file("models/paused.gguf").is_none(), m.file("models/paused.gguf.part").is_some()), (409, true, true));
+    std::fs::remove_file(m.r.0.join("models/paused.gguf.part")).unwrap();
     assert_eq!(send("kind=llm&name=..%2F..%2Fconfig%2Fevil.gguf", head(), None).await, 200);
     assert!(m.file("models/evil.gguf").is_some() && m.file("config/evil.gguf").is_none());
     let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("upload") || n.contains("short") || n.contains("page")).collect();
@@ -224,6 +228,45 @@ async fn check_the_same_upload_twice_at_once() {
     assert!(x.contains("200"), "{x}");
     assert!(f.is_some_and(|f| f == a), "the first one was told that its file is here whole, and it isn't that file");
     assert!(y.contains("409") && y.contains("being added already"), "{y}");
+}
+/// Manage may not take away what is being fetched, and a file that came by hand while another one was brought in stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_coming_in_is_left_alone() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let m = room().await;
+    let (a, b) = (model(200_000, 1), model(900_000, 2));
+    for (n, b, slow) in [("m-00001-of-00002.gguf", &a, 0), ("m-00002-of-00002.gguf", &b, 10)] { m.site.put(&format!("/models.example/{n}"), Made { slow: Duration::from_millis(slow), ..Made::of(b) }); }
+    let get = async |n: &str| m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://models.example/{n}"), "name": n, "group": "g1", "count": 2 })).await.1["id"].as_str().unwrap().to_string();
+    let id = get("m-00001-of-00002.gguf").await;
+    assert_eq!(get("m-00002-of-00002.gguf").await, id);
+    while m.see(&id).await["file"] != 2 { tokio::time::sleep(Duration::from_millis(10)).await; }
+    for (what, body) in [("delete", json!({ "kind": "llm", "paths": ["m-00001-of-00002.gguf"], "force": true })), ("rename", json!({ "kind": "llm", "path": "M-00001-of-00002.gguf", "to": "other" })), ("rename", json!({ "kind": "llm", "path": "m-00001-of-00002.gguf", "to": "other" }))] {
+        let (c, v) = m.post(&format!("/gw/models/{what}"), body).await;
+        assert!(c == 409 && v["error"].as_str().unwrap().contains("being downloaded"), "{what}: {c} {v}");
+    }
+    m.state(&id, "done").await;
+    assert_eq!(m.file("models/m-00001-of-00002.gguf").unwrap(), a);
+    assert_eq!(m.post("/gw/models/delete", json!({ "kind": "llm", "paths": ["m-00001-of-00002.gguf"], "force": true })).await.0, 200);
+    // Somebody copies a file in while one of that name is being brought in.
+    let (sent, theirs) = ([head(), vec![7; 2_000_000]].concat(), [head(), vec![9; 5000]].concat());
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+    c.write_all(format!("POST /gw/models/upload?kind=llm&name=mine.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: {1}\r\nconnection: close\r\n\r\n", m.port, sent.len()).as_bytes()).await.unwrap();
+    c.write_all(&sent[..1_000_000]).await.unwrap();
+    while m.file("models/mine.gguf.upload").is_none() { tokio::time::sleep(Duration::from_millis(10)).await; }
+    std::fs::write(m.r.0.join("models/mine.gguf"), &theirs).unwrap();
+    c.write_all(&sent[1_000_000..]).await.unwrap();
+    let mut s = String::new();
+    let _ = c.read_to_string(&mut s).await;
+    assert!(s.starts_with("HTTP/1.1 409") && s.contains("already a model called mine.gguf"), "{s}");
+    assert_eq!((m.file("models/mine.gguf").unwrap(), m.file("models/mine.gguf.upload").is_none(), m.file("models/mine.gguf.done").is_none()), (theirs, true, true));
+    // Cut off in the middle: nothing of it stays, and nothing is called whole.
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+    c.write_all(format!("POST /gw/models/upload?kind=llm&name=half.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: {1}\r\nconnection: close\r\n\r\n", m.port, sent.len()).as_bytes()).await.unwrap();
+    c.write_all(&sent[..1_000_000]).await.unwrap();
+    while m.file("models/half.gguf.upload").is_none() { tokio::time::sleep(Duration::from_millis(10)).await; }
+    drop(c);
+    while m.file("models/half.gguf.upload").is_some() { tokio::time::sleep(Duration::from_millis(10)).await; }
+    assert!(m.file("models/half.gguf").is_none() && m.file("models/half.gguf.done").is_none());
 }
 /// The program ends while a model is brought in: what stays, and does anybody see it?
 #[tokio::test(flavor = "multi_thread")]

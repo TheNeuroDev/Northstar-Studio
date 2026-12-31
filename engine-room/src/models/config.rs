@@ -1,7 +1,7 @@
 //! Writes the settings files that say which model is used (config\*.json). A file is written whole beside the old one and then takes
 //! its place, so a power cut leaves the old one or the new one, never half of one or an empty one.
-use super::{folder, gguf, place};
-use crate::{data::{json, read_file}, engines::{card::Card, spec}, log};
+use super::{fit::{self, Room, Runs}, folder, gguf, place};
+use crate::{data::{json, read_file}, engines::{card::Card, spec}, log, platform};
 use serde_json::{Map, Value};
 use std::{io::Write, path::{Path, PathBuf}, sync::Mutex};
 
@@ -77,6 +77,12 @@ pub(super) fn eyes_of(model: &Path) -> Option<PathBuf> {
 }
 /// Makes a model Chat's or Code's. Its file for pictures comes along; what was tuned for the model before it goes. Picking the model that the
 /// other of the two has takes over all that it is started with, so both share one running engine and going between them loads nothing.
+fn shorter(room: Room, model: &Path, set: u64) -> Option<u64> {
+    let h = gguf::read(model).ok()?;
+    let eyes = eyes_of(model).and_then(|e| std::fs::metadata(e).ok()).map_or(0, |m| m.len());
+    if fit::chat(room, &h, eyes, fit::Way::usual(set)).runs != Runs::No { return None; }
+    fit::contexts(room, &h, eyes).into_iter().find(|c| c.best && c.fits.runs != Runs::No && c.ctx < set).map(|c| c.ctx)
+}
 pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Option<u64>) -> Result<String, String> {
     let full = place(root, "llm", rel).ok_or("That file name can't be used.")?;
     let file = full.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -100,11 +106,30 @@ pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Optio
                 put("cpu_moe", (-1).into());
                 c.shift_remove("extra_args");
             }
+            // Nobody chose a length: the one that is set stays, if the model runs with it here. Manage's label is about the longest that does.
+            let set = c.get("ctx").and_then(Value::as_u64).filter(|n| *n > 0).unwrap_or(32_768);
+            let ctx = ctx.or_else(|| if other.is_some() { None } else { shorter(Room::of(card, platform::ram().map_or(0, |r| r.1), "chat")?, &full, set) });
             if let Some(n) = ctx { c.insert("ctx".into(), n.into()); }
             Ok(())
         })?;
         log::line(&format!("{role} now has {file}"));
     }
+    Ok(name)
+}
+/// Your own upscaler, or one from before: a file right in upscale_models. The engine takes only one with the mark of a whole file. One that you
+/// copied in yourself has none, so it gets it here, unless a half of it lies beside it.
+pub fn use_upscaler(root: &Path, rel: &str) -> Result<String, (u16, String)> {
+    let no = || (404, "There is no such upscaler: it has to be a finished .pth or .safetensors file in the folder upscale_models.".to_string());
+    let end = Path::new(rel).extension().is_some_and(|e| ["pth", "safetensors"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let name = rel.strip_prefix("upscale_models/").filter(|n| end && !n.contains('/')).map(stem).ok_or_else(no)?;
+    let full = super::place(root, "image", rel).filter(|p| p.is_file()).ok_or_else(no)?;
+    let (mark, half) = (super::done(&full), super::beside(&full, "part"));
+    if !mark.exists() {
+        if half.exists() { return Err(no()); }
+        write_whole(&mark, b"").map_err(|e| (500, e.to_string()))?;
+    }
+    super::setup::carry_out(root, &serde_json::json!({ "do": "upscale", "name": name })).map_err(|e| (409, e))?;
+    log::line(&format!("Upscale now has {name}"));
     Ok(name)
 }
 /// After a file got another name: every setting that names it says the new one.

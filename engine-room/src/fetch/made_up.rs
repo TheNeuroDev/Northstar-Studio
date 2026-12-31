@@ -10,9 +10,10 @@ pub struct Made { pub body: Vec<u8>, /// Hugging Face says the checksum before i
     pub sha: Option<String>, pub tag: String, /// The connection is cut after so many bytes, each time.
     pub cut: Option<usize>, /// Only the first so many times.
     pub cuts: usize, /// Knows no parts: always sends all of it.
-    pub whole_only: bool, pub code: u16, pub more: String, /// Says it is this long.
+    pub whole_only: bool, /// Goes on so far from where it was asked to, once.
+    pub off: usize, pub code: u16, pub more: String, /// Says it is this long.
     pub says: Option<usize>, pub slow: Duration }
-impl Made { pub fn of(body: &[u8]) -> Made { Made { body: body.into(), sha: None, tag: "v1".into(), cut: None, cuts: usize::MAX, whole_only: false, code: 200, more: String::new(), says: None, slow: Duration::ZERO } } }
+impl Made { pub fn of(body: &[u8]) -> Made { Made { body: body.into(), sha: None, tag: "v1".into(), cut: None, cuts: usize::MAX, whole_only: false, off: 0, code: 200, more: String::new(), says: None, slow: Duration::ZERO } } }
 #[derive(Clone)]
 pub struct Site { pub at: String, files: Arc<Mutex<HashMap<String, Made>>>, pub asked: Arc<Mutex<Vec<String>>> }
 impl Site {
@@ -45,8 +46,9 @@ impl Site {
         }
         let Some(m) = known else { return c.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await };
         if m.code != 200 { return c.write_all(format!("HTTP/1.1 {} No\r\n{}content-length: 0\r\nconnection: close\r\n\r\n", m.code, m.more).as_bytes()).await; }
+        if range.is_some() && let Some(m) = self.files.lock().unwrap().get_mut(&path) { m.off = 0; }
         let all = m.body.len();
-        let r = range.filter(|_| !m.whole_only).and_then(|r| { let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?; Some((a.parse::<usize>().ok()?, b.parse::<usize>().map_or(all, |b| (b + 1).min(all)))) });
+        let r = range.filter(|_| !m.whole_only).and_then(|r| { let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?; Some((a.parse::<usize>().ok()? + m.off, b.parse::<usize>().map_or(all, |b| (b + 1).min(all)))) });
         let (code, a, b, extra) = match r { Some((a, _)) if a >= all => return c.write_all(format!("HTTP/1.1 416 No\r\ncontent-range: bytes */{all}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await, Some((a, b)) => ("206 Partial Content", a, b, format!("content-range: bytes {a}-{}/{all}\r\n", b - 1)), None => ("200 OK", 0, all, String::new()) };
         let body = &m.body[a..b];
         c.write_all(format!("HTTP/1.1 {code}\r\netag: \"{}\"\r\n{extra}{}content-length: {}\r\nconnection: close\r\n\r\n", m.tag, m.more, m.says.unwrap_or(body.len())).as_bytes()).await?;
