@@ -171,8 +171,12 @@ pub fn for_chat(root: &Path, card: &Card, shelf: &Shelf) -> Vec<Value> {
     let base = folder(root, "llm").unwrap_or_default();
     shown(root, "llm", &uses, shelf, room).into_iter().filter(|m| m.get("vision") != Some(&Value::Bool(true))).map(|m| {
         let of = |k: &str| m.get(k).cloned().unwrap_or_default();
-        let eyes = config::eyes_of(&base.join(json::text(m.get("path"))));
-        json!({ "file": of("path"), "name": stem(json::text(m.get("name"))), "bytes": of("bytes"), "sees": eyes.as_ref().is_some_and(|e| gguf::says(e, "clip.has_vision_encoder") != Some(false)), "hears": eyes.is_some_and(|e| gguf::says(&e, "clip.has_audio_encoder") == Some(true)), "current": m.get("used").and_then(Value::as_array).is_some_and(|l| l.iter().any(|u| u == "Chat")), "ready": of("complete"), "runs": json::text(m.get("runs")) })
+        let at = base.join(json::text(m.get("path")));
+        let eyes = config::eyes_of(&at);
+        let ctx = config::length(root, card, room, &at, shelf.heads.read(&at).ok().filter(|h| !h.layers.is_empty()).as_ref());
+        let mut v = json!({ "file": of("path"), "name": stem(json::text(m.get("name"))), "bytes": of("bytes"), "sees": eyes.as_ref().is_some_and(|e| gguf::says(e, "clip.has_vision_encoder") != Some(false)), "hears": eyes.is_some_and(|e| gguf::says(&e, "clip.has_audio_encoder") == Some(true)), "current": m.get("used").and_then(Value::as_array).is_some_and(|l| l.iter().any(|u| u == "Chat")), "ready": of("complete"), "runs": json::text(m.get("runs")) });
+        if let (Some(o), Some(n)) = (v.as_object_mut(), ctx) { o.insert("ctx".into(), n.into()); }
+        v
     }).collect()
 }
 /// The engines that keep models of their own: key, words, folder, what uses it.

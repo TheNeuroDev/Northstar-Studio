@@ -77,11 +77,19 @@ pub(super) fn eyes_of(model: &Path) -> Option<PathBuf> {
 }
 /// Makes a model Chat's or Code's. Its file for pictures comes along; what was tuned for the model before it goes. Picking the model that the
 /// other of the two has takes over all that it is started with, so both share one running engine and going between them loads nothing.
-fn shorter(room: Room, model: &Path, set: u64) -> Option<u64> {
-    let h = gguf::read(model).ok()?;
+fn shorter(room: Room, model: &Path, set: u64) -> Option<u64> { shorter_of(room, model, &gguf::read(model).ok()?, set) }
+fn shorter_of(room: Room, model: &Path, h: &gguf::Head, set: u64) -> Option<u64> {
     let eyes = eyes_of(model).and_then(|e| std::fs::metadata(e).ok()).map_or(0, |m| m.len());
-    if fit::chat(room, &h, eyes, fit::Way::usual(set)).runs != Runs::No { return None; }
-    fit::contexts(room, &h, eyes).into_iter().find(|c| c.best && c.fits.runs != Runs::No && c.ctx < set).map(|c| c.ctx)
+    if fit::chat(room, h, eyes, fit::Way::usual(set)).runs != Runs::No { return None; }
+    fit::contexts(room, h, eyes).into_iter().find(|c| c.best && c.fits.runs != Runs::No && c.ctx < set).map(|c| c.ctx)
+}
+/// The length that this model has as the Chat model, or would get when it is picked (use_model below).
+pub fn length(root: &Path, card: &Card, room: Option<Room>, model: &Path, h: Option<&gguf::Head>) -> Option<i64> {
+    let of = |role| spec::model(root, card, role).ok();
+    let chat = of("chat");
+    if let Some(m) = chat.iter().chain(&of("code")).find(|m| same(&m.gguf, model)) { return Some(m.ctx); }
+    let set = chat.map_or(32_768, |m| m.ctx).max(1);
+    Some(shorter_of(room?, model, h?, set as u64).map_or(set, |n| n as i64))
 }
 pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Option<u64>) -> Result<String, String> {
     let full = place(root, "llm", rel).ok_or("That file name can't be used.")?;

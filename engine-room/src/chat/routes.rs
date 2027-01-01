@@ -37,11 +37,8 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             }
             p => match p.strip_prefix("file/").filter(|f| good_file(f)) {
                 Some(f) => {
-                    let mut r = match c.private_file(f) { Some(b) => files::answer(StatusCode::OK, &[(header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::CONTENT_TYPE, files::kind(std::path::Path::new(f)))], b), None => files::send(&c.data.picture_file(f), req.method(), req.headers(), "private, max-age=31536000, immutable").await };
-                    // It came from somewhere else: whatever it calls itself, it never runs as a page of Northstar.
-                    r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("default-src 'none'; sandbox"));
-                    if f.ends_with(".pdf") { r.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/pdf")); r.headers_mut().remove(header::CONTENT_SECURITY_POLICY); }
-                    if f.ends_with(".txt") { r.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("text/plain; charset=utf-8")); }
+                    let mut r = match c.private_file(f) { Some(b) => files::answer(StatusCode::OK, &[(header::CACHE_CONTROL, "no-store")], b), None => files::send(&c.data.picture_file(f), req.method(), req.headers(), "private, max-age=31536000, immutable").await };
+                    dressed(f, r.headers_mut());
                     r
                 }
                 None => files::problem(404, "not found"),
@@ -114,6 +111,16 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
         }
         _ => files::problem(404, "not found"),
     }
+}
+/// It came from somewhere else: whatever it calls itself, it is what its ending says, and it never runs as a page of Northstar. What a browser
+/// can show by itself shows, the rest is saved.
+fn dressed(f: &str, h: &mut header::HeaderMap) {
+    let (kind, shows) = match f.rsplit_once('.').map_or("", |e| e.1) { "png" => ("image/png", true), "jpg" => ("image/jpeg", true), "webp" => ("image/webp", true), "gif" => ("image/gif", true), "wav" => ("audio/wav", true), "txt" => ("text/plain; charset=utf-8", true), "pdf" => ("application/pdf", true), _ => ("application/octet-stream", false) };
+    h.insert(header::CONTENT_TYPE, header::HeaderValue::from_static(kind));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    if !shows { h.insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static("attachment")); }
+    // Not for a PDF: in a sandbox a browser's own viewer shows nothing. That viewer runs apart from this page in any case.
+    if kind != "application/pdf" { h.insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("default-src 'none'; sandbox")); }
 }
 /// Is a model for Chat on its way?
 pub async fn coming(door: &Door) -> bool {

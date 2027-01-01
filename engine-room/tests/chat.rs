@@ -122,6 +122,7 @@ async fn off_until_it_is_switched_on() {
     assert!(m.get("/").await.as_str().unwrap().contains("<html lang=\"en\" data-chat=\"new\""));
     let l = m.get("/api/v1/chat/models").await;
     assert_eq!((&l["coming"], &l["models"][0]["file"], &l["models"][0]["current"], &l["models"][0]["ready"]), (&json!(false), &json!("chat.gguf"), &json!(true), &json!(true)), "{l}");
+    assert_eq!((&l["models"][0]["ctx"], &l["models"][1]["ctx"]), (&json!(32768), &json!(40000)), "{l}");
     m.r.set("engine-room.json", &json!({ "door": "new", "data": "new", "engines": "new", "chat": "old" }));
     assert_eq!(m.ask("GET", "/api/v1/chat/list", Value::Null).await.0, 404, "and off again, without a restart");
 }
@@ -474,7 +475,20 @@ async fn a_file_longer_than_the_model_can_read() {
     let ask = m.asks().remove(0);
     assert!(whole(&ask).contains("450 and has to be paid") && whole(&ask).len() / 4 < 3000, "{}", whole(&ask).len());
     let open = v["messages"][0]["files"][0]["open"].as_str().unwrap();
-    assert_eq!(m.to("GET", open, "").await.headers()["content-type"], "application/pdf");
+    let head = |r: &Response<hyper::body::Incoming>, k: &str| r.headers().get(k).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+    let r = m.to("GET", open, "").await;
+    assert_eq!((head(&r, "content-type").as_str(), head(&r, "x-content-type-options").as_str(), head(&r, "content-disposition").as_str()), ("application/pdf", "nosniff", ""));
+    // A page and a Word file that somebody sent: text, and a download. Neither is ever a page of Northstar.
+    for (kind, name, more, want) in [("text", "a.html", json!({ "pages": ["<script>alert(1)</script>"] }), ("text/plain; charset=utf-8", "")), ("word", "a.docx", json!({ "pages": ["x"], "original": format!("data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,{DOT}") }), ("application/octet-stream", "attachment")), ("text", "b.html", json!({ "pages": ["x"], "original": format!("data:image/svg+xml;base64,{DOT}") }), ("application/octet-stream", "attachment"))] {
+        let mut a = more;
+        for (k, v) in [("kind", kind), ("name", name)] { a[k] = json!(v); }
+        let f = m.does("file", a).await;
+        m.does("send", json!({ "chat": "c_types0", "ask": format!("a_types00{}{}", &name[..1], kind), "text": "x", "files": [f["id"]] })).await;
+        let v = m.done("c_types0").await;
+        let l = v["messages"].as_array().unwrap();
+        let r = m.to("GET", l[l.len() - 2]["files"][0]["open"].as_str().unwrap(), "").await;
+        assert_eq!((head(&r, "content-type").as_str(), head(&r, "content-disposition").as_str(), head(&r, "x-content-type-options").as_str(), head(&r, "content-security-policy").as_str()), (want.0, want.1, "nosniff", "default-src 'none'; sandbox"), "{name}");
+    }
     // Changed, and the file stays with it.
     m.does("edit", json!({ "chat": "c_file00", "ask": "a_file00002", "n": a["n"], "text": "When is the boathouse deposit due?", "keep": [0] })).await;
     assert_eq!(m.done("c_file00").await["messages"][0]["files"][0]["name"], "lease.pdf");
