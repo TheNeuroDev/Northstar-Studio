@@ -469,6 +469,12 @@ const PARTS = {
 // first: the parts that take longest. alone: those that measure time, before anything runs beside them.
 async function run(PARTS, first = [], alone = []) {
   try { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'msedge' }); } catch { browser = await chromium.launch(); }
+  // A press waits until what slides has arrived, as a person's does: Playwright calls a button still when it stood still for two pictures, and a slow computer draws two alike.
+  const q = await browser.newPage(), L = Object.getPrototypeOf(q.locator('x')); await q.close();
+  for (const k of ['click', 'tap']) { const press = L[k]; L[k] = async function (...a) {
+    await this.waitFor({ state: 'attached', timeout: a[0]?.timeout }).catch(() => {});
+    await this.page().evaluate(() => { const on = () => document.getAnimations().filter(a => a.playState === 'running' && !(a instanceof CSSTransition) && a.effect && isFinite(a.effect.getComputedTiming().endTime)); return Promise.race([new Promise(r => setTimeout(r, 1500)), (async () => { for (let l; (l = on()).length;) await Promise.all(l.map(a => a.finished.catch(() => {}))); await new Promise(r => requestAnimationFrame(() => r())); })()]); }).catch(() => {});
+    return press.apply(this, a); }; }
   const todo = only.length ? only.filter(k => PARTS[k]) : [...first, ...Object.keys(PARTS).filter(k => !first.includes(k))];
   for (const k of alone.filter(k => todo.includes(k))) { todo.splice(todo.indexOf(k), 1); await PARTS[k](); }
   await Promise.all([0, 1].map(async () => { while (todo.length) await PARTS[todo.shift()](); }));
