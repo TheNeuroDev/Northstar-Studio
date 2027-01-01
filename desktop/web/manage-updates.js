@@ -2,7 +2,7 @@
 // Each update keeps the version before and goes back by itself when it doesn't work here. Program: engine-room\src\manage\updates.rs.
 import { el, button } from 'kit';
 import { live } from 'live';
-import { D, size, many, dot, row, list, toggle, bar, words, come, leave, note, ask, post, wrong } from 'manage-kit';
+import { D, size, many, dot, row, list, toggle, bar, words, come, leave, note, ask, post, wrong, gap } from 'manage-kit';
 
 const NAMES = {};
 const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }), clock = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -12,12 +12,12 @@ const ENDED = ['done', 'back', 'failed', 'stopped'];
 export const TESTED = 'Tested with Northstar', NEW = 'New, not tested on Northstar yet';
 
 function make(body, m) {
-  let now = null, on = [], checking = false, asks = 0, note0 = null;
+  let now = null, on = [], checking = false, asks = 0; const none = gap(body, 'Your updates');
   const can = m.info.own !== false;
-  const head = el('div', 'card'), look = row({ name: 'Look for new versions', note: 'Of Northstar and of every project it uses. It asks their own pages, and only when you press this.' });
+  const head = el('div', 'card'), look = row({ name: 'Look for new versions', note: 'For Northstar and every project it uses. It goes online only when you press this.' });
   const check = button('small main', 'Check for updates', () => { checking = true; draw(); send({ do: 'check' }); }), all = button('small', 'Update All', () => send({ do: 'all' }), D.get);
   look.row.classList.add('wide'); look.press(check); look.side.setAttribute('role', 'status'); head.append(look.row);
-  const auto = toggle('Check for updates by itself', 'Once a day. It only looks: nothing is put in without you. A small dot on Manage says when something is there.', false, async to => take(await post('updates', { do: 'auto', on: to })));
+  const auto = toggle('Check for updates by itself', 'Once a day. It only looks: nothing is updated without you. A small dot on this section says when something is there.', false, async to => take(await post('updates', { do: 'auto', on: to })));
   head.append(auto);
   const bulk = el('div', 'mg-acts'), skipped = note(''); bulk.append(all, skipped); bulk.hidden = true;
   const box = el('div', 'card'), rows = list(box, i => i.key, item), past = el('div', 'upd-past'), pastHead = el('h3', null, 'What happened'), pastBox = el('div', 'card'), pastRows = list(pastBox, h => h.key + h.at, story);
@@ -27,18 +27,18 @@ function make(body, m) {
 
   // An answer that comes late must not undo what is newer.
   async function send(what) { const n = ++asks; try { const v = await post('updates', what); if (n === asks) take(v); } catch (e) { if (what.do === 'check') checking = false; wrong(e); draw(); } }
-  async function fresh() { const n = ++asks; try { const v = await ask('updates'); if (n === asks) take(v); note0?.remove(); note0 = null; } catch (e) { if (!now && !note0) body.append(note0 = note('This can\'t be shown right now. It comes back by itself when your computer answers.')); } }
-  function take(v) { if (!v || !v.items) return; now = v; on = v.on || []; checking = v.checking; draw(); }
+  async function fresh() { const n = ++asks; try { const v = await ask('updates'); if (n === asks) take(v); } catch (e) { if (!now && n === asks) none.fail(e, fresh); } }
+  function take(v) { if (!v || !v.items) return; none.over(); now = v; on = v.on || []; checking = v.checking; draw(); }
 
   const show = (n, is) => { if (is === !n.hidden) return; if (is) { n.hidden = false; come(n); } else n.hidden = true; };
   function draw() {
     const busy = on.some(o => !ENDED.includes(o.state));
-    check.disabled = !can || checking; words(check.lastChild, checking ? 'Looking...' : 'Check for updates');
+    check.disabled = !can || checking; words(check.lastChild, checking ? 'Looking' : 'Check for updates');
     if (!now) return;
     auto.set(now.auto); for (const i of now.items) NAMES[i.key] = i.name;
     const free = i => i.offers.length && !on.some(o => o.key === i.key && !ENDED.includes(o.state));
     const good = now.items.filter(i => free(i) && i.offers.some(o => o.tested && !o.bad)), un = now.items.filter(i => free(i) && !i.offers.some(o => o.tested && !o.bad));
-    look.say('note', now.trouble ? `${now.trouble}${now.checked ? ` The last look was ${when(now.checked)}.` : ''}` : now.checked ? `Last look: ${when(now.checked)}. ${good.length + un.length ? many(good.length + un.length, 'update is', 'updates are') + ' there.' : 'Everything is up to date.'}` : 'Of Northstar and of every project it uses. It asks their own pages, and only when you press this.');
+    look.say('note', now.trouble ? `${now.trouble}${now.checked ? ` The last look was ${when(now.checked)}.` : ''}` : now.checked ? `Last look: ${when(now.checked)}. ${good.length + un.length ? many(good.length + un.length, 'update is', 'updates are') + ' there.' : 'Everything is up to date.'}` : 'For Northstar and every project it uses. It goes online only when you press this.');
     show(bulk, good.length > 0 && good.length + un.length > 1); all.disabled = !can;
     words(skipped, un.length ? `Update All leaves out what was not tested yet${un.some(i => i.offers.some(o => o.bad)) ? ' or didn\'t work here' : ''} (${un.map(i => i.name).join(', ')}). You can still update ${un.length === 1 ? 'it' : 'those'} one by one.` : ''); skipped.hidden = !un.length;
     show(box, true); rows.set(now.items);
@@ -79,7 +79,7 @@ function make(body, m) {
   }
 
   return {
-    show() { fresh(); },
+    show: fresh,
     live(kind) {
       const l = kind === 'manage' && live.manage && live.manage.updates;
       if (!l || !l.on) return;
