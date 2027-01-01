@@ -17,8 +17,10 @@ $Brand = [ordered]@{ appName = 'Northstar'; shortName = 'Northstar'; slug = 'nor
 function Log($m) {}
 . "$desk\gw\models.ps1"
 function Update-OcModels {}   # would start mode.ps1
+New-Item -ItemType Directory "$tmp\tools" | Out-Null; Copy-Item "$desk\tools\shortcuts.ps1" "$tmp\tools"; $Port = 1240
 . "$desk\gw\setup.ps1"; . "$desk\tools\install-state.ps1"
-function Install-Pending($k) { '' }; function Install-CanRunCode { $false }; function Set-InstallPart {}; function Read-Install {}   # gw\install.ps1: nothing is being installed
+function Get-LinkDirs { @{ desktop = "$tmp\Desktop"; start = "$tmp\Programs" } }; $script:owner = $true; function Test-OwnerHere($req) { $script:owner }
+$script:old = @(); function Install-Old($k) { $k -in $script:old }; function Install-Pending($k) { '' }; function Install-CanRunCode { $false }; function Set-InstallPart {}; function Read-Install {}   # gw\install.ps1: nothing is being installed
 # What the gateway gives the route: the request body in, the answer out.
 $script:body = @{}; $script:code = 0; $script:answer = $null; $script:work = $null
 function Read-Json($ctx) { return $script:body }
@@ -34,6 +36,20 @@ try {
     Check 'no start page picked = Studio' ((Get-StartView) -eq 'studio')
     $NorthstarCfg = @{ startView = '' }; Check 'Where I left off is kept as empty' ((Get-StartView) -eq ''); $NorthstarCfg = @{}
     $Profiles = @{ a = 1 }; Check 'an image model means it is set up' (-not (Test-FirstStart)); $Profiles = @{}
+
+    # Icons on the Desktop and in the Start menu: only what was asked for, and never in place of someone else's.
+    $ask = { param($m, $b) $script:body = $b; [void](Handle-Shortcuts $null $m); $script:answer }; $sh = New-Object -ComObject WScript.Shell; $ours = "$tmp\Desktop\Northstar.lnk"; $start = "$tmp\Programs\Northstar.lnk"
+    $r = & $ask 'GET'; Check 'no icon is there before the question, and it was not asked' ($r.here -and -not $r.asked -and -not $r.desktop -and -not $r.start -and -not $r.taken)
+    $r = & $ask 'POST' @{ desktop = $true; start = $false }
+    Check 'Desktop only: that icon opens this computer''s page, with the star, and there is none in the Start menu' ($r.desktop -and -not $r.start -and $r.asked -and (Cfg)['iconsAsked'] -eq $true -and $sh.CreateShortcut($ours).TargetPath -like '*\explorer.exe' -and $sh.CreateShortcut($ours).Arguments -eq 'http://127.0.0.1:1240/' -and $sh.CreateShortcut($ours).IconLocation -like '*northstar.ico,0' -and -not (Test-Path $start))
+    $r = & $ask 'POST' @{ desktop = $false; start = $true }; Check 'changed later: the one goes, the other comes' (-not $r.desktop -and $r.start -and -not (Test-Path $ours) -and (Test-Path $start))
+    $x = $sh.CreateShortcut($ours); $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = 'https://other.example.ts.net/'; $x.Save()
+    $r = & $ask 'POST' @{ desktop = $true }; $mine = "$tmp\Desktop\Northstar on this computer.lnk"
+    Check 'a "Northstar" that opens another computer''s stays, and this one''s goes beside it under its own name' ($r.desktop -and $r.taken -and $r.start -and $sh.CreateShortcut($ours).Arguments -eq 'https://other.example.ts.net/' -and $sh.CreateShortcut($mine).Arguments -eq 'http://127.0.0.1:1240/')
+    $r = & $ask 'POST' @{ desktop = $false }; Check 'off takes away only its own' (-not $r.desktop -and (Test-Path $ours) -and -not (Test-Path $mine))
+    [void](& $ask 'POST' @{ desktop = 'yes' }); $bad = $script:code; [void](& $ask 'POST' @{}); Check 'anything but true or false is refused' ($bad -eq 400 -and $script:code -eq 400)
+    $script:owner = $false; [void](& $ask 'POST' @{ desktop = $true }); $no = $script:code; $r = & $ask 'GET'; Check 'a phone can''t add one, and isn''t asked' ($no -eq 403 -and -not $r.here -and -not (Test-Path $mine)); $script:owner = $true
+    Remove-Item "$cfgDir\northstar.json"; $NorthstarCfg = @{}; $script:NorthstarCfg = @{}
 
     [void](Handle-Setup $null 'GET' '/gw/setup'); $o = $script:work[1]
     Check 'the screen does not wait for the sizes of the parts' ($null -eq $script:work[3])
@@ -54,6 +70,7 @@ try {
     function Installed { return @{ voice = $false; music = $false; clip = $false; code = $false } }
     $all = Setup-Checks; $c = @($all | Where-Object { $_.key -eq 'code' })[0]; Check "a wall that didn't hold: setup doesn't call Code installed, and says why" (-not $c.ok -and $c.off -match 'wall failed its test')
     function Installed { return @{ voice = $false; music = $false; clip = $false; code = $true } }; $InstalledCache = @{ wall = '' }
+    $v = { @(Setup-Checks | Where-Object { $_.key -eq 'code' })[0].ok }; $b4 = & $v; $script:old = @('code'); $af = & $v; $script:old = @(); Check 'files of an older Northstar that nobody has asked for count as not added' ($b4 -eq $true -and $af -eq $false); "    $b4, $af"
 
     # northstar.json keeps what it had.
     New-Item -ItemType Directory -Force $cfgDir | Out-Null
