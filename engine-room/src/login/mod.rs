@@ -251,6 +251,8 @@ impl Login {
         self.beside(move |l| {
             let _w = l.writing.lock();
             if !l.take() { return Err(no(409, "Another Northstar on this computer is using this sign-in, like a test copy. Close it first.")); }
+            // Whoever could change these files could turn it off, and there the way to check the password stands for guessing.
+            if !l.on() && let Err(e) = crate::platform::only_mine(&l.files.0) { log::line(&format!("the folder secrets could not be closed to this computer's other accounts: {e}")); }
             l.files.write_keys(&k).map_err(trouble)?;
             let mut s = l.state();
             (s.keys, s.broken) = (Some(k), false);

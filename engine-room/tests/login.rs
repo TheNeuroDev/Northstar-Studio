@@ -178,6 +178,10 @@ async fn a_cookie_counts_only_where_it_was_made() {
     let here = a.cookie();
     let kept = std::fs::read_to_string(m.file("login-devices.json")).unwrap();
     assert!(!kept.contains(here.split_once('=').unwrap().1) && !std::fs::read_to_string(m.file("login.json")).unwrap().contains("heron"), "only what came of them is kept");
+    #[cfg(unix)]
+    { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(m.r.0.join("secrets")).unwrap().permissions().mode() & 0o777, 0o700, "nobody else of this computer reads them"); }
+    #[cfg(windows)]
+    { let o = Command::new("icacls").arg(m.r.0.join("secrets")).output().unwrap(); let t = String::from_utf8_lossy(&o.stdout).into_owned(); assert!(t.matches(":(").count() == 3 && !t.contains("Users:") && !t.contains("(I)"), "{t}"); }
     // What a browser brought along never becomes the sign-in.
     let b = m.post(DESK, "/api/v1/login/in", &here, json!({ "password": WORD })).await;
     assert!(b.cookie() != here && m.get(DESK, "/gw/status", &here).await.code == 401 && m.get(DESK, "/gw/status", &b.cookie()).await.code == 200);

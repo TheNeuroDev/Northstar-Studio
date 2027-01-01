@@ -44,6 +44,7 @@ pub fn ram() -> Option<(u64, u64)> {
 /// The computer doesn't go to sleep by itself while this lives: comes with the Mac version.
 pub struct Awake;
 impl Awake { pub fn new(_: &str) -> Option<Awake> { None } }
+pub fn only_mine(d: &std::path::Path) -> Result<(), String> { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string()) }
 pub fn hide(_: &mut tokio::process::Command) {}
 /// Waits until that process has ended.
 pub fn wait_for_end(pid: u32) {
