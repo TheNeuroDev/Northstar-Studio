@@ -20,7 +20,7 @@ const PARTS = {
       await until('a quiet dot on Manage', () => dot.count()); ok('that is said in words too', await p.locator('#sections [data-go="manage"]').getAttribute('aria-label') === 'Manage, updates are there'); ok('and no message', !(await p.locator('.say').count()));
     }, { set });
     await part('no way out', PHONE, async ({ p, G, ok, until }) => {
-      const u = G.m.updates; u.slow = true; await opened(p); await look(p).click(); await wait(100); u.checking = false; u.v.trouble = 'GitHub has answered too many questions from your network. Try again in an hour.'; u.say();
+      const u = G.m.updates; u.slow = true; await opened(p); await look(p).click(); await until('it looks', () => u.checking); u.checking = false; u.v.trouble = 'GitHub has answered too many questions from your network. Try again in an hour.'; u.say();
       await until('says why, in a sentence', () => p.locator('#mg-updates', { hasText: 'Try again in an hour' }).count()); ok('and it can be pressed again', await look(p).isEnabled());
     }, { set });
   },
@@ -33,7 +33,7 @@ const PARTS = {
       u.set('llm', { state: 'trying', text: 'Trying it' }); await until('not any more while it is put in', async () => !(await chat.locator('text="Stop"').isVisible()));
       u.end('llm', 'back', { why: 'It didn\'t work here, so the version from before is back.', details: 'load: made up trouble' }); await until('a broken one says that the old one is back', () => chat.locator('text=the version from before is back').count());
       await until('and stands in what happened', async () => /Chat: b200 didn't work here/.test(await p.locator('.upd-past').innerText())); await chat.locator('text=Show details').click(); await p.locator('.say').locator('text=Show details').click(); await until('its raw words are one press away', () => p.locator('dialog[open]', { hasText: 'made up trouble' }).count()); await p.keyboard.press('Escape');
-      await update(chat).click(); await wait(80); u.end('llm', 'done'); await until('a good one says its version', () => chat.locator('text=Version b200').count()); await until('and the way back', () => chat.locator('text=Go back to b100').isVisible());
+      u.on = []; await update(chat).click(); await until('asked for once more', () => u.on.some(i => i.key === 'llm')); u.end('llm', 'done'); await until('a good one says its version', () => chat.locator('text=Version b200').count()); await until('and the way back', () => chat.locator('text=Go back to b100').isVisible());
       await chat.locator('text=Go back to b100').click(); await until('asked for', () => G.did.some(([k, b]) => b && b.do === 'back' && b.key === 'llm'));
     }, { set });
     await part('all', WIDE, async ({ p, G, ok, until }) => {
