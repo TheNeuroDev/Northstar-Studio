@@ -9,7 +9,7 @@
 # point at Northstar's ports), its firewall rules, the NorthstarAgent user with its profile, rights and every folder
 # permission it was given, what Northstar wrote into OpenCode's settings (%ProgramData%\opencode and the user's own; what
 # somebody else put there stays), what Northstar put in the engine folder (programs, settings, secrets, logs) and an older
-# setup's C:\AI link, the install files in %LOCALAPPDATA%\Northstar\Setup (get.ps1 puts them there), the test kit in %TEMP%
+# setup's C:\AI link, the install files in %LOCALAPPDATA%\Northstar\Setup (get.ps1 puts them there), the profile of Northstar's own window in ...\Northstar\Window, the test kit in %TEMP%
 # and the launcher's Desktop/Start menu shortcuts.
 # "Your files" = what Studio made, Chats, the store in Data, Code projects, and from the engine folder the voices you
 # cloned, your own Code skills and agent profile, Code's chat history and the models. Without -DeleteMyFiles all of that
@@ -272,6 +272,7 @@ function Test-OcHas([string]$d) {   # did Northstar write here?
 }
 $ocDirs = @(@($ocCfg, $ocSys) | Where-Object { Test-OcHas $_ })
 $setup = "$($who.local)\Northstar\Setup"   # what the install line downloaded (get.ps1)
+$window = "$($who.local)\Northstar\Window"   # the profile of Northstar's own window: its cache and its sign-in on this PC. No browser uses it
 $e2e = Join-Path $env:TEMP 'northstar-e2e'   # the page tests' browser kit (tests\run.ps1)
 $ocData = Join-Path $who.profile '.local\share\opencode'   # Code's chat history when the agent runs as you, together with that of an OpenCode of your own: never deleted
 # The voice engine (Chatterbox) downloaded its model into the user's Hugging Face cache, which other programs share. It is
@@ -318,6 +319,7 @@ Show 'tailscale serve' ($serve | ForEach-Object { "https port $_" })
 Show 'firewall rules' ($fw.DisplayName)
 Show 'engine folder' (@($eng | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) + @($link | Where-Object { $_ } | ForEach-Object { "the link $_" }))
 Show 'OpenCode config' @($ocDirs | ForEach-Object { "Northstar's part of $_" })
+Show 'its own window' (@($window) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'install files' (@($setup) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'test kit' (@($e2e) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'shortcuts' ($lnks.FullName)
@@ -354,7 +356,7 @@ $steps = @(
     @('files', 'The program, the engines and your settings'),
     @('models', 'Your models'),
     @('mine', 'Your files'),
-    @('agent', 'The separate Windows account of Code''s agent'),
+    @('agent', 'The separate Windows account of Code''s agent (this can take some minutes)'),
     @('look', 'A last look for anything left behind')
 ) | Where-Object { switch ($_[0]) { 'keep' { -not $DeleteMyFiles } 'models' { [bool]$DeleteModels } 'mine' { [bool]$DeleteMyFiles } 'agent' { $hasAgent } default { $true } } }
 Tell ([ordered]@{ plan = @($steps | ForEach-Object { [ordered]@{ key = $_[0]; text = $_[1] } }) })
@@ -370,6 +372,8 @@ Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='uv.exe' OR Name='powershell.exe' OR Name='ffmpeg.exe' OR Name='curl.exe' OR Name='bun.exe' OR Name='northstar.exe' OR Name='northstar-try.exe'" |
     Where-Object { $p = $_; $p.ProcessId -ne $PID -and $p.CommandLine -notlike '*northstar-uninstall-run-*' -and @($under | Where-Object { $p.ExecutablePath -like "$_\*" -or $p.CommandLine -like "*$_\*" }).Count } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output "stopped $($_.Name) $($_.ProcessId)" }
+# The pages of its own window are drawn by Windows' WebView2: only those with that profile are Northstar's.
+Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { ([string]$_.CommandLine).IndexOf($window, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Finish 'stop'
 
 Begin 'start'
@@ -398,7 +402,7 @@ if (-not $DeleteMyFiles) {
 Begin 'files'
 foreach ($d in $ocDirs) { Clear-OpenCode $d $skills }
 if ((Test-Path -LiteralPath $ocSys) -and $ocDirs -contains $ocSys) { & icacls.exe $ocSys /reset /T /C /Q 2>$null | Out-Null }   # not Northstar's any more: normal rights again
-foreach ($d in $e2e, $setup) { Allow $d; Remove-Ours $d }
+foreach ($d in $e2e, $setup, $window) { Allow $d; Remove-Ours $d }
 Remove-Empty (Split-Path $setup)
 if ($link) { Allow $link; if (Test-Link $link) { Remove-Ours $link } }
 if ($eng) {
@@ -455,10 +459,12 @@ if (Get-LocalUser $AgentUser -ErrorAction SilentlyContinue) { Leave-Behind "the 
 foreach ($x in @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyContinue)) { Leave-Behind "the firewall rule $($x.DisplayName)" 'Windows would not remove it' }
 if (Test-Path $ts) { $st = (& $ts serve status 2>$null | Out-String); if ($st -match '127\.0\.0\.1:(1240|4096|4097)') { Leave-Behind 'Northstar''s address in Tailscale' 'Tailscale would not remove it' } }
 if ($odd) { Leave-Behind $odd 'it has no gateway.ps1, so it does not look like Northstar''s and was left alone' $odd }
-$still = @($link, $setup, $e2e) + @(if ($eng) { Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { (Test-Ours $_.Name) -and $_.Name -ne 'uninstalling.txt' } | ForEach-Object { $_.FullName } })
+$still = @($link, $setup, $window, $e2e) + @(if ($eng) { Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { (Test-Ours $_.Name) -and $_.Name -ne 'uninstalling.txt' } | ForEach-Object { $_.FullName } })
 foreach ($p in $still) { if ($p -and (Test-Here $p) -and -not @($Left | Where-Object { $_.path -and (Test-In $_.path $p) }).Count) { Leave-Behind $p 'it is still there' $p } }
 # What stays, by name and place.
 foreach ($x in @($paths.studio, 'Pictures, videos, speech and music'), @($paths.chats, 'Your chats'), @($paths.data, 'The store behind your chats and gallery'), @($paths.code, 'Your Code projects'), @("$($paths.data)-try", 'A trial copy of your data'), @($ocData, 'Chats of OpenCode, the program behind Code, from your own account')) { if (Test-Folder $x[0]) { Note-Kept $x[1] $x[0] } }
+foreach ($x in $move) { if (Test-Here "$keep\$($x[1])") { Note-Kept $x[2] "$keep\$($x[1])" } }   # moved by a removal that stopped half way
+if (Test-Folder "$keep\models-kept") { Note-Kept 'Your models' "$keep\models-kept" }
 foreach ($p in $others) { if (Test-Here $p) { Note-Kept 'Not Northstar''s, so it was not touched' $p } }
 Finish 'look'
 
