@@ -8,9 +8,9 @@ use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Orderin
 
 /// What Northstar itself puts at the top of its Engine folder ($Ours in uninstall.ps1; a test holds the two together). Anything else
 /// there is somebody's own, and stays.
-const OURS: &[&str] = &["llama.cpp", "llama.cpp-vulkan", "sd", "audio", "clip", "cad", "search", "tools", "models", "image-models", "gw", "web", "config", "secrets", "logs", "archive", "agent", "energy", "skills", "code-home", "dl", "install", "manage", "gateway.ps1", "mode.ps1", "llm-config.ps1", "VERSION", "DEPLOYED.txt", "deploy.lock", "northstar.ico", "uninstalling.txt"];
+const OURS: &[&str] = &["llama.cpp", "llama.cpp-vulkan", "sd", "sd-vulkan", "audio", "clip", "cad", "search", "tools", "models", "image-models", "gw", "web", "config", "secrets", "logs", "archive", "agent", "energy", "skills", "code-home", "dl", "install", "manage", "before", "gateway.ps1", "mode.ps1", "llm-config.ps1", "VERSION", "THIRD-PARTY-NOTICES.md", "DEPLOYED.txt", "deploy.lock", "northstar.ico", "uninstalling.txt"];
 /// The programs among them.
-const ENGINES: &[&str] = &["llama.cpp", "llama.cpp-vulkan", "sd", "audio", "clip", "cad", "search", "tools"];
+const ENGINES: &[&str] = &["llama.cpp", "llama.cpp-vulkan", "sd", "sd-vulkan", "audio", "clip", "cad", "search", "tools"];
 /// How an update names what it keeps for a while (swap.rs).
 fn aside(end: &str) -> bool { end == "was" || end == "before" || end.strip_prefix("new-").is_some_and(|v| !v.is_empty()) || end.strip_prefix("bad").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) }
 fn ours(name: &str) -> bool {

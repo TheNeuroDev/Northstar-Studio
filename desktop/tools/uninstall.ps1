@@ -36,7 +36,7 @@ $Now = ''
 
 # What Northstar itself puts at the top of its engine folder. Anything else there is somebody's own and stays where it is
 # (mesh\ too: 3D models you set up yourself). engine-room\src\manage\uninstall.rs has the same list, and a test holds them together.
-$Ours = 'llama.cpp', 'llama.cpp-vulkan', 'sd', 'audio', 'clip', 'cad', 'search', 'tools', 'models', 'image-models', 'gw', 'web', 'config', 'secrets', 'logs', 'archive', 'agent', 'energy', 'skills', 'code-home', 'dl', 'install', 'manage', 'gateway.ps1', 'mode.ps1', 'llm-config.ps1', 'VERSION', 'DEPLOYED.txt', 'deploy.lock', 'northstar.ico', 'uninstalling.txt'
+$Ours = 'llama.cpp', 'llama.cpp-vulkan', 'sd', 'sd-vulkan', 'audio', 'clip', 'cad', 'search', 'tools', 'models', 'image-models', 'gw', 'web', 'config', 'secrets', 'logs', 'archive', 'agent', 'energy', 'skills', 'code-home', 'dl', 'install', 'manage', 'before', 'gateway.ps1', 'mode.ps1', 'llm-config.ps1', 'VERSION', 'THIRD-PARTY-NOTICES.md', 'DEPLOYED.txt', 'deploy.lock', 'northstar.ico', 'uninstalling.txt'
 function Test-Ours([string]$name) {
     if ($Ours -contains $name) { return $true }
     # An update keeps the version before beside the new one (engine-room\src\manage\swap.rs, scripts\engine-room.ps1).
