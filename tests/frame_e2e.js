@@ -21,7 +21,8 @@ async function part(name, dev, fn, { at = '#chat', set, look, was, broken, slow,
   if (dev.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }
   const ok = (n, c, got) => say(`${name}: ${n}`, c, got), t = {
     f, G: f.G, p, ctx, ok, old: () => p.frame({ name: 'northstar-inside' }),
-    open: async (hash = at) => { await p.goto(f.url + '/' + hash); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); },
+    open: async (hash = at) => { await p.goto(f.url + '/' + hash); await t.in(); },
+    in: async () => { await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await t.stands('.own > *'); },   // it is open, and a section of the frame's own has come in
     until: async (n, c, ms = 6000) => { let v; for (const end = Date.now() + ms; ;) { try { v = await c(); } catch (e) { v = null; } if (v) return ok(n, true); if (Date.now() > end) return ok(n, false, await t.where()); await wait(60); } },
     where: () => p.evaluate(() => ({ hash: location.hash, state: history.state, at: document.body.dataset.at, open: [...document.querySelectorAll('dialog[open]')].map(d => d.id), len: history.length })).catch(e => String(e)),
     stands: s => p.evaluate(s => Promise.all([...document.querySelectorAll(s)].flatMap(e => e.getAnimations()).map(a => a.finished.catch(() => {}))).then(() => {}), s),   // a window comes from its button: only then can it be measured

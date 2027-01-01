@@ -4,7 +4,7 @@
 const { part, run, wait, PHONE, WIDE, HALF } = require('./frame_e2e');
 const GB = 1e9, NEW = G => { G.manage = 'new'; }, on = { at: '#manage', set: NEW, look: { hints: false } }, with_ = f => ({ ...on, set: G => { NEW(G); f(G); } });
 const feat = (p, k) => p.locator(`.feat[data-key="${k}"]`), mod = (p, t) => p.locator('.model', { has: p.locator('.mrow-t > b', { hasText: t }) }), btn = (at, name) => at.getByRole('button', { name, exact: true });
-const ready = t => t.until('features and models are there', async () => await t.p.locator('.feat').count() === 6 && await t.p.locator('.model').count() > 4), sent = (G, what) => G.did.filter(d => d[0].endsWith(what)).map(d => d[1]);
+const ready = async t => { await t.until('features and models are there', async () => await t.p.locator('.feat').count() === 6 && await t.p.locator('.model').count() > 4); await t.in(); }, sent = (G, what) => G.did.filter(d => d[0].endsWith(what)).map(d => d[1]);
 const D = (id, name, state, o) => ({ id, name, feature: 'chat', use: [], state, bytes: 4 * GB, have: GB, speed: null, left: null, files: 1, file: 1, trying: null, why: '', code: '', can: [], asked: 1, changed: 1, ...o });
 
 const PARTS = {
