@@ -1,0 +1,27 @@
+# A throwaway try of Northstar's own window. Not part of Northstar, never merged, never shipped.
+# It has its own lock file so that engine-room's list of libraries stays as it is.
+[package]
+name = "northstar-shell-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "=0.56.1", default-features = false, features = ["os-webview"] }
+tao = "=0.35.3"
+http = "1"
+webview2-com = "=0.38.2"
+windows-core = "0.61"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+] }
+
+[profile.release]
+opt-level = 1
+debug = false
