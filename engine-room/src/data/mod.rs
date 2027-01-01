@@ -112,7 +112,7 @@ impl Places {
 
 pub struct Data {
     pub places: Places,
-    key: key::Key,
+    pub key: key::Key,
     db: Mutex<Connection>,
     /// What the person should know: a broken file that was replaced, a chat that can't be read.
     notices: Mutex<Vec<String>>,
@@ -201,7 +201,9 @@ fn up_to_date(c: &mut Connection) -> Res<()> {
 
 impl Data {
     /// Opens the store, or makes it. A database that is damaged is put aside, never deleted, and the newest good copy takes its place.
-    pub fn open(places: Places) -> Res<Data> {
+    pub fn open(places: Places) -> Res<Data> { Self::open_with(places, None) }
+    /// `key`: when a password opened it (login\wait.rs).
+    pub fn open_with(places: Places, key: Option<key::Key>) -> Res<Data> {
         at(&places.data, std::fs::create_dir_all(&places.data))?;
         let lock = places.data.join("in-use");
         let mine = at(&lock, File::options().create(true).truncate(false).write(true).open(&lock))?;
@@ -209,7 +211,7 @@ impl Data {
         let free = (0..60).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(50)); } mine.try_lock().is_ok() });
         if !free { return Err(Fault(format!("{} is in use by another Northstar", places.data.display()))); }
         let mut notices = Vec::new();
-        let key = key::get(&places)?; // a key that can't be opened now is no damage: nothing below is reached then
+        let key = match key { Some(k) => k, None => key::get(&places)? }; // a key that can't be opened now is no damage: nothing below is reached then
         let all = copies(&places)?;
         let good = |p: &Path| -> Result<Connection, Bad> {
             let c = connect(p, &key)?;

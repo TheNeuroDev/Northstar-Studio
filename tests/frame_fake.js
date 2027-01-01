@@ -55,7 +55,7 @@ exports.start = async (port = 0) => {
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
       if (G.noInside && u.searchParams.has('inside')) return send(200, TYPES.html, '<!doctype html><html lang="en" data-frame="new"><title>nothing</title></html>');
       const html = page(on && !u.searchParams.has('inside') && !u.searchParams.has('full') ? 'frame.html' : 'index.html', G.frame);
-      return send(200, TYPES.html, html, { 'content-security-policy': require('./csp').rule(html, q.headers.host) });
+      return send(200, TYPES.html, html, { 'cache-control': G.login && G.login.on ? 'no-store' : 'no-cache', 'content-security-policy': require('./csp').rule(html, q.headers.host) });
     }
     if (p === '/api/v1/live') {
       if (!G.live) return json({ error: 'not found' }, 404);

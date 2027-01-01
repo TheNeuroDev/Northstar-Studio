@@ -213,7 +213,8 @@ function allowedOrigin(req) {
 }
 const cors = o => o ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' } : {};
 
-let fails = 0, lockUntil = 0;
+// Wrong tries: each device's own, so nobody who tries in vain on another one keeps you out. At this PC all programs look the same to the gate.
+const tries = new Map(), whoTries = req => local(req) ? 'here' : `${req.headers.get('tailscale-user-login') || ''} ${(req.headers.get('x-forwarded-for') || '').split(',').pop().trim()}`.slice(0, 200);
 async function api(req, url) {
   const o = allowedOrigin(req), h = { ...cors(o), 'Cache-Control': 'no-store' };
   if (req.method === 'OPTIONS') return new Response(null, { status: o ? 204 : 403, headers: h });
@@ -224,15 +225,17 @@ async function api(req, url) {
     return new Response(null, { status: 204, headers: { ...h, 'Set-Cookie': `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secureFor(req)}` } });
   }
   if (url.pathname !== '/__northstar/signin') return new Response(null, { status: 404, headers: h });
-  if (Date.now() < lockUntil) return Response.json({ error: 'Too many tries. Wait a minute.' }, { status: 429, headers: h });
+  const w = whoTries(req), t0 = tries.get(w) || { n: 0, until: 0 };
+  if (Date.now() < t0.until) return Response.json({ error: 'Too many tries. Wait a minute.' }, { status: 429, headers: h });
   let body = {}; try { body = await req.json(); } catch {}
   const l = login(), ok = !!l.pass && same(String(body.username || ''), l.user) & same(String(body.password || ''), l.pass);
   if (!ok) {
-    if (++fails >= 5) { fails = 0; lockUntil = Date.now() + 60000; }
+    tries.delete(w); tries.set(w, t0.n >= 4 ? { n: 0, until: Date.now() + 60000 } : { n: t0.n + 1, until: 0 });
+    if (tries.size > 200) tries.delete(tries.keys().next().value);   // the oldest
     await Bun.sleep(400);
     return Response.json({ error: 'Wrong username or password.' }, { status: 401, headers: h });
   }
-  fails = 0;
+  tries.delete(w);
   const t = crypto.randomBytes(32).toString('hex');
   for (const [k, e] of sessions) if (e < Date.now()) sessions.delete(k);
   sessions.set(sha(t), Date.now() + MAX_AGE * 1000); save();
@@ -267,8 +270,8 @@ async function preloadSizes(html, enc) {
 function upstreamHeaders(req) {
   const h = new Headers(req.headers);
   h.set('authorization', basic()); h.set('accept-encoding', encodings(req));
-  // Keep Northstar's cookie away from OpenCode.
-  const c = (h.get('cookie') || '').split(/;\s*/).filter(x => x && !x.startsWith(COOKIE + '=')).join('; ');
+  // Keep Northstar's cookies away from OpenCode: this gate's own, and the one of Northstar's sign-in (a browser sends a cookie to every port).
+  const c = (h.get('cookie') || '').split(/;\s*/).filter(x => x && !x.startsWith(COOKIE + '=') && !/^(__Host-)?northstar-login=/.test(x)).join('; ');
   c ? h.set('cookie', c) : h.delete('cookie');
   h.delete('host');
   return h;

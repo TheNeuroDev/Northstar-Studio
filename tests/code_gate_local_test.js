@@ -17,10 +17,10 @@ if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm
 
 const KEY = crypto.randomBytes(16).toString('hex'), USER = 'tester', PASS = crypto.randomBytes(12).toString('hex');
 const TAILNET = 'northstar.test';
-let hits = [];   // what reached the fake OpenCode
+let cookies = [], hits = [];   // what reached the fake OpenCode
 const upstream = http.createServer((req, res) => {
   if (req.headers.authorization !== 'Basic ' + Buffer.from('opencode:' + KEY).toString('base64')) { res.writeHead(401); return res.end(); }
-  hits.push(req.method + ' ' + req.url);
+  hits.push(req.method + ' ' + req.url); cookies.push(req.headers.cookie || '');
   if (req.url.startsWith('/api/')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true}'); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end('<!doctype html><html><head><title>OpenCode</title></head><body>app</body></html>');
 });
@@ -123,6 +123,13 @@ const hreq = (port, p, { method = 'GET', headers = {}, body } = {}) => new Promi
       `allow-list: another account can't sign in, and the page can show why (${other.status}: ${oerr})`);
     const tagged = await signin({ ...as(''), origin: `https://${TAILNET}` });
     check(tagged.status === 403 && !tagged.headers['set-cookie'], `allow-list: a tagged device (no account) can't sign in (${tagged.status})`);
+    // OpenCode runs as the agent: it gets neither this gate's cookie nor the one of Northstar's sign-in, which a browser sends to every port.
+    cookies = []; await hreq(gatePort, '/api/session', { headers: { ...as('you@example.test'), cookie: `a=1; __Host-northstar-login=${'b'.repeat(64)}; ${ucookie}; northstar-login=${'c'.repeat(64)}; z=2` } });
+    check(cookies.join() === 'a=1; z=2', `OpenCode sees no sign-in of Northstar's (${cookies.join()})`);
+    // Wrong tries on one device keep only that one waiting.
+    const phone = (ip, pass) => signin({ ...as('you@example.test'), 'x-forwarded-for': ip, origin: `https://${TAILNET}` }, pass), tried = []; for (let i = 0; i < 6; i++) tried.push((await phone('198.51.100.7', 'wrong')).status);
+    check(tried.join() === '401,401,401,401,401,429', `five wrong tries, then that device waits (${tried})`);
+    check((await phone('198.51.100.8')).status === 204 && (await signin({ host: HOST, origin: PAGE })).status === 204 && (await phone('198.51.100.7')).status === 429, 'and nobody else does');
     hits = [];
     const stolen = await hreq(gatePort, '/api/session/ses_1/prompt', { method: 'POST', headers: { ...json, ...as('someone@example.test'), origin: `https://${TAILNET}:8443`, cookie: ucookie }, body: '{}' });
     const stolenPage = await hreq(gatePort, '/server/x/session/ses_1', { headers: { ...as('someone@example.test'), cookie: ucookie } });

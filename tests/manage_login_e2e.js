@@ -1,0 +1,65 @@
+// Manage > Sign-in (desktop\web\manage-login.js), wide and on a phone, against the made-up computer of tests\manage_fake\login.js, with the
+// browser's own made-up security key. The program itself: engine-room\tests\login.rs. The page before you are in: tests\login_page_test.js.
+//   node tests\manage_login_e2e.js [part ...] [--shots]     parts: on keys devices after files far
+const { part, wait, run, PHONE, WIDE } = require('./frame_e2e');
+const SIZES = [['wide', WIDE], ['phone', PHONE]], WORD = 'seven blue herons';
+const DEVICE = (id, more = {}) => ({ id, name: 'iPhone, Safari', where: 'Over Tailscale', how: 'password', made: Date.now() - 9e8, used: Date.now() - 864e5, this: false, ...more });
+const at = (name, dev, fn, host) => part(name, dev, async t => {
+  if (host) await t.p.goto(t.f.url.replace('127.0.0.1', host) + '/#manage');   // a passkey needs a name
+  const S = t.p.locator('#mg-login'), box = t.p.locator('#signin'); await t.p.waitForSelector('#mg-login .choice-row button'); await S.scrollIntoViewIfNeeded();
+  // A made-up security key: it says yes to every question.
+  const cdp = await t.ctx.newCDPSession(t.p); await cdp.send('WebAuthn.enable'); await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
+  const pick = k => S.locator(`.choice-row [data-k="${k}"]`), pressed = k => pick(k).getAttribute('aria-pressed').then(v => v === 'true');
+  const fits = async n => t.ok(`${n}: nothing sticks out, and what you press is big enough`, ...await t.p.evaluate(() => { const l = [document.querySelector('#mg-login'), document.querySelector('#signin[open]')].filter(Boolean), small = l.flatMap(s => [...s.querySelectorAll('button, input:not(.sr-only)')]).filter(b => b.checkVisibility()).map(b => { const r = b.getBoundingClientRect(); return [b.textContent.slice(0, 30) || b.type, Math.round(r.width), Math.round(r.height + (b.classList.contains('small') ? 12 : 0))]; }).filter(b => b[1] < 43 || b[2] < 43); return [!small.length && l.every(s => s.scrollWidth <= s.clientWidth + 1), small]; }));
+  await fn({ ...t, S, box, pick, pressed, fits, L: t.G.login, posted: w => t.G.did.filter(d => d[0].endsWith('/login/' + w)).map(d => d[1]) });
+}, { at: '#manage', locale: 'en-US', set: G => { G.manage = 'new'; } });
+const PARTS = {
+  async on() {
+    for (const [sz, dev] of SIZES) await at('turning it on, ' + sz, dev, async ({ p, S, box, L, ok, until, pick, pressed, fits, posted, shot }) => {
+      ok('it is off, and says what that means', await pressed('none') && /anyone at this computer/.test(await S.innerText()) && !(await S.locator('text=Lock now').count())); await fits('off'); await shot('login-off');
+      await pick('password').click(); await box.waitFor(); await fits('a password'); ok('nothing asks for an old one', await box.locator('[autocomplete="current-password"]').count() === 0 && await box.locator('[autocomplete="new-password"]').count() === 1);
+      await box.locator('input[type="password"]').fill('short'); await box.locator('text=Turn it on').click(); await until('too short: it says so, and nothing is sent', async () => /at least 8/.test(await box.innerText()) && !posted('password').length);
+      await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Turn it on').click(); await until('it is on', () => pressed('password')); ok('sent once', posted('password').length === 1 && L.word === WORD);
+      await until('this browser is in the list, and can\'t sign itself out there', async () => /Windows, Edge/.test(await S.innerText()) && !(await S.locator('text=/^Sign out$/').count())); await wait(300); await fits('on'); await shot('login-on');
+      await pick('none').click(); await box.waitFor(); await box.locator('input[type="password"]').fill('something else'); await box.locator('text=Turn it off').click(); await until('off asks for the password, and a wrong one changes nothing', async () => /isn't right/.test(await box.innerText()) && L.on);
+      await p.keyboard.press('Escape'); await until('Esc: it stays on', async () => await pressed('password') && !(await box.isVisible()));
+      await pick('none').click(); await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Turn it off').click(); await until('the right one turns it off', () => pressed('none')); await until('and the rest is gone', async () => !(await S.locator('text=Lock now').count()));
+    });
+  },
+  async keys() {
+    await at('passkeys', WIDE, async ({ S, box, L, ok, until, pick, pressed, posted, shot }) => {
+      await pick('passkey').click(); await box.waitFor(); ok('a password comes first', /A password comes first/.test(await box.innerText()));
+      await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Turn it on').click(); await until('then the passkey, with the password as a proof', async () => await box.locator('text=Make a passkey').isVisible());
+      await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Make a passkey').click(); await until('it is there', async () => await pressed('passkey') && L.keys.length === 1); await wait(300); await shot('login-passkey');
+      const a = posted('add')[0]; ok('what the browser said is passed on whole', a.passkey.id && a.passkey.client && a.passkey.attestation && JSON.parse(Buffer.from(a.passkey.client, 'base64url')).type === 'webauthn.create', a);
+      ok('one per address, so no more is offered here', !(await S.locator('text=Add a passkey for this address').isVisible()));
+      await S.locator('text=Change').click(); await box.locator('[autocomplete="new-password"]').fill('another sentence'); await box.locator('text=Use a passkey instead').click(); await until('the passkey proves it is you', () => L.word === 'another sentence'); ok('with a signature', !!posted('password').at(-1).proof.passkey.signature);
+      await S.locator('text=/^Remove$/').click(); await box.locator('text=Use a passkey').click(); await until('removed', async () => await pressed('password') && !L.keys.length);
+    }, 'localhost');
+    await at('at a number', WIDE, async ({ S, L, until, pick }) => { L.address = { name: null, open: 'http://localhost:1240' }; L.recovery = 'checked'; await S.page().reload(); await S.page().waitForSelector('#mg-login .choice-row button'); await pick('passkey').click(); await until('it says where to go', async () => /http:\/\/localhost:1240/.test(await S.innerText())); });
+  },
+  async devices() {
+    for (const [sz, dev] of SIZES) await at('devices, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted }) => {
+      Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { name: 'Windows, Edge', this: true }), DEVICE('bbbb000011112222'), DEVICE('cccc000011112222', { name: 'iPad, Safari' })] }); await p.reload(); await until('all three', () => S.locator('text=iPad, Safari').isVisible()); await fits('devices');
+      await S.locator('[aria-label="Sign out iPad, Safari"]').click(); await until('one is signed out, the others stay', async () => !(await S.locator('text=iPad, Safari').count()) && await S.locator('text=iPhone, Safari').isVisible()); ok('that one', posted('device')[0].id === 'cccc000011112222'); ok('how the phone gets its own passkey', /sign in once with your password/.test(await S.innerText()));
+      await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' })); await S.locator('text=Lock now').click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23manage') && L.locked === 'this');
+    });
+  },
+  async after() {
+    for (const [sz, dev] of SIZES) await at('locks by itself, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted, shot }) => {
+      Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { this: true })] }); await p.reload(); const b = m => S.locator(`[data-m="${m}"]`); await until('it starts at Never', async () => await b(0).getAttribute('aria-pressed') === 'true' && (await S.locator('[data-m]').allInnerTexts()).join() === 'Never,5 minutes,15 minutes,1 hour,4 hours');
+      await fits('the times'); await b(15).click(); await until('15 minutes, and it says what that means', async () => await b(15).getAttribute('aria-pressed') === 'true' && L.after === 15 && /Without a touch, a key or the mouse/.test(await S.innerText())); await shot('login-after');
+      await b(15).click(); await b(0).click(); await until('and back', () => L.after === 0); ok('pressing what is on asks nothing', posted('after').map(x => x.minutes).join() === '15,0', posted('after'));
+    });
+  },
+  async files() {
+    await at('files', WIDE, async ({ p, S, box, L, ok, until, posted }) => {
+      const sw = S.locator('[role="switch"]'); Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { this: true })] }); await p.reload(); await until('not without a recovery code, and it says so', async () => await sw.isDisabled() && /recovery code first/.test(await S.innerText()));
+      L.recovery = 'checked'; L.files = { on: false, can: true, why: '' }; await p.reload(); await until('now it can', () => sw.isEnabled()); await sw.click(); await box.waitFor(); ok('it says what a forgotten password means', /only your recovery code opens them/.test(await box.innerText()));
+      await p.keyboard.press('Escape'); await until('called off: the switch goes back', async () => await sw.getAttribute('aria-checked') === 'false' && !posted('files').length);
+      await sw.click(); await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Lock them').click(); await until('on', async () => await sw.getAttribute('aria-checked') === 'true' && L.files.on);
+    });
+  },
+  async far() { await part('somebody else\'s account', WIDE, async ({ p, ok }) => { await p.waitForSelector('#mg-login', { state: 'attached' }); await wait(500); ok('it is not theirs to see', !(await p.locator('#mg-login').isVisible())); }, { at: '#manage', set: G => { G.manage = 'new'; G.m.own = false; } }); },
+};
+if (require.main === module) run(PARTS);

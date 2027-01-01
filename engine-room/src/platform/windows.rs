@@ -332,6 +332,17 @@ impl Awake {
 }
 impl Drop for Awake { fn drop(&mut self) { unsafe { let _ = PowerClearRequest(self.0.0, PowerRequestSystemRequired); } } }
 
+/// A folder that only this account, administrators and Windows itself may open from now on, with all that is in it. A folder at the top of a
+/// drive lets every account of the computer change what lies in it.
+pub fn only_mine(d: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let me = own_user().ok_or("this account has no name")?;
+    let exe = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("System32").join("icacls.exe");
+    let mut c = std::process::Command::new(exe);
+    c.arg(d).args(["/inheritance:r", "/grant:r", &format!("*{me}:(OI)(CI)F"), "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q"]).creation_flags(0x0800_0000);
+    let o = c.output().map_err(|e| e.to_string())?;
+    if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+}
 pub fn hide(c: &mut tokio::process::Command) { c.creation_flags(0x0800_0000); } // CREATE_NO_WINDOW
 pub fn wait_for_end(pid: u32) {
     if let Ok(h) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } { let h = Owned(h); unsafe { WaitForSingleObject(h.0, INFINITE); } }

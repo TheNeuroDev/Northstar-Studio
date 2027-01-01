@@ -5,21 +5,27 @@
 //!   Data\backups\northstar.key    the same file once more: without the key nothing in here can ever be read again
 //!
 //! A lock is one of the system's own (platform\keep.rs: nobody types anything at a start) or the recovery code, a paper key for the
-//! day when Windows was reset or the folder lies on another computer. A password or a passkey can be one more lock for the same key:
-//! a lock of a kind that this version doesn't know is kept as it is.
+//! day when Windows was reset or the folder lies on another computer. A lock of a kind that this version doesn't know is kept as it is.
+//!
+//! "Password locks files too" (login\): then your password is a lock, and the system's own are gone, so nobody reads anything after a start
+//! before it was typed. The file says so itself ("closed"), and the paper stays the other way in. Turning it on and off writes the new lock,
+//! opens the key with it from the disk, and only then takes the old ones away: whenever it is cut off, something still opens it.
 //!
 //! No key is ever made while a database, or a copy of one, lies there without its key: that would only hide what is lost.
 //! A key that can't be opened is no damage. The database stays where it is, untouched, until it can.
 use super::{Fault, Places, Res, at, chats::write_whole, copies, list, now, read_file};
-use crate::{log, platform::keep::KEEPERS, seal};
+use crate::{log, login::password::Way, platform::keep::KEEPERS, seal};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use serde_json::{Value, json};
-use std::{fs::File, io::Read, path::{Path, PathBuf}};
+use std::{fs::File, io::Read, path::{Path, PathBuf}, sync::Mutex};
 
 const NAME: &str = "northstar.key";
 const RECOVERY: &str = "recovery";
 /// How a message begins when the key is there and can't be opened now.
 const LOCKED: &str = "The store is locked. ";
+const PASSWORD: &str = "password";
+/// Whatever opens the key with nobody there, on any system: this folder may have come from another one.
+const BY_ITSELF: [&str; 4] = ["windows", "chip", "keychain", "none"];
 /// No I, L, O or U: they look like 1, 0 and V.
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -28,13 +34,15 @@ pub fn is_slip(f: &Fault) -> bool { f.0.starts_with(SLIP) }
 const SLIP: &str = "That can't be the code";
 pub fn is_locked(f: &Fault) -> bool { f.0.starts_with(LOCKED) }
 
-pub struct Key { raw: [u8; 32], database: [u8; 32], files: [u8; 32], names: [u8; 32], id: [u8; 16] }
+pub struct Key { raw: [u8; 32], database: [u8; 32], files: [u8; 32], names: [u8; 32], id: [u8; 16],
+    /// The key file as it is while only the password opens it: if it vanishes, it can't be made again without that password.
+    closed: Mutex<Option<Value>> }
 impl Key {
     fn new(raw: [u8; 32]) -> Res<Key> {
         let of = |what: &str| seal::derive(&raw, what.as_bytes()).map_err(Fault);
         let mut id = [0u8; 16];
         for (i, b) in id.iter_mut().zip(of("id")?) { *i = b; }
-        Ok(Key { database: of("database")?, files: of("files")?, names: of("names")?, id, raw })
+        Ok(Key { database: of("database")?, files: of("files")?, names: of("names")?, id, raw, closed: Mutex::default() })
     }
     /// The first thing said on every connection. The database's first 16 bytes are the key's own mark: they tell whose database it is
     /// without opening it, and nothing else.
@@ -87,6 +95,11 @@ fn sealed(l: &Value) -> Option<Vec<u8>> { B64.decode(l.get("sealed")?.as_str()?)
 /// The key that a lock gave, when it is the one this file is about.
 fn right(v: &Value, b: Vec<u8>) -> Option<Key> { Key::new(b.try_into().ok()?).ok().filter(|k| v.get("id").and_then(Value::as_str) == Some(&hex(&k.id))) }
 
+fn is_shut(v: &Value) -> bool { v.get("closed") == Some(&Value::Bool(true)) }
+/// Does only the password (or the paper) open it? When the two files don't agree the change was cut off, and the open one counts.
+fn shut(l: &[Value]) -> bool { let mut same = l.iter().filter(|v| v.get("id") == l.first().and_then(|f| f.get("id"))).peekable(); same.peek().is_some() && same.all(is_shut) }
+pub fn closed(p: &Places) -> Res<bool> { Ok(shut(&files(p)?)) }
+
 /// With the system's own locks. The words: why each one didn't open.
 fn by_system(v: &Value) -> Result<Key, String> {
     let mut why = Vec::new();
@@ -95,10 +108,18 @@ fn by_system(v: &Value) -> Result<Key, String> {
     } }
     Err(if why.is_empty() { "there is no lock of this system".into() } else { why.join("; ") })
 }
+#[cfg(test)]
+thread_local! { /// How many key files are still written.
+    pub static CUT: std::cell::Cell<i32> = const { std::cell::Cell::new(i32::MAX) }; }
 /// Writes both key files, and reads each one back. The first is good before the second is touched.
 fn write(p: &Places, v: &Value) -> Res<()> {
     let b = serde_json::to_vec_pretty(v).map_err(|e| Fault(e.to_string()))?;
-    for f in both(p) { write_whole(&f, &b)?; if read_file(&f)?.as_deref() != Some(&b) { return Err(Fault(format!("{} was not written as it should be", f.display()))); } }
+    for f in both(p) {
+        #[cfg(test)]
+        if CUT.with(|c| { c.set(c.get() - 1); c.get() < 0 }) { return Err(Fault("cut off".into())); } // the light goes out before this file
+        write_whole(&f, &b)?;
+        if read_file(&f)?.as_deref() != Some(&b) { return Err(Fault(format!("{} was not written as it should be", f.display()))); }
+    }
     Ok(())
 }
 /// A lock of each kind that the system can give now and that doesn't open the key yet. Each one is tried before it counts. The kinds
@@ -136,6 +157,7 @@ pub fn get(p: &Places) -> Res<Key> {
         }
         return new(p);
     };
+    if shut(&l) { return Err(Fault("The store is locked with your password. Start Northstar and type it there. If you forgot it, your recovery code opens the store: northstar data recover".into())); }
     // Either file will do: the locks in one of them can be broken although it can be read.
     let mut why = None;
     let open = l.iter().filter(|v| v.get("id") == first.get("id")).find_map(|v| match by_system(v) { Ok(k) => Some((v, k)), Err(e) => { why.get_or_insert(e); None } });
@@ -143,6 +165,7 @@ pub fn get(p: &Places) -> Res<Key> {
         // The file that can't be opened may be the newer one: a recovery code that only it knows is not lost.
         let mut v = v.clone();
         if v != *first && let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { for x in locks(first).iter().filter(|x| kind(x) == RECOVERY) { if !l.contains(x) { l.push(x.clone()); } } }
+        open_up(&mut v); // a password that was about to become the only way in, and didn't
         (v, k)
     }).ok_or_else(|| why.unwrap_or_default()).map_err(|e| Fault(format!("{LOCKED}Its key can't be opened by this account right now ({e}). Before you have signed in to this computer that is normal on one without a security chip: Northstar opens it by itself after that. On another computer, or after Windows was reset, your recovery code opens it: northstar data recover")))?;
     let b = serde_json::to_vec_pretty(&v).map_err(|e| Fault(e.to_string()))?;
@@ -171,14 +194,21 @@ pub fn upkeep(p: &Places, k: &Key, signed_in: bool) -> Res<Vec<String>> {
     let _one = alone(p)?;
     let Some(mut v) = files(p)?.into_iter().next() else {
         // The key is still open here: it is written again, unless the database is another one by now.
+        if let Some(v) = k.closed.lock().ok().and_then(|c| c.clone()).filter(|_| whose(k, &p.db()).is_ok_and(|w| w == Whose::Ours)) {
+            write(p, &v)?;
+            return Ok(vec!["The key file of the store was gone from the disk. Northstar wrote it again as it was, and nothing is lost.".into()]);
+        }
         let mut v = blank(k);
         if whose(k, &p.db())? != Whose::Ours || lock_here(&mut v, k, signed_in).is_empty() { return Ok(vec!["The key file of the store is gone from the disk. Northstar has the key open and works on. Restart it only after a copy of northstar.key is back in its place.".into()]); }
         write(p, &v)?;
         return Ok(vec!["The key file of the store was gone from the disk. Northstar wrote it again, and nothing is lost. The recovery code on your paper no longer opens the store on this computer, only copies of its folder that were made before now: make a new recovery code, then a new copy, then throw the old paper away.".into()]);
     };
     if right(&v, k.raw.to_vec()).is_none() { return Ok(Vec::new()); }
+    if closed(p)? { if let Ok(mut c) = k.closed.lock() { *c = Some(v); } return Ok(Vec::new()); } // nothing may open it by itself
+    let half = is_shut(&v); // the other file is open: closing it was cut off
+    if half { open_up(&mut v); }
     let new = lock_here(&mut v, k, signed_in);
-    if !new.is_empty() { write(p, &v)?; }
+    if half || !new.is_empty() { write(p, &v)?; }
     Ok(new.iter().filter(|(_, had)| *had).map(|(kind, _)| match *kind {
         "chip" => "The computer's security chip no longer had Northstar's key: it was cleared, updated or replaced. It has it again. Nothing is lost.",
         "windows" => "Windows could no longer open Northstar's key for your account, as after a new password from an administrator. It has it again. Nothing is lost.",
@@ -194,7 +224,7 @@ pub fn ways(p: &Places) -> Res<Vec<(&'static str, String)>> {
         let mut why = "no (it has no such lock yet)".to_string(); // only looking: nothing is made for this
         for l in locks(v).iter().filter(|l| kind(l) == s.kind).take(s.keep) { match (s.open)(&sealed(l).unwrap_or_default()) { Ok(b) if right(v, b.clone()).is_some() => { why = "yes".into(); break; } Ok(_) => {} Err(e) => why = format!("no ({e})") } }
         (s.kind, why)
-    }).collect())
+    }).chain(closed(p)?.then(|| ("your password", "yes, once it was typed".to_string()))).collect())
 }
 /// "none", "unchecked" (made, and never typed back) or "checked".
 pub fn recovery(p: &Places) -> Res<&'static str> {
@@ -279,6 +309,7 @@ pub fn recover(p: &Places, code: &str) -> Res<bool> {
         let Some((k, _)) = by_code(&v, &c)? else { continue };
         if p.db().exists() && whose(&k, &p.db())? == Whose::Other { return Err(Fault("The code is right for this key file, but the database beside it was made with another key. Nothing was changed.".into())); }
         if by_system(&v).is_err() && lock_here(&mut v, &k, true).is_empty() { return Err(Fault("The code is right, but this computer can't keep a key for your account right now. Sign in and try again.".into())); }
+        open_up(&mut v);
         write(p, &v)?;
         return Ok(true);
     }
@@ -309,3 +340,84 @@ pub fn by_paper(p: &Places, code: &str) -> Res<Option<Key>> {
 }
 impl Key { /// The mark at the beginning of the database: whose it is.
     pub fn mark(&self) -> String { hex(&self.id) } }
+/// Is this the paper that belongs to this store? Only looks.
+pub fn knows_code(p: &Places, code: &str) -> Res<bool> { let c = read_code(code)?; for v in files(p)? { if by_code(&v, &c)?.is_some() { return Ok(true); } } Ok(false) }
+
+/// The password is no lock any more.
+fn open_up(v: &mut Value) {
+    if let Some(o) = v.as_object_mut() { o.remove("closed"); }
+    if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { l.retain(|l| kind(l) != PASSWORD); }
+}
+fn by_lock(v: &Value, l: &Value, with: &[u8; 32]) -> Option<Key> { right(v, seal::open(with, PASSWORD, &sealed(l)?)?) }
+/// The key, opened with the password after a start. What came of the work on it goes along: the sign-in checks the same password.
+/// There can be two such locks when a new password was cut off. The one that was typed counts from now on.
+pub fn by_password(p: &Places, password: &str) -> Res<Option<(Key, Way, crate::login::password::Root)>> {
+    let _one = alone(p)?;
+    let mut done: Vec<(Way, crate::login::password::Root)> = Vec::new(); // both files have the same ones: no work is done twice
+    for mut v in files(p)? {
+        for l in locks(&v).iter().filter(|l| kind(l) == PASSWORD).cloned().collect::<Vec<_>>() {
+            let Some(way) = Way::read(&l) else { continue };
+            let root = match done.iter().position(|(w, _)| *w == way) { Some(i) => done.swap_remove(i).1, None => way.work(password).map_err(Fault)? };
+            let Some(k) = by_lock(&v, &l, &root.files().map_err(Fault)?) else { done.push((way, root)); continue };
+            if let Some(a) = v.get_mut("locks").and_then(Value::as_array_mut) { a.retain(|x| kind(x) != PASSWORD || *x == l); }
+            let b = serde_json::to_vec_pretty(&v).map_err(|e| Fault(e.to_string()))?;
+            if !both(p).iter().all(|f| read_file(f).ok().flatten().as_deref() == Some(&b)) && let Err(e) = write(p, &v) { log::line(&format!("the two key files are not the same yet: {e}")); }
+            if let Ok(mut c) = k.closed.lock() { *c = Some(v); }
+            return Ok(Some((k, way, root)));
+        }
+    }
+    Ok(None)
+}
+/// The key file that is open here, for a change of its locks.
+fn mine(p: &Places, k: &Key) -> Res<Value> { files(p)?.into_iter().find(|v| right(v, k.raw.to_vec()).is_some()).ok_or_else(|| Fault("The key file on the disk is not the one of this store.".into())) }
+/// One more lock: this password. Both files are read again and opened with it before anything else happens.
+fn add(p: &Places, k: &Key, way: &Way, with: &[u8; 32]) -> Res<Value> {
+    let mut v = mine(p, k)?;
+    let mut new = way.write();
+    if let Some(o) = new.as_object_mut() { o.insert("kind".into(), PASSWORD.into()); o.insert("made".into(), now().into()); o.insert("sealed".into(), B64.encode(seal::seal(with, PASSWORD, &k.raw).map_err(Fault)?).into()); }
+    if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { l.push(new.clone()); }
+    write(p, &v)?;
+    for f in both(p) {
+        let read = read_file(&f)?.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        if !read.is_some_and(|v| locks(&v).contains(&new) && by_lock(&v, &new, with).is_some_and(|n| n.raw == k.raw)) { return Err(Fault(format!("{} does not open with the password. Nothing was changed.", f.display()))); }
+    }
+    Ok(v)
+}
+/// From now on only this password and the paper open the store. Not without a paper that was checked.
+pub fn close(p: &Places, k: &Key, way: &Way, with: &[u8; 32]) -> Res<()> {
+    if recovery(p)? != "checked" { return Err(Fault("Make a recovery code first, and type it in once.".into())); }
+    let _one = alone(p)?;
+    let before = mine(p, k)?;
+    let mut v = add(p, k, way, with)?;
+    if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { l.retain(|l| !BY_ITSELF.contains(&kind(l)) && (kind(l) != PASSWORD || Way::read(l).as_ref() == Some(way))); }
+    if let Some(o) = v.as_object_mut() { o.insert("closed".into(), true.into()); }
+    if let Err(e) = write(p, &v) { let _ = write(p, &before); return Err(e); }
+    if let Ok(mut c) = k.closed.lock() { *c = Some(v); }
+    Ok(())
+}
+/// A new password for a store that is closed: both open it until `only` says that the new one is kept everywhere.
+pub fn also(p: &Places, k: &Key, way: &Way, with: &[u8; 32]) -> Res<()> { let _one = alone(p)?; add(p, k, way, with).map(|v| { if let Ok(mut c) = k.closed.lock() { *c = Some(v); } }) }
+pub fn only(p: &Places, k: &Key, way: &Way) -> Res<()> {
+    let _one = alone(p)?;
+    let mut v = mine(p, k)?;
+    if !locks(&v).iter().any(|l| Way::read(l).as_ref() == Some(way)) { return Err(Fault("The new password is no lock of the store.".into())); }
+    if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { l.retain(|l| kind(l) != PASSWORD || Way::read(l).as_ref() == Some(way)); }
+    write(p, &v)?;
+    if let Ok(mut c) = k.closed.lock() { *c = Some(v); }
+    Ok(())
+}
+/// The system opens the store by itself again. It stays closed when the system can't keep a key right now.
+pub fn reopen(p: &Places, k: &Key) -> Res<()> {
+    let _one = alone(p)?;
+    let mut v = mine(p, k)?;
+    if lock_here(&mut v, k, true).is_empty() && by_system(&v).is_err() { return Err(Fault("This computer can't keep a key for your account right now. Sign in to Windows and try again. Your files are still locked with your password.".into())); }
+    open_up(&mut v);
+    write(p, &v)?;
+    if let Ok(mut c) = k.closed.lock() { *c = None; }
+    Ok(())
+}
+/// The chats, notes and lists that lie readable beside the store until 1.0 is out: while they do, no lock on the store keeps anybody from reading them.
+pub fn readable(p: &Places) -> bool {
+    let has = |d: &Path, want: &dyn Fn(&str) -> bool| list(d).map_or(true, |l| l.iter().any(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(want)));
+    has(&p.chats, &|n| (n.starts_with("c_") && n.ends_with(".json")) || n == "memory.json") || has(&p.studio, &|n| n.starts_with("gallery") && n.contains(".jsonl")) || has(&p.data.join("before"), &|_| true)
+}

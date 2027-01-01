@@ -219,7 +219,7 @@ impl Work {
         if let (Some(p), Some(v)) = (&self.places, self.j.get("store").and_then(Value::as_u64)) && let Err(e) = data::put_version_back(p, v as usize) { log::line(&format!("the store: {e}")); }
         northstar(&self.root, true)?;
         let says = word(&self.j, "says").to_string();
-        match well(self.port, &says) {
+        match well(&self.root, self.port, &says) {
             Ok(()) => { clean(&self.root); self.over("back", "It didn't work here, so the version from before is back.", why); }
             Err(t) => self.over("failed", "It didn't work here. The version from before is back in its place, but Northstar doesn't answer as it should. Restart the computer.", &format!("{why}\n{t}")),
         }
@@ -245,7 +245,7 @@ impl Work {
         }
         if let Err(t) = northstar(&self.root, false) { let _ = northstar(&self.root, true); clean(&self.root); return self.over("failed", "Northstar could not be stopped, so nothing was changed.", &t); }
         if let Err(t) = self.copy() { let _ = northstar(&self.root, true); clean(&self.root); return self.over("failed", "The version that is in use could not be kept, so nothing was changed.", &t); }
-        let r = self.put_in().and_then(|()| self.step("trying")).and_then(|()| northstar(&self.root, true)).and_then(|()| well(self.port, word(&self.j, "expect")));
+        let r = self.put_in().and_then(|()| self.step("trying")).and_then(|()| northstar(&self.root, true)).and_then(|()| well(&self.root, self.port, word(&self.j, "expect")));
         match r {
             Ok(()) => { let _ = self.step("good"); let r = self.tidy(); self.over("done", "", &r.err().unwrap_or_default()); }
             Err(t) => if let Err(b) = self.put_back(&t) { self.over("failed", "It didn't work here, and the version from before could not be put back. Run Northstar's install line again: it keeps everything of yours.", &format!("{t}\n{b}")); },
@@ -253,14 +253,15 @@ impl Work {
     }
 }
 /// Is it that version, does it say how it stands, and does the page come? Twice, some seconds apart: one that falls over again and again isn't well.
-fn well(port: u16, expect: &str) -> Told<()> {
+fn well(root: &Path, port: u16, expect: &str) -> Told<()> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     rt.block_on(async {
         use http_body_util::{BodyExt, Limited};
         let c: hyper_util::client::legacy::Client<_, axum::body::Body> = hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new()).pool_max_idle_per_host(0).build_http();
         let get = async |path: &str| -> Told<String> {
-            let u = format!("http://127.0.0.1:{port}{path}").parse().map_err(|_| "address")?;
-            let r = tokio::time::timeout(Duration::from_secs(15), c.get(u)).await.map_err(|_| format!("{path} doesn't answer"))?.map_err(|e| format!("{path}: {}", crate::fetch::net::chain(&e)))?;
+            let mut q = axum::http::Request::get(format!("http://127.0.0.1:{port}{path}"));
+            if let Some((k, v)) = crate::login::program_word(root) { q = q.header(k, v); } // with the sign-in on. Another one at each start
+            let r = tokio::time::timeout(Duration::from_secs(15), c.request(q.body(axum::body::Body::empty()).map_err(|_| "address")?)).await.map_err(|_| format!("{path} doesn't answer"))?.map_err(|e| format!("{path}: {}", crate::fetch::net::chain(&e)))?;
             let code = r.status();
             let b = tokio::time::timeout(Duration::from_secs(15), Limited::new(r.into_body(), 8 << 20).collect()).await.map_err(|_| format!("{path} doesn't come to an end"))?.map_err(|e| e.to_string())?.to_bytes();
             if code.is_success() { Ok(String::from_utf8_lossy(&b).into_owned()) } else { Err(format!("{path} answers {code}")) }
@@ -270,6 +271,8 @@ fn well(port: u16, expect: &str) -> Told<()> {
             let t = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
             let says = format!("{} ({})", t("version"), t("commit"));
             if says != expect { return Err(format!("it says that it is {says}, not {expect}")); }
+            // "Password locks files too": the rest of it starts only when somebody typed the password. It can't be asked for more until then.
+            if v.get("locked") == Some(&Value::Bool(true)) { return if get("/login").await?.contains("id=\"password\"") { Ok(()) } else { Err("the sign-in page is not whole".into()) }; }
             serde_json::from_str::<Value>(&get("/gw/status").await?).ok().filter(|s| s.get("engine").is_some()).ok_or("/gw/status doesn't say how it stands")?;
             if !get("/").await?.contains("window.NORTHSTAR_UI") { return Err("the page is not whole".into()); }
             Ok(())

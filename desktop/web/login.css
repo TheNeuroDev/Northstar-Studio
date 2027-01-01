@@ -1,0 +1,28 @@
+/* Northstar's sign-in page. The colors and the star field come from look.css, which the program puts before this. Everything starts at a
+   fixed height from the top, and what comes later comes below it, so nothing moves under your finger. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; }
+html { background: var(--bg, #07070a); color: var(--text, #f4f1ec); font: 400 1rem/1.45 var(--sans, system-ui, sans-serif); -webkit-text-size-adjust: 100%; }
+body { min-height: 100dvh; }
+main { position: relative; z-index: 1; width: min(23rem, 100%); margin: 0 auto; padding: calc(max(12dvh, 24px) + env(safe-area-inset-top, 0px)) 20px calc(32px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 12px; }
+.star { width: 44px; height: 44px; justify-self: center; fill: var(--rose, #ff5d8f); filter: drop-shadow(0 0 14px color-mix(in srgb, var(--rose, #ff5d8f) 60%, transparent)); }
+h1 { font-size: 1.5rem; font-weight: 680; letter-spacing: -.03em; line-height: 1.2; text-align: center; }
+#about { min-height: 1.45em; text-align: center; color: var(--muted, #a19daa); }
+#ways, #lost { transition: opacity .18s; } main:not(.ready) :is(#ways, #lost) { opacity: 0; visibility: hidden; }
+#ways, #offer, form, #help { display: grid; gap: 12px; } [hidden] { display: none !important; }
+label { font-weight: 600; font-size: .875rem; margin-bottom: -4px; }
+.field { position: relative; display: block; }
+input:not(.unseen) { width: 100%; height: 3rem; padding: 0 14px; border: 1px solid var(--line-2, rgba(255,255,255,.13)); border-radius: 14px; background: var(--panel-2, #14141c); color: inherit; font: inherit; }
+.field input { padding-right: 4.75rem; }
+.unseen { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+#code { font-family: var(--mono, ui-monospace, Consolas, monospace); }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; border-radius: 14px; min-height: 2.75rem; }
+.go { height: 3rem; font-weight: 650; background: #ece8f2; color: #17131d; } .go.second { background: var(--surface-3, rgba(255,255,255,.1)); color: inherit; }
+button:disabled { opacity: .55; cursor: default; }
+.show { position: absolute; right: 2px; top: 2px; padding: 0 14px; font-size: .875rem; color: var(--muted, #a19daa); }
+.plain { justify-self: center; padding: 0 16px; font-size: .875rem; color: var(--muted, #a19daa); text-decoration: underline; text-underline-offset: 3px; }
+#says { min-height: 2.9em; text-align: center; } #says.bad { color: color-mix(in srgb, var(--bad, #f87171), #fff 35%); }
+#how { font-size: .875rem; color: var(--muted, #a19daa); } #how code { display: block; margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.35); color: var(--text, #f4f1ec); font: .8125rem/1.5 var(--mono, ui-monospace, Consolas, monospace); overflow-wrap: anywhere; user-select: all; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid color-mix(in oklab, var(--rose, #ff5d8f), #fff 35%); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (forced-colors: active) { .go, input:not(.unseen) { border: 1px solid ButtonText; } }
