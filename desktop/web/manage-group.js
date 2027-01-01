@@ -27,12 +27,13 @@ export function uses(used) {
   const at = u => (USES.indexOf(u) + 1 || 99); return [...l].sort((a, b) => at(a) - at(b));
 }
 
-// What a model takes besides text, by the files that are here: one for images, one for sound, or one for both. Video only when the model says it.
-const takes = (m, eyes) => { const image = eyes.some(e => e.images !== false); return { image, video: image && m.video === true, sound: eyes.some(e => e.sound === true) }; };
-// Censored or not (true, false, or null for not known): of a picture model the files that draw say it. One uncensored file is enough.
-// The files that carry a label of your own, or could: none when the program knows it from the files themselves.
-const mine = l => { const s = l.filter(f => f.label); return s.some(f => f.label === 'known') ? [] : s; };
-const open = l => l.some(f => f.open === true) ? true : l.some(f => f.open === false) ? false : null;
+// What all of its files say together (engine-room\src\models\files.rs). takes: what it takes besides text. label: "censored", "uncensored",
+// "" for not labeled, null where there is none (only parts of a model); one uncensored file is enough. own: the files whose label is yours to
+// give, none when the page of its maker said it.
+function told(l) {
+  const s = l.filter(f => typeof f.label === 'string'), known = s.some(f => f.label && !f.own_word);
+  return { takes: [...new Set(l.flatMap(f => f.takes || []))], label: s.length ? ['uncensored', 'censored'].find(w => s.some(f => f.label === w)) || '' : null, own: known ? [] : s };
+}
 
 export function models(d) {
   const llm = (d.llm && d.llm.files) || [], mains = llm.filter(f => !f.vision), fam = f => family(f.path).toLowerCase(), out = [];
@@ -41,9 +42,9 @@ export function models(d) {
   for (const e of llm.filter(f => f.vision)) {
     const by = new Set([fam(e), ...mains.filter(m => (e.used || []).some(u => (m.used || []).includes(u.replace(/ \(vision\)$/, '')))).map(fam)]), l = mains.filter(m => by.has(fam(m)));
     for (const m of l) eyes.get(m).push(e);
-    if (!l.length) out.push({ id: 'llm:' + e.path, kind: 'llm', name: family(e.path), files: [e], used: e.used, lone: true, takes: takes(e, [e]) });
+    if (!l.length) out.push({ id: 'llm:' + e.path, kind: 'llm', name: family(e.path), files: [e], used: e.used, lone: true, ...told([]) });
   }
-  for (const m of mains) { const twin = mains.some(x => x !== m && fam(x) === fam(m)); out.push({ id: 'llm:' + m.path, kind: 'llm', name: [family(m.path), twin && quality(m.path)].filter(Boolean).join(' '), files: [m, ...eyes.get(m)], used: m.used, main: m, sees: eyes.get(m).length > 0, takes: takes(m, eyes.get(m)), open: m.open, label: mine([m]), odd: m.odd || '', length: m.length || null }); }
+  for (const m of mains) { const twin = mains.some(x => x !== m && fam(x) === fam(m)); out.push({ id: 'llm:' + m.path, kind: 'llm', name: [family(m.path), twin && quality(m.path)].filter(Boolean).join(' '), files: [m, ...eyes.get(m)], used: m.used, main: m, sees: eyes.get(m).length > 0, context: m.context || null, ...told([m]) }); }
   // A picture model is a setting with all its files. Files that no setting names go by their name.
   const sets = new Map(), add = (k, name, f, used) => { const g = sets.get(k) || sets.set(k, { kind: 'image', name, files: [], used: [], set: k[0] === '=' }).get(k); g.files.push(f); g.used.push(...used); };
   for (const f of (d.image && d.image.files) || []) {
@@ -62,7 +63,7 @@ export function models(d) {
   for (const m of out) {
     // What another model needs too stays when this one is deleted.
     const own = m.files.filter(f => has.get(f) === 1); m.goes = own.length ? own : m.files; m.stays = m.files.length - m.goes.length;
-    m.uses = uses(m.used); m.bytes = m.files.reduce((a, f) => a + (f.bytes || 0), 0); m.whole = m.files.every(f => f.complete !== false); if (m.kind === 'image') { m.open = open(m.files); m.label = mine(m.files); }
+    m.uses = uses(m.used); m.bytes = m.files.reduce((a, f) => a + (f.bytes || 0), 0); m.whole = m.files.every(f => f.complete !== false); if (m.kind === 'image') Object.assign(m, told(m.files));
   }
   // Voice, Music and Clip keep models of their own.
   for (const e of d.engines || []) for (const p of e.parts || []) { const n = p.name.split('/'); out.push({ id: `engine:${e.key}:${p.dir}`, kind: 'engine', key: e.key, dir: p.dir, name: n.pop(), by: n.join('/'), bytes: p.bytes, uses: [e.used], now: !!p.in_use, shared: e.key === 'voice-shared', files: [], whole: true }); }

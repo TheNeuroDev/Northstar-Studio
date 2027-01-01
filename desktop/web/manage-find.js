@@ -1,20 +1,22 @@
 // Manage > Add a model: the ones that fit this computer. Which to suggest first and why are the rules of the page of before (rank.js,
 // fit.js, picker.js: plain scripts, fetched when you first ask). Program: engine-room\src\models\find.rs. Map: AGENTS.md "Code map".
 /* global Rank, Fit, Picker */
-import { el, button } from 'kit';
+import { el, button, come } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
 import { row, marks, bar, note, size, kilo, dot, words, wrong, trouble, ask, post } from 'manage-kit';
 import { bare, both } from 'manage-group';
 import { open } from 'manage-down';
 
+window.el = el;   // fit.js draws the small pictures beside a name with it
 const HAVE = { rank: () => typeof Rank !== 'undefined', fit: () => typeof Fit !== 'undefined', picker: () => typeof Picker !== 'undefined' };
-export async function rules() {
+async function bringAll() {
   for (const k in HAVE) if (!HAVE[k]()) await new Promise((ok, no) => { const s = el('script'); s.src = import.meta.resolve(k); s.onload = ok; s.onerror = () => { s.remove(); no(new Error(`${k}.js didn't come`)); }; document.head.append(s); });
 }
+let here = null; export const rules = () => here = here || bringAll().catch(e => { here = null; throw e; });   // once; when one didn't come, the next question fetches what is missing
 const look = (path, ms = 180000) => ask(path, { ms }).then(r => { if (!r || typeof r !== 'object') throw new Error('The answer was empty or cut off.'); return r; });
 // Another content in the same place: it fades in.
-export function put(box, ...l) { box.replaceChildren(...l); if (document.documentElement.dataset.motion !== 'off' && box.animate) box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 }); }
+export function put(box, ...l) { box.replaceChildren(...l); come(box, { from: 'none' }); }
 export function pick(what, options, value, fn) {
   const g = el('div', 'choice-row'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', what);
   for (const [v, text, more] of options) { const b = button('', text, () => { g.set(v); fn(v); }); if (more) b.append(el('small', null, more)); b.of = v; g.append(b); }
@@ -38,28 +40,27 @@ export function getter(key, name, verb, start, main) {
   b.verb(verb); return b;
 }
 const verb = s => s === 'slowly' || s === 'no' ? 'Try anyway' : 'Download', TAG = { well: 'good', slowly: 'soso', no: 'danger' };
-export function offer({ name, role, runs, why, reason, side, bits = [], tags = [], takes, open, more = [], b }) {
+export function offer({ name, role, runs, why, reason, side, bits = [], tags = [], takes, open, more = [], b }) {   // open: true, false, or null where nobody knows
   const r = row({ name, side, cls: 'wide offer', acts: [b] }), how = el('span', 'tags'); r.row.setAttribute('role', 'group'); r.row.setAttribute('aria-label', name); if (role) r.t.prepend(el('small', 'offer-role', role));
   const say1 = el('small'), set = (s, w) => { how.replaceChildren(...[Rank.RUNS[s] && [Rank.RUNS[s], TAG[s]], ...tags].filter(Boolean).map(([t, c]) => el('span', 'tag ' + (c || ''), t))); how.hidden = !how.children.length; say1.textContent = w || ''; say1.hidden = !w; };
-  r.note.remove(); marks(r, takes, open); set(runs, why); r.t.append(how, say1); if (reason) r.t.append(el('small', null, reason)); const l = dot(...bits); if (l) r.t.append(el('small', null, l)); r.t.append(...more); r.again = set; return r;
+  r.note.remove(); marks(r, { takes }, open == null ? null : open ? 'uncensored' : 'censored'); set(runs, why); r.t.append(how, say1); if (reason) r.t.append(el('small', null, reason)); const l = dot(...bits); if (l) r.t.append(el('small', null, l)); r.t.append(...more); r.again = set; return r;
 }
 
 /* ---------------- a chat model ---------------- */
-// about: the model that the files are made from, as far as it is known. Its label stays with the file (engine-room\src\models\about.rs).
-export async function fetchChat(repo, all, f, name, roles, ctx, about) {
-  let id = ''; for (const j of Fit.jobs(repo, all, f, name, true, roles.join(','), ctx)) { const r = await post('/gw/models/download', about ? { ...j, about } : j); id = id || (r && r.id) || ''; } return id;
+export async function fetchChat(repo, all, f, name, roles, ctx) {
+  let id = ''; for (const j of Fit.jobs(repo, all, f, name, true, roles.join(','), ctx)) { const r = await post('/gw/models/download', j); id = id || (r && r.id) || ''; } return id;
 }
-export const filesOf = repo => look('/gw/models/hf?repo=' + encodeURIComponent(repo), 40000).then(r => Object.assign(r.files || [], { open: r.open }));
+export const filesOf = repo => look('/gw/models/hf?repo=' + encodeURIComponent(repo), 40000).then(r => r.files || []);
 const LENGTH = { well: 'There is enough memory for this length too.', slowly: 'This length needs more memory, so replies come slower.', no: 'This length needs more memory than there is.' };
 function chat(x, sys, roles) {
   const m = x.m, name = Fit.friendly(m.name), all = (Array.isArray(m.contexts) ? m.contexts : []).filter(c => c && c.ctx > 0), best = all.find(c => c.best) || all[0]; let ctx = best;
   const how = () => [(ctx && Rank.RUNS[ctx.runs] && ctx.runs) || Rank.runs(m), ctx && ctx !== best ? ctx.why || LENGTH[ctx.runs] : Rank.llmWhy(m, sys)];
   const more = []; if (all.length > 1) { const w = el('div', 'offer-len'); w.append(el('small', null, 'Context'), pick(`Context of ${name}`, all.map(c => [c, kilo(c.ctx)]), best, c => { ctx = c; r.again(...how()); b.verb(verb(how()[0])); })); more.push(w); }
   const b = getter('llm ' + m.name, name, verb(how()[0]), async () => {
-    for (const repo of m.repos) { const l = await filesOf(repo), f = Fit.choose(l, m.quant); if (f) return fetchChat(repo, m.caps.includes('vision') ? l : l.filter(f => !/mmproj/i.test(f.path)), f, name, roles(), ctx && ctx.ctx, m.name); }
+    for (const repo of m.repos) { const l = await filesOf(repo), f = Fit.choose(l, m.quant); if (f) return fetchChat(repo, m.caps.includes('vision') ? l : l.filter(f => !/mmproj/i.test(f.path)), f, name, roles(), ctx && ctx.ctx); }
     throw Object.assign(new Error('no file'), { status: 404, data: { error: `No file of ${name} was found to download. Try another one.` } });
   }, !!x.label);
-  const has = k => m.caps.includes(k), r = offer({ name, role: x.label, runs: how()[0], why: how()[1], reason: x.reason, side: typeof m.bytes === 'number' ? size(m.bytes) : `about ${size(Fit.about(m))}`, takes: { image: has('vision'), video: has('video'), sound: has('audio') }, open: m.open, bits: [all.length === 1 && `Context: ${kilo(best.ctx)}`, m.license ? `License: ${m.license}` : 'No license listed', x.label ? '' : m.name], more, b });
+  const r = offer({ name, role: x.label || m.tag_text, runs: how()[0], why: how()[1], reason: x.reason || m.tag_why, side: typeof m.bytes === 'number' ? size(m.bytes) : `about ${size(Fit.about(m))}`, takes: m.takes, open: m.open, bits: [all.length === 1 && `Context: ${kilo(best.ctx)}`, m.license ? `License: ${m.license}` : 'No license listed', x.label ? '' : m.name], more, b });
   return r.row;
 }
 /* ---------------- a model for pictures, video, sound ---------------- */
@@ -73,7 +74,7 @@ export function studio(p, r, role, about) {
   if (/^https:\/\//.test(p.link || '')) { const a = el('a', null, 'Its page'); a.href = p.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; more.unshift(a); }
   const b = getter(p.id, name, verb(runs), async () => { const a = await post(r.install || '/gw/picker/install', { id: p.id, feature: r.feature, ...(lang && { language: lang.value }) }) || {}; return a.id || ((a.tasks || []).length ? '' : null); }, !!role);
   if (p.disk_ok === false) { b.off = true; b.look(); more.push(el('small', 'bad', 'There isn\'t enough free room on this computer for it.')); }
-  return offer({ name, role, runs, why: Rank.studioWhy(p, r.vram_gb), reason: about || p.about, side: left === 0 ? 'Here already' : left ? size(left) : '', b, more,
+  return offer({ name, role: role || p.tag_text, runs, why: Rank.studioWhy(p, r.vram_gb), reason: about || p.tag_why || p.about, side: left === 0 ? 'Here already' : left ? size(left) : '', b, more, takes: p.takes,
     open: LIMITS.test(r.feature) ? p.open : null, tags: [p.new && ['New', 'good'], p.nc && ['Non-commercial'], p.gated && ['Needs a Hugging Face token', 'soso'], !p.official && ['Community']].filter(Boolean),
     bits: [p.license ? `License: ${p.license}` : 'No license listed', p.uploader && `by ${p.uploader}`, left && left < p.bytes && 'the rest is here already'] }).row;
 }
@@ -122,5 +123,5 @@ export function find(box, kind, { roles, jump }) {
 // All files on one page that Chat can run, the one to start with first.
 export function pageOf(repo, all, roles) {
   const first = Fit.choose(all, ''), l = Fit.mains(all).sort((a, b) => (b === first) - (a === first) || (a.bytes || 0) - (b.bytes || 0)), eyes = all.some(f => /mmproj/i.test(f.path));
-  return l.map(f => { const name = bare(f.path); return offer({ name, role: f === first && l.length > 1 ? 'A good one to start with' : '', side: size(Fit.bytesOf(all, f, true)), takes: { image: eyes }, open: all.open, b: getter(`${repo} ${f.path}`, name, 'Download', () => fetchChat(repo, all, f, name, roles()), f === first) }).row; });
+  return l.map(f => { const name = bare(f.path); return offer({ name, role: f === first && l.length > 1 ? 'A good one to start with' : '', side: size(Fit.bytesOf(all, f, true)), takes: eyes ? ['pictures'] : [], b: getter(`${repo} ${f.path}`, name, 'Download', () => fetchChat(repo, all, f, name, roles()), f === first) }).row; });
 }
