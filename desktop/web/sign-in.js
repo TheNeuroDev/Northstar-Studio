@@ -24,14 +24,16 @@
     ask('/api/v1/login/here', { method: 'POST', cache: 'no-store' }).then(async r => { if (first(r)) return out(); const s = await r.json(); on = s.on; after = s.after || 0; raw = s.raw || ''; }).catch(() => {});
   }
   for (const k of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(k, e => { if (e.isTrusted) here(); }, { capture: true, passive: true });
-  // away: for how long nobody saw it, in milliseconds.
-  async function look(away) {
-    if (!on || gone) return; if (after && away >= after * 60000) return out();
-    cover(true); try { const s = await (await ask('/api/v1/login', { cache: 'no-store' })).json(); if (s.on && !s.in) return out(); } catch {}   // no answer: it was open a moment ago
-    if (!gone) { cover(false); here(); }
+  // away: for how long nobody saw it, in milliseconds. back: out of the browser's memory, which may be from before the sign-in was turned on.
+  async function look(away, back) {
+    if (gone || !on && !back) return; if (on && after && away >= after * 60000) return out();
+    cover(true); let s = null; try { s = await (await ask('/api/v1/login', { cache: 'no-store', signal: AbortSignal.timeout(6000) })).json(); } catch {}
+    if (gone) return; if (s && s.on && !s.in) return out();
+    if (!s && on && back) return top.location.reload();   // nobody knows how old it is, so without an answer it isn't shown
+    if (s) on = !!s.on; cover(false); here();   // no answer: it was open a moment ago
   }
   if (top === window) {
-    addEventListener('pageshow', e => { if (e.persisted) look(1e12); });
+    addEventListener('pageshow', e => { if (!e.persisted) return; if (gone) top.location.reload(); else look(1e12, true); });   // gone: it was left covered, and you may be in again
     document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 60000) look(Date.now() - left); });
   }
   // Manage > Sign-in says so when it was turned on or off in this very page.
