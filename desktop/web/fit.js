@@ -17,6 +17,16 @@ const Suggest = (() => {
     const set = (s, w) => { tag.textContent = Rank.RUNS[s] || ''; tag.className = 'fit-tag ' + s; tag.hidden = !s; line.textContent = w || ''; };
     set(state, why); box.append(tag, line); return { box, set };
   }
+  // What a model can take in beside words: one small icon each, beside the name and never part of it.
+  const TAKES = { pictures: ['Can look at pictures', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4 3 2 4-4 4 4"/>'],
+                  video: ['Can watch video', '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10.5l6-3v9l-6-3z"/>'],
+                  audio: ['Can listen', '<path d="M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2"/>'] };
+  function icons(m) {
+    const l = Array.isArray(m.takes) ? m.takes.filter(k => Object.hasOwn(TAKES, k)) : []; if (!l.length) return '';
+    const box = el('span', 'fit-takes');
+    for (const k of l) { const i = el('i'); i.title = TAKES[k][0]; i.setAttribute('role', 'img'); i.setAttribute('aria-label', TAKES[k][0]); i.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAKES[k][1]}</svg>`; box.append(i); }
+    return box;
+  }
   // Equal parts to choose one from: real radio buttons, so the arrow keys and a screen reader work as people know them.
   let n = 0;
   function choice(what, options, value, fn) {
@@ -111,7 +121,7 @@ const Suggest = (() => {
     const l = label(...now()); return { box: l.box, state: () => now()[0], again: () => l.set(...now()) };
   }
   const RUNS = r => Rank.RUNS[r] ? r : '';
-  return { sizeLine, sz, label, openSwitch, half, openTag, noneHere, press, button, verb, lengths, chatLabel };
+  return { sizeLine, icons, sz, label, openSwitch, half, openTag, noneHere, press, button, verb, lengths, chatLabel };
 })();
 const Fit = (() => {
   const USES = [['', 'All'], ['chat', 'Chat'], ['coding', 'Coding'], ['reasoning', 'Reasoning'], ['multimodal', 'Vision']];
@@ -134,6 +144,7 @@ const Fit = (() => {
   const ALLROUND = /^(general|chat|multimodal)$/i, REMIX = /abliterat|uncensor|heretic|obliterat|nsfw|roleplay/i;
   const family = m => { const n = (m.name || '').split('/').pop().toLowerCase(); return n.split(/[-_\s.]/)[0] + ':' + ((/(\d+(?:\.\d+)?)b(?![a-z])/.exec(n) || [])[1] || Math.round(m.params_b)); };
   function picks(all) {
+    const own = Rank.tagged(all, Rank.llmGood); if (own) return own;
     const models = all.filter(m => !/embed|rerank/i.test((m.category || '') + ' ' + m.name));
     const ok = m => (Rank.RUNS[m.runs] ? m.runs !== 'no' : m.fit !== 'marginal') && !squeezed(m);
     const round = m => ALLROUND.test(m.category || 'general');
@@ -286,14 +297,15 @@ const Fit = (() => {
       const line = el('small', 'fit-size'), say = () => Suggest.sizeLine(line, m.bytes, [Suggest.openTag(m), ...bits], about(m));
       say(); line._say = b => { m.bytes = b; say(); }; return line;
     }
-    const sees = m => m.caps.includes('vision') ? 'can see images' : '';
+    const sees = m => !Array.isArray(m.takes) && m.caps.includes('vision') ? 'can see images' : '';   // an older server: words in place of the icon
+    const named = (m, text) => { const b = el('b', null, text), i = Suggest.icons(m); if (i) b.append(i); return b; };
     // One pick in setup: what it's for, how well it runs here and why, its size, how much it reads at once, then Download.
     // Nothing about files, quants or sources.
     function simpleRow({ role, label, reason, m }) {
       const r = el('div', 'md-row fit-row fit-simple'), t = el('div', 'md-t'), name = friendly(m.name);
       r.dataset.role = role;
       const len = Suggest.lengths(m, () => { how.again(); b.say(Suggest.verb(how.state())); }), how = Suggest.chatLabel(m, res.system), size = sizeLine(m, [sees(m)]);
-      t.append(el('b', null, `${label} · ${name}`), how.box, el('small', 'fit-reason', reason), size); if (len) t.append(len);
+      t.append(named(m, `${label} · ${name}`), how.box, el('small', 'fit-reason', reason), size); if (len) t.append(len);
       const b = Suggest.button(m.name, Suggest.verb(how.state()), name, async () => {
         const ok = await Suggest.press(m.name, async () => {
           const got = await source(m); if (got && got.bytes) size._say(got.bytes);
@@ -307,7 +319,7 @@ const Fit = (() => {
     function row(m) {
       const r = el('div', 'md-row fit-row'), t = el('div', 'md-t'), how = Suggest.chatLabel(m, res.system);
       const b = Suggest.button(m.name, Suggest.verb(how.state(), 'Get'), m.name, () => pick(t, b, m, how));
-      t.append(el('b', null, m.name), how.box, sizeLine(m, [m.params + (m.moe ? ' MoE' : ''), sees(m)]));
+      t.append(named(m, m.name), how.box, sizeLine(m, [m.params + (m.moe ? ' MoE' : ''), sees(m)]));
       r.append(t, b); return r;
     }
     // Choose where from (llmfit lists GGUF repos) and which file (size/quality), then download it.
