@@ -261,14 +261,15 @@ async function out(p) {
 export async function change(m, o) { S.mine = true; await ask('edit', { chat: S.id, ask: newAsk(), n: m.n, text: o.text, images: o.images, files: o.files, keep: o.kept, web: o.web, think: o.think, parts: o.parts }, 60000); }
 
 /* ---------------- scrolling ---------------- */
-const nearEnd = () => scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 90; let held = false, run = 0;
+const nearEnd = () => scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 90; let held = false, run = 0, busy = 0, pin = true;   // pin: you are at the end, so the end stays in view whatever grows
 const stick = () => { if (!held) scroll.scrollTop = scroll.scrollHeight; };
-function toEnd(smooth) {   // follows the end for a moment: rows open their room meanwhile
-  const me = ++run, t0 = performance.now(), go = smooth && root.dataset.motion === 'full'; held = false; const from = scroll.scrollTop;
-  const step = () => { if (me !== run) return; const t = Math.min(1, (performance.now() - t0) / 320), end = scroll.scrollHeight - scroll.clientHeight, e = 1 - (1 - t) ** 3; scroll.scrollTop = go ? Math.max(from, end - 1.5 * scroll.clientHeight) + (end - Math.max(from, end - 1.5 * scroll.clientHeight)) * e : end; if (performance.now() - t0 < 600) requestAnimationFrame(step); };
+const sized = new ResizeObserver(() => { if (pin && S.loaded && performance.now() > busy) stick(); }); sized.observe(msgs); sized.observe(scroll);   // the keyboard of a phone, too
+function toEnd(smooth) {
+  const me = ++run, t0 = performance.now(), go = smooth && root.dataset.motion === 'full'; held = false; pin = true; busy = go ? t0 + 330 : 0; const from = scroll.scrollTop;
+  const step = () => { if (me !== run) return; const t = Math.min(1, (performance.now() - t0) / 320), end = scroll.scrollHeight - scroll.clientHeight, e = 1 - (1 - t) ** 3; scroll.scrollTop = go ? Math.max(from, end - 1.5 * scroll.clientHeight) + (end - Math.max(from, end - 1.5 * scroll.clientHeight)) * e : end; if (performance.now() - t0 < 330) requestAnimationFrame(step); };
   step();
 }
-for (const e of ['wheel', 'touchstart', 'pointerdown', 'keydown']) scroll.addEventListener(e, () => { run++; held = false; }, { passive: true });
+for (const e of ['wheel', 'touchstart', 'pointerdown', 'keydown']) scroll.addEventListener(e, () => { run++; held = false; busy = 0; }, { passive: true });
 const more = el('div', 'more', ''); more.hidden = true; more.append(el('i', 'dot'), el('span', null, 'Earlier messages'));
 let fetching = null;
 function earlier() {
@@ -284,13 +285,14 @@ function earlier() {
 }
 const jump = sign('To the end', I.down, () => { toEnd(true); box.focus(true); }, 'jump'); jump.hidden = true; let jumps = false;
 scroll.addEventListener('scroll', () => {
+  if (performance.now() > busy) pin = nearEnd();
   if (scroll.scrollTop < 900 && S.at && S.loaded && !fetching) earlier();
   const is = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 500 && S.all.length > 1; if (is !== jumps) { jumps = is; if (is) { jump.hidden = false; arrive(jump, 'menu'); } else leave(jump, 'menu', { keep: true }).then(() => { if (!jumps) jump.hidden = true; }); }
 }, { passive: true });
 async function goTo(n) {
   for (let i = 0; !S.all.includes(n) && S.at && i < 60; i++) if (!await earlier()) break;
   if (!S.all.includes(n)) { try { await ask('show', { chat: S.id, n, step: 0 }); await wait(400); for (let i = 0; !S.all.includes(n) && S.at && i < 60; i++) if (!await earlier()) break; } catch { return; } }
-  const r = nodes.get(n); if (!r) return; run++; r.classList.remove('skim'); r.scrollIntoView({ block: 'center' }); requestAnimationFrame(() => r.scrollIntoView({ block: 'center' })); if (root.dataset.motion !== 'off') { r.classList.add('found'); setTimeout(() => r.classList.remove('found'), 1800); }
+  const r = nodes.get(n); if (!r) return; run++; busy = 0; pin = false; r.classList.remove('skim'); r.scrollIntoView({ block: 'center' }); requestAnimationFrame(() => r.scrollIntoView({ block: 'center' })); if (root.dataset.motion !== 'off') { r.classList.add('found'); setTimeout(() => r.classList.remove('found'), 1800); }
 }
 
 /* ---------------- a picture, large ---------------- */
@@ -362,5 +364,6 @@ export async function begin(f) {
   let id = S.set.open === 'new' ? '' : store.get('chats.open', null); try { id = sessionStorage.getItem('northstar.chats.private') || id; } catch {}
   if (id === null) { await Promise.race([first, wait(1500)]); id = (list.recent(1)[0] || {}).id || ''; }   // this device was never here: the newest one
   S.id = '\n'; openChat(id); first.then(() => { drawStart(); tellFrame(); });
+  setTimeout(() => import('chat-set').catch(() => {}), 2500);   // so that the first press on it shows at once
   set.then(async () => { if (S.set.first) (await import('chat-set')).first(); });
 }

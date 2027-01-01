@@ -254,7 +254,7 @@ async fn a_file_that_came_meanwhile_is_never_written_over() {
 async fn the_space_counts_what_others_still_need_and_leaves_some_for_the_computer() {
     let w = World::new().await;
     let (a, b) = (model(600_000, 1), model(300_000, 2));
-    put(&w, "a.gguf", &a, 10); put(&w, "b.gguf", &b, 0);
+    put(&w, "a.gguf", &a, 60); put(&w, "b.gguf", &b, 0); // A is still coming when B is looked at, on a slow computer too
     w.free.store(800_000, SeqCst);
     let r = w.start();
     let one = r.add(order("A", vec![part(&at_("a.gguf"), "a.gguf", Some(&a))])).await;
