@@ -531,6 +531,24 @@ go();
             say(&format!("set: the engine could not be asked ({e})"));
         }
 
+        // The steps below go by the clock. In the third and fourth rounds the window library's own "wake me at this time"
+        // stopped waking the program in some tries (it sat alive and answering, and did its next step only when something
+        // else touched its window). So a thread of the program's own wakes the window four times a second, unless told not to.
+        if !flag("--library-clock") {
+            let ticker = event_loop.create_proxy();
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(250));
+                    if ticker.send_event(String::new()).is_err() {
+                        break;
+                    }
+                }
+            });
+            say("clock: the program wakes its window itself, four times a second");
+        } else {
+            say("clock: left to the window library");
+        }
+
         let mut step = 0;
         let mut more: Vec<(Window, WebView)> = Vec::new();
         let mut view = Some(view);
@@ -542,7 +560,7 @@ go();
                     *flow = ControlFlow::Exit;
                     return;
                 }
-                Event::UserEvent(url) => {
+                Event::UserEvent(url) if !url.is_empty() => {
                     let made = frame(target, "Northstar", icon.clone(), (560.0, 360.0)).and_then(|w| {
                         let v = dressed(WebViewBuilder::new().with_url(&url), &plan).build(&w).map_err(|e| e.to_string())?;
                         if let Err(e) = harden(&v) {

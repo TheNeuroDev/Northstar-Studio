@@ -10,6 +10,9 @@
 #   H  the same, not looked at
 #   I  naming itself to the taskbar, looked at
 # A try that does not end by itself is stopped after 45 more seconds, and what it wrote down is shown.
+# Fifth round: in the fourth, E, H and I sat alive and did their timed steps only when something touched their window, so
+# the window library's "wake me at this time" had stopped waking them. Now the program wakes its own window from a thread
+# (E, H, I), and J leaves it to the library once more, to see the two side by side. The kill and G were answered.
 param(
     [Parameter(Mandatory)] [string]$Exe,
     [Parameter(Mandatory)] [string]$Out,
@@ -227,10 +230,9 @@ Taskbar
 $folders = 'F', 'G', 'E', 'H', 'I' | ForEach-Object { Join-Path $temp "NorthstarWindowTry-$_" }
 foreach ($folder in $folders) { if (Test-Path $folder) { throw "A try's data folder is already there: $folder" } }
 
-Attempt 'F' 'hard' $folders[0] 60 -KillAt 25
-Attempt 'G' 'plain' $folders[1] $Idle '--no-windows'
 Attempt 'E' 'hard' $folders[2] $Idle '--no-app-id' -Look
 Attempt 'H' 'hard' $folders[3] $Idle '--no-app-id'
-Attempt 'I' 'hard' $folders[4] $Idle -Look
+Attempt 'I' 'hard' $folders[4] $Idle
+Attempt 'J' 'hard' $folders[0] $Idle '--no-app-id --library-clock'
 
 if ($failed) { Write-Error 'A try did not run to its end.'; exit 1 }
