@@ -46,15 +46,17 @@ export default async function make(box, { go, today }) {
   }
   // What you point at, have chosen or read stays where it is when news opens or closes a row above it: the page moves by as much. (What
   // browsers do for this by themselves ends at the top of the page, and an iPhone doesn't do it at all.) aim: where a jump goes meanwhile.
-  let over = null, held = null, y = 0, aim = 0;
+  // held stands at y. In a frame the browser may tell of a scroll before the observer hears of the room that opened, and then a look at held
+  // would take the new place for the right one: so a scroll moves y by as much as it scrolled, and only the observer measures again.
+  let over = null, held = null, y = 0, was = 0, aim = 0;
   const seen = n => { if (!n || !page.contains(n) || !n.checkVisibility()) return false; const r = n.getBoundingClientRect(), b = box.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; };
-  function hold() { if (box.hidden) return; const b = box.getBoundingClientRect(), n = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); if (n !== held || n && Math.abs(top(n) - y) >= 1) { held = n; y = n ? top(n) : 0; } }
+  function hold(anew) { if (box.hidden) return; const b = box.getBoundingClientRect(), n = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); if (n !== held || anew && n && Math.abs(top(n) - y) >= 1) { held = n; y = n ? top(n) : 0; } was = box.scrollTop; }
   box.style.overflowAnchor = 'none';
-  new ResizeObserver(() => { if (box.hidden) return; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(top(held) - y) >= .5) box.scrollTop += top(held) - y; hold(); mark(); }).observe(page);
-  box.addEventListener('scroll', () => { hold(); mark(); }, { passive: true });
-  page.addEventListener('pointerover', e => { over = e.pointerType === 'mouse' ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', hold);
+  new ResizeObserver(() => { if (box.hidden) return; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(top(held) - y) >= .5) box.scrollTop += top(held) - y; hold(true); mark(); }).observe(page);
+  box.addEventListener('scroll', () => { const by = box.hidden ? 0 : box.scrollTop - was; if (by) { y -= by; hold(); } mark(); }, { passive: true });
+  page.addEventListener('pointerover', e => { over = e.pointerType === 'mouse' ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', () => hold());
   const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
-  function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(); }, 900); to(p, now); $('h2', p.sec).focus({ preventScroll: true }); }
+  function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(true); }, 900); to(p, now); $('h2', p.sec).focus({ preventScroll: true }); }
 
   // What goes on, as it happens. Only while this section shows.
   let off = null, here = false;
@@ -63,7 +65,7 @@ export default async function make(box, { go, today }) {
     async show(o = {}) {
       off = off || live.on(kind => each(n => n.live?.(kind))); const first = !here, got = Promise.all(each(n => n.show?.(o))); here = true;
       // The first time all of it comes together, unless your computer takes long to look: then the rest opens where it belongs.
-      if (first) { await Promise.race([got, wait(250)]); box.append(inner); mark(); hold(); }
+      if (first) { await Promise.race([got, wait(250)]); box.append(inner); mark(); hold(true); }
       if (o.at) requestAnimationFrame(() => jump(o.at, first));
     },
     hide() { off?.(); off = null; each(n => n.hide?.()); },
