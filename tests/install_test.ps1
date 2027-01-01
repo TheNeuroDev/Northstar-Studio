@@ -1,12 +1,13 @@
 # One-step installer (scripts\install.ps1, Install.cmd) and the uninstaller's -Root (desktop\tools\uninstall.ps1).
-# No admin, no network, changes nothing: the engine picker on real release file lists, the -Skip names, and both
+# No admin, no network, changes nothing: the engine picker on real release file lists, the -With names, and both
 # scripts' plan mode.   powershell -File tests\install_test.ps1
 $ErrorActionPreference = 'Stop'
 $fails = 0
 function Check($name, $ok) { if ($ok) { "  ok   $name" } else { "  FAIL $name"; $script:fails++ } }
 $repo = Split-Path -Parent $PSScriptRoot
 $inst = Join-Path $repo 'scripts\install.ps1'
-. $inst   # functions and the engine list only (it stops before doing anything when dot-sourced)
+. $inst   # functions only (it stops before doing anything when dot-sourced)
+. (Join-Path $repo 'desktop\tools\install-parts.ps1')   # the same: the engine list and how a release is picked
 
 # Asset names as GitHub lists them (llama.cpp b12939, stable-diffusion.cpp master-920), plus older spellings.
 $a = { param([string[]]$n) @($n | ForEach-Object { [pscustomobject]@{ name = $_ } }) }
@@ -39,22 +40,27 @@ Check "stable-diffusion.cpp: the release Northstar works with, not the newest ($
 Check 'docs\INSTALL.md names the same release' ([IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains([string]$S.tag))
 Check 'llama.cpp: no pin, the newest' (-not $L.tag)
 
-# The gateway runs without admin rights by default: the last step runs tools\setup-no-admin.ps1, after Code (so the
-# agent's tasks exist and your account gets to start them); -GatewayAsAdmin keeps admin (or puts it back with -Undo).
+# The page opens on a gateway that has its rights already and is started once; -GatewayAsAdmin keeps admin.
 $src = [IO.File]::ReadAllText($inst)
-$iRights = $src.IndexOf("Step 'rights'"); $iCode = $src.IndexOf("Step 'code'"); $iSum = $src.IndexOf('# ---- Summary ----')
-$rights = if ($iRights -ge 0 -and $iSum -gt $iRights) { $src.Substring($iRights, $iSum - $iRights) } else { '' }
-Check 'the rights step comes after Code and before the summary' ($iRights -gt $iCode -and $iCode -gt 0 -and $rights)
-Check 'by default it runs setup-no-admin.ps1 (no admin for the gateway)' ($rights -match 'switch \(Run-Script "\$NsDir\\tools\\setup-no-admin\.ps1"\)')
-Check '-GatewayAsAdmin is a switch, and only it keeps or restores admin (-Undo)' ($src -match '\[switch\]\$GatewayAsAdmin' -and $rights -match "if \(\`$GatewayAsAdmin\)" -and $rights -match "setup-no-admin\.ps1`" @\('-Undo'\)")
+Check 'the gateway is started once, by setup-no-admin.ps1; only -GatewayAsAdmin keeps or restores admin (-Undo)' ($src -match '\[switch\]\$GatewayAsAdmin' -and $src -match "\`$undo = @\(if \(\`$GatewayAsAdmin\) \{ '-Undo' \}\)" -and ([regex]::Matches($src, 'Run-Script "\$NsDir')).Count -eq 1 -and $src -notmatch "Start-ScheduledTask -TaskName 'Northstar Gateway'")
+Check 'the installer asks no question' ($src -notmatch 'Read-Host')
 $na = [IO.File]::ReadAllText((Join-Path $repo 'desktop\tools\setup-no-admin.ps1'))
-Check 'setup-no-admin.ps1 sets the task to normal rights and restarts and checks the gateway' ($na -match "'Limited'" -and $na -match 'Start-ScheduledTask -TaskName \$GwTask' -and $na -match '/gw/status')
+Check 'setup-no-admin.ps1 sets the task to normal rights and restarts and checks the gateway' ($na -match "'Limited'" -and $na -match 'Start-ScheduledTask -TaskName \$GwTask' -and $na -match '/gw/status' -and $na.IndexOf('if ($KeepRunning) { Write-Output') -lt $na.IndexOf('Stop-ScheduledTask'))
 # What it says about the rights comes from the gateway, not from what the task asks for. (The real run: agent_wall_test.ps1.)
 . ([scriptblock]::Create(([Management.Automation.Language.Parser]::ParseInput($na, [ref]$null, [ref]$null).Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-RightsEnd' }, $true)).Extent.Text))
 $Undo = $false; $has = Get-RightsEnd $true; $none = Get-RightsEnd $false; $mute = Get-RightsEnd $null
 Check 'setup-no-admin.ps1 says "without admin rights" only when the gateway has none' ($none.code -eq 0 -and $none.text -match '^ok: .*without admin rights' -and $has.code -eq 3 -and $has.text -match 'Windows gave it administrator rights' -and $has.text -notmatch '^ok' -and $mute.code -eq 1)
 $Undo = $true
 Check '-Undo: the same check the other way round' ((Get-RightsEnd $true).code -eq 0 -and (Get-RightsEnd $false).code -eq 1)
+
+# Without -Folder an update goes to the folder Northstar already runs from.
+Check 'the folder comes from the gateway task' ((Get-TaskFolder '-NoProfile -ExecutionPolicy Bypass -File "D:\My-AI\Northstar\Engine\gateway.ps1"') -eq 'D:\My-AI\Northstar' -and (Get-TaskFolder '-File C:\Northstar\Engine\gateway.ps1') -eq 'C:\Northstar')
+Check 'an older setup in C:\AI, or no task, gives none' ((Get-TaskFolder '-File "C:\AI\gateway.ps1"') -eq '' -and (Get-TaskFolder '') -eq '')
+# The install line (get.ps1; the real thing: get_line_test.ps1, on GitHub).
+$readme = [IO.File]::ReadAllText((Join-Path $repo 'README.md')); $get = [IO.File]::ReadAllText((Join-Path $repo 'get.ps1'))
+$line = 'irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex'
+Check 'README, INSTALL.md and get.ps1 give the same install line' ($readme.Contains($line) -and $get.Contains($line) -and [IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains($line))
+Check 'the README offers no ZIP and nothing to unblock' ($readme -notmatch '(?i)download zip|unblock|run anyway')
 
 if ($env:OS -eq 'Windows_NT') {
     # Shortcuts of the same name that open something else are kept, and the summary says so instead of "ok".
@@ -71,10 +77,16 @@ if ($env:OS -eq 'Windows_NT') {
         Check 'both of them: it says none was made' ($r.state -eq 'kept' -and $r.note -match '^none made: .*a\.lnk and .*b\.lnk open something else')
     } finally { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
     $ps = { param([string[]]$x) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File @x 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } }
-    $r = & $ps @($inst, '-Plan', '-Skip', 'clip,bogus')
-    Check 'an unknown part to skip is refused before anything runs' ($r.code -eq 2 -and $r.out -match 'Unknown part to skip: bogus')
-    $r = & $ps @($inst, '-Plan', '-Skip', 'clip,code')
-    Check 'plan mode lists every part, marks the skipped ones and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'clip\s+skipped' -and $r.out -match 'code\s+skipped' -and $r.out -match 'gateway')
+    $new = "C:\ns-none-$PID"   # a folder that isn't there: a fresh install
+    $r = & $ps @($inst, '-Plan', '-With', 'clip,bogus')
+    Check 'an unknown part is refused before anything runs' ($r.code -eq 2 -and $r.out -match 'Unknown part: bogus')
+    $r = & $ps @($inst, '-Plan', '-Folder', $new)
+    Check 'a fresh install downloads no part: every one waits for a tick, with its size' ($r.code -eq 0 -and $r.out -notmatch 'installed while' -and -not @('llm', 'image', 'voice', 'music', 'clip', 'cad', 'code' | Where-Object { $r.out -notmatch "$_\s+waits for a tick on the page \([\d.]+ GB\)" }).Count)
+    if ($r.out -notmatch 'waits for') { $r.out }
+    $r = & $ps @($inst, '-Plan', '-Folder', $new, '-With', 'none')
+    Check '-With none: no part is looked at' ($r.code -eq 0 -and $r.out -match 'llm\s+skipped' -and $r.out -match 'voice\s+skipped')
+    $r = & $ps @($inst, '-Plan', '-Folder', $new, '-With', 'chat,clip,code')
+    Check 'plan mode lists every part, the ones asked for too, and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'llm\s+installed while' -and $r.out -match 'clip\s+installed while' -and $r.out -match 'code\s+installed while' -and $r.out -match 'music\s+waits' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
     Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+(Desktop and Start menu|none made)')
     Check 'plan mode promises only what the task asks for' ($r.out -match "rights\s+the gateway's task asks for normal rights, and what Windows gives it is checked")
@@ -93,7 +105,7 @@ if ($env:OS -eq 'Windows_NT') {
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     # Install.cmd and Uninstall.cmd ask for admin, then run these two scripts.
     $cmd = Get-Content -Raw (Join-Path $repo 'Install.cmd'); $ucmd = Get-Content -Raw (Join-Path $repo 'Uninstall.cmd')
-    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'scripts\\install\.ps1' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $cmd -match 'RunAs' -and $ucmd -match 'RunAs')
+    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'start-install' -and [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')) -match 'RunAs[^\r\n]*\$list' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $ucmd -match 'RunAs')
 } else { '  skip plan-mode runs (not Windows)' }
 
 if ($fails) { "$fails failed"; exit 1 }

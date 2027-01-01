@@ -98,7 +98,7 @@ function partPixels(png) {
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.addInitScript(() => { window.confirm = () => true; });
     await ctx.route('**/*', gateway());
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 400)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1200);

@@ -39,7 +39,7 @@ function draw() {
     want.push(row(c));
   }
   for (const id of [...nodes.keys()]) if (!all.some(c => c.id === id)) nodes.delete(id);
-  rows(body, want, !drawn || !node.offsetParent); drawn = true; mark();
+  const first = !drawn; rows(body, want, first || !node.offsetParent); if (first) arrive(body, 'fade'); drawn = true; mark();
 }
 function row(c) {
   let r = nodes.get(c.id);
@@ -90,5 +90,5 @@ function hit(h) {
 /* ---------------- on a small screen: a window from the left ---------------- */
 let drawer = null;
 function shutDrawer() { drawer?.close(); }
-export function toggle(by) { if (!drawer) drawer = win('chat-list', 'Your chats', 'drawer', 'left'); drawer.body.append(node); draw(); drawer.open(by); }
+export function toggle() { if (!drawer) drawer = win('chat-list', 'Your chats', 'drawer', 'left'); drawer.body.append(node); draw(); drawer.open(); }
 narrow.addEventListener('change', () => { if (!narrow.matches && drawer) { if (drawer.d.open) drawer.close(); document.querySelector('#chat').prepend(node); } });

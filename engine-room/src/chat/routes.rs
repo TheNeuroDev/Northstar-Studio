@@ -37,7 +37,11 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             }
             p => match p.strip_prefix("file/").filter(|f| good_file(f)) {
                 Some(f) => {
-                    let mut r = match c.private_file(f) { Some(b) => files::answer(StatusCode::OK, &[(header::CACHE_CONTROL, "no-store")], b), None => files::send(&c.data.picture_file(f), req.method(), req.headers(), "private, max-age=31536000, immutable").await };
+                    // Opened here and nowhere else: what is sealed in the store isn't left readable in a browser's own store either.
+                    let name = f.to_string();
+                    let b = match c.private_file(f) { Some(b) => Some(b), None => match c.store(move |d| d.bytes_of(&name)).await { Ok(b) => b, Err(e) => return trouble(&e) } };
+                    let Some(b) = b else { return files::problem(404, "not found") };
+                    let mut r = files::answer(StatusCode::OK, &[(header::CACHE_CONTROL, "no-store"), (header::CONTENT_LENGTH, &b.len().to_string())], b);
                     dressed(f, r.headers_mut());
                     r
                 }

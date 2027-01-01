@@ -126,7 +126,7 @@ async function canSee() {
     const yes = button('btn main', first ? `Use ${first.name}` : 'Find a model that can', async () => { if (!first) { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); return; } is = true; eyes.close(); });
     eyes.body.replaceChildren(el('p', null, first ? `${first.name} is on this computer and can. The change takes a moment, and what you wrote stays.` : 'What you wrote stays. There is no model on this computer yet that can see pictures.'));
     if (l.length > 1) { const s = el('div', 'others'); s.append(...l.slice(1, 4).map(m => button('row', m.name, async () => { is = m; eyes.close(); }))); eyes.body.append(s); } row.append(no, yes); eyes.body.append(row); if (first) eyes.body.append(button('quiet', 'Find another model that can', () => { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); }));
-    eyes.d.addEventListener('close', async () => { if (is) { await pick(is === true ? first : is); S.set.model.vision = true; } done(!!is); }, { once: true }); eyes.open(plus); yes.focus();
+    eyes.d.addEventListener('close', async () => { if (is) { await pick(is === true ? first : is); S.set.model.vision = true; } done(!!is); }, { once: true }); eyes.open(); yes.focus();
   });
 }
 // More text than the model keeps in mind.
@@ -139,7 +139,7 @@ function tooLong(a, r) {
     if (r.longer) row.append(button('btn', 'Use a longer context', async () => { is = true; long.close(); try { await ask('longer', { ctx: r.longer.ctx }, 60000); say('The model is loaded anew with a longer context. Your message goes out when it is ready.', { kind: 'info' }); settings(); } catch (e) { a.parts = true; trouble(e, 'The context was not changed. The parts that fit are used instead.'); } }));
     row.append(button('btn quiet-btn', 'Leave the file out', () => long.close()));
     long.body.replaceChildren(el('p', null, `${a.name}${a.pages > 1 ? ` has ${a.pages} pages` : ''}. For each question Northstar can pick the parts that fit it, and the answer names the pages.${r.longer ? ' A longer context takes in more at once, and uses more graphics memory.' : ''}`), row);
-    long.d.addEventListener('close', () => { if (!is) off(a); done(); }, { once: true }); long.open(plus); row.firstChild.focus();
+    long.d.addEventListener('close', () => { if (!is) off(a); done(); }, { once: true }); long.open(); row.firstChild.focus();
   });
 }
 
