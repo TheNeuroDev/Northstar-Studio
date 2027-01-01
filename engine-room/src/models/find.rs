@@ -17,7 +17,7 @@ mod studio;
 mod tests;
 
 use super::{Order, config, fit::{self, Fits, Room, Runs, Stages}, is_here, place};
-use crate::{data::{downloads::Part, json, read_file}, fetch::net::{Fail, Net}, files, log, platform};
+use crate::{data::{downloads::Part, json, read_file}, engines::parts, fetch::net::{Fail, Net}, files, log, platform};
 use serde_json::{Map, Value, json};
 use site::{Get, Place, Repo, Site};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}}, time::{Duration, Instant}};
@@ -211,8 +211,11 @@ impl Finder {
     }
     /// Here, and as big as it should be: another version of it has another size. ACE-Step's and Chatterbox's own downloads leave no mark.
     fn here(&self, f: &Piece) -> bool { place(&self.root, f.kind, &f.rel).is_some_and(|p| (f.kind != "image" || is_here(&p)) && std::fs::metadata(&p).is_ok_and(|m| m.is_file() && (f.bytes == 0 || m.len() == f.bytes))) }
-    /// Is the engine there? Install.cmd or tools\setup-audio.ps1 puts it in; here only its model is chosen.
-    fn engine(&self, kind: &str) -> bool { let a = self.root.join("audio"); if kind == "voice" { a.join("voice").join(".venv").join(platform::PYTHON).is_file() } else { a.join("ace-step").join(".venv").is_dir() } }
+    /// Is the engine in? A tick on the page's features step puts it in; here only its model is chosen. While it comes in, its folder can be there already.
+    fn engine(&self, kind: &'static str) -> bool {
+        let a = self.root.join("audio");
+        !matches!(parts::missing(&self.root, &[kind]), Some(parts::NotIn::Coming(_))) && if kind == "voice" { a.join("voice").join(".venv").join(platform::PYTHON).is_file() } else { a.join("ace-step").join(".venv").is_dir() }
+    }
 
     /// POST /gw/picker/install and /install-audio: what to fetch for a pick, and what to do once it is here. The id "tool|llmfit" is llmfit.
     pub async fn order(&self, id: &str, body: &Value) -> Result<Order, (u16, String)> {
@@ -223,7 +226,8 @@ impl Finder {
         let Some(p) = kept.or_else(|| self.own.lock().ok()?.get(id).filter(|(t, _)| t.elapsed() < DAY).map(|(_, p)| p.clone())) else { return no(404, LATE) };
         let mut then = p.then;
         if matches!(p.feature.as_str(), "music" | "voice") {
-            if !self.engine(&p.feature) { return no(409, if p.feature == "voice" { "Voice runs Chatterbox, which isn't installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then pick again." } else { "Music runs ACE-Step 1.5, which isn't installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then pick again." }); }
+            let key = if p.feature == "voice" { "voice" } else { "music" };
+            if !self.engine(key) { return no(409, &if matches!(parts::missing(&self.root, &[key]), Some(parts::NotIn::Coming(_))) { parts::soon(key) } else { parts::not_added(key) }); }
             if !p.languages.is_empty() {
                 let l = match body.get("language") { None | Some(Value::Null) => "en", Some(v) => match v.as_str() { Some("") => "en", Some(l) => l, None => "?" } };
                 if !p.languages.iter().any(|x| x == l) { return no(400, "Choose one of the languages listed."); }

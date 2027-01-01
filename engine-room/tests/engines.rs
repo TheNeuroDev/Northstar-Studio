@@ -9,7 +9,10 @@ use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc,
 
 #[path = "../src/engines/made_up.rs"]
 mod made_up;
+mod open;
 use made_up::{Root, root};
+#[allow(unused_imports)] // platform\keep.rs looks for it here, and not on every system
+use open::seal;
 
 /// The old gateway, as far as it is needed: its part of the status, and a list of what it was told.
 #[derive(Clone, Default)]
@@ -20,7 +23,7 @@ async fn old(State(o): State<Old>, r: Request) -> Response<Body> {
     let wait = *o.slow.lock().unwrap();
     tokio::time::sleep(wait).await;
     if path == "/gw/status" { o.asked.fetch_add(1, SeqCst); } else { o.heard.lock().unwrap().push(format!("{path} {} {by}", String::from_utf8_lossy(&b))); }
-    let v = if path == "/gw/status" { json!({ "engine": "off", "ready": false, "ws": true, "busy": 1, "installed": { "image": true }, "running": [{ "id": "clip_1", "kind": "clip", "title": "a clip" }], "chat_model": "Made up" }) } else { json!({ "old": path }) };
+    let v = if path == "/gw/status" { json!({ "engine": "off", "ready": false, "ws": true, "busy": 1, "installed": { "image": true }, "install": { "parts": [{ "key": "cad", "state": "running", "done": 5, "total": 9 }], "ready": 2 }, "running": [{ "id": "clip_1", "kind": "clip", "title": "a clip" }], "chat_model": "Made up" }) } else { json!({ "old": path }) };
     Response::builder().header("content-type", "application/json").body(Body::from(v.to_string())).unwrap()
 }
 struct Room { r: Root, to: PathBuf, door: Child, port: u16, old: Old, old_port: u16 }
@@ -197,7 +200,7 @@ async fn what_cant_be_made_is_said_at_once() {
     assert_eq!(no("/gw/upscale", &[], json!({ "id": "nothing" })).await, "image not found");
     assert_eq!(no("/gw/voice/tts", &[], json!({ "text": "  " })).await, "There is nothing to say.");
     std::fs::remove_dir_all(m.r.0.join("audio/ace-step/.venv")).unwrap();
-    assert!(no("/gw/music", &[], json!({ "prompt": "x" })).await.contains("not installed"));
+    assert!(no("/gw/music", &[], json!({ "prompt": "x" })).await.contains("Music isn't added yet"));
     std::fs::remove_file(m.r.0.join("image-models/fine.gguf")).unwrap();
     assert!(no("/sdcpp/v1/img_gen", &[("x-northstar-meta", r#"{"profile":"fine"}"#)], picture("x")).await.contains("missing"));
     for (method, path) in [("GET", "/sdcpp/v1/models"), ("POST", "/sdcpp/v1/models/load"), ("GET", "/v1/models"), ("GET", "/sdapi/v1/options"), ("POST", "/gw/inside/notify"), ("POST", "/GW/Inside/let-go"), ("GET", "/sdcpp/v1/jobs/j_12345678"), ("GET", "/gw/llm/stream/s_123456789")] { assert_eq!(m.ask(method, path, &[], Value::Null).await.0, 404, "{path}"); }
@@ -229,11 +232,20 @@ async fn one_ask_is_one_job_and_the_line_can_be_changed() {
 async fn a_job_survives_a_crash_and_is_made_once() {
     let mut m = room(json!({ "job_ms": 1200 })).await;
     for n in 1..=3 { m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", &format!("j_0000000{n}")), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture(&format!("p{n}"))).await; }
+    const HERON: &str = "nine herons at the blue door";
+    m.ask("POST", "/gw/voice/tts", &[("x-northstar-ask", "j_00000004")], json!({ "text": HERON })).await;
     m.until("/sdcpp/v1/jobs/j_00000002", "the second runs", |v| v["status"] == "generating").await;
+    m.door.kill().unwrap();
+    m.door.wait().unwrap();
+    // What waits lies in the store and nowhere else, and the store is sealed.
+    let files: Vec<PathBuf> = std::fs::read_dir(&m.to).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file()).collect();
+    assert!(files.iter().any(|p| p.ends_with("northstar.db")) && !files.iter().any(|p| std::fs::read(p).unwrap().windows(HERON.len()).any(|w| w == HERON.as_bytes())), "{files:?}");
+    let asks: i64 = open::open(&m.to).query_row("SELECT count(*) FROM jobs WHERE id = 'j_00000004' AND (body LIKE '%nine herons%' OR ask LIKE '%nine herons%')", [], |r| r.get(0)).unwrap();
+    assert_eq!(asks, 1, "with the key it is there");
     m.crash_and_start();
     m.until("/sdcpp/v1/jobs/j_00000003", "the last one", done).await;
     let g = m.get("/gw/gallery").await.1;
-    let mut l: Vec<String> = g["items"].as_array().unwrap().iter().map(|e| e["prompt"].as_str().unwrap().into()).collect();
+    let mut l: Vec<String> = g["items"].as_array().unwrap().iter().filter(|e| e["kind"] == "image").map(|e| e["prompt"].as_str().unwrap().into()).collect();
     l.sort();
     assert_eq!(l, ["p1", "p2", "p3"]);
     assert_eq!(g["items"][0]["seed"], "3", "as text: a browser would round a long number");
@@ -340,7 +352,7 @@ async fn the_old_way_goes_on_with_the_cost_that_was_measured_here() {
     m.door.kill().unwrap();
     m.door.wait().unwrap();
     let day = |wh: &str| format!("INSERT INTO power(owner, day, kind, item, sub, wh, ms, first, last) VALUES(1, '2026-12-05', 'image', 'job:j_{wh}', '', {wh}, 1, 1, 1)");
-    rusqlite::Connection::open(m.to.join("northstar.db")).unwrap().execute_batch(&day("2.5")).unwrap();
+    open::open(&m.to).execute_batch(&day("2.5")).unwrap();
     (m.door, m.port) = start_with(&m.r, &m.to, m.old_port, "old");
     let l: Value = serde_json::from_str(&std::fs::read_to_string(m.to.join("ledger.json")).unwrap()).unwrap();
     assert_eq!(l["days"]["2026-12-05"]["image"].as_f64(), Some(2.5));
@@ -433,4 +445,32 @@ async fn half_a_question_holds_nothing() {
     let _open = (half(port, "/v1/chat/completions", &format!("Authorization: Bearer {key}\r\n")), half(m.port, "/llm/v1/chat/completions", &format!("Origin: http://127.0.0.1:{}\r\n", m.port)));
     tokio::time::sleep(Duration::from_millis(700)).await;
     assert_eq!(m.gateway("GET", "/state", Value::Null).await.1["answering"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_is_still_being_installed_is_waited_for() {
+    let m = room(json!({ "job_ms": 100 })).await;
+    let part = |k: &str, state: &str| m.r.write(&format!("install/{k}.json"), &json!({ "state": state, "error": "no room" }).to_string());
+    assert_eq!(m.get("/gw/status").await.1["install"]["parts"][0]["done"], 5, "the page sees how far it is");
+    for (engine, k) in [("llm", "llm"), ("code", "code"), ("code", "llm"), ("talk", "voice"), ("voice", "voice"), ("image", "image")] {
+        for state in ["waiting", "running"] {
+            part(k, state);
+            assert_eq!(m.post("/gw/use", json!({ "engine": engine, "again": true })).await, (409, json!({ "error": "installing", "part": k })), "{engine} {k} {state}");
+        }
+        part(k, "failed");
+        let (c, a) = m.post("/gw/use", json!({ "engine": engine })).await;
+        assert!(c == 503 && a["error"].as_str().unwrap().ends_with("could not be installed: no room"), "{engine} {k}: {c} {a}");
+        part(k, "off");
+    }
+    assert_eq!((m.get("/gw/status").await.1["wish"].clone(), m.did("start")), (Value::Null, 0), "nothing was loaded and nothing is waited for here: the page asks again");
+    // What the page asks to be made waits in the line. The Code agent waits for its answer, so it hears at once.
+    part("voice", "running");
+    let (c, a) = m.post("/gw/voice/tts", json!({ "text": "hello" })).await;
+    assert_eq!(c, 202, "{a}");
+    let (c, a) = m.gateway("POST", "/job", json!({ "kind": "voice", "ask": { "text": "hello" }, "meta": {} })).await;
+    assert!((400..500).contains(&c) && a["error"].as_str().unwrap().starts_with("Voice is still being installed"), "{c} {a}");
+    part("voice", "ok");
+    // Chat was left out in setup.
+    std::fs::remove_dir_all(m.r.0.join("llama.cpp")).unwrap();
+    for engine in ["llm", "code", "talk"] { assert_eq!(m.post("/gw/use", json!({ "engine": engine })).await, (503, json!({ "error": "Chat isn't added yet. Add it in Manage > Add or remove features." })), "{engine}"); }
 }

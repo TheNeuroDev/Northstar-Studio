@@ -1,11 +1,13 @@
 // Northstar's frame: the top bar, the sections, and today's page inside it (/?inside=1, inside.js) for all that isn't rebuilt yet.
 // It opens once and stays, so what runs in it stays open while you switch. Map: AGENTS.md "Code map".
-import { $, UI, el, icon, button, store, over, heard, sheet, arrows, phone } from 'kit';
+import { $, UI, settings, uiNow, el, icon, button, store, over, heard, sheet, arrows, phone, motion, IN, come, word } from 'kit';
 import { live, begin, LONG } from 'live';
-import { say, offline, cover } from 'say';
+import { say, offline, cover, covers, uncover } from 'say';
 import * as activity from 'activity';
 import * as look from 'look';
 
+const Way = typeof Entrance === 'undefined' ? null : Entrance;   // space.js: how all of this comes in. Without it the page is simply there
+Way?.here(); $('#splash').classList.remove('failed');   // slow, but there
 const root = document.documentElement, frame = $('#frame'), page = $('#page');
 const FULL = ['studio', 'gallery', 'code'];                     // the plan's way out: these open as pages of their own
 let old = null, api = null;                                     // the page inside, and what it answers to
@@ -49,10 +51,10 @@ arrows($('#sections'), () => nav);
 // The page inside didn't come (an update that went wrong). Then the ways out are here, not behind Manage.
 let gap = null;
 function missing(is = true) {
-  if (!is) { gap?.remove(); gap = null; return; }
+  if (!is) { if (gap) uncover(gap); gap = null; return; }
   if (gap || !up) return;
   gap = cover('Northstar didn\'t open completely', 'Try it once more. If it stays like this, today\'s look still works.', button('btn main', 'Try again', () => location.reload()), button('btn', 'Back to the old look on this device', look.leave));
-  old.after(gap);   // under the words about a computer that doesn't answer
+  covers(gap, c => page.prepend(c));   // under the words about a computer that doesn't answer
 }
 
 /* ---------------- what the page inside tells ---------------- */
@@ -65,20 +67,31 @@ window.NorthstarFrame = {
   open: (where, o) => OWN[where] ? (go(where, o), true) : false,
   // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
   hear(subject, f) { const now = () => { const v = live[subject]; if (v != null) f(v); }; now(); return live.on(kind => { if (kind === subject) now(); }); },
+  // The space and the way in are the frame's (space.js). Its parts come in together with those of the page inside.
+  entrance: Way && { ...Way, resting: false, look() {}, come(short) { api?.tell(); Way.come(short); }, color(c) { if (c) { root.dataset.accent = ''; root.style.setProperty('--accent', c); } else { delete root.dataset.accent; root.style.removeProperty('--accent'); } Way.color(c); } },
+  ui: uiNow,
   say, status: () => live.up === true && live.status, fly: activity.fly, hint: look.hint, settings: () => look.open(),
 };
 function draw() {
   const s = mine ? { ...shows, view: mine, part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false } : shows;
   const at = s.part || s.view, title = s.title || NAMES[at] || 'Northstar';
   document.body.dataset.at = at; document.title = s.title && s.title !== NAMES[at] ? `${s.title} · Northstar` : 'Northstar';
+  move(at);
   for (const b of nav) { if (b.dataset.go === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  $('#where').textContent = title;
-  $('#menuBtn').hidden = !s.menu;
+  word($('#where'), title);
+  if ($('#menuBtn').hidden === !!s.menu) { $('#menuBtn').hidden = !s.menu; come($('#menuBtn'), { from: 'scale(.7)' }); }
   const more = s.acts.length > 0; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
   if (up && (shows.part === 'manage') !== store.get('manage', false)) store.set('manage', shows.part === 'manage');
   drawTabs(s); drawActs(s);
   frame.classList.toggle('whole', !!s.full);
-  if (at) look.hint(at);
+  if (at && usable) look.hint(at);
+}
+// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Manage is a window over a section and comes by itself.
+let was = '';
+function move(at) {
+  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was; was = at; Way?.look(n(at));
+  if (flat || !up || motion() === 'off' || !old?.animate) return;
+  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
 }
 // Tabs of the page inside (Studio's modes, a Code project's views), here so that they take no row of their own.
 let tabsAre = '';
@@ -87,7 +100,7 @@ function drawTabs(shows) {
   box.hidden = !shows.tabs.length; frame.classList.toggle('has-tabs', !box.hidden);
   if (is !== tabsAre) {
     tabsAre = is; box.setAttribute('aria-label', shows.view === 'code' ? 'Views of this project' : 'What to make');
-    box.replaceChildren(...shows.tabs.map(t => { const b = button('tab', t.l, () => api.tab(t.k)); if (t.i) b.prepend(icon(t.i)); b.dataset.k = t.k; b.setAttribute('role', 'tab'); return b; }));
+    box.replaceChildren(...shows.tabs.map(t => { const b = button('tab', t.l, () => api.tab(t.k)); if (t.i) b.prepend(icon(t.i)); b.dataset.k = t.k; b.setAttribute('role', 'tab'); return b; })); come(box, { from: 'none' });
   }
   for (const b of box.children) {
     const on = b.dataset.k === shows.tab, was = b.getAttribute('aria-selected') === 'true';
@@ -99,7 +112,7 @@ arrows($('#tabs'), () => [...$('#tabs').children], true);
 let actsAre = '';
 function drawActs(shows) {
   const is = shows.acts.map(a => a.k + a.l).join('|'); if (is === actsAre) return; actsAre = is;
-  $('#acts').replaceChildren(...shows.acts.map(a => { const b = button('ib', '', () => api.act(a.k), a.i); b.title = a.l; b.setAttribute('aria-label', a.l); return b; }));
+  $('#acts').replaceChildren(...shows.acts.map(a => { const b = button('ib', '', () => api.act(a.k), a.i); b.title = a.l; b.setAttribute('aria-label', a.l); return b; })); come($('#acts'), { from: 'none' });
 }
 // On a phone the title is the button for what a wide window shows beside it.
 const menu = sheet('where-menu', 'Chat', 'menu');
@@ -164,7 +177,7 @@ if (window.visualViewport) {
 
 /* ---------------- start ---------------- */
 // The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
-const keep = navigator.serviceWorker; let up = false, inner = false, right = !(keep && keep.controller);
+const keep = navigator.serviceWorker; let up = false, usable = false, inner = false, right = !(keep && keep.controller);
 function renew() {
   const last = store.get('renewed', 0);
   if (Date.now() - last < 20000) return void (right = true, ready());   // once is enough: a page that differs every time must not turn in circles
@@ -176,8 +189,10 @@ if (keep) {
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
-  inner = true; if (up || (!right && !anyway)) return; up = true; $('#splash').classList.add('done'); draw(); heard.dispatchEvent(new Event('ready'));
-  if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const m = performance.mark('northstar-ready'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight}`); }));   // tests\measure.js
+  inner = true; if (up || (!right && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
+  const m = performance.mark('northstar-ready');   // everything is in; `northstar-open`, when it can be used, is about 1.6 s later by design (main.js, tests\measure.js)
+  const inIs = () => { setTimeout(() => { usable = true; draw(); }, 1200); heard.dispatchEvent(new Event('open')); if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const o = performance.mark('northstar-open'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight} usable=${Math.round(o.startTime)}`); })); };
+  if (Way) Way.ready(anyway || live.up !== true).then(inIs); else { $('#splash').classList.add('done'); inIs(); }   // plain, without the flash, when something is wrong
 }
 look.start(() => api);
 activity.start({ go, act: k => { leave(); api?.act(k); }, inside: () => api });
@@ -186,12 +201,15 @@ begin();
 {
   const asked = location.hash.slice(1), below = asked === 'gallery' ? 'studio' : OWN[asked] ? '' : asked;   // to the page inside the gallery is a part of Studio
   // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
-  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('ready', () => go('manage'), { once: true });
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
   if (asked === 'gallery' || OWN[asked]) heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
   if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
-  old.src = '/?inside=1#' + (below || (UI.setup ? '' : store.get('at', ''))); page.append(old);
-  setTimeout(() => { ready(true); if (!api) missing(); }, 10000);   // whatever happens inside, the star doesn't stay
+  const late = () => { ready(true); if (!api) missing(); }, never = setTimeout(late, 20000);   // whatever happens, the star doesn't stay
+  settings().then(() => {
+    if (UI.installing) Way?.installs(UI.installing);
+    old.src = '/?inside=1#' + (below || (UI.setup ? '' : store.get('at', ''))); page.append(old); clearTimeout(never); setTimeout(late, 10000);
+  });
   setTimeout(() => { right = true; if (inner) ready(); }, 2500);   // a slow connection: open, and say it when there is a new one
 }
 phone.addEventListener('change', () => settle());

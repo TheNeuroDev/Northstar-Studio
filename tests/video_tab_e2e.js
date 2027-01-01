@@ -44,7 +44,7 @@ function gateway(UI, sent) {
     async function open(video) {
       const sent = [], ctx = await browser.newContext(dev), errs = [];
       await ctx.route('**/*', gateway(Object.assign({}, BASE, video ? { video } : {}), sent));
-      const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
+      const page = await require('./arrive')(ctx.newPage()); page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
       await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200);
       await page.click('#modes [data-mode="video"]'); await page.waitForTimeout(300);
       await page.fill('#vidPrompt', 'a fox in the snow'); await page.waitForTimeout(200);

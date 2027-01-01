@@ -46,7 +46,7 @@ try {
     Models '' ''; Go $OLD; Check 'neither: the one that was downloaded last' ((Gguf 'chat') -eq $b -and (Gguf 'code') -eq $b)
     Models "$tmp\models\gone.gguf" "$tmp\models\gone.gguf"; Remove-Item "$b.done"; Put 'models\B.gguf.part' ''; Go $OLD; Check 'a file that is gone, and one that is half there' ((Gguf 'chat') -eq $a) (Gguf 'chat')
     Get-ChildItem "$tmp\models" | Remove-Item; Models '' ''; Go $OLD; Check 'no model at all: it says what to do' ((Cfg)['engineNote'] -match 'Add a model for Chat in Manage')
-    Remove-Item "$tmp\llama.cpp\llama-server.exe"; Go $OLD; Check 'no llama.cpp: it says what to do' ((Cfg)['engineNote'] -match 'Install\.cmd')
+    Remove-Item "$tmp\llama.cpp\llama-server.exe"; Go $OLD; Check 'no llama.cpp: it says what to do' ((Cfg)['engineNote'] -match 'Add Chat in Manage')
 
     # What still runs from before.
     foreach ($f in 'magnitude.exe', 'away\magnitude.exe') { Copy-Item "$env:SystemRoot\System32\PING.EXE" "$tmp\$f" }

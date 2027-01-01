@@ -64,7 +64,7 @@ const Inside = (() => {
     status() { if (!document.hidden) pollNow(); },
     setup: o => Setup.open({ again: true, ...o }),
     look({ text, motion }) { root.dataset.motion = motion; size(text); },
-    log: Dbg.log,
+    log: Dbg.log, tell,
   };
 
   // Manage: a section of the frame's own once it is switched on. What leads there from this page (setup, Studio's tips) goes there.

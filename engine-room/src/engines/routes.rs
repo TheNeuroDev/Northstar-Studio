@@ -1,6 +1,6 @@
 //! The page's own addresses for everything that needs the graphics card, answered here once the engines are in Rust. The page of
 //! today asks them as before. What is new for it: an ask is written down and waits its turn, so nothing says "not ready" any more.
-use super::{Engines, Need, Stage, answers, inside, keeper::{By, FreeSay, UseSay}, new_id, power, spec::{self, Models}};
+use super::{Engines, Need, Stage, answers, inside, keeper::{By, FreeSay, UseSay}, new_id, parts, power, spec::{self, Models}};
 use crate::{Door, data::{Fault, jobs::{self, Job, State}, json, now}, files, log};
 use axum::{body::{Body, Bytes}, http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
@@ -131,7 +131,8 @@ pub async fn add(e: &Arc<Engines>, kind: &'static str, id: Option<String>, a: Ma
         }
     };
     // What can't be made is said now, not after an hour in the line.
-    spec::of(&e.root, &e.card, &need).map_err(|t| (409, t))?;
+    // One whose engine is still being installed waits for that in the line. The Code agent sits and waits for its answer, so it is told instead.
+    if agent || !parts::coming(&e.root, &need) { spec::of(&e.root, &e.card, &need).map_err(|t| (409, t))?; }
     more.insert("title".into(), short(title).into());
     if agent { more.insert("agent".into(), true.into()); }
     e.add(id.unwrap_or_else(new_id), kind, need, more, ask).await.map_err(|f| (500, not_kept(&f).into()))
@@ -146,6 +147,9 @@ async fn use_it(door: &Arc<Door>, e: &Arc<Engines>, a: &Map<String, Value>) -> R
     let Some(need) = Need::of(engine, profile) else { return files::problem(400, "unknown engine") };
     if let Need::Image(p) = &need && !p.is_empty() && !Models::read(&e.root).is_ok_and(|m| m.known(p)) { return files::problem(400, "unknown profile"); }
     if !json::yes(a.get("again")) { log::line(&format!("the graphics card is asked for: {engine} {profile}{}", if json::yes(a.get("force")) { ", now" } else { "" })); }
+    // Before anything is stopped for it: the page keeps the wish and asks again, or hears why it can't work.
+    if let Some((code, v)) = parts::say(&e.root, &need) { return say(code, &v); }
+    if need.talks() && !spec::chat_is_added(&e.root, &e.card) { return files::problem(503, &parts::not_added("llm")); }
     match e.want(need, json::yes(a.get("force")), By::person(who).again(json::yes(a.get("again")))).await {
         UseSay::Ready => say(200, &json!({ "ok": true, "ready": true })),
         UseSay::Coming => say(202, &json!({ "ok": true, "switching": true })),

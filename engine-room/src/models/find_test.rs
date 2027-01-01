@@ -371,8 +371,12 @@ async fn find_music() {
     assert!(x["lm"] == "" && x["fit"] == "tight" && x["runs"] == "slowly" && x["label"] == "ACE-Step 1.5 XL Turbo" && x["new"] == true, "{x:#}");
     assert_eq!(t["bytes"].as_u64().unwrap(), [4.7, 0.01, 3.5, 0.3, 1.2, 1.2].map(gb).iter().sum::<u64>() + 900 * 5);
     let id = |p: &Value| p["id"].as_str().unwrap().to_string();
-    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err().0, 409, "no music engine here: nothing is fetched");
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music isn't added yet. Add it in Manage > Add or remove features.".into()), "no music engine here: nothing is fetched");
     std::fs::create_dir_all(d.0.join("audio/ace-step/.venv")).unwrap();
+    std::fs::create_dir_all(d.0.join("install")).unwrap();
+    std::fs::write(d.0.join("install/music.json"), r#"{"state":"running"}"#).unwrap();
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music is still being installed. Try again when it is in.".into()), "its folder is there before the rest of it");
+    std::fs::write(d.0.join("install/music.json"), r#"{"state":"done"}"#).unwrap();
     let o = f.order(&id(t), &json!({})).await.unwrap();
     let rels: Vec<&str> = o.parts.iter().map(|p| p.rel.as_str()).collect();
     for r in ["acestep-v15-turbo/model.safetensors", "acestep-5Hz-lm-1.7B/model.safetensors", "vae/config.json", "Qwen3-Embedding-0.6B/model.safetensors", "acestep-5Hz-lm-0.6B/model.safetensors"] { assert!(rels.contains(&r), "{r}"); }
