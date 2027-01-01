@@ -17,6 +17,7 @@ fn date(p: &std::path::Path, at: i64) { let _ = std::fs::File::options().write(t
 impl Data {
     /// Inside the step that changes the store: this old file is behind now.
     pub fn behind(&self, t: &Connection, name: &str) -> Res<()> {
+        if self.is_private() { return Ok(()); }
         *self.marks.lock().map_err(|_| Fault("the store is not usable any more".into()))?.entry(name.into()).or_default() += 1;
         t.execute("INSERT INTO old_files(name, stale) VALUES(?1, 1) ON CONFLICT(name) DO UPDATE SET stale = 1 WHERE stale <> 1", [name])?;
         Ok(())
@@ -27,7 +28,7 @@ impl Data {
     pub fn write_old(&self) -> Res<()> { self.held()?.clear(); self.write_these(None) }
     /// After a change: only what it changed. What else is behind waits for the next look (once a minute), and so does one of these that was in
     /// use a moment ago: no save is held up by an old file that has nothing to do with it, or twice by the same one.
-    pub fn write_changed(&self, names: &[String]) -> Res<()> { self.write_these(Some(names)) }
+    pub fn write_changed(&self, names: &[String]) -> Res<()> { if self.is_private() { Ok(()) } else { self.write_these(Some(names)) } }
     fn held(&self) -> Res<std::sync::MutexGuard<'_, std::collections::HashSet<String>>> { self.held.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     fn write_these(&self, mut only: Option<&[String]>) -> Res<()> {
         for _ in 0..2 { // a second time when reading one brought up another

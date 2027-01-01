@@ -530,3 +530,79 @@ async fn the_graphics_card_goes_to_something_else_in_the_middle() {
     let v = m.done("c_card00").await;
     assert!(last(&v).get("cut").is_none() && texts(&v)[1].ends_with("word0 word1"), "{v}");
 }
+/// Everything that Northstar has written down: its data folder and its log.
+fn on_the_disk(m: &Room) -> Vec<(PathBuf, Vec<u8>)> {
+    fn all(d: &std::path::Path, l: &mut Vec<(PathBuf, Vec<u8>)>) { for e in std::fs::read_dir(d).unwrap().flatten() { let p = e.path(); if p.is_dir() { all(&p, l); } else if let Ok(b) = std::fs::read(&p) { l.push((p, b)); } } }
+    let mut l = Vec::new();
+    all(&m.to, &mut l);
+    for d in ["logs", "config"] { if m.r.0.join(d).is_dir() { all(&m.r.0.join(d), &mut l); } }
+    l
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_chat_leaves_nothing() {
+    let m = room(json!({ "script": [{ "text": "about the zanzibar plan" }, { "think": "hm zanzibar ", "text": "zanzibar again" }, { "text": "zanzibar edited" }, { "text": "other" }] })).await;
+    m.ask("POST", "/gw/memory/add", json!({ "text": "Lives near a lake", "from": "you", "topic": "about" })).await;
+    m.does("settings", json!({ "memory": "show", "think": true })).await;
+    let mut p = m.page("p_secret1").await;
+    p.until("chat", "nothing yet", |v| v["gone"] == true).await;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(picture());
+    let f = m.does("file", json!({ "chat": "p_secret1", "kind": "text", "name": "zanzibar.txt", "bytes": 20, "pages": ["the zanzibar file"] })).await;
+    let a = m.does("send", json!({ "chat": "p_secret1", "ask": "a_secret001", "text": "my zanzibar question", "files": [f["id"]], "images": [format!("data:image/png;base64,{b64}")] })).await;
+    let v = m.done("p_secret1").await;
+    assert_eq!((&v["private"], &v["title"], &v["think"], texts(&v)), (&json!(true), &json!("Private chat"), &json!(true), vec!["my zanzibar question", "about the zanzibar plan"]), "{v}");
+    let (pic, file) = (v["messages"][0]["images"][0].as_str().unwrap().to_string(), v["messages"][0]["files"][0]["open"].as_str().unwrap().to_string());
+    let r = m.to("GET", &pic, "").await;
+    assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap(), r.headers()["cache-control"].to_str().unwrap()), (200, "image/png", "no-store"));
+    assert_eq!(r.into_body().collect().await.unwrap().to_bytes(), picture());
+    assert_eq!(m.get(&file).await, "the zanzibar file");
+    let q = whole(&m.asks()[0]);
+    assert!(q.contains("the zanzibar file") && q.contains(&b64) && !q.contains("near a lake") && m.asks()[0].get("tools").is_none(), "no notes go in, none come out: {q}");
+    // All the rest of a chat works in it.
+    m.send("p_secret1", "a_secret002", "and more").await;
+    m.done("p_secret1").await;
+    m.does("edit", json!({ "chat": "p_secret1", "ask": "a_secret003", "n": a["n"], "text": "my zanzibar question, better", "keep": [pic, 0] })).await;
+    let v = m.done("p_secret1").await;
+    assert_eq!((texts(&v), &v["messages"][0]["at_of"], v["messages"][0]["files"].as_array().unwrap().len()), (vec!["my zanzibar question, better", "zanzibar edited"], &json!([2, 2]), 1), "{v}");
+    m.does("show", json!({ "chat": "p_secret1", "n": v["messages"][0]["n"], "step": -1 })).await;
+    assert_eq!(texts(&m.now("p_secret1").await)[3], "zanzibar again");
+    assert_eq!(p.until("chat", "the open page", |v| v["total"] == 4 && v["messages"].as_array().unwrap().iter().all(|m| m.get("state").is_none())).await["private"], true);
+    // Nobody else hears of it, and today's page doesn't know it.
+    m.send("c_open000", "a_open00001", "an open one").await;
+    m.done("c_open000").await;
+    let l = m.get("/api/v1/chat/list").await;
+    assert_eq!((l["chats"].as_array().unwrap().len(), &l["chats"][0]["id"]), (1, &json!("c_open000")), "{l}");
+    assert_eq!(m.get("/api/v1/chat/find?q=zanzibar").await["found"], json!([]));
+    assert_eq!(m.ask("GET", "/api/v1/chat/export?chat=p_secret1", Value::Null).await.0, 404);
+    assert_ne!(m.ask("POST", "/gw/chats/save", json!({ "id": "p_secret9", "title": "zanzibar", "created": 1, "updated": 2, "messages": [{ "role": "user", "text": "x" }] })).await.0, 200);
+    assert!(!m.get("/gw/chats").await.to_string().contains("p_secret"));
+    // Not a word of it on the disk, as text or as a picture, and not its name either.
+    let has = |what: &[u8]| on_the_disk(&m).into_iter().filter(|(_, b)| b.windows(what.len()).any(|w| w == what)).map(|f| f.0).collect::<Vec<_>>();
+    assert!(!has(b"an open one").is_empty(), "the search itself finds what is kept");
+    for w in ["zanzibar", "p_secret1", pic.rsplit_once('/').unwrap().1, b64.get(..40).unwrap()] { assert_eq!(has(w.as_bytes()), Vec::<PathBuf>::new(), "{w}"); }
+    assert!(has(picture().get(40..80).unwrap()).is_empty());
+    // Left: gone for good.
+    m.does("delete", json!({ "chat": "p_secret1" })).await;
+    p.until("chat", "gone", |v| v["gone"] == true).await;
+    assert_eq!((m.ask("GET", &pic, Value::Null).await.0, m.get("/api/v1/deleted").await.to_string().contains("p_secret")), (404, false));
+    assert_eq!(m.ask("POST", "/api/v1/chat/again", json!({ "chat": "p_secret1", "ask": "a_secret004", "n": 1 })).await.0, 404);
+}
+/// A closed tab says nothing. A while later the chat is gone all the same, but never while it is looked at or written in; and a start leaves none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_chat_that_nobody_shows_goes_by_itself() {
+    let mut m = room(json!({ "words": 80, "word_ms": 100 })).await;
+    m.send("p_alone01", "a_alone0001", "one").await; // eight seconds, and no page
+    tokio::time::sleep(Duration::from_millis(7500)).await;
+    let p = m.page("p_alone01").await;
+    let v = m.done("p_alone01").await;
+    assert!(last(&v).get("cut").is_none() && texts(&v)[1].ends_with("word79"), "{v}");
+    tokio::time::sleep(Duration::from_millis(7500)).await;
+    assert_eq!(m.now("p_alone01").await["total"], 2, "a page shows it");
+    drop(p);
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    assert_eq!(m.now("p_alone01").await["gone"], true);
+    m.r.do_this(&json!({ "words": 2 }));
+    m.send("p_alone02", "a_alone0002", "two").await;
+    m.done("p_alone02").await;
+    m.crash_and_start();
+    assert_eq!(m.now("p_alone02").await["gone"], true);
+}

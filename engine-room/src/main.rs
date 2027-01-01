@@ -125,7 +125,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
     if let Some(c) = chat::mine(door, &path) { return chat::routes::serve(door, c, req).await; }
     if path == "/api/v1/live" && method == Method::GET {
-        let open = req.uri().query().and_then(|q| q.split('&').find_map(|p| p.strip_prefix("chat="))).filter(|c| data::chats::good_id(c));
+        let open = req.uri().query().and_then(|q| q.split('&').find_map(|p| p.strip_prefix("chat="))).filter(|c| chat::good_id(c));
         if let Some(c) = door.chats.as_ref().filter(|c| c.on()) { c.begin().await; }
         return door.live.answer(req.headers(), door.chats.as_ref().filter(|c| c.on()).zip(open).map(|(c, id)| chat::Reader::new(c, id)));
     }

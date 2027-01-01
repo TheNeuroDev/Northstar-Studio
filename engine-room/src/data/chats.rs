@@ -21,6 +21,8 @@ const SMALL: usize = 1024; // shorter ones stay where they are
 pub const PLACE: &str = "attachments";
 
 /// c_ and 6 to 40 letters and digits: it is also the name of a file.
+/// A private chat's: only the new Chat knows it, and nothing of it reaches the disk.
+pub fn private_id(id: &str) -> bool { id.strip_prefix("p_").is_some_and(|r| (6..=40).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
 pub fn good_id(id: &str) -> bool { id.strip_prefix("c_").is_some_and(|r| (6..=40).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
 
 struct Picture { hash: String, bytes: usize, file: String }
@@ -74,6 +76,18 @@ fn preview(messages: &[Value]) -> String {
 
 impl Data {
     pub fn picture_file(&self, file: &str) -> PathBuf { self.places.data.join(PLACE).join(file) }
+    /// Bytes as the file of this name. A private chat's stay in memory.
+    pub fn keep_as(&self, file: &str, raw: &[u8]) -> Res<()> {
+        if let Some(i) = &self.inside { i.lock().map_err(|_| Fault("the store is not usable any more".into()))?.entry(file.into()).or_insert_with(|| raw.into()); return Ok(()); }
+        let path = self.picture_file(file);
+        let whole = || std::fs::metadata(&path).map(|m| m.len()).ok() == Some(raw.len() as u64);
+        if !whole() { if let Err(e) = write_whole(&path, raw) && !whole() { return Err(e); } } // another save may have written the same one meanwhile
+        // Today's date, so that it isn't cleaned away before the chat that takes it is saved.
+        else { let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
+        Ok(())
+    }
+    /// What is in it. None: it is not there.
+    pub fn bytes_of(&self, file: &str) -> Res<Option<Vec<u8>>> { match &self.inside { Some(i) => Ok(i.lock().ok().and_then(|i| i.get(file).map(|b| b.to_vec()))), None => read_file(&self.picture_file(file)) } }
     pub fn prepare(&self, v: Value) -> Res<Chat> {
         let Value::Object(mut head) = v else { return Err(Fault("not a chat".into())) };
         let listed = matches!(head.get("messages"), Some(Value::Array(_)));
@@ -90,11 +104,7 @@ impl Data {
                 let hash = crate::sha256_hex(&raw);
                 let end = match before.split(';').next().unwrap_or_default() { "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", _ => "bin" };
                 let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
-                let path = self.picture_file(&file);
-                let whole = || std::fs::metadata(&path).map(|m| m.len()).ok() == Some(raw.len() as u64);
-                if !whole() { if let Err(e) = write_whole(&path, &raw) && !whole() { return Err(e); } } // another save may have written the same one meanwhile
-                // Today's date, so that it isn't cleaned away before the chat that takes it is saved.
-                else { let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
+                self.keep_as(&file, &raw)?;
                 let new = format!("{MARK}{file}:data:{before};base64,");
                 if !pictures.iter().any(|p: &Picture| p.file == file) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
                 Ok(Some(new))

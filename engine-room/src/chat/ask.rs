@@ -98,7 +98,7 @@ fn question(l: &[Item]) -> String {
 }
 
 /// `at`: None: nobody can count, so it is guessed. `kept`: room for the answer.
-pub struct Want<'a> { pub at: Option<&'a At>, pub props: Props, pub settings: &'a Settings, pub head: &'a Map<String, Value>, pub web: bool, pub tools: usize, pub think: bool }
+pub struct Want<'a> { pub chat: &'a str, pub at: Option<&'a At>, pub props: Props, pub settings: &'a Settings, pub head: &'a Map<String, Value>, pub web: bool, pub tools: usize, pub think: bool }
 pub fn kept(ctx: usize, s: &Settings, think: bool) -> usize { let usual = if think { (ctx / 3).clamp(256, 8192) } else { (ctx / 4).clamp(256, 4096) }; if s.longest > 0 { (s.longest as usize).min(ctx / 2) } else { usual } }
 
 pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
@@ -110,7 +110,7 @@ pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
     let all: Vec<i64> = rows.iter().map(|r| r.n).collect();
     let (mut items, sys) = {
         let (head, set, web) = (w.head.clone(), w.settings.clone(), w.web);
-        c.store(move |d| Ok((rows.iter().filter(|r| r.n >= from).filter_map(|r| item(d, r).transpose()).collect::<Res<Vec<_>>>()?, system(d, &head, &set, web, foreign.is_some())?))).await?
+        c.of(w.chat, move |d| Ok((rows.iter().filter(|r| r.n >= from).filter_map(|r| item(d, r).transpose()).collect::<Res<Vec<_>>>()?, system(d, &head, &set, web, foreign.is_some())?))).await?
     };
     let ctx = if w.props.ctx > 0 { w.props.ctx } else { 8192 };
     let room = ctx.saturating_sub(kept(ctx, w.settings, w.think) + about(&sys) + w.tools + 64);
@@ -170,7 +170,7 @@ pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
         if !it.mine { add(&mut messages, "assistant", it.text, Vec::new()); continue; }
         let (mut text, mut parts) = (it.text, Vec::new());
         let n = show.get(i).copied().unwrap_or(0);
-        for p in it.pictures.iter().take(if sees { n } else { 0 }) { let p = p.clone(); match c.store(move |d| d.picture_of(&p)).await? { Some(u) => parts.push(json!({ "type": "image_url", "image_url": { "url": u } })), None => lost = true } }
+        for p in it.pictures.iter().take(if sees { n } else { 0 }) { let p = p.clone(); match c.of(w.chat, move |d| d.picture_of(&p)).await? { Some(u) => parts.push(json!({ "type": "image_url", "image_url": { "url": u } })), None => lost = true } }
         if !it.pictures.is_empty() && !sees { text.push_str("\n\n[The user attached a picture. You can't see pictures.]"); } else if it.pictures.len() > n { text.push_str("\n\n[An older picture is not shown any more.]"); }
         let mut docs = it.docs;
         if i == last && let Some((l, picked, list)) = gathered.take() {
@@ -183,7 +183,7 @@ pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
             }
             docs = list.into_iter().map(|d| Doc { text: String::new(), ..d }).collect();
         }
-        for (f, d) in docs.iter().enumerate() { with_doc(c, &mark_of(it.n, f, &d.name), d, i == last, w.props, (&mut text, &mut parts)).await?; }
+        for (f, d) in docs.iter().enumerate() { with_doc((c, w.chat), &mark_of(it.n, f, &d.name), d, i == last, w.props, (&mut text, &mut parts)).await?; }
         if text.trim().is_empty() { text = if parts.is_empty() { "See the attached file.".into() } else { "Describe this picture.".into() }; }
         add(&mut messages, "user", text.trim().to_string(), parts);
     }
@@ -203,7 +203,7 @@ fn add(l: &mut Vec<Value>, role: &str, text: String, mut parts: Vec<Value>) {
     }
     l.push(json!({ "role": role, "content": content(text, parts) }));
 }
-async fn with_doc(c: &Chats, mark: &str, d: &Doc, newest: bool, props: Props, (text, parts): (&mut String, &mut Vec<Value>)) -> Res<()> {
+async fn with_doc((c, chat): (&Chats, &str), mark: &str, d: &Doc, newest: bool, props: Props, (text, parts): (&mut String, &mut Vec<Value>)) -> Res<()> {
     let sees = props.sees != Some(false);
     if !d.text.trim_matches(['\u{c}', ' ', '\n']).is_empty() {
         let mut t = String::with_capacity(d.text.len() + d.pages * 12);
@@ -214,17 +214,17 @@ async fn with_doc(c: &Chats, mark: &str, d: &Doc, newest: bool, props: Props, (t
         let mut l: Vec<(usize, String)> = d.scans.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_str()?.to_string()))).collect();
         l.sort_unstable();
         let shown: Vec<_> = if sees && newest { l.iter().take(SCANS).cloned().collect() } else { Vec::new() };
-        for (_, s) in &shown { let s = s.clone(); if let Some(u) = c.store(move |d| d.picture_of(&s)).await? { parts.push(json!({ "type": "image_url", "image_url": { "url": u } })); } }
+        for (_, s) in &shown { let s = s.clone(); if let Some(u) = c.of(chat, move |d| d.picture_of(&s)).await? { parts.push(json!({ "type": "image_url", "image_url": { "url": u } })); } }
         let names = |l: &[(usize, String)]| l.iter().map(|p| p.0.to_string()).collect::<Vec<_>>().join(", ");
         text.push_str(&if shown.is_empty() { format!("\n\n[Pages {} of \"{}\" are pictures without text. {}]", names(&l), d.name, if sees { "They were shown before." } else { "You can't see pictures, so say that you could not read them." }) } else { format!("\n\n[Pages {} of \"{}\" are pictures: they are attached in this order.{}]", names(&shown), d.name, if shown.len() < l.len() { " The rest of its pages can't be shown in one answer: say which ones you have not seen." } else { "" }) });
     }
     if !d.frames.is_empty() {
-        if sees { for s in &d.frames { let s = json::text(Some(s)).to_string(); if let Some(u) = c.store(move |d| d.picture_of(&s)).await? { parts.push(json!({ "type": "image_url", "image_url": { "url": u } })); } } text.push_str(&format!("\n\n[The video \"{}\": the last {} pictures are from it, at {}.]", d.name, d.frames.len(), d.times.join(", "))); }
+        if sees { for s in &d.frames { let s = json::text(Some(s)).to_string(); if let Some(u) = c.of(chat, move |d| d.picture_of(&s)).await? { parts.push(json!({ "type": "image_url", "image_url": { "url": u } })); } } text.push_str(&format!("\n\n[The video \"{}\": the last {} pictures are from it, at {}.]", d.name, d.frames.len(), d.times.join(", "))); }
         else { text.push_str(&format!("\n\n[The video \"{}\" was attached. You can't see pictures.]", d.name)); }
     }
     if let Some(s) = &d.sound {
         // It is large: only with the message that brings it.
-        if newest && props.hears == Some(true) { let s = s.clone(); if let Some(u) = c.store(move |d| d.picture_of(&s)).await? { parts.push(json!({ "type": "input_audio", "input_audio": { "data": u.split_once(',').map_or("", |u| u.1), "format": "wav" } })); text.push_str(&format!("\n\n[The recording \"{}\" is attached.]", d.name)); return Ok(()); } }
+        if newest && props.hears == Some(true) { let s = s.clone(); if let Some(u) = c.of(chat, move |d| d.picture_of(&s)).await? { parts.push(json!({ "type": "input_audio", "input_audio": { "data": u.split_once(',').map_or("", |u| u.1), "format": "wav" } })); text.push_str(&format!("\n\n[The recording \"{}\" is attached.]", d.name)); return Ok(()); } }
         text.push_str(&format!("\n\n[The recording \"{}\" was attached{}]", d.name, if props.hears == Some(true) { " earlier." } else { ". You can't hear recordings." }));
     }
     Ok(())

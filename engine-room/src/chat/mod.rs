@@ -13,9 +13,9 @@ pub mod routes;
 pub mod tools;
 pub mod write;
 
-use crate::{Door, data::{Data, Fault, Res, json, now, settings}, engines::Engines, live::Live, log};
+use crate::{Door, data::{Data, Fault, Res, chats::private_id, json, now, settings}, engines::Engines, live::Live, log};
 use serde_json::{Map, Value, json};
-use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering::Relaxed}}};
+use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -25,6 +25,12 @@ pub struct Now { /// The answer's row, 0: none.
     pub n: i64, pub text: String, pub think: String, pub step: String, /// Words that wait for your yes before they go out.
     pub asks: Option<String>, /// Another one: the text begins anew.
     turn: u64 }
+/// So long is a private chat still there with no page that shows it (a phone that sleeps). Then it is gone.
+const ALONE: Duration = Duration::from_secs(if cfg!(debug_assertions) { 6 } else { 600 });
+/// A chat of this Chat: one that is kept (c_), or a private one (p_), which today's page and its addresses don't know.
+pub fn good_id(id: &str) -> bool { crate::data::chats::good_id(id) || private_id(id) }
+/// What others are told of who talks. A private chat has no name for them, and its use of the card is nobody's in particular.
+fn who(id: &str) -> String { if private_id(id) { "chat".into() } else { format!("chat:{id}") } }
 /// One chat that somebody looks at or that is being written in.
 pub struct Room { pub id: String, news: watch::Sender<u64>, /// Grows whenever a message changed.
     sync: AtomicU64, now: Mutex<Now>, /// What is being answered, and how to stop it.
@@ -43,10 +49,11 @@ impl Room {
 }
 
 pub struct Chats { pub data: Arc<Data>, pub engines: Arc<Engines>, live: Arc<Live>, door: OnceLock<Weak<Door>>, rooms: Mutex<HashMap<String, Arc<Room>>>, /// Grows whenever the list of chats is different.
-    sync: AtomicU64, /// A test copy that has it on, whatever the settings say.
+    sync: AtomicU64, /// The private chats: each has a store of its own in memory, and when somebody last looked at it.
+    private: Mutex<HashMap<String, (Arc<Data>, Instant)>>, /// A test copy that has it on, whatever the settings say.
     always: bool, begun: tokio::sync::OnceCell<()> }
 impl Chats {
-    pub fn new(data: Arc<Data>, engines: Arc<Engines>, live: Arc<Live>, always: bool) -> Arc<Chats> { Arc::new(Chats { data, engines, live, door: OnceLock::new(), rooms: Mutex::default(), sync: AtomicU64::new(now().unsigned_abs()), always, begun: tokio::sync::OnceCell::new() }) }
+    pub fn new(data: Arc<Data>, engines: Arc<Engines>, live: Arc<Live>, always: bool) -> Arc<Chats> { Arc::new(Chats { data, engines, live, door: OnceLock::new(), rooms: Mutex::default(), sync: AtomicU64::new(now().unsigned_abs()), private: Mutex::default(), always, begun: tokio::sync::OnceCell::new() }) }
     /// Everything runs: goes on with what was left.
     pub fn start(self: &Arc<Self>, door: &Arc<Door>) {
         let _ = self.door.set(Arc::downgrade(door));
@@ -67,7 +74,38 @@ impl Chats {
         on
     }
     /// The store, off the threads that answer everybody.
-    pub async fn store<T: Send + 'static>(&self, f: impl FnOnce(&Data) -> Res<T> + Send + 'static) -> Res<T> { let d = self.data.clone(); tokio::task::spawn_blocking(move || f(&d)).await.map_err(|_| Fault("the store did not answer".into()))? }
+    pub async fn store<T: Send + 'static>(&self, f: impl FnOnce(&Data) -> Res<T> + Send + 'static) -> Res<T> { on(self.data.clone(), f).await }
+    /// The store that this chat is in. A private one that is gone has an empty one: there is no such chat.
+    pub async fn of<T: Send + 'static>(&self, id: &str, f: impl FnOnce(&Data) -> Res<T> + Send + 'static) -> Res<T> {
+        if !private_id(id) { return self.store(f).await; }
+        on(match self.looked_at(id) { Some(d) => d, None => Arc::new(Data::private()?) }, f).await
+    }
+    fn looked_at(&self, id: &str) -> Option<Arc<Data>> { let mut l = self.private.lock().ok()?; let p = l.get_mut(id)?; p.1 = Instant::now(); Some(p.0.clone()) }
+    /// The store of a chat that is written in. A private one begins here, and ends when it is left: by a word of the page, or when none shows it any more.
+    pub fn begun_in(self: &Arc<Self>, id: &str) -> Res<Arc<Data>> {
+        if !private_id(id) { return Ok(self.data.clone()); }
+        if let Some(d) = self.looked_at(id) { return Ok(d); }
+        let (d, s) = (Arc::new(Data::private()?), self.settings()?);
+        { let c = d.db()?; for (k, v) in [("web", s.web), ("think", s.think)] { settings::set(&c, "chat", k, &v.into())?; } }
+        // Two sends at the same moment: one of them made it.
+        let d = { let mut l = self.private.lock().map_err(|_| Fault("the store is not usable any more".into()))?; if let Some(p) = l.get(id) { return Ok(p.0.clone()); } l.insert(id.into(), (d.clone(), Instant::now())); d };
+        let (me, id) = (Arc::downgrade(self), id.to_string());
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(ALONE / 10).await;
+                let Some(me) = me.upgrade() else { return };
+                let room = me.room(&id);
+                let busy = room.news.receiver_count() > 0 || room.writes();
+                let Ok(mut l) = me.private.lock() else { return };
+                let Some(p) = l.get_mut(&id) else { return };
+                if busy { p.1 = Instant::now(); } else if p.1.elapsed() > ALONE { l.remove(&id); return; }
+            }
+        });
+        Ok(d)
+    }
+    pub fn forget(&self, id: &str) { if let Ok(mut l) = self.private.lock() { l.remove(id); } }
+    /// A file of a private chat that is open somewhere.
+    pub fn private_file(&self, f: &str) -> Option<Vec<u8>> { let l: Vec<Arc<Data>> = self.private.lock().ok()?.values().map(|p| p.0.clone()).collect(); l.iter().find_map(|d| d.bytes_of(f).ok().flatten()) }
     pub fn room(&self, id: &str) -> Arc<Room> {
         let Ok(mut l) = self.rooms.lock() else { return Room::new(id) };
         // Nobody looks at them and nothing is written in them.
@@ -77,7 +115,7 @@ impl Chats {
     /// The list is different, or somebody began or ended an answer.
     pub fn told(&self) {
         let n = self.sync.fetch_add(1, Relaxed) + 1;
-        self.live.say("chats", &json!({ "sync": n, "writing": self.writing() }));
+        self.live.say("chats", &json!({ "sync": n, "writing": self.writing().iter().filter(|i| !private_id(i)).collect::<Vec<_>>() }));
     }
     pub fn writing(&self) -> Vec<String> { let mut l: Vec<String> = self.rooms.lock().map_or_else(|_| Vec::new(), |r| r.values().filter(|r| r.writes()).map(|r| r.id.clone()).collect()); l.sort(); l }
     /// Something changed chats past this Chat: today's page on another device, or Recently deleted.
@@ -90,7 +128,7 @@ impl Chats {
         tokio::spawn(async move {
             loop {
                 let id = room.id.clone();
-                match me.store(move |d| d.next_answer(&id)).await {
+                match me.of(&id.clone(), move |d| d.next_answer(&id)).await {
                     Ok(Some(r)) => { me.answer(&room, r).await; continue; }
                     Ok(None) => {}
                     Err(e) => log::line(&format!("the next answer: {e}")),
@@ -110,9 +148,9 @@ impl Chats {
             if let Some((at, t)) = is && n.is_none_or(|n| n == at) { t.cancel(); return Ok(()); }
             let Some(n) = n else { return Ok(()) };
             let i = id.to_string();
-            if self.store(move |d| d.stop_waiting(&i, n, &cut("stopped"))).await? { room.changed(); self.told(); return Ok(()); }
+            if self.of(id, move |d| d.stop_waiting(&i, n, &cut("stopped"))).await? { room.changed(); self.told(); return Ok(()); }
             let i = id.to_string();
-            if self.store(move |d| d.message(&i, n)).await?.is_none_or(|r| r.state.is_empty()) { return Ok(()); }
+            if self.of(id, move |d| d.message(&i, n)).await?.is_none_or(|r| r.state.is_empty()) { return Ok(()); }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         Ok(())
@@ -168,6 +206,8 @@ impl Chats {
 #[derive(Clone)]
 pub struct Settings { pub first: bool, pub open: &'static str, pub memory: &'static str, pub web: bool, pub web_show: bool, pub think: bool, pub persona: String, pub creativity: f64, pub longest: i64, pub frames: i64, pub sound_secs: i64, pub hold: bool }
 
+async fn on<T: Send + 'static>(d: Arc<Data>, f: impl FnOnce(&Data) -> Res<T> + Send + 'static) -> Res<T> { tokio::task::spawn_blocking(move || f(&d)).await.map_err(|_| Fault("the store did not answer".into()))? }
+
 /// Why an answer is not whole, in a sentence.
 pub fn cut(why: &str) -> Value {
     json!({ "why": why, "say": match why {
@@ -195,7 +235,7 @@ impl Reader {
         let sync = self.room.sync.load(Relaxed);
         if sync != self.sync {
             let id = self.id.clone();
-            match self.chats.store(move |d| d.window(&id, None, crate::data::tree::WINDOW)).await {
+            match self.chats.of(&self.id, move |d| d.window(&id, None, crate::data::tree::WINDOW)).await {
                 Ok(Some(mut w)) => { self.sync = sync; self.gone = false; self.only_new(&mut w, sync); out.push_str(&event("chat", &w)); }
                 Ok(None) => { self.sync = sync; if !self.gone { self.gone = true; self.had.clear(); out.push_str(&event("chat", &json!({ "id": self.id, "gone": true }))); } }
                 Err(e) => log::line(&format!("a chat can't be read: {e}")), // again at the next news

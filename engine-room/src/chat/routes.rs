@@ -1,7 +1,7 @@
 //! The new Chat's addresses, all below /api/v1/chat/. A page says what was pressed and gets a short yes; what comes of it, it hears on its
 //! stream like every other page (mod.rs). What an address takes and gives is written down in northstar/part-6/contract.md of the plan.
-use super::{Chats, ask, files as papers, tools};
-use crate::{Door, data::{Fault, Res, chats::good_id, disk_is_full, json, tree::{No, Said, Say, Told, good_file}}, engines::{Need, answers, keeper::By, routes::say, spec}, files, log};
+use super::{Chats, ask, files as papers, good_id, on, tools};
+use crate::{Door, data::{Fault, Res, chats::private_id, disk_is_full, json, tree::{No, Said, Say, Told, good_file}}, engines::{Need, answers, keeper::By, routes::say, spec}, files, log};
 use axum::{body::Body, http::{Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
@@ -26,7 +26,7 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
     if get {
         return match path.as_str() {
             "list" => match c.store(|d| d.talks()).await { Ok(mut l) => { let w = c.writing(); for t in &mut l { if let Some(o) = t.as_object_mut() { let is = w.iter().any(|w| o.get("id").is_some_and(|i| i == w)); o.insert("writing".into(), is.into()); } } packed(&req, &json!({ "sync": c.sync.load(std::sync::atomic::Ordering::Relaxed), "chats": l })) } Err(e) => trouble(&e) },
-            "before" => { let (id, n) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0)); match c.store(move |d| d.window(&id, Some(n), crate::data::tree::WINDOW)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This chat is not there any more."), Err(e) => trouble(&e) } }
+            "before" => { let (id, n) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0)); match c.of(&id.clone(), move |d| d.window(&id, Some(n), crate::data::tree::WINDOW)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This chat is not there any more."), Err(e) => trouble(&e) } }
             "find" => { let q = arg("q"); match c.store(move |d| d.find(&q)).await { Ok(l) => say(200, &json!({ "found": l })), Err(e) => trouble(&e) } }
             "export" => export(&c, arg("chat")).await,
             "settings" => settings(door, &c).await,
@@ -37,7 +37,7 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             }
             p => match p.strip_prefix("file/").filter(|f| good_file(f)) {
                 Some(f) => {
-                    let mut r = files::send(&c.data.picture_file(f), req.method(), req.headers(), "private, max-age=31536000, immutable").await;
+                    let mut r = match c.private_file(f) { Some(b) => files::answer(StatusCode::OK, &[(header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::CONTENT_TYPE, files::kind(std::path::Path::new(f)))], b), None => files::send(&c.data.picture_file(f), req.method(), req.headers(), "private, max-age=31536000, immutable").await };
                     // It came from somewhere else: whatever it calls itself, it never runs as a page of Northstar.
                     r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("default-src 'none'; sandbox"));
                     if f.ends_with(".pdf") { r.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/pdf")); r.headers_mut().remove(header::CONTENT_SECURITY_POLICY); }
@@ -67,25 +67,27 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             let s = Say { chat: id.clone(), ask, text: json::text(a.get("text")).to_string(), images: list(a.get("images")), files: list(a.get("files")), keep: (list(a.get("keep")), places(a.get("keep"))), beside: if path == "edit" { n } else { None }, how: how.clone() };
             let set = how;
             let i = id.clone();
-            let r = c.store(move |d| { let r = d.say(s)?; if r.is_ok() && !set.is_empty() { let _ = d.set_talk(&i, &set, true)?; } Ok(r) }).await;
+            let d = match c.begun_in(&id) { Ok(d) => d, Err(e) => return trouble(&e) };
+            let r = on(d, move |d| { let r = d.say(s)?; if r.is_ok() && !set.is_empty() { let _ = d.set_talk(&i, &set, true)?; } Ok(r) }).await;
             if matches!(r, Ok(Ok(_))) { moved(&c, &id); }
             yes(r, begun)
         }
         "again" => {
             let Some(n) = n else { return no(400, "bad", "Which answer?") };
             let i = id.clone();
-            let r = c.store(move |d| d.say_again(&i, &ask, n, &how)).await;
+            let r = c.of(&id, move |d| d.say_again(&i, &ask, n, &how)).await;
             if matches!(r, Ok(Ok(_))) { moved(&c, &id); }
             yes(r, begun)
         }
-        "go-on" => { let Some(n) = n else { return no(400, "bad", "Which answer?") }; let i = id.clone(); let r = c.store(move |d| d.go_on(&i, n)).await; if matches!(r, Ok(Ok(()))) { moved(&c, &id); } yes(r, ok) }
+        "go-on" => { let Some(n) = n else { return no(400, "bad", "Which answer?") }; let i = id.clone(); let r = c.of(&id, move |d| d.go_on(&i, n)).await; if matches!(r, Ok(Ok(()))) { moved(&c, &id); } yes(r, ok) }
         "stop" => match c.stop(&id, n).await { Ok(()) => say(200, &ok(())), Err(e) => trouble(&e) },
-        "show" => { let (Some(n), i) = (n, id.clone()) else { return no(400, "bad", "Which message?") }; let step = a.get("step").and_then(Value::as_i64).unwrap_or(0); let r = c.store(move |d| d.show_branch(&i, n, step)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
-        "set" => { let i = id.clone(); let r = c.store(move |d| d.set_talk(&i, &a, true)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
+        "show" => { let (Some(n), i) = (n, id.clone()) else { return no(400, "bad", "Which message?") }; let step = a.get("step").and_then(Value::as_i64).unwrap_or(0); let r = c.of(&id, move |d| d.show_branch(&i, n, step)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
+        "set" => { let i = id.clone(); let r = c.of(&id, move |d| d.set_talk(&i, &a, true)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
         "delete" => {
             let _ = c.stop(&id, None).await;
             let i = id.clone();
-            let r = c.store(move |d| d.delete_chats_at(&[i], crate::data::chats::Turn::next())).await;
+            // A private one is gone for good, and at once.
+            let r = if private_id(&id) { c.forget(&id); Ok(()) } else { c.store(move |d| d.delete_chats_at(&[i], crate::data::chats::Turn::next())).await };
             c.room(&id).changed();
             c.told();
             match r { Ok(()) => say(200, &ok(())), Err(e) => trouble(&e) }
@@ -129,7 +131,7 @@ fn packed(req: &Request<Body>, v: &Value) -> Response<Body> {
 async fn note(c: &Chats, id: &str, n: i64, i: usize, what: String) -> Told<()> {
     let gone = || Ok(Err(No(404, "gone", "This note is not there any more.")));
     let chat = id.to_string();
-    c.store(move |d| {
+    c.of(id, move |d| {
         let Some(r) = d.message(&chat, n)? else { return gone() };
         let Some(x) = r.body.get("notes").and_then(Value::as_array).and_then(|l| l.get(i)).cloned() else { return gone() };
         let (state, kept) = (json::text(x.get("state")).to_string(), x.get("id").filter(|v| v.is_string()).cloned());
@@ -146,7 +148,9 @@ async fn note(c: &Chats, id: &str, n: i64, i: usize, what: String) -> Told<()> {
     }).await
 }
 async fn file(c: &Arc<Chats>, a: Map<String, Value>) -> Response<Body> {
-    let r = c.store(move |d| { let r = d.keep_file(&a)?; Ok(match r { Ok((id, f)) => { let t = d.text_of(json::text(f.get("text")))?.unwrap_or_default(); Ok((id, f, t)) } Err(e) => Err(e) }) }).await;
+    let of = json::text(a.get("chat"));
+    let d = match c.begun_in(if private_id(of) { of } else { "" }) { Ok(d) => d, Err(e) => return trouble(&e) };
+    let r = on(d, move |d| { let r = d.keep_file(&a)?; Ok(match r { Ok((id, f)) => { let t = d.text_of(json::text(f.get("text")))?.unwrap_or_default(); Ok((id, f, t)) } Err(e) => Err(e) }) }).await;
     let (id, f, t) = match r { Ok(Ok(x)) => x, Ok(Err(No(code, word, why))) => return no(code, word, why), Err(e) => return trouble(&e) };
     let at = answers::model_now(&c.engines).filter(|_| c.engines.now().loaded == Some(Need::Chat));
     let e = c.engines.clone();
@@ -169,6 +173,7 @@ async fn settings(door: &Arc<Door>, c: &Arc<Chats>) -> Response<Body> {
 }
 /// The branch that shows, as a text that any program can read.
 async fn export(c: &Chats, id: String) -> Response<Body> {
+    // A private chat leaves nothing behind, so none of it is saved as a file either.
     let w = match c.store(move |d| d.window(&id, None, usize::MAX)).await { Ok(Some(w)) => w, Ok(None) => return no(404, "gone", "This chat is not there any more."), Err(e) => return trouble(&e) };
     let title = json::text(w.get("title")).to_string();
     let mut t = format!("# {title}\n");

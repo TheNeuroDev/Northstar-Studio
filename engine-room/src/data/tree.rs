@@ -1,7 +1,7 @@
 //! What the new Chat (src\chat) does with the store. Its messages are the same rows as before, as a tree: an edit or another try is a
 //! branch beside the old one, so nothing is ever written over. An answer is a row from its first moment, with a word for how it stands
 //! (`state`: waiting, writing; none once it is finished), so a closed page, a second device or a crash finds it where it was.
-use super::{Data, Fault, HERE, ME, Res, at, chats::{self, KEEP, MARK, PLACE, TEXT, escaped, unescaped}, json, now, read_file};
+use super::{Data, Fault, HERE, ME, Res, chats::{self, KEEP, MARK, PLACE, TEXT, escaped, unescaped}, json, now};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
@@ -122,7 +122,7 @@ impl Data {
         // How full the model's memory was at the last answer that says it.
         let mut used = None;
         for n in all.iter().rev().take(6) { if let Some(r) = row(&c, *n)? && let (Some(t), Some(a)) = (json::number(r.body.get("tokens")), json::number(r.body.get("ctx"))) { used = Some(json!({ "used": t as i64, "all": a as i64 })); break; } }
-        Ok(Some(json!({ "id": id, "title": json::text(h.head.get("title")), "named": json::yes(h.more.get("named")), "pinned": json::yes(h.more.get("pinned")), "web": is("web")?, "think": is("think")?, "total": all.len(), "first": first, "messages": l, "ctx": used })))
+        Ok(Some(json!({ "id": id, "title": json::text(h.head.get("title")), "named": json::yes(h.more.get("named")), "pinned": json::yes(h.more.get("pinned")), "web": is("web")?, "think": is("think")?, "private": self.is_private(), "total": all.len(), "first": first, "messages": l, "ctx": used })))
     }
     /// Pinned ones first, then the newest.
     pub fn talks(&self) -> Res<Vec<Value>> {
@@ -133,7 +133,7 @@ impl Data {
     }
     /// A message of yours, with the row for its answer. The same ask again is the same message.
     pub fn say(&self, s: Say) -> Told<Said> {
-        if !chats::good_id(&s.chat) { return no(400, "bad", "That is no chat."); }
+        if !(if self.is_private() { chats::private_id(&s.chat) } else { chats::good_id(&s.chat) }) { return no(400, "bad", "That is no chat."); }
         // Its pictures are on the disk before anything is written down.
         let m = self.prepare(json!({ "messages": [{ "text": s.text, "images": s.images }] }))?;
         let Some(m) = m.messages.first().map(|m| object(&m.body)) else { return no(400, "bad", "That can't be read.") };
@@ -145,7 +145,7 @@ impl Data {
             return Ok(Ok(Said { n, answer }));
         }
         let at = now();
-        let chat = match &h { Some(h) => h.n, None => t.query_row("INSERT INTO chats(owner, id, device, head, listed, updated, count, preview) VALUES(?1, ?2, ?3, ?4, 1, ?5, 0, '') RETURNING n", (ME, &s.chat, HERE, json::write(&json!({ "id": s.chat, "title": "", "created": at, "updated": at })), at as f64), |r| r.get(0))? };
+        let chat = match &h { Some(h) => h.n, None => t.query_row("INSERT INTO chats(owner, id, device, head, listed, updated, count, preview) VALUES(?1, ?2, ?3, ?4, 1, ?5, 0, '') RETURNING n", (ME, &s.chat, HERE, json::write(&json!({ "id": s.chat, "title": if self.is_private() { "Private chat" } else { "" }, "created": at, "updated": at })), at as f64), |r| r.get(0))? };
         let (mut images, mut files) = (m.get("images").and_then(Value::as_array).cloned().unwrap_or_default(), Vec::new());
         let parent = match s.beside {
             None => h.as_ref().and_then(|h| h.shown),
@@ -180,7 +180,7 @@ impl Data {
         let mut l = Vec::new();
         marks(body, &mut l);
         for f in l {
-            let bytes = std::fs::metadata(self.picture_file(&f)).map_or(0, |m| m.len());
+            let bytes = if self.is_private() { 0 } else { std::fs::metadata(self.picture_file(&f)).map_or(0, |m| m.len()) };
             t.execute("INSERT OR IGNORE INTO attachments(owner, message, hash, bytes, device, place, file) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)", (ME, n, f.get(3..67).unwrap_or_default(), bytes as i64, HERE, PLACE, &f))?;
         }
         Ok(n)
@@ -380,8 +380,7 @@ impl Data {
     pub fn keep_bytes(&self, b: &[u8], end: &str) -> Res<String> {
         let hash = crate::sha256_hex(b);
         let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
-        let p = self.picture_file(&file);
-        if std::fs::metadata(&p).map(|m| m.len()).ok() == Some(b.len() as u64) { let _ = std::fs::File::options().write(true).open(&p).and_then(|f| f.set_modified(std::time::SystemTime::now())); } else { chats::write_whole(&p, b)?; }
+        self.keep_as(&file, b)?;
         Ok(file)
     }
     /// A data: address as a file of the store. None: it is none.
@@ -426,13 +425,12 @@ impl Data {
     }
     pub fn prune_files(&self) -> Res<()> { self.db()?.execute("DELETE FROM files WHERE made < ?1", [now() - 86_400_000])?; Ok(()) }
     /// The text behind a mark, or the text itself. None: its file is gone.
-    pub fn text_of(&self, s: &str) -> Res<Option<String>> { match s.strip_prefix(TEXT) { Some(_) => Ok(match file_of(s) { Some(f) => read_file(&self.picture_file(f))?.map(|b| String::from_utf8_lossy(&b).into_owned()), None => None }), None => Ok(Some(unescaped(s).to_string())) } }
+    pub fn text_of(&self, s: &str) -> Res<Option<String>> { match s.strip_prefix(TEXT) { Some(_) => Ok(match file_of(s) { Some(f) => self.bytes_of(f)?.map(|b| String::from_utf8_lossy(&b).into_owned()), None => None }), None => Ok(Some(unescaped(s).to_string())) } }
     /// What a mark stands for as a data: address, for the model.
     pub fn picture_of(&self, s: &str) -> Res<Option<String>> {
         let Some(f) = file_of(s) else { return Ok(s.starts_with("data:").then(|| s.to_string())) };
         let kind = match f.rsplit_once('.').map_or("", |e| e.1) { "png" => "image/png", "webp" => "image/webp", "gif" => "image/gif", "wav" => "audio/wav", _ => "image/jpeg" };
-        let p = self.picture_file(f);
-        Ok(at(&p, read_file(&p).map_err(|e| std::io::Error::other(e.0)))?.map(|b| format!("data:{kind};base64,{}", B64.encode(b))))
+        Ok(self.bytes_of(f)?.map(|b| format!("data:{kind};base64,{}", B64.encode(b))))
     }
 }
 /// About a line around the first of the words, with each of them marked.

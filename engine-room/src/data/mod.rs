@@ -38,7 +38,7 @@ mod power_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
-use std::{fs::File, path::{Path, PathBuf}, sync::{Mutex, MutexGuard}, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{fs::File, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 /// The one person of 1.0, and this computer.
 pub const ME: i64 = 1;
@@ -113,7 +113,9 @@ pub struct Data {
     /// The new Chat is on: a save from today's page never takes a message out, it only makes another branch.
     pub branching: std::sync::atomic::AtomicBool,
     /// Held while this program runs, so that a second one never writes into the same database.
-    _mine: File,
+    _mine: Option<File>,
+    /// A private chat's store: nothing of it is ever on the disk. Its files, by their names.
+    inside: Option<Mutex<std::collections::HashMap<String, Arc<[u8]>>>>,
 }
 
 /// One step per version, never changed once it is out. A new version adds a step.
@@ -181,6 +183,18 @@ fn check(c: &Connection) -> Result<(), Bad> {
     if let Some(t) = c.query_row("PRAGMA foreign_key_check", [], |r| r.get::<_, String>(0)).optional()? { return Err(Bad::Damaged(format!("a row in {t} points to nothing"))); }
     Ok(())
 }
+/// Every step that it has not had yet, and who and where we are.
+fn grow(c: &mut Connection) -> Res<()> {
+    for (i, step) in STEPS.iter().enumerate().skip(version(c)?) {
+        let t = c.transaction()?;
+        t.execute_batch(step)?;
+        t.pragma_update(None, "user_version", (i + 1) as i64)?;
+        t.commit()?;
+    }
+    c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
+    c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
+    Ok(())
+}
 fn version(c: &Connection) -> rusqlite::Result<usize> { Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize) }
 
 impl Data {
@@ -219,17 +233,19 @@ impl Data {
             }
         };
         if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
-        for (i, step) in STEPS.iter().enumerate().skip(version(&c)?) {
-            let t = c.transaction()?;
-            t.execute_batch(step)?;
-            t.pragma_update(None, "user_version", (i + 1) as i64)?;
-            t.commit()?;
-        }
-        c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
-        c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
+        grow(&mut c)?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(false), _mine: mine })
+        Ok(Data { places, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(false), _mine: Some(mine), inside: None })
     }
+    /// A store that is only in this program's memory, for one private chat. Gone with it.
+    pub fn private() -> Res<Data> {
+        let mut c = Connection::open_in_memory()?;
+        c.execute_batch("PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
+        grow(&mut c)?;
+        let no = PathBuf::new;
+        Ok(Data { places: Places { data: no(), config: no(), chats: no(), studio: no(), pictures: no(), feed: no(), voices: no() }, db: Mutex::new(c), notices: Mutex::default(), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(true), _mine: None, inside: Some(Mutex::default()) })
+    }
+    pub fn is_private(&self) -> bool { self.inside.is_some() }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
     pub fn begin(&self) -> Res<()> { self.bring_together()?; self.daily() }
     /// The store and the old files have the same afterwards. The old files are read first, always: what the old gateway wrote while it was

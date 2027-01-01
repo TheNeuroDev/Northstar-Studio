@@ -1,7 +1,7 @@
 //! One answer, from the moment it is due until it stands in the chat: it waits for the model, takes down its words as they come, does what
 //! the model asks for in between, and says plainly when it ended too early. What there is of it is written down every two seconds.
-use super::{Chats, Room, ask::{self, Asked, Want}, cut, cut_with, tools::{self, Web}};
-use crate::{data::{json, tree::Row}, engines::{Need, Seen, answers, run::At, spec}, log};
+use super::{Chats, Room, ask::{self, Asked, Want}, cut, cut_with, tools::{self, Web}, who};
+use crate::{data::{chats::private_id, json, tree::Row}, engines::{Need, Seen, answers, run::At, spec}, log};
 use axum::{body::Body, http::{HeaderValue, Method, header}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
@@ -52,7 +52,7 @@ impl Chats {
         for wait in [0, 1, 5, 20] {
             tokio::time::sleep(Duration::from_secs(wait)).await;
             let (id, body) = (id.clone(), body.clone());
-            match self.store(move |d| d.write_answer(&id, n, &body, true)).await { Ok(_) => break, Err(e) => log::line(&format!("an answer can't be kept: {e}")) }
+            match self.of(&room.id, move |d| d.write_answer(&id, n, &body, true)).await { Ok(_) => break, Err(e) => log::line(&format!("an answer can't be kept: {e}")) }
         }
         if let Ok(mut s) = room.stop.lock() { *s = None; }
         room.end();
@@ -65,13 +65,14 @@ impl Chats {
     async fn write(self: &Arc<Self>, j: &mut Job, room: &Arc<Room>, stop: &CancellationToken, on: bool) -> Result<(), Value> {
         let trouble = |e: crate::data::Fault| { log::line(&format!("an answer: {e}")); cut_with("broke", "Northstar could not read this chat right now. Try again.") };
         let at = self.model(room, stop).await?;
-        let t = self.engines.talking(&format!("chat:{}", room.id), CancellationToken::new());
+        let t = self.engines.talking(&who(&room.id), CancellationToken::new());
         let props = ask::props(&at).await;
         let id = room.id.clone();
         let n = j.n;
-        let (rows, talk) = self.store(move |d| Ok((d.said_before(n)?, d.talk_head(&id)?))).await.map_err(trouble)?;
+        let (rows, talk) = self.of(&room.id, move |d| Ok((d.said_before(n)?, d.talk_head(&id)?))).await.map_err(trouble)?;
         let Some((chat, more)) = talk else { return Err(cut("stopped")) }; // deleted meanwhile
-        let s = self.settings().map_err(trouble)?;
+        let mut s = self.settings().map_err(trouble)?;
+        if private_id(&room.id) { s.memory = "off"; } // it takes no notes and is given none
         let how = j.body.get("how").and_then(Value::as_object).cloned().unwrap_or_default();
         let is = |k: &str, usual: bool| how.get(k).or_else(|| more.get(k)).map_or(usual, |v| json::yes(Some(v)));
         let think = is("think", s.think) && !on; // what goes on is text, not thoughts
@@ -82,7 +83,7 @@ impl Chats {
             if j.web.is_none() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "Web search is on, but it is not ready on this computer." })); } }
         let mut offered = if on { Vec::new() } else { tools::offered(j.web.as_ref(), s.memory) };
         let cost = if offered.is_empty() { 0 } else { ask::about(&json::write(&Value::Array(offered.clone()))) };
-        let a: Asked = ask::make(self, rows, Want { at: Some(&at), props, settings: &s, head: &chat, web: j.web.is_some(), tools: cost, think }).await.map_err(trouble)?;
+        let a: Asked = ask::make(self, rows, Want { chat: &room.id, at: Some(&at), props, settings: &s, head: &chat, web: j.web.is_some(), tools: cost, think }).await.map_err(trouble)?;
         j.foreign = a.foreign;
         j.known.extend(a.known);
         for (k, v) in [("used", (!a.used.is_empty()).then(|| Value::Array(a.used))), ("left", (a.left > 0).then(|| a.left.into())), ("from", (a.from > 0).then(|| a.from.into()))] { match v { Some(v) => { j.body.insert(k.into(), v); } None => { j.body.shift_remove(k); } } }
@@ -136,7 +137,7 @@ impl Chats {
         let Some((text, think)) = room.now(|n| (n.text.clone(), n.think.clone())) else { return };
         j.put(&text, &think);
         let (id, n, b) = (room.id.clone(), j.n, j.body.clone());
-        if let Err(e) = self.store(move |d| d.write_answer(&id, n, &b, false)).await { log::line(&format!("an answer can't be kept for now: {e}")); }
+        if let Err(e) = self.of(&room.id, move |d| d.write_answer(&id, n, &b, false)).await { log::line(&format!("an answer can't be kept for now: {e}")); }
     }
     /// The Chat model, loaded for this if need be. Err: there is none, and why.
     async fn model(self: &Arc<Self>, room: &Arc<Room>, stop: &CancellationToken) -> Result<At, Value> {
@@ -220,9 +221,9 @@ impl Chats {
     /// A short name for a chat that has none of yours, after its first answer.
     async fn name(self: &Arc<Self>, room: &Arc<Room>) {
         let id = room.id.clone();
-        let Ok(Some((first, true))) = self.store(move |d| { let Some((head, more)) = d.talk_head(&id)? else { return Ok(None) }; let w = d.window(&id, None, 4)?.unwrap_or_default(); let first = w.get("messages").and_then(Value::as_array).into_iter().flatten().find(|m| m.get("role").is_some_and(|r| r == "user")).map(|m| json::text(m.get("text")).chars().take(600).collect::<String>()).unwrap_or_default(); Ok(Some((first, more.get("rough").is_some_and(|r| head.get("title") == Some(r))))) }).await else { return };
+        let Ok(Some((first, true))) = self.of(&room.id, move |d| { let Some((head, more)) = d.talk_head(&id)? else { return Ok(None) }; let w = d.window(&id, None, 4)?.unwrap_or_default(); let first = w.get("messages").and_then(Value::as_array).into_iter().flatten().find(|m| m.get("role").is_some_and(|r| r == "user")).map(|m| json::text(m.get("text")).chars().take(600).collect::<String>()).unwrap_or_default(); Ok(Some((first, more.get("rough").is_some_and(|r| head.get("title") == Some(r))))) }).await else { return };
         let Some(at) = answers::model_now(&self.engines).filter(|_| !first.trim().is_empty()) else { return };
-        let _t = self.engines.talking(&format!("chat:{}", room.id), CancellationToken::new());
+        let _t = self.engines.talking(&who(&room.id), CancellationToken::new());
         let q = json!({ "model": "northstar-chat", "max_tokens": 24, "temperature": 0.3, "chat_template_kwargs": { "enable_thinking": false }, "messages": [{ "role": "user", "content": format!("Write a short title (2 to 6 words) for a conversation that starts with this message. Reply with the title only, no quotes.\n\n{first}") }] });
         let Ok((c, b)) = at.ask(Method::POST, "/v1/chat/completions", Some(&q), Duration::from_secs(30)).await else { return };
         if !c.is_success() { return; }
@@ -234,7 +235,7 @@ impl Chats {
         let id = room.id.clone();
         let mut a = Map::new();
         a.insert("title".into(), t.into());
-        match self.store(move |d| d.set_talk(&id, &a, false)).await { Ok(_) => { room.changed(); self.told(); } Err(e) => log::line(&format!("a chat's name: {e}")) }
+        match self.of(&room.id, move |d| d.set_talk(&id, &a, false)).await { Ok(_) => { room.changed(); self.told(); } Err(e) => log::line(&format!("a chat's name: {e}")) }
     }
 }
 impl Job {
