@@ -2,7 +2,7 @@
 //! the hash of its content, so a browser keeps it for good and asks only for this page. The color and settings go inside
 //! the page, so its first picture is already the owner's.
 use crate::{Door, files, sha256_hex};
-use axum::{body::{Body, Bytes}, http::{HeaderMap, Method, Response, StatusCode, header}};
+use axum::{body::{Body, Bytes}, http::{HeaderMap, HeaderValue, Method, Response, StatusCode, header}};
 use serde_json::Value;
 use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
 
@@ -87,6 +87,32 @@ pub fn choose(door: &Door, body: &[u8]) -> Response<Body> {
     if frame_word(door) == "old" { return files::problem(409, "The new look is switched off on this computer.") }
     files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::SET_COOKIE, &format!("{CHOICE}={to}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly"))], "{\"ok\":true}")
 }
+/// What a page of Northstar may load and run: its own files, and the scripts that stand in it as it goes out. Each of those is named by what
+/// it says (its hash), not by a word that is new each time: the page is kept by the browser and by sw.js, and its rule has to fit it then
+/// too. So a name or a sentence that slips into the page as HTML runs nothing. tests\csp.js reads this line: the page tests have it as well.
+const RULE: &str = "default-src 'self'; script-src 'self' {scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' {code}; frame-src 'self' {code}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+/// For any other answer that a browser would open as a page: the old gateway's, an engine's, or a picture that can hold a script.
+pub const NO_PAGE: &str = "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'";
+pub fn is_page(kind: &str) -> bool { let k = kind.to_ascii_lowercase(); k.starts_with("text/html") || k.contains("xml") }
+/// The scripts that stand in a page, each as the word that lets it run.
+pub fn scripts(html: &str) -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (mut all, mut rest) = (Vec::new(), html);
+    while let Some((_, r)) = rest.split_once("<script") {
+        let Some((tag, r)) = r.split_once('>') else { break };
+        let Some((text, r)) = r.split_once("</script>") else { break };
+        rest = r;
+        if !tag.contains(" src=") { all.push(format!("'sha256-{}'", STANDARD.encode(<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes())))); }
+    }
+    all.join(" ")
+}
+/// `host`: the name and port the page was asked for under (access.rs knows it). Code's workspace has the same name and a port of its own
+/// (wsUrl in code.js).
+fn rule(html: &str, host: &str) -> String {
+    let name = host.split(':').next().unwrap_or_default();
+    let code = if name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost") { format!("http://{name}:4097") } else { format!("https://{name}:8443") };
+    RULE.replace("{scripts}", &scripts(html)).replace("{code}", &code)
+}
 /// The frame has the head of today's page, so there is one of it.
 fn with_head(frame: &str, index: &str) -> Option<String> {
     let head = index.split_once("<head>")?.1.split_once("<!-- end of what frame.html takes over -->")?.0;
@@ -122,9 +148,13 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
     if let Some(l) = crate::engines::parts::line(&door.settings.root) { // from the first picture on, before a script has run
         out = out.replacen("<p id=\"splashText\"></p>", &format!("<p id=\"splashText\">{}</p>", l.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")), 1);
     }
+    if out.contains('\r') { out = out.replace("\r\n", "\n"); } // as a browser reads it, before it works out the hash of a script
+    let rule = rule(&out, h.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default());
     let tag = sha256_hex(out.as_bytes());
     let packed = takes(h, &out);
-    Some(files::text("text/html; charset=utf-8", Bytes::from(out), packed, tag.get(..16)?, files::ASK_AGAIN, h))
+    let mut r = files::text("text/html; charset=utf-8", Bytes::from(out), packed, tag.get(..16)?, files::ASK_AGAIN, h);
+    r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&rule).ok()?);
+    Some(r)
 }
 fn takes(h: &HeaderMap, t: &str) -> Option<Bytes> { (files::takes_gzip(h) && files::worth_gzip(t.len())).then(|| Bytes::from(files::gzip(t.as_bytes(), false))) }
 /// The name it installs under follows the app's name.
@@ -141,12 +171,22 @@ async fn manifest(door: &Door, web: &Path, h: &HeaderMap) -> Option<Response<Bod
     Some(files::text(files::kind(Path::new("m.webmanifest")), Bytes::from(t), packed, tag.get(..16)?, files::ASK_AGAIN, h))
 }
 
-/// /gw/file/<path>: the pictures, videos and songs. Deleted ones wait in .trash and are not shown.
+/// /gw/file/<path>: the pictures, videos and songs. Deleted ones wait in .trash and are not shown. Only those are shown by a browser, and
+/// without a script: a page that lies in this folder (an engine or the model wrote it) is saved, never opened, or it could do all that you can.
 pub async fn made(door: &Door, method: &Method, path: &str, h: &HeaderMap) -> Option<Response<Body>> {
-    let asked = path.strip_prefix("/gw/file/").filter(|_| method == Method::GET || method == Method::HEAD)?;
+    let asked = path.get(.."/gw/file/".len()).filter(|p| p.eq_ignore_ascii_case("/gw/file/")).and_then(|p| path.get(p.len()..)).filter(|_| method == Method::GET || method == Method::HEAD)?;
     let base = door.settings.studio()?;
     let full = files::decode(asked).and_then(|a| files::inside(&base, &a)).filter(|f| !f.strip_prefix(&base).ok().and_then(|r| r.iter().next()).is_some_and(|d| d.eq_ignore_ascii_case(".trash")));
-    Some(match full { Some(f) => files::send(&f, method, h, "private, max-age=31536000, immutable").await, None => files::problem(404, "not found") })
+    let Some(f) = full else { return Some(files::problem(404, "not found")) };
+    let mut r = files::send(&f, method, h, "private, max-age=31536000, immutable").await;
+    let kind = files::kind(&f);
+    let shown = ["image/", "video/", "audio/"].iter().any(|k| kind.starts_with(k));
+    if r.status().is_success() || r.status() == StatusCode::NOT_MODIFIED {
+        // A video that is opened by itself asks for its own parts, so it stays one of this address. No script runs in either.
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(if shown && !is_page(kind) { "sandbox allow-same-origin; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'" } else { NO_PAGE }));
+        if !shown { r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream")); r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment")); }
+    }
+    Some(r)
 }
 
 #[cfg(test)]
@@ -171,6 +211,20 @@ mod tests {
         let read = |n: &str| std::fs::read_to_string(web.join(n)).unwrap();
         let t = with_head(&read("frame.html"), &read("index.html")).unwrap();
         for w in ["<title>", "manifest.webmanifest", "importmap", "/frame.js"] { assert_eq!(t.matches(w).count(), 1, "{w}"); }
+        // Both are all right with the rule: no script in an attribute, and every script that stands in them has its hash.
+        for (t, n) in [(read("index.html"), 1), (t, 3)] {
+            assert_eq!(scripts(&t).matches("'sha256-").count(), n);
+            assert!(!regex_lite::Regex::new(r#"(?i)\son[a-z]+\s*=\s*["']|javascript:|<base|<object|<embed|(src|href)="https?://[^"]*\.(js|css)"#).unwrap().is_match(&t));
+        }
+    }
+    #[test]
+    fn what_a_page_may_run() {
+        // The words as others make them: printf 'let a = 1;' | openssl dgst -sha256 -binary | base64
+        assert_eq!(scripts("<script src=\"/a.js\"></script><script>let a = 1;</script> <script type=\"importmap\">{}</script><script>cut off"), "'sha256-xY6QKfH9PRsQnLz56nj6MBwiK5oHg+im1Jkpdp1x/Ck=' 'sha256-RBNvo1WzZ4oRRq0W9+hknpT7T8If536DEMBg9hyq/4o='");
+        let r = rule("<script>1</script>", "localhost:1240");
+        assert!(r.contains("frame-src 'self' http://localhost:4097;") && r.contains("connect-src 'self' http://localhost:4097;") && !r.contains('{') && !r.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"), "{r}");
+        assert!(rule("", "studio.example.test").contains("frame-src 'self' https://studio.example.test:8443;") && rule("", "127.0.0.1:1240").contains("http://127.0.0.1:4097;"));
+        assert!(["text/html; charset=utf-8", "TEXT/HTML", "application/xhtml+xml", "image/svg+xml", "text/xml"].iter().all(|k| is_page(k)) && !["application/json", "image/png", "text/plain"].iter().any(|k| is_page(k)));
     }
     #[test]
     fn names() {
