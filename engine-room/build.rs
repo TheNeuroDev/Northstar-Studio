@@ -34,7 +34,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         files(desktop, "", &mut all)?;
     }
     // GitHub writes the commit into VERSION when it makes a ZIP of the source. Here nobody else does, and gw\setup.ps1 reads it.
-    let version = format!("{commit} (tag: v{})\n", std::env::var("CARGO_PKG_VERSION")?);
+    // A release is built with its own name in NORTHSTAR_TAG (.github/workflows/release.yml), so the page shows that name.
+    println!("cargo:rerun-if-env-changed=NORTHSTAR_TAG");
+    let tag = match std::env::var("NORTHSTAR_TAG") {
+        Ok(t) if !t.is_empty() => {
+            let plain = t.len() <= 40 && t.starts_with('v') && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+            if !plain {
+                return Err(format!("NORTHSTAR_TAG must be a version like v1.0.0, not \"{t}\"").into());
+            }
+            t
+        }
+        _ => format!("v{}", std::env::var("CARGO_PKG_VERSION")?),
+    };
+    let version = format!("{commit} (tag: {tag})\n");
     for (name, bytes) in &mut all {
         if name == "VERSION" {
             *bytes = version.clone().into_bytes();

@@ -4,7 +4,7 @@ name: Engine room
 
 on:
   pull_request:
-    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
+    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'scripts/install.ps1', 'scripts/release-list.ps1', 'get.ps1', 'Install.cmd', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
   push:
     branches: [main, 'ci/**']
   workflow_dispatch:
@@ -84,6 +84,13 @@ jobs:
           $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path; $bad = 0
           foreach ($t in 'door_test', 'door_switch_test', 'contract_test', 'voice_control_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
           exit $bad
+
+      # The install line with a signed release, against a made-up GitHub: the program that was just built is checked against
+      # a signed list, places Northstar's files, removes what an older version left, and is refused when anything is off.
+      - name: The install line with a signed release
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\release_line_test.ps1 -Exe ..\built\northstar.exe
 
       - name: Keep the program
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

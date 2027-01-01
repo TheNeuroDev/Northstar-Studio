@@ -19,6 +19,9 @@
 #   0. checks     Windows, administrator, NVIDIA driver, free disk, curl.exe and tar.exe
 #   1. core       the engine folder <Folder>\Engine with this repo's desktop\ copied into it, its logs, secrets, models
 #                 and image-models folders, and the Studio, Chats and Code folders beside it. Everything is in <Folder>.
+#                 From a signed release the install line puts the release's program beside Install.cmd (northstar.exe).
+#                 Then that program places Northstar's files (northstar.exe install): it also removes files an older
+#                 version had and this one doesn't, keeps its list in Engine\files.json, and is stored as Engine\northstar.exe.
 #                 An older setup's C:\AI (a plain folder or a link) is used as it is, so an update never moves it.
 #   2. parts      what is still to be installed is written down for the page: on a new install only what you named with -With. An
 #                 update looks after what is here or was asked for, and adds or removes nothing
@@ -38,6 +41,7 @@ param([string[]]$With = @(), [switch]$Plan, [switch]$Yes, [string]$Folder = 'C:\
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
+$Program = Join-Path $Repo 'northstar.exe'   # only there when the install line took a signed release (get.ps1)
 $Parts = 'chat', 'image', 'voice', 'music', 'clip', 'cad', 'code'
 $Ts = "${env:ProgramFiles}\Tailscale\tailscale.exe"
 $Port = 1240
@@ -137,7 +141,7 @@ Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $drive $([math]::Round($free / 1GB)) GB"
 Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)" } elseif ($who.me) { $who.name } else { "$($who.name), who is signed in here ($env:USERNAME only gives permission). Northstar starts when they sign in" })
-Show 'core' "$(if ($haveCore) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
+Show 'core' "$(if ($haveCore) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept$(if (Test-Path -LiteralPath $Program) { '. The release''s program places Northstar''s files' })"
 foreach ($k in $do.Keys) {
     Show $k $(switch ($do[$k]) { 'skipped' { 'skipped' } 'left out' { 'removed on the page (a tick there brings it back)' } 'here' { 'already here: kept' }
         'ask' { "waits for a tick on the page ($([math]::Round($InstallSizes[$k][0] / 1e9, 1)) GB)" }
@@ -180,8 +184,21 @@ try {
         if ($LASTEXITCODE) { throw "could not give $($who.name) the folder $Folder" }
     }
     New-Item -ItemType Directory -Force -Path $NsDir | Out-Null
-    # Copy-Item -Force replaces only the files the repo has: your config, secrets, models and logs stay.
-    Copy-Item -Path "$Repo\desktop\*" -Destination $NsDir -Recurse -Force
+    $note = ''
+    if (Test-Path -LiteralPath $Program) {
+        # The release's program carries Northstar's files and places them (engine-room\src\install). Your config, secrets,
+        # models and logs are in none of its lists, so they stay.
+        $said = [string](Native { & $Program install --root $NsDir 2>&1 | Out-String })
+        if ($LASTEXITCODE) { throw $said.Trim() }
+        $said.Trim() -split "`r?`n" | ForEach-Object { Write-Output "    $_" }
+        # The program itself, for the front door (scripts\engine-room.ps1 switches to it). One that is running stays as it is.
+        try { Copy-Item -LiteralPath $Program -Destination "$NsDir\northstar.exe" -Force } catch { $note = '; northstar.exe is in use there and was kept as it is' }
+    } else {
+        # Copy-Item -Force replaces only the files the repo has: your config, secrets, models and logs stay.
+        Copy-Item -Path "$Repo\desktop\*" -Destination $NsDir -Recurse -Force
+        # A list that a release's program left is no longer true for these files.
+        Remove-Item -LiteralPath "$NsDir\files.json" -Force -ErrorAction SilentlyContinue
+    }
     # A git folder doesn't hold its version the way GitHub's ZIP does (desktop\VERSION): write it down here.
     if ((Test-Path "$Repo\.git") -and (Get-Command git -ErrorAction SilentlyContinue)) { $v = Native { & git -C $Repo log -1 '--format=%h %D' 2>$null }; if ($v) { [IO.File]::WriteAllText("$NsDir\VERSION", "$v") } } else { try { (Get-Item "$NsDir\VERSION").LastWriteTime = Get-Date } catch {} }
     New-Item -ItemType Directory -Force -Path "$NsDir\logs", "$NsDir\secrets", "$NsDir\models", "$NsDir\image-models", "$NsDir\config" | Out-Null
@@ -200,7 +217,7 @@ try {
         if ($do[$k] -eq 'here') { Set-InstallPart $k 'ok' }
         elseif ($do[$k] -eq 'install' -and -not ($was -and $was['state'] -eq 'running' -and (Test-Installer $(if ($k -eq 'code') { 'code' } else { 'parts' })))) { Set-InstallPart $k 'waiting' }
     }
-    Result 'core' 'ok' $(if ($Eng -ne $NsDir) { "$NsDir (= $Eng)" } else { $NsDir })
+    Result 'core' 'ok' "$(if ($Eng -ne $NsDir) { "$NsDir (= $Eng)" } else { $NsDir })$note"
 } catch { Tell "Northstar could not be put in ${NsDir}: $($_.Exception.Message)"; Stop-Transcript | Out-Null; Tell "log: $log"; Leave 1 }
 
 # ---- 3. Your tailnet. Before the gateway starts, which reads publicHost then. ----
