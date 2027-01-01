@@ -79,7 +79,7 @@ impl Work {
 }
 /// Every open page hears that something goes on. What and where only the owner's page may ask for.
 fn tell(door: &Door, v: Value) {
-    let keys: &[&str] = if v.get("state") == Some(&json!("running")) { &["do", "state", "text", "done", "total"] } else { &["do", "state"] };
+    let keys: &[&str] = if v.get("state") == Some(&json!("running")) { &["do", "state", "alone", "text", "done", "total"] } else { &["do", "state"] };
     let news = if v.is_null() { Value::Null } else { Value::Object(keys.iter().filter_map(|k| Some((k.to_string(), v.get(*k)?.clone()))).collect()) };
     if let Ok(mut n) = door.manage.safe.now.lock() { *n = v; }
     door.manage.works(&door.live, "safe", news);

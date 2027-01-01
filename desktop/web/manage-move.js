@@ -7,7 +7,7 @@ import { live } from 'live';
 import { D, size, many, dot, come, leave, words, row, toggle, bar, copy, note, wrong, ask, post } from 'manage-kit';
 
 const TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>', FILE = '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/>', LOCK = '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/>';
-const day = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+export const day = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
 // A row with a tick: name, a line under it, a size at its right.
 function tick(name, small, side, on, turn) {
   const b = button('tick-row', '', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', v); turn(v); }), t = el('span'), s = el('small', null, small), e = el('span', 'mv-side', side), i = el('i', 'tick'); i.append(icon(TICK));
@@ -15,7 +15,7 @@ function tick(name, small, side, on, turn) {
   return { row: b, on: () => b.getAttribute('aria-checked') === 'true', say(small, side) { words(s, small || ''); s.hidden = !small; words(e, side || ''); } };
 }
 // One place whose content is of one kind at a time: another kind comes when the one before has gone. The same kind is only told its news.
-function stage(box) {
+export function stage(box) {
   let key = null, now = null;
   return (k, make, news) => {
     if (k !== key) { const had = [...box.children].filter(n => !n.leaving), held = box.contains(document.activeElement); key = k; now = make ? make() : null; const n = now && now.node; for (const x of had) leave(x); if (n) { box.append(n); if (had.length) come(n); if (held) { n.tabIndex = -1; n.focus({ preventScroll: true }); } } }
@@ -23,12 +23,19 @@ function stage(box) {
     return now;
   };
 }
-const list = (title, l) => { const d = el('div', 'mv-list'), u = el('ul'); u.append(...l.map(t => el('li', null, t))); d.append(el('b', null, title), u); return d; };
-const acts = (...l) => { const d = el('div', 'mg-acts'); d.append(...l); return d; };
-const card = (...l) => { const c = el('div', 'card pad'); c.append(...l); return c; };
-const field = (label, type, o = {}) => { const l = el('label', 'mv-field'), i = el('input'); i.type = type; Object.assign(i, o); l.append(el('span', null, label), i); return { l, i }; };
+export const list = (title, l) => { const d = el('div', 'mv-list'), u = el('ul'); u.append(...l.map(t => el('li', null, t))); d.append(el('b', null, title), u); return d; };
+export const acts = (...l) => { const d = el('div', 'mg-acts'); d.append(...l); return d; };
+export const card = (...l) => { const c = el('div', 'card pad'); c.append(...l); return c; };
+export const field = (label, type, o = {}) => { const l = el('label', 'mv-field'), i = el('input'); i.type = type; Object.assign(i, o); l.append(el('span', null, label), i); return { l, i }; };
 // The same letters, however a keyboard makes them: \u00e4 is one sign on Windows and can be two on a Mac.
 const word = i => i.value.normalize('NFC');
+
+const LINE = p => dot(p.new && `${p.new.toLocaleString()} new`, p.beside && `${p.beside.toLocaleString()} beside another version`, p.here && `${p.here.toLocaleString()} here already`, p.gone && `${p.gone.toLocaleString()} deleted here, and they stay deleted`) || 'nothing new';
+// What came, or would come, of each kind.
+export function came(parts, title) {
+  const d = el('div', 'mv-parts'); if (title) d.append(el('b', null, title));
+  for (const p of parts) { d.append(row({ name: p.name, note: LINE(p), side: p.bytes ? size(p.bytes) : '' }).row); if (p.left.length) d.append(list(p.key === 'settings' ? 'Kept as they are here' : 'Left out', p.left)); } return d;
+}
 
 export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   if (!m.info.own) { sec.show(false); return {}; }
@@ -88,11 +95,6 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   }
 
   /* ---------------- import ---------------- */
-  const LINE = p => dot(p.new && `${p.new.toLocaleString()} new`, p.beside && `${p.beside.toLocaleString()} beside another version`, p.here && `${p.here.toLocaleString()} here already`, p.gone && `${p.gone.toLocaleString()} deleted here, and they stay deleted`) || 'nothing new';
-  function came(parts, title) {
-    const d = el('div', 'mv-parts'); if (title) d.append(el('b', null, title));
-    for (const p of parts) { d.append(row({ name: p.name, note: LINE(p), side: p.bytes ? size(p.bytes) : '' }).row); if (p.left.length) d.append(list(p.key === 'settings' ? 'Kept as they are here' : 'Left out', p.left)); } return d;
-  }
   // Straight to the program, however big it is. It says itself how far it is; this only starts it, and can break it off.
   function bring(f) {
     const x = sending = new XMLHttpRequest(); x.open('POST', '/api/v1/manage/move/upload?name=' + encodeURIComponent(f.name));
