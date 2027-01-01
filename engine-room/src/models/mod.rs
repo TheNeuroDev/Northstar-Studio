@@ -7,6 +7,7 @@ pub mod gguf;
 pub mod launch;
 pub mod routes;
 pub mod setup;
+pub mod what;
 
 use crate::{data::{downloads::{Download, Part}, json}, engines::card::Card};
 use serde_json::Value;

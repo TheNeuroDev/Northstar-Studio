@@ -88,6 +88,7 @@ pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Optio
     let file = full.file_name().unwrap_or_default().to_string_lossy().into_owned();
     for p in gguf::parts(&file) { if !full.with_file_name(&p).is_file() { return Err(if p == file { format!("{file} is not there any more.") } else { format!("A part of this model is missing: {p}. Download it again.") }); } }
     if is_eyes(&full) { return Err("That file only lets a model see pictures. It is no model itself.".into()); }
+    super::what::used_as(&full, "llm")?;
     let shown = |p: &Path| Value::String(p.display().to_string());
     let name = stem(&file);
     for role in roles.iter().filter(|r| ROLES.contains(r)) {
@@ -123,6 +124,7 @@ pub fn use_upscaler(root: &Path, rel: &str) -> Result<String, (u16, String)> {
     let end = Path::new(rel).extension().is_some_and(|e| ["pth", "safetensors"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     let name = rel.strip_prefix("upscale_models/").filter(|n| end && !n.contains('/')).map(stem).ok_or_else(no)?;
     let full = super::place(root, "image", rel).filter(|p| p.is_file()).ok_or_else(no)?;
+    super::what::used_as(&full, "upscale").map_err(|e| (409, e))?;
     let (mark, half) = (super::done(&full), super::beside(&full, "part"));
     if !mark.exists() {
         if half.exists() { return Err(no()); }

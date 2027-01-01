@@ -174,6 +174,47 @@ async fn bring_your_own_model() {
     let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("upload") || n.contains("short") || n.contains("page")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
+/// An image model for Chat, a chat model for Image: the file's own first bytes say so, before most of it is here, and nothing is set.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_for_something_else_is_caught() {
+    let m = room().await;
+    let of = |arch: &str| [b"GGUF".as_slice(), &3u32.to_le_bytes(), &0u64.to_le_bytes(), &3u64.to_le_bytes(), &20u64.to_le_bytes(), b"general.architecture", &8u32.to_le_bytes(), &(arch.len() as u64).to_le_bytes(), arch.as_bytes(),
+        &((arch.len() + 12) as u64).to_le_bytes(), format!("{arch}.block_count").as_bytes(), &4u32.to_le_bytes(), &9u32.to_le_bytes(), &((arch.len() + 15) as u64).to_le_bytes(), format!("{arch}.context_length").as_bytes(), &4u32.to_le_bytes(), &9u32.to_le_bytes()].concat();
+    let (picture, long) = (of("flux"), |b: &[u8]| [b, &vec![7; 6_000_000]].concat());
+    let send = async |path: &str, b: Vec<u8>| {
+        let own = format!("http://127.0.0.1:{}", m.port);
+        let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+        let r = c.request(Request::builder().method("POST").uri(format!("{own}{path}")).header("origin", &own).body(Body::from(b)).unwrap()).await.unwrap();
+        let code = r.status().as_u16();
+        (code, serde_json::from_slice::<Value>(&r.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default())
+    };
+    // The page asks with the beginning of the file, and hears where it belongs.
+    let (c, v) = send("/api/v1/models/what?name=x.gguf&for=llm", picture.clone()).await;
+    assert_eq!((c, &v["ok"], &v["say"], &v["to"]["kind"], &v["to"]["folder"]), (200, &json!(false), &json!("This is an image model."), &json!("image"), &json!("diffusion_models")), "{v}");
+    assert_eq!((send("/api/v1/models/what?name=x.gguf&for=edit&folder=diffusion_models", picture.clone()).await.1["ok"].clone(), send("/api/v1/models/what?name=x.gguf&for=llm", vec![0; 1 << 21]).await.0), (json!(true), 413));
+    // One that doesn't ask is stopped all the same, short or long, and leaves nothing.
+    for b in [[picture.as_slice(), &[0; 200]].concat(), long(&picture)] {
+        let (c, v) = send("/gw/models/upload?kind=llm&name=Wrong.gguf", b).await;
+        assert!(c == 400 && v["error"] == "This is an image model. Add it under Image instead.", "{c} {v}");
+    }
+    assert!(["models/Wrong.gguf", "models/Wrong.gguf.upload", "models/Wrong.gguf.done"].iter().all(|f| m.file(f).is_none()));
+    assert_eq!(send("/gw/models/upload?kind=image&folder=diffusion_models&for=image&name=Right.gguf", long(&picture)).await.0, 200);
+    // By its link: it ends with the first bytes, and Chat keeps what it had.
+    let chat = m.file("config/chat-model.json");
+    for (n, b) in [("short", [picture.as_slice(), &[0; 200]].concat()), ("long", [long(&picture), vec![7; 20_000_000]].concat())] {
+        m.site.put(&format!("/models.example/{n}.gguf"), Made { slow: Duration::from_millis(5), ..Made::of(&b) });
+        let (_, a) = m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://models.example/{n}.gguf"), "use": ["chat", "code"] })).await;
+        let d = m.state(a["id"].as_str().unwrap(), "failed").await;
+        assert_eq!((&d["why"], &d["can"], m.file(&format!("models/{n}.gguf"))), (&json!("This is an image model. Add it under Image instead."), &json!(["stop"]), None));
+        assert!(n == "short" || d["have"].as_u64() < Some(10_000_000), "{d}");
+        assert_eq!((m.post(&format!("/api/v1/downloads/{}/stop", a["id"].as_str().unwrap()), Value::Null).await.0, m.file(&format!("models/{n}.gguf.part"))), (200, None));
+    }
+    assert_eq!(m.file("config/chat-model.json"), chat);
+    m.site.put("/models.example/talks.gguf", Made::of(&[of("made-up").as_slice(), &[0; 200]].concat()));
+    let (_, a) = m.post("/gw/models/download", json!({ "kind": "image", "for": "video", "folder": "diffusion_models", "url": "https://models.example/talks.gguf" })).await;
+    let d = m.state(a["id"].as_str().unwrap(), "failed").await;
+    assert_eq!(d["why"], "This is a chat model. Add it under Chat and Code instead.");
+}
 /// From "which model?" to "Studio uses it", with a made-up Hugging Face.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pick_is_found_fetched_and_set_up() {

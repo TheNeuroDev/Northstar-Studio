@@ -1,6 +1,7 @@
 //! The work on one download, from "waiting" to its end. What it knows is in the store; it writes there only as long as the download is
 //! still under way, so a Pause or a Stop always counts.
 use super::{*, net::About};
+use crate::data::json;
 use std::{fs::File, io::{Read, Seek, SeekFrom, Write}};
 
 const WHY: &str = "Downloading a model";
@@ -23,6 +24,11 @@ pub fn disk(what: &Path, e: &std::io::Error) -> Fail {
 }
 fn full() -> Fail { Fail::new("space", "The disk is full. What has arrived is kept: make room, then press Go on.") }
 fn size(b: u64) -> String { if b < GB { format!("{} MB", (b >> 20).max(1)) } else { format!("{:.1} GB", b as f64 / GB as f64) } }
+/// A model for something else than it was asked for. Going on would bring the same.
+pub(super) const KIND: &str = "kind";
+/// Is this what it was asked for (then.for, routes.rs)? Only for a file that a person found: what Northstar suggests has its place.
+fn meant(d: &Download) -> Option<(String, String)> { Some((json::text(d.then.get("for")).to_string(), json::text(d.then.get("folder")).to_string())).filter(|w| !w.0.is_empty()) }
+fn belongs(rel: &str, head: &[u8], want: Option<&(String, String)>) -> Result<(), Fail> { want.map_or(Ok(()), |(k, f)| models::what::check(rel, head, k, f).map(|_| ()).map_err(|w| Fail::new(KIND, w.whole()))) }
 /// What the first bytes say. A site that wants a sign-in or is broken sends a page, and calls it a file all the same.
 pub fn looks_right(name: &str, head: &[u8]) -> Result<(), &'static str> {
     let start = String::from_utf8_lossy(head.get(..head.len().min(200)).unwrap_or_default()).trim_start_matches('\u{feff}').trim_start().to_ascii_lowercase();
@@ -192,10 +198,11 @@ impl Fetch {
                 match r { Ok(()) => break, Err(Out::No(f)) => self.wait(run, f, &mut tries).await?, Err(e) => return Err(e) }
             }
             let d = self.to(id, run, State::Checking).await?;
+            let want = meant(&d);
             let p = d.parts.into_iter().nth(i).ok_or(Out::End)?;
             let part = models::beside(&self.file_of(&p)?, "part");
             let (q, end) = (p.clone(), run.end.clone());
-            match Self::blocking(move || check(&part, &q, &end)).await? {
+            match Self::blocking(move || check(&part, &q, want.as_ref(), &end)).await? {
                 Err(Out::No(f)) if f.code == "checksum" => { self.start_over(id, run, i, f, About::default()).await?; tries = 0; }
                 r => { r?; return self.finish(id, run, i, &p).await; }
             }
@@ -217,6 +224,7 @@ impl Fetch {
     /// One connection's worth. Ok: all of it is here and safe on the disk.
     async fn pull(&self, id: &str, run: &Arc<Run>, i: usize) -> Step<()> {
         let d = self.save(id, run, |_| {}).await?;
+        let want = meant(&d);
         let p = d.parts.into_iter().nth(i).ok_or(Out::End)?;
         let part = models::beside(&self.file_of(&p)?, "part");
         // Without a checksum, a version or a date nobody could tell whether the rest belongs to this half.
@@ -242,15 +250,15 @@ impl Fetch {
             if o.code == 416 || from.is_some_and(|f| f != 0) { return Err(Fail::passing("The site lost its place, so this file starts over.").into()); }
         }
         if p.bytes.is_none() || p.tag != tag { self.part(id, run, i, move |p| { p.bytes = p.bytes.or(whole); p.tag = tag; }).await?; }
-        let r = self.take(id, run, i, &p, p.bytes.or(whole), o, &mut to).await;
+        let r = self.take(id, run, i, &p, want.as_ref(), p.bytes.or(whole), o, &mut to).await;
         // Paused, at whatever moment: what has arrived counts.
         if matches!(r, Err(Out::End)) { let _ = self.keep(id, i, &mut to).await; }
         r
     }
     /// Takes what the site sends, to its end or until something is in the way.
     #[allow(clippy::too_many_arguments)]
-    async fn take(&self, id: &str, run: &Run, i: usize, p: &Part, bytes: Option<u64>, mut o: net::Opened, to: &mut Writer) -> Step<()> {
-        let mut looked = to.have > 0;
+    async fn take(&self, id: &str, run: &Run, i: usize, p: &Part, want: Option<&(String, String)>, bytes: Option<u64>, mut o: net::Opened, to: &mut Writer) -> Step<()> {
+        let (mut looked, mut known) = (to.have > 0, to.have > 0);
         let mut safe = Instant::now();
         loop {
             let next = tokio::select! {
@@ -264,6 +272,7 @@ impl Fetch {
                     to.buf.extend_from_slice(&b);
                     run.now().more(b.len() as u64);
                     if !looked && to.buf.len() >= 64 { looked = true; looks_right(&p.rel, &to.buf).map_err(|e| Fail::new("wrong", e))?; }
+                    if !known && to.buf.len() >= models::gguf::START { known = true; belongs(&p.rel, &to.buf, want)?; }
                     if to.buf.len() >= PIECE { to.write(false).await?; }
                     if safe.elapsed() >= self.pace.safe {
                         self.safe(id, run, i, to, false).await?;
@@ -344,13 +353,13 @@ fn open(part: &Path, have: u64) -> std::io::Result<(File, u64)> {
     Ok((f, have))
 }
 /// Reads the file as it lies on the disk: a resumed download, a bad cable and a bad disk are all found this way.
-fn check(part: &Path, p: &Part, end: &CancellationToken) -> Step<()> {
+fn check(part: &Path, p: &Part, want: Option<&(String, String)>, end: &CancellationToken) -> Step<()> {
     let e = |e: std::io::Error| Out::No(disk(part, &e));
     let mut f = File::open(part).map_err(e)?;
-    let mut head = [0u8; 256];
-    let mut n = 0;
-    while let Some(b) = head.get_mut(n..).filter(|b| !b.is_empty()) { match f.read(b).map_err(e)? { 0 => break, k => n += k } }
-    looks_right(&p.rel, head.get(..n).unwrap_or_default()).map_err(|t| Out::No(Fail::new("wrong", t)))?;
+    let mut head = Vec::new();
+    (&mut f).take(models::gguf::START as u64).read_to_end(&mut head).map_err(e)?;
+    looks_right(&p.rel, &head).map_err(|t| Out::No(Fail::new("wrong", t)))?;
+    belongs(&p.rel, &head, want).map_err(Out::No)?;
     if p.sha.is_empty() { return Ok(()); }
     f.rewind().map_err(e)?;
     if sha256(&mut f, end).map_err(e)?.ok_or(Out::End)? == p.sha.to_ascii_lowercase() { Ok(()) } else { Err(Out::No(Fail::new("checksum", "The file arrived damaged twice (its checksum doesn't match), so it was deleted. Try again later."))) }

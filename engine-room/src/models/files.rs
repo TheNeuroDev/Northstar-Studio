@@ -1,6 +1,6 @@
 //! The model files on this computer, for Manage: which there are, what uses each, how much room everything takes; and rename, delete, use
 //! and bring your own. Answers the addresses of the page of before (/gw/models...). Folders are walked beside the requests, never in one.
-use super::{beside, config::{self, is_eyes, same, stem}, done, fit::{self, Room}, folder, gguf, place};
+use super::{beside, config::{self, is_eyes, same, stem}, done, fit::{self, Room}, folder, gguf, place, what};
 use crate::{Door, data::{Data, json, list, ms}, engines::{card::Card, inside, routes::say, spec::{self, Models}}, fetch::{Fetch, routes::{ENDS, safe_name}, work::looks_right}, files, log, platform};
 use axum::{body::Body, http::{Method, Request, Response}};
 use http_body_util::{BodyExt, Limited};
@@ -32,7 +32,7 @@ impl Shelf {
     pub fn changed(&self) { if let Ok(mut s) = self.sizes.lock() { *s = None; } }
 }
 
-pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload") }
+pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload" | "/api/v1/models/what") }
 pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     let (Some(f), Some(e)) = (door.fetch.clone(), door.engines.clone()) else { return files::problem(404, "not found") };
     let low = req.uri().path().to_ascii_lowercase();
@@ -40,6 +40,7 @@ pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     match (req.method(), low.as_str()) {
         (&Method::GET, "/gw/models") => return all(door, &f, root, card).await,
         (&Method::POST, "/gw/models/upload") => return upload(door, &f, &root, req).await,
+        (&Method::POST, "/api/v1/models/what") => return ask(req).await,
         (&Method::POST, "/gw/models") | (&Method::GET, _) => return files::problem(405, "method"),
         (&Method::POST, _) => {}
         _ => return files::problem(405, "method"),
@@ -316,6 +317,15 @@ pub fn clear_halves(root: &Path) {
     }
 }
 
+/// One field of an address' query.
+fn arg(q: &str, n: &str) -> String { q.split('&').find_map(|p| p.strip_prefix(n)?.strip_prefix('=')).and_then(|v| files::decode(&v.replace('+', " "))).unwrap_or_default() }
+/// POST /api/v1/models/what?name=&for=&folder= with the first bytes of a file: does it belong there? So nobody waits for gigabytes to hear it.
+async fn ask(req: Request<Body>) -> Response<Body> {
+    let q = req.uri().query().unwrap_or_default().to_string();
+    let Ok(b) = Limited::new(req.into_body(), gguf::START).collect().await else { return files::problem(413, "That is more than the beginning of a file.") };
+    say(200, &what::answer(&arg(&q, "name"), &b.to_bytes(), &arg(&q, "for"), &arg(&q, "folder")))
+}
+
 /// Bring your own model: the file as it is. It gets its name only when all of it is here.
 async fn upload(door: &Arc<Door>, f: &Arc<Fetch>, root: &Path, req: Request<Body>) -> Response<Body> {
     let (head, mut body) = req.into_parts();
@@ -330,7 +340,7 @@ async fn upload(door: &Arc<Door>, f: &Arc<Fetch>, root: &Path, req: Request<Body
 }
 async fn take_in(door: &Arc<Door>, f: &Arc<Fetch>, root: &Path, head: &axum::http::request::Parts, body: &mut Body) -> Result<Value, (u16, String)> {
     let q = head.uri.query().unwrap_or_default().to_string();
-    let arg = |n: &str| q.split('&').find_map(|p| p.strip_prefix(n)?.strip_prefix('=')).and_then(|v| files::decode(&v.replace('+', " "))).unwrap_or_default();
+    let arg = |n: &str| arg(&q, n);
     let (kind, name, dir) = (arg("kind"), safe_name(&arg("name")), safe_name(&arg("folder")));
     let end = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     if !matches!(kind.as_str(), "llm" | "image") || !ENDS.contains(&end.as_str()) { return Err((400, "Choose a model file (.gguf, .safetensors, .ckpt, .pt, .pth, .bin or .onnx).".into())); }
@@ -344,14 +354,17 @@ async fn take_in(door: &Arc<Door>, f: &Arc<Fetch>, root: &Path, head: &axum::htt
     let most = platform::space(&to).map_or(0, |(_, free)| free.saturating_sub(SPARE + owed));
     if most == 0 || says > most { return Err((507, "Not enough free space on your computer for this file.".into())); }
     let half = beside(&to, "upload");
-    let r = bring(body, &half, says, most, &name).await;
+    // The page asked already (what it is meant for). Today's page doesn't say, but what goes to Chat has to be for Chat.
+    let wants = if kind == "llm" { kind.clone() } else { arg("for") };
+    let right = |head: &[u8]| if wants.is_empty() { Ok(()) } else { what::check(&name, head, &wants, &dir).map(|_| ()).map_err(|w| (400, w.whole())) };
+    let r = bring(body, &half, says, most, &name, right).await;
     let r = match r { Ok(_) if to.exists() => Err((409, format!("There is already a model called {rel}. Rename or delete it first."))), Ok(n) => tokio::fs::rename(&half, &to).await.and_then(|()| std::fs::File::create(done(&to)).map(|_| n)).map_err(|e| (500, e.to_string())), Err(e) => Err(e) };
     match r {
         Ok(n) => { log::line(&format!("{kind} model brought in: {rel} ({n} bytes)")); door.shelf.changed(); door.tell("/gw/inside/models", &json!({})).await; Ok(json!({ "ok": true, "bytes": n, "path": rel })) }
         Err((c, t)) => { let _ = tokio::fs::remove_file(&half).await; log::line(&format!("a model that was brought in: {t}")); Err((c, t)) }
     }
 }
-async fn bring(body: &mut Body, half: &Path, says: u64, most: u64, name: &str) -> Result<u64, (u16, String)> {
+async fn bring(body: &mut Body, half: &Path, says: u64, most: u64, name: &str, right: impl Fn(&[u8]) -> Result<(), (u16, String)>) -> Result<u64, (u16, String)> {
     let e = |e: std::io::Error| { let f = crate::fetch::work::disk(half, &e); (if f.code == "space" { 507 } else { 500 }, if f.code == "space" { "Not enough free space on your computer for this file.".into() } else { f.say }) };
     if let Some(d) = half.parent() { tokio::fs::create_dir_all(d).await.map_err(e)?; }
     let mut f = tokio::io::BufWriter::with_capacity(4 << 20, tokio::fs::File::create(half).await.map_err(e)?);
@@ -360,10 +373,16 @@ async fn bring(body: &mut Body, half: &Path, says: u64, most: u64, name: &str) -
         let Ok(b) = b.map_err(|_| (400, "The upload was cut off. Choose the file again.".to_string()))?.into_data() else { continue };
         n += b.len() as u64;
         if n > most { return Err((507, "Not enough free space on your computer for this file.".into())); }
-        if head.len() < 64 { head.extend(b.iter().take(64)); if head.len() >= 64 { looks_right(name, &head).map_err(|_| (400, "That is not a model file, whatever its name says.".to_string()))?; } }
+        if head.len() < gguf::START {
+            let had = head.len();
+            head.extend(b.iter().take(gguf::START - had));
+            if had < 64 && head.len() >= 64 { looks_right(name, &head).map_err(|_| (400, "That is not a model file, whatever its name says.".to_string()))?; }
+            if head.len() >= gguf::START { right(&head)?; }
+        }
         f.write_all(&b).await.map_err(e)?;
     }
     if n == 0 || (says > 0 && n != says) || head.len() < 64 { return Err((400, "The upload was cut off. Choose the file again.".into())); }
+    if head.len() < gguf::START { right(&head)?; }
     f.flush().await.map_err(e)?;
     f.get_ref().sync_all().await.map_err(e)?;
     Ok(n)

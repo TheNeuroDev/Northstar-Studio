@@ -39,7 +39,8 @@ export function coming(f) { const d = ((live.downloads && live.downloads.list) |
 const ups = []; let tell = () => {}, n = 0;
 addEventListener('beforeunload', e => { if (ups.length) e.preventDefault(); });   // the copy ends with the page
 // Resolves with { path } once it is there, or with null.
-export function bring(file, kind, folder = '') {
+// wants: what it is meant for (image, edit, video, upscale); the computer looks whether the file is that.
+export function bring(file, kind, folder = '', wants = '') {
   return new Promise(done => {
     const x = new XMLHttpRequest(), u = { id: 'up' + ++n, up: true, name: file.name, state: 'getting', bytes: file.size, have: 0, can: ['stop'] }; let ended = false;
     u.stop = () => { ended = true; x.abort(); }; ups.unshift(u); tell();
@@ -50,7 +51,7 @@ export function bring(file, kind, folder = '') {
       if (!ended) wrong({ status: x.status, data: d, message: `HTTP ${x.status}` }, `The copy of ${file.name} broke off. Is your computer still on? Nothing was changed.`);
       done(null);
     };
-    x.open('POST', '/gw/models/upload?' + new URLSearchParams({ kind, name: file.name, folder })); x.send(file);
+    x.open('POST', '/gw/models/upload?' + new URLSearchParams({ kind, name: file.name, folder, for: wants })); x.send(file);
   });
 }
 

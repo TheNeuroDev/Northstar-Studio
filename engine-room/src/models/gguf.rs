@@ -199,6 +199,48 @@ fn join(mut a: Head, l: Vec<Head>) -> Head {
     }
     a
 }
+/// What the first bytes of a file say of it, as far as they go. For a file that may be no language model at all (what.rs), and for what its
+/// maker wrote about it. Nothing here has to make sense: what can't be read ends it.
+#[derive(Debug, Default)]
+pub struct Start { pub texts: HashMap<String, String>, pub numbers: HashMap<String, u64>, /// Short lists of words, such as its tags.
+    pub words: HashMap<String, Vec<String>>, /// The names of what it holds, each with how many dimensions it has.
+    pub holds: Vec<(String, usize)> }
+/// So much is read of a file: the word list of a language model comes after everything that is asked for here.
+pub const START: usize = 1 << 20;
+pub fn start(b: &[u8]) -> Option<Start> {
+    let mut r = Bytes { b, at: 0 };
+    if r.take(4).ok()? != b"GGUF" { return None; }
+    let mut s = Start::default();
+    let _ = tell(&mut r, &mut s);
+    Some(s)
+}
+fn tell(r: &mut Bytes, s: &mut Start) -> Result<(), No> {
+    r.u32()?;
+    let (tensors, count) = (r.u64()?, r.u64()?);
+    let say = |b: &[u8]| String::from_utf8_lossy(b.get(..b.len().min(1000)).unwrap_or_default()).into_owned();
+    for _ in 0..count.min(10_000) {
+        let (key, kind) = (say(r.text()?), r.u32()?);
+        match kind {
+            8 => { s.texts.insert(key, say(r.text()?)); }
+            9 => {
+                let (of, n) = (r.u32()?, r.u64()?);
+                if let Some(w) = width(of) { r.take(n.checked_mul(w).ok_or(No::Short)?)?; continue; }
+                if of != 8 { return bad(ODD); }
+                let mut l = Vec::new();
+                for i in 0..n { let t = r.text()?; if i < 100 { l.push(say(t)); } }
+                if n <= 100 { s.words.insert(key, l); }
+            }
+            k => { let b = r.take(width(k).ok_or(No::Short)?)?; if let Some(n) = whole(k, b) { s.numbers.insert(key, n); } }
+        }
+    }
+    for _ in 0..tensors.min(100_000) {
+        let (name, dims) = (say(r.text()?), r.u32()?.min(8));
+        for _ in 0..dims { r.u64()?; }
+        r.take(12)?;
+        s.holds.push((name, dims as usize));
+    }
+    Ok(())
+}
 /// Only what kind of model it is, from the first lines of its head ("clip": the part that sees pictures). None: it doesn't say.
 pub fn arch(p: &Path) -> Option<String> {
     let mut b = Vec::new();
