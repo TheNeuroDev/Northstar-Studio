@@ -297,12 +297,14 @@ $serve = @(); if ($tsStatus -match '127\.0\.0\.1:1240') { $serve += 443 }; if ($
 $agentExists = [bool](Get-LocalUser $AgentUser -ErrorAction SilentlyContinue)
 $others = @(if ($eng) { Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { -not (Test-Ours $_.Name) } | ForEach-Object { $_.FullName } })
 if ($DeleteMyFiles) { $DeleteModels = $true }
-# What lies in the engine folder and is yours: from, to (in $keep), what it is called.
+# What lies in the engine folder and is yours goes into $keep, under these names. (A removal that stopped half way has moved it already.)
+$KeptNames = [ordered]@{ 'voices-kept' = 'The voices you cloned'; 'code-skills-kept' = 'Your own Code skills'; 'agent-profile-kept.md' = 'Your profile for Code''s agent'; 'code-chats-kept' = 'Your chats with Code'; 'models-kept' = 'Your models' }
+# From, to (in $keep).
 $move = @(if ($eng) {
-    @("$eng\audio\voices", 'voices-kept', 'The voices you cloned'),
-    @("$eng\config\skills", 'code-skills-kept', 'Your own Code skills'),
-    @("$eng\config\agent-profile.md", 'agent-profile-kept.md', 'Your profile for Code''s agent'),
-    @("$eng\agent\home\data\opencode", 'code-chats-kept', 'Your chats with Code')
+    @("$eng\audio\voices", 'voices-kept'),
+    @("$eng\config\skills", 'code-skills-kept'),
+    @("$eng\config\agent-profile.md", 'agent-profile-kept.md'),
+    @("$eng\agent\home\data\opencode", 'code-chats-kept')
 })
 $moveModels = @(if ($eng) {
     @("$eng\models", 'models-kept'),
@@ -388,7 +390,7 @@ Finish 'start'
 $skills = @(if ($eng) { Get-ChildItem -LiteralPath "$eng\skills" -Filter '*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName }; Get-ChildItem -LiteralPath "$eng\config\skills" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } })
 if (-not $DeleteMyFiles) {
     Begin 'keep'
-    foreach ($x in $move) { Keep-It $x[0] "$keep\$($x[1])" $x[2] }
+    foreach ($x in $move) { Keep-It $x[0] "$keep\$($x[1])" $KeptNames[$x[1]] }
     if ($eng -and (Test-Folder "$eng\mesh") -and (Test-Here "$eng\config\mesh-models.json")) { Keep-It "$eng\config\mesh-models.json" "$eng\mesh\mesh-models.json" '' }   # how your own 3D models are set up: with them
     if (-not $DeleteModels) {
         foreach ($x in $moveModels) { Keep-It $x[0] "$keep\$($x[1])" '' }
@@ -436,7 +438,7 @@ if ($hasAgent) {
     if ($sid -match '^S-1-5-21-[\d-]+$') { foreach ($d in (Get-AgentPlaces $sb (@($eng, $home2) + $mine))) { Clear-Agent $d $sid } }
     # What is left gets normal Windows permissions again (setup-agent-user.ps1 had locked it). What somebody else keeps in the folder takes its rules again by itself.
     if ($home2 -and (Test-Path -LiteralPath $home2)) { & icacls.exe $home2 /reset /C /Q 2>$null | Out-Null; & icacls.exe $home2 /inheritance:e /Q 2>$null | Out-Null }
-    foreach ($d in @($mine) + @($move + $moveModels | ForEach-Object { "$keep\$($_[1])" })) { if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { & icacls.exe $d /reset /T /C /Q 2>$null | Out-Null } }
+    foreach ($d in @($mine) + @($moveModels | ForEach-Object { "$keep\$($_[1])" }) + @($KeptNames.Keys | ForEach-Object { "$keep\$_" })) { if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { & icacls.exe $d /reset /T /C /Q 2>$null | Out-Null } }
     if ($u) {
         if (Test-Path -LiteralPath "$PSScriptRoot\agent-lsa.ps1") { . "$PSScriptRoot\agent-lsa.ps1"; [void][NsLsa]::Set($sid, 'SeBatchLogonRight', $false) }
         Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue   # its profile folder
@@ -463,8 +465,8 @@ $still = @($link, $setup, $window, $e2e) + @(if ($eng) { Get-ChildItem -LiteralP
 foreach ($p in $still) { if ($p -and (Test-Here $p) -and -not @($Left | Where-Object { $_.path -and (Test-In $_.path $p) }).Count) { Leave-Behind $p 'it is still there' $p } }
 # What stays, by name and place.
 foreach ($x in @($paths.studio, 'Pictures, videos, speech and music'), @($paths.chats, 'Your chats'), @($paths.data, 'The store behind your chats and gallery'), @($paths.code, 'Your Code projects'), @("$($paths.data)-try", 'A trial copy of your data'), @($ocData, 'Chats of OpenCode, the program behind Code, from your own account')) { if (Test-Folder $x[0]) { Note-Kept $x[1] $x[0] } }
-foreach ($x in $move) { if (Test-Here "$keep\$($x[1])") { Note-Kept $x[2] "$keep\$($x[1])" } }   # moved by a removal that stopped half way
-if (Test-Folder "$keep\models-kept") { Note-Kept 'Your models' "$keep\models-kept" }
+foreach ($n in $KeptNames.Keys) { if (Test-Here "$keep\$n") { Note-Kept $KeptNames[$n] "$keep\$n" } }
+if (-not $eng -and -not $odd -and (Test-Folder $NorthstarRoot)) { $others += $NorthstarRoot }   # what Northstar was in, with only somebody else's files left
 foreach ($p in $others) { if (Test-Here $p) { Note-Kept 'Not Northstar''s, so it was not touched' $p } }
 Finish 'look'
 
