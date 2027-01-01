@@ -579,7 +579,7 @@ mod tests {
     }
     #[test]
     fn a_folder_says_who_else_may_change_it() {
-        use crate::platform::others_may_write;
+        use super::super::others_may_write; // this file stands in other programs too (tests\open)
         let d = std::env::temp_dir().join(format!("ns-rights-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let icacls = |a: &[&str]| assert!(std::process::Command::new("icacls.exe").arg(&d).args(a).stdout(std::process::Stdio::null()).status().unwrap().success(), "{a:?}");
