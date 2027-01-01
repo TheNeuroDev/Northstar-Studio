@@ -44,9 +44,20 @@ pub fn place(root: &Path, kind: &str, rel: &str) -> Option<PathBuf> {
 }
 /// "<file>.done": this file arrived whole. The image engine and the page count only such files.
 pub fn done(p: &Path) -> PathBuf { beside(p, "done") }
-/// What the mark says: the file's checksum, and in a second line whose it is (Part::from). The older ones have only the first, or nothing.
+/// What the mark says: the file's checksum, in a second line whose it is (Part::from), and in a third what you say of it (labeled). The older
+/// ones have only the first, or nothing.
 pub fn mark(sha: &str, from: &str) -> String { if from.is_empty() { sha.into() } else { format!("{sha}\n{from}") } }
 pub fn from(p: &Path) -> Vec<String> { std::fs::read_to_string(done(p)).ok().and_then(|m| Some(m.lines().nth(1)?.split_whitespace().take(4).map(str::to_string).collect())).unwrap_or_default() }
+/// Your own label of a model that says nothing itself: uncensored (true) or censored. It stands in the mark, so it goes along when the model
+/// gets another name, and goes with it when it is deleted.
+pub fn labeled(p: &Path) -> Option<bool> { match std::fs::read_to_string(done(p)).ok()?.lines().nth(2)?.trim() { "uncensored" => Some(true), "censored" => Some(false), _ => None } }
+/// None: no label any more. What else the mark says stays.
+pub fn label(p: &Path, open: Option<bool>) -> Result<(), String> {
+    let was = match std::fs::read_to_string(done(p)) { Ok(t) => t, Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(), Err(e) => return Err(e.to_string()) };
+    let mut l = was.lines();
+    let all = [l.next().unwrap_or_default(), l.next().unwrap_or_default(), match open { Some(true) => "uncensored", Some(false) => "censored", None => "" }].join("\n");
+    crate::data::chats::write_whole(&done(p), all.trim_end().as_bytes()).map_err(|e| e.0)
+}
 /// "maker/name" out of a link to one of the two model sites. No other link is kept: it may hold more than its place.
 pub fn repo_of(url: &str) -> Option<String> {
     let t = url.strip_prefix("https://")?;

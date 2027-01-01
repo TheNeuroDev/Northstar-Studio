@@ -97,6 +97,34 @@ fn the_voices_from_setup_are_listed_and_go_one_by_one() {
     #[cfg(unix)]
     { std::os::unix::fs::symlink(&h.0, h.0.join("audio/voice/models/turbo/away")).unwrap(); assert_eq!(del(json!({ "key": "voice", "dir": "turbo" }), false), 409); }
 }
+/// What nobody knows of a model its owner can say. It stays with the model, whatever that is called, and only with it.
+#[test]
+fn your_own_label() {
+    let h = Home::new();
+    for f in ["Mine.gguf", "Copied.gguf", "Half.gguf", "Half.gguf.part", "Split-00001-of-00002.gguf", "Split-00002-of-00002.gguf"] { h.model(f); }
+    h.put("models/Mine.gguf.done", crate::models::mark("abc", "somebody/Thing"));
+    h.model("Plain.gguf");
+    h.put("models/Plain.gguf.done", crate::models::mark("", "Qwen/Plain"));
+    h.eyes("Mine-mmproj.gguf");
+    for f in ["diffusion_models/p.gguf", "vae/v.safetensors", "upscale_models/u.pth"] { h.put(&format!("image-models/{f}"), "x"); }
+    let of = |kind: &str, p: &str| seen(&h, kind).into_iter().find(|v| v["path"] == p).map(|v| (v["open"].clone(), v["label"].as_str().unwrap().to_string())).unwrap();
+    let say = |v: Value| say_of(&h.0, &a(v)).0;
+    assert_eq!((of("llm", "Mine.gguf"), of("llm", "Plain.gguf"), of("llm", "Mine-mmproj.gguf"), of("image", "diffusion_models/p.gguf"), of("image", "vae/v.safetensors"), of("image", "upscale_models/u.pth")), ((json!(null), "none".into()), (json!(false), "known".into()), (json!(null), "".into()), (json!(null), "none".into()), (json!(null), "".into()), (json!(null), "".into())));
+    for (p, y) in [("Mine.gguf", true), ("Copied.gguf", false), ("Split-00001-of-00002.gguf", true)] { assert_eq!(say(json!({ "kind": "llm", "paths": [p], "open": y })), 200, "{p}"); assert_eq!(of("llm", p), (json!(y), "yours".into())); }
+    assert_eq!((say(json!({ "kind": "image", "paths": ["diffusion_models/p.gguf"], "open": false })), of("image", "diffusion_models/p.gguf")), (200, (json!(false), "yours".into())));
+    // What the mark says besides is as it was, and the label goes along with a new name.
+    assert_eq!(std::fs::read_to_string(h.0.join("models/Mine.gguf.done")).unwrap(), "abc\nsomebody/Thing\nuncensored");
+    assert_eq!(rename(&h.0, &a(json!({ "kind": "llm", "path": "Mine.gguf", "to": "Other" }))).0, 200);
+    assert_eq!((of("llm", "Other.gguf"), crate::models::from(&h.0.join("models/Other.gguf"))), ((json!(true), "yours".into()), vec!["somebody/Thing".to_string()]));
+    assert_eq!((say(json!({ "kind": "llm", "paths": ["Other.gguf"], "open": null })), of("llm", "Other.gguf"), std::fs::read_to_string(h.0.join("models/Other.gguf.done")).unwrap()), (200, (json!(null), "none".into()), "abc\nsomebody/Thing".into()));
+    assert_eq!(delete(&h.0, &card(), &a(json!({ "kind": "llm", "paths": ["Copied.gguf"] }))).0, 200);
+    h.model("Copied.gguf");
+    assert_eq!(of("llm", "Copied.gguf").1, "none", "another model of that name starts anew");
+    // No mark for half a file, and none anywhere else.
+    assert!(say(json!({ "kind": "llm", "paths": ["Half.gguf"], "open": true })) == 409 && !h.0.join("models/Half.gguf.done").exists());
+    for v in [json!({ "kind": "llm", "paths": ["../config/x.gguf"], "open": true }), json!({ "kind": "config", "paths": ["Mine.gguf"], "open": true }), json!({ "kind": "image", "paths": ["vae/v.safetensors"], "open": true }), json!({ "kind": "llm", "paths": [], "open": true }), json!({ "kind": "llm", "paths": ["Other.gguf", "gone.gguf"], "open": true }), json!({ "kind": "llm", "paths": ["Half.gguf.part"], "open": true })] { assert_eq!(say(v.clone()), 404, "{v}"); }
+    assert_eq!((say(json!({ "kind": "llm", "paths": ["Other.gguf"] })), say(json!({ "kind": "llm", "paths": ["Other.gguf"], "open": "yes" })), of("llm", "Other.gguf").1.as_str()), (400, 400, "none"));
+}
 /// A small label beside each model: only on what answers or draws, and only where it is known.
 #[test]
 fn the_list_says_censored_or_not_and_what_a_model_takes() {

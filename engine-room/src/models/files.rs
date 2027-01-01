@@ -1,6 +1,6 @@
 //! The model files on this computer, for Manage: which there are, what uses each, how much room everything takes; and rename, delete, use
 //! and bring your own. Answers the addresses of the page of before (/gw/models...). Folders are walked beside the requests, never in one.
-use super::{about::{self, About}, beside, config::{self, is_eyes, same, stem}, done, find::{open::Open, studio_rules}, fit::{self, Room}, folder, gguf, place, what};
+use super::{about::{self, About}, beside, config::{self, is_eyes, same, stem}, done, find::{open::Open, studio_rules}, fit::{self, Room}, folder, gguf, label, labeled, place, what};
 use crate::{Door, data::{Data, json, list, ms}, engines::{card::Card, inside, routes::say, spec::{self, Models}}, fetch::{Fetch, routes::{ENDS, safe_name}, work::looks_right}, files, log, platform};
 use axum::{body::Body, http::{Method, Request, Response}};
 use http_body_util::{BodyExt, Limited};
@@ -38,7 +38,7 @@ impl Shelf {
     pub fn changed(&self) { if let Ok(mut s) = self.sizes.lock() { *s = None; } }
 }
 
-pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload" | "/api/v1/models/what" | "/api/v1/models/length") }
+pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload" | "/api/v1/models/what" | "/api/v1/models/length" | "/api/v1/models/label") }
 pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     let (Some(f), Some(e)) = (door.fetch.clone(), door.engines.clone()) else { return files::problem(404, "not found") };
     let low = req.uri().path().to_ascii_lowercase();
@@ -65,6 +65,7 @@ pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     let r = tokio::task::spawn_blocking(move || match low.as_str() {
         "/gw/models/use" => take(&root, &card, &a),
         "/api/v1/models/length" => length(&root, &card, &a),
+        "/api/v1/models/label" => say_of(&root, &a),
         "/gw/models/rename" => rename(&root, &a),
         "/gw/models/delete" => delete(&root, &card, &a),
         _ => delete_part(&root, &a, |k| loaded.0 == k || loaded.1 == k),
@@ -166,6 +167,8 @@ fn without_limits(root: &Path, rules: &Value) -> HashSet<String> {
     let c = spec::settings(root, "models.json").ok().flatten().unwrap_or_default();
     c.get("profiles").and_then(Value::as_object).into_iter().flat_map(Map::values).filter(|p| recipes.contains(&json::text(p.get("recipe")))).filter_map(|p| p.get("models")?.as_object()).flat_map(Map::values).filter_map(Value::as_str).map(|f| f.replace('\\', "/")).collect()
 }
+/// Does this file answer or draw? Not the parts that come with a picture model, nor an upscaler: those are neither censored nor uncensored.
+fn draws(kind: &str, rel: &str) -> bool { kind == "llm" || !matches!(rel.split('/').next(), Some("text_encoders" | "vae" | "upscale_models")) }
 fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf, room: Option<Room>) -> Vec<Value> {
     let Some(base) = folder(root, kind) else { return Vec::new() };
     let mut l = Vec::new();
@@ -188,9 +191,14 @@ fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf, room: Option<Room>
         let eyes = kind == "llm" && shelf.eyes(p, *s);
         let suits = room.filter(|_| kind == "llm" && !eyes && whole).and_then(|r| suits(r, shelf, p));
         // Censored or not is asked only of what answers or draws, not of the parts that come with it.
-        let a = if kind == "llm" { shelf.about(p, *s, |p| about::chat(&o, p)) } else if matches!(rel.split('/').next(), Some("text_encoders" | "vae" | "upscale_models")) { About::default() } else { About { open: if free.contains(&rel) { Some(true) } else { shelf.about(p, *s, |p| About { open: about::picture(&o, p), ..About::default() }).open }, ..About::default() } };
+        let a = if kind == "llm" { shelf.about(p, *s, |p| about::chat(&o, p)) } else if !draws(kind, &rel) { About::default() } else { About { open: if free.contains(&rel) { Some(true) } else { shelf.about(p, *s, |p| About { open: about::picture(&o, p), ..About::default() }).open }, ..About::default() } };
+        // Your own word counts, and it can be changed. Where nothing is known and you said nothing: "none".
+        let odd = a.is.and_then(|i| what::wrong(i, "llm", "")).filter(|_| kind == "llm").map(|w| w.say);
+        let asks = !eyes && odd.is_none() && draws(kind, &rel);
+        let yours = labeled(p).filter(|_| asks);
+        let known = if !asks { "" } else if yours.is_some() { "yours" } else if a.open.is_some() { "known" } else { "none" };
         let view = room.filter(|_| kind == "llm" && !eyes && whole).and_then(|r| in_view(uses, r, shelf, p));
-        out.push(json!({ "kind": kind, "length": view, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": eyes, "images": eyes && a.images, "sound": eyes && a.sound, "video": !eyes && a.video, "open": a.open.filter(|_| !eyes), "odd": a.is.and_then(|i| what::wrong(i, "llm", "")).filter(|_| kind == "llm").map(|w| w.say), "runs": suits.as_ref().map(|s| s.0.word()), "why": suits.as_ref().map(|s| s.1.as_str()), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
+        out.push(json!({ "kind": kind, "length": view, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": eyes, "images": eyes && a.images, "sound": eyes && a.sound, "video": !eyes && a.video, "open": yours.or(a.open).filter(|_| !eyes), "label": known, "odd": odd, "runs": suits.as_ref().map(|s| s.0.word()), "why": suits.as_ref().map(|s| s.1.as_str()), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
     }
     out
 }
@@ -280,6 +288,17 @@ fn take(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
 fn length(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
     let Some(n) = a.get("ctx").and_then(Value::as_u64) else { return no(400, "ctx must be a number of tokens, or 0 for automatic.") };
     match config::set_length(root, card, json::text(a.get("path")), Some(n).filter(|n| *n > 0)) { Ok(()) => (200, json!({ "ok": true })), Err(e) => no(409, e) }
+}
+/// POST /api/v1/models/label {kind, paths, open: true | false | null}: what you say of a model that says nothing itself. Nothing but the label changes.
+fn say_of(root: &Path, a: &Map<String, Value>) -> Said {
+    let kind = json::text(a.get("kind"));
+    let open = match a.get("open") { Some(Value::Bool(y)) => Some(*y), Some(Value::Null) => None, _ => return no(400, "open must be true, false or null.") };
+    let asked = a.get("paths").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let Some(l) = asked.iter().map(|r| { let r = r.as_str()?; place(root, kind, r).filter(|p| matches!(kind, "llm" | "image") && draws(kind, &r.replace('\\', "/")) && p.is_file() && p.extension().is_some_and(|e| ENDS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))) }).collect::<Option<Vec<_>>>().filter(|l| (1..=20).contains(&l.len())) else { return no(404, "There is no such model.") };
+    // A mark beside half a file would say that all of it is here.
+    if l.iter().any(|p| !done(p).exists() && beside(p, "part").exists()) { return no(409, COMING); }
+    for p in l { if let Err(e) = label(&p, open) { log::line(&format!("the label of {}: {e}", p.display())); return no(500, "The label could not be saved."); } }
+    (200, json!({ "ok": true }))
 }
 fn rename(root: &Path, a: &Map<String, Value>) -> Said {
     let kind = json::text(a.get("kind"));
