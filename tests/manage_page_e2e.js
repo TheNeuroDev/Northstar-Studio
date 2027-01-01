@@ -119,4 +119,4 @@ async function pictures({ p, ok }, name, each, before = {}) {
   }
   const high = await p.evaluate(() => document.querySelector('.mg').offsetHeight + innerHeight - document.querySelector('#own-manage').clientHeight); await p.setViewportSize({ width, height: high }); await wait(200); await p.locator('#own-manage').evaluate(e => { e.scrollTop = 0; }); await shot(`${name}-whole`, { scale: 'css' }); ok('a picture of all of it', high > 1000, high);
 }
-run(PARTS, ['open', 'states']);
+run(PARTS, ['states'], ['open']);

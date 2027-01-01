@@ -449,9 +449,11 @@ const PARTS = {
   },
 };
 // For the tests of the frame's own sections (manage_*_e2e.js): their parts, two at a time, with the same helpers. order: what goes first.
-async function run(PARTS, first = []) {
+// first: the parts that take longest. alone: those that measure time, before anything runs beside them.
+async function run(PARTS, first = [], alone = []) {
   try { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'msedge' }); } catch { browser = await chromium.launch(); }
   const todo = only.length ? only.filter(k => PARTS[k]) : [...first, ...Object.keys(PARTS).filter(k => !first.includes(k))];
+  for (const k of alone.filter(k => todo.includes(k))) { todo.splice(todo.indexOf(k), 1); await PARTS[k](); }
   await Promise.all([0, 1].map(async () => { while (todo.length) await PARTS[todo.shift()](); }));
   await browser.close(); console.log(`\n${runs - fails} of ${runs} ok`); process.exit(fails ? 1 : 0);
 }
