@@ -24,16 +24,16 @@ export default { id: 'safe', title: 'Safety copy and recovery code', make(body, 
   const send = (what, o) => post('safe/' + what, o, { ms: 60000 }), close = () => send('close').then(load);
 
   const told = el('div', 'sf-told'), inIt = el('p', 'note');
-  const copies = el('div', 'card'), head = el('h3', null, 'Your safety copies'), rows = list(copies, c => c.path, copyRow);
+  const copies = el('div', 'card'), kept = el('div', 'mg-body'), rows = list(copies, c => c.path, copyRow);
   body.append(note('If this computer breaks, is lost or has to be set up anew, a safety copy on another drive brings your chats back. It is locked: only your recovery code opens it, and that code is on paper, with you.'),
     told, el('h3', null, 'Recovery code'), codes, el('h3', null, 'Make a safety copy'), inIt, make);
 
   /* ---------------- the code ---------------- */
   // Nothing of it stays: not in what shows, not in a field, not here.
   function forget() { codes.querySelectorAll('.sf-code b').forEach(b => { b.textContent = ''; }); codes.querySelectorAll('input').forEach(i => { i.value = ''; }); secret = null; step = ''; }
-  const leaveCode = async () => { const had = [...codes.children]; secret = null; step = ''; draw(); await Promise.all(had.map(n => n.leaving)); had.forEach(n => n.remove()); await load(); };
+  const leaveCode = async () => { codes.querySelectorAll('input').forEach(i => { i.value = ''; }); secret = null; step = ''; draw(); await load(); };
   function codeRow() {
-    const r = row({ d: KEY, name: 'Recovery code' }), b = button('small main', 'Make a recovery code', () => press(b, async () => { secret = await send('code'); step = 'show'; draw(); })), c = el('div', 'card'); r.row.classList.add('wide'); r.press(...(here ? [b] : [])); c.append(r.row);
+    const r = row({ d: KEY, name: 'Recovery code' }), b = button('small main', 'Make a recovery code', () => press(b, async () => { const s = await send('code'); if (!on) return; secret = s; step = 'show'; draw(); })), c = el('div', 'card'); r.row.classList.add('wide'); r.press(...(here ? [b] : [])); c.append(r.row);
     return { node: c, set() {
       const q = g.recovery, is = q.is === 'checked'; words(b.lastChild, is ? 'Make a new code' : 'Make a recovery code'); b.classList.toggle('main', !is);
       r.say('name', is ? q.name ? `Code ${q.name}` : 'You have a recovery code' : 'You have no recovery code yet');
@@ -96,24 +96,24 @@ export default { id: 'safe', title: 'Safety copy and recovery code', make(body, 
   });
   const often = choice('How often', Object.entries(DAYS), k => set({ every: k })), place = el('label', 'mv-field');
   where.onchange = async () => { try { await set({ to: where.value }); } catch (e) { where.value = g.auto.to; wrong(e); } };
-  place.append(el('span', null, 'Where'), where); state.setAttribute('role', 'status'); stopIt.hidden = true; how.append(often, place, state, stopIt); freshCard.append(fresh); body.append(freshCard, head, copies, back);
+  place.append(el('span', null, 'Where'), where); state.setAttribute('role', 'status'); stopIt.hidden = true; how.append(often, place, state, stopIt); freshCard.append(fresh); kept.append(el('h3', null, 'Your safety copies'), copies); body.append(freshCard, back);
   if (!here) { fresh.disabled = where.disabled = true; for (const b of often.querySelectorAll('button')) b.disabled = true; }
   function drawFresh() {
     const a = g.auto, mine = job && job.alone && job.state === 'running'; fresh.set(a.on); often.set(a.every); there(how, a.on, () => freshCard.append(how));
-    const l = drives().map(x => [x.path, x.name]); if (a.to && !l.some(x => x[0] === a.to)) l.unshift([a.to, p ? `${a.to} (not there now)` : a.to]);
+    const l = drives().map(x => [x.path, x.name]); if (a.to && !l.some(x => x[0] === a.to)) l.unshift([a.to, here && p ? `${a.to} (not there now)` : a.to]);
     const key = JSON.stringify(l); if (where.key !== key) { where.key = key; where.replaceChildren(...l.map(([v, t]) => { const o = el('option', null, t); o.value = v; return o; })); } where.value = a.to;
     words(state, mine ? 'A new one is being made right now.' : a.why ? a.why : a.next > Date.now() ? `The next one comes ${day(a.next)}, or as soon as Northstar is open after that.` : 'The next one comes in a moment.'); stopIt.hidden = !mine;
   }
 
   /* ---------------- what is there, and bringing back ---------------- */
   function copyRow(c) {
-    const r = row({ name: '' }), o = button('small', 'Open', () => open(c)), x = twice('Delete this copy', D.trash, () => send('drop', { path: c.path }).then(places)); r.row.classList.add('wide'); r.press(o, x);
+    const r = row({ name: '' }), o = button('small', 'Open', () => open(c)), x = twice('Delete this copy', D.trash, () => send('drop', { path: c.path }).then(places).then(load)); r.row.classList.add('wide'); r.press(o, x);
     return { row: r.row, set(n) { c = n; const when = day(c.made); r.say('name', when); r.say('note', dot('Opens with ' + paper(c), many(c.chats || 0, 'chat'), size(c.bytes), c.alone && 'made by itself', !c.ours && `from ${c.computer || 'another computer'}`, c.at)); o.disabled = busy; o.setAttribute('aria-label', `Open the copy of ${when}`); } };
   }
   const open = c => { opening = c; draw(); };
   function unlock() {
     const c = opening, f = field(`Recovery ${paper(c).replace(/^the /, '')}`, 'text', { autocomplete: 'off', spellcheck: false, autocapitalize: 'characters', maxLength: 80 }), no = el('small', 'mv-bad'), x = button('btn', 'Cancel', () => { f.i.value = ''; opening = null; draw(); });
-    const o = button('btn main', 'Open', () => press(o, async () => { words(no, ''); if (!f.i.value.trim()) return f.i.focus(); busy = true; try { await send('look', { path: c.path, code: f.i.value }); opening = null; } catch (e) { if (![400, 403].includes(e.status)) throw e; words(no, e.message); f.i.select(); return; } finally { busy = false; if (!opening) f.i.value = ''; await load(); } }));
+    const o = button('btn main', 'Open', () => press(o, async () => { words(no, ''); if (!f.i.value.trim()) return f.i.focus(); busy = true; words(o.lastChild, 'Opening'); try { await post('safe/look', { path: c.path, code: f.i.value }, { ms: 1200000 }); opening = null; } catch (e) { if (![400, 403].includes(e.status)) throw e; words(no, e.message); f.i.select(); return; } finally { busy = false; words(o.lastChild, 'Open'); if (!opening) f.i.value = ''; await load(); } }));
     no.setAttribute('role', 'alert'); f.i.onkeydown = e => { if (e.key === 'Enter') o.click(); }; setTimeout(() => f.i.focus(), 60);
     return { node: card(el('b', null, `Open the copy of ${day(c.made)}`), note('First you see what is in it. Nothing comes back before you say so.'), f.l, no, acts(o, x)) };
   }
@@ -138,7 +138,7 @@ export default { id: 'safe', title: 'Safety copy and recovery code', make(body, 
     sm(c ? c.state : 'choose', c ? { running, done: made }[c.state] || bad : choose, c);
     const k = b && !busy ? b.state : opening ? 'open' + opening.path : ''; sb(k, b && !busy ? { running, looked, done }[b.state] || bad : opening ? unlock : null, b);
     drawFresh();
-    const all = drives().flatMap(x => x.copies.map(y => ({ ...y, at: 'in ' + x.name }))).sort((x, y) => y.made - x.made); rows.set(all); copies.hidden = head.hidden = !all.length;
+    const all = drives().flatMap(x => x.copies.map(y => ({ ...y, at: 'in ' + x.name }))).sort((x, y) => y.made - x.made); rows.set(all); there(kept, !!all.length, () => freshCard.after(kept));
     make.inert = !!(runs && !c); copies.inert = !!(runs || busy); make.classList.toggle('waits', make.inert); copies.classList.toggle('sf-waits', copies.inert);
   }
   async function places() { if (!here) { p = { places: [], need: 0 }; return; } p = await ask('safe/places', { ms: 60000 }); more = await Promise.all(more.map(x => send('place', { path: x.path }).catch(() => null))).then(l => l.filter(Boolean)); draw(); }

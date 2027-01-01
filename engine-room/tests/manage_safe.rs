@@ -168,6 +168,26 @@ async fn a_copy_opens_with_its_paper_and_brings_back_what_is_missing() {
     assert_eq!((b.job().await, b.post("safe/back", json!({})).await.0), (json!(null), 404));
 }
 
+/// The page is closed while a copy is being opened: that comes to its end all the same, and nothing is held up for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_is_closed_while_a_copy_is_opened() {
+    let a = pc(8).await;
+    let (code, _) = a.code().await;
+    let dir = a.good_copy().await;
+    a.post("safe/close", json!({})).await;
+    for i in 0..8u64 {
+        let b = json!({ "path": dir, "code": code }).to_string();
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", a.port)).unwrap();
+        std::io::Write::write_all(&mut c, format!("POST /api/v1/manage/safe/look HTTP/1.1\r\nhost: 127.0.0.1:{}\r\norigin: http://127.0.0.1:{}\r\ncontent-length: {}\r\n\r\n{b}", a.port, a.port, b.len()).as_bytes()).unwrap();
+        tokio::time::sleep(Duration::from_millis(i)).await;
+        drop(c);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let j = a.over().await;
+        assert!(j.is_null() || j["state"] == "looked", "{i}: {j}");
+    }
+    assert_eq!(a.look(&dir, &code).await.1["state"], "looked");
+}
+
 /// The code is in the one answer that shows it, and that answer is kept by nobody.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_code_is_nowhere_else() {

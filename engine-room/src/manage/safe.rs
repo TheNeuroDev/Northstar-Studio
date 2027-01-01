@@ -536,8 +536,10 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
             let (p, code) = (ask.text("path").to_string(), ask.text("code").to_string());
             let w = Work::begin(door, "back", "Opening the copy", false)?;
             let (o, w2) = (door.clone(), w.clone());
-            // A slip in the code is told right at the field.
-            let r = beside(move || {
+            let door = door.clone();
+            // A slip in the code is told right at the field. It goes on by itself: a page that is closed meanwhile takes its question with it,
+            // and what had begun would never end.
+            tokio::spawn(async move { let r = beside(move || {
                 forget(&o);
                 let dir = store_in(&typed(&p)?).ok_or_else(|| no(404, "There is no safety copy in that folder. Choose the folder whose name begins with \"Northstar safety copy\"."))?;
                 if d.is_here(&dir) { return Err(no(400, "That is the store that Northstar uses right now, not a copy of it.")); }
@@ -554,13 +556,13 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
             match r {
                 Err(e) => { w.end(Value::Null); Err(e) }
                 Ok(l) => {
-                    if let Ok(mut n) = s.looked.lock() { *n = Some(l.clone()); }
-                    later(door, &l);
-                    let us = data(door)?;
+                    if let Ok(mut n) = door.manage.safe.looked.lock() { *n = Some(l.clone()); }
+                    later(&door, &l);
+                    let us = data(&door)?;
                     tokio::task::spawn_blocking(move || { let v = looking(&w, &us, &l); drop(l); w.end(v); });
-                    ok()
+                    Ok(json!({ "ok": true }))
                 }
-            }
+            } }).await.unwrap_or_else(|_| Err(no(500, "Northstar could not do that. Try again.")))
         }
         (true, "back") => {
             let l = s.looked.lock().ok().and_then(|l| l.clone()).ok_or_else(|| no(404, "Choose the copy once more."))?;
