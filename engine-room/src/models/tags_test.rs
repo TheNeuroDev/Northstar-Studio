@@ -37,6 +37,30 @@ fn nothing_is_called_slow_or_fast_that_is_not() {
     let mut odd = vec![json!(null), json!(5), json!({}), json!({ "name": 5, "params_b": "x", "runs": "well", "quality": "NaN" })];
     chat(&mut odd); studio("image", &mut odd); studio("voice", &mut odd);
 }
+/// On a laptop a plain 27B, rated 31 points higher, came before all that runs well there.
+#[test]
+fn what_is_recommended_runs_well() {
+    let mut l = vec![m("a/Mid-4B", 4.0, "well", 64.0, json!({})), m("b/Plain-27B", 27.0, "slowly", 99.0, json!({})), m("c/Mix-26B-A4B", 26.0, "slowly", 70.0, json!({ "moe": true })), m("d/Less-2B", 2.0, "well", 50.0, json!({}))];
+    chat(&mut l);
+    // Of the slow ones: the one that has to read a sixth as much for each word.
+    is(&l, &[("large", "c/Mix-26B-A4B"), ("recommended", "a/Mid-4B"), ("small", "d/Less-2B")]);
+    // Where everything is slow, the small one is not called fast.
+    let mut l = vec![m("a/Mid-9B", 9.0, "slowly", 84.0, json!({})), m("b/Small-4B", 4.0, "slowly", 60.0, json!({}))];
+    chat(&mut l);
+    is(&l, &[("recommended", "a/Mid-9B")]);
+}
+#[test]
+fn nobody_starts_with_an_experiment() {
+    let good = |name: &str, b: f64, q: f64| m(name, b, "well", q, json!({ "known": true, "ctx": 131_072, "repos": ["unsloth/x"] }));
+    let mut l = vec![good("a/Mid-9B", 9.0, 80.0), good("b/Small-4B", 4.0, 66.0), good("c/Less-2B", 2.0, 50.0), m("x/Mine-9B", 9.0, "well", 90.0, json!({ "known": false, "ctx": 131_072 })), m("a/Few-Pages-8B", 8.0, "well", 91.0, json!({ "known": true, "ctx": 4096 })),
+        m("a/gsm8k-9B", 9.0, "well", 92.0, json!({ "known": true, "ctx": 131_072, "repos": ["copies/x"] })), good("a/Raw-9B-Base", 9.0, 93.0), good("a/Guardian-8B", 8.0, 94.0)];
+    chat(&mut l);
+    is(&l, &[("recommended", "a/Mid-9B"), ("small", "b/Small-4B")]);
+    // With nothing else there, they are better than nothing.
+    let mut l = vec![m("x/Mine-9B", 9.0, "well", 90.0, json!({ "known": false, "ctx": 4096 }))];
+    chat(&mut l);
+    is(&l, &[("recommended", "x/Mine-9B")]);
+}
 #[test]
 fn copies_of_one_model_count_once() {
     let mut l = vec![m("x/Mid-9B-copy", 9.0, "well", 84.0, json!({})), m("a/Mid-9B", 9.0, "well", 84.0, json!({ "repos": ["a/b", "c/d"] })), m("b/Small-4B", 4.0, "well", 70.0, json!({}))];

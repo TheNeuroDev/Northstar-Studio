@@ -14,7 +14,7 @@ fn t<'a>(m: &'a Value, k: &str) -> &'a str { json::text(m.get(k)) }
 fn n(m: &Value, k: &str) -> f64 { m.get(k).and_then(|v| json::number(Some(v))).unwrap_or(0.0) }
 fn order(a: &Item, b: &Item) -> Ordering { b.s.total_cmp(&a.s).then(a.paid.cmp(&b.paid)).then(b.date.cmp(a.date)).then(b.size.total_cmp(&a.size)).then(a.at.cmp(&b.at)) }
 /// What is lost when a file is made smaller (llmfit's table).
-fn lost(quant: &str) -> f64 {
+pub(super) fn lost(quant: &str) -> f64 {
     let q = quant.to_ascii_uppercase();
     for (w, v) in [("F32", 0.0), ("F16", 0.0), ("Q8", 0.0), ("FP8", 0.0), ("Q6", -1.0), ("Q5", -2.0), ("Q4", -5.0), ("Q3", -8.0), ("Q2", -12.0), ("Q1", -12.0)] { if q.contains(w) { return v; } }
     0.0
@@ -26,8 +26,10 @@ fn active(m: &Value) -> Option<f64> { t(m, "name").split(['-', '_', ' ']).find_m
 
 /// The three, as places in `l`: what is recommended, and what is smaller or bigger than that. Never more than one of each.
 fn three(items: &[Item], all: &[Item]) -> Vec<(usize, &'static str)> {
-    let Some(best) = items.iter().min_by(|a, b| order(a, b)) else { return Vec::new() };
-    let small = items.iter().filter(|i| i.at != best.at && i.size <= best.size * 0.6 && i.slow.0 <= best.slow.0).min_by(|a, b| order(a, b));
+    // However good a slow one is: what is recommended runs well, when anything does.
+    let Some(level) = items.iter().map(|i| i.slow.0).min() else { return Vec::new() };
+    let Some(best) = items.iter().filter(|i| i.slow.0 == level).min_by(|a, b| order(a, b)) else { return Vec::new() };
+    let small = items.iter().filter(|i| i.at != best.at && i.size <= best.size * 0.6 && i.slow.0 == 0).min_by(|a, b| order(a, b));
     // Worth the wait only when nothing says that it is worse.
     let large = all.iter().filter(|i| i.at != best.at && i.size >= best.size * 1.3 && i.slow > best.slow && i.q.zip(best.q).is_none_or(|(a, b)| a > b)).min_by(|a, b| order(a, b));
     [Some((best.at, "recommended")), small.map(|i| (i.at, "small")), large.map(|i| (i.at, "large"))].into_iter().flatten().collect()
@@ -37,7 +39,7 @@ fn why(tag: &str, kind: &str, runs: &str) -> &'static str {
     match (tag, kind) {
         ("closest", _) => "Nothing that was found runs well on this computer. This one asks the least of it.",
         ("recommended", _) if runs == "slowly" => "The best one for this computer, though it takes its time.",
-        ("recommended", "chat") => "The best answers that still come quickly on this computer.",
+        ("recommended", "chat") => "The best answers among the models that should run well on this computer.",
         ("recommended", "picture") => "The best mix of detail and speed on this computer.",
         ("recommended", "upscale") => "A good start for most pictures.",
         ("recommended", _) => "The biggest one that runs well on this computer.",
@@ -56,19 +58,29 @@ fn put(m: &mut Value, tag: &str, kind: &str) {
 fn halves(l: &[Value]) -> [Vec<usize>; 2] { let of = |y: bool| l.iter().enumerate().filter(|(_, m)| (m.get("open") == Some(&Value::Bool(true))) == y).map(|(i, _)| i).collect(); [of(false), of(true)] }
 
 /// Chat and Code. Left out: what can't run, files that were squeezed too hard, models that only compare texts, and (when there are enough
-/// others) those made for one thing only. Copies and changed versions of one model count once.
+/// others) those made for one thing only, old ones, and those of makers that Northstar doesn't know. Copies and changed versions of one model count once.
 pub fn chat(l: &mut [Value]) {
     for half in halves(l) {
         let list: Vec<(usize, &Value)> = half.iter().filter_map(|i| Some((*i, l.get(*i)?))).filter(|(_, m)| { let w = format!("{} {}", t(m, "category"), t(m, "name")).to_lowercase(); !w.contains("embed") && !w.contains("rerank") }).collect();
         let runs = |m: &Value| t(m, "runs") != "no";
         let good = |m: &Value| runs(m) && !squeezed(m);
-        let round = |m: &Value| matches!(t(m, "category").to_ascii_lowercase().as_str(), "" | "general" | "chat" | "multimodal");
+        // Made for one thing that isn't talking (judging texts, reading scans), or not yet taught to answer: whatever the list calls it.
+        let narrow = |m: &Value| t(m, "name").to_lowercase().split(['/', '-', '_', ' ', '.']).any(|w| matches!(w, "base" | "guard" | "guardian" | "safety" | "ocr" | "reward" | "translate" | "asr" | "tts"));
+        let round = |m: &Value| !narrow(m) && matches!(t(m, "category").to_ascii_lowercase().as_str(), "" | "general" | "chat" | "multimodal");
         let of = |f: &dyn Fn(&Value) -> bool| list.iter().copied().filter(|(_, m)| f(m)).collect::<Vec<_>>();
         let newest = list.iter().map(|(_, m)| t(m, "date")).max().unwrap_or_default().to_string();
         let year = |m: &Value| newest.get(..4).and_then(|y| y.parse::<i32>().ok()).is_some_and(|y| t(m, "date") > format!("{}{}", y - 1, newest.get(4..).unwrap_or_default()).as_str());
-        let mut pool = of(&|m| good(m) && round(m) && year(m));
-        if pool.len() < 3 { pool = of(&|m| good(m) && round(m)); }
-        if pool.len() < 3 { pool = of(&good); }
+        // Somebody's own version of a model can be the best one too, but nobody here knows who made it: the well-known makers come first.
+        let known = |m: &Value| m.get("known") != Some(&Value::Bool(false));
+        // Up to 8192 is what a list says when it doesn't know how long a talk the model was made for. And one that has only a short talk left here fills
+        // the memory nearly up. Nobody should start with a few pages.
+        let long = |m: &Value| (n(m, "ctx") == 0.0 || n(m, "ctx") > 8192.0) && m.get("contexts").and_then(Value::as_array).and_then(|l| l.iter().find(|c| json::yes(c.get("best")))).is_none_or(|c| n(c, "ctx") >= 32_768.0);
+        // Nobody offers a file of an experiment but the one who turns everything into files.
+        let spread = |m: &Value| m.get("repos").and_then(Value::as_array).is_none_or(|l| l.len() != 1 || l.iter().filter_map(Value::as_str).any(|r| ["unsloth/", "ggml-org/", "lmstudio-community/", "bartowski/"].iter().any(|o| r.starts_with(o))));
+        let well = |l: &[(usize, &Value)]| l.iter().any(|(_, m)| t(m, "runs") == "well");
+        let all = of(&good);
+        let mut pool = [&(|m: &Value| round(m) && year(m) && long(m) && known(m) && spread(m)) as &dyn Fn(&Value) -> bool, &|m| round(m) && year(m) && long(m) && known(m), &|m| round(m) && long(m) && known(m), &|m| round(m) && year(m) && long(m), &|m| round(m) && long(m), &round]
+            .into_iter().map(|f| of(&|m| good(m) && f(m))).find(|l| l.len() > 2 && (well(l) || !well(&all))).unwrap_or(all);
         if pool.is_empty() { pool = of(&runs); }
         if pool.is_empty() {
             let least = list.iter().min_by(|a, b| n(a.1, "params_b").total_cmp(&n(b.1, "params_b"))).map(|(i, _)| *i);
@@ -80,7 +92,7 @@ pub fn chat(l: &mut [Value]) {
             let name = t(m, "name").rsplit('/').next().unwrap_or_default().to_lowercase();
             let size = name.split(['-', '_', ' ']).find(|w| w.strip_suffix('b').is_some_and(|n| n.parse::<f64>().is_ok())).map_or_else(|| format!("{:.0}b", n(m, "params_b")), str::to_string);
             let k = format!("{}:{size}", name.split(['-', '_', ' ', '.']).next().unwrap_or_default());
-            let of = |m: &Value| (m.get("repos").and_then(Value::as_array).map_or(0, Vec::len), t(m, "date").to_string());
+            let of = |m: &Value| (m.get("repos").and_then(Value::as_array).map_or(0, Vec::len), (n(m, "quality") * 10.0) as i64, t(m, "date").to_string());
             if one.get(&k).is_none_or(|(_, o)| of(m) > of(o)) { one.insert(k, (i, m)); }
         }
         let items: Vec<Item> = one.into_values().map(|(at, m)| {
@@ -89,7 +101,9 @@ pub fn chat(l: &mut [Value]) {
             // llmfit rates a mixture by the part that works on each word alone, as if 35B-A3B were a 3B. It does as well as about a 10B.
             let q = m.get("quality").and_then(|v| json::number(Some(v))).map(|q| q + a.filter(|a| b > *a).map_or(0.0, |a| tier(wide(a)) - tier(a)));
             let level = u8::from(t(m, "runs") != "well");
-            Item { at, q, s: q.unwrap_or_else(|| tier(a.map_or(b, wide)) + lost(t(m, "quant"))) - f64::from(level) * 30.0 - if squeezed(m) { 10.0 } else { 0.0 }, size: b, slow: (level, a.unwrap_or(b)), date: t(m, "date"), paid: 0 }
+            // One that runs slowly is the slower the more it works through for each word: a plain 27B far more than a 26B of which 4B work.
+            let wait = f64::from(level) * (30.0 + 0.8 * a.unwrap_or(b));
+            Item { at, q, s: q.unwrap_or_else(|| tier(a.map_or(b, wide)) + lost(t(m, "quant"))) - wait - if squeezed(m) { 10.0 } else { 0.0 }, size: b, slow: (level, a.unwrap_or(b)), date: t(m, "date"), paid: 0 }
         }).collect();
         for (i, tag) in three(&items, &items) { if let Some(m) = l.get_mut(i) { put(m, tag, "chat"); } }
     }

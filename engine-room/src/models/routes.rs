@@ -12,7 +12,7 @@ pub fn finder(root: &Path, net: Arc<Net>, card: &Card) -> Finder {
     Finder::new(root, net, room).rooms(move |f| Room::of(&card, ram, f)).free(|p| platform::space(p).map(|s| s.1)).language(suits)
 }
 /// The label of a chat model from what a list says of it, with the lengths that it can have here.
-fn suits(room: Room, m: &About) -> Suits {
+pub(super) fn suits(room: Room, m: &About) -> Suits {
     if m.bytes == 0 { return super::find::language::coarse(room, m); }
     let h = fit::guess(m.bytes, m.params_b, m.active, m.ctx);
     let l = fit::contexts(room, &h, 0);

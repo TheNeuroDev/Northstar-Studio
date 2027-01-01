@@ -49,6 +49,25 @@ const Rank = (() => {
     if (m.run === 'cpu_only') return (active(m) || m.params_b) <= 4 ? 1 : 2;
     return 2;
   }
+  // For a server that doesn't say how a model runs: llmfit gives a mixture the biggest file that goes into ALL of the memory, as if nothing else
+  // needed any. On a laptop with 23 GB that was a 26B in a 23 GB file: 0.3 GB stayed free, and it wrote 3 to 5 words a second. So the file is chosen
+  // here as the engine room does it (engine-room\src\models\find_language.rs): Windows and Northstar keep 5 GB, half of the card is for the talk, and
+  // what is left over for the memory has to go in with room to spare, or it runs slowly. Changes the list; does nothing where nothing is known.
+  const FILES = [['Q8_0', 8.5], ['Q6_K', 6.6], ['Q5_K_M', 5.7], ['Q4_K_M', 4.85]];
+  function settle(models, sys) {
+    const free = (+(sys && sys.ram_gb) || 0) - 5, card = (+(sys && sys.vram_gb) || 0) / 2;
+    for (const m of models) {
+      if (RUNS[m.runs] || m.run !== 'moe_offload' || m.measured > 0 || !(sys && sys.ram_gb > 0)) continue;
+      const over = bits => (m.params_b || 0) * bits * 125e6 / 1073741824 - card, at = FILES.findIndex(f => f[0] === m.quant);
+      const use = at < 0 ? [[m.quant, (/^I?Q([1-3])/i.exec(m.quant || '') || [0, 4])[1] * 1 + .9]] : FILES.slice(at), fits = use.find(f => over(f[1]) <= free * .6), last = fits || use[use.length - 1];
+      if (typeof m.quality === 'number') m.quality += quantLoss(last[0]) - quantLoss(m.quant);
+      m.quant = last[0];
+      if (fits) continue;
+      m.runs = over(last[1]) <= free ? 'slowly' : 'no';
+      m.why = m.runs === 'no' ? 'It needs more of this computer\'s memory than there is beside Windows.' : 'Most of it has to wait in regular memory and nearly fills it, so replies come slowly.';
+    }
+    return models;
+  }
   // well, slowly, no; '' when nobody can say (the graphics card's memory isn't known). For chat models and Studio's picks.
   function runs(m) {
     if (RUNS[m.runs]) return m.runs;
@@ -172,5 +191,5 @@ const Rank = (() => {
     const l = list.filter(m => ROLE.includes(m.tag)).sort((a, b) => ROLE.indexOf(a.tag) - ROLE.indexOf(b.tag));
     return l.length ? l.map(m => ({ role: m.tag, label: m.tag_text || '', m, reason: [m.tag_why, good(m)].filter(Boolean).join(' ') })) : null;
   }
-  return { RUNS, tagged, llmGood, runs, llmWhy, studioWhy, compare, llm, studio, studioSpeed, llmQuality };
+  return { RUNS, settle, tagged, llmGood, runs, llmWhy, studioWhy, compare, llm, studio, studioSpeed, llmQuality };
 })();

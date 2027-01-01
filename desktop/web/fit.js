@@ -249,7 +249,7 @@ const Fit = (() => {
       // req() gives null when the answer is empty or cut off (a dropped connection, a phone that slept, an older gateway):
       // never draw from that, say so and offer Try again.
       if (!r || typeof r !== 'object' || (r.installed && !Array.isArray(r.models))) { failed(''); return; }
-      sw.hear(r, asked, !!r.installed); res = r;
+      if (r.installed) Rank.settle(r.models, r.system); sw.hear(r, asked, !!r.installed); res = r;
       try { draw(); } catch (e) { res = null; failed(e.message); }
     }
     // The check didn't finish: why, Try again, and in setup the way to pick a model yourself (the button under this box).
