@@ -33,6 +33,7 @@ pub async fn serve(door: &Door, method: &Method, path: &str, query: Option<&str>
     if matches!(path, "/" | "/index.html") { return page(door, &web, query.unwrap_or_default(), h).await; }
     if path == "/manifest.webmanifest" { return manifest(door, &web, h).await; }
     if let Some(n) = picture_name(path) { let f = web.join(n); return if f.is_file() { Some(files::send(&f, method, h, "public, max-age=86400").await) } else { None }; }
+    if path == "/gw/ui.js" { return Some(settings(door).await); }
     let n = asset_name(path)?;
     let a = asset(door, &web, n).await?;
     let current = query.is_some_and(|q| q.split('&').any(|p| p.strip_prefix("v=") == a.hash.get(..12)));
@@ -67,6 +68,23 @@ async fn look(door: &Door) -> Option<Arc<Value>> {
         None => last.map(|l| l.ui),
     }
 }
+/// /gw/ui.js: the same settings as plain data. As the script that the old gateway makes of them, any site could have loaded it into its own page
+/// and read your models' names, in a browser that doesn't say who asks. Also in it: what is being installed, for the line under the star.
+async fn settings(door: &Door) -> Response<Body> {
+    let Some(ui) = look(door).await else { return files::problem(503, "Northstar is still starting.") };
+    let mut ui = (*ui).clone();
+    if let (Some(o), Some(l)) = (ui.as_object_mut(), crate::engines::parts::line(&door.settings.root)) { o.insert("installing".into(), l.into()); }
+    files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], ui.to_string())
+}
+/// Where the settings stand in a page. Today's page has them in itself, so its first picture is the owner's. The frame and the page inside it
+/// are kept on the device (sw.js) and open before the computer was asked, so nothing that says what you have may stand in them: the frame asks
+/// for it while it opens (frame-kit.js) and hands it to the page inside.
+const TAG: &str = "<script src=\"/gw/ui.js\"></script>";
+const ASKS: &str = "<script>window.NORTHSTAR_UI = fetch('/gw/ui.js', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);</script>";
+const HANDED: &str = "<script>window.NORTHSTAR_UI = parent.NorthstarFrame ? parent.NorthstarFrame.ui() : {};</script>";
+/// When they aren't known yet: today's page waits for them, as it would for a script.
+const WAITS: &str = "<script>try { const q = new XMLHttpRequest(); q.open('GET', '/gw/ui.js', false); q.send(); if (q.status === 200) window.NORTHSTAR_UI = JSON.parse(q.responseText); } catch {}</script>";
+
 /// Which page "/" is: today's, or the new frame with today's page inside it. config\engine-room.json, read at every opening:
 /// "frame": "old" (today's, for everyone), "try" (today's, and Manage offers the new one to each device), "new" (the other way round).
 /// What a device chose is in a cookie from here: one that a script sets is gone from an iPhone after seven days.
@@ -122,8 +140,9 @@ fn with_head(frame: &str, index: &str) -> Option<String> {
 async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Response<Body>> {
     let word = frame_word(door);
     let mut html = tokio::fs::read_to_string(web.join("index.html")).await.ok()?;
-    if in_frame(word, query, h) {
-        match tokio::fs::read_to_string(web.join("frame.html")).await.ok().and_then(|f| with_head(&f, &html)) { Some(f) => html = f, None => crate::log::line("web\\frame.html can't be used, so today's page goes out") }
+    let (mut frame, inside) = (in_frame(word, query, h), word != "old" && query == "inside=1");
+    if frame {
+        match tokio::fs::read_to_string(web.join("frame.html")).await.ok().and_then(|f| with_head(&f, &html)) { Some(f) => html = f, None => { frame = false; crate::log::line("web\\frame.html can't be used, so today's page goes out") } }
     }
     let mut out = String::with_capacity(html.len() + 8192);
     // href="/base.css", src="/core.js" and "kit": "/frame-kit.js" get ?v=<hash>
@@ -140,12 +159,13 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
     }
     out.push_str(rest);
     if word != "old" { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-frame=\"{word}\""), 1); }
-    if let Some(ui) = look(door).await {
-        out = out.replacen("<script src=\"/gw/ui.js\"></script>", &format!("<script>window.NORTHSTAR_UI = {};</script>", ui.to_string().replace('<', "\\u003c")), 1); // no "</script>" from a model's name
+    let ui = look(door).await;
+    out = out.replacen(TAG, &match &ui { _ if frame => ASKS.to_string(), _ if inside => HANDED.to_string(), Some(ui) => format!("<script>window.NORTHSTAR_UI = {};</script>", ui.to_string().replace('<', "\\u003c")), None => WAITS.to_string() }, 1); // no "</script>" from a model's name
+    if let Some(ui) = ui {
         let accent = ui.pointer("/brand/accent").and_then(Value::as_str).unwrap_or_default();
         if accent.len() == 7 && accent.strip_prefix('#').is_some_and(|c| c.bytes().all(|b| b.is_ascii_hexdigit())) { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-accent style=\"--accent:{accent}\""), 1); } // as setAccent does (core.js)
-    } // without them the page asks /gw/ui.js itself
-    if let Some(l) = crate::engines::parts::line(&door.settings.root) { // from the first picture on, before a script has run
+    }
+    if !frame && let Some(l) = crate::engines::parts::line(&door.settings.root) { // from the first picture on, before a script has run
         out = out.replacen("<p id=\"splashText\"></p>", &format!("<p id=\"splashText\">{}</p>", l.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")), 1);
     }
     if out.contains('\r') { out = out.replace("\r\n", "\n"); } // as a browser reads it, before it works out the hash of a script
@@ -212,7 +232,7 @@ mod tests {
         let t = with_head(&read("frame.html"), &read("index.html")).unwrap();
         for w in ["<title>", "manifest.webmanifest", "importmap", "/frame.js"] { assert_eq!(t.matches(w).count(), 1, "{w}"); }
         // Both are all right with the rule: no script in an attribute, and every script that stands in them has its hash.
-        for (t, n) in [(read("index.html"), 1), (t, 3)] {
+        for (t, n) in [(read("index.html"), 1), (t, 4)] {
             assert_eq!(scripts(&t).matches("'sha256-").count(), n);
             assert!(!regex_lite::Regex::new(r#"(?i)\son[a-z]+\s*=\s*["']|javascript:|<base|<object|<embed|(src|href)="https?://[^"]*\.(js|css)"#).unwrap().is_match(&t));
         }

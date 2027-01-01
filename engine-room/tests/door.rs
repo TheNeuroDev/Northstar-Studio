@@ -185,9 +185,15 @@ async fn the_new_frame_is_there_only_when_it_is_switched_on() {
     let cookie = h["set-cookie"].to_str().unwrap().to_string();
     assert!(s == 200 && cookie.starts_with("northstar-frame=new; ") && cookie.contains("Max-Age=31536000") && cookie.contains("HttpOnly"), "{cookie}");
     let t = page("/", "a=b; northstar-frame=new").await;
-    assert!(t.contains("the frame") && t.contains("<title>today</title>") && t.contains("\"kit\": \"/core.js?v=") && t.contains("window.NORTHSTAR_UI = {") && t.contains("--accent:#a1b2c3"), "{t}");
+    assert!(t.contains("the frame") && t.contains("<title>today</title>") && t.contains("\"kit\": \"/core.js?v=") && t.contains("--accent:#a1b2c3"), "{t}");
     // Today's page inside it, and as the way out.
-    for q in ["/?inside=1", "/?full=1"] { assert!(page(q, "northstar-frame=new").await.contains("todays page"), "{q}"); }
+    let (inside, full) = (page("/?inside=1", "northstar-frame=new").await, page("/?full=1", "northstar-frame=new").await);
+    assert!(inside.contains("todays page") && full.contains("todays page"));
+    // The frame and the page inside it are kept on the device: no settings in them. They are asked for, and come as data that no other site can load as a script.
+    assert!(!t.contains("Nova") && t.contains("fetch('/gw/ui.js'") && !inside.contains("Nova") && inside.contains("parent.NorthstarFrame") && full.contains("\"appName\":\"Nova\""), "{t}{inside}");
+    let (s, h, b) = r.get("/gw/ui.js", &[]).await;
+    assert!(s == 200 && h["content-type"].to_str().unwrap().starts_with("application/json") && h["x-content-type-options"] == "nosniff" && h["cache-control"] == "no-store");
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&b).unwrap()["brand"]["appName"], "Nova");
     assert_eq!(use_it(r#"{"use":"else"}"#).await.0, 400);
     // "new": everybody, but for who chose the old one.
     set("new");

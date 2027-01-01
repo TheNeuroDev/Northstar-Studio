@@ -197,36 +197,44 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
 // The loading screen (#splash, index.html) and how the page comes in. main.js says what has arrived:
 //   Entrance.start(line)  the page's scripts all run; line = what is read next      Entrance.step(p)  how far that is
 //   await Entrance.ready(plain)  everything is in: ends when the page may be used. plain = without the flash (something is wrong)
+// With the new look there are two pages and one space, the frame's (frame.html). The page inside it only tells the frame how far it is,
+// and its parts come from the same star in the same moment.
 const Entrance = (() => {
+  let above = null; try { above = parent !== window && new URLSearchParams(location.search).has('inside') && parent.NorthstarFrame.entrance; } catch {}
+  if (above) { document.addEventListener('load', e => { if (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK') above.file(); }, true); return above; }
   const splash = document.getElementById('splash'), line = document.getElementById('splashText'), root = document.documentElement;
   const less = matchMedia('(prefers-reduced-motion: reduce)'), motion = () => root.dataset.motion || (less.matches ? 'calm' : 'full');
-  const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, QUIET = 15000;   // QUIET: this long without a file, and the page isn't coming
-  let sky = null, started = false, failed = false, inside = false, done = null, got = 0, heard = performance.now();
+  let installing = !!line.textContent; const FILES = +document.currentScript.dataset.files, QUIET = 15000;   // QUIET: this long without a file, and the page isn't coming
+  let sky = null, started = false, whole = false, failed = false, inside = false, done = null, got = 0, heard = performance.now();
 
   // Its text fades when it changes. What is being installed (the gateway puts it there) stays: that takes longest.
   function say(text) { if (line.textContent === text) return; line.classList.add('turn'); setTimeout(() => { line.textContent = text; line.classList.remove('turn'); }, 150); }
   function step(p) { if (sky) sky.progress(p); splash.style.setProperty('--p', p); }
 
   // Every file of the page counts, as it comes in; what main.js reads after them is the rest.
-  const file = e => { const t = e.target; if (started || !t || !(t.tagName === 'SCRIPT' && t.src || t.tagName === 'LINK' && t.rel === 'stylesheet')) return; heard = performance.now(); got++; if (FILES) step(.7 * Math.min(1, got / FILES)); };
-  document.addEventListener('load', file, true);   // on the document: a file's own load never reaches the window
+  const file = () => { if (started) return; heard = performance.now(); got++; if (FILES) step(.7 * Math.min(1, got / FILES)); };
+  document.addEventListener('load', e => { const t = e.target; if (t && (t.tagName === 'SCRIPT' && t.src || t.tagName === 'LINK' && t.rel === 'stylesheet')) file(); }, true);   // on the document: a file's own load never reaches the window
   // A page that isn't complete never shows: it says so, and Try again asks for it once more.
   function fail() {
-    if (started || failed) return; failed = true; if (sky) sky.fail(); splash.classList.add('failed'); say("Northstar didn't load completely");
+    if (whole || failed) return; failed = true; if (sky) sky.fail(); splash.classList.add('failed'); say("Northstar didn't load completely");
     document.getElementById('splashMore').textContent = 'The connection to your computer was cut off, or it is very busy.'; const b = document.getElementById('splashAgain'); b.onclick = () => location.reload(); b.hidden = false;
   }
-  addEventListener('load', () => setTimeout(fail)); const watch = setInterval(() => { if (started || failed) clearInterval(watch); else if (performance.now() - heard > QUIET) fail(); }, 1000);
+  // Its scripts run after all: what was said about them goes again.
+  function here() { whole = true; if (!splash.classList.contains('failed')) return; failed = false; if (sky) sky.retry(); splash.classList.remove('failed'); document.getElementById('splashMore').textContent = ''; document.getElementById('splashAgain').hidden = true; say('Opening Northstar'); }
+  addEventListener('load', () => setTimeout(fail)); const watch = setInterval(() => { if (whole || failed) clearInterval(watch); else if (performance.now() - heard > QUIET) fail(); }, 1000);
 
   // Every part starts smaller, along the line between its place and the star: that is what it looks like when it comes from
   // there. First the frame, then what is in it. Only what is on the screen moves.
-  const PARTS = '.siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
+  const PARTS = '#sections, #bar, .siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
   const IN = 'cubic-bezier(.16, .84, .3, 1)';
+  // This page and, in the frame, the one inside it, each with its place on the screen.
+  function pages() { const f = document.getElementById('old'); let d = null; try { d = f && f.contentDocument; } catch {} if (!d || !d.body) return [[document, 0, 0]]; const r = f.getBoundingClientRect(); return [[document, 0, 0], [d, r.left, r.top]]; }
   function come(short) {
     if (motion() === 'off') return;
     const x = innerWidth / 2, y = innerHeight / 2, all = [];
-    for (const e of document.querySelectorAll(PARTS)) { const r = e.getBoundingClientRect(); if (r.width && r.height && r.top < innerHeight && r.bottom > 0 && getComputedStyle(e).visibility === 'visible') all.push([e, r]); }
+    for (const [d, dx, dy] of pages()) for (const e of d.querySelectorAll(PARTS)) { const q = e.getBoundingClientRect(), r = { left: q.left + dx, top: q.top + dy }; if (q.width && q.height && r.top < innerHeight && r.top + q.height > 0 && r.left < innerWidth && r.left + q.width > 0 && getComputedStyle(e).visibility === 'visible') all.push([e, r]); }
     if (motion() === 'calm') { for (const [e] of all) if (!e.parentElement.closest(PARTS)) e.animate({ opacity: [0, 1] }, { duration: 320, easing: 'ease-out' }); return; }
-    document.querySelector('.top').animate({ opacity: [0, 1] }, { duration: short ? 260 : 700 });   // its dark band stays where it is
+    for (const [d] of pages()) d.querySelector('.top')?.animate({ opacity: [0, 1] }, { duration: short ? 260 : 700 });   // its dark band stays where it is
     all.forEach(([e, r], n) => {
       e.style.transformOrigin = `${(x - r.left).toFixed()}px ${(y - r.top).toFixed()}px`;
       e.animate([{ opacity: 0, transform: 'scale(.55)', easing: IN }, { opacity: 1, offset: .6, easing: IN }, { transform: 'none' }], { duration: short ? 460 : 1150, delay: n * (short ? 22 : 120), fill: 'backwards' })
@@ -239,7 +247,7 @@ const Entrance = (() => {
     done();
   }
   // Panels blur what is behind them. While the sky moves there, that would be worked out again for every picture (base.css).
-  const moves = on => { document.body.classList.toggle('sky-moves', on); };
+  const moves = on => { for (const [d] of pages()) d.body.classList.toggle('sky-moves', on); };
 
   try {
     sky = Space(document.getElementById('sky'), document.getElementById('haze'), { color: root.style.getPropertyValue('--accent').trim(), on: (e, phase) => { if (e === 'arrive') arrive(phase); else moves(false); } });
@@ -252,7 +260,8 @@ const Entrance = (() => {
   if (!installing) say('Opening Northstar');
 
   return {
-    start(text) { started = true; step(.7); if (!installing) say(text); }, step,
+    start(text) { here(); started = true; step(.7); if (!installing) say(text); }, step, file, here,
+    installs(text) { installing = true; say(text); },   // the frame hears it with the settings, because the page it keeps on the device says nothing of the kind
     ready(plain) {
       return new Promise(r => {
         done = r; if (!sky) return arrive(); if (plain) sky.skip(); step(1); splash.classList.add('ready'); sky.ready();
