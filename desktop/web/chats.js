@@ -364,5 +364,6 @@ export async function begin(f) {
   let id = S.set.open === 'new' ? '' : store.get('chats.open', null); try { id = sessionStorage.getItem('northstar.chats.private') || id; } catch {}
   if (id === null) { await Promise.race([first, wait(1500)]); id = (list.recent(1)[0] || {}).id || ''; }   // this device was never here: the newest one
   S.id = '\n'; openChat(id); first.then(() => { drawStart(); tellFrame(); });
+  setTimeout(() => import('chat-set').catch(() => {}), 2500);   // so that the first press on it shows at once
   set.then(async () => { if (S.set.first) (await import('chat-set')).first(); });
 }
