@@ -187,6 +187,12 @@ function Save-LlmState($s) {
 }
 function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; Save-LlmState $s } }
 
+# The music engine (ACE-Step) keeps every song it made and its words in files of its own. Studio has its own copy, so nobody reads
+# them, and they would outlive a song that you delete. Only while the engine is off: it holds them open.
+function Clear-MusicLeftovers {
+    foreach ($d in 'local_redis', 'tmp') { Remove-Item -LiteralPath "$NorthstarRoot\audio\ace-step\.cache\acestep\$d" -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Where Northstar keeps its files: C:\Northstar\Engine\config\paths.json {code, studio, chats, data} (every field optional).
 #   code    Northstar Code thread folders (one folder per thread; OpenCode is fenced to the open one)
 #   studio  Studio outputs: images, video, voice, music, thumbnails, gallery.jsonl

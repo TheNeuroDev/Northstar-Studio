@@ -10,7 +10,7 @@ JSON file the gateway polls instead of drawing a terminal progress bar:
 
 Cancel: create <status file>.cancel and the job stops within about a second (see watch_cancel).
 
-Every job deletes autoclip's copy of the video and the job's work files when it ends, whatever the outcome (the
+Every job deletes autoclip's copy of the video, its database and the job's work files when it ends, whatever the outcome (the
 gateway copies the finished clips into Studio, then removes the exports). The uploaded video is moved, not copied,
 into autoclip's media store, and the gateway removes the upload folder. An uploaded file is the only source.
 """
@@ -187,6 +187,7 @@ def main() -> int:
 
     write(True)
     cleanup: list[Path] = []
+    closers: list = []
     # Anything this job adds to autoclip's media / work / exports folders (only one job runs at a time) goes
     # when it does not finish: what a cancel left half made is not in `cleanup` yet.
     home = Path(os.environ.get("AUTOCLIP_HOME", Path.home() / ".autoclip"))
@@ -217,6 +218,12 @@ def main() -> int:
         from autoclip.pipeline import export, ingest, runner
 
         _no_thinking()
+        # autoclip writes the clips' titles, first words and the video's name into a database for a history that Northstar
+        # doesn't show. They belong in Northstar's own store only, so it lies in the work files and goes with them.
+        records = paths.work_dir() / f"records-{new_id()}"
+        paths.db_path = lambda: records / paths.DB_NAME
+        cleanup.append(records)
+        closers.append(db.reset_connections)   # Windows deletes no open file
         db.init()
         settings = config.load()
         if a.count:
@@ -287,6 +294,8 @@ def main() -> int:
     if state["status"] != "done":   # work files and exports of a failed or cancelled job
         _kill_children()   # a cancel's children may still hold their files open
         cleanup.extend(leftovers())
+    for close in closers:
+        close()
     for d in cleanup:   # an uploaded video is private: don't leave copies behind
         shutil.rmtree(d, ignore_errors=True)
     write(True)

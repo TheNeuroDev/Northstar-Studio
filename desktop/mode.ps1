@@ -113,6 +113,7 @@ function Stop-Others($keep) {
     # Wait until they have really exited: a big model takes a while to hand its RAM back, and loading the next one
     # meanwhile fills RAM, so Windows pages everything out (the gateway stalled for a minute at a time).
     if ($gone) { $gone | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+    if ($keep -notcontains 'music') { Clear-MusicLeftovers }
 }
 
 # Start detached from this SSH session (Windows kills ordinary children when the session closes).

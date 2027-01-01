@@ -42,9 +42,16 @@ try {
     Check 'the power sampler is started where this test expects it' ($en.Contains($go))
     [IO.File]::WriteAllText("$root\gw\energy.ps1", $en.Replace($go, ''), $u8)
 
+    # What older jobs left in words: Clip's database and status files, the music engine's songs and their words.
+    $old = 'clip\home\autoclip.db', 'clip\home\autoclip.db-wal', 'clip\home\status-clip_1.json', 'clip\home\work\records-1\autoclip.db', 'audio\ace-step\.cache\acestep\local_redis\cache.db', 'audio\ace-step\.cache\acestep\tmp\api_audio\song.mp3'
+    foreach ($f in $old + 'clip\home\config.json') { New-Item -ItemType Directory -Force (Split-Path -Parent "$root\$f") | Out-Null; [IO.File]::WriteAllText("$root\$f", '{}', $u8) }
+
     $r = Start-Once
     Check 'an empty install starts' $r.ok
     if (-not $r.ok) { $r.text.Trim() -split "`r?`n" | Select-Object -First 12 | ForEach-Object { "       $_" } }
+    $left = @($old | Where-Object { Test-Path -LiteralPath "$root\$_" })
+    Check "what older jobs left in words is gone$(if ($left) { ": $($left -join ', ')" })" (-not $left.Count)
+    Check 'and Clip''s settings stay' (Test-Path -LiteralPath "$root\clip\home\config.json")
     Check 'and shows the welcome screen' ($r.ui -and $r.ui.setup -eq $true -and $r.ui.brand.appName -eq 'Northstar')
 
     [IO.File]::WriteAllText("$root\config\northstar.json", '{"brand":{"appName":"My Studio"},"startView":"chat"}', $u8)

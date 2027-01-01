@@ -196,6 +196,7 @@ function JsonBody($obj) {
 . "$Root\gw\engines.ps1"
 
 . "$Root\gw\tasks.ps1"
+if (-not (Engine-Running).music) { Clear-MusicLeftovers }   # after a power cut, say
 
 . "$Root\gw\http.ps1"
 

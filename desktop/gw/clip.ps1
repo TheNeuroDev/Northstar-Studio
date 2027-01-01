@@ -88,8 +88,10 @@ foreach ($sub in 'media', 'work', 'exports') {
         try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop; Log "clip: removed old $sub\$($d.Name)" } catch {}
     }
 }
-Get-ChildItem -LiteralPath "$ClipDir\home" -Filter 'status-*.json' -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
+# They say in words what the clips are about, and so does the database that jobs kept beside them until January 2027 (now it
+# goes with the work files). Nothing reads either one again.
+Get-ChildItem -LiteralPath "$ClipDir\home" -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like 'status-*' -or $_.Name -like 'autoclip.db*' } | Remove-Item -Force -ErrorAction SilentlyContinue
 
 function Clip-Installed { return [bool]((Test-Path $ClipPy) -and (Test-Path $ClipRun) -and (Test-Path "$ClipDir\home\config.json")) }
 # A Whisper model in Clip's Hugging Face cache (faster-whisper's models are all named *whisper*), with its files.
