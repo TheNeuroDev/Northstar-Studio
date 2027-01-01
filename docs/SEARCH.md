@@ -36,7 +36,7 @@ Off by default. When it's on, Chat and Code search the web through a search engi
 | `route` | `tor` | `tor`, `proxy` or `direct` |
 | `proxy` | `""` | Address for the `proxy` route |
 | `proxyPages` | `false` | Read pages through a proxy that runs on the host computer or in the home network (see Security) |
-| `preview` | `true` | Show each search (and in Code, each page address) before it goes out |
+| `preview` | `true` | Show each search (and in Code, each page address) before it goes out. The new Chat begins with this and then has its own switch in Chat settings |
 | `fetch` | `true` | Read result pages |
 | `chatPages` | `2` | Pages Chat reads per search (0 to 5) |
 | `engines` | DuckDuckGo, Brave, Bing | SearXNG engines. Also Google, Qwant, Stack Overflow, GitHub, MDN and PyPI. Wikipedia isn't offered: SearXNG sends it a contact address |
