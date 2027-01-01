@@ -8,8 +8,8 @@ exports.start = (G, tell) => {
     uninstall(b, post) {
       if (!post) return {
         removed: [line('app', 'Northstar itself: the program, its pages, your settings and its logs', '', 214e6), line('engines', 'The engines it downloaded for Chat, Code, Image and video and Voice', '', 18.4e9), line('keys', 'The passwords and keys it saved, such as the one for Code'), line('start', 'Its start with Windows, and its shortcuts on the desktop and in the Start menu'), line('remote', 'Its address for your phone and your other devices', 'Tailscale itself stays.')],
-        stays: [line('studio', 'Everything you made in Studio: pictures, videos, speech and songs'), line('chats', 'Your chats, and what Northstar remembers for you'), line('code', 'Your 3 Code projects'), line('voices', '2 voices you cloned')],
-        keep: [{ name: 'What you made in Studio', path: 'D:\\My pictures\\Studio' }, { name: 'Your chats', path: H + '\\Chats' }, { name: 'The voices you cloned', path: H + '\\voices-kept' }],
+        stays: [line('studio', 'Your pictures, videos, speech and music from Studio'), line('chats', 'Your chats, and what Northstar remembers for you'), line('code', 'Your 3 Code projects'), line('voices', '2 voices you cloned')],
+        keep: [{ name: 'Pictures, videos, speech and music', path: 'D:\\My pictures\\Studio' }, { name: 'Your chats', path: H + '\\Chats' }, { name: 'The voices you cloned', path: H + '\\voices-kept' }],
         models: { any: true, bytes: U.sizes ? 61.2e9 : null, count: 5, keep: [{ name: 'Your models', path: H + '\\models-kept' }] },
         home: H, can: U.can, needs_admin: U.admin, command: `powershell -ExecutionPolicy Bypass -File "${H}\\Engine\\tools\\uninstall.ps1"`, now: U.now };
       if (refuse()) return refuse(); if (U.now) return [409, { error: 'Its window is open on this computer already. Go on there, or close it first.' }];

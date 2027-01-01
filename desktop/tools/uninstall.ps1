@@ -11,7 +11,7 @@
 # somebody else put there stays), what Northstar put in the engine folder (programs, settings, secrets, logs) and an older
 # setup's C:\AI link, the install files in %LOCALAPPDATA%\Northstar\Setup (get.ps1 puts them there), the test kit in %TEMP%
 # and the launcher's Desktop/Start menu shortcuts.
-# "Your files" = Studio creations, Chats, the store in Data, Code projects, and from the engine folder the voices you
+# "Your files" = what Studio made, Chats, the store in Data, Code projects, and from the engine folder the voices you
 # cloned, your own Code skills and agent profile, Code's chat history and the models. Without -DeleteMyFiles all of that
 # stays, with normal Windows permissions again; what lies in the engine folder is moved out of it first, to folders that end
 # in -kept beside Studio. Not touched: programs Northstar didn't install (Tailscale, NVIDIA driver, Python, Bun), anything in
@@ -454,7 +454,7 @@ if ($odd) { Leave-Behind $odd 'it has no gateway.ps1, so it does not look like N
 $still = @($link, $setup, $e2e) + @(if ($eng) { Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { (Test-Ours $_.Name) -and $_.Name -ne 'uninstalling.txt' } | ForEach-Object { $_.FullName } })
 foreach ($p in $still) { if ($p -and (Test-Here $p) -and -not @($Left | Where-Object { $_.path -and (Test-In $_.path $p) }).Count) { Leave-Behind $p 'it is still there' $p } }
 # What stays, by name and place.
-foreach ($x in @($paths.studio, 'What you made in Studio'), @($paths.chats, 'Your chats'), @($paths.data, 'The store behind your chats and creations'), @($paths.code, 'Your Code projects'), @("$($paths.data)-try", 'A trial copy of your data'), @($ocData, 'Chats of OpenCode, the program behind Code, from your own account')) { if (Test-Folder $x[0]) { Note-Kept $x[1] $x[0] } }
+foreach ($x in @($paths.studio, 'Pictures, videos, speech and music'), @($paths.chats, 'Your chats'), @($paths.data, 'The store behind your chats and gallery'), @($paths.code, 'Your Code projects'), @("$($paths.data)-try", 'A trial copy of your data'), @($ocData, 'Chats of OpenCode, the program behind Code, from your own account')) { if (Test-Folder $x[0]) { Note-Kept $x[1] $x[0] } }
 foreach ($p in $others) { if (Test-Here $p) { Note-Kept 'Not Northstar''s, so it was not touched' $p } }
 Finish 'look'
 

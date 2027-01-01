@@ -50,7 +50,7 @@ fn both_lists_say_what_is_on_this_computer() {
     assert!(kept.iter().any(|k| k.ends_with("chatterbox")) && !kept.iter().any(|k| k.contains("somebody")));
     // Not one word that only a programmer or the script would say.
     let all = v["removed"].as_array().unwrap().iter().chain(v["stays"].as_array().unwrap()).map(|x| x["text"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ");
-    for bad in ["plan", "llama", "scheduled", "NorthstarAgent", "\\", "firewall", "cache", "—"] { assert!(!all.contains(bad), "{bad}: {all}"); }
+    for bad in ["you made", "creations", "plan", "llama", "scheduled", "NorthstarAgent", "\\", "firewall", "cache", "—"] { assert!(!all.contains(bad), "{bad}: {all}"); }
 }
 #[test]
 fn names_of_the_script_and_the_page_are_the_same() {

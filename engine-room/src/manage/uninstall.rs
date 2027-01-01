@@ -75,7 +75,7 @@ fn lists(p: &Place, s: Option<Sizes>) -> Value {
 
     let (mut stay, mut places) = (Vec::new(), Vec::new());
     let mut mine = |key: &str, text: String, name: &str, path: PathBuf, more: &str| { stay.push(line(key, text, more)); places.push(json!({ "name": name, "path": path.display().to_string() })); };
-    if any(&p.studio) { mine("studio", "Everything you made in Studio: pictures, videos, speech and songs".into(), "What you made in Studio", p.studio.clone(), ""); }
+    if any(&p.studio) { mine("studio", "Your pictures, videos, speech and music from Studio".into(), "Pictures, videos, speech and music", p.studio.clone(), ""); }
     if any(&p.chats) { mine("chats", "Your chats, and what Northstar remembers for you".into(), "Your chats", p.chats.clone(), ""); }
     let projects = names(&p.code).into_iter().filter(|n| !n.starts_with('.') && p.code.join(n).is_dir()).count();
     if projects > 0 { mine("code", if projects == 1 { "Your Code project".into() } else { format!("Your {projects} Code projects") }, "Your Code projects", p.code.clone(), ""); }
@@ -94,7 +94,7 @@ fn lists(p: &Place, s: Option<Sizes>) -> Value {
     let strangers: Vec<String> = names(root).into_iter().filter(|n| !ours(n)).collect();
     if !strangers.is_empty() { mine("others", format!("{} in Northstar's own folder that Northstar didn't put there", many(strangers.len(), "thing", "things")), "Not Northstar's, so it is not touched", root.clone(), &said(&strangers.iter().take(5).map(String::as_str).collect::<Vec<_>>())); }
     // The store is those chats and creations themselves: no line of its own, but its folder is named.
-    if any(&p.data) { places.push(json!({ "name": "The store behind your chats and creations", "path": p.data.display().to_string() })); }
+    if any(&p.data) { places.push(json!({ "name": "The store behind your chats and gallery", "path": p.data.display().to_string() })); }
     json!({ "removed": out, "stays": stay, "keep": places, "models": { "any": files, "bytes": s.map(|s| s.models), "count": s.map(|s| s.count), "keep": model_places }, "home": keep.display().to_string() })
 }
 /// Is there any file in it?
