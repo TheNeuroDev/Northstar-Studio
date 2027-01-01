@@ -23,10 +23,11 @@ const PARTS = {
       await kind('models').locator('button').click(); await until('a line leads to its models', () => p.evaluate(() => document.activeElement?.id === 'mg-models-h'));
       await kind('code').locator('button').click(); await until('or to its section', async () => await p.evaluate(() => document.body.dataset.at) === 'code');
     }, { ...at, set: on() });
+    // (The count begins while the page still comes in, and has to go on after that.)
     await part('storage, the first count', PHONE, async ({ p, G, f, until, text }) => {
       await until('it says that it counts for the first time', async () => /first time/.test(await text('#mg-storage')) && /…/.test(await text('#mg-storage [data-k="studio"]')));
-      await until('and shows what came out', async () => /64 GB/.test(await text('#mg-storage [data-k="studio"]')), 8000);
-    }, { ...at, set: on(G => { G.m.storage.counted = null; G.m.countMs = 1500; }) });
+      await until('and shows what came out', async () => /64 GB/.test(await text('#mg-storage [data-k="studio"]')), 15000);
+    }, { ...at, set: on(G => { G.m.storage.counted = null; G.m.countMs = 6000; }) });
     await part('storage, another account', PHONE, async ({ p, ok, until }) => {
       await until('it is there', () => p.locator('#mg-storage .disk').count()); ok('only looks', !(await p.locator('#mg-storage button:has-text("Count again")').isVisible()) && !(await p.locator('#mg-storage [data-k="deleted"] button').count()));
     }, { ...at, set: on(G => { G.m.own = G.m.here = false; }) });
