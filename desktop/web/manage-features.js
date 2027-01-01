@@ -14,7 +14,7 @@ const CHECK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
 const features = { id: 'features', title: 'Features', make(body, m) {
   const card = el('div', 'card'), foot = el('div', 'mg-foot'), room = el('p', 'note'), go = button('btn main', 'Add features', add), who = el('p', 'note'), says = el('div', 'sr-only'), ticked = new Set(), told = new Set(), { own, here } = m.info;
   let parts = null, free = null, busy = '', adding = false; room.setAttribute('role', 'status'); foot.hidden = who.hidden = true; foot.append(room, go); says.setAttribute('role', 'status'); body.append(card, foot, who, says);
-  who.textContent = !own ? 'Only the owner of this computer can add or remove features, here or on a device with the same Tailscale account.' : here ? 'When you remove a feature, what you made with it and your own model files stay.'
+  who.textContent = !own ? 'Only the owner of this computer can add or remove features, here or on a device with the same Tailscale account.' : here ? 'When you remove a feature, your files and your models stay.'
     : 'You can add features from this device. To remove one, open Northstar on the computer itself.';
 
   const load = once(async () => {

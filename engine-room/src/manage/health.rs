@@ -65,7 +65,7 @@ fn look(door: &Door, old: bool) -> Vec<Line> {
 fn room(disks: &[(&str, u64)]) -> Vec<Line> {
     let low: Vec<Line> = disks.iter().filter(|(_, free)| *free < LITTLE).map(|(name, free)| {
         let has = if *free < GB { "less than 1 GB".to_string() } else { format!("only {} GB", free / GB) };
-        if *free < FULL { line("bad", format!("{name} has {has} left. Northstar can't save what you make when it is full. Free some space."), "") } else { line("look", format!("{name} has {has} left. A model can take more than that."), "") }
+        if *free < FULL { line("bad", format!("{name} has {has} left. Northstar can't save anything new when it is full. Free some space."), "") } else { line("look", format!("{name} has {has} left. A model can take more than that."), "") }
     }).collect();
     if low.is_empty() { vec![line("good", if disks.len() > 1 { "There is enough room on every disk." } else { "There is enough room on the disk." }, "")] } else { low }
 }
