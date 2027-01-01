@@ -10,6 +10,8 @@
 //!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
 //!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
+//!   northstar install [--plan] --root ...                unpacks Northstar's own files, which the program carries, into that folder,
+//!                                                        and removes what an older version left and this one no longer has
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
@@ -18,6 +20,7 @@ mod engines;
 mod fetch;
 mod files;
 mod gateway;
+mod install;
 mod live;
 mod log;
 mod models;
@@ -157,7 +160,7 @@ impl Door {
 struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32>, data: Option<PathBuf>, engines: bool, downloads: bool }
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs> [--data <folder of a test copy>]] [--parent <process>]\n       northstar version".into()) }
+    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs> [--data <folder of a test copy>]] [--parent <process>]\n       northstar install [--plan] --root <Northstar's Engine folder>\n       northstar version".into()) }
     let (mut root, mut port, mut beside, mut parent, mut data, mut engines, mut downloads) = (None, 1240, None, None, None, false, false);
     while let Some(k) = a.next() {
         let v = a.next().ok_or_else(|| format!("{k} needs a value"))?;
@@ -188,6 +191,7 @@ fn data_command() -> ExitCode {
 
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("data") { return data_command(); }
+    if std::env::args().nth(1).as_deref() == Some("install") { return install::command(); }
     let a = match args() { Ok(a) => a, Err(m) => { println!("{m}"); return if m.starts_with("northstar ") { ExitCode::SUCCESS } else { ExitCode::from(2) }; } };
     log::start(&a.root);
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };
