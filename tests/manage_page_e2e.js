@@ -3,7 +3,7 @@
 //   node tests\manage_page_e2e.js [part ...] [--shots]     parts: open rest back still keys motion look states
 const { part, go, wait, run, PHONE, WIDE, HALF } = require('./frame_e2e'), fs = require('fs'), path = require('path');
 const GB = 1e9, SHOTS = process.argv.includes('--shots') && path.join(__dirname, 'shots'), HINT = { hints: false }, NEW = G => { G.manage = 'new'; }, on = (o = {}) => ({ at: '#manage', look: HINT, ...o, set: G => { NEW(G); o.set?.(G); } });
-const ORDER = 'features models storage updates power remote move here uninstall advanced'.split(' ');
+const ORDER = 'features models storage updates power remote pings safe login move here uninstall advanced'.split(' ');
 const ready = t => t.until('all of it is there', () => t.p.evaluate(() => ['.feat', '.model', '.disk', '.upd', '.pw-spans', '.rm-steps, .rm-pair', '.mv-stage .card', '#mg-health', '.un-list li', '.eng'].every(s => document.querySelector('.mg ' + s))), 10000);
 const own = p => p.locator('#own-manage').isVisible(), D = (id, name, state, o) => ({ id, name, feature: 'chat', use: [], state, bytes: 4 * GB, have: GB, speed: null, left: null, files: 1, file: 1, trying: null, why: '', code: '', can: [], asked: 1, changed: 1, ...o });
 
@@ -22,8 +22,8 @@ const PARTS = {
   // At rest it costs nothing: no question, no timer, nothing that moves.
   async rest() {
     await part('at rest', WIDE, async t => {
-      const { p, ok, open } = t; await t.ctx.addInitScript(() => { window.woke = []; for (const k of ['setTimeout', 'setInterval', 'requestAnimationFrame']) { const f = window[k]; window[k] = (...a) => { woke.push([k, new Error().stack]); return f.apply(window, a); }; } });
-      await p.goto('about:blank'); await open(); await ready(t); await wait(2500); const asked = []; p.on('request', r => { if (/manage|\/gw\/models|downloads/.test(r.url())) asked.push(r.url()); }); await p.evaluate(() => { woke.length = 0; }); await wait(4000);
+      const { p, ok } = t; await t.ctx.addInitScript(() => { window.woke = []; for (const k of ['setTimeout', 'setInterval', 'requestAnimationFrame']) { const f = window[k]; window[k] = (...a) => { woke.push([k, new Error().stack]); return f.apply(window, a); }; } });
+      await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await ready(t); await wait(2500); const asked = []; p.on('request', r => { if (/manage|\/gw\/models|downloads/.test(r.url())) asked.push(r.url()); }); await p.evaluate(() => { woke.length = 0; }); await wait(4000);
       const w = await p.evaluate(() => woke.filter(([, s]) => /\/manage/.test(s)).map(([k, s]) => k + s.split('\n').slice(2, 4).join())); ok('no timer runs', !w.length, w); ok('nothing is asked', !asked.length, asked);
       const a = await p.evaluate(() => document.querySelector('#own-manage').getAnimations({ subtree: true }).filter(a => a.playState === 'running').map(a => a.animationName || a.transitionProperty || JSON.stringify(a.effect.getKeyframes()[0]))); ok('nothing moves', !a.length, a);
     }, on());
@@ -97,12 +97,13 @@ const PARTS = {
     }));
   },
 };
+// (A small button has 2 px more at each side that only a finger meets: .small::after in frame.css. They count as its width.)
 // Nothing sticks out, nothing is cut, no two things to press lie over each other, no list has a stray dot.
 async function tidy({ p, ok }) {
   const bad = await p.evaluate(() => {
     const own = document.querySelector('#own-manage'), w = own.getBoundingClientRect(), l = [], see = [...own.querySelectorAll('*')].filter(e => e.checkVisibility({ visibilityProperty: true }) && !e.closest('svg, .sr-only, .rm-qr')), name = e => (e.innerText || e.getAttribute('aria-label') || e.className || e.tagName).slice(0, 40);
     if (own.scrollWidth > own.clientWidth) l.push('scrolls sideways');
-    for (const e of see) { const r = e.getBoundingClientRect(); if (r.width && (r.right > w.right + 1 || r.left < w.left - 1)) l.push('sticks out: ' + name(e)); if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).display !== 'inline' && !e.matches('input, select, .raw, .meter')) l.push('cut: ' + name(e)); if (!e.children.length && e.matches('b, small, span, p') && /^\s*·|·\s*$|·\s*·/.test(e.textContent)) l.push('stray dot: ' + e.textContent); }
+    for (const e of see) { const r = e.getBoundingClientRect(); if (r.width && (r.right > w.right + 1 || r.left < w.left - 1)) l.push('sticks out: ' + name(e)); if (e.scrollWidth > e.clientWidth + (e.matches('.small') ? 3 : 1) && e.clientWidth && getComputedStyle(e).display !== 'inline' && !e.matches('input, select, .raw, .meter')) l.push('cut: ' + name(e)); if (!e.children.length && e.matches('b, small, span, p') && /^\s*·|·\s*$|·\s*·/.test(e.textContent)) l.push('stray dot: ' + e.textContent); }
     const b = see.filter(e => e.matches('button, a, input, select') && !e.matches('.pw-plot input')).map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width); for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) { const [e, a] = b[i], [f, c] = b[j]; if (!e.contains(f) && !f.contains(e) && a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) l.push(`over each other: ${name(e)} / ${name(f)}`); }
     if (innerWidth < 641) for (const [e, r] of b) if (!e.matches('.note a, small a') && (r.height < 43.5 || r.width < 43.5)) l.push(`small for a thumb: ${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`);
     return [...new Set(l)];
