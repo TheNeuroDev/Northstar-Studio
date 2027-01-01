@@ -208,7 +208,7 @@ fn after_an_update_that_failed_the_old_northstar_can_read_its_store_again() {
     drop(d);
     let v = STEPS.len();
     assert_eq!((store_version(&h.places()), put_version_back(&h.places(), v).unwrap()), (Some(v), false), "nothing to do");
-    { let c = Connection::open(h.places().db()).unwrap(); c.execute_batch(&format!("PRAGMA user_version = {}; CREATE TABLE newer(x);", v + 1)).unwrap(); }
+    { let c = raw(&h); c.execute_batch(&format!("PRAGMA user_version = {}; CREATE TABLE newer(x);", v + 1)).unwrap(); }
     assert!(Data::open(h.places()).is_err());
     assert!(put_version_back(&h.places(), v).unwrap());
     assert_eq!((store_version(&h.places()), h.open().connections().unwrap()[0]["host"].clone()), (Some(v), json!("example.test")));

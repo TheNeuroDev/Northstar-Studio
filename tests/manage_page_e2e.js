@@ -3,8 +3,10 @@
 //   node tests\manage_page_e2e.js [part ...] [--shots]     parts: open rest back still keys motion look windows states
 const { part, go, wait, run, PHONE, WIDE, HALF } = require('./frame_e2e'), fs = require('fs'), path = require('path');
 const GB = 1e9, SHOTS = process.argv.includes('--shots') && path.join(__dirname, 'shots'), HINT = { hints: false }, NEW = G => { G.manage = 'new'; }, on = (o = {}) => ({ at: '#manage', look: HINT, ...o, set: G => { NEW(G); o.set?.(G); } });
-const ORDER = 'features models storage updates power remote pings safe login move here uninstall advanced'.split(' ');
-const ready = async t => { const is = await t.until('all of it is there', () => t.p.evaluate(() => ['.feat', '.model', '.disk', '.upd', '.pw-spans', '.rm-steps, .rm-pair', '.mv-stage .card', '#mg-health', '.un-list li', '.eng'].every(s => document.querySelector('.mg ' + s))), 10000); await t.in(); return is; };
+// Each step of Part 7 brings sections of its own (manage-<name>.js): what isn't there yet is not asked for.
+const has = id => fs.existsSync(path.join(__dirname, '..', 'desktop', 'web', `manage-${id}.js`)), LATER = { updates: '.upd', power: '.pw-spans', remote: '.rm-steps, .rm-pair', pings: '', safe: '', login: '', move: '.mv-stage .card', uninstall: '.un-list li' };
+const ORDER = 'features models storage updates power remote pings safe login move here uninstall advanced'.split(' ').filter(id => !(id in LATER) || has(id)), THERE = ['.feat', '.model', '.disk', '#mg-health', '.eng', ...Object.keys(LATER).filter(id => LATER[id] && has(id)).map(id => LATER[id])];
+const ready = async t => { const is = await t.until('all of it is there', () => t.p.evaluate(l => l.every(s => document.querySelector('.mg ' + s)), THERE), 10000); await t.in(); return is; };
 const own = p => p.locator('#own-manage').isVisible(), D = (id, name, state, o) => ({ id, name, feature: 'chat', use: [], state, bytes: 4 * GB, have: GB, speed: null, left: null, files: 1, file: 1, trying: null, why: '', code: '', can: [], asked: 1, changed: 1, ...o });
 
 const PARTS = {
@@ -12,10 +14,10 @@ const PARTS = {
     // The best of three: the computer that tests does other things meanwhile.
     const took = []; let early = [], last; for (let i = 0; i < 3 && !(Math.min(...took) < 300); i++) await part('opening', WIDE, async ({ p, G, ok, until }) => {
       const asked = []; p.on('request', r => asked.push(new URL(r.url()).pathname)); await wait(1200); early = [...asked, ...await p.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname))].filter(u => /\/manage[\w-]*\.js|\/api\/v1\/manage/.test(u));
-      took.push(await p.evaluate(() => new Promise(done => { const t = performance.now(), look = () => document.querySelectorAll('.mg-sec').length > 10 && document.querySelector('.feat') && document.querySelector('.model') && document.querySelector('.disk') ? done(Math.round(performance.now() - t)) : requestAnimationFrame(look); document.querySelector('#sections [data-go="manage"]').click(); look(); })));
+      took.push(await p.evaluate(n => new Promise(done => { const t = performance.now(), look = () => document.querySelectorAll('.mg-sec').length >= n && document.querySelector('.feat') && document.querySelector('.model') && document.querySelector('.disk') ? done(Math.round(performance.now() - t)) : requestAnimationFrame(look); document.querySelector('#sections [data-go="manage"]').click(); look(); }), ORDER.length));
       last = await p.locator('.mg-sec:visible').evaluateAll(l => l.map(s => s.id.slice(3)));
       await until('each part has its heading, and the way through names the same ones', async () => (await p.locator('.mg-sec:visible > h2').allInnerTexts()).join() === (await p.locator('.mg-index button:visible').allInnerTexts()).join()); ok('nothing is folded away', !(await p.locator('.mg details').count()));
-      await p.locator('.mg-index [data-k="updates"]').click(); await until('a press there leads to it', () => p.evaluate(() => document.activeElement.id === 'mg-updates-h' && Math.abs(document.querySelector('#mg-updates').getBoundingClientRect().top - document.querySelector('#own-manage').getBoundingClientRect().top) < 3 && document.querySelector('.mg-index [aria-current]').dataset.k === 'updates'));
+      const k = has('updates') ? 'updates' : 'models'; await p.locator(`.mg-index [data-k="${k}"]`).click(); await until('a press there leads to it', () => p.evaluate(k => document.activeElement.id === `mg-${k}-h` && Math.abs(document.querySelector(`#mg-${k}`).getBoundingClientRect().top - document.querySelector('#own-manage').getBoundingClientRect().top) < 3 && document.querySelector('.mg-index [aria-current]').dataset.k === k, k));
     }, { look: HINT, set: NEW });
     const { say } = require('./frame_e2e'); say('opening: within 300 ms after the press', Math.min(...took) < 300, took); say('opening: nothing of it is fetched before that', !early.length, early); say('opening: in the order that was decided', last.join() === ORDER.join(), last);
   },
@@ -53,7 +55,7 @@ const PARTS = {
   // Every button, link and field, with nothing but Tab: each can be seen when it has the focus, and each has a name.
   async keys() {
     await part('keyboard only', WIDE, async t => {
-      const { p, G, f, ok, shot } = t; G.m.updates.found(); G.down = [D('d_1', 'A made-up model', 'getting', { can: ['pause', 'stop'] })]; f.say(); await ready(t); await wait(500); await p.focus('#sections [data-go="manage"]'); const been = [], bad = [];
+      const { p, G, f, ok, shot } = t; G.m.updates?.found(); G.down = [D('d_1', 'A made-up model', 'getting', { can: ['pause', 'stop'] })]; f.say(); await ready(t); await wait(500); await p.focus('#sections [data-go="manage"]'); const been = [], bad = [];
       for (let i = 0; i < 400; i++) {
         await p.keyboard.press('Tab'); const s = await p.evaluate(() => {
           const e = document.activeElement; if (!e.closest('.mg')) return null; if (e.been) return 'again'; e.been = true;
@@ -61,8 +63,8 @@ const PARTS = {
           return [n.trim().slice(0, 40), [!n.trim() && 'no name ' + e.outerHTML.slice(0, 90), getComputedStyle(show).outlineStyle === 'none' && 'no ring', (r.bottom < b.top + 4 || r.top > b.bottom - 4) && 'out of sight'].filter(Boolean)];
         }); if (!s) break; if (s === 'again') { bad.push('goes round in a circle'); break; } been.push(s[0]); if (s[1].length) bad.push(s);
       }
-      ok(`${been.length} stops, each named and to be seen`, been.length > 60 && !bad.length, bad.length ? bad : been.length); const left = await p.evaluate(() => [...document.querySelectorAll('.mg :is(button, a, input, select)')].filter(e => e.checkVisibility({ visibilityProperty: true }) && !e.disabled && !e.been && e.tabIndex >= 0).map(e => e.getAttribute('aria-label') || e.innerText || e.outerHTML.slice(0, 80))); ok('and nothing is left out', !left.length, left);
-      await p.focus('.mg-index [data-k="uninstall"]'); await p.keyboard.press('Enter'); await wait(1200); await p.keyboard.press('Tab'); ok('the way through leads the keyboard along', await p.evaluate(() => !!document.activeElement.closest('#mg-uninstall')), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 80))); await shot('manage-keys');
+      ok(`${been.length} stops, each named and to be seen`, been.length > (has('uninstall') ? 60 : 25) && !bad.length, bad.length ? bad : been.length); const left = await p.evaluate(() => [...document.querySelectorAll('.mg :is(button, a, input, select)')].filter(e => e.checkVisibility({ visibilityProperty: true }) && !e.disabled && !e.been && e.tabIndex >= 0).map(e => e.getAttribute('aria-label') || e.innerText || e.outerHTML.slice(0, 80))); ok('and nothing is left out', !left.length, left);
+      const last = has('uninstall') ? 'uninstall' : 'here'; await p.focus(`.mg-index [data-k="${last}"]`); await p.keyboard.press('Enter'); await wait(1200); await p.keyboard.press('Tab'); ok('the way through leads the keyboard along', await p.evaluate(k => !!document.activeElement.closest('#mg-' + k), last), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 80))); await shot('manage-keys');
     }, on());
   },
   // Calm: things fade and nothing flies or grows. Off: they are simply there.
@@ -78,7 +80,7 @@ const PARTS = {
     for (const motion of ['calm', 'off']) await part('motion ' + motion, PHONE, async t => {
       const { p, G, f, ok, until } = t; await ready(t); await wait(500);
       await p.evaluate(() => { window.moved = new Set(); const box = document.querySelector('#own-manage'), end = performance.now() + 2600, look = () => { for (const a of box.getAnimations({ subtree: true })) { if (a.playState !== 'running' || a.effect.target.closest('.meter') || a.effect.getComputedTiming().duration < 5) continue; for (const k of a.effect.getKeyframes()) for (const n in k) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(n) && k[n] !== 'none') moved.add(n); } if (performance.now() < end) requestAnimationFrame(look); }; look(); });
-      G.down = [D('d_1', 'A made-up model', 'getting', { can: ['stop'] })]; f.say('downloads'); await wait(400); G.m.part('voice', { state: 'failed', error: 'The connection dropped.' }); G.m.updates.found(); await p.locator('#mg-health button').click(); await wait(400); G.down = []; f.say('downloads'); await wait(400); await go(p, 'chat'); await go(p, 'manage'); await wait(1600);
+      G.down = [D('d_1', 'A made-up model', 'getting', { can: ['stop'] })]; f.say('downloads'); await wait(400); G.m.part('voice', { state: 'failed', error: 'The connection dropped.' }); G.m.updates?.found(); await p.locator('#mg-health button').click(); await wait(400); G.down = []; f.say('downloads'); await wait(400); await go(p, 'chat'); await go(p, 'manage'); await wait(1600);
       const l = await p.evaluate(() => [...moved]), wrong = l.filter(n => motion === 'off' || !/^(opacity|color|backgroundColor|borderColor|border\w+Color|outline\w*)$/.test(n)); ok(motion === 'off' ? 'nothing moves' : 'only light and color change', !wrong.length, l); await until('and all of it came', async () => await p.locator('.mg-lines').isVisible() && !(await p.locator('#mg-downloads').isVisible()));
     }, on({ look: { ...HINT, motion } }));
   },
@@ -86,7 +88,7 @@ const PARTS = {
   /* ---------------- how it looks ---------------- */
   async look() {
     const all = [['wide', WIDE], ['half', HALF], ['phone', PHONE], ['phone-large', PHONE, { text: 'large' }], ['phone-small', { ...PHONE, viewport: { width: 320, height: 568 } }], ['wide-large', WIDE, { text: 'large' }], ['wide-small', WIDE, { text: 'small' }], ['wide-contrast', WIDE, {}, { forcedColors: 'active' }]];
-    await Promise.all([0, 1].map(async half => { for (const [name, dev, look, more] of all.filter((_, i) => i % 2 === half)) await part('look, ' + name, dev, async t => { t.G.m.updates.found(); await ready(t); await tidy(t); await pictures(t, name, ['wide', 'half', 'phone'].includes(name)); }, on({ ...more, look: { ...HINT, motion: 'off', ...look } })); }));
+    await Promise.all([0, 1].map(async half => { for (const [name, dev, look, more] of all.filter((_, i) => i % 2 === half)) await part('look, ' + name, dev, async t => { t.G.m.updates?.found(); await ready(t); await tidy(t); await pictures(t, name, ['wide', 'half', 'phone'].includes(name)); }, on({ ...more, look: { ...HINT, motion: 'off', ...look } })); }));
   },
   // The windows of the models: Add a model in its three ways, the context, the label.
   async windows() {
@@ -100,19 +102,19 @@ const PARTS = {
   },
   async states() {
     const BUSY = G => {
-      G.m.updates.found(); G.m.updates.set('llm', { state: 'getting', text: 'Fetching it', done: 4e8, total: 795e6 }); G.m.updates.end('code', 'back', { to: '2.6.0', why: 'It didn\'t work here, so the version from before is back.', details: 'made up' }); G.m.updates.v.history.push({ key: 'image', how: 'done', to: 'master-1117', at: Date.now() - 2e8, why: '', details: '' });
+      G.m.updates?.found(); G.m.updates?.set('llm', { state: 'getting', text: 'Fetching it', done: 4e8, total: 795e6 }); G.m.updates?.end('code', 'back', { to: '2.6.0', why: 'It didn\'t work here, so the version from before is back.', details: 'made up' }); G.m.updates?.v.history.push({ key: 'image', how: 'done', to: 'master-1117', at: Date.now() - 2e8, why: '', details: '' });
       G.down = [D('d_1', 'A model with a rather long name that goes on and on', 'getting', { speed: 3e7, left: 100, files: 3, file: 2, can: ['pause', 'stop'] }), D('d_2', 'Second', 'failed', { why: 'There is not enough free room.', can: ['go-on', 'stop'] }), D('d_3', 'Third', 'done', { have: 4 * GB, use: ['chat'], can: ['clear'] }), D('d_4', 'Fourth', 'stopped', { can: ['clear'] })];
       G.m.files.llm.push({ path: 'A-model-with-an-extraordinarily-long-name-that-somebody-made-Instruct-v2-Q4_K_M.gguf', bytes: 9 * GB, used: ['Chat'], parts: 1, complete: false, vision: false, runs: 'no', why: 'It needs more memory than there is.', label: '', takes: ['pictures', 'audio'] });
       G.m.part('image', { state: 'running', text: 'Picture engine', done: 4e8, total: 16e8 }); G.m.part('voice', { state: 'failed', error: 'The connection dropped three times.' }); G.m.part('music', { state: 'waiting' });
       G.m.storage.counting = true; G.m.health = { ...G.m.health, good: false, lines: [{ is: 'look', text: 'D: has only 12 GB left. A model can take more than that.', more: '' }, { is: 'bad', text: 'The picture engine doesn\'t start.', more: '2026-12-31 image failed: os error 5' }, ...G.m.health.lines.slice(1)] };
-      G.remoteGoes('shared'); G.m.move.run('out', 'Adding your gallery', 3 * GB, 14 * GB); G.power.count = 'all';
-    }, EMPTY = G => { G.m.files = { llm: [], image: [] }; G.m.engines = []; G.m.programs = []; for (const x of G.m.parts) Object.assign(x, { in: false, get: x.get || GB, keep: null }); G.power.on = false; G.m.storage.counted = null; G.m.countMs = 1e6; G.m.move.counting = true; }, BROKEN = G => { G.m.fails = { models: true }; G.m.down = ['parts', 'storage', 'updates', 'remote', 'health', 'health/engines', 'uninstall']; };
+      G.remoteGoes?.('shared'); G.m.move?.run('out', 'Adding your gallery', 3 * GB, 14 * GB); if (G.power) G.power.count = 'all';
+    }, EMPTY = G => { G.m.files = { llm: [], image: [] }; G.m.engines = []; G.m.programs = []; for (const x of G.m.parts) Object.assign(x, { in: false, get: x.get || GB, keep: null }); if (G.power) G.power.on = false; G.m.storage.counted = null; G.m.countMs = 1e6; if (G.m.move) G.m.move.counting = true; }, BROKEN = G => { G.m.fails = { models: true }; G.m.down = ['parts', 'storage', 'updates', 'remote', 'health', 'health/engines', 'uninstall']; };
     const armed = { models: ({ p }) => p.locator('.model .twice').first().click(), uninstall: ({ p }) => p.locator('#mg-uninstall .twice').click(), here: async ({ p }) => { if (!(await p.locator('.mg-lines').count())) await p.locator('#mg-health button').click(); } };
     await Promise.all([['wide', WIDE], ['phone', PHONE]].map(async ([name, dev]) => {
       const o = set => on({ set, look: { ...HINT, motion: 'off' } });
-      await part('busy, ' + name, dev, async t => { await t.until('all of it goes on', async () => await t.p.locator('.dl').count() === 4 && await t.p.locator('.rm-qr svg').count()); await wait(500); await tidy(t); await pictures(t, 'busy-' + name, true, armed); }, o(BUSY));
+      await part('busy, ' + name, dev, async t => { await t.until('all of it goes on', async () => await t.p.locator('.dl').count() === 4 && (!has('remote') || await t.p.locator('.rm-qr svg').count())); await wait(500); await tidy(t); await pictures(t, 'busy-' + name, true, armed); }, o(BUSY));
       await part('empty, ' + name, dev, async t => { await t.until('it says so', async () => /No models yet/.test(await t.text('#mg-models'))); await wait(500); await tidy(t); await pictures(t, 'empty-' + name); }, o(EMPTY));
-      await part('trouble, ' + name, dev, async t => { const say = t.p.locator('.trouble:visible'); await t.until('each part says so by itself', () => say.count().then(n => n === 7)); await wait(500); await tidy(t); await pictures(t, 'trouble-' + name); t.G.m.fails = {}; t.G.m.down = []; await t.p.locator('#mg-health button').click(); while (await say.count()) { const n = await say.count(); await say.first().locator('text=Try again').click(); if (!await t.until('Try again brings it', async () => await say.count() < n)) break; } await ready(t); }, o(BROKEN));
+      await part('trouble, ' + name, dev, async t => { const say = t.p.locator('.trouble:visible'); await t.until('each part says so by itself', () => say.count().then(n => n === 4 + ['updates', 'remote', 'uninstall'].filter(has).length)); await wait(500); await tidy(t); await pictures(t, 'trouble-' + name); t.G.m.fails = {}; t.G.m.down = []; await t.p.locator('#mg-health button').click(); while (await say.count()) { const n = await say.count(); await say.first().locator('text=Try again').click(); if (!await t.until('Try again brings it', async () => await say.count() < n)) break; } await ready(t); }, o(BROKEN));
     }));
   },
 };
