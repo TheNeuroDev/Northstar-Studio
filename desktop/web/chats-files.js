@@ -319,7 +319,8 @@ async function video(file, name, n, onStep) {
     if (!isFinite(v.duration) || v.duration <= 0) throw plain(`Couldn't find how long ${name} is.`);
     const frames = [], times = [];
     for (let i = 0; i < n; i++) {
-      onStep(`frame ${i + 1} of ${n}`); const t = v.duration * (i + .5) / n, there = once('seeked'); v.currentTime = t; await there;
+      onStep(`frame ${i + 1} of ${n}`); const t = v.duration * (i + .5) / n, there = once('seeked'), drawn = new Promise(ok => { const look = (_, m) => Math.abs(m.mediaTime - t) <= v.duration / n / 2 ? ok() : v.requestVideoFrameCallback(look); if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(look); else ok(); });
+      v.currentTime = t; await there; await Promise.race([drawn, new Promise(r => setTimeout(r, 400))]);   // on a busy computer the picture of the place before still stands there when it says that it is at this one
       frames.push(jpeg(v, v.videoWidth, v.videoHeight, 768, .82)); times.push(clock(t));
     }
     return { frames, times };
