@@ -24,10 +24,12 @@ impl Way {
         Some(Way { salt: B64.decode(v.get("salt")?.as_str()?).ok()?.try_into().ok()?, memory: n("memory", 8, 1 << 20)?, rounds: n("rounds", 1, 64)? })
     }
     pub fn write(&self) -> Value { json!({ "salt": B64.encode(self.salt), "memory": self.memory, "rounds": self.rounds }) }
-    pub fn work(&self, password: &str) -> Result<Root, String> {
+    pub fn work(&self, password: &str) -> Result<Root, String> { self.raw(password).map(Root) }
+    /// Argon2id and nothing more, as other programs make it: the key of an export (manage\lockbox.rs).
+    pub fn raw(&self, password: &str) -> Result<[u8; 32], String> {
         let mut r = [0u8; 32];
         openssl::kdf::argon2id(None, password.as_bytes(), &self.salt, None, None, self.rounds, 1, self.memory, &mut r).map_err(|e| e.to_string())?;
-        Ok(Root(r))
+        Ok(r)
     }
     /// A new one, as slow as this computer can do in about half a second. The tests take less.
     pub fn new() -> Result<Way, String> {

@@ -4,7 +4,7 @@
 import { el, icon, button } from 'kit';
 import { say } from 'say';
 import { live } from 'live';
-import { D, size, many, dot, come, leave, words, row, toggle, bar, copy, note, wrong, ask, post } from 'manage-kit';
+import { D, size, many, dot, come, leave, words, row, toggle, there, bar, copy, note, wrong, ask, post } from 'manage-kit';
 
 const TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>', FILE = '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/>', LOCK = '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/>';
 export const day = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
@@ -27,6 +27,13 @@ export const list = (title, l) => { const d = el('div', 'mv-list'), u = el('ul')
 export const acts = (...l) => { const d = el('div', 'mg-acts'); d.append(...l); return d; };
 export const card = (...l) => { const c = el('div', 'card pad'); c.append(...l); return c; };
 export const field = (label, type, o = {}) => { const l = el('label', 'mv-field'), i = el('input'); i.type = type; Object.assign(i, o); l.append(el('span', null, label), i); return { l, i }; };
+// A password that Northstar makes up: 16 letters and digits in groups of four, none that looks like another (no 0 and o, no 1, i and l). Each is
+// one of 31, all as likely: 79 bits, so nobody finds it by trying, not with every computer there is.
+export function password() {
+  const from = 'abcdefghjkmnpqrstuvwxyz23456789', got = [];
+  while (got.length < 16) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 248 && got.length < 16) got.push(from[b % 31]);   // 248 = 8 x 31
+  return got.join('').replace(/.{4}(?!$)/g, '$&-');
+}
 // The same letters, however a keyboard makes them: \u00e4 is one sign on Windows and can be two on a Mac.
 const word = i => i.value.normalize('NFC');
 
@@ -60,17 +67,19 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   /* ---------------- export ---------------- */
   function choose() {
     const kinds = el('div', 'card'), rows = new Map(), extra = el('div', 'card'), more = { models: el('div', 'mv-more'), code: el('div', 'mv-more') }, off = { models: new Set(), code: new Set() }, ticks = {}, sum = el('p', 'note'), left = el('div'), c = el('div', 'mg-body');
-    const first = field('Password', 'password', { autocomplete: 'new-password', maxLength: 200 }), second = field('The same password again', 'password', { autocomplete: 'new-password', maxLength: 200 }), pass = el('div', 'mv-pass');
-    pass.append(first.l, second.l, note('Write this password down. Nobody can recover it, Northstar can\'t either: without it the file can never be opened again.'));
-    const locks = el('div', 'card'), hold = el('div'), lock = toggle('Protect the file with a password', 'Without one, whoever has the file can read your chats.', false, v => { if (v) { hold.append(pass); come(pass); first.i.focus(); } else { first.i.value = second.i.value = ''; leave(pass).then(() => { delete pass.leaving; pass.inert = false; pass.getAnimations().forEach(a => a.cancel()); }); } });
+    const first = field('Password, at least 12 characters', 'password', { autocomplete: 'new-password', maxLength: 200 }), second = field('The same password again', 'password', { autocomplete: 'new-password', maxLength: 200 }), pass = el('div', 'mv-pass');
+    // One that is made up shows, so that it can be written down. Changed by hand it is a password like any other.
+    const made = copy(''), risk = note('Anyone who gets this file can read it.'), make = button('btn', 'Make one for me', () => { const p = first.i.value = second.i.value = password(); made.set(p); there(made, true, () => how.after(made)); }), how = acts(make), own = () => there(made, false); first.i.oninput = second.i.oninput = own;
+    pass.append(first.l, second.l, how, note('Write this password down. Nobody can recover it, Northstar can\'t either: without it the file can never be opened again.'));
+    const locks = el('div', 'card'), hold = el('div'), lock = toggle('Protect the file with a password', 'Then it opens only with that password.', false, v => { words(risk, v ? '' : 'Anyone who gets this file can read it.'); if (v) { hold.append(pass); come(pass); first.i.focus(); } else { first.i.value = second.i.value = ''; own(); leave(pass).then(() => { delete pass.leaving; pass.inert = false; pass.getAnimations().forEach(a => a.cancel()); }); } });
     locks.append(lock, hold);
     const picked = k => ticks[k] && ticks[k].on() ? g[k].filter(x => !off[k].has(x.id)) : [], bytes = () => g.kinds.filter(k => !['models', 'code'].includes(k.key)).concat(picked('models'), picked('code')).reduce((n, k) => n + k.bytes, 0);
     const go = button('btn main', 'Export', () => press(go, async () => {
       const p = lock.getAttribute('aria-checked') === 'true' ? word(first.i) : '';
-      if (lock.getAttribute('aria-checked') === 'true') { if (!p) { first.i.focus(); return say('Type a password, or switch the protection off.', { kind: 'error' }); } if (p !== word(second.i)) { second.i.focus(); return say('The two passwords are not the same.', { kind: 'error' }); } }
-      await send('out', { models: picked('models').map(x => x.id), code: picked('code').map(x => x.id), password: p }); first.i.value = second.i.value = ''; await load();
+      if (lock.getAttribute('aria-checked') === 'true') { if (!p) { first.i.focus(); return say('Type a password, or switch the protection off.', { kind: 'error' }); } if ([...p].length < 12) { first.i.focus(); return say('A password for this file needs at least 12 characters. Northstar can make one for you.', { kind: 'error' }); } if (p !== word(second.i)) { second.i.focus(); return say('The two passwords are not the same.', { kind: 'error' }); } }
+      await send('out', { models: picked('models').map(x => x.id), code: picked('code').map(x => x.id), password: p }); first.i.value = second.i.value = ''; own(); await load();
     }), D.get);
-    c.append(kinds, el('b', 'mv-head', 'Also take along'), extra, locks, sum, acts(go), left);
+    c.append(kinds, el('b', 'mv-head', 'Also take along'), extra, locks, risk, sum, acts(go), left);
     function total() { const n = bytes(), to = (g.to || []).find(t => t.free > n) || (g.to || [])[0]; words(sum, !g.kinds ? '' : dot(`The file will be about ${size(n)}`, to && to.free < n ? `there is not enough room: ${size(to.free)} are free` : to && `it goes to ${to.path}`) + '.'); }
     const WHAT = { models: ['Models', 'They are big. The other PC can also download them again.'], code: ['Code projects', 'As they are, with keys that you keep in their files. Without folders that are made again, such as node_modules and .venv.'] };
     return { node: c, set() {
@@ -91,7 +100,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   function made() {
     const t = el('b', null, 'The file is ready.'), p = copy(''), n = el('small'), left = el('div'), show = button('btn', 'Show in folder', () => press(show, () => send('show'))), get = el('a', 'btn main'), ok = button('btn', 'Done', () => press(ok, close)), c = card(t, p, n, acts(get, show, ok), left); t.setAttribute('role', 'status');
     get.append(icon(D.get), el('span', null, 'Download it to this device')); get.href = '/api/v1/manage/move/file'; get.download = ''; get.hidden = here;
-    return { node: c, set(j) { show.hidden = !(g && g.show); p.set(j.path); words(n, dot(size(j.bytes), j.locked ? 'protected with your password' : 'without a password: keep it where only you can get at it')); if (!left.children.length && j.left && j.left.length) left.append(list('Not in the file', j.left)); } };
+    return { node: c, set(j) { show.hidden = !(g && g.show); p.set(j.path); words(n, dot(size(j.bytes), j.locked ? 'protected with your password' : 'without a password: anyone who gets it can read it')); if (!left.children.length && j.left && j.left.length) left.append(list('Not in the file', j.left)); } };
   }
 
   /* ---------------- import ---------------- */
