@@ -273,9 +273,34 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .inst-bar i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 4px; background: var(--grad); transition: width .6s; }
 .inst-bar.any i { width: 34%; animation: inst-any 1.7s ease-in-out infinite; }
 @keyframes inst-any { from { left: -34%; } to { left: 100%; } }
-.wc-inst { padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface-2); }
 .wc-check[data-inst="running"]::before { background: var(--rose); }
 .wc-check[data-inst="failed"]::before { background: var(--bad); }
 .wc-how.bad { color: var(--bad); }
+/* Activity at setup's top right: the new frame's button and ring. The list is always laid out and only fades, so nothing jumps. */
+.wc-head .act { position: relative; flex: none; }
+.act-btn { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--muted); }
+.act-btn:hover, .act.on .act-btn { color: var(--text); background: var(--surface-2); }
+.act-btn svg { grid-area: 1 / 1; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.act-i { width: 18px; height: 18px; }
+.act-btn .act-ring { width: 34px; height: 34px; stroke-width: 2.2; rotate: -90deg; }
+.act-ring circle { stroke: transparent; transition: stroke .3s, stroke-dasharray .6s; }
+.act-btn:is([data-state="fills"], [data-state="turns"]) { color: var(--text); }
+.act-btn:is([data-state="fills"], [data-state="turns"]) circle:first-child { stroke: var(--line-2); }
+.act-btn:is([data-state="fills"], [data-state="turns"]) .done { stroke: color-mix(in oklab, var(--rose), #fff 15%); }
+.act-btn[data-state="turns"] .act-ring { animation: act-turn 1.4s linear infinite; }
+.act-btn[data-state="wrong"] circle:first-child { stroke: var(--bad); }
+@keyframes act-turn { to { rotate: 270deg; } }
+.act-list { position: absolute; z-index: 2; top: calc(100% + 8px); right: 0; width: min(340px, calc(100vw - 76px)); max-height: min(60vh, 440px); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; border: 1px solid var(--line-2); border-radius: 16px; background: color-mix(in srgb, var(--panel) 96%, #fff); box-shadow: 0 18px 50px rgba(0,0,0,.5); text-align: left;
+  opacity: 0; visibility: hidden; transform: translateY(-6px) scale(.98); transform-origin: top right; transition: opacity .2s, transform .28s cubic-bezier(.16,.84,.3,1), visibility 0s .28s; }
+.act.on .act-list { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.act-list h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; font-size: 14px; font-weight: 600; }
+.act-list h3 span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.act-list p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.act-row b { display: block; font-size: 13.5px; font-weight: 550; overflow-wrap: anywhere; }
+.act-row small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; }
+.act-row small.bad { color: var(--bad); }
+.act-row .inst-bar { margin-top: 7px; }
+.act-row .btn { margin-top: 8px; }
+@media (max-width: 600px) { .wc-head { gap: 6px; } .wc-skip span { display: none; } .wc-steps button:not([aria-current]) { width: 15px; } .act-btn { width: 36px; height: 36px; } }
 @media (max-width: 640px) { #instBar { --inst-gap: var(--g1); } #instBar .inst-n { display: none; } }
-@media (prefers-reduced-motion: reduce) { .inst-star { animation: none; } .inst-bar.any i { animation-duration: 6s; } }
+@media (prefers-reduced-motion: reduce) { .inst-star { animation: none; } .inst-bar.any i { animation-duration: 6s; } .act-btn[data-state="turns"] .act-ring { animation-duration: 6s; } .act-list { transform: none; } }

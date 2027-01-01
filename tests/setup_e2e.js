@@ -135,7 +135,7 @@ function gateway(S) {
     ok(/Pick your features/.test(await page.textContent('#wcTitle')) && !sent('/gw/install').length, `${sz}: without Chat a jump ahead stops at the features first, and downloads nothing`);
     await page.click('.wc-foot button:has-text("Back")'); await next();
     ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-hw')), `${sz}: the PC check shows the hardware`);
-    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Tick what you want\. Nothing is downloaded until you press Next/.test(await page.textContent('.wc-note')) && !(await page.isVisible('.wc-inst')), `${sz}: the step reads as features to pick; nothing being installed shows no strip`);
+    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Tick what you want\. Nothing is downloaded until you press Next/.test(await page.textContent('.wc-note')) && await page.getAttribute('.act-btn', 'data-state') === 'rests', `${sz}: the step reads as features to pick; with nothing being installed Activity rests`);
     const modelLine = k => page.textContent(`[data-part="${k}"] .wc-model`);
     ok(/none yet\. You pick it in the next step/.test(await modelLine('llm')) && /none yet\. You pick them in Your Studio/.test(await modelLine('image')) && /Engine installed/.test(await page.textContent('[data-part="image"] .wc-tag')),
       `${sz}: an installed engine with no model says its model is not here yet, and where it comes from`);
@@ -180,13 +180,19 @@ function gateway(S) {
     S.install.parts = S.install.parts.filter(p => p.key !== 'llm'); S.install.parts.unshift({ key: 'llm', label: 'Chat', state: 'running', text: 'llama.cpp b12939', done: 430e6, total: 1000e6, error: '', again: 'page' }, { key: 'code', label: 'Code', state: 'running', text: 'trying to break out, to see that it holds', done: 0, total: 0, error: '', again: 'page' });
     S.install.parts.push({ key: 'clip', label: 'Clip', state: 'failed', text: '', done: 0, total: 0, error: 'The download was cut off.', again: 'page' });
     await page.waitForFunction(() => document.querySelector('[data-part="llm"][data-inst="running"]'));
-    ok(/llama\.cpp b12939 · 0\.4 of 1\.0 GB/.test(await page.textContent('[data-part="llm"]')) && (await page.getAttribute('[data-part="llm"] .inst-bar', 'aria-valuenow')) === '43' && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the part being installed shows what is downloaded and how far, and Chat can't be left out`);
-    ok(await page.$eval('[data-part="code"] .inst-bar', b => b.classList.contains('any') && !b.hasAttribute('aria-valuenow')) && !/%/.test(await page.textContent('[data-part="code"]')), `${sz}: no size known: the bar moves and no number is made up`);
-    ok(/Installing Chat/.test(await page.textContent('.wc-inst')) && /2 of 6 ready/.test(await page.textContent('.wc-inst')) && await page.isVisible('.wc-inst .inst-star'), `${sz}: the strip with the star says it on every step`);
+    // How far it is, is in Activity, at the top right of every step. Nothing moves in the middle of setup.
+    const actRow = k => page.locator('.act-row', { hasText: k });
+    ok(/Installing/.test(await page.textContent('[data-part="llm"] .wc-tag')) && !(await page.locator('.wc-body .inst-bar, .wc-card > .inst').count()) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the list only says that it is being installed: no bar in the middle of setup, and Chat can't be left out`);
+    ok(await page.$eval('.act-btn', b => { const r = b.getBoundingClientRect(), c = b.closest('.wc-card').getBoundingClientRect(); return b.dataset.state === 'fills' && c.right - r.right < 30 && r.top - c.top < 30; }) && /Chat 43%/.test(await page.getAttribute('.act-btn', 'aria-label')), `${sz}: Activity is at the top right, and its ring says how far it is`);
+    ok(!(await page.isVisible('.act-list')), `${sz}: its list doesn't open by itself`); await page.click('.act-btn'); await page.waitForTimeout(350);
+    ok(/llama\.cpp b12939 · 0\.4 of 1\.0 GB/.test(await actRow('Chat').textContent()) && await actRow('Chat').locator('.inst-bar').getAttribute('aria-valuenow') === '43', `${sz}: opened, it shows what is downloaded and how far`);
+    ok(await actRow('Code').locator('.inst-bar').evaluate(b => b.classList.contains('any') && !b.hasAttribute('aria-valuenow')) && !/%/.test(await actRow('Code').textContent()), `${sz}: no size known: the bar moves and no number is made up`);
+    ok(/2 of 6 features ready/.test(await page.textContent('.act-list')) && /Waiting/.test(await actRow('Voice').textContent()) && /cut off/.test(await actRow('Clip').textContent()) && await actRow('Clip').locator('button').count() === 1, `${sz}: with what waits, what failed and a way to try again`);
+    await shot('2-pc-activity');
     ok(/The download was cut off/.test(await page.textContent('[data-part="clip"]')), `${sz}: a part that failed says why`);
     await shot('2-pc-installing');
-    S.install.parts[0].done = 870e6; await page.waitForFunction(() => document.querySelector('[data-part="llm"] .inst-bar').getAttribute('aria-valuenow') === '87');
-    ok(true, `${sz}: it moves on by itself`);
+    S.install.parts[0].done = 870e6; await page.waitForFunction(() => document.querySelector('.act-list .inst-bar').getAttribute('aria-valuenow') === '87');
+    ok(true, `${sz}: it moves on by itself`); await page.keyboard.press('Escape'); await page.waitForTimeout(350); ok(!(await page.isVisible('.act-list')), `${sz}: Escape closes the list`);
     await page.click('[data-part="clip"] button:has-text("Try again")'); await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="clip"] .wc-tag').textContent));
     ok(sent('/gw/install').some(b => b.key === 'clip' && b.do === 'add'), `${sz}: Try again asks for it again`);
     await page.click('[data-part="voice"] button:has-text("Leave out")'); await page.waitForFunction(() => /Not installed/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
@@ -198,8 +204,8 @@ function gateway(S) {
     await page.evaluate(() => goView('studio', { passive: true }));
     await page.waitForTimeout(400); await page.click('#instBar .inst-x'); await page.waitForTimeout(700); ok(!(await page.isVisible('#instBar')) && !(await page.evaluate(() => document.querySelector('#top').classList.contains('has-inst'))), `${sz}: it can be hidden`);
     await page.evaluate(() => { document.querySelector('#welcome').hidden = false; document.querySelector('.shell').inert = true; });
-    S.install = null; S.chatIn = true; await page.waitForFunction(() => (!document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden) && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
-    ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: the strip goes, and it says so once`);
+    S.install = null; S.chatIn = true; await page.waitForFunction(() => document.querySelector('.act-btn').dataset.state === 'rests' && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
+    ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: Activity rests, and it says so once`);
     ok(/Chat and Code both need it/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
     ok(/Engine installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-tick').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not a tick`);
     await shot('2-pc');
@@ -414,6 +420,7 @@ function gateway(S) {
     await next(); await page.waitForTimeout(300);
     ok(/You're ready/.test(await page.textContent('#wcTitle')) && /Run setup again/.test(await page.textContent('.wc-body')) && !/Chat model/.test(await page.textContent('.wc-body')), `${sz}: the last step: You're ready, how to open it again, no model list`);
     ok(/Fresh-9B\.gguf is still downloading/.test(await page.textContent('.wc-body')), `${sz}: one line says a model is still downloading`);
+    await page.click('.act-btn'); await page.waitForTimeout(350); ok(/Fresh-9B/.test(await page.textContent('.act-list')) && /1 GB of 20 GB/.test(await page.textContent('.act-list')) && await page.getAttribute('.act-btn', 'data-state') === 'fills', `${sz}: a model being downloaded is in Activity too`); await page.click('#wcTitle'); await page.waitForTimeout(300); ok(!(await page.isVisible('.act-list')), `${sz}: a press beside the list closes it`);
     S.downloads = []; S.files = [{ path: 'Helper.gguf', bytes: 20 * GB, vision: false, used: ['Chat', 'Code'] }]; await page.waitForTimeout(2400);
     ok(!/downloading/.test(await page.textContent('.wc-body')), `${sz}: and it goes once the model is in`);
     await shot('5-ready'); await page.click('.wc-go'); await page.waitForTimeout(1200);

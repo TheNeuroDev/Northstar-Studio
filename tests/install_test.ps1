@@ -73,6 +73,15 @@ if ($env:OS -eq 'Windows_NT') {
     $r = & $ps @($fresh, '-Plan', '-Folder', $new)
     Check 'a fresh install downloads no part: every one waits for a tick, with its size' ($r.code -eq 0 -and $r.out -notmatch 'installed while' -and -not @('llm', 'image', 'voice', 'music', 'clip', 'cad', 'code' | Where-Object { $r.out -notmatch "$_\s+waits for a tick on the page \([\d.]+ GB\)" }).Count)
     if ($r.out -notmatch 'waits for') { $r.out }
+    # Over an older Northstar, or one whose removal was stopped half way: its features are there, and nobody has been through setup.
+    $was = Join-Path $env:TEMP "ns-was-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Force "$was\Engine\audio\voice\.venv\Scripts", "$was\Engine\audio\speech\.venv\Scripts", "$was\Engine\config" | Out-Null
+    'gateway.ps1', 'audio\voice\.venv\Scripts\python.exe', 'audio\speech\.venv\Scripts\python.exe' | ForEach-Object { [IO.File]::WriteAllText("$was\Engine\$_", '') }
+    $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'features of an older Northstar are left as they are until setup is finished: nothing is fetched before Next' ($r.code -eq 0 -and $r.out -match 'voice\s+already here: kept as it is' -and $r.out -notmatch 'while you use the page')
+    [IO.File]::WriteAllText("$was\Engine\config\northstar.json", '{ "setupDone": true }'); $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'with setup finished an update looks after them' ($r.out -match 'voice\s+checked again while you use the page'); if ($r.out -notmatch 'voice\s+checked') { $r.out }
+    Remove-Item -LiteralPath $was -Recurse -Force
     $r = & $ps @($fresh, '-Plan', '-Folder', $new, '-With', 'none')
     Check '-With none: no part is looked at' ($r.code -eq 0 -and $r.out -match 'llm\s+skipped' -and $r.out -match 'voice\s+skipped')
     $r = & $ps @($fresh, '-Plan', '-Folder', $new, '-With', 'chat,clip,code')

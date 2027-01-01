@@ -55,10 +55,10 @@ const Setup = (() => {
     const card = el('div', 'wc-card' + (drawn < 0 ? ' come' : '')), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body' + (drawn < 0 || step === drawn ? '' : ' come')), foot = el('div', 'wc-foot');   // .come: comes in, not on a redraw of the same step
     drawn = step;
     STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => go(i), ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); b.dataset.step = i; if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
-    head.append(dots, btn('Skip setup', () => askIcons() ? lastQuestion() : close(), 'wc-skip'));
+    const skip = btn('Skip', () => askIcons() ? lastQuestion() : close(), 'wc-skip'); skip.append(el('span', null, ' setup')); skip.setAttribute('aria-label', 'Skip setup');
+    head.append(dots, skip, Install.activity());   // what is being installed and downloaded: there, and nowhere in the middle
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
-    const inst = el('div', 'inst wc-inst'), s = Install.strip(true); inst.hidden = !s; if (s) inst.append(s);   // what is still being installed
-    card.append(head, body, inst, foot); box.replaceChildren(card);
+    card.append(head, body, foot); box.replaceChildren(card);
     STEPS[step][1](body, foot);
     if (step < STEPS.length - 1) { const next = btn(step ? 'Next' : 'Get started', () => go(step + 1), 'btn primary'); next.id = 'wcNext'; foot.append(next); }
     if (step === PC) sum();
@@ -158,24 +158,22 @@ const Setup = (() => {
     const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = false; r.dataset.part = c.key; r.dataset.inst = p.state;
     name.append(c.label, el('span', 'wc-tag', { running: 'Installing', waiting: 'Waiting', failed: 'Not installed' }[p.state]));
     head.append(name, acts); t.append(head, el('small', null, c.about));
-    if (p.state === 'running') t.append(el('small', 'wc-model', Install.how(p)), Install.bar(p));
     if (p.state === 'failed') t.append(el('small', 'wc-how bad', p.error), ...(p.again === 'line' ? [el('small', 'wc-how', 'Paste the install line from the Northstar GitHub page again: this part needs an administrator.')] : []));
     if (p.state === 'failed' && p.again === 'page') acts.append(btn('Try again', () => Install.act(c.key, 'add')));
     if (p.state !== 'running') { const b = btn('Leave out', () => Install.act(c.key, 'skip')); b.setAttribute('aria-label', 'Leave out ' + c.label); acts.append(b); }
     r.append(t); return r;
   }
-  // Once per status answer: the strip above the buttons, and on the features step the rows. A part that came in, was added or
+  // Once per status answer, on the features step: the rows. How far each is, is in Activity. A part that came in, was added or
   // left out changes what this computer has, so that is asked again. Not under someone's finger: a button that has the
   // focus or waits for its second tap is left alone.
-  let was = '';
+  let was = '', stale = false;
   document.addEventListener('northstar-install', async () => {
     if (box.hidden || !info) return;
-    const line = $('.wc-inst', box); if (line) { const s = Install.strip(true); line.hidden = !s; line.replaceChildren(...(s ? [s] : [])); }
     const now = JSON.stringify((S.st && S.st.install && S.st.install.parts || []).map(p => [p.key, p.state])), changed = was !== now; was = now;
     if (changed) { try { info = Object.assign(await req('/gw/setup'), { appName: info.appName }); } catch {} }
-    if (STEPS[step][1] !== pc || $('.wc-rm.armed', box)) return;
-    if (changed) { const at = box.scrollTop; draw(); box.scrollTop = at; sizes(); return; }
-    for (const p of (S.st && S.st.install && S.st.install.parts) || []) { const r = $(`.wc-check[data-part="${p.key}"]`, box), c = info.checks.find(x => x.key === p.key); if (r && c && p.state === 'running') r.replaceWith(partRow(c, p)); }
+    stale = stale || changed; if (!stale || STEPS[step][1] !== pc || $('.wc-rm.armed', box) || $('.act.on', box)) return;   // nor while Activity's list is open
+    stale = false;
+    const at = box.scrollTop; draw(); box.scrollTop = at; sizes();
   });
   function pc(body) {
     title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. Tick what you want. Nothing is downloaded until you press Next, and then it is installed while you go on.'); if (!again) store.set('setupAtPc', true);

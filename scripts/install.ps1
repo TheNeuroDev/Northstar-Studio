@@ -98,8 +98,10 @@ if (Test-Path -LiteralPath $Ts) {
 $haveCore = Test-Path -LiteralPath "$NsDir\gateway.ps1"
 $InstallRoot = $NsDir; $InstallDir = "$NsDir\install"   # the state of the Northstar that is updated, not of this repo folder
 # What to do with each part. 'skipped' (-With none), 'left out' (removed on the page), 'here' (kept), 'install', 'ask' (on the
-# page: a tick brings it). The setup scripts of voice, music, Clip and 3D CAD run again when an update changed them; Code's
+# page: a tick brings it), 'later' (from an older version, and setup was never finished here, so nobody has chosen anything
+# yet: used as it is, and brought up to date by the next update. Nothing is downloaded before Next in setup). The setup scripts of voice, music, Clip and 3D CAD run again when an update changed them; Code's
 # always, because its wall is checked again.
+$done = try { [bool]([IO.File]::ReadAllText("$NsDir\config\northstar.json") | ConvertFrom-Json).setupDone } catch { $false }
 $do = [ordered]@{}
 foreach ($k in $InstallParts.Keys) {
     $was = Get-InstallPart $k; $st = if ($was) { [string]$was['state'] } else { '' }
@@ -107,6 +109,7 @@ foreach ($k in $InstallParts.Keys) {
     $do[$k] = if ($With -contains 'none') { 'skipped' }
               elseif ($st -eq 'off' -and $With -notcontains $k) { 'left out' }
               elseif ($k -ne 'code' -and $here -and (($st -eq 'ok' -and [string]$was['by'] -eq (Get-InstallBy $k)) -or (-not $st -and $k -in 'llm', 'image', 'cad'))) { 'here' }
+              elseif ($here -and -not $st -and -not $done -and $k -ne 'code' -and $With -notcontains $k) { 'later' }   # Code: its wall is checked every time
               elseif ($here -or $With -contains $k -or $st -in 'waiting', 'running', 'failed') { 'install' }
               else { 'ask' }
 }
@@ -118,6 +121,7 @@ Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)
 Show 'core' "$(if ($haveCore) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
 foreach ($k in $do.Keys) {
     Show $k $(switch ($do[$k]) { 'skipped' { 'skipped' } 'left out' { 'removed on the page (a tick there brings it back)' } 'here' { 'already here: kept' }
+        'later' { 'already here: kept as it is until setup is finished' }
         'ask' { "waits for a tick on the page ($([math]::Round($InstallSizes[$k][0] / 1e9, 1)) GB)" }
         default { "$(if (Test-InstallPart $k) { 'checked again' } else { 'installed' }) while you use the page" } })
 }
@@ -141,6 +145,8 @@ if (-not $smi) { $stop += 'No NVIDIA driver found (nvidia-smi). Northstar''s eng
 $need = 5e9 + (Get-RoomFor @($do.Keys | Where-Object { $_ -eq 'llm' -or $do[$_] -eq 'install' }))
 if ($free -and $free -lt $need -and -not $haveCore) { $stop += "Only $([math]::Round($free / 1e9)) GB free on $drive. $(if (@($do.Values) -contains 'install') { 'What you asked for, Chat' } else { 'Chat' }) and a small model need about $([math]::Ceiling($need / 1e9)) GB." }
 foreach ($x in 'curl.exe', 'tar.exe') { if (-not (Get-Command $x -ErrorAction SilentlyContinue)) { $stop += "$x is missing (it comes with Windows 10 and 11)." } }
+# Removing takes minutes without a word: installing beside it would lose what it is about to delete.
+if (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '\\uninstall\.ps1' -and $_.CommandLine -notmatch '-Plan' }).Count) { $stop += 'Northstar is still being removed on this computer, which can take minutes. Wait until that window says "Northstar is removed", then paste the install line again.' }
 if (-not (Test-Path -LiteralPath "$Repo\desktop\gateway.ps1")) { $stop += "Run this from the Northstar repo folder: $Repo\desktop is missing." }
 if ($stop) { Tell ''; Tell 'Nothing changed:'; $stop | ForEach-Object { Tell "  - $_" }; Leave 1 }
 $log = Join-Path $env:TEMP "northstar-install-$(Get-Date -Format yyyyMMdd-HHmmss).log"

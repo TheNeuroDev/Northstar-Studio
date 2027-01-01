@@ -48,7 +48,7 @@ The install itself downloads only Northstar's own files (about 3 MB). Every feat
 PyTorch is large because it brings NVIDIA's libraries for the graphics card with it. Voice and Music each need another version of it. While Voice or Music is installed it needs about twice its room for a few minutes.
 
 ### While something is installed
-- **You can use the page.** The strip with the star says what is being downloaded and how far it is. Setup's *Your computer* step lists every part: **Leave out** what still waits.
+- **You can use the page.** The strip with the star says what is being downloaded and how far it is; in setup that is under Activity, at the top right. Setup's *Your computer* step lists every part: **Leave out** what still waits.
 - **Using something that isn't there yet** (a chat message, a picture) waits and starts by itself when its engine is in, as long as the page stays open. Models can be picked and downloaded meanwhile.
 - **Closing the terminal or the page, or restarting the computer** stops nothing for good: it goes on by itself, and a download goes on where it stopped. One exception: for an account without administrator rights, Code's part doesn't go on after a restart.
 - **Code needs an administrator** (it makes a Windows account for its agent). On an administrator's own Northstar a tick is enough. Otherwise tick it and paste the line again: it does what you ticked. The page says which of the two it is.
