@@ -17,7 +17,7 @@ const DAYS = { day: 'Every day', week: 'Every week', month: 'Every month' };
 export default { id: 'safe', title: 'Safety copy and recovery code', make(body, m, sec) {
   if (!m.info.own) { sec.show(false); return {}; }
   const here = m.info.here, none = gap(body, 'Your safety copies');
-  let g = null, p = null, job = null, on = false, busy = false, more = [], opening = null;
+  let g = null, p = null, job = null, on = false, busy = false, more = [], opening = null, heard = 0;   // heard: news of a running job, which is newer than an answer that was on its way
   let secret = null, step = '';   // the code, as long as its card is open
   const codes = el('div', 'mv-stage'), make = el('div', 'mv-stage'), back = el('div', 'mv-stage'), sc = stage(codes), sm = stage(make), sb = stage(back);
   const press = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { wrong(e); } b.disabled = false; };
@@ -144,14 +144,14 @@ export default { id: 'safe', title: 'Safety copy and recovery code', make(body, 
   async function places() { if (!here) { p = { places: [], need: 0 }; return; } p = await ask('safe/places', { ms: 60000 }); more = await Promise.all(more.map(x => send('place', { path: x.path }).catch(() => null))).then(l => l.filter(Boolean)); draw(); }
   async function load() {
     if (!on) return;
-    const was = job && job.state;
-    try { g = await ask('safe'); job = g.job; none.over(); draw(); } catch (e) { if (!g) none.fail(e, load); return; }
+    const was = job && job.state, n = heard;
+    try { g = await ask('safe'); if (n === heard) job = g.job; none.over(); draw(); } catch (e) { if (!g) none.fail(e, load); return; }
     if (!p || (was === 'running' && !(job && job.state === 'running'))) places().catch(e => { if (!p) { p = { places: [], need: 0 }; draw(); } console.error(e.message); });
   }
   return {
     show() { on = true; return load(); },
     // Another part of Northstar is opened: the code doesn't wait behind it.
     hide() { on = false; if (step) { forget(); codes.replaceChildren(); draw(); } if (opening) { opening = null; draw(); } p = null; },
-    live(kind) { if (kind !== 'manage' || !g) return; const j = live.manage && live.manage.safe || null, was = job && job.state; if (j && j.state === 'running') { job = { ...j }; if (!busy) draw(); } else if ((j && j.state) !== was || (j && j.do) !== (job && job.do)) { if (!busy) load(); } },
+    live(kind) { if (kind !== 'manage' || !g) return; const j = live.manage && live.manage.safe || null, was = job && job.state; if (j && j.state === 'running') { job = { ...j }; heard++; if (!busy) draw(); } else if ((j && j.state) !== was || (j && j.do) !== (job && job.do)) { if (!busy) load(); } },
   };
 } };
