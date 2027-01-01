@@ -333,12 +333,12 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
     /// What a release has, as scripts\release-list.ps1 makes it. A test may change any of it before it is published.
     struct Release { tag: String, exe: Vec<u8>, list: Value, by: usize, sign: Option<Vec<u8>>, leave_out: &'static str }
     const AT: &str = "TheNeuroDev/Northstar-Studio/releases/download";
-    /// `program`: what it brings as Northstar. `more`: for the stand-in (examples/release.rs).
-    fn release(tmp: &Path, tag: &str, program: &[u8], files: &[(&str, &str)], more: &Value) -> Release {
+    /// `program`: a script that it brings as Northstar. None: this very one. `more`: for the stand-in (examples/release.rs).
+    fn release(tmp: &Path, tag: &str, program: Option<&str>, files: &[(&str, &str)], more: &Value) -> Release {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let from = tmp.join(format!("files-{}", N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
         for (n, t) in [("gateway.ps1", "new"), ("gw/http.ps1", "new"), ("web/index.html", "<html>new window.NORTHSTAR_UI</html>"), ("web/added.js", "new"), ("fonts/a.txt", "a new kind of file"), ("config/made.example.json", "{}"), ("VERSION", "aaaaaaa")].iter().chain(files) { let p = from.join(n); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); }
-        script(&from, "northstar", ""); std::fs::write(from.join("northstar"), program).unwrap();
+        if let Some(t) = program { script(&from, "northstar", t); } else { std::fs::hard_link(env!("CARGO_BIN_EXE_northstar"), from.join("northstar")).or_else(|_| std::fs::copy(env!("CARGO_BIN_EXE_northstar"), from.join("northstar")).map(|_| ())).unwrap(); }
         let mut me = json!({ "says": format!("{} (aaaaaaa)", tag.trim_start_matches('v')), "from": from, "gone": { "web/old.js": sha(b"old") } });
         for (k, v) in more.as_object().unwrap() { me[k] = v.clone(); }
         let stand_in = std::env::current_exe().unwrap().ancestors().map(|d| d.join("examples/release")).find(|p| p.is_file()).expect("cargo build --example release");
@@ -353,14 +353,14 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         let l = [("northstar-windows-x64.exe", r.exe), ("release.json", list), ("release.json.sig", sign)].into_iter().filter(|(n, _)| *n != r.leave_out).map(|(n, b)| m.asset(&format!("{AT}/{}", r.tag), n, b)).collect();
         m.releases("TheNeuroDev/Northstar-Studio", &[(&r.tag, l)]);
     }
-    fn real() -> Vec<u8> { std::fs::read(env!("CARGO_BIN_EXE_northstar")).unwrap() }
 
     /// Northstar with a way to end and start it, as its scheduled task does. It was put in by a release before: its list is there. You have
     /// changed one of its files since, and it has one that the next version no longer has.
-    async fn own(die: &str) -> (Room, PathBuf) {
+    async fn own(die: &str) -> (Room, Tmp) {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let tmp = std::env::temp_dir().join(format!("ns-own-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
         std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = Tmp(tmp);
         let (stop, go) = (tmp.join("stop.sh").display().to_string(), tmp.join("start.sh").display().to_string());
         let mut m = room(&[("NORTHSTAR_TEST_STOP", &stop), ("NORTHSTAR_TEST_START", &go), ("NORTHSTAR_TEST_DIE", die), ("NORTHSTAR_TEST_WELL", "6"), ("NORTHSTAR_TEST_SIGNERS", &KEYS[0].1)]).await;
         let (root, pid) = (m.r.0.display().to_string(), tmp.join("pid").display().to_string());
@@ -380,6 +380,10 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         m.world("b100", &json!({ "version": "100" }), true);
         (m, tmp)
     }
+    /// Nothing of it runs or lies there afterwards, however the test ends.
+    struct Tmp(PathBuf);
+    impl std::ops::Deref for Tmp { type Target = Path; fn deref(&self) -> &Path { &self.0 } }
+    impl Drop for Tmp { fn drop(&mut self) { stop(self); let _ = std::fs::remove_dir_all(&self.0); } }
     fn stop(tmp: &Path) { let _ = Command::new("sh").arg(tmp.join("stop.sh")).status(); }
     fn read(m: &Room, f: &str) -> String { std::fs::read_to_string(m.r.0.join(f)).unwrap_or_default() }
     /// All of Northstar's own files and yours among them, with what is in them.
@@ -403,7 +407,7 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
     async fn northstar_renews_itself_and_the_version_before_can_be_had_back() {
         let (m, tmp) = own("").await;
         let before = state(&m);
-        publish(&m, release(&tmp, "v9.0.0", &real(), &[], &json!({})));
+        publish(&m, release(&tmp, "v9.0.0", None, &[], &json!({})));
         let v = m.check().await;
         assert_eq!((&v["items"][0]["offers"][0]["version"], &v["items"][0]["offers"][0]["tested"], &v["items"][0]["hold"]), (&json!("v9.0.0"), &json!(true), &json!("")), "{v:#}");
         assert_eq!(press(&m).await, 200);
@@ -429,13 +433,13 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         let before = state(&m);
         // It says its version and then doesn't run.
         let says = String::from_utf8(Command::new(env!("CARGO_BIN_EXE_northstar")).arg("version").output().unwrap().stdout).unwrap();
-        publish(&m, release(&tmp, "v9.0.0", format!("#!/bin/sh\n[ \"$1\" = version ] && echo '{}' && exit 0\nexit 1\n", says.trim()).as_bytes(), &[], &json!({})));
+        publish(&m, release(&tmp, "v9.0.0", Some(&format!("[ \"$1\" = version ] && echo '{}' && exit 0\nexit 1", says.trim())), &[], &json!({})));
         assert_eq!(press(&m).await, 200);
         let h = ended(&m, 1).await;
         assert!(h["how"] == "back" && h["why"] == "It didn't work here, so the version from before is back.", "{h}\n{}", m.log());
         assert_eq!(state(&m), before, "{}", m.log());
         // The next one works. What older versions had goes without a list too: the new one knows it.
-        publish(&m, release(&tmp, "v9.0.1", &real(), &[], &json!({})));
+        publish(&m, release(&tmp, "v9.0.1", None, &[], &json!({})));
         assert_eq!(press(&m).await, 200);
         let h = ended(&m, 2).await;
         stop(&tmp);
@@ -445,11 +449,11 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
     async fn a_release_that_is_not_right_changes_nothing() {
         let (m, tmp) = own("").await;
         let before = state(&m);
-        let one = |change: &dyn Fn(&mut Release)| { let mut r = release(&tmp, "v9.0.0", &real(), &[], &json!({})); change(&mut r); r };
+        let one = |change: &dyn Fn(&mut Release)| { let mut r = release(&tmp, "v9.0.0", None, &[], &json!({})); change(&mut r); r };
         let exe = format!("/github.com/{AT}/v9.0.0/northstar-windows-x64.exe");
         let signed = |v: &Value| sign(0, format!("{v:#}\n").as_bytes());
         // Not even offered: no release, or one from long ago.
-        for (what, r) in [("no signature", one(&|r| r.leave_out = "release.json.sig")), ("no list", one(&|r| r.leave_out = "release.json")), ("no program", one(&|r| r.leave_out = "northstar-windows-x64.exe")), ("an older one offered again", release(&tmp, "v0.9.0", &real(), &[], &json!({})))] {
+        for (what, r) in [("no signature", one(&|r| r.leave_out = "release.json.sig")), ("no list", one(&|r| r.leave_out = "release.json")), ("no program", one(&|r| r.leave_out = "northstar-windows-x64.exe")), ("an older one offered again", release(&tmp, "v0.9.0", None, &[], &json!({})))] {
             publish(&m, r);
             assert_eq!(press(&m).await, 409, "{what}");
             let i = m.item("northstar").await;
@@ -465,10 +469,10 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
             ("another key", "isn't signed with Northstar's key", one(&|r| r.by = 1)),
             ("the list of another version", "the one of another version", one(&|r| r.list["tag"] = json!("v8.0.0"))),
             ("a list from before this program was built", "isn't newer than the one that is here", one(&|r| r.list["date"] = json!("2020-01-01T00:00:00Z"))),
-            ("a program of another version", "says that it is another version", release(&tmp, "v9.0.0", &real(), &[], &json!({ "says": "8.0.0 (aaaaaaa)" }))),
-            ("a program of another commit", "says that it is another version", release(&tmp, "v9.0.0", &real(), &[], &json!({ "says": "9.0.0 (bbbbbbb)" }))),
-            ("one that can't place its files", "can't be used", release(&tmp, "v9.0.0", &real(), &[], &json!({ "fail": "made up trouble" }))),
-            ("one that wants a setting of yours", "can't be used", release(&tmp, "v9.0.0", &real(), &[("config/mine.json", "not yours")], &json!({ "any": true }))),
+            ("a program of another version", "says that it is another version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "8.0.0 (aaaaaaa)" }))),
+            ("a program of another commit", "says that it is another version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "9.0.0 (bbbbbbb)" }))),
+            ("one that can't place its files", "can't be used", release(&tmp, "v9.0.0", None, &[], &json!({ "fail": "made up trouble" }))),
+            ("one that wants a setting of yours", "can't be used", release(&tmp, "v9.0.0", None, &[("config/mine.json", "not yours")], &json!({ "any": true }))),
             ("a cut download", "connection dropped", one(&|_| {})),
         ] {
             publish(&m, r);
@@ -512,7 +516,7 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         for (step, how) in [("own-got", ""), ("own-staged", ""), ("own-copy", "failed"), ("own-placing", "back"), ("own-half", "back"), ("own-trying", "back"), ("own-good", "done"), ("own-tidy", "done")] {
             let (m, tmp) = own(step).await;
             let before = state(&m);
-            publish(&m, release(&tmp, "v9.0.0", &real(), &[], &json!({})));
+            publish(&m, release(&tmp, "v9.0.0", None, &[], &json!({})));
             m.check().await;
             m.does(json!({ "do": "update", "key": "northstar" })).await;
             let end = Instant::now() + Duration::from_secs(40);
