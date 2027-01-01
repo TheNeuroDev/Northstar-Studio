@@ -33,6 +33,15 @@ const PARTS = {
     }, { ...at, set: on(G => { G.m.own = G.m.here = false; }) });
   },
   async here() {
+    await part('this Northstar, icons', WIDE, async ({ p, G, ok, until, shot }) => {
+      const sw = n => p.locator(`#mg-icons [role="switch"]:has-text("${n}")`), on = async n => await sw(n).getAttribute('aria-checked') === 'true'; await until('the switches say what is there', async () => await sw('desktop').isVisible() && await on('desktop') && !(await on('Start menu')));
+      await sw('Start menu').click(); await until('one press makes one', async () => G.m.icons.start && G.m.icons.desktop && await on('Start menu')); await shot('here-icons');
+      G.m.icons.taken = true; await sw('desktop').click(); await until('the next takes one away, and it says which icon is whose', async () => !G.m.icons.desktop && !(await on('desktop')) && await p.locator('#mg-icons .note').isVisible());
+      G.m.noIcon = true; await sw('desktop').click(); await until('refused: the switch goes back', async () => !(await on('desktop')) && !(await sw('desktop').isDisabled())); ok('and nothing was made', !G.m.icons.desktop);
+    }, { ...at, set: on(), broken: true });
+    await part('this Northstar, no icons elsewhere', PHONE, async ({ p, ok, until }) => {
+      await until('it is there', () => p.locator('#mg-here #mg-health').isVisible()); await wait(600); ok('a phone has no say in the icons of the computer', !(await p.locator('#mg-icons').isVisible()));
+    }, { ...at, set: on(G => { G.m.here = false; }) });
     for (const [name, dev] of SETS) await part('this Northstar, ' + name, dev, async ({ p, G, ok, until, shot, text }) => {
       const H = '#mg-here ', health = () => text(H + '#mg-health'); await until('all is well, in one line', async () => /^Good$/m.test(await health())); ok('which one it is', /1\.0\.0-test/.test(await text(H)) && /TEST-PC/.test(await text(H)) && /abc1234/.test(await text(H)));
       const more = p.locator(H + '#mg-health button'); await more.click(); await until('what was looked at is behind a press', async () => /enough room/.test(await text(H + '.mg-lines')) && await more.getAttribute('aria-expanded') === 'true'); await shot(`here-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
