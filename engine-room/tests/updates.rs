@@ -342,7 +342,7 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         (m, tmp)
     }
     fn package(m: &Room, tag: &str, program: &[u8], more: &[(&str, &str)]) {
-        let name = format!("northstar-studio-{tag}");
+        let name = format!("northstar-update-{tag}");
         let files: Vec<(String, Vec<u8>)> = [("README.md", "not needed"), ("desktop/gateway.ps1", "new"), ("desktop/gw/http.ps1", "new"), ("desktop/web/index.html", "<html>new window.NORTHSTAR_UI</html>"), ("desktop/web/added.js", "new"), ("desktop/config/mine.json", "not mine"), ("desktop/VERSION", "abc1234")].iter().chain(more).map(|(n, b)| (format!("{name}/{n}"), b.as_bytes().to_vec())).chain([(format!("{name}/desktop/northstar"), program.to_vec())]).collect();
         let zip = zip::zip(&files.iter().map(|(n, b)| zip::one(n, b)).collect::<Vec<_>>());
         let at = format!("TheNeuroDev/Northstar-Studio/releases/download/{tag}");
