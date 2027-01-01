@@ -75,6 +75,16 @@ foreach ($f in 'scripts/install.ps1', 'Install.cmd', 'extra.txt') {
 }
 Paste "$more -Version v99.0.0"
 Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan')
+# GitHub's API answers only so many questions an hour for one internet address. Here it refuses every one of them.
+$srv = Start-Process powershell.exe '-NoProfile -Command "$s = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 8123; $s.Start(); while ($true) { $c = $s.AcceptTcpClient(); $t = $c.GetStream(); $b = New-Object byte[] 4096; [void]$t.Read($b, 0, 4096); $o = [Text.Encoding]::ASCII.GetBytes(\"HTTP/1.1 403 Forbidden`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}\"); $t.Write($o, 0, $o.Length); $c.Close() }"' -WindowStyle Hidden -PassThru; Start-Sleep 3
+$refused = $more.Replace('/get.ps1))', '/get.ps1).Replace(''https://api.github.com/'', ''http://127.0.0.1:8123/''))')
+Paste "$refused -Version $Commit -Plan"
+Check 'GitHub refuses to answer: the line goes on, and says what it could not compare' ($out -match "GitHub can't list this version's files right now, so they were not compared \($($Commit.Substring(0, 7))\)" -and $out -match 'Northstar install: plan' -and ((Get-Content "$setup\desktop\VERSION") -split ' ')[0] -and $Commit.StartsWith(((Get-Content "$setup\desktop\VERSION") -split ' ')[0]))
+Paste "$refused -Plan"
+Check 'and finds the newest version without it' ($out -match 'Northstar (main|v[\d.]+), from github\.com/' -and $out -match 'not compared \([0-9a-f]{7}\)' -and $out -match 'Northstar install: plan')
+Paste "$refused -Version v99.0.0"
+Check 'and still knows when there is no such version' ($out -match 'There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan')
+Stop-Process -Id $srv.Id -Force; Paste "$more -Version $Commit -Plan"   # back to what was there
 Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
 
 "== install, use it, go to another version (main) and back with the line"
@@ -165,7 +175,8 @@ $a = Ask '/gw/use' @{ engine = 'llm' }; Check 'Chat says that it isn''t added ye
 # whole file in a second or two, so it is cut as soon as the file on the disk grows.
 $null = New-NetFirewallRule -DisplayName 'ns-cut' -Direction Outbound -Program "$env:SystemRoot\System32\curl.exe" -Action Block -Enabled False
 function Grown { foreach ($f in [IO.Directory]::GetFiles("$eng\install\download")) { try { $o = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete'); try { if ($o.Length -gt 2MB) { return $true } } finally { $o.Dispose() } } catch {} }; return $false }
-# Next, with Chat ticked.
+# Next, with Chat ticked. GitHub's API can't be asked, so the known version is taken: this is the one that gets tried here.
+$hosts = "$env:SystemRoot\System32\drivers\etc\hosts"; $hostsWas = [IO.File]::ReadAllText($hosts); [IO.File]::WriteAllText($hosts, "$hostsWas`r`n127.0.0.1 api.github.com`r`n"); Clear-DnsClientCache
 $a = Ask '/gw/install' @{ key = 'llm'; do = 'add' }; $u = Ask '/gw/use' @{ engine = 'llm' }
 $mid = $false; $w = [Diagnostics.Stopwatch]::StartNew(); while (-not $mid -and $w.Elapsed.TotalSeconds -lt 120) { if (Test-Path "$eng\install\download") { $mid = Grown }; if (-not $mid) { Start-Sleep -Milliseconds 20 } }
 Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled True; $x = St 'llm'; "    cut at: $($x | ConvertTo-Json -Compress)"
@@ -197,6 +208,8 @@ $all = Wait-For { (St 'llm').state -in 'ok', 'failed' -and (St 'code').state -in
 Check 'after a restart both go on by themselves, to the end' ($all -and (St 'llm').state -eq 'ok' -and (St 'code').state -eq 'ok')
 if ((St 'code').state -ne 'ok') { Get-Content "$eng\logs\install-code.log" -Tail 60 }
 if ((St 'llm').state -ne 'ok') { Get-Content "$eng\logs\install-parts.log" -Tail 40 }
+[IO.File]::WriteAllText($hosts, $hostsWas); Clear-DnsClientCache
+Check 'GitHub didn''t say which is the newest: it was told, and the version in the list was taken' ((Get-Content -Raw "$eng\logs\install-parts.log") -match 'llama\.cpp: no answer from GitHub .*The known version is used: b\d+')
 Check 'Chat''s engine is there and complete' ((Test-Path "$eng\llama.cpp\llama-server.exe") -and (Test-Path "$eng\llama.cpp\cublas64*.dll") -and -not @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue).Count)
 Check 'Code''s wall held' ((Get-Content -Raw "$eng\logs\install-code.log") -match 'RESULT PASS')
 Check 'the gateway was not restarted by any of it' ($g1 -and (Alive).pid -eq $g1)

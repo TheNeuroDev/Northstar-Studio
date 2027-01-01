@@ -33,12 +33,25 @@ Check 'no Windows build in the latest release: the newest release that has one, 
 $pages.latest = [pscustomobject]@{ tag_name = 'b9'; assets = @($llama) }
 Check 'the latest release has it: that one' ((Find-Release 'x/y' $L.main).rel.tag_name -eq 'b9')
 Check 'no release has it: nothing' (-not (Find-Release 'x/y' '^nope$'))
+# GitHub doesn't say which is the newest: the version the tests install is taken, and it is told.
+$v = Get-EngineRelease $L; Check 'GitHub says which is the newest: that one' ($v.rel.tag_name -eq 'b9' -and -not $v.known)
+function Get-Json($url) { throw 'no answer from GitHub (curl 22): The requested URL returned error: 403' }
+$v = Get-EngineRelease $L; $r = Select-ReleaseAsset $v.rel.assets $L.runtime
+Check 'GitHub refuses to say it: the known version, with where its files are, how big they are and their SHA-256' ($v.known -and $v.rel.tag_name -eq $L.known.tag -and -not @($v.main, $r | Where-Object { $_.size -lt 1e7 -or $_.digest -notmatch '^sha256:[0-9a-f]{64}$' -or $_.browser_download_url -ne "https://github.com/ggml-org/llama.cpp/releases/download/$($L.known.tag)/$($_.name)" }).Count); "    $($v.main.name), $($r.name)"
 # stable-diffusion.cpp is pinned: newer releases dropped the calls Northstar loads a picked model and upscales with.
-function Get-Json($url) { $script:Got = $url; return [pscustomobject]@{ tag_name = $S.tag; assets = @($sd) } }
-$f = Find-Release $S.repo $S.main $S.tag
-Check "stable-diffusion.cpp: the release Northstar works with, not the newest ($($S.tag))" ($S.tag -and $Got -like "*/leejet/stable-diffusion.cpp/releases/tags/$($S.tag)" -and $f.rel.tag_name -eq $S.tag -and $f.main.name -eq 'sd-master-2f88688-bin-win-cuda12-x64.zip')
-Check 'docs\INSTALL.md names the same release' ([IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains([string]$S.tag))
-Check 'llama.cpp: no pin, the newest' (-not $L.tag)
+$v = Get-EngineRelease $S
+Check "stable-diffusion.cpp: always the release Northstar works with, without asking ($($v.rel.tag_name))" (-not $v.known -and $v.rel.tag_name -eq $S.known.tag -and $v.main.size -gt 1e7 -and (Select-ReleaseAsset $v.rel.assets $S.runtime).size -gt 1e7)
+Check 'docs\INSTALL.md names the same release' ([IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains([string]$S.known.tag))
+# The real question, to a server that refuses as GitHub does: 429 with "come back in an hour" must not hold the install up.
+if ($env:OS -eq 'Windows_NT') {
+    . ([scriptblock]::Create([Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'desktop\tools\install-parts.ps1'), [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-Json' }, $true).Extent.Text))
+    foreach ($no in '403 Forbidden', '429 Too Many Requests') {
+        $srv = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $srv.Start(); $port = $srv.LocalEndpoint.Port
+        $ps0 = [PowerShell]::Create().AddScript({ param($srv, $no) while ($true) { try { $c = $srv.AcceptTcpClient(); $st = $c.GetStream(); $b = New-Object byte[] 4096; [void]$st.Read($b, 0, 4096); $o = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $no`r`nRetry-After: 3600`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}"); $st.Write($o, 0, $o.Length); $c.Close() } catch { return } } }).AddArgument($srv).AddArgument($no)
+        $null = $ps0.BeginInvoke(); $w = [Diagnostics.Stopwatch]::StartNew(); $said = try { Get-Json "http://127.0.0.1:$port/x"; '' } catch { "$($_.Exception.Message)" }; $srv.Stop()
+        Check "refused with $($no): known after $([int]$w.Elapsed.TotalSeconds) s, not in an hour" ($said -match 'no answer from GitHub' -and $w.Elapsed.TotalSeconds -lt 45)
+    }
+}
 
 # The page opens on a gateway that has its rights already and is started once; -GatewayAsAdmin keeps admin.
 $src = [IO.File]::ReadAllText($inst)

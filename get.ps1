@@ -9,6 +9,8 @@
 # run put there, nothing else) and runs Install.cmd from it. That asks Windows for permission, puts in what Northstar's page
 # needs and opens it, which takes seconds; then this window closes. Everything else is installed while you use the page.
 # The bar moves with what has really arrived and been checked, never with a clock.
+# GitHub answers only so many questions an hour for everyone behind one internet address. When it refuses, this goes on with
+# what GitHub serves without such a limit: the same download, without the comparison with its list. It says so.
 # What the check is worth: docs\INSTALL.md. It needs no Git, and it changes no Windows setting.
 # It uses .NET instead of Expand-Archive and Get-FileHash, which Windows PowerShell can't load where scripts are switched
 # off (the normal setting of a new Windows). Everything is inside a function, so half a download runs nothing.
@@ -24,6 +26,12 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         [void]$s.TransformBlock($h, 0, $h.Length, $h, 0); [void]$s.TransformFinalBlock($b, 0, $b.Length)
         return [BitConverter]::ToString($s.Hash).Replace('-', '').ToLower()
     }
+    $gh = @{ no = $false }   # $true once it refused: it isn't asked again
+    # An answer of GitHub's API, or nothing when it refuses or can't answer now. "There is no such thing" (404) is an answer.
+    function Ask([string]$url) {
+        if ($gh.no) { return $null }
+        try { return Invoke-RestMethod $url -TimeoutSec 20 } catch { $c = [int]$_.Exception.Response.StatusCode; if ($c -in 0, 403, 429 -or $c -ge 500) { $gh.no = $true; return $null }; throw }
+    }
     # One line that is written over, and gone when its work is done. (The same two are in scripts\start-install.ps1.)
     function Get-Bar([double]$part, [string]$text) { $n = [int][Math]::Floor(24 * [Math]::Max(0.0, [Math]::Min(1.0, $part))); return '[' + ([string][char]0x2588 * $n) + ([string][char]0x2591 * (24 - $n)) + "] $text" }
     function Show-Bar([string]$t) { if ($Host.Name -ne 'ConsoleHost' -or [Console]::IsOutputRedirected) { return }; $w = [Math]::Max(20, [Math]::Min(110, [Console]::WindowWidth - 1)); if ($t.Length -gt $w) { $t = $t.Substring(0, $w) }; Write-Host ("`r" + $t.PadRight($w) + $(if (-not $t) { "`r" })) -NoNewline }
@@ -34,25 +42,36 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         # Which version: the newest release. No release yet (404) means main; any other trouble stops here.
         $name = $Version
         if (-not $name) {
-            try { $name = [string](Invoke-RestMethod "$api/releases/latest").tag_name }
+            try { $name = [string](Ask "$api/releases/latest").tag_name }
             catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; $name = 'main' }
+            if (-not $name) {   # no answer: the releases page leads to the newest one's own address, or to itself when there is none
+                $q = [Net.WebRequest]::Create("https://github.com/$repo/releases/latest"); $q.Method = 'HEAD'; $q.AllowAutoRedirect = $false
+                $a = $q.GetResponse(); $to = [string]$a.Headers['Location']; $a.Dispose()
+                $name = if ($to -match '/releases/tag/([^/?#]+)$') { [uri]::UnescapeDataString($Matches[1]) } else { 'main' }
+            }
         }
-        try { $sha = [string]@(Invoke-RestMethod "$api/commits?sha=$([uri]::EscapeDataString($name))&per_page=1")[0].sha }
-        catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; throw "There is no version `"$name`" of Northstar." }
-        if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'GitHub gave no answer that makes sense.' }
+        $none = "There is no version `"$name`" of Northstar."
+        try { $sha = [string]@(Ask "$api/commits?sha=$([uri]::EscapeDataString($name))&per_page=1")[0].sha }
+        catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; throw $none }
+        if ($sha -and $sha -notmatch '^[0-9a-f]{40}$') { throw 'GitHub gave no answer that makes sense.' }
 
         Show-Bar ''
         Write-Host ''
-        Write-Host "Northstar $name ($($sha.Substring(0, 7))), from github.com/$repo"
+        Write-Host "Northstar $name$(if ($sha) { " ($($sha.Substring(0, 7)))" }), from github.com/$repo"
         Show-Bar (Get-Bar 0 'Downloading')
         foreach ($d in $new, $old) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
         [void][IO.Directory]::CreateDirectory($new)
-        $list = Invoke-RestMethod "$api/git/trees/$sha`?recursive=1"
-        $want = @($list.tree | Where-Object { $_.type -eq 'blob' })
+        $list = if ($sha) { Ask "$api/git/trees/$sha`?recursive=1" } else { $null }
+        $want = @(if ($list) { $list.tree | Where-Object { $_.type -eq 'blob' } })
         # GitHub doesn't say how big the packed file is: about 45% of what it lists.
-        $size = 0.45 * ($want | Measure-Object size -Sum).Sum; $at = 0; $buf = New-Object byte[] 65536
-        $web = [Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse(); $in = $web.GetResponseStream(); $out = [IO.File]::Create("$new\northstar.zip")
+        $size = if ($want) { 0.45 * ($want | Measure-Object size -Sum).Sum } else { 2.4e6 }; $at = 0; $buf = New-Object byte[] 65536
+        try { $web = [Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$(if ($sha) { $sha } else { $name })").GetResponse() }
+        catch { if ([int]$_.Exception.GetBaseException().Response.StatusCode -eq 404) { throw $none }; throw }
+        $in = $web.GetResponseStream(); $out = [IO.File]::Create("$new\northstar.zip")
         try { while ($n = $in.Read($buf, 0, $buf.Length)) { $out.Write($buf, 0, $n); $at += $n; Show-Bar (Get-Bar (0.7 * [Math]::Min(1.0, $at / [Math]::Max(1.0, $size))) ('Downloading: {0:0.0} MB' -f ($at / 1e6))) } } finally { $out.Dispose(); $web.Dispose() }
+        # GitHub writes the commit at the end of the file.
+        $b = [IO.File]::ReadAllBytes("$new\northstar.zip"); $id = [Text.Encoding]::ASCII.GetString($b, [Math]::Max(0, $b.Length - 40), [Math]::Min(40, $b.Length))
+        if ($id -notmatch '^[0-9a-f]{40}$' -or ($sha -and $id -ne $sha)) { throw 'The download did not arrive whole, or is another version, so it was thrown away. Try again.' }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory("$new\northstar.zip", "$new\files")
         $got = @([IO.Directory]::GetDirectories("$new\files"))[0]
@@ -70,11 +89,12 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
             if ((Get-BlobId $latin.GetBytes($latin.GetString($b).Replace("`r`n", "`n"))) -eq $f.sha) { continue }   # .cmd files are packed with Windows line endings
             $f.path
         })
-        if ($list.truncated -or -not $want.Count -or $wrong.Count -or @([IO.Directory]::GetFiles($got, '*', 'AllDirectories')).Count -ne $want.Count) {
+        if ($list -and ($list.truncated -or -not $want.Count -or $wrong.Count -or @([IO.Directory]::GetFiles($got, '*', 'AllDirectories')).Count -ne $want.Count)) {
             throw "The download is not what GitHub lists for this version$(if ($wrong.Count) { " ($($wrong[0]))" }), so it was thrown away. Try again."
         }
         Show-Bar ''
-        Write-Host "All $($want.Count) files match GitHub's list for this version."
+        if ($list) { Write-Host "All $($want.Count) files match GitHub's list for this version." }
+        else { Write-Host "GitHub can't list this version's files right now, so they were not compared ($($id.Substring(0, 7)))." }
 
         if (Test-Path -LiteralPath $dir) {
             try { [IO.Directory]::Move($dir, $old) } catch { throw "$dir is in use. Close the other Northstar installer window and try again." }
