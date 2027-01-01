@@ -1,9 +1,9 @@
 // Manage, as a section of the frame: what Northstar can do on this computer, your models, the room they take, and Northstar itself. One
 // page with large headings, nothing folded away. This file lays the sections out; each is a file of its own (manage-*.js), and one that
 // fails says so in its place and leaves the others alone. Program: engine-room\src\manage\. Map: AGENTS.md "Code map".
-import { $, el, button } from 'kit';
+import { $, el, button, wait } from 'kit';
 import { live } from 'live';
-import { ask } from 'manage-kit';
+import { ask, leave, reveal } from 'manage-kit';
 
 // In the order of the page. One line each.
 const ALL = [
@@ -15,37 +15,50 @@ const ALL = [
 ];
 
 export default async function make(box, { go, today }) {
-  $('#manageCss').media = 'all';
-  const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Parts of Manage'); inner.append(index, page); box.append(inner);
-  let at = '';   // which section the way through marks. Named before the sections are made: they may hide themselves at once
+  const css = $('#manageCss'), all = ALL.map(get => get().then(f => [f.default].flat(), e => { console.error(e); return null; }));   // asked for at once, not one after the other
+  css.media = 'all'; if (!css.sheet) await Promise.race([new Promise(ok => { css.onload = ok; }), wait(2000)]);
+  const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Parts of Manage'); inner.append(index, page);
   const m = { go, today, info: await ask('/api/v1/manage'), parts: [], jump };
-  for (const get of ALL) {
-    let l; try { l = [(await get()).default].flat(); } catch (e) { console.error(e); l = [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A part of this page didn\'t open. Reload the page to try again.')) }]; }
-    for (const s of l) {
-      const sec = el('section', 'mg-sec'), h = el('h2', null, s.title), body = el('div', 'mg-body'); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body); page.append(sec);
-      const p = { ...s, sec, now: null }; m.parts.push(p);
-      try { p.now = s.make(body, m, { show(is) { sec.hidden = !is; draw(); } }) || {}; } catch (e) { console.error(e); body.append(el('p', 'note', 'This part didn\'t open. Reload the page to try again.')); p.now = {}; }
-    }
+  for (const get of all) for (const s of await get || [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A part of this page didn\'t open. Reload the page to try again.')) }]) {
+    const sec = el('section', 'mg-sec'), h = el('h2', null, s.title), body = el('div', 'mg-body'), way = button('', s.title, () => jump(s.id)); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body); way.dataset.k = s.id;
+    const p = { ...s, sec, way, on: true, now: null }, end = m.parts.find(p => p.id === 'advanced'); page.insertBefore(sec, end ? end.sec : null); index.insertBefore(way, end ? end.way : null); m.parts.splice(end ? m.parts.indexOf(end) : m.parts.length, 0, p); way.hidden = !s.title;
+    try { p.now = s.make(body, m, { show: is => show(p, is) }) || {}; } catch (e) { console.error(e); body.append(el('p', 'note', 'This part didn\'t open. Reload the page to try again.')); p.now = {}; }
   }
-  // The way through a long page, on wide windows only.
-  function draw() {
-    const l = m.parts.filter(p => !p.sec.hidden && p.title);
-    index.replaceChildren(...l.map(p => { const b = button('', p.title, () => jump(p.id)); b.dataset.k = p.id; return b; })); mark(at, true);
+  // A section comes and goes as a whole. Downloads keep their place in the way through, or it would move under the mouse when one starts.
+  function show(p, is) {
+    if (is === p.on) return; p.on = is; if (p.id === 'downloads') p.way.style.visibility = is ? '' : 'hidden'; else p.way.hidden = !is;
+    if (is) { p.sec.leaving = null; p.sec.inert = false; for (const a of p.sec.getAnimations()) a.cancel(); reveal(p.sec); } else leave(p.sec, () => { p.sec.hidden = true; });
+    mark();
   }
-  function mark(k, anew) { if (k === at && !anew) return; at = k; for (const b of index.children) if (b.dataset.k === k) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
-  box.addEventListener('scroll', () => { const y = box.getBoundingClientRect().top + 96; let k = ''; for (const p of m.parts) if (!p.sec.hidden && p.title && p.sec.getBoundingClientRect().top <= y) k = p.id; if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) k = m.parts.filter(p => !p.sec.hidden && p.title).at(-1)?.id || k; mark(k); }, { passive: true });
-  function jump(id) { const p = m.parts.find(p => p.id === id); if (!p) return; p.sec.scrollIntoView({ block: 'start', behavior: document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' }); $('h2', p.sec).focus({ preventScroll: true }); }
-  draw(); mark(m.parts.find(p => !p.sec.hidden && p.title)?.id || '');
+
+  /* ---------------- where you are ---------------- */
+  const shown = () => m.parts.filter(p => p.on && p.title), top = n => n.getBoundingClientRect().top;
+  function mark() {
+    const l = shown(), y = top(box) + 96, end = box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4, k = ((end ? l.at(-1) : l.filter(p => top(p.sec) <= y).at(-1)) || l[0] || {}).id;
+    for (const p of m.parts) if (p.id === k) p.way.setAttribute('aria-current', 'true'); else p.way.removeAttribute('aria-current');
+  }
+  // What you point at, have chosen or read stays where it is when news opens or closes a row above it: the page moves by as much. (What
+  // browsers do for this by themselves ends at the top of the page, and an iPhone doesn't do it at all.) aim: where a jump goes meanwhile.
+  let over = null, held = null, y = 0, aim = 0;
+  const seen = n => { if (!n || !page.contains(n) || !n.checkVisibility()) return false; const r = n.getBoundingClientRect(), b = box.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; };
+  function hold() { if (box.hidden) return; const b = box.getBoundingClientRect(), n = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); if (n !== held || n && Math.abs(top(n) - y) >= 1) { held = n; y = n ? top(n) : 0; } }
+  box.style.overflowAnchor = 'none';
+  new ResizeObserver(() => { if (box.hidden) return; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(top(held) - y) >= .5) box.scrollTop += top(held) - y; hold(); mark(); }).observe(page);
+  box.addEventListener('scroll', () => { hold(); mark(); }, { passive: true });
+  page.addEventListener('pointerover', e => { over = e.pointerType === 'mouse' ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', hold);
+  const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
+  function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(); }, 900); to(p, now); $('h2', p.sec).focus({ preventScroll: true }); }
 
   // What goes on, as it happens. Only while this section shows.
-  let off = null;
-  const tell = kind => { for (const p of m.parts) try { p.now.live?.(kind); } catch (e) { console.error(e); } };
+  let off = null, here = false;
+  const each = f => m.parts.map(p => { try { return f(p.now); } catch (e) { console.error(e); return null; } });
   return {
-    show(o = {}) {
-      off = off || live.on(kind => tell(kind));
-      for (const p of m.parts) try { p.now.show?.(o); } catch (e) { console.error(e); }
-      if (o.at) requestAnimationFrame(() => jump(o.at));
+    async show(o = {}) {
+      off = off || live.on(kind => each(n => n.live?.(kind))); const first = !here, got = Promise.all(each(n => n.show?.(o))); here = true;
+      // The first time all of it comes together, unless your computer takes long to look: then the rest opens where it belongs.
+      if (first) { await Promise.race([got, wait(250)]); box.append(inner); mark(); hold(); }
+      if (o.at) requestAnimationFrame(() => jump(o.at, first));
     },
-    hide() { off?.(); off = null; for (const p of m.parts) p.now.hide?.(); },
+    hide() { off?.(); off = null; each(n => n.hide?.()); },
   };
 }
