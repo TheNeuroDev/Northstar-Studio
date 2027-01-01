@@ -3,11 +3,14 @@
 //!
 //!   northstar serve --root C:\Northstar\Engine               on 127.0.0.1:1240, with the gateway behind it on 1241
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
+//!   northstar install [--plan] --root ...                unpacks Northstar's own files, which the program carries, into that folder,
+//!                                                        and removes what an older version left and this one no longer has
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
 mod files;
 mod gateway;
+mod install;
 mod log;
 mod page;
 mod pass;
@@ -112,7 +115,7 @@ impl Door {
 struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32> }
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs>] [--parent <process>]\n       northstar version".into()) }
+    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs>] [--parent <process>]\n       northstar install [--plan] --root <Northstar's Engine folder>\n       northstar version".into()) }
     let (mut root, mut port, mut beside, mut parent) = (None, 1240, None, None);
     while let Some(k) = a.next() {
         let v = a.next().ok_or_else(|| format!("{k} needs a value"))?;
@@ -123,6 +126,7 @@ fn args() -> Result<Args, String> {
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("install") { return install::command(); }
     let a = match args() { Ok(a) => a, Err(m) => { println!("{m}"); return if m.starts_with("northstar ") { ExitCode::SUCCESS } else { ExitCode::from(2) }; } };
     log::start(&a.root);
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };
