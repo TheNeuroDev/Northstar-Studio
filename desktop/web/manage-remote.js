@@ -37,7 +37,7 @@ export default { id: 'remote', title: 'Remote connection', make(body, m, sec) {
       const s = step[n], to = i === at ? key : ''; s.li.dataset.is = i < at ? 'done' : i === at ? 'now' : 'later'; if (i === at) s.li.setAttribute('aria-current', 'step'); else s.li.removeAttribute('aria-current');
       s.done.textContent = i < at ? 'Done' : '';
       if (s.is === to) return; s.is = to; const old = [...s.box.children], had = s.box.contains(document.activeElement);
-      Promise.all(old.map(leave)).then(() => { if (s.is !== to || !to) return; const d = el('div', 'rm-in'); d.append(...nodes()); s.box.append(d); come(d); if (had || lost()) (d.querySelector('button, a') || s.li).focus({ preventScroll: true }); });
+      Promise.all(old.map(n => leave(n))).then(() => { if (s.is !== to || !to) return; const d = el('div', 'rm-in'); d.append(...nodes()); s.box.append(d); come(d); if (had || lost()) (d.querySelector('button, a') || s.li).focus({ preventScroll: true }); });
     });
   }
   const acts = (...l) => { const d = el('div', 'mg-acts'); d.append(...l); return d; };
