@@ -76,6 +76,7 @@ fn send(w: &mut TcpStream, code: u16, v: &Value) -> std::io::Result<()> { let b 
 fn talk(me: &Me, w: &mut TcpStream, ask: &Value) -> std::io::Result<()> {
     *me.talks.lock().unwrap() += 1;
     me.note("answers");
+    if let Some(t) = me.set("blurts").as_str() { println!("srv: unparsed output: {t}\nValueError: {t}"); eprintln!("{t}"); }   // as real engines do
     let (n, each) = (me.ms("words", 5), me.ms("word_ms", 20));
     if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": "a title" } }] })); }
     write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")?;
