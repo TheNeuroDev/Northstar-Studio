@@ -94,6 +94,10 @@ mod win {
         None
     }
 
+    fn flag(name: &str) -> bool {
+        std::env::args().skip(1).any(|a| a == name)
+    }
+
     // ---------------------------------------------------------------- the made-up front door
 
     const PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Northstar</title>
@@ -390,6 +394,7 @@ go();
 
     struct Plan {
         hard: bool,
+        no_windows: bool,
         origin: String,
         home: String,
         env: Option<ICoreWebView2Environment>,
@@ -399,13 +404,14 @@ go();
     /// The settings every window of the try gets, first or second.
     fn dressed<'a>(builder: WebViewBuilder<'a>, plan: &Plan) -> WebViewBuilder<'a> {
         let (inside, inside_too) = (plan.origin.clone(), plan.origin.clone());
-        let (hard, opener) = (plan.hard, plan.opener.clone());
+        let (hard, no_windows, opener) = (plan.hard, plan.no_windows, plan.opener.clone());
         let builder = builder
             .with_devtools(false)
             .with_general_autofill_enabled(false)
             .with_default_context_menus(false)
             .with_browser_extensions_enabled(false)
             .with_browser_accelerator_keys(!hard)
+            .with_ipc_handler(|message| say(&format!("message: the program received \"{}\" from a page", message.body())))
             .with_permission_handler(|kind| {
                 let answer = matches!(kind, PermissionKind::Microphone);
                 say(&format!("asked: a page asks for {kind:?}: {}", if answer { "given" } else { "refused" }));
@@ -419,6 +425,9 @@ go();
             .with_new_window_req_handler(move |url, _| {
                 if !url.starts_with(&inside_too) {
                     say(&format!("a page opens a new window for {url}: stopped (Northstar would hand it to the everyday browser)"));
+                    NewWindowResponse::Deny
+                } else if no_windows {
+                    say(&format!("a page opens a new window for {url}: refused"));
                     NewWindowResponse::Deny
                 } else if hard {
                     say(&format!("a page opens a new window for {url}: the engine's own is refused, the program opens one of its own"));
@@ -455,9 +464,13 @@ go();
             let _ = REPORT.set(PathBuf::from(report));
         }
         say(&format!("mode: {}", if hard { "hard (the program makes the engine's surroundings and sets Northstar's switches)" } else { "plain (all left to the window library)" }));
-        let app_id: Vec<u16> = "Northstar.Studio\0".encode_utf16().collect();
-        let named = unsafe { SetCurrentProcessExplicitAppUserModelID(PCWSTR(app_id.as_ptr())) };
-        say(&format!("taskbar: the program named itself Northstar.Studio to Windows: {}", if named.is_ok() { "accepted" } else { "refused" }));
+        if flag("--no-app-id") {
+            say("taskbar: the program gave Windows no name of its own for the taskbar");
+        } else {
+            let app_id: Vec<u16> = "Northstar.Studio\0".encode_utf16().collect();
+            let named = unsafe { SetCurrentProcessExplicitAppUserModelID(PCWSTR(app_id.as_ptr())) };
+            say(&format!("taskbar: the program named itself Northstar.Studio to Windows: {}", if named.is_ok() { "accepted" } else { "refused" }));
+        }
         for (name, value) in std::env::vars() {
             if name.to_ascii_uppercase().starts_with("WEBVIEW2_") {
                 say(&format!("surroundings: {name} is set to \"{value}\""));
@@ -492,6 +505,7 @@ go();
         };
         let plan = Plan {
             hard,
+            no_windows: flag("--no-windows"),
             origin: home.trim_end_matches('/').to_string(),
             home: home.clone(),
             env,

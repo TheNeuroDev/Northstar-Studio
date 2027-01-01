@@ -1,13 +1,16 @@
 # Runs the throwaway try of Northstar's own window (see src\main.rs) and writes down what a person would see:
-# the processes and their names, pictures of the screen and of Task Manager, every address outside this computer
-# that the engine asked for while the window sat idle, and what the engine left on the disk. Not part of Northstar.
+# pictures of the screen and of Task Manager, the names the taskbar and Task Manager give, every address outside this
+# computer that the engine asked for while the window sat idle, and what stays behind. Not part of Northstar.
 #
-# Three tries: A leaves everything to the window library, B sets Northstar's switches on a folder of its own,
-# C starts B's folder a second time (how fast a later start is, and what it still asks for outside).
+# Third round. The program now carries the star and the name "Northstar" as the real one does.
+#   D  Northstar's switches, a long idle watch, the pictures and the names
+#   E  the same without the program naming itself to the taskbar (which of the two shows the star?)
+#   F  the same, killed by force (does the engine go away, can its folder be removed?)
+#   G  all left to the window library, windows of the engine's own refused (does a page's message reach the program?)
 param(
     [Parameter(Mandatory)] [string]$Exe,
     [Parameter(Mandatory)] [string]$Out,
-    [int]$Idle = 150
+    [int]$Idle = 600
 )
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -18,13 +21,13 @@ $program = Join-Path $temp 'northstar.exe'   # the name the real program has, so
 Copy-Item (Resolve-Path $Exe).Path $program -Force
 $icon = Join-Path $repo 'northstar-icon.ico'
 $failed = $false
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 function Head($text) { ''; "== $text" }
 
 # A picture of the whole screen: kept as a file, and written into the log as text so that it can be read from there.
 function Shot($name) {
     try {
-        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
         $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
         $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -45,6 +48,37 @@ function Shot($name) {
     }
 }
 
+# The words a screen reader would be given for the parts of a window: the same words a person reads there.
+function Words($window, $kinds, $most = 80) {
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $n = 0
+        foreach ($e in $all) {
+            $kind = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+            if ($kinds -contains $kind -and $e.Current.Name) {
+                "  [$kind] $($e.Current.Name)"
+                if (++$n -ge $most) { '  (and more)'; break }
+            }
+        }
+        if ($n -eq 0) { '  (nothing of that kind was found)' }
+    } catch {
+        "  (could not be read: $($_.Exception.Message))"
+    }
+}
+
+function Taskbar {
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Children,
+            (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')))
+        if ($bar) { Words $bar @('Button', 'ListItem', 'MenuItem') 40 } else { '  (no taskbar was found)' }
+    } catch {
+        "  (could not be read: $($_.Exception.Message))"
+    }
+}
+
 function Family($root) {
     $all = @(Get-CimInstance Win32_Process)
     $found = New-Object System.Collections.Generic.List[object]
@@ -61,10 +95,10 @@ function Family($root) {
 
 function Left($data) { @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($data) }).Count }
 
-function Attempt($name, $mode, $data, $seconds, [switch]$Look) {
-    Head "TRY $name ($mode, $seconds seconds, data folder $(if (Test-Path $data) { 'from the try before' } else { 'new' }))"
+function Attempt($name, $mode, $data, $seconds, $more = '', [switch]$Look, [switch]$Manager, [int]$KillAt = 0) {
+    Head "TRY $name ($mode $more, $(if ($KillAt) { "killed by force at $KillAt" } else { $seconds }) seconds)"
     $report = Join-Path $Out "report-$name.txt"
-    $line = "--mode $mode --seconds $seconds --data `"$data`" --report `"$report`" --icon `"$icon`""
+    $line = "--mode $mode $more --seconds $seconds --data `"$data`" --report `"$report`" --icon `"$icon`""
     $p = Start-Process -FilePath $program -ArgumentList $line -PassThru `
         -RedirectStandardOutput (Join-Path $Out "stdout-$name.txt") -RedirectStandardError (Join-Path $Out "stderr-$name.txt")
     $null = $p.Handle   # keeps the exit code readable later
@@ -73,6 +107,8 @@ function Attempt($name, $mode, $data, $seconds, [switch]$Look) {
     if ($Look) {
         Head "${name}: the screen, 20 seconds in"
         Shot "screen-$name"
+        Head "${name}: what the taskbar says"
+        Taskbar
         Head "${name}: the processes of the window (name, what Windows calls it, maker, memory)"
         $family = Family $p.Id
         $total = 0
@@ -86,20 +122,45 @@ function Attempt($name, $mode, $data, $seconds, [switch]$Look) {
             "$('  ' * $f.Depth)$($q.Name) | pid $($q.ProcessId) | `"$($info.FileDescription)`" | $($info.CompanyName) | $mb MB | $kind$sub"
         }
         "Together: $($family.Count) processes, $total MB"
-        Head "${name}: how the engine was started (its main process)"
-        $main = $family | Where-Object { $_.P.Name -like 'msedgewebview2*' -and $_.P.CommandLine -notmatch '--type=' } | Select-Object -First 1
-        if ($main) { $main.P.CommandLine } else { 'No main process of the engine was found.' }
         Head "${name}: programs with a window, as Windows lists them"
         Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName) | pid $($_.Id) | `"$($_.MainWindowTitle)`" | `"$($_.Description)`"" }
     }
-    if ($Look -and $mode -eq 'hard') {
+    if ($Manager) {
         Head "${name}: Task Manager"
         $tm = Start-Process taskmgr -PassThru -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 9
         Shot "task-manager-$name"
+        try {
+            $shell = New-Object -ComObject WScript.Shell
+            $window = $null
+            $shown = Get-Process Taskmgr -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+            if ($shown) {
+                Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+                $window = [System.Windows.Automation.AutomationElement]::FromHandle($shown.MainWindowHandle)
+            }
+            foreach ($word in 'northstar', 'webview') {
+                if ($shown) { $null = $shell.AppActivate($shown.Id) }
+                Start-Sleep -Milliseconds 800
+                [System.Windows.Forms.SendKeys]::SendWait('^f'); Start-Sleep -Milliseconds 800
+                [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 300
+                [System.Windows.Forms.SendKeys]::SendWait($word); Start-Sleep -Seconds 4
+                Head "${name}: Task Manager, searched for `"$word`""
+                Shot "task-manager-$name-$word"
+                if ($window) { Words $window @('DataItem', 'TreeItem', 'ListItem', 'Group', 'Text') 60 }
+            }
+        } catch {
+            "Task Manager could not be searched ($($_.Exception.Message))"
+        }
         if ($tm) { Stop-Process -Id $tm.Id -Force -ErrorAction SilentlyContinue }
+        Get-Process Taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 
+    if ($KillAt) {
+        Start-Sleep -Seconds ([math]::Max(0, $KillAt - 20))
+        Head "${name}: killed by force"
+        "Processes of the engine before the kill: $(Left $data)"
+        Stop-Process -Id $p.Id -Force
+    }
     $p.WaitForExit()
     Head "${name}: the end"
     "The program ended with code $($p.ExitCode)."
@@ -107,6 +168,15 @@ function Attempt($name, $mode, $data, $seconds, [switch]$Look) {
     foreach ($at in 1, 5, 15) {
         Start-Sleep -Seconds ($at - $waited); $waited = $at
         "Processes of the engine still running $at seconds later: $(Left $data)"
+    }
+    if ($KillAt) {
+        try {
+            Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction Stop
+            "The engine's folder could be removed 15 seconds after the kill: $(-not (Test-Path $data))"
+        } catch {
+            "The engine's folder could NOT be removed 15 seconds after the kill: $($_.Exception.Message)"
+        }
+        return
     }
 
     Head "${name}: every address outside this computer that the engine asked for"
@@ -120,27 +190,12 @@ function Attempt($name, $mode, $data, $seconds, [switch]$Look) {
     if (Test-Path $data) {
         $files = @(Get-ChildItem $data -Recurse -File -Force -ErrorAction SilentlyContinue)
         "$($files.Count) files, $([math]::Round((($files | Measure-Object Length -Sum).Sum) / 1MB, 1)) MB"
-        "In EBWebView: $(@(Get-ChildItem (Join-Path $data 'EBWebView') -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')"
-        foreach ($word in 'try-key-0123456789', 'try-cookie-9876543210') {
-            $hits = @()
-            foreach ($file in $files) {
-                if ($file.Length -gt 40MB) { continue }
-                try {
-                    $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite,Delete')
-                    $bytes = New-Object byte[] $stream.Length
-                    $null = $stream.Read($bytes, 0, $bytes.Length)
-                    $stream.Dispose()
-                    if ([System.Text.Encoding]::GetEncoding(28591).GetString($bytes).Contains($word)) { $hits += $file.FullName.Substring($data.Length + 1) }
-                } catch { }
-            }
-            "Files that hold `"$word`" in plain text: $(if ($hits.Count) { $hits -join ', ' } else { 'none' })"
-        }
     } else {
         'The data folder was never made.'
     }
 
     Head "${name}: what the program wrote down (without the lines on outside addresses, which are counted above)"
-    if (Test-Path $report) { Get-Content $report | Where-Object { $_ -notmatch '^outside, ' } } else { 'It wrote nothing.' }
+    if (Test-Path $report) { Get-Content $report | Where-Object { $_ -notmatch '^outside, |^window: pid \d+ \| class (CASCADIA|Progman)' } } else { 'It wrote nothing.' }
     $errors = Get-Content (Join-Path $Out "stderr-$name.txt") -ErrorAction SilentlyContinue
     if ($errors) { Head "${name}: its errors"; $errors }
     if (-not (Test-Path $report) -or -not (Select-String -Path $report -Pattern 'the try is over' -SimpleMatch -Quiet)) {
@@ -152,15 +207,17 @@ function Attempt($name, $mode, $data, $seconds, [switch]$Look) {
 Head 'The machine'
 $os = Get-CimInstance Win32_OperatingSystem
 "Windows: $($os.Caption), version $($os.Version)"
-"A desktop a person could see: $([Environment]::UserInteractive), Explorer running: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
-"A policy key for the engine (HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2): $(Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2')"
+$words = (Get-Item $program).VersionInfo
+"The program's own words, as Windows reads them: `"$($words.FileDescription)`", product `"$($words.ProductName)`", file `"$($words.OriginalFilename)`", version $($words.FileVersion)"
+Head 'What the taskbar says before anything is started'
+Taskbar
 
-$plain = Join-Path $temp 'NorthstarWindowTry-plain'
-$hard = Join-Path $temp 'NorthstarWindowTry-hard'
-foreach ($folder in $plain, $hard) { if (Test-Path $folder) { throw "A try's data folder is already there: $folder" } }
+$folders = 'D', 'E', 'F', 'G' | ForEach-Object { Join-Path $temp "NorthstarWindowTry-$_" }
+foreach ($folder in $folders) { if (Test-Path $folder) { throw "A try's data folder is already there: $folder" } }
 
-Attempt 'A' 'plain' $plain $Idle -Look
-Attempt 'B' 'hard' $hard $Idle -Look
-Attempt 'C' 'hard' $hard 45
+Attempt 'D' 'hard' $folders[0] $Idle -Look -Manager
+Attempt 'E' 'hard' $folders[1] 40 '--no-app-id' -Look
+Attempt 'F' 'hard' $folders[2] 60 -KillAt 25
+Attempt 'G' 'plain' $folders[3] 40 '--no-windows'
 
 if ($failed) { Write-Error 'A try did not run to its end.'; exit 1 }
