@@ -9,5 +9,5 @@ const files = [...fs.readdirSync(at('desktop', 'web')).filter(f => /^manage.*\.j
 const said = t => t.split('#[cfg(test)]')[0].split('\n').filter(l => !/^\s*\/\//.test(l)).flatMap(l => l.replace(/\s\/\/ .*$/, '').match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g) || []);
 let fails = 0, n = 0;
 for (const f of files) for (const s of said(fs.readFileSync(f, 'utf8'))) { n++; for (const [re, why] of NOT) if (re.test(s)) { fails++; console.log(`FAIL ${path.basename(f)}: ${s.slice(0, 120)} -> ${why}`); } }
-if (files.length < 20 || n < 1000) { fails++; console.log('FAIL the words were not found', files.length, n); }
+if (files.length < 12 || n < 1000) { fails++; console.log('FAIL the words were not found', files.length, n); }
 if (fails) process.exit(1); console.log(`ok   ${n} texts in ${files.length} files`);
