@@ -218,7 +218,7 @@ function steps(m) {
 }
 function under(m) {
   const l = [];
-  if (m.left) l.push(['left' + m.left, () => { const d = el('div', 'did'); d.append(icon(I.chev), el('span', null, `The model's memory is full: it didn't see the first ${m.left} message${m.left > 1 ? 's' : ''} of this chat.`)); return d; }]);
+  if (m.left) l.push(['left' + m.left, () => { const d = el('div', 'did'); d.append(icon(I.dots), el('span', null, `The model's memory is full: it didn't see the first ${m.left} message${m.left > 1 ? 's' : ''} of this chat.`)); return d; }]);
   if (m.cut) l.push(['cut' + m.cut.why + m.cut.say, () => {
     const d = el('div', 'cut'), can = m.text || m.think; d.append(el('span', null, m.cut.say));
     d.append(can && m.cut.why !== 'model' ? button('small main', 'Continue', () => press('go-on', { n: m.n })) : button('small main', 'Try again', () => press('again', { n: m.n }))); return d;
