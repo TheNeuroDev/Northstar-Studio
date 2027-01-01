@@ -42,7 +42,7 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   const here = m.info.here, out = el('div', 'mv-stage'), into = el('div', 'mv-stage'), so = stage(out), si = stage(into);
   body.append(note('Everything of yours goes into one file: chats, memory, settings, voices and gallery. Take the file to the other PC, on a USB drive for example, and import it there. Importing only adds: nothing on that PC changes or disappears, and what is there already doesn\'t come twice.'),
     el('h3', null, 'Export to another PC'), out, el('h3', null, 'Import from another PC'), into);
-  let g = null, job = null, on = false, soon = 0, sending = null, trying = false;   // trying: a password; its field stays meanwhile
+  let g = null, job = null, on = false, soon = 0, sending = null, trying = false, heard = 0;   // trying: a password; its field stays meanwhile. heard: news of a running job, which is newer than an answer that was on its way
   const press = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { wrong(e); } b.disabled = false; };
   const send = (what, o) => post('move/' + what, o, { ms: 60000 }), close = () => send('close').then(load);
 
@@ -139,12 +139,12 @@ export default { id: 'move', title: 'Move to another PC', make(body, m, sec) {
   }
   async function load() {
     clearTimeout(soon); if (!on) return;
-    try { g = await ask('move'); job = g.job; draw(); } catch (e) { if (!g) { so('gone', () => ({ node: note('Your computer doesn\'t answer. This comes back when it does.') })); } }
+    const n = heard; try { g = await ask('move'); if (n === heard) job = g.job; draw(); } catch (e) { if (!g) { so('gone', () => ({ node: note('Your computer doesn\'t answer. This comes back when it does.') })); } }
     if (on && (!g || g.counting)) soon = setTimeout(load, 1000);
   }
   return {
     show() { on = true; return load(); }, hide() { on = false; clearTimeout(soon); },
     // The news says that something runs, and how far it is. How it ended (names, paths, what is new) only the owner's page may ask for.
-    live(kind) { if (kind !== 'manage' || !g) return; const j = live.manage && live.manage.move || null, was = job && job.state; if (j && j.state === 'running') { job = { ...j }; draw(); } else if ((j && j.state) !== was || (j && j.do) !== (job && job.do)) load(); },
+    live(kind) { if (kind !== 'manage' || !g) return; const j = live.manage && live.manage.move || null, was = job && job.state; if (j && j.state === 'running') { job = { ...j }; heard++; draw(); } else if ((j && j.state) !== was || (j && j.do) !== (job && job.do)) load(); },
   };
 } };
