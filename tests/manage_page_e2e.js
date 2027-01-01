@@ -67,6 +67,14 @@ const PARTS = {
   },
   // Calm: things fade and nothing flies or grows. Off: they are simply there.
   async motion() {
+    // In the picture after the press: how much of it can be seen, and from which side it comes.
+    const press = (p, k, s) => p.evaluate(([k, s]) => { document.querySelector(`#sections [data-go="${k}"]`).click(); const e = document.querySelector(s), c = e && getComputedStyle(e); return e && [+c.opacity, Math.sign(new DOMMatrix(c.transform).m41), c.visibility]; }, [k, s]), stands = (p, s) => p.evaluate(s => { const c = getComputedStyle(document.querySelector(s)); return c.opacity === '1' && c.transform === 'none'; }, s);
+    for (const [motion, want] of [['full', [0, 1]], ['calm', [0, 0]], ['off', [1, 0]]]) await part('comes in, ' + motion, WIDE, async t => {
+      const { p, ok, until } = t, side = (r, w) => r && Math.round(r[0]) === w[0] && r[1] === w[1] && r[2] === 'visible'; await wait(1300);
+      let r = await press(p, 'manage', '#own-manage'); ok('the first time from its side', side(r, want), r); await until('and stands', () => stands(p, '#own-manage')); await ready(t); await wait(400);
+      r = await press(p, 'studio', '#old'); ok('Studio comes from the other one', side(r, [want[0], -want[1] || 0]), r); await until('and stands too', () => stands(p, '#old')); r = await press(p, 'manage', '#own-manage'); ok('and Manage again as the first time', side(r, want), r); await until('with all of it', async () => await stands(p, '#own-manage') && await p.locator('.feat').first().isVisible());
+      await p.locator('#mg-storage .mg-acts, #mg-storage').first().evaluate(e => { const n = document.querySelector('#mg-storage .mg-body > *'); n.hidden = true; window.hid = n; }); await wait(60); r = await p.evaluate(async () => { hid.hidden = false; await null; await null; return +getComputedStyle(hid).opacity; }); ok('what a part shows again is not suddenly there', motion === 'off' ? r === 1 : r < .3, r);
+    }, { look: { ...HINT, motion }, set: NEW });
     for (const motion of ['calm', 'off']) await part('motion ' + motion, PHONE, async t => {
       const { p, G, f, ok, until } = t; await ready(t); await wait(500);
       await p.evaluate(() => { window.moved = new Set(); const box = document.querySelector('#own-manage'), end = performance.now() + 2600, look = () => { for (const a of box.getAnimations({ subtree: true })) { if (a.playState !== 'running' || a.effect.target.closest('.meter') || a.effect.getComputedTiming().duration < 5) continue; for (const k of a.effect.getKeyframes()) for (const n in k) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(n) && k[n] !== 'none') moved.add(n); } if (performance.now() < end) requestAnimationFrame(look); }; look(); });
