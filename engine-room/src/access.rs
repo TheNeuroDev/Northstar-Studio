@@ -85,10 +85,25 @@ fn known_host(host: &str, public: &str) -> bool {
 }
 /// The page's own address: the very host this request came in on. Another port is another program's page.
 fn own_origin(origin: &str, host: &str) -> bool { origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")).is_some_and(|h| h.eq_ignore_ascii_case(host)) }
-/// No part that the old gateway would read differently: "..", "." or a backslash, plain or encoded.
+/// Is this address written the one way that everybody reads alike? The rules in here and every table behind them compare its text, while
+/// Windows, in front of the old gateway, first makes `%63` a `c` and folds `/x/../` (it may do so twice, so `%2563` counts as well). What a
+/// browser or this page's own encodeURIComponent writes is never refused: a space, an umlaut, %, & and the like, whatever a file is called.
 pub fn plain_path(path: &str) -> bool {
-    let p = path.to_ascii_lowercase().replace("%2e", ".").replace("%5c", "\\").replace("%2f", "/");
-    !p.contains('\\') && !p.split('/').any(|s| s == "." || s == "..")
+    // A page in a project may name its own files with "//". Behind this beginning that changes nothing.
+    if path.contains('\\') || path.split('/').any(|s| s == "." || s == "..") || (path.contains("//") && !path.starts_with("/gw/code/raw/")) { return false; }
+    let hex = |h: Option<&str>| h.filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit())).is_some();
+    let mut p = path.to_string();
+    for round in 0..4 {
+        for (i, _) in p.match_indices('%') {
+            match p.get(i + 1..i + 3).and_then(|h| h.bytes().all(|b| b.is_ascii_hexdigit()).then(|| u8::from_str_radix(h, 16).ok())?) {
+                Some(b) => if b.is_ascii_alphanumeric() || b.is_ascii_control() || b"-._~/\\".contains(&b) { return false; },
+                None => if round == 0 || (p.get(i + 1..i + 2).is_some_and(|u| u.eq_ignore_ascii_case("u")) && hex(p.get(i + 2..i + 6))) { return false; }, // %u0063 is Windows' own way
+            }
+        }
+        if !p.contains("%25") { return true; }
+        p = p.replace("%25", "%");
+    }
+    false // nobody writes it that often over
 }
 /// Voice Control's bridge and Freefall are programs with a key of their own: three exact addresses. The gateway checks the key.
 fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
@@ -96,13 +111,14 @@ fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATH
 
 /// `here`: is this address one of this computer's own?
 pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool) -> Result<Caller, Refused> {
+    if !plain_path(ask.path) { return Err(Refused { code: 400, ..no("Northstar can't read that address.", "an address that can be read in two ways") }); }
     if !known_host(ask.host, &rules.public_host) { return Err(no(HOST, format!("unknown host name '{}'", ask.host.chars().take(80).map(|c| if c.is_ascii_alphanumeric() || ".:[]_-".contains(c) { c } else { '?' }).collect::<String>()))); }
     let who = account(ask, trace, rules, here)?;
 
     // A paired computer's key opens its own addresses and nothing else, and only for a caller who may come in anyway.
     if let Some(key) = ask.authorization.filter(|a| a.starts_with(HELPER_KEY)) {
         let Some((id, _)) = rules.helpers.iter().find(|(_, hash)| *hash == crate::sha256_hex(key.trim_start_matches("Bearer ").as_bytes())) else { return Err(Refused { code: 401, ..no("That key is not known here.", "a helper key that is not known") }) };
-        if !ask.path.starts_with(HELPER_PATHS) || !plain_path(ask.path) { return Err(no("This key only opens the helper's own addresses.", format!("helper {id} outside its addresses"))); }
+        if !ask.path.starts_with(HELPER_PATHS) { return Err(no("This key only opens the helper's own addresses.", format!("helper {id} outside its addresses"))); }
         return Ok(Caller::Helper { id: id.clone() });
     }
     if who == Caller::Agent && !agent_path(ask.method, ask.path) { return Err(no("Not allowed from the Code agent.", "Northstar Code agent")); }
@@ -113,8 +129,8 @@ pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bo
     // Reading can be work too (GET /gw/uninstall starts a program). A browser says when another page asks: that page may open
     // Northstar or one of your pictures as a page of its own, a preview in its sandbox may load its own files, and that is all.
     if reads && matches!(ask.site, Some("cross-site" | "same-site")) {
-        let opens = ask.mode == Some("navigate") && ask.dest == Some("document") && (matches!(ask.path, "/" | "/index.html") || (ask.path.starts_with("/gw/file/") && plain_path(ask.path)));
-        let preview = ask.path.starts_with("/gw/code/raw/") && plain_path(ask.path);
+        let opens = ask.mode == Some("navigate") && ask.dest == Some("document") && (matches!(ask.path, "/" | "/index.html") || ask.path.starts_with("/gw/file/"));
+        let preview = ask.path.starts_with("/gw/code/raw/");
         if !opens && !preview { return Err(no("cross-origin request refused", "a read from another page")); }
     }
     Ok(who)

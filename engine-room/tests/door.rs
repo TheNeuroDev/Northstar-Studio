@@ -169,10 +169,10 @@ async fn the_new_frame_is_there_only_when_it_is_switched_on() {
 async fn a_request_goes_through_unchanged() {
     let r = room().await;
     let own = format!("http://127.0.0.1:{}", r.port);
-    let (s, h, b) = r.ask("POST", "/gw/a%2Fb%20c?x=1+2&y=%26&e=", &[("origin", &own), ("x-thing", "kept"), ("x-northstar-caller", "owner-made-up"), ("x-northstar-door", "made-up"), ("x-northstar-login", "me@example.test"), ("accept-encoding", "gzip")], vec![1; 3_000_000]).await;
+    let (s, h, b) = r.ask("POST", "/gw/a%3Fb%20c?x=1+2&y=%26&e=", &[("origin", &own), ("x-thing", "kept"), ("x-northstar-caller", "owner-made-up"), ("x-northstar-door", "made-up"), ("x-northstar-login", "me@example.test"), ("accept-encoding", "gzip")], vec![1; 3_000_000]).await;
     let t = text(&if h.contains_key("content-encoding") { unzip(&b) } else { b.to_vec() });
     assert_eq!(s, 200);
-    assert!(t.starts_with("POST /gw/a%2Fb%20c?x=1+2&y=%26&e= HTTP/1.1") && t.ends_with("|3000000|3000000"), "{t}");
+    assert!(t.starts_with("POST /gw/a%3Fb%20c?x=1+2&y=%26&e= HTTP/1.1") && t.ends_with("|3000000|3000000"), "{t}");
     assert!(t.contains("x-thing: kept") && !t.contains("made-up") && !t.contains("me@example.test") && t.matches("x-northstar-caller: ").count() == 1 && t.contains(&format!("x-northstar-host: 127.0.0.1:{}", r.port)), "{t}");
     assert_eq!(h.get_all("set-cookie").iter().count(), 2);
     let (_, h, b) = r.get("/gw/long", &[("accept-encoding", "gzip"), ("x-pad", &"p".repeat(2000)), ("if-none-match", "W/\"t\"")]).await;
@@ -227,7 +227,14 @@ async fn pictures_and_videos_come_from_the_disk() {
     assert_eq!((s.as_u16(), h["content-range"].to_str().unwrap(), &b[..]), (206, "bytes 10-19/100", &(10..20u8).collect::<Vec<_>>()[..]));
     let (_, h, b) = r.get("/gw/file/2026-12/a%20b.mp4", &[]).await;
     assert!(b.len() == 100 && h["cache-control"].to_str().unwrap().starts_with("private") && h["content-type"] == "video/mp4");
-    for bad in ["/gw/file/.trash/gone.png", "/gw/file/.TRASH/gone.png", "/gw/file/..%2F..%2FEngine%2Fweb%2Findex.html", "/gw/file/%2e%2e/Engine/web/core.js", "/gw/file/none.png", "/gw/file/", "/gw/file/2026-12"] { assert_eq!(r.get(bad, &[]).await.0, 404, "{bad}"); }
+    for bad in ["/gw/file/.trash/gone.png", "/gw/file/.TRASH/gone.png", "/gw/file/none.png", "/gw/file/", "/gw/file/2026-12"] { assert_eq!(r.get(bad, &[]).await.0, 404, "{bad}"); }
+    // An address that the gateway would read in another way reaches neither it nor a file.
+    for bad in ["/gw/file/..%2F..%2FEngine%2Fweb%2Findex.html", "/gw/file/%2e%2e/Engine/web/core.js", "/gw/%69nside/notify", "/gw/%63hats/save", "/gw//chats", "/gw/%u0063hats"] { assert_eq!(r.get(bad, &[]).await.0, 400, "{bad}"); }
+    let mut s = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap(); // as it is, with nothing in between that tidies it up
+    s.write_all(format!("GET /gw/x/../inside/notify HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", r.port).as_bytes()).await.unwrap();
+    let mut b = [0; 12];
+    s.read_exact(&mut b).await.unwrap();
+    assert_eq!(&b, b"HTTP/1.1 400");
     assert_eq!(r.seen.load(SeqCst), n);
 }
 

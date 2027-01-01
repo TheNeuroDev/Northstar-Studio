@@ -58,7 +58,8 @@ async fn chats_come_back_exactly() {
     assert_eq!(l.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect::<Vec<_>>(), ["c_contract0002", "c_contract0001", "c_baddate01"]);
     assert_eq!((l[0]["count"].clone(), l[0]["preview"].as_str().unwrap().len(), l[0]["updated"].clone(), l[2]["updated"].clone()), (json!(1), 120, json!(4), json!("yesterday")));
     for bad in ["{\"id\":\"../evil\"}", "{\"id\":\"c_x\"}", "{}", "not json", "[1]", "", "{\"id\":5}"] { assert_eq!(r.ask("POST", "/gw/chats/save", &[], bad).await.0, 400, "{bad}"); }
-    for bad in ["/gw/chats/c_..%2f..%2fconfig", "/gw/chats/c_doesnotexist", "/gw/chats/save", "/gw/chats/"] { assert_eq!(r.get(bad).await.0, 404, "{bad}"); }
+    assert_eq!(r.get("/gw/chats/c_..%2f..%2fconfig").await.0, 400);
+    for bad in ["/gw/chats/c_doesnotexist", "/gw/chats/save", "/gw/chats/"] { assert_eq!(r.get(bad).await.0, 404, "{bad}"); }
     assert_eq!(r.post("/gw/chats/delete", json!({ "ids": ["c_contract0002", "../x", 5, "c_unknown01"] })).await, (200, json!({ "ok": true })));
     assert_eq!((r.get("/gw/chats/c_contract0002").await.0, r.get("/gw/chats").await.1["chats"].as_array().unwrap().len()), (404, 2));
     let n = r.get("/api/v1/data").await.1;
