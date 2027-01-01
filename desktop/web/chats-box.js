@@ -137,7 +137,7 @@ function tooLong(a, r) {
     if (r.longer) row.append(button('btn', 'Use a longer context', async () => { is = true; long.close(); try { await ask('longer', { ctx: r.longer.ctx }, 60000); say('The model is loaded anew with a longer context. Your message goes out when it is ready.', { kind: 'info' }); settings(); } catch (e) { a.parts = true; trouble(e, 'The context was not changed. The parts that fit are used instead.'); } }));
     row.append(button('btn quiet-btn', 'Leave the file out', () => long.close()));
     long.body.replaceChildren(el('p', null, `${a.name}${a.pages > 1 ? ` has ${a.pages} pages` : ''}. For each question Northstar can pick the parts that fit it, and the answer names the pages.${r.longer ? ' A longer context takes in more at once, and uses more graphics memory.' : ''}`), row);
-    long.d.addEventListener('close', () => { if (!is) off(a); done(); }, { once: true }); long.open(plus);
+    long.d.addEventListener('close', () => { if (!is) off(a); done(); }, { once: true }); long.open(plus); row.firstChild.focus();
   });
 }
 
