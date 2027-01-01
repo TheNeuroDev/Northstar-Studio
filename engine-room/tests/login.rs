@@ -140,7 +140,7 @@ async fn without_a_sign_in_no_address_says_anything() {
     m.heard.lock().unwrap().clear();
     let (all, mut tried) = (addresses(), 0);
     assert!(all.len() > 150 && ["/gw/whoami", "/api/v1/version", "/gw/ui.js", "/api/v1/live", "/gw/file/", "/gw/code/raw/", "/gw/chats", "/api/v1/manage/", "/llm/v1/chat/completions"].iter().all(|p| all.contains(*p)), "{all:?}");
-    let more = ["/core.js", "/sign-in.js", "/index.htm", "/GW/status", "/gw/file/2026-12/a.png", "/gw/code/raw/demo/index.html", "/gw/chats/c_abc123", "/api/v1/login/settings", "/api/v1/manage/login", "/API/v1/health", "/api/v1/health/", "/login/", "/sw.js", "/nothing"];
+    let more = ["/core.js", "/sign-in.js", "/index.htm", "/GW/status", "/gw/file/2026-12/a.png", "/gw/code/raw/demo/index.html", "/gw/chats/c_abc123", "/api/v1/login/settings", "/api/v1/manage/login", "/api/v1/manage/logs", "/api/v1/manage/logs/open", "/API/v1/health", "/api/v1/health/", "/login/", "/sw.js", "/nothing"];
     for p in all.iter().map(String::as_str).chain(more).filter(|p| !OPEN.contains(p)) {
         for (who, c) in [(DESK, ""), (DESK, "northstar-login=0000000000000000000000000000000000000000000000000000000000000000"), (Here("127.0.0.1"), ""), (PHONE, "")] {
             if matches!(who, Far(..)) && !AFAR { continue; }

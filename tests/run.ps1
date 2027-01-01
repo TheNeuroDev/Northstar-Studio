@@ -147,6 +147,7 @@ if ($Layer -eq 'fast') {
             'Manage: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
             'Manage, Safety copy and recovery code: the code written down and typed back, a copy, kept fresh by itself, bringing back, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
             'Manage > Sign-in: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
+            'Manage: Logs: what went wrong in plain words, its folder, a text for a bug report without a name of yours, desktop + phone|manage_logs_e2e.js',
             'Manage: Notifications on your phone: signing up, a test, what you hear about, the three-day trial and its result, desktop + phone|manage_pings_e2e.js',
             'Manage, Move to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
             'Manage: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',

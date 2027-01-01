@@ -7,6 +7,7 @@ pub mod health;
 #[cfg(test)]
 mod keys;
 pub mod lockbox;
+pub mod logs;
 pub mod move_in;
 pub mod move_out;
 pub mod moving;
@@ -113,6 +114,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "updates" => updates::answer(door, &ask).await,
         "move" => moving::answer(door, &ask).await,
         "health" => health::answer(door, &ask).await,
+        "logs" => logs::answer(door, &ask).await,
         "power" => power::answer(door, &ask).await,
         "safe" => safe::answer(door, &ask).await,
         "remote" => remote::answer(door, &ask).await,

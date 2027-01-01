@@ -15,7 +15,7 @@ fn asked(v: &Value) -> Vec<&str> { v["parts"].as_array().unwrap().iter().map(|p|
 #[tokio::test(flavor = "multi_thread")]
 async fn off_until_it_is_switched_on() {
     let m = room_with("old", |_| {}).await;
-    for s in ["", "parts", "storage", "health", "health/engines"] { assert_eq!(m.get(s).await.0, 404, "{s}"); }
+    for s in ["", "parts", "storage", "health", "health/engines", "logs"] { assert_eq!(m.get(s).await.0, 404, "{s}"); }
     assert_eq!(m.post("parts", json!({ "key": "llm", "do": "remove" })).await.0, 404);
     m.r.set("engine-room.json", &json!({ "frame": "new", "manage": "new" }));
     let (c, v) = m.get("").await;
@@ -172,10 +172,25 @@ async fn is_northstar_all_right() {
     m.r.write("logs/gateway.log", &(0..30).map(|i| format!("2099-01-01 00:00:{i:02} made up failed\n")).collect::<String>());
     let v = m.get("health").await.1;
     let l = v["lines"].as_array().unwrap().iter().find(|l| l["text"].as_str().unwrap().contains("30 times")).unwrap_or_else(|| panic!("{v}")).clone();
-    assert!(v["good"] == false && l["is"] == "look" && l["more"].as_str().unwrap().lines().count() == 8);
+    assert!(v["good"] == false && l["is"] == "look" && l["more"] == "Logs, further down, says what it was.");
     let e = m.get("health/engines").await.1;
     let keys: Vec<&str> = e["engines"].as_array().unwrap().iter().map(|e| e["key"].as_str().unwrap()).collect();
     assert_eq!(keys, ["llm", "image", "voice", "music", "cad"]);
     // The gateway is away: that is said, and nothing hangs.
     assert_eq!(m.get("parts").await.0, 200);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_logs_in_plain_words_without_a_name() {
+    let m = room_with("new", |_| {}).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let root = m.r.0.display().to_string();
+    m.r.write("logs/gateway.log", &format!("2001-01-01 00:00:00 task t0 failed: long ago\n2099-01-01 00:00:01 task t1 (music) failed: music generation failed: OutOfMemoryError\n2099-01-01 00:00:02 gallery: {root}{}a.png could not be read\n2099-01-01 00:00:03 task t2 (music) failed: Cancelled.\n", std::path::MAIN_SEPARATOR));
+    let (c, v) = m.get("logs").await;
+    let l: Vec<(String, i64)> = v["items"].as_array().unwrap().iter().map(|i| (i["text"].as_str().unwrap().to_string(), i["times"].as_i64().unwrap())).collect();
+    assert!(c == 200 && v["items"][0]["at"].as_i64() > Some(now), "{v}");
+    assert_eq!(l[..2], [("Northstar could not save or read something.".to_string(), 1), ("A song could not be made. The graphics card had too little memory.".to_string(), 1)], "{v}");
+    assert!(!v["items"].to_string().contains(&root.replace('\\', "\\\\")) && v["items"][0]["lines"][0]["text"].as_str().unwrap().contains("<Northstar>"), "{v}");
+    assert!(v["folder"].as_str().unwrap().ends_with("logs"), "at the computer itself the folder is named: {v}");
+    assert_eq!((m.get("logs/x").await.0, m.post("logs", json!({})).await.0, m.get("logs/open").await.0), (404, 405, 405));
+    if !cfg!(windows) { assert_eq!(m.post("logs/open", json!({})).await.0, 409, "no window here: the path to copy"); }
 }
