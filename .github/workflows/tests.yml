@@ -75,6 +75,17 @@ jobs:
           }
           powershell -NoProfile -ExecutionPolicy Bypass -File tests\run.ps1 fast
 
+      # With a stale list the install line would have to ask GitHub's API, which refuses when it is busy. Also: the check notices.
+      - name: The list of files fits (files.sha256)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          python scripts/file-list.py --check
+          if ($LASTEXITCODE) { exit 1 }
+          Add-Content LICENSE 'x'; git add LICENSE; python scripts/file-list.py --check
+          if (-not $LASTEXITCODE) { Write-Host 'a changed file was not noticed'; exit 1 }
+          exit 0
+
       - name: Keep screenshots and logs from a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

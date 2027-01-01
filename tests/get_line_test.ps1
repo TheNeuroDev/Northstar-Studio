@@ -69,22 +69,27 @@ function Tamper($OutFile) {
 '@
 # The same line, with this done to the download between its arrival and the check.
 $spoilt = $more.Replace('/get.ps1))', '/get.ps1).Replace(''Add-Type -AssemblyName System.IO.Compression.FileSystem'', ''Tamper "$new\northstar.zip"; Add-Type -AssemblyName System.IO.Compression.FileSystem''))')
-foreach ($f in 'scripts/install.ps1', 'Install.cmd', 'extra.txt') {
-    Paste "$spoilt -Version $Commit -Plan" 'powershell' $bad.Replace('WHERE', $f)
-    Check "a changed or added file is refused: $f" ($out -match 'not what GitHub lists for this version' -and $out -notmatch 'Northstar install: plan')
-}
-Paste "$more -Version v99.0.0"
-Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan')
-# GitHub's API answers only so many questions an hour for one internet address. Here it refuses every one of them.
+# The same with GitHub's API refusing every question, as it does after 60 an hour from one internet address: the files are
+# checked all the same. And without files.sha256, as for a version from before there was one.
 $srv = Start-Process powershell.exe '-NoProfile -Command "$s = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 8123; $s.Start(); while ($true) { $c = $s.AcceptTcpClient(); $t = $c.GetStream(); $b = New-Object byte[] 4096; [void]$t.Read($b, 0, 4096); $o = [Text.Encoding]::ASCII.GetBytes(\"HTTP/1.1 403 Forbidden`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}\"); $t.Write($o, 0, $o.Length); $c.Close() }"' -WindowStyle Hidden -PassThru; Start-Sleep 3
-$refused = $more.Replace('/get.ps1))', '/get.ps1).Replace(''https://api.github.com/'', ''http://127.0.0.1:8123/''))')
+function With([string]$line, [string]$a, [string]$b) { $line.Replace('/get.ps1).', "/get.ps1).Replace('$a', '$b').").Replace('/get.ps1))', "/get.ps1).Replace('$a', '$b'))") }
+$refused = With $more 'https://api.github.com/' 'http://127.0.0.1:8123/'; $spoiltRefused = With $spoilt 'https://api.github.com/' 'http://127.0.0.1:8123/'; $unlisted = With $more '/files.sha256' '/there-is-none'
+foreach ($f in 'scripts/install.ps1', 'Install.cmd', 'extra.txt', 'files.sha256') {
+    foreach ($l in $spoilt, $spoiltRefused) {
+        Paste "$l -Version $Commit -Plan" 'powershell' $bad.Replace('WHERE', $f)
+        Check "a changed or added file is refused: $f$(if ($l -eq $spoiltRefused) { ', also when GitHub answers no questions' })" ($out -match "not what GitHub lists for this version \($([regex]::Escape($f))\)" -and $out -notmatch 'Northstar install: plan')
+    }
+}
 Paste "$refused -Version $Commit -Plan"
-Check 'GitHub refuses to answer: the line goes on, and says what it could not compare' ($out -match "GitHub can't list this version's files right now, so they were not compared \($($Commit.Substring(0, 7))\)" -and $out -match 'Northstar install: plan' -and ((Get-Content "$setup\desktop\VERSION") -split ' ')[0] -and $Commit.StartsWith(((Get-Content "$setup\desktop\VERSION") -split ' ')[0]))
+Check 'GitHub answers no questions: every file is checked, and the line goes on' ($out -match "Northstar $Commit \($($Commit.Substring(0, 7))\)" -and $out -match 'All \d+ files match GitHub''s list' -and $out -match 'Northstar install: plan')
 Paste "$refused -Plan"
-Check 'and finds the newest version without it' ($out -match 'Northstar (main|v[\d.]+), from github\.com/' -and $out -match 'not compared \([0-9a-f]{7}\)' -and $out -match 'Northstar install: plan')
-Paste "$refused -Version v99.0.0"
-Check 'and still knows when there is no such version' ($out -match 'There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan')
-Stop-Process -Id $srv.Id -Force; Paste "$more -Version $Commit -Plan"   # back to what was there
+Check 'and it finds the newest version' ($out -match 'Northstar (main|v[\d.]+) \([0-9a-f]{7}\), from github\.com/')
+Paste "$unlisted -Version $Commit -Plan"
+Check 'a version without a list of its own is checked against GitHub''s' ($out -match 'All \d+ files match GitHub''s list' -and $out -match 'Northstar install: plan')
+Paste "$(With $unlisted 'https://api.github.com/' 'http://127.0.0.1:8123/') -Version $Commit -Plan"
+Check 'and with no list at all nothing is installed' ($out -match 'Nothing was installed or changed\. GitHub is too busy to list this version''s files, so they can''t be checked' -and $out -notmatch 'Northstar install: plan')
+foreach ($l in $more, $refused) { Paste "$l -Version v99.0.0"; Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan') }
+Stop-Process -Id $srv.Id -Force
 Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
 
 "== install, use it, go to another version (main) and back with the line"

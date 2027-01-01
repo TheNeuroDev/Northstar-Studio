@@ -172,6 +172,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 | `desktop/tools/` | Setup and download scripts, Code sign-in gate. |
 | `desktop/config/` | Model settings + `*.example.json` templates. |
 | `get.ps1` | The install line: downloads Northstar, checks it and starts `Install.cmd`. |
+| `files.sha256` | Every file with its SHA-256, for that check (`scripts/file-list.py` writes it). |
 | `Install.cmd`, `Uninstall.cmd` | Install or update Northstar, and remove it (`scripts/install.ps1`, `desktop/tools/uninstall.ps1`). |
 | `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Backup to a second PC: `scripts/extras/`. |
 | `tests/` | `tests\run.ps1 fast` runs the checks that need no running host computer; `smoke` and `live` run against your host computer. |
