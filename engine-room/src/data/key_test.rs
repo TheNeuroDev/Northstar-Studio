@@ -442,6 +442,8 @@ const WORD: &str = "seven blue herons";
 fn with(word: &str) -> (Way, [u8; 32]) { let w = Way::new().unwrap(); let f = w.work(word).unwrap().files().unwrap(); (w, f) }
 fn paper(h: &Home) -> String { let c = key::new_code(&h.places()).unwrap(); assert!(key::confirm(&h.places(), &c).unwrap()); c }
 fn kinds(h: &Home, f: &str) -> Vec<String> { file(h, f)["locks"].as_array().unwrap().iter().map(|l| l["kind"].as_str().unwrap().into()).collect() }
+/// Whether the system opens it by itself again, each system in its own way (or two), with the paper beside that and no password.
+fn by_itself(h: &Home) -> bool { let (own, rest): (Vec<_>, Vec<_>) = kinds(h, FILES[0]).into_iter().partition(|k| crate::platform::keep::KEEPERS.iter().any(|s| s.kind == k.as_str())); !own.is_empty() && rest == ["recovery"] }
 /// What a start does: by itself when it can, else with this password.
 fn starts(h: &Home, word: &str) -> Option<Data> {
     if !key::closed(&h.places()).unwrap() { return Some(h.open()); }
@@ -473,7 +475,7 @@ fn a_closed_store_opens_with_the_password_or_the_paper_and_nothing_else() {
     assert!(reads(&starts(&h, WORD).unwrap()));
     // The paper opens it, and then the system does by itself again.
     assert!(key::knows_code(&h.places(), &none).unwrap() && key::recover(&h.places(), &none).unwrap() && !key::closed(&h.places()).unwrap());
-    assert_eq!((said(&h), kinds(&h, FILES[0])), (Some(json!(SAID)), vec!["none".to_string(), "recovery".into()]));
+    assert!(said(&h) == Some(json!(SAID)) && by_itself(&h), "{:?}", kinds(&h, FILES[0]));
 }
 #[test]
 fn the_password_is_changed_and_the_store_opened_up_again() {
@@ -486,7 +488,7 @@ fn the_password_is_changed_and_the_store_opened_up_again() {
     { let d = starts(&h, WORD).unwrap(); assert!(key::only(&h.places(), &d.key, &w2).is_err(), "it was dropped"); key::also(&h.places(), &d.key, &w2, &k2).unwrap(); key::only(&h.places(), &d.key, &w2).unwrap(); }
     assert!(starts(&h, WORD).is_none());
     { let d = starts(&h, "another sentence").unwrap(); key::reopen(&h.places(), &d.key).unwrap(); d.upkeep(true).unwrap(); }
-    assert!(said(&h) == Some(json!(SAID)) && kinds(&h, FILES[0]) == ["none", "recovery"]);
+    assert!(said(&h) == Some(json!(SAID)) && by_itself(&h), "{:?}", kinds(&h, FILES[0]));
 }
 /// The light goes out before any of the files is written: something that the person has always opens the store, and nothing in it is lost.
 #[test]
