@@ -132,7 +132,7 @@ try {
     # The step that can take minutes, and then somebody closes it. Once more has to finish the job.
     Say (Stop-At 'agent' @('-Yes', '-DeleteModels')) 'it is stopped half way, in the agent''s step'; Say ([bool](Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue)) 'and the agent''s account is still there'
     Run-It @('-Yes', '-DeleteModels'); Say ($code -eq 0 -and $end.end -eq 'good') 'run again, it ends well' $out
-    $mine2 = @($end.kept | ForEach-Object { $_.path }); Say (@("$dir\Studio", "$dir\voices-kept", "$dir\code-skills-kept", "$dir\agent-profile-kept.md", "$dir\code-chats-kept", "$root\my own notes.txt" | Where-Object { $mine2 -notcontains $_ }).Count -eq 0) 'the last words name everything that stays (review problem 6)' ($mine2 -join ', ')
+    $mine2 = @($end.kept | ForEach-Object { $_.path }); Say (@("$dir\Studio", "$dir\voices-kept", "$dir\code-skills-kept", "$dir\agent-profile-kept.md", "$dir\code-chats-kept", $root | Where-Object { $mine2 -notcontains $_ }).Count -eq 0) 'the last words name everything that stays (review problem 6)' ($mine2 -join ', ')
     Look 'with the models:' -Deleted
     Say (-not (Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue) -and -not @(Ruled).Count) 'the agent''s account and all its rules are gone' ((Ruled) -join ', ')
     Say (-not (Get-Acl $dir).AreAccessRulesProtected) 'the folder has normal rights again'
