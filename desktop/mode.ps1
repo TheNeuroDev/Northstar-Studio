@@ -799,7 +799,7 @@ switch ($Mode) {
             if (-not (Test-Path "$AceDir\.venv")) { Fail "the music engine is not installed yet (run $root\tools\setup-audio.ps1)" }
         } {
             $env:UV_PYTHON_INSTALL_DIR = "$root\tools\python"; $env:UV_CACHE_DIR = "$root\tools\uv-cache"
-            Start-Detached "set UV_PYTHON_INSTALL_DIR=$root\tools\python&& set UV_CACHE_DIR=$root\tools\uv-cache&& `"$Uv`" run --no-sync acestep-api --host 127.0.0.1 --port $AcePort" "$logs\music-server.log" $AceDir
+            Start-Detached "set UV_PYTHON_INSTALL_DIR=$root\tools\python&& set UV_CACHE_DIR=$root\tools\uv-cache&& set LOGURU_LEVEL=WARNING&& set LOGURU_DIAGNOSE=NO&& `"$Uv`" run --no-sync acestep-api --host 127.0.0.1 --port $AcePort" "$logs\music-server.log" $AceDir
         }
     }
 }

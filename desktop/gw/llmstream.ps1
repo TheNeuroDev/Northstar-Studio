@@ -174,7 +174,7 @@ function Handle-Debug($ctx) {      # {lines: [text]}: at most 64 KB, one log lin
     foreach ($l in @($d['lines'])) {
         if ($n++ -ge 200) { break }
         $t = ([string]$l) -replace '[\x00-\x1f\x7f]', ' '
-        Chat-Log $who ('page ' + $t.Substring(0, [Math]::Min(400, $t.Length)))
+        Chat-Log $who ('page ' + (Log-Text $t))
     }
     Send-Json $ctx 200 @{ ok = $true }
 }

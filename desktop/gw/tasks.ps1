@@ -43,8 +43,9 @@ function Cancel-Task($t) {
     try { $t.cts.Cancel() } catch {}
     Log "task $($t.id) cancelled ($($t.kind), stage $($t.stage))"; Energy-Close "task:$($t.id)" 'cancelled' $null
 }
-function Fail-Task($t, $msg) {
-    $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null
+# $log: what the log says instead, when $msg holds an engine's own words (Error-Kind).
+function Fail-Task($t, $msg, $log = $msg) {
+    $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) ($($t.kind)) failed: $log"; Energy-Close "task:$($t.id)" 'failed' $null
     if ($t.kind -notin 'import', 'model' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
 }
 function Done-Task($t, $entry) {
@@ -57,6 +58,7 @@ function Http-Error($r) {
     try { $d = $Json.DeserializeObject($body); if ($d['error']) { return [string]$d['error'] } } catch {}
     return "HTTP $([int]$r.StatusCode) $body"
 }
+function Fail-Http($t, $r, $what = '') { $e = Http-Error $r; Fail-Task $t "$what$e" "${what}HTTP $([int]$r.StatusCode), $(Error-Kind $e)" }
 
 # A model of several files is switched on when its last file ends, by counting the files (Use-FinishedModel,
 # Finish-PickerInstall, Finish-AudioPick). So a finished file stays in $Tasks while another one of its pick still downloads.
@@ -92,7 +94,7 @@ function Tick-Tasks {
 function Tick-Upscale($t) {
     if (-not $t.http.IsCompleted) { return }
     $r = $t.http.Result
-    if (-not $r.IsSuccessStatusCode) { Fail-Task $t (Http-Error $r); return }
+    if (-not $r.IsSuccessStatusCode) { Fail-Http $t $r; return }
     $d = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
     $bytes = [Convert]::FromBase64String([string]$d['images'][0]['b64_json'])
     $src = $t.source
@@ -110,7 +112,7 @@ function Tick-Upscale($t) {
 function Tick-Voice($t) {
     if (-not $t.http.IsCompleted) { return }
     $r = $t.http.Result
-    if (-not $r.IsSuccessStatusCode) { Fail-Task $t (Http-Error $r); return }
+    if (-not $r.IsSuccessStatusCode) { Fail-Http $t $r; return }
     $d = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
     $bytes = [Convert]::FromBase64String([string]$d['wav'])
     $rel = Save-Bytes $bytes 'voice' 'wav'
@@ -128,10 +130,10 @@ function Tick-Music($t) {
     switch ($t.stage) {
         'writing' {    # create_sample answered: generate with the LM's caption, lyrics and metas
             $r = $t.http.Result
-            if (-not $r.IsSuccessStatusCode) { Fail-Task $t "could not write lyrics: $(Http-Error $r)"; return }
+            if (-not $r.IsSuccessStatusCode) { Fail-Http $t $r 'could not write lyrics: '; return }
             $d = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
             $s = $d['data']
-            if (-not $s -or -not $s['lyrics']) { Fail-Task $t "could not write lyrics: $($d['error'])"; return }
+            if (-not $s -or -not $s['lyrics']) { Fail-Task $t "could not write lyrics: $($d['error'])" "could not write lyrics: $(Error-Kind $d['error'])"; return }
             $body = $t.body
             if ($s['caption']) { $body['prompt'] = [string]$s['caption'] }
             $body['lyrics'] = [string]$s['lyrics']; $t.lyrics = $body['lyrics']
@@ -143,10 +145,10 @@ function Tick-Music($t) {
         }
         'starting' {   # release_task answered
             $r = $t.http.Result
-            if (-not $r.IsSuccessStatusCode) { Fail-Task $t (Http-Error $r); return }
+            if (-not $r.IsSuccessStatusCode) { Fail-Http $t $r; return }
             $d = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
             $t.aceId = [string]$d['data']['task_id']
-            if (-not $t.aceId) { Fail-Task $t "ACE-Step did not return a task id: $($d['error'])"; return }
+            if (-not $t.aceId) { Fail-Task $t "ACE-Step did not return a task id: $($d['error'])" "ACE-Step did not return a task id: $(Error-Kind $d['error'])"; return }
             $t.stage = 'composing'; $t.http = $null
         }
         'composing' {
@@ -158,7 +160,7 @@ function Tick-Music($t) {
             $d = $Json.DeserializeObject($r.Content.ReadAsStringAsync().Result)
             $item = @($d['data'])[0]
             if (-not $item) { return }
-            if ([int]$item['status'] -eq 2) { Fail-Task $t "music generation failed: $($item['result'])"; return }
+            if ([int]$item['status'] -eq 2) { Fail-Task $t "music generation failed: $($item['result'])" "music generation failed: $(Error-Kind $item['result'])"; return }
             if ([int]$item['status'] -ne 1) { if ($item['progress_text']) { $t.progress = [string]$item['progress_text'] }; return }
             $res = $item['result']; if ($res -is [string]) { $res = $Json.DeserializeObject($res) }
             $first = @($res)[0]

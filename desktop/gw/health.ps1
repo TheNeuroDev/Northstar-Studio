@@ -15,6 +15,12 @@ function Rotate-Log($file, [long]$max = 10MB, [int]$keep = 5) {
         Move-Item -LiteralPath $file "$file.1" -Force
     } catch {}
 }
+# Each Clip, 3D and mesh job has a log of its own, and Music's and the search's can be from before they were told to write no text.
+# One that nothing has written to for a week goes; one in use can't.
+function Prune-Logs {
+    Get-ChildItem -Path "$LogDir\clip-*.log", "$LogDir\cad-*.log", "$LogDir\mesh-*.log", "$LogDir\music-server.log*", "$Root\search\searxng.log" -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne 'clip-setup.log' -and $_.Name -ne 'cad-setup.log' -and $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
+}
 function Tail-Lines($file, [long]$bytes = 2MB) {
     if (-not (Test-Path -LiteralPath $file)) { return @() }
     $fs = New-Object IO.FileStream($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
