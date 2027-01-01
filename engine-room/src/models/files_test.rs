@@ -97,69 +97,73 @@ fn the_voices_from_setup_are_listed_and_go_one_by_one() {
     #[cfg(unix)]
     { std::os::unix::fs::symlink(&h.0, h.0.join("audio/voice/models/turbo/away")).unwrap(); assert_eq!(del(json!({ "key": "voice", "dir": "turbo" }), false), 409); }
 }
-/// What nobody knows of a model its owner can say. It stays with the model, whatever that is called, and only with it.
+/// "Context: 64K" in Manage: for this model, wherever it goes, and never more than it or the computer can hold.
 #[test]
-fn your_own_label() {
-    let h = Home::new();
-    for f in ["Mine.gguf", "Copied.gguf", "Half.gguf", "Half.gguf.part", "Split-00001-of-00002.gguf", "Split-00002-of-00002.gguf"] { h.model(f); }
-    h.put("models/Mine.gguf.done", crate::models::mark("abc", "somebody/Thing"));
-    h.model("Plain.gguf");
-    h.put("models/Plain.gguf.done", crate::models::mark("", "Qwen/Plain"));
-    h.eyes("Mine-mmproj.gguf");
-    for f in ["diffusion_models/p.gguf", "vae/v.safetensors", "upscale_models/u.pth"] { h.put(&format!("image-models/{f}"), "x"); }
-    let of = |kind: &str, p: &str| seen(&h, kind).into_iter().find(|v| v["path"] == p).map(|v| (v["open"].clone(), v["label"].as_str().unwrap().to_string())).unwrap();
-    let say = |v: Value| say_of(&h.0, &a(v)).0;
-    assert_eq!((of("llm", "Mine.gguf"), of("llm", "Plain.gguf"), of("llm", "Mine-mmproj.gguf"), of("image", "diffusion_models/p.gguf"), of("image", "vae/v.safetensors"), of("image", "upscale_models/u.pth")), ((json!(null), "none".into()), (json!(false), "known".into()), (json!(null), "".into()), (json!(null), "none".into()), (json!(null), "".into()), (json!(null), "".into())));
-    for (p, y) in [("Mine.gguf", true), ("Copied.gguf", false), ("Split-00001-of-00002.gguf", true)] { assert_eq!(say(json!({ "kind": "llm", "paths": [p], "open": y })), 200, "{p}"); assert_eq!(of("llm", p), (json!(y), "yours".into())); }
-    assert_eq!((say(json!({ "kind": "image", "paths": ["diffusion_models/p.gguf"], "open": false })), of("image", "diffusion_models/p.gguf")), (200, (json!(false), "yours".into())));
-    // What the mark says besides is as it was, and the label goes along with a new name.
-    assert_eq!(std::fs::read_to_string(h.0.join("models/Mine.gguf.done")).unwrap(), "abc\nsomebody/Thing\nuncensored");
-    assert_eq!(rename(&h.0, &a(json!({ "kind": "llm", "path": "Mine.gguf", "to": "Other" }))).0, 200);
-    assert_eq!((of("llm", "Other.gguf"), crate::models::from(&h.0.join("models/Other.gguf"))), ((json!(true), "yours".into()), vec!["somebody/Thing".to_string()]));
-    assert_eq!((say(json!({ "kind": "llm", "paths": ["Other.gguf"], "open": null })), of("llm", "Other.gguf"), std::fs::read_to_string(h.0.join("models/Other.gguf.done")).unwrap()), (200, (json!(null), "none".into()), "abc\nsomebody/Thing".into()));
-    assert_eq!(delete(&h.0, &card(), &a(json!({ "kind": "llm", "paths": ["Copied.gguf"] }))).0, 200);
-    h.model("Copied.gguf");
-    assert_eq!(of("llm", "Copied.gguf").1, "none", "another model of that name starts anew");
-    // No mark for half a file, and none anywhere else.
-    assert!(say(json!({ "kind": "llm", "paths": ["Half.gguf"], "open": true })) == 409 && !h.0.join("models/Half.gguf.done").exists());
-    for v in [json!({ "kind": "llm", "paths": ["../config/x.gguf"], "open": true }), json!({ "kind": "config", "paths": ["Mine.gguf"], "open": true }), json!({ "kind": "image", "paths": ["vae/v.safetensors"], "open": true }), json!({ "kind": "llm", "paths": [], "open": true }), json!({ "kind": "llm", "paths": ["Other.gguf", "gone.gguf"], "open": true }), json!({ "kind": "llm", "paths": ["Half.gguf.part"], "open": true })] { assert_eq!(say(v.clone()), 404, "{v}"); }
-    assert_eq!((say(json!({ "kind": "llm", "paths": ["Other.gguf"] })), say(json!({ "kind": "llm", "paths": ["Other.gguf"], "open": "yes" })), of("llm", "Other.gguf").1.as_str()), (400, 400, "none"));
-}
-/// A small label beside each model: only on what answers or draws, and only where it is known.
-#[test]
-fn the_list_says_censored_or_not_and_what_a_model_takes() {
-    let h = Home::new();
-    for (f, from) in [("Plain.gguf", "Qwen/Plain somebody/Plain-GGUF"), ("Free-abliterated.gguf", ""), ("Nobody knows.gguf", "")] { h.model(f); h.put(&format!("models/{f}.done"), crate::models::mark("", from)); }
-    h.eyes("Plain-mmproj.gguf");
-    for f in ["diffusion_models/c-Q8_0.gguf", "diffusion_models/z-Q8_0.gguf", "text_encoders/t.safetensors", "vae/uncensored.safetensors"] { h.put(&format!("image-models/{f}"), "x"); h.put(&format!("image-models/{f}.done"), crate::models::mark("", "leejet/it")); }
-    h.set("models.json", json!({ "profiles": { "c": { "label": "C", "recipe": "chroma", "models": { "m": "diffusion_models/c-Q8_0.gguf", "t": "text_encoders/t.safetensors" } } } }));
-    let of = |k: &str| seen(&h, k).iter().map(|v| (v["path"].as_str().unwrap().to_string(), v["open"].clone())).collect::<Vec<_>>();
-    assert_eq!(of("llm"), [("Free-abliterated.gguf", json!(true)), ("Nobody knows.gguf", json!(null)), ("Plain-mmproj.gguf", json!(null)), ("Plain.gguf", json!(false))].map(|(a, b)| (a.to_string(), b)));
-    assert_eq!(of("image"), [("diffusion_models/c-Q8_0.gguf", json!(true)), ("diffusion_models/z-Q8_0.gguf", json!(false)), ("text_encoders/t.safetensors", json!(null)), ("vae/uncensored.safetensors", json!(null))].map(|(a, b)| (a.to_string(), b)));
-    // Somebody copied an image model into Chat's folder: it is no model for Chat, and the row says so.
-    h.put("models/Zed.gguf", crate::models::gguf::tests::Made::new("flux", &[]).head());
-    assert_eq!(seen(&h, "llm").iter().map(|v| v["odd"].clone()).collect::<Vec<_>>(), [json!(null), json!(null), json!(null), json!(null), json!("This is an image model.")]);
-    let e = seen(&h, "llm").into_iter().find(|v| v["vision"] == true).unwrap();
-    assert_eq!((&e["images"], &e["sound"]), (&json!(true), &json!(false)));
-}
-#[test]
-fn a_model_in_use_says_its_length_and_what_else_there_is() {
+fn how_much_a_model_reads_at_once() {
     let h = Home::new();
     for f in ["A.gguf", "B.gguf"] { h.model(f); }
-    h.set("chat-model.json", json!({ "gguf": h.at("A.gguf"), "ctx": 65_536 }));
-    let of = |n: &str, card: u64| shown(&h.0, "llm", &Uses::read(&h.0, &crate::models::config::tests::card()), &Shelf::default(), Some(Room { card: card << 30, ram: 32 << 30 })).into_iter().find(|v| v["path"] == n).unwrap()["length"].clone();
-    assert!(of("B.gguf", 12).is_null(), "nobody uses it");
-    let l = of("A.gguf", 12);
-    assert_eq!((&l["now"], &l["chosen"], &l["auto"]), (&json!([{ "role": "Chat", "ctx": 65_536 }]), &json!(false), &json!(65_536)));
-    let runs = |l: &Value| l["choices"].as_array().unwrap().iter().map(|c| (c["ctx"].as_u64().unwrap(), c["runs"].as_str().unwrap().to_string())).collect::<Vec<_>>();
-    assert_eq!(runs(&l).iter().map(|c| c.0).collect::<Vec<_>>(), [8_192, 16_384, 32_768, 65_536, 131_072], "up to what it was made for");
-    assert!(runs(&l)[0].1 == "well" && runs(&l)[4].1 == "slowly", "the long ones don't fit a 12 GB card: {l}");
-    h.set("code-model.json", json!({ "gguf": h.at("A.gguf"), "ctx": 32_768 }));
-    let l = of("A.gguf", 12);
-    assert_eq!((l["now"].as_array().unwrap().len(), runs(&l)[0].0), (2, 16_384), "Code can't work with less");
-    assert_eq!(length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": 16_384 }))).0, 200);
-    let l = of("A.gguf", 12);
-    assert_eq!((&l["chosen"], &l["auto"], &l["now"][1]["ctx"]), (&json!(true), &json!(65_536), &json!(16_384)));
-    assert_eq!((length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": "x" }))).0, length(&h.0, &card(), &a(json!({ "path": "B.gguf", "ctx": 16_384 }))).0, length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": 0 }))).0), (400, 409, 200));
-    assert_eq!((h.get("chat-model.json")["ctx"].clone(), h.get("code-model.json")["ctx"].clone()), (json!(65_536), json!(32_768)));
+    h.eyes("Eyes.gguf");
+    h.set("chat-model.json", json!({ "gguf": h.at("A.gguf"), "ctx": 32768, "extra_args": "--mine" }));
+    let big = Some(Room { card: 48 << 30, ram: 64 << 30 });
+    let most = gguf::read(Path::new(&h.at("A.gguf"))).unwrap().ctx;
+    let ask = |room, path: &str, ctx: Value| length(&h.0, room, &card(), &a(json!({ "path": path, "ctx": ctx })));
+    let row = |n: &str| shown(&h.0, "llm", &Uses::read(&h.0, &card()), &Shelf::default(), big).into_iter().find(|v| v["path"] == n).unwrap();
+    assert_eq!((&row("A.gguf")["context"]["now"], &row("A.gguf")["context"]["text"], &row("A.gguf")["context"]["set"], &row("Eyes.gguf")["context"]), (&json!(32768), &json!("32K"), &json!(false), &Value::Null));
+    assert!(row("A.gguf")["context"]["most"] == most && row("A.gguf")["context"]["choices"].as_array().unwrap().iter().all(|c| c["text"].as_str().unwrap().ends_with('K')));
+    let (c, v) = ask(big, "A.gguf", json!(20_000));
+    assert_eq!((c, &v["ctx"], &v["text"], &v["set"]), (200, &json!(19_968), &json!("19,968"), &json!(true)), "the engine counts in steps of 256: {v}");
+    assert_eq!((&h.get("chat-model.json")["ctx"], &h.get("chat-model.json")["extra_args"], &row("A.gguf")["context"]["now"]), (&json!(19_968), &json!("--mine"), &json!(19_968)));
+    // One that nothing uses yet: it takes its length along.
+    assert_eq!(ask(big, "B.gguf", json!(16_384)).0, 200);
+    config::use_model(&h.0, &card(), &["code"], "B.gguf", None).unwrap();
+    assert_eq!((&h.get("code-model.json")["ctx"], &h.get("chat-model.json")["ctx"]), (&json!(16_384), &json!(19_968)));
+    // More than it was made for, and more than this computer holds.
+    let (c, v) = ask(big, "A.gguf", json!(most + 256));
+    assert!(c == 409 && v["error"].as_str().unwrap().contains("made for"), "{v}");
+    let h2 = gguf::read(Path::new(&h.at("A.gguf"))).unwrap();
+    let tight = (1..200u64).map(|n| Room { card: 0, ram: n << 27 }).find(|r| fit::chat(*r, &h2, 0, fit::Way::usual(most)).runs == fit::Runs::No && fit::contexts(*r, &h2, 0).iter().any(|c| c.fits.runs != fit::Runs::No)).unwrap();
+    let (c, v) = ask(Some(tight), "A.gguf", json!(most));
+    assert!(c == 409 && v["error"].as_str().unwrap().contains("too long for this computer"), "{v}");
+    assert_eq!(h.get("chat-model.json")["ctx"], 19_968, "a refusal changes nothing");
+    for (path, ctx, code) in [("A.gguf", json!(100), 400), ("A.gguf", json!("64K"), 400), ("A.gguf", json!(-5), 400), ("A.gguf", json!(2048.5), 400), ("gone.gguf", json!(8192), 404), ("../config/chat-model.json", json!(8192), 404), ("Eyes.gguf", json!(8192), 409)] { assert_eq!(ask(big, path, ctx.clone()).0, code, "{path} {ctx}"); }
+    assert_eq!(length(&h.0, big, &card(), &a(json!({ "path": "A.gguf" }))).0, 400);
+    // null: Northstar chooses again.
+    let v = ask(big, "A.gguf", Value::Null).1;
+    assert!(v["set"] == false && v["ctx"] == h.get("chat-model.json")["ctx"] && row("A.gguf")["context"]["set"] == false, "{v}");
+    assert_eq!((said(65_536), said(2_500), said(900)), ("64K".into(), "2,500".into(), "900".into()));
+}
+#[test]
+fn a_label_that_a_person_gives() {
+    let h = Home::new();
+    h.model("A.gguf"); h.eyes("Eyes.gguf");
+    for f in ["diffusion_models/p.safetensors", "vae/v.safetensors"] { h.put(&format!("image-models/{f}"), "x"); }
+    let ask = |kind: &str, path: &str, l: Value| label(&h.0, &a(json!({ "kind": kind, "path": path, "label": l })));
+    let of = |kind: &str, n: &str| seen(&h, kind).into_iter().find(|v| v["path"] == n).unwrap();
+    assert_eq!((&of("llm", "A.gguf")["label"], &of("llm", "Eyes.gguf")["label"], &of("image", "diffusion_models/p.safetensors")["label"], &of("image", "vae/v.safetensors")["label"]), (&json!(""), &Value::Null, &json!(""), &Value::Null), "a part of a model has none");
+    assert_eq!(ask("llm", "A.gguf", json!("uncensored")), (200, json!({ "ok": true, "label": "uncensored" })));
+    assert_eq!(ask("image", "diffusion_models\\p.safetensors", json!("censored")).0, 200);
+    assert!(of("llm", "A.gguf")["label"] == "uncensored" && of("llm", "A.gguf")["own_word"] == true && of("image", "diffusion_models/p.safetensors")["label"] == "censored");
+    assert_eq!(rename(&h.0, &a(json!({ "kind": "llm", "path": "A.gguf", "to": "B" }))).0, 200);
+    assert_eq!(of("llm", "B.gguf")["label"], "uncensored", "the label goes along with a new name");
+    assert_eq!(ask("llm", "B.gguf", json!("")).1["label"], "");
+    for (k, p, l, code) in [("llm", "B.gguf", json!("yes"), 400), ("llm", "B.gguf", json!(true), 400), ("llm", "gone.gguf", json!("censored"), 404), ("llm", "..\\config\\x", json!("censored"), 404), ("voice", "B.gguf", json!("censored"), 404), ("llm", "Eyes.gguf", json!("censored"), 409), ("image", "vae/v.safetensors", json!("censored"), 409)] { assert_eq!(ask(k, p, l).0, code, "{k} {p}"); }
+    assert_eq!(ask("llm", "B.gguf", json!("censored")).0, 200);
+    assert_eq!(delete(&h.0, &card(), &a(json!({ "kind": "llm", "paths": ["B.gguf"], "force": true }))).0, 200);
+    h.model("B.gguf");
+    assert_eq!(of("llm", "B.gguf")["label"], "", "another file of that name starts anew");
+}
+/// Pictures, video, audio: a list, never a part of the name.
+#[test]
+fn what_a_model_can_take_in() {
+    let h = Home::new();
+    let t = |s: &str| [(s.len() as u64).to_le_bytes().as_slice(), s.as_bytes()].concat();
+    let eyes = |flags: &[(&str, u8)]| { let mut b = [b"GGUF".as_slice(), &3u32.to_le_bytes(), &0u64.to_le_bytes(), &(1 + flags.len() as u64).to_le_bytes(), &t("general.architecture"), &8u32.to_le_bytes(), &t("clip")].concat(); for (k, v) in flags { b.extend([t(k), 7u32.to_le_bytes().to_vec(), vec![*v]].concat()); } b };
+    for (n, f) in [("Old one is here", eyes(&[])), ("Sees and hears too", eyes(&[("clip.has_vision_encoder", 1), ("clip.has_audio_encoder", 1)])), ("Only hears things", eyes(&[("clip.has_audio_encoder", 1)]))] { h.model(&format!("{n}.gguf")); h.put(&format!("models/{n}-mmproj.gguf"), f); }
+    h.model("Plain.gguf");
+    let of = |n: &str| seen(&h, "llm").into_iter().find(|v| v["path"] == n).unwrap()["takes"].clone();
+    assert_eq!((of("Old one is here.gguf"), of("Sees and hears too.gguf"), of("Only hears things.gguf"), of("Plain.gguf")), (json!(["pictures"]), json!(["pictures", "audio"]), json!(["audio"]), json!([])));
+    for f in ["e", "v", "p"] { h.put(&format!("image-models/diffusion_models/{f}.gguf"), "x"); }
+    h.set("models.json", json!({ "profiles": { "e": { "feature": "edit", "models": { "m": "diffusion_models/e.gguf" } }, "video": { "feature": "video", "video": { "inputs": "both" }, "models": { "m": "diffusion_models/v.gguf" } }, "p": { "models": { "m": "diffusion_models/p.gguf" } } } }));
+    let of = |n: &str| seen(&h, "image").into_iter().find(|v| v["path"] == n).unwrap()["takes"].clone();
+    assert_eq!((of("diffusion_models/e.gguf"), of("diffusion_models/v.gguf"), of("diffusion_models/p.gguf")), (json!(["pictures"]), json!(["pictures"]), json!([])));
 }

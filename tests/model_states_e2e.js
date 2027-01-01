@@ -17,7 +17,7 @@ const HTML = `<div id="modes">${MODES.map(m => `<button data-mode="${m}"></butto
 let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}`); if (!ok) fails++; };
 (async () => {
   let browser; try { browser = await chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge' }); } catch { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); }
-  const page = await browser.newPage();
+  const page = await require('./arrive')(browser.newPage());
   const errs = []; page.on('pageerror', e => errs.push(String(e)));
   async function open(picker, installed, extra = {}) {
     await page.setContent(HTML);
