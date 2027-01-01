@@ -188,11 +188,13 @@ if (window.visualViewport) {
 // own: the frame itself is. That is enough for Chat, which needs nothing of the page inside.
 const keep = navigator.serviceWorker; let up = false, usable = false, came = false, own = false, right = !(keep && keep.controller);
 function anyhow() { right = true; if (came) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
+let going = false;
 function renew() {
-  const last = store.get('renewed', 0);
-  if (Date.now() - last < 20000) return void (right = true, ready());   // once is enough: a page that differs every time must not turn in circles
-  store.set('renewed', Date.now());
-  if (!up) location.reload(); else say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
+  if (going) return;
+  // Opening it again by itself happens once in 20 seconds, so a page that differs every time doesn't turn in circles. Only that counts, not a
+  // message: else the next opening would take itself for the second try and keep the old version. And an old version never stands there without a word.
+  if (!up && Date.now() - store.get('renewed', 0) > 20000) { going = true; store.set('renewed', Date.now()); location.reload(); return; }
+  anyhow(); say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
 }
 if (keep) {
   if (keep.controller) keep.controller.postMessage('first');   // another version by now: it opens before the page inside has even begun

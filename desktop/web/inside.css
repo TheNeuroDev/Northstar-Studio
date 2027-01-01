@@ -4,6 +4,7 @@ html.inside { --safe-t: 0px; --safe-r: 0px; --safe-b: 0px; --safe-l: 0px; --rail
 .inside body { background: transparent; }
 .inside :is(.ambient, .splash, #top, #siderail, #boot, .foot, .code-pane, .chat-bar, #wsTabs, #queue, body > .toasts) { display: none !important; }
 .inside .splash ~ * { visibility: visible !important; opacity: 1 !important; animation: none !important; }
+.inside .shell:has(~ .welcome:not([hidden])) { visibility: hidden !important; opacity: 0 !important; }   /* setup stands in space alone, as in today's page (setup.css) */
 .more-btn { display: none !important; }
 /* Below the bar everything starts at once: no second gap under it. */
 .inside :is(.studio, .codev) { padding-top: 0; }

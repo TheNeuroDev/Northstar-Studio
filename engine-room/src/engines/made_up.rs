@@ -17,8 +17,8 @@ pub fn root() -> Root {
     static N: AtomicUsize = AtomicUsize::new(0);
     let r = std::env::temp_dir().join(format!("ns-room-{}-{}", std::process::id(), N.fetch_add(1, SeqCst))).join("Engine");
     let x = std::env::consts::EXE_SUFFIX;
-    for f in [format!("llama.cpp/llama-server{x}"), format!("sd/sd-server{x}"), format!("audio/voice/.venv/{}", PYTHON), format!("audio/speech/.venv/{}", PYTHON), format!("tools/uv/uv{x}")] { let p = r.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); if std::fs::hard_link(stand_in(), &p).is_err() { std::fs::copy(stand_in(), &p).unwrap(); } }
-    for d in ["audio/ace-step/.venv", "config", "web"] { std::fs::create_dir_all(r.join(d)).unwrap(); }
+    for f in [format!("llama.cpp/llama-server{x}"), format!("sd/sd-server{x}"), format!("audio/voice/.venv/{}", PYTHON), format!("audio/speech/.venv/{}", PYTHON), format!("audio/ace-step/.venv/{}", PYTHON)] { let p = r.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); if std::fs::hard_link(stand_in(), &p).is_err() { std::fs::copy(stand_in(), &p).unwrap(); } }
+    for d in ["config", "web"] { std::fs::create_dir_all(r.join(d)).unwrap(); }
     let r = Root(r);
     for f in ["models/chat.gguf", "models/code.gguf", "image-models/fast.gguf", "image-models/fine.gguf", "image-models/film.gguf", "image-models/upscale_models/up4.pth", "image-models/upscale_models/up4.pth.done"] { r.write(f, "model"); }
     r.set("chat-model.json", &json!({ "name": "Made up", "gguf": r.0.join("models/chat.gguf"), "extra_args": "--host 0.0.0.0" }));
@@ -30,7 +30,7 @@ pub fn root() -> Root {
 impl Root {
     pub fn write(&self, name: &str, text: &str) { let p = self.0.join(name); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); let half = p.with_extension("w"); std::fs::write(&half, text).unwrap(); std::fs::rename(half, p).unwrap(); }
     pub fn set(&self, name: &str, v: &Value) { self.write(&format!("config/{name}"), &v.to_string()); }
-    const HOMES: [&str; 4] = ["llama.cpp", "sd", "tools/uv", "audio/voice/.venv"];
+    const HOMES: [&str; 4] = ["llama.cpp", "sd", "audio/ace-step/.venv", "audio/voice/.venv"];
     /// What every stand-in does from now on.
     pub fn do_this(&self, v: &Value) { for d in Self::HOMES { let d = if d.ends_with(".venv") { self.0.join(d).join(PYTHON).parent().unwrap().to_path_buf() } else { self.0.join(d) }; let half = d.join("w"); std::fs::write(&half, v.to_string()).unwrap(); std::fs::rename(half, d.join("stand-in.json")).unwrap(); } }
     /// Everything that the chat model was asked, in order.
