@@ -1,7 +1,7 @@
 // Chat: how things come, move and leave (Northstar's motion rules). Nothing is there or gone in one step: a menu grows out of its button, a
 // window comes from the button that opened it, a new row makes its room first. Only position, size and transparency move, and every movement
 // can turn round halfway. Calm: only soft fades. Off: things are simply there. The timings are in chats.css (:root). Map: AGENTS.md "Code map".
-import { sheet } from 'kit';
+import { sheet, icon } from 'kit';
 
 const root = document.documentElement, still = () => root.dataset.motion === 'off', calm = () => root.dataset.motion === 'calm';
 const times = {};
@@ -89,7 +89,7 @@ export function win(name, title, cls = '', kind = 'window') {
   me.d.addEventListener('cancel', e => { e.preventDefault(); me.close(); });
   return me;
 }
-// A small menu beside its button. items: [{ icon, text, note, on (a switch: true or false), danger, run }]
+// A small menu beside its button. items: [{ icon, text, marks (small grey pictures, each [icon, words]), note, on (a switch: true or false), danger, run }]
 let menuNow = null;
 export function menu(by, items, { above = false, right = false } = {}) {
   if (menuNow) { const same = menuNow.by === by; menuNow.close(); if (same) return null; }
@@ -99,7 +99,9 @@ export function menu(by, items, { above = false, right = false } = {}) {
   const me = menuNow = { by, close, m };
   const l = items.filter(Boolean).map(i => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'menu-row' + (i.danger ? ' danger' : ''); b.setAttribute('role', i.on == null ? 'menuitem' : 'menuitemcheckbox'); if (i.on != null) b.setAttribute('aria-checked', i.on);
-    if (i.icon) b.append(i.icon); const t = document.createElement('span'); t.textContent = i.text; b.append(t); if (i.note) { const s = document.createElement('small'); s.textContent = i.note; t.append(s); }
+    if (i.icon) b.append(i.icon); const t = document.createElement('span'); t.textContent = i.text; b.append(t);
+    for (const [d, words] of i.marks || []) { const s = icon(d); s.classList.add('mark'); s.removeAttribute('aria-hidden'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', words); const w = document.createElementNS('http://www.w3.org/2000/svg', 'title'); w.textContent = words; s.prepend(w); t.append(s); }
+    if (i.note) { const s = document.createElement('small'); s.textContent = i.note; t.append(s); }
     if (i.on != null) { const s = document.createElement('i'); s.className = 'switch'; b.append(s); }
     b.disabled = !!i.off; b.onclick = () => { if (i.on != null) { i.on = !i.on; b.setAttribute('aria-checked', i.on); i.run(i.on); setTimeout(() => close(true), still() ? 0 : 220); } else { close(true); i.run(); } }; return b;
   });

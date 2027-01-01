@@ -177,7 +177,7 @@ async fn settings(door: &Arc<Door>, c: &Arc<Chats>) -> Response<Body> {
     let (p, web) = tokio::join!(async { match &at { Some(at) => ask::props(at).await, None => ask::Props::default() } }, tools::web(door));
     let sees = p.sees.or_else(|| m.as_ref().map(|m| m.mmproj.is_some()));
     let ctx = if p.ctx > 0 { p.ctx as i64 } else { m.as_ref().map_or(0, |m| m.ctx) };
-    let mut v = json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "web_show": s.web_show, "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "hold": s.hold, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
+    let mut v = json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "web_show": s.web_show, "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "aloud": s.aloud, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
     if let (Some(o), Some(d)) = (v.as_object_mut(), draft) { o.insert("draft".into(), d); }
     say(200, &v)
 }

@@ -1,9 +1,9 @@
 // Chat: the message box. One layout everywhere: + on the left (photos, files, web search, think longer), your words, and one button that is the
 // microphone, Send or Stop. What you wrote and added stays with its chat, also when you leave it. Map: AGENTS.md "Code map".
-import { el, icon, button, get, store } from 'kit';
+import { el, icon, button, get } from 'kit';
 import { say } from 'say';
 import { arrive, leave, open, shut, swap, menu, win } from 'chat-move';
-import { API, I, S, ask, sign, trouble } from 'chat-base';
+import { API, I, S, ask, isPrivate, sign, trouble } from 'chat-base';
 import { send, change, writingNow, models, pick, fileCard, settings } from 'chat';
 import * as talk from 'chat-talk';
 
@@ -21,15 +21,26 @@ const caps = () => ({ vision: S.set.model.vision, audio: S.set.model.audio, fram
 const on = k => D[k] ?? (S.win ? S.win[k] : S.set[k]) ?? false, web = () => on('web') && S.set.web_ready !== false;
 
 /* ---------------- each chat keeps its own ---------------- */
+// Your computer has it, so that no words of yours lie in this browser; a page that stays open also has its pictures.
+const told = new Map(), fly = new Map();   // chat -> what your computer has of it, and what is on its way there
+function tell(id, text, files) { const is = JSON.stringify([text, files]); if (isPrivate(id) || (told.get(id) || '["",[]]') === is) return; told.set(id, is); const f = fetch(API + 'draft', { method: 'POST', keepalive: is.length < 60000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat: id === 'new' ? '' : id, text, files }) }).then(r => { if (!r.ok) told.delete(id); }, () => told.delete(id)).finally(() => { if (fly.get(id) === f) fly.delete(id); }); fly.set(id, f); }
+// It had one: into the empty box, unless you have begun anew here.
+export function given(o) { const id = S.id || 'new', f = o.files || []; if (told.has(id) || edits || !D || D.text || input.value || D.add.length) return; told.set(id, JSON.stringify([o.text || '', f])); D.text = input.value = o.text || ''; D.add = f.map(a => ({ ...a, kept: true })); deal(D.add); size(true); stand(); }
+export const forget = id => { drafts.delete(id); };
+// The cards of another chat come as its conversation does.
+function deal(l) {
+  const c = l.map(card), was = !cards.hidden && cards.isConnected && cards.offsetParent; cards.getAnimations().forEach(a => a.cancel()); cards.inert = false; cards.style.overflow = '';
+  if (!c.length) { if (was) shut(cards, 'row', { keep: true }).then(() => { if (!now().length) cards.replaceChildren(); else cards.hidden = false; }); else { cards.replaceChildren(); cards.hidden = true; } return; }
+  cards.replaceChildren(...c); cards.hidden = false; was ? arrive(cards, 'fade') : open(cards);
+}
 export function keep() {
   if (!D || edits) { if (edits) stopEdit(); } if (!D) return; D.text = input.value; const id = S.id || 'new', f = D.add.filter(a => a.id).map(({ kind, name, id, pages, parts }) => ({ kind, name, id, pages, parts }));
-  drafts.set(id, D); if (D.text || f.length) store.set('chats.draft.' + id, { text: D.text, add: f }); else try { localStorage.removeItem('northstar.chats.draft.' + id); } catch {}
+  drafts.set(id, D); tell(id, D.text, f);
 }
 export function take() {
-  const id = S.id || 'new', kept = store.get('chats.draft.' + id, null); D = drafts.get(id) || { ...blank(), text: (kept && kept.text) || '', add: ((kept && kept.add) || []).map(a => ({ ...a, kept: true })) }; drafts.set(id, D);
-  input.value = D.text; cards.replaceChildren(); for (const a of D.add) cards.append(card(a)); cards.hidden = !D.add.length; size(true); stand();
+  const id = S.id || 'new'; D = drafts.get(id) || blank(); drafts.set(id, D); input.value = D.text; deal(D.add); size(true); stand();
 }
-let soon = 0; const later = () => { clearTimeout(soon); soon = setTimeout(() => { if (!edits) keep(); }, 400); };
+let soon = 0; const later = () => { clearTimeout(soon); soon = setTimeout(() => { if (!edits) keep(); }, 800); };
 addEventListener('pagehide', () => { if (!edits) keep(); });
 export const focus = quiet => { if (!quiet || !touch.matches) input.focus({ preventScroll: true }); };
 export function put(o) { input.value = [o.text, input.value].filter(Boolean).join('\n'); for (const u of o.images || []) attach({ kind: 'image', url: u, name: 'Picture' }); for (const f of o.show || []) if (f.id) attach(f); size(); stand(); focus(); }
@@ -52,10 +63,10 @@ function chip(k, is, name, d) {
   let c = chips.querySelector(`[data-k="${k}"]:not([data-goes])`); if (!is) { if (c) { c.dataset.goes = 1; leave(c, 'menu'); } return; } if (c) return;
   c = button('chip', name, () => turn(k, false), d); c.dataset.k = k; c.title = `${name} is on. Press to turn it off.`; c.setAttribute('aria-label', c.title); c.append(icon(I.x)); k === 'web' ? chips.prepend(c) : chips.append(c); arrive(c, 'menu');
 }
-async function turn(k, is) { D[k] = is; stand(); if (S.id && S.win) try { await ask('set', { chat: S.id, [k]: is }); if (S.win) S.win[k] = is; D[k] = null; } catch (e) { D[k] = !is; stand(); trouble(e); } }
+async function turn(k, is) { D[k] = is; stand(); if (S.id && S.win) try { await ask('set', { chat: S.id, [k]: is }); if (S.win) S.win[k] = is; D[k] = null; } catch (e) { D[k] = !is; stand(); trouble(e); } }   // one that hasn't begun takes it along with its first message
 input.addEventListener('input', () => { size(); stand(); later(); });
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); if (full()) submit(); } if (e.key === 'Escape' && edits) { e.preventDefault(); stopEdit(); } });
-node.onsubmit = e => { e.preventDefault(); const is = go.dataset.is; if (hearing) return talk.dictate(); if (is === 'mic') return talk.dictate(t => { const a = input.selectionStart ?? input.value.length, was = input.value; input.value = was.slice(0, a) + (a && !/\s$/.test(was.slice(0, a)) ? ' ' : '') + t + was.slice(input.selectionEnd ?? a); size(); stand(); later(); focus(); }, h => { hearing = h; stand(); }); if (is === 'stop') return stopIt(); submit(); };
+node.onsubmit = e => { e.preventDefault(); const is = go.dataset.is; if (hearing) return talk.dictate(); if (is === 'mic') return talk.dictate(t => { const a = input.selectionStart ?? input.value.length, was = input.value; input.value = was.slice(0, a) + (a && !/\s$/.test(was.slice(0, a)) ? ' ' : '') + t + was.slice(input.selectionEnd ?? a); D.spoke = true; size(); stand(); later(); focus(); }, h => { hearing = h; stand(); }); if (is === 'stop') return stopIt(); submit(); };
 async function stopIt() { go.classList.add('asked'); try { await ask('stop', { chat: S.id }); } catch (e) { trouble(e); } go.classList.remove('asked'); }
 
 /* ---------------- + ---------------- */
@@ -92,7 +103,7 @@ async function one(f) {
     try {
       const o = await R.read(f, caps()); if (gone()) return;
       if (o.kind === 'image') { Object.assign(a, o, { reads: false }); redraw(a); return; }
-      const r = await get(API + `file?name=${encodeURIComponent(o.name)}&kind=${o.kind}`, { body: o, ms: 180000 }); Object.assign(a, { kind: o.kind, name: o.name, pages: o.pages && o.pages.length, times: o.times, id: r.id, reads: false }); redraw(a); if (o.note) say(o.note, { kind: 'info' });
+      const { left, note, ...body } = o, r = await get(API + 'file', { body: isPrivate() ? { ...body, chat: S.id } : body, ms: 180000 }); Object.assign(a, { kind: o.kind, name: o.name, pages: o.pages && o.pages.length, times: o.times, id: r.id, reads: false }); redraw(a); if (o.note) say(o.note, { kind: 'info' });
       if (r.fits === false && !gone()) await tooLong(a, r);
     } catch (e) { if (!gone()) { off(a); say(e.status || e.plain ? e.message : `${f.name} could not be read.`, { kind: 'error', details: e.stack || e.message }); } }
   })().finally(() => { a.done = null; if (!edits) later(); });
@@ -133,9 +144,9 @@ function tooLong(a, r) {
 /* ---------------- a message once more, changed ---------------- */
 export function edit(m) {
   if (edits) stopEdit(); D.text = input.value; edits = { m, add: [...(m.images || []).map(u => ({ kind: 'image', url: u, old: u, name: 'Picture' })), ...(m.files || []).map((f, i) => ({ ...f, old: i }))] };
-  input.value = m.text || ''; cards.replaceChildren(...edits.add.map(card)); cards.hidden = !edits.add.length; editing.replaceChildren(icon(I.pen), el('span', null, 'You change an earlier message. The old one stays as another version.'), sign('Leave it as it was', I.x, () => stopEdit(), 'mini')); editing.hidden = false; open(editing); size(); stand(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  input.value = m.text || ''; deal(edits.add); editing.replaceChildren(icon(I.pen), el('span', null, 'You change an earlier message. The old one stays as another version.'), sign('Leave it as it was', I.x, () => stopEdit(), 'mini')); editing.hidden = false; open(editing); size(); stand(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
 }
-function stopEdit() { if (!edits) return; edits = null; shut(editing, 'row', { keep: true }).then(() => { if (edits) editing.hidden = false; }); input.value = D.text; cards.replaceChildren(...D.add.map(card)); cards.hidden = !D.add.length; size(); stand(); }
+function stopEdit() { if (!edits) return; edits = null; shut(editing, 'row', { keep: true }).then(() => { if (edits) editing.hidden = false; }); input.value = D.text; deal(D.add); size(); stand(); }
 
 /* ---------------- away with it ---------------- */
 async function submit() {
@@ -146,8 +157,9 @@ async function submit() {
     const e = edits; o.kept = e.add.filter(a => a.old != null).map(a => a.old); busy = true; stand();
     try { await change(e.m, o); edits = null; stopEditDone(); } catch (x) { trouble(x, 'The changed message was not sent. It is still in the box.'); } busy = false; stand(); return;
   }
-  o.show = D.add.filter(a => a.kind !== 'image').map(({ kind, name, pages, id, parts }) => ({ kind, name, pages, id, parts })); const was = S.id || 'new'; if (navigator.vibrate && touch.matches) try { navigator.vibrate(5); } catch {}
-  input.value = ''; D.text = ''; D.add = []; const c = [...cards.children]; if (c.length) shut(cards, 'row', { keep: true }).then(() => { for (const x of c) x.remove(); cards.hidden = !cards.children.length; }); size(); drafts.delete(was); try { localStorage.removeItem('northstar.chats.draft.' + was); } catch {}
-  const sent = send(o); drafts.set(S.id, D); stand(); await sent;
+  o.spoke = D.spoke; D.spoke = false; o.show = D.add.filter(a => a.kind !== 'image').map(({ kind, name, pages, id, parts }) => ({ kind, name, pages, id, parts })); const was = S.id || 'new'; if (navigator.vibrate && touch.matches) try { navigator.vibrate(5); } catch {}
+  input.value = ''; D.text = ''; D.add = []; const c = [...cards.children]; if (c.length) shut(cards, 'row', { keep: true }).then(() => { for (const x of c) x.remove(); cards.hidden = !cards.children.length; }); size(); drafts.delete(was); told.delete(was);
+  const late = fly.get(was), sent = send(o); drafts.set(S.id, D); stand(); await sent;
+  if (late) { await late; const d = drafts.get(was); if (!d || !d.text) { told.set(was, 'sent'); tell(was, '', []); } }   // what was half typed may have come after the whole
 }
-function stopEditDone() { shut(editing, 'row', { keep: true }); input.value = D.text; cards.replaceChildren(...D.add.map(card)); cards.hidden = !D.add.length; size(); stand(); }
+function stopEditDone() { shut(editing, 'row', { keep: true }); input.value = D.text; deal(D.add); size(); stand(); }

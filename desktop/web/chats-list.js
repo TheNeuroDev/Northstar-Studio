@@ -4,13 +4,13 @@ import { el, icon, button, get, arrows } from 'kit';
 import { say } from 'say';
 import { arrive, rows, swap, word, menu, win } from 'chat-move';
 import { API, I, S, ask, narrow, sign, trouble } from 'chat-base';
-import { openChat, newChat } from 'chat';
+import { openChat, newChat, newPrivate } from 'chat';
 
 let all = [], sync = -1, now = new Set(), asked = 0;
 export const node = el('nav', 'list'); node.setAttribute('aria-label', 'Your chats');
-const head = el('div', 'list-head'), find = el('input', 'find'), scroll = el('div', 'list-scroll'), body = el('div', 'list-body'), hits = el('div', 'list-body hits'), fresh = button('btn new', 'New chat', () => { shutDrawer(); newChat(); }, I.pen);
+const head = el('div', 'list-head'), find = el('input', 'find'), scroll = el('div', 'list-scroll'), body = el('div', 'list-body'), hits = el('div', 'list-body hits'), fresh = button('btn new', 'New chat', () => { shutDrawer(); newChat(); }, I.pen), alone = sign('Private chat: nothing of it is kept', I.moon, () => { shutDrawer(); newPrivate(); }), news_ = el('div', 'list-new');
 find.type = 'search'; find.placeholder = 'Find in all chats'; find.setAttribute('aria-label', 'Find in all chats'); find.enterKeyHint = 'search'; find.autocomplete = 'off'; hits.hidden = true;
-const search = el('label', 'find-box'); search.append(icon('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>'), find); head.append(search, fresh); scroll.append(body, hits); node.append(head, scroll);
+const search = el('label', 'find-box'); search.append(icon('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>'), find); news_.append(fresh, alone); head.append(search, news_); scroll.append(body, hits); node.append(head, scroll);
 const nodes = new Map(), heads = new Map();   // kept, so that a row that changes its place glides there
 
 export const recent = n => [...all].sort((a, b) => b.at - a.at).slice(0, n);

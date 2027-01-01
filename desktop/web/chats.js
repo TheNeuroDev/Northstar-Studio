@@ -5,7 +5,7 @@
 import { $, el, icon, button, get, store, phone, wait } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
-import { API, I, S, ask, made, narrow, newAsk, sign, trouble } from 'chat-base';
+import { API, I, S, ask, isPrivate, keepSet, made, narrow, newAsk, sign, trouble } from 'chat-base';
 import { arrive, leave, open, shut, swap, word, menu, win } from 'chat-move';
 import { render, Growing } from 'chat-md';
 import * as list from 'chat-list';
@@ -23,12 +23,23 @@ const heard = el('p', 'only-heard'); heard.setAttribute('role', 'status');   // 
 export function openChat(id, to = 0) {
   if (id === S.id && !to) return;
   box.keep(); talk.stop();
-  const same = id === S.id; S.id = id; store.set('chats.open', id); list.mark();
-  if (!same) { S.win = null; S.loaded = false; S.want = to; live.chat(id); box.take(); clear(); if (!id) { S.loaded = true; drawStart(); frame.ready(); } else { clearTimeout(S.slow); S.slow = setTimeout(() => { if (!S.loaded) scroll.classList.add('waits'); }, 400); } }
+  const same = id === S.id, was = S.id; S.id = id; remember(id); list.mark(); root.toggleAttribute('data-private', isPrivate());
+  if (!same) { if (isPrivate(was)) endPrivate(was, !!S.win); S.win = null; S.loaded = false; S.want = to; live.chat(id); box.take(); clear(); if (!id) { S.loaded = true; drawStart(); frame.ready(); } else { clearTimeout(S.slow); S.slow = setTimeout(() => { if (!S.loaded) scroll.classList.add('waits'); }, 400); } }
   else goTo(to);
   tellFrame();
 }
+const forgetTab = () => { try { sessionStorage.removeItem('northstar.chats.private'); } catch {} };
+// The page opens where you were. Of a private chat only this tab knows, so that it can be drawn anew.
+function remember(id) { try { if (isPrivate(id)) sessionStorage.setItem('northstar.chats.private', id); else { forgetTab(); store.set('chats.open', id); } } catch {} }
 export const newChat = () => { openChat(''); if (matchMedia('(hover: hover)').matches) box.focus(); };
+// It opens without a word from your computer: there is nothing of it yet.
+export function newPrivate() { openChat(made('p_', 14)); forgetTab(); S.loaded = true; clearTimeout(S.slow); drawStart(); box.stand(); frame.ready(); if (matchMedia('(hover: hover)').matches) box.focus(); }
+// Left: gone, a moment later, in case your finger slipped.
+const ends_ = new Map();
+function endPrivate(id, had) {
+  const end = () => { ends_.delete(id); box.forget(id); ask('delete', { chat: id }).catch(() => {}); }; if (!had) return end();
+  ends_.set(id, setTimeout(end, 8000)); say('The private chat is closed. Nothing of it was kept.', { kind: 'info', seconds: 7, action: { label: 'Back to it', run: () => { if (!ends_.has(id)) return; clearTimeout(ends_.get(id)); ends_.delete(id); openChat(id); } } });
+}
 // The conversation that was open fades where it stands while the next one comes.
 function fade() {
   if (!msgs.firstChild || page.hidden || root.dataset.motion === 'off') return; const g = scroll.cloneNode(false), l = el('div', 'msgs'), at = scroll.scrollTop; g.classList.add('ghost'); g.removeAttribute('tabindex'); g.setAttribute('aria-hidden', 'true');
@@ -39,10 +50,13 @@ function clear() { fade(); clearTimeout(S.slow); scroll.classList.remove('waits'
 /* ---------------- the news ---------------- */
 function heardChat(o) {
   if (o.id !== S.id) return;
-  if (o.gone) { if (S.sending.some(p => p.chat === o.id)) return; const was = S.loaded; openChat(''); if (was) say('This chat was deleted. It waits in Recently deleted for 30 days.', { kind: 'info' }); return; }
+  if (o.gone) {
+    if (S.sending.some(p => p.chat === o.id) || isPrivate() && S.loaded && !S.win) return; const was = S.loaded, p = isPrivate(); S.win = null; openChat('');
+    if (p) say('The private chat has ended. Nothing of it was kept.', { kind: 'info' }); else if (was) say('This chat was deleted. It waits in Recently deleted for 30 days.', { kind: 'info' }); return;
+  }
   const fresh = !S.loaded, end = nearEnd(), order = o.order || o.messages.map(m => m.n), had = new Set(S.all);
   if (fresh) { clear(); }
-  const was = S.win; S.win = { ...o, messages: undefined }; for (const m of o.messages) S.of.set(m.n, m);
+  const was = S.win; S.win = { ...o, messages: undefined }; if (fresh && o.draft) box.given(o.draft); for (const m of o.messages) S.of.set(m.n, m);
   // What was loaded above stays, as long as it belongs to the branch that shows now.
   const k = o.first - S.at, fits = !fresh && k >= 0 && k <= S.all.length && (k === S.all.length || S.all[k] === order[0]);
   if (fits) S.all = [...S.all.slice(0, k), ...order]; else { S.all = [...order]; S.at = o.first; }
@@ -56,6 +70,8 @@ function heardChat(o) {
   if (!was || was.title !== o.title) tellFrame();
   box.stand(); list.writing(o.id, writingNow());
 }
+// Where the answer n stands, for the voice that reads it.
+export const saidSoFar = n => { const m = S.of.get(n), f = soFar.get(n); return m && !m.state ? { text: m.text || '', over: true } : { text: (f && f.text) || '', over: false }; };
 export const writingNow = () => { const m = S.of.get(S.all.at(-1)); return m && m.state ? m : S.all.slice(-8).map(n => S.of.get(n)).find(m => m && m.state) || null; };
 const soFar = new Map();   // number -> { text, think, step }: what is being written
 function heardPiece(o) {
@@ -180,7 +196,7 @@ const link = (u, cls) => { const a = el('a', cls); if (/^https?:\/\//i.test(u)) 
 function steps(m) {
   const l = (m.steps || []).map((s, i) => [`${i}${s.do}${s.q || s.url}${s.found ?? s.ok}`, () => {
     const d = el('div', 'did'), bad = s.do === 'search' ? !s.found : !s.ok; d.append(icon(s.do === 'search' ? I.globe : I.file));
-    const t = el('span'); if (s.do === 'search') t.append(s.found ? 'Searched for ' : 'Nothing found for ', el('b', null, s.q), s.found ? `, ${s.found} result${s.found > 1 ? 's' : ''}` : '', s.why ? `. ${s.why}` : ''); else t.append(s.ok ? 'Read ' : 'Could not read ', el('b', null, s.title || host(s.url)), s.why ? `. ${s.why}` : '');
+    const t = el('span'); if (s.do === 'search' && !s.q) t.append('No search'); else if (s.do === 'search') t.append(s.found ? 'Searched for ' : 'Nothing found for ', el('b', null, s.q), s.found ? `, ${s.found} result${s.found > 1 ? 's' : ''}` : '', s.why ? `. ${s.why}` : ''); else t.append(s.ok ? 'Read ' : 'Could not read ', el('b', null, s.title || host(s.url)), s.why ? `. ${s.why}` : '');
     d.classList.toggle('bad', bad); d.append(t); return d;
   }]);
   if (m.asks) l.push(['asks' + m.asks.q, () => {
@@ -225,8 +241,8 @@ const codeCopy = e => { const b = e.target.closest('[data-copy]'), c = b && b.cl
 // It stands in the thread at once. If your computer doesn't hear it, it stays, says so, and goes out again under the same name: never twice.
 export async function send(o) {
   const chat = S.id || made('c_', 14), p = { chat, ask: newAsk(), text: o.text, node: el('article', 'msg mine sending'), o }; S.sending.push(p);
-  if (!S.id) { S.id = chat; S.loaded = true; S.at = 0; S.all = []; store.set('chats.open', chat); S.win = null; }   // empty, and known to be: what comes, comes with movement
-  mine(p.node, { text: o.text, images: o.images, files: o.show }); msgs.append(p.node); if (!start.hidden) leave(start, 'fade', { keep: true }).then(() => { if (S.id) start.hidden = true; });
+  if (!S.id) { S.id = chat; S.loaded = true; S.at = 0; S.all = []; S.win = null; } remember(chat);   // empty, and known to be: what comes, comes with movement
+  mine(p.node, { text: o.text, images: o.images, files: o.show }); msgs.append(p.node); if (!start.hidden) drawStart();
   open(p.node, 'message'); toEnd(true); S.mine = true; await out(p); box.stand();
 }
 async function out(p) {
@@ -234,7 +250,7 @@ async function out(p) {
   for (let i = 0; ; i++) {
     try {
       const r = await get(API + 'send', { body: { chat: p.chat, ask: p.ask, text, images, files, web, think, parts }, ms: 60000 }); p.n = r.n;
-      if (S.id === p.chat) live.chat(p.chat); list.soon(); return;
+      if (S.id === p.chat) { live.chat(p.chat); if (p.o.spoke && S.set.aloud) talk.follow(r.answer, () => S.id === p.chat ? saidSoFar(r.answer) : null); } list.soon(); return;
     } catch (e) {
       if (!e.status && i < 4) { await wait(700 * (i + 1)); while (document.hidden) await wait(400); continue; }   // the phone slept, or changed its network
       p.node.classList.add('unsent'); const row = el('div', 'unsent-row'), again = button('small main', 'Send again', async () => { await shut(row); p.node.classList.remove('unsent'); out(p); }), back = button('small', 'Back into the box', () => { S.sending = S.sending.filter(x => x !== p); shut(p.node, 'message'); box.put(p.o); });
@@ -286,10 +302,10 @@ export function show(u, by) {
 
 /* ---------------- before the first message ---------------- */
 function drawStart() {
-  const is = !S.id || S.loaded && !S.all.length && !S.sending.length; if (!is) { if (!start.hidden) { start.hidden = true; } return; }
-  const l = [el('h2', null, 'What\'s on your mind?')], recent = list.recent(4);
-  if (narrow.matches && recent.length) { const r = el('div', 'recent'); r.setAttribute('role', 'group'); r.setAttribute('aria-label', 'Recent chats'); r.append(...recent.map(c => { const b = button('recent-b', c.title || 'New chat', () => openChat(c.id)); b.title = c.title; return b; })); l.push(r); }
-  const was = start.hidden; start.replaceChildren(...l); start.hidden = false; if (was && S.loaded && !page.hidden) arrive(start, 'up');
+  const is = () => !S.id || S.loaded && !S.all.length && !S.sending.length; if (!is()) { if (!start.hidden) leave(start, 'fade', { keep: true }).then(() => { if (!is()) start.hidden = true; }); return; }
+  const p = isPrivate(), l = p ? [el('h2', null, 'Private chat'), el('p', 'start-note', 'Nothing here is kept: not in your chats, not in memory, not in a copy. It is gone when you leave it.'), button('quiet', 'Leave it', newChat)] : [el('h2', null, 'What\'s on your mind?'), button('quiet', 'Private chat', newPrivate, I.moon)], recent = list.recent(4);
+  if (!p && narrow.matches && recent.length) { const r = el('div', 'recent'); r.setAttribute('role', 'group'); r.setAttribute('aria-label', 'Recent chats'); r.append(...recent.map(c => { const b = button('recent-b', c.title || 'New chat', () => openChat(c.id)); b.title = c.title; return b; })); l.push(r); }
+  const was = start.hidden, turns = !was && start.dataset.p !== String(p); start.dataset.p = p; if (turns) swap(start, () => start.replaceChildren(...l)); else start.replaceChildren(...l); start.hidden = false; if (was && S.loaded && !page.hidden) arrive(start, 'up');
 }
 
 /* ---------------- how the model stands ---------------- */
@@ -326,14 +342,14 @@ export async function pick(m) {
 }
 async function modelMenu(by) {
   let o; try { o = await models(); } catch (e) { return trouble(e); }
-  const runs = { slowly: 'Runs, but slowly', no: 'Not recommended' };
-  menu(by, [...o.models.map(m => ({ icon: icon(m.current ? I.check : ''), text: m.name, note: [`${GB(m.bytes)} GB`, m.sees && 'sees pictures', runs[m.runs], !m.ready && 'still coming'].filter(Boolean).join(', '), off: !m.ready, run: () => { if (!m.current) pick(m); } })), { icon: icon(I.set), text: 'Get another model', run: () => frame.go('manage') }]);
+  const runs = { slowly: 'Runs, but slowly', no: 'Not recommended' }, takes = m => [m.sees && [I.eye, 'Takes pictures'], m.sees && [I.film, 'Takes videos, as single pictures'], m.hears && [I.ear, 'Takes sound']].filter(Boolean);
+  menu(by, [...o.models.map(m => ({ icon: icon(m.current ? I.check : ''), text: m.name, marks: takes(m), note: [m.ready ? `${GB(m.bytes)} GB` : 'Downloading', m.ctx && `Context: ${Math.round(m.ctx / 1024)}K`, runs[m.runs]].filter(Boolean).join(', '), off: !m.ready, run: () => { if (!m.current) pick(m); } })), { icon: icon(I.set), text: 'Get another model', run: () => frame.go('manage') }]);
 }
-export async function settings() { try { S.set = await get(API + 'settings'); store.set('chats.set', S.set); } catch (e) { if (!e.status) return; } tellFrame(); box.stand(); drawStanding(); }
+export async function settings() { try { S.set = await get(API + 'settings'); keepSet(); if (S.set.draft && !S.id) box.given(S.set.draft); } catch (e) { if (!e.status) return; } tellFrame(); box.stand(); drawStanding(); }
 
 /* ---------------- the frame around it ---------------- */
 const ACTS = [{ k: 'new', l: 'New chat', i: I.pen }, { k: 'set', l: 'Chat settings', i: I.set }];
-function tellFrame() { frame.tell({ view: 'chat', part: '', title: (S.win && S.win.title) || (S.id && list.title(S.id)) || 'New chat', sub: (live.status && live.status.chat_model) || S.set.model.name || 'No model yet', menu: narrow.matches, acts: ACTS, tabs: [], over: 0, full: false }); }
+function tellFrame() { frame.tell({ view: 'chat', part: '', title: isPrivate() && !(S.win && S.win.named) ? 'Private chat' : (S.win && S.win.title) || (S.id && list.title(S.id)) || 'New chat', sub: (live.status && live.status.chat_model) || S.set.model.name || 'No model yet', menu: narrow.matches, acts: ACTS, tabs: [], over: 0, full: false }); }
 export const visible = on => { page.hidden = false; page.classList.toggle('away-now', !on); page.inert = !on; if (on) { tellFrame(); box.stand(); } else { box.keep(); talk.stop(); } };
 export function act(k, by) { if (k === 'new') newChat(); if (k === 'set') import('chat-set').then(m => m.open(by)); if (k === 'model') modelMenu(by); if (k === 'menu') list.toggle(by); }
 export async function picture(url) { newChat(); try { box.picture(await (await fetch(url)).blob()); } catch (e) { trouble(e, 'The picture didn\'t come.'); } }
@@ -343,7 +359,7 @@ export async function begin(f) {
   narrow.addEventListener('change', () => { tellFrame(); drawStart(); });
   box.begin(); const set = settings(), first = list.load();
   if (!store.get('chats.set', null)) await Promise.race([set, wait(1500)]);
-  let id = S.set.open === 'new' ? '' : store.get('chats.open', null);
+  let id = S.set.open === 'new' ? '' : store.get('chats.open', null); try { id = sessionStorage.getItem('northstar.chats.private') || id; } catch {}
   if (id === null) { await Promise.race([first, wait(1500)]); id = (list.recent(1)[0] || {}).id || ''; }   // this device was never here: the newest one
   S.id = '\n'; openChat(id); first.then(() => { drawStart(); tellFrame(); });
   set.then(async () => { if (S.set.first) (await import('chat-set')).first(); });

@@ -32,17 +32,27 @@ export async function open(by) {
   try { web = await get('/gw/search'); } catch { web = null; } const at = page.body.querySelector('[data-part="web"]'); if (at && web) { const n = webPart(); at.replaceWith(n); arrive(n, 'fade'); } notes();
 }
 function draw() {
-  const s = S.set, box = el('textarea', 'text'), heat = el('input'), says = el('output'), words = v => v < .35 ? 'Exact' : v < .85 ? 'Balanced' : v < 1.15 ? 'Lively' : 'Wild';
+  const s = S.set, box = el('textarea', 'text');
   box.value = s.persona || ''; box.rows = 4; box.maxLength = 8000; box.placeholder = 'For example: Answer in short sentences. I know my way around cars and electronics.'; box.setAttribute('aria-label', 'How it should answer'); box.onchange = () => save({ persona: box.value.trim() });
-  heat.type = 'range'; heat.min = 0; heat.max = 1.5; heat.step = .05; heat.value = s.creativity ?? .7; heat.setAttribute('aria-label', 'Creativity'); const tell = () => { says.textContent = `${words(+heat.value)}, ${(+heat.value).toFixed(2)}`; heat.setAttribute('aria-valuetext', says.textContent); }; tell(); heat.oninput = tell; heat.onchange = () => save({ creativity: +heat.value });
-  const hot = el('label', 'num wide'), ht = el('span', 'switch-t'); ht.append(el('b', null, 'Creativity'), el('small', null, 'Low keeps to the likely words. High is looser, and wrong more often.')); hot.append(ht, says, heat);
-  page.body.replaceChildren(
+  page.body.replaceChildren(...[
     part('When Chat opens', '', pickOne('When Chat opens', [['last', 'The chat I had open last'], ['new', 'A new chat']], s.open || 'last', v => save({ open: v }))),
     part('Memory', 'Short notes about you that every new answer is given. They stay on your computer, and Code uses the same ones.',
       pickOne('Memory', [['off', 'Off', 'Nothing is remembered, and no note is used.'], ['show', 'Save and show it', 'A line under the answer says what was saved, with Undo. After a web page or a file it asks first.'], ['ask', 'Always ask first', 'Nothing is saved until you press Keep.'], ['told', 'Only when told', 'Only when you say "remember this".']], s.memory || 'off', async v => { await save({ memory: v }); notes(); }), noteBox()),
     Object.assign(webPart(), {}),
-    part('How it answers', '', wrap('Instructions for every chat', box), hot, turn('Think longer from the start', 'New chats begin with it. Slower, better at hard questions.', !!s.think, v => save({ think: v })), number('Longest answer', '0: as long as it needs. About four letters are one token.', s.longest || 0, 0, 100000, v => save({ longest: v }))),
-    part('Photos, video and sound', '', number('Pictures taken from a video', 'More show more, and take longer.', s.frames || 8, 2, 16, v => save({ frames: v })), number('Seconds of sound that go to a model that can hear', '', s.sound_secs || 120, 10, 600, v => save({ sound_secs: v }))));
+    part('How it answers', '', wrap('Instructions for every chat', box), heat(s.creativity ?? .7, v => save({ creativity: v }), 'Creativity').row, turn('Think longer from the start', 'New chats begin with it. Slower, better at hard questions.', !!s.think, v => save({ think: v })), number('Longest answer', '0: as long as it needs. About four letters are one token.', s.longest || 0, 0, 100000, v => save({ longest: v }))),
+    thisChat(),
+    part('Voice, photos and video', '', s.voice && turn('Read the answer aloud when you spoke', 'After a message that began with the microphone.', !!s.aloud, v => save({ aloud: v })), number('Pictures taken from a video', 'More show more, and take longer.', s.frames || 8, 2, 16, v => save({ frames: v })), number('Seconds of sound that go to a model that can hear', '', s.sound_secs || 120, 10, 600, v => save({ sound_secs: v })))].filter(Boolean));
+}
+// What is different in the chat that is open.
+function thisChat() {
+  const w = S.win; if (!w || !S.id) return null; const one = async o => { try { await ask('set', { chat: S.id, ...o }); } catch (e) { trouble(e, 'The setting was not saved.'); } }, t = el('textarea', 'text'), c = heat(w.creativity ?? S.set.creativity ?? .7, v => { back.hidden ? (back.hidden = false, room(back)) : 0; one({ creativity: v }); }, 'Creativity in this chat'), back = button('small', 'As in every chat', () => { one({ creativity: null }); c.put(S.set.creativity ?? .7); shut(back, 'row', { keep: true }); });
+  t.value = w.persona || ''; t.rows = 2; t.maxLength = 8000; t.placeholder = 'Empty: the ones above'; t.onchange = () => one({ persona: t.value.trim() || null }); back.hidden = w.creativity == null;
+  return part('Only this chat', 'For the chat that is open now. It stays as it is when you change the settings above.', wrap('Instructions', t), c.row, back);
+}
+// A slider with its value in a word.
+function heat(now, run, name) {
+  const words = v => v < .35 ? 'Exact' : v < .85 ? 'Balanced' : v < 1.15 ? 'Lively' : 'Wild', i = el('input'), says = el('output'), row = el('label', 'num wide'), t = el('span', 'switch-t'); t.append(el('b', null, 'Creativity'), el('small', null, 'Low keeps to the likely words. High is looser, and wrong more often.'));
+  i.type = 'range'; i.min = 0; i.max = 1.5; i.step = .05; i.setAttribute('aria-label', name); const tell = () => { says.textContent = `${words(+i.value)}, ${(+i.value).toFixed(2)}`; i.setAttribute('aria-valuetext', says.textContent); }, put = v => { i.value = v; tell(); }; put(now); i.oninput = tell; i.onchange = () => run(+i.value); row.append(t, says, i); return { row, put };
 }
 function wrap(name, x) { const l = el('label', 'field'); l.append(el('b', null, name), x); return l; }
 

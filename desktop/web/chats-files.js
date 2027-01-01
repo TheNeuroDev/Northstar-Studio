@@ -185,7 +185,7 @@ const extras = missing => class {
 };
 async function pdf(data, name, sees, onStep) {
   const js = await load(), missing = new Set();
-  const task = js.getDocument({ data, BinaryDataFactory: extras(missing), useWorkerFetch: false, maxImageSize: 1e8, verbosity: 0 });
+  const task = js.getDocument({ data, BinaryDataFactory: extras(missing), useWorkerFetch: false, isEvalSupported: false, maxImageSize: 1e8, verbosity: 0 });
   try {
     const doc = await task.promise.catch(e => { throw e.name === 'PasswordException' ? plain(`${name} is protected with a password. Open it, save or print a copy without the password, and add that one.`) : e.name === 'InvalidPDFException' ? plain(`${name} is broken, or it isn't really a PDF.`) : e; });
     const pages = [], scans = {}, n = doc.numPages; let drawn = 0, left = 0, bad = 0, rest = performance.now();
