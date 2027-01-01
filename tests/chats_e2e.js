@@ -12,13 +12,15 @@ const say = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok 
 
 // What came and went without a movement: watched on every drawn frame, for everything that may come or go while you use Chat.
 const WATCH = () => {
-  const kinds = '.menu-pop, dialog.moves, .msg, .chip, .noted, .cut, .sources, .did, .editing, .pic-card, .file-card, .standing, .chat-row, .note-row, .jump, .say, .step-line, .unsent-row', seen = new Map(), bad = window.__bad = [], shown = e => e.checkVisibility() && e.getClientRects().length > 0;
+  const kinds = '.menu-pop, dialog.moves, .msg, .chip, .noted, .cut, .sources, .did, .editing, .pic-card, .file-card, .standing, .chat-row, .note-row, .jump, .say, .step-line, .unsent-row', seen = new Map(), had = new WeakSet(), bad = window.__bad = [], shown = e => { if (!e.checkVisibility()) return false; const r = e.getBoundingClientRect(), t = e.closest('.thread'), b = t ? t.getBoundingClientRect() : { top: 0, bottom: innerHeight }; return r.width > 0 && r.bottom > b.top && r.top < b.bottom; };   // on the screen, and not only in the page
   const deep = e => { let o = 1; for (; e && e !== document; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; }, high = e => e.getBoundingClientRect().height; let on = false, at = 0;
-  window.__watch = v => { on = v; if (v) { bad.length = 0; seen.clear(); for (const e of document.querySelectorAll(kinds)) if (shown(e)) seen.set(e, [1, high(e)]); } };
-  const look = () => { const slow = performance.now() - at > 90; at = performance.now(); if (on) {
+  window.__watch = v => { on = v; if (v) { bad.length = 0; seen.clear(); for (const e of document.querySelectorAll(kinds)) if (shown(e)) seen.set(e, [1, high(e)]); else if (e.checkVisibility()) had.add(e); } };
+  const look = () => { const slow = performance.now() - at > 90;   // a computer that is busy with other tests draws too seldom to show what was in between
+    at = performance.now(); if (on) {
     const now = new Set([...document.querySelectorAll(kinds)].filter(shown));
-    for (const e of now) { const o = deep(e), h = high(e); if (!seen.has(e) && o > .75 && h > 6 && !e.closest('[data-quiet]')) bad.push('came at once: ' + (e.className || e.id) + ' ' + o.toFixed(2)); seen.set(e, [o, h]); }
-    for (const [e, [o, h]] of seen) if (!now.has(e)) { seen.delete(e); if (o > .7 && h > 14 && !slow) bad.push('gone at once: ' + (e.className || e.id) + ' ' + o.toFixed(2) + ' ' + Math.round(h)); }
+    for (const e of document.querySelectorAll(kinds)) if (!now.has(e) && e.checkVisibility()) had.add(e);   // scrolled in later
+    for (const e of now) { const o = deep(e), h = high(e); if (!seen.has(e) && !had.has(e) && o > .75 && h > 6 && !e.closest('[data-quiet]')) bad.push('came at once: ' + (e.className || e.id) + ' ' + o.toFixed(2)); seen.set(e, [o, h]); }
+    for (const [e, [o, h]] of seen) if (!now.has(e)) { seen.delete(e); if (e.isConnected && e.checkVisibility()) continue; if (o > .7 && h > 14 && !slow) bad.push('gone at once: ' + (e.className || e.id) + ' ' + o.toFixed(2) + ' ' + Math.round(h)); }
   } requestAnimationFrame(look); }; requestAnimationFrame(look);
 };
 async function part(name, dev, fn, { set, look, was, at = '#chat', late = false, ...ctxo } = {}) {

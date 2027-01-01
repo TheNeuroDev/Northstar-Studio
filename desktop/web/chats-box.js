@@ -30,7 +30,7 @@ export const forget = id => { drafts.delete(id); };
 // The cards of another chat come as its conversation does.
 function deal(l) {
   const c = l.map(card), was = !cards.hidden && cards.isConnected && cards.offsetParent; cards.getAnimations().forEach(a => a.cancel()); cards.inert = false; cards.style.overflow = '';
-  if (!c.length) { if (was) shut(cards, 'row', { keep: true }).then(() => { if (!now().length) cards.replaceChildren(); else cards.hidden = false; }); else { cards.replaceChildren(); cards.hidden = true; } return; }
+  if (!c.length) { if (was) shut(cards, 'row', { keep: true }).then(rest); else { cards.replaceChildren(); cards.hidden = true; } return; }
   cards.replaceChildren(...c); cards.hidden = false; was ? arrive(cards, 'fade') : open(cards);
 }
 export function keep() {
@@ -82,8 +82,10 @@ const reader = () => import('chat-files');
 
 /* ---------------- photos and files ---------------- */
 const now = () => (edits ? edits.add : D.add);
+// They have left. One that was added meanwhile stays.
+function rest() { const l = now(); for (const c of [...cards.children]) if (!l.some(a => a.node === c)) c.remove(); cards.hidden = !l.length; }
 function attach(a) { const l = now(); l.push(a); const c = card(a); if (cards.hidden) { cards.replaceChildren(c); cards.hidden = false; open(cards); } else { cards.append(c); arrive(c, 'menu'); } stand(); if (!edits) later(); return a; }
-function off(a) { const l = now(), i = l.indexOf(a); if (i < 0) return; l.splice(i, 1); const c = a.node; if (!l.length) shut(cards, 'row', { keep: true }).then(() => { if (!now().length) { cards.replaceChildren(); cards.hidden = true; } else cards.hidden = false; }); else if (c) leave(c, 'menu'); stand(); if (!edits) later(); }
+function off(a) { const l = now(), i = l.indexOf(a); if (i < 0) return; l.splice(i, 1); const c = a.node; if (!l.length) shut(cards, 'row', { keep: true }).then(rest); else if (c) leave(c, 'menu'); stand(); if (!edits) later(); }
 function card(a) {
   const x = sign(`Take ${a.name || 'it'} out`, I.x, () => off(a), 'mini off'); let c;
   if (a.kind === 'image') { c = el('div', 'pic-card'); if (a.url) { const i = el('img'); i.src = a.url; i.alt = a.name || 'A picture'; c.append(i); } c.append(x); } else c = fileCard({ ...a, open: null }, x);
@@ -158,7 +160,7 @@ async function submit() {
     try { await change(e.m, o); edits = null; stopEditDone(); } catch (x) { trouble(x, 'The changed message was not sent. It is still in the box.'); } busy = false; stand(); return;
   }
   o.spoke = D.spoke; D.spoke = false; o.show = D.add.filter(a => a.kind !== 'image').map(({ kind, name, pages, id, parts }) => ({ kind, name, pages, id, parts })); const was = S.id || 'new'; if (navigator.vibrate && touch.matches) try { navigator.vibrate(5); } catch {}
-  input.value = ''; D.text = ''; D.add = []; const c = [...cards.children]; if (c.length) shut(cards, 'row', { keep: true }).then(() => { for (const x of c) x.remove(); cards.hidden = !cards.children.length; }); size(); drafts.delete(was); told.delete(was);
+  input.value = ''; D.text = ''; D.add = []; const c = [...cards.children]; if (c.length) shut(cards, 'row', { keep: true }).then(rest); size(); drafts.delete(was); told.delete(was);
   const late = fly.get(was), sent = send(o); drafts.set(S.id, D); stand(); await sent;
   if (late) { await late; const d = drafts.get(was); if (!d || !d.text) { told.set(was, 'sent'); tell(was, '', []); } }   // what was half typed may have come after the whole
 }
