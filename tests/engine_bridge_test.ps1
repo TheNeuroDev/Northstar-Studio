@@ -91,6 +91,18 @@ try {
     $mine = { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Root) }) }
     T 'an engine runs' ((& $mine).Count -gt 0)
     Stop-Process -Id $p.Id -Force; T 'and ends with the program, however that ends' (Until { -not (& $mine).Count -and -not (Get-StandIns $dir).Count } 10) ((Get-StandIns $dir) -join '; ')
+    # And when it ends in the very moment in which it starts one. An engine that was started but not let go yet would stay for good.
+    $left = @()
+    foreach ($n in 1..8) {
+        Remove-Item $log; $p = Start-Process $Exe -ArgumentList 'serve', '--root', "`"$Root`"", '--port', '0', '--beside', '1', '--engines', 'new', '--data', "`"$dir\Copy`"" -RedirectStandardOutput "$dir\out.txt" -WindowStyle Hidden -PassThru
+        if (-not (Until { (Test-Path $log) -and (Get-Content $log -Raw) -match 'address is on port (\d+)' })) { $left += 'it did not start'; break }
+        [void]((Get-Content $log -Raw) -match 'address is on port (\d+)'); $EngineRoom = $EngineRoom -replace ':\d+/', ":$($Matches[1])/"; $InsideCache.at = [DateTime]::MinValue
+        $script:Switch = $null; Start-Switch 'voice' $null; $t = [Diagnostics.Stopwatch]::StartNew()
+        while (-not [Diagnostics.Process]::GetProcessesByName('python').Count -and $t.ElapsedMilliseconds -lt 10000) { if ($t.ElapsedMilliseconds % 200 -lt 5) { Tick-Switch } }
+        $p.Kill(); $p.WaitForExit(); Start-Sleep -Milliseconds 300; $left += @(Get-StandIns $dir)
+        Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { "$($_.ExecutablePath) $($_.CommandLine)" -like "*$dir*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    }
+    T 'also when it ends in the very moment it starts one (8 times)' (-not $left.Count) ($left -join '; ')
 } finally {
     if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
     if ($bad) { Get-Content "$Root\logs\front-door.log" -Tail 40 -ErrorAction SilentlyContinue }
