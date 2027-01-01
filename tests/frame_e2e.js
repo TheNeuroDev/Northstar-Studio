@@ -35,6 +35,12 @@ const go = (p, where) => p.click(`#sections [data-go="${where}"]`);
 // A sentence, and what of it must not be in a public report.
 const LEAKS = [['at C:\\Users\\Ann B\\a trip.png', 'Ann'], ['at C:/Users/Ann/x.png', 'Ann'], ['"C:\\Users\\Ann B\\My trip to Rome.png"', 'Rome'], ['\\\\NAS-ANN\\models\\a.gguf', 'ANN'], ['file:///C:/Users/Ann/a.png', 'Ann'], ['D:\\Code\\secret-plan: failed', 'secret'], ['No project "secret plan" here', 'secret'],
   ['prompt: my daughter Ann', 'Ann'], ["{'prompt': 'my daughter Ann'}", 'Ann'], ['{"negative_prompt":"Ann"}', 'Ann'], ['http://100.100.0.0:1240', '100.100'], ['[fd7a:115c:a1e0::1234]:1240', 'a1e0'], ['ann-pc.example.ts.net', 'example'], ['host ANN-PC gone', 'ANN'], ['http://localhost:1240/gw/file/2026/Ann.png', 'Ann'], ['to ann@example.test', 'example'], ['see https://private.test/ann/page now', 'private.test']];
+// What a stylesheet does to the page: every value of every element, with it and without it.
+const without = (p, file, at) => p.evaluate(([file, at]) => {
+  const s = [...document.styleSheets].find(s => (s.href || '').includes(file)); if (!s) return ['not there: ' + file]; for (const a of document.getAnimations()) a.pause();
+  const all = [...document.querySelectorAll(at)].filter(e => !e.parentElement || !e.parentElement.closest('svg')), look = () => all.map(e => ['', '::before', '::after'].map(x => { const c = getComputedStyle(e, x || null), o = {}; for (const k of c) o[k] = c.getPropertyValue(k); return o; }));
+  const a = look(); s.disabled = true; const b = look(); s.disabled = false; const out = []; all.forEach((e, i) => a[i].forEach((o, x) => { const k = Object.keys(o).filter(k => o[k] !== b[i][x][k]); if (k.length) out.push(`${e.localName}${e.id ? '#' + e.id : ''}${typeof e.className === 'string' && e.className ? '.' + e.className : ''}${['', '::before', '::after'][x]}: ${k.slice(0, 4).map(k => `${k} ${o[k]}, not ${b[i][x][k]}`).join('; ')}`); })); return out.slice(0, 8);
+}, [file, at]);
 const PARTS = {
   // The switch per computer and per device, and the way out.
   async open() {
@@ -70,6 +76,13 @@ const PARTS = {
       G.late = 13500; G.v = 2; await p.reload({ waitUntil: 'commit' }); await until('it says so, with a way back', async () => await p.locator('#splash.failed button:visible').count() === 2 && /hasn't opened yet/.test(await p.innerText('#splash')), 13400); await until('and that is gone once they are there', async () => !(await p.locator('#splash').isVisible()) && await p.locator('#sections').isVisible(), 20000);
       await go(p, 'studio'); await until('every section can be reached', async () => await at() === 'studio');
     })]);
+    // frame.html links the new Chat's stylesheet whatever its switch says.
+    for (const [name, dev] of [['phone', PHONE], ['wide', WIDE]]) await part('Chat switched off, ' + name, dev, async ({ p, G, f, ok, at, until, job }) => {
+      if (dev.isMobile) ok('the bar of a phone keeps its three things', !(await p.locator('#acts').isVisible()) && (await p.locator('.where').boundingBox()).width > 240, (await p.locator('.where').boundingBox()).width);
+      for (const where of ['chat', 'studio', 'code', 'gallery', 'manage']) { await go(p, where); await until(`${where} opens`, async () => await at() === where); await wait(300); const l = await without(p, 'chats.css', 'body, body *'); ok(`${where}: nothing of the look is the new Chat's`, !l.length, l); }
+      await p.keyboard.press('Escape'); G.line = [job('j_1', 'img_gen', 'running'), job('j_2', 'voice', 'waiting')]; G.ended = [job('j_3', 'music', 'failed', { why: 'It went wrong' })]; f.say(); await p.evaluate(() => NorthstarFrame.say('Something went wrong', { kind: 'error', details: 'words' })); await wait(400); for (const b of ['#actBtn', '#statusBtn']) { await p.click(b); await wait(500); const l = await without(p, 'chats.css', 'body, body *'); ok(`${b === '#actBtn' ? 'Activity' : 'Status'}, with a message: neither`, !l.length, l); await p.keyboard.press('Escape'); await wait(400); }
+    });
+    await part('Chat switched on: the other sections\' bar', PHONE, async ({ p, ok, at, until }) => { await go(p, 'studio'); await until('Studio', async () => await at() === 'studio'); await wait(400); const l = await without(p, 'chats.css', '#acts, #acts *, #tabs, #tabs *, #statusBtn, #actBtn, #sections, #sections *'); ok('stands as the frame says', !l.length, l); }, { set: G => { G.chat = true; } });
     await part('back at today\'s gateway', WIDE, async ({ p, G, ok }) => {
       await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); G.frame = 'old'; await p.click('button:visible:has-text("Back to the old look on this device")'); ok('the way back works there too', await old(p));
     });

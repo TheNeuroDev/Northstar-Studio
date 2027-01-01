@@ -60,6 +60,7 @@ exports.start = async (port = 0) => {
     }
     if (p === '/api/v1/live') {
       if (!G.live) return json({ error: 'not found' }, 404);
+      const slow = G.slowLine && G.slowLine(u.searchParams.get('chat') || ''); if (slow) return void setTimeout(() => { if (r.destroyed) return; const was = G.slowLine; G.slowLine = null; server.emit('request', q, r); G.slowLine = was; }, slow);   // a phone that wakes, a relay far away
       r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); streams.add(r); q.on('close', () => streams.delete(r));
       for (const k in said) write(r, k); if (G.chat) chats.connect(r, u.searchParams.get('chat') || ''); return;
     }

@@ -3,10 +3,12 @@
 import { el, button, get, arrows } from 'kit';
 import { say } from 'say';
 import { arrive, open as room, shut, rows, win } from 'chat-move';
-import { I, S, ask, sign, trouble } from 'chat-base';
+import { I, S, ask, copyText, sign, trouble } from 'chat-base';
 import { settings } from 'chat';
 
-const save = async o => { const was = { ...S.set }; Object.assign(S.set, o); try { await ask('settings', o); } catch (e) { S.set = was; trouble(e, 'The setting was not saved.'); } await settings(); };
+// One that could not be kept shows what holds again, not what was pressed.
+const save = async o => { const was = { ...S.set }; Object.assign(S.set, o); let bad = false; try { await ask('settings', o); } catch (e) { S.set = was; bad = true; trouble(e, 'The setting was not saved.'); } await settings(); if (bad) anew(); };
+function anew() { if (!page || !page.d.open) return; const at = page.body.scrollTop, k = document.activeElement && document.activeElement.getAttribute('aria-label'); draw(); page.body.scrollTop = at; if (k) [...page.body.querySelectorAll('[aria-label]')].find(e => e.getAttribute('aria-label') === k)?.focus({ preventScroll: true }); notes(); }
 
 /* ---------------- the pieces ---------------- */
 function part(name, about, ...l) { const s = el('section', 'part'), h = el('h3', null, name); s.append(h); if (about) s.append(el('p', 'note', about)); s.append(...l.filter(Boolean)); return s; }
@@ -41,11 +43,11 @@ function draw() {
     Object.assign(webPart(), {}),
     part('How it answers', '', wrap('Instructions for every chat', box), heat(s.creativity ?? .7, v => save({ creativity: v }), 'Creativity').row, turn('Think longer from the start', 'New chats begin with it. Slower, better at hard questions.', !!s.think, v => save({ think: v })), number('Longest answer', '0: as long as it needs. About four letters are one token.', s.longest || 0, 0, 100000, v => save({ longest: v }))),
     thisChat(),
-    part('Voice, photos and video', '', s.voice && turn('Read the answer aloud when you spoke', 'After a message that began with the microphone.', !!s.aloud, v => save({ aloud: v })), number('Pictures taken from a video', 'More show more, and take longer.', s.frames || 8, 2, 16, v => save({ frames: v })), number('Seconds of sound that go to a model that can hear', '', s.sound_secs || 120, 10, 600, v => save({ sound_secs: v })))].filter(Boolean));
+    part('Voice, photos and video', s.voice && !navigator.mediaDevices ? 'There is no microphone here: a browser gives it only to a page with an https address. Open Northstar by that address on this device to speak.' : '', s.voice && turn('Read the answer aloud when you spoke', 'After a message that began with the microphone.', !!s.aloud, v => save({ aloud: v })), number('Pictures taken from a video', 'More show more, and take longer.', s.frames || 8, 2, 16, v => save({ frames: v })), number('Seconds of sound that go to a model that can hear', '', s.sound_secs || 120, 10, 600, v => save({ sound_secs: v })))].filter(Boolean));
 }
 // What is different in the chat that is open.
 function thisChat() {
-  const w = S.win; if (!w || !S.id) return null; const one = async o => { try { await ask('set', { chat: S.id, ...o }); } catch (e) { trouble(e, 'The setting was not saved.'); } }, t = el('textarea', 'text'), c = heat(w.creativity ?? S.set.creativity ?? .7, v => { back.hidden ? (back.hidden = false, room(back)) : 0; one({ creativity: v }); }, 'Creativity in this chat'), back = button('small', 'As in every chat', () => { one({ creativity: null }); c.put(S.set.creativity ?? .7); shut(back, 'row', { keep: true }); });
+  const w = S.win; if (!w || !S.id) return null; const one = async o => { try { await ask('set', { chat: S.id, ...o }); } catch (e) { trouble(e, 'The setting was not saved.'); anew(); } }, t = el('textarea', 'text'), c = heat(w.creativity ?? S.set.creativity ?? .7, v => { back.hidden ? (back.hidden = false, room(back)) : 0; one({ creativity: v }); }, 'Creativity in this chat'), back = button('small', 'As in every chat', () => { one({ creativity: null }); c.put(S.set.creativity ?? .7); shut(back, 'row', { keep: true }); });
   t.value = w.persona || ''; t.rows = 2; t.maxLength = 8000; t.placeholder = 'Empty: the ones above'; t.onchange = () => one({ persona: t.value.trim() || null }); back.hidden = w.creativity == null;
   return part('Only this chat', 'For the chat that is open now. It stays as it is when you change the settings above.', wrap('Instructions', t), c.row, back);
 }
@@ -63,7 +65,7 @@ function again() { const at = page.body.querySelector('[data-part="web"]'), key 
 function webPart() {
   const s = S.set, l = []; let about = 'The model searches when a question needs it. Only the search words go out, never your message.';
   if (web && !web.installed) {
-    about = 'The search engine isn\'t on this computer yet (about 200 MB). Run this in PowerShell on it:'; const p = el('pre', 'raw', web.setup || ''), c = button('small', 'Copy', () => navigator.clipboard?.writeText(p.textContent).then(() => say('Copied.'), () => getSelection().selectAllChildren(p))); l.push(p, c);
+    about = 'The search engine isn\'t on this computer yet (about 200 MB). Run this in PowerShell on it:'; const p = el('pre', 'raw', web.setup || ''), c = button('small', 'Copy', () => copyText(p.textContent, c).then(ok => ok ? say('Copied.') : getSelection().selectAllChildren(p))); l.push(p, c);
   } else {
     l.push(turn('On in new chats', 'In a chat you turn it on and off with +.', !!s.web, v => save({ web: v }).then(() => v && web && !web.enabled && saveWeb({ enabled: true }))), turn('Show me the words first', 'Each search waits until you say yes, and you can change the words.', !!s.web_show, v => save({ web_show: v })));
     if (web) {
@@ -93,7 +95,7 @@ function noteRow(n) {
   let r = known.get(n.id); if (!r) { r = el('div', 'note-row'); known.set(n.id, r); } if (r.is === n.text + n.topic) return r; r.is = n.text + n.topic;
   const b = button('note-b', n.text, () => {
     const t = el('textarea', 'text'); t.value = n.text; t.maxLength = 1000; t.rows = 2; t.setAttribute('aria-label', 'Change this note'); let done = false; const end = async keep => { if (done) return; done = true; t.replaceWith(b); b.focus(); const v = t.value.trim(); if (keep && v && v !== n.text) { try { await get('/gw/memory/edit', { body: { id: n.id, text: v } }); } catch (e) { trouble(e, 'The note was not changed.'); } notes(); } };
-    t.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); end(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } }; t.onblur = () => end(true); b.replaceWith(t); arrive(t, 'fade'); t.focus();
+    t.onkeydown = e => { if (e.isComposing) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); end(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } }; t.onblur = () => end(true); b.replaceWith(t); arrive(t, 'fade'); t.focus();
   }); b.title = 'Press to change it';
   r.replaceChildren(b, sign('Forget this', I.x, async () => { try { await get('/gw/memory/delete', { body: { ids: [n.id] } }); } catch (e) { return trouble(e, 'The note is still there.'); } notes(); say('Forgotten.', { action: { label: 'Undo', run: () => get('/gw/memory/restore', { body: { items: [n] } }).then(notes, trouble) } }); }, 'mini')); return r;
 }

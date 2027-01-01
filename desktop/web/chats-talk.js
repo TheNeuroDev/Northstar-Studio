@@ -45,7 +45,8 @@ async function read(me, at) {
 
 /* ---------------- the microphone ---------------- */
 const MOST = 60; let mic = null;
-export const listening = () => !!mic;
+// You went somewhere else: nobody listens any more, and what was heard so far is dropped.
+export function hush() { stop(); if (!mic) return; mic.drop = true; mic.end(); }
 export function dictate(put, stand) {
   if (mic) { mic.end(); return; }
   if (!navigator.mediaDevices || !window.MediaRecorder) return void say('This browser can\'t record sound here.', { kind: 'info' });
@@ -57,8 +58,8 @@ export function dictate(put, stand) {
     const l = [], t0 = performance.now(); me.rec = new MediaRecorder(me.stream); me.rec.ondataavailable = e => { if (e.data.size) l.push(e.data); }; me.stream.getTracks()[0].onended = () => me.end(); me.rec.start();   // a headset that is pulled out, a phone that sleeps
     const most = setTimeout(() => { say('A minute is the most at once. Press the microphone again to go on.', { kind: 'info' }); me.end(); }, MOST * 1000);
     me.rec.onstop = async () => {
-      clearTimeout(most); const secs = (performance.now() - t0) / 1000; me.stream.getTracks().forEach(t => t.stop()); if (secs < .4) return over(); stand('writes');
-      try { const wav = await wave(new Blob(l, { type: me.rec.mimeType })); if (!await ready(() => mic === me)) return over(); const text = ((await post('stt', { wav })).text || '').trim(); text ? put(text) : say('Nothing was understood. Try once more, a little closer.', { kind: 'info' }); } catch (e) { say('What you said could not be turned into words.', { kind: 'error', details: e.message }); } over();
+      clearTimeout(most); const secs = (performance.now() - t0) / 1000; me.stream.getTracks().forEach(t => t.stop()); if (secs < .4 || me.drop) return over(); stand('writes');
+      try { const wav = await wave(new Blob(l, { type: me.rec.mimeType })); if (me.drop || !await ready(() => mic === me && !me.drop)) return over(); const text = ((await post('stt', { wav })).text || '').trim(); if (me.drop) return over(); text ? put(text) : say('Nothing was understood. Try once more, a little closer.', { kind: 'info' }); } catch (e) { if (!me.drop) say('What you said could not be turned into words.', { kind: 'error', details: e.message }); } over();
     };
   })();
 }
