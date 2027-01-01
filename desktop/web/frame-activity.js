@@ -154,11 +154,20 @@ function job(j) {
 const stopOld = j => j.kind.endsWith('_gen') ? press(`/sdcpp/v1/jobs/${encodeURIComponent(j.id)}/cancel`) : press(j.kind === 'clip' ? '/gw/clip/cancel' : j.kind === 'cad' ? '/gw/cad/cancel' : '/gw/task/cancel', { task: j.id });
 function bar(f) { const b = el('div', 'meter' + (f == null ? ' turns' : '')), i = el('i'); b.setAttribute('aria-hidden', 'true');   // the words beside it say it
   if (f != null) i.style.width = Math.round(f * 100) + '%'; b.append(i); return b; }
+// While it arrives: how long it takes first, then how much is here and how fast. All measured, in the megabytes of the sizes. No speed (too early),
+// 0 (nothing comes) or a size that nobody knows: it says so, no guess. How far it is, is the bar, so no percentage.
+const MB = b => b >= 2 ** 30 ? GB(b) + ' GB' : Math.round(b / 2 ** 20) + ' MB';
+const down = b => b >= 10 * 2 ** 30 ? Math.floor(b / 2 ** 30) * 2 ** 30 : b;   // 11.9 of 12.4 is not yet "12 of 12"
+const quick = b => b >= 9.95 * 2 ** 20 ? Math.round(b / 2 ** 20) + ' MB/s' : b >= 2 ** 20 / 10 ? (b / 2 ** 20).toFixed(1) + ' MB/s' : Math.max(1, Math.round(b / 1024)) + ' KB/s';
+const much = d => d.bytes ? d.bytes >= 2 ** 30 ? `${GB(down(d.have || 0))} of ${GB(d.bytes)} GB` : `${Math.round((d.have || 0) / 2 ** 20)} of ${MB(d.bytes)}` : d.have ? MB(d.have) : '';
+const soon = d => d.speed === 0 ? 'Not moving right now' : !d.speed ? 'Starting' : d.left == null ? 'Size not known' : d.left < 60 ? 'Seconds left' : d.left < 5400 ? `${Math.round(d.left / 60)} min left` : d.left < 86400 ? `${Math.round(d.left / 3600)} hours left` : 'Over a day';
 function download(d) {
   const r = row(el('div', 'job'), 'down ' + d.id), t = el('div', 'job-t'), f = d.bytes ? (d.have || 0) / d.bytes : null, at = '/api/v1/downloads/' + encodeURIComponent(d.id), can = d.can || [];
-  const size = d.bytes ? `${GB(d.have || 0)} of ${GB(d.bytes)} GB` : '';
-  const line = d.trying ? `${d.trying.why} It goes on by itself.` : { waiting: 'Waiting', looking: 'Looking at its size', getting: [size, d.speed && `${(d.speed / 2 ** 20).toFixed(1)} MB a second`, d.left && long(d.left) + ' left'].filter(Boolean).join(', '), checking: 'Checking that it arrived whole', finishing: 'Setting it up', done: 'Ready to use', paused: 'Paused' + (size ? ', ' + size : ''), failed: d.why || 'It didn\'t work.' }[d.state] || '';
-  t.append(el('b', null, d.name || 'Download'), el('small', null, line));
+  const size = d.bytes ? much(d) : '', moving = d.state === 'getting' && !d.trying;
+  const line = d.trying ? `${d.trying.why} It goes on by itself.` : { waiting: 'Waiting', looking: 'Looking at its size', checking: 'Checking that it arrived whole', finishing: 'Setting it up', done: 'Ready to use', paused: 'Paused' + (size ? ', ' + size : ''), failed: d.why || 'It didn\'t work.' }[d.state] || '';
+  const says = el('small', moving ? 'pace' : null, moving ? '' : line);
+  if (moving) says.append(el('span', null, soon(d)), ' ', el('i', null, [much(d), d.speed && quick(d.speed)].filter(Boolean).join(', ')));
+  t.append(el('b', null, d.name || 'Download'), says);
   if (['getting', 'looking', 'checking', 'finishing', 'paused'].includes(d.state)) t.append(bar(d.state === 'looking' ? null : ['checking', 'finishing'].includes(d.state) ? 1 : f));
   r.append(t);
   if (can.includes('pause')) r.append(sign('Pause', 'pause' + d.id, () => press(at + '/pause'), '<path d="M9 6v12M15 6v12"/>'));
