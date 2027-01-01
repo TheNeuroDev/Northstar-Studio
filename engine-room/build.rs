@@ -56,13 +56,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     std::fs::write(Path::new(&std::env::var("OUT_DIR")?).join("desktop.pack"), pack::write(&all)?)?;
 
-    // The star, inside the program, so Windows shows it wherever it shows the program. Microsoft's linker takes the .res file
-    // as it is, so no other tool is needed. (Another linker does not: there the program has no icon.)
+    // The star and the name "Northstar", inside the program, so Windows shows them wherever it shows the program (Explorer,
+    // the taskbar, Task Manager, the firewall's question). Microsoft's linker takes the .res file as it is, so no other tool
+    // is needed. (Another linker does not: there the program has no icon and goes by its file's name.)
     println!("cargo:rerun-if-changed=../northstar-icon.ico");
     println!("cargo:rerun-if-changed=src/platform/res.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         let to = Path::new(&std::env::var("OUT_DIR")?).join("northstar.res");
-        std::fs::write(&to, res::icon(&std::fs::read("../northstar-icon.ico")?)?)?;
+        std::fs::write(&to, res::face(&std::fs::read("../northstar-icon.ico")?, "Northstar", "northstar.exe", tag.trim_start_matches('v'))?)?;
         println!("cargo:rustc-link-arg-bins={}", to.display());
     }
     Ok(())
