@@ -126,7 +126,9 @@ try {
     Check 'it is this commit' ($sha.StartsWith(([IO.File]::ReadAllText("$eng\VERSION") -split ' ')[0]))
     Check 'the program left its list, with the right checksum for what is there' ($list -and $list.files.'gateway.ps1' -eq (Sum "$eng\gateway.ps1") -and $list.files.'web/index.html' -eq (Sum "$eng\web\index.html"))
     Check 'the program itself is stored in the Engine folder' ((Test-Path "$eng\northstar.exe") -and (Sum "$eng\northstar.exe") -eq (Sum $Exe))
-    Check 'the installer said what the program did' ($out -match 'files written')
+    # The window stays short: what the program did is in the installer's log.
+    $log = Get-ChildItem "$env:TEMP\northstar-install-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+    Check 'the installer''s log says what the program did, and the window does not' ($log -and [string](Get-Content -Raw -LiteralPath $log.FullName) -match '\d+ files written' -and $out -notmatch 'files written')
 
     "== the next update removes what Northstar no longer has, and keeps what is yours"
     # A file that the last version had and this one doesn't: on its list, and unchanged since.

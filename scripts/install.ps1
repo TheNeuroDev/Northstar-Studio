@@ -176,7 +176,8 @@ try {
         # models and logs are in none of its lists, so they stay.
         $said = [string](Native { & $Program install --root $NsDir 2>&1 | Out-String })
         if ($LASTEXITCODE) { throw $said.Trim() }
-        $said.Trim() -split "`r?`n" | ForEach-Object { Write-Output "    $_" }
+        # Into the log, all of it. Into the window, only what concerns you: a file of Northstar's that you had changed.
+        $said.Trim() -split "`r?`n" | ForEach-Object { if ($_ -match '^You had changed ') { Tell $_ } else { Write-Output "    $_" } }
         # The program itself, for the front door (scripts\engine-room.ps1 switches to it). One that is running stays as it is.
         try { Copy-Item -LiteralPath $Program -Destination "$NsDir\northstar.exe" -Force } catch { $note = '; northstar.exe is in use there and was kept as it is' }
     } else {
