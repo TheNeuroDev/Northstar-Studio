@@ -35,7 +35,7 @@ function page(S) {
     close() { this.readyState = 2; }
   };
   S.tell = (k, v) => { for (const s of S.streams) s.say(k, v); };
-  w.eval(read('core.js').replace(/^'use strict';/m, '') + '\nvar Setup = { open() {} }, goView = () => {};\n' + ['install.js', 'rank.js', 'fit.js', 'picker.js'].map(read).join('\n').replaceAll('8000', '300').replaceAll('8100', '350')
+  w.eval(read('core.js').replace(/^'use strict';/m, '') + '\nvar Setup = { open() {}, icons() {} }, goView = () => {};\n' + ['install.js', 'rank.js', 'fit.js', 'picker.js'].map(read).join('\n').replaceAll('8000', '300').replaceAll('8100', '350')
     + '\n' + read('models.js').replace('QUIET = 45000', 'QUIET = 400').replace('4000)', '250)').replace('3000);', '60);') + '\nObject.assign(window, { Fit, Picker, Models, Suggest, Rank, UI });');
   const $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
   const mount = kind => { const d = w.document.createElement('div'); w.document.body.append(d); (kind === 'chat' ? w.Fit.mount(d, { use: 'chat,code', simple: true }) : w.Picker.mount(d, { feature: kind })); return d; };
