@@ -371,8 +371,12 @@ async fn find_music() {
     assert!(x["lm"] == "" && x["fit"] == "tight" && x["runs"] == "slowly" && x["label"] == "ACE-Step 1.5 XL Turbo" && x["new"] == true, "{x:#}");
     assert_eq!(t["bytes"].as_u64().unwrap(), [4.7, 0.01, 3.5, 0.3, 1.2, 1.2].map(gb).iter().sum::<u64>() + 900 * 5);
     let id = |p: &Value| p["id"].as_str().unwrap().to_string();
-    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err().0, 409, "no music engine here: nothing is fetched");
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music isn't added yet. Add it in Manage > Add or remove features.".into()), "no music engine here: nothing is fetched");
     std::fs::create_dir_all(d.0.join("audio/ace-step/.venv")).unwrap();
+    std::fs::create_dir_all(d.0.join("install")).unwrap();
+    std::fs::write(d.0.join("install/music.json"), r#"{"state":"running"}"#).unwrap();
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music is still being installed. Try again when it is in.".into()), "its folder is there before the rest of it");
+    std::fs::write(d.0.join("install/music.json"), r#"{"state":"done"}"#).unwrap();
     let o = f.order(&id(t), &json!({})).await.unwrap();
     let rels: Vec<&str> = o.parts.iter().map(|p| p.rel.as_str()).collect();
     for r in ["acestep-v15-turbo/model.safetensors", "acestep-5Hz-lm-1.7B/model.safetensors", "vae/config.json", "Qwen3-Embedding-0.6B/model.safetensors", "acestep-5Hz-lm-0.6B/model.safetensors"] { assert!(rels.contains(&r), "{r}"); }
@@ -523,7 +527,7 @@ async fn find_chat_models() {
     assert!(names(&v)[0] == "p-e-w/Big-35B-heretic" && v["open_first"] == true && std::fs::read_to_string(d.0.join("args")).unwrap().lines().count() == 1, "kept for a day, only the order changes");
     assert_eq!(f.answer("/gw/models/fit", "use=;rm").await.0, 400);
     let (c, v) = f.answer("/gw/models/hf", "repo=unsloth%2FQwen3-4B-GGUF").await;
-    assert_eq!((c, v), (200, json!({ "repo": "unsloth/Qwen3-4B-GGUF", "rev": "r1", "open": false, "files": [{ "path": "Qwen3-4B-Q4_K_M.gguf", "bytes": gb(2.5), "sha": oid("Qwen3-4B-Q4_K_M.gguf") }, { "path": "Qwen3-4B-Q8_0.gguf", "bytes": gb(4.3), "sha": oid("Qwen3-4B-Q8_0.gguf") }, { "path": "mmproj-F16.gguf", "bytes": gb(0.6), "sha": oid("mmproj-F16.gguf") }] })));
+    assert_eq!((c, v), (200, json!({ "repo": "unsloth/Qwen3-4B-GGUF", "rev": "r1", "files": [{ "path": "Qwen3-4B-Q4_K_M.gguf", "bytes": gb(2.5), "sha": oid("Qwen3-4B-Q4_K_M.gguf") }, { "path": "Qwen3-4B-Q8_0.gguf", "bytes": gb(4.3), "sha": oid("Qwen3-4B-Q8_0.gguf") }, { "path": "mmproj-F16.gguf", "bytes": gb(0.6), "sha": oid("mmproj-F16.gguf") }] })));
     for (q, c) in [("repo=a", 400), ("repo=..%2Fx", 400), ("repo=a%2Fb%3Fc", 400), ("", 400), ("repo=not%2Fthere", 502)] { assert_eq!(f.answer("/gw/models/hf", q).await.0, c, "{q}"); }
 }
 /// llmfit as a visible download: the newest version that has a build for Windows, with its checksum. Through the real way out (net.rs).

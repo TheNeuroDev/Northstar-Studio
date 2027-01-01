@@ -405,13 +405,11 @@ function Get-OcModels($cfg) {
         $in = @('text'); if ($vision) { $in = @('text', 'image') }
         $models[$id] = [ordered]@{ name = $name; limit = [ordered]@{ context = $ctx; output = 16384 }; capabilities = [ordered]@{ input = $in } } }
     $cur = Get-OcModelId $cfg
-    # A length that you chose in Manage belongs to that one model (ctx_auto: the one from before). Another model starts with that again.
-    $f = Read-LlmFile 'code'; $len = $cfg.ctx; $n = 0; if ($f -and $f.ContainsKey('ctx_auto') -and [int]::TryParse([string]$f['ctx_auto'], [ref]$n) -and $n -gt 0) { $len = $n }
     & $add $cur $cfg.name $cfg.ctx $cfg.mmproj
     foreach ($m in (Get-LlmModels)) {
         if (-not $m.complete -or $models.Contains($m.id)) { continue }
         $isChat = $m.full -eq $chat.gguf   # picking Chat's model copies Chat's settings (gw\models.ps1 Set-LlmModel)
-        & $add $m.id $(if ($isChat) { $chat.name } else { $m.name }) $(if ($isChat) { $chat.ctx } else { $len }) (Find-LlmVision $m.full)
+        & $add $m.id $(if ($isChat) { $chat.name } else { $m.name }) $(if ($isChat) { $chat.ctx } else { $cfg.ctx }) (Find-LlmVision $m.full)
     }
     return @{ model = "northstar/$cur"; providers = [ordered]@{ northstar = [ordered]@{
         name = 'Northstar'; package = '@opencode/ai/providers/openai-compatible'; settings = $(if ($ModelUrl) { [ordered]@{ baseURL = $ModelUrl; apiKey = [string]$env:NORTHSTAR_MODEL_KEY } } else { [ordered]@{ baseURL = "http://127.0.0.1:$LlmPort/v1" } })

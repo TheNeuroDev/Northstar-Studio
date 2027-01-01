@@ -103,7 +103,7 @@ async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Con
 /// whoever asked never sees the answer. A long one, or one that doesn't come, isn't waited for.
 async fn hear_out(b: Body) {
     use http_body_util::{BodyExt, Limited};
-    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(1), Limited::new(b, 1 << 16).collect()).await; }
+    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(2), Limited::new(b, 1 << 16).collect()).await; }
 }
 async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     let trace = conn.who.get_or_init(|| { let e = conn.ends; async move { tokio::task::spawn_blocking(move || platform::trace(e)).await.unwrap_or(platform::Trace::NoOne) } }).await.clone();

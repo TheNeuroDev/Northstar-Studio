@@ -11,3 +11,11 @@ function Put-StandIns([string]$root, [string]$exe) {
 }
 # How the stand-ins behave from now on, for example @{ load_ms = 8000 }.
 function Set-StandIns([string]$root, $does) { foreach ($d in 'llama.cpp', 'sd', 'audio\voice\.venv\Scripts', 'tools\uv') { [IO.File]::WriteAllText("$root\$d\stand-in.json", ($does | ConvertTo-Json -Compress)) } }
+# The made-up engines that run, asked of Windows itself: a process that was started but never let go has no path for Get-Process, yet today's
+# gateway counts it as an engine. Each with what tells where it came from.
+function Get-StandIns([string]$under) {
+    @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='uv.exe' OR Name='llama-server.exe' OR Name='sd-server.exe'" -ErrorAction SilentlyContinue | Where-Object { "$($_.ExecutablePath) $($_.CommandLine)" -like "*$under*" } | ForEach-Object {
+        $w = $_; $g = Get-Process -Id $w.ProcessId -ErrorAction SilentlyContinue; $from = Get-Process -Id $w.ParentProcessId -ErrorAction SilentlyContinue
+        "$($w.Name) $($w.ProcessId), since $(if ($w.CreationDate) { $w.CreationDate.ToString('HH:mm:ss.fff') }), from $($w.ParentProcessId) $(if ($from) { $from.Name } else { '(gone)' }), $(@(if ($g) { $g.Threads | ForEach-Object { "$($_.ThreadState) $($_.WaitReason)" } }) -join ' + '), path '$(if ($g) { $g.Path })': $($w.CommandLine)"
+    })
+}

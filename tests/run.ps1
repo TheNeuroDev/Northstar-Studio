@@ -77,8 +77,8 @@ if ($Layer -eq 'fast') {
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
     Step 'uninstaller: only what is on the list is deleted, what is yours is moved out, OpenCode''s own settings stay, the window''s words (uninstall_test.ps1)' { & $ps 'uninstall_test.ps1' }
     Step 'the copy to the second computer: no keys, no programs, Code''s chats whole (backup_host_test.ps1)' { & $ps 'backup_host_test.ps1' }
-    Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'what is still being installed: state, waiting, cut off, try again (install_parts_test.ps1)' { & $ps 'install_parts_test.ps1' }
+    Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'your data: what the scripts and the front door agree on (data_files_test.ps1)' { & $ps 'data_files_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }

@@ -22,8 +22,7 @@ pub struct Part {
     pub url: String, pub kind: String, pub rel: String,
     pub bytes: Option<u64>, /// SHA-256, when its source publishes one.
     pub sha: String, /// What the site calls this version of the file, when there is no SHA-256.
-    pub tag: String, /// Whose it is, as its site calls it ("maker/name", the original's first): it is kept in the mark beside the file.
-    pub from: String,
+    pub tag: String,
     /// So much is safely on the disk.
     pub have: u64, /// It is all there and was checked.
     pub whole: bool, /// It was here before this download, or somebody else brought it: Stop leaves it.
@@ -31,12 +30,12 @@ pub struct Part {
     pub again: bool,
 }
 impl Part {
-    fn write(&self) -> Value { json!({ "url": self.url, "kind": self.kind, "rel": self.rel, "bytes": self.bytes, "sha": self.sha, "tag": self.tag, "from": self.from, "have": self.have, "whole": self.whole, "not_mine": self.not_mine, "again": self.again }) }
+    fn write(&self) -> Value { json!({ "url": self.url, "kind": self.kind, "rel": self.rel, "bytes": self.bytes, "sha": self.sha, "tag": self.tag, "have": self.have, "whole": self.whole, "not_mine": self.not_mine, "again": self.again }) }
     fn read(v: &Value) -> Part {
         let t = |k: &str| json::text(v.get(k)).to_string();
         let n = |k: &str| v.get(k).and_then(Value::as_u64);
         let b = |k: &str| v.get(k) == Some(&Value::Bool(true));
-        Part { url: t("url"), kind: t("kind"), rel: t("rel"), bytes: n("bytes"), sha: t("sha"), tag: t("tag"), from: t("from"), have: n("have").unwrap_or(0), whole: b("whole"), not_mine: b("not_mine"), again: b("again") }
+        Part { url: t("url"), kind: t("kind"), rel: t("rel"), bytes: n("bytes"), sha: t("sha"), tag: t("tag"), have: n("have").unwrap_or(0), whole: b("whole"), not_mine: b("not_mine"), again: b("again") }
     }
     /// What still has to come.
     pub fn missing(&self) -> u64 { if self.whole { 0 } else { self.bytes.unwrap_or(0).saturating_sub(self.have) } }

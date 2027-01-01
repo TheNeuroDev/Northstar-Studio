@@ -104,8 +104,8 @@ function Install-Code {
     . "$Root\llm-config.ps1"
     # A fresh install: Code stays off until its wall is up and tested, also when a step before that stops.
     if (-not (Test-InstallPart 'code') -and -not (Get-AgentWall)) { Set-AgentWall 'unfinished' 'its set-up stopped half way' }
-    $ran = [bool]@(Get-OwnProcess 'opencode').Count   # one of your own goes on
-    if ($ran) { Get-ScheduledTask -TaskName $AgentTask -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue; Get-OwnProcess 'opencode' | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
+    $ran = [bool]@(Get-OwnProcess opencode).Count   # yours, started from another folder, is left alone
+    if ($ran) { Get-ScheduledTask -TaskName $AgentTask -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue; Get-OwnProcess opencode | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
     if (Run-Script "$PSScriptRoot\setup-code.ps1") { throw "OpenCode could not be set up. More in $Log" }
     if (Run-Script "$PSScriptRoot\setup-agent-user.ps1") { throw "The wall around its agent is not complete, so Code stays off. Everything else works. More in $Log" }
     # What setup-no-admin.ps1 gave your account before these existed. Not when the gateway is kept as administrator.

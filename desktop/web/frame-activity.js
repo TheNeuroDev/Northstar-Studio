@@ -1,6 +1,6 @@
 // Northstar's frame: Status (what is loaded, free the graphics card, today's cost) and Activity (what is being made, what waits,
 // downloads, what went wrong), each a button in the top bar on every page. Map: AGENTS.md "Code map".
-import { $, el, icon, button, get, sheet, cash } from 'kit';
+import { $, el, icon, button, get, sheet, cash, come, leave, word, motion, IN } from 'kit';
 import { live } from 'live';
 import { say, question } from 'say';
 import { moves } from 'look';
@@ -13,7 +13,8 @@ const bad = e => say(e.status ? e.message : 'Your computer didn\'t answer. Nothi
 
 /* ---------------- Status ---------------- */
 // One truth for the dot, the words beside it and the window: from what your computer says, never a guess.
-export function stand(st, up) {
+// downs: the downloads that are under way.
+export function stand(st, up, downs = []) {
   if (up === false) return ['offline', 'Offline', 'Your computer doesn\'t answer'];
   if (!st) return ['unknown', 'Connecting', 'Connecting to your computer'];
   const sw = st.switching, loads = sw && !['done', 'error'].includes(sw.stage), on = st.engine && st.engine !== 'off', name = ENGINE[st.engine] || 'A model';
@@ -25,6 +26,7 @@ export function stand(st, up) {
   if (on && !st.ready) return ['busy', 'Starting', `${name} is starting`];
   if (sw && sw.stage === 'error') return ['trouble', 'Didn\'t load', `${ENGINE[sw.engine] || 'The model'} didn't load`];
   if (on) return ['ready', 'Ready', `${name} is loaded and ready`];
+  if (downs.length) return ['busy', 'Downloading', `Downloading ${downs[0].name || 'a model'}${downs.length > 1 ? ` and ${downs.length - 1} more` : ''}`];
   return ['idle', 'Idle', 'Nothing is loaded. The graphics card is free'];
 }
 // Clips and 3D models can't go back into the line: whoever takes the graphics card from them ends them for good. What would be lost, in words.
@@ -33,23 +35,23 @@ const lost = () => { const st = live.status || {}, h = st.queue && (st.holds || 
 const GB = b => (b / 2 ** 30).toFixed(b >= 10 * 2 ** 30 ? 0 : 1);
 const status = sheet('status', 'Status', 'side');
 function drawStatus() {
-  const st = live.status, [state, word, line] = stand(st, live.up), b = $('#statusBtn');
-  b.dataset.state = state; $('#statusText').textContent = word; b.setAttribute('aria-label', 'Status: ' + line); b.title = line;
+  const st = live.status, [state, short, line] = stand(st, live.up, lists().down.filter(d => d.state !== 'paused')), b = $('#statusBtn');
+  b.dataset.state = state; word($('#statusText'), short); b.setAttribute('aria-label', 'Status: ' + line); b.title = line;
   if (!status.d.open) return;
-  const top = el('div', 'stand'); top.dataset.state = state; top.append(el('i', 'dot'), el('b', null, line));
+  const top = row(el('div', 'stand'), 'stand'); top.dataset.state = state; top.append(el('i', 'dot'), el('b', null, line));
   const list = [top];
   if (st && live.up) {
     const model = st.engine === 'image' ? st.profile_label : st.engine === 'code' ? st.code_model : st.engine === 'llm' ? st.chat_model : '';
     if (model && st.engine !== 'off') list.push(fact('Model', model));
-    if (st.switching && st.switching.stage === 'error') list.push(el('p', 'note', st.switching.error || ''));
+    if (st.switching && st.switching.stage === 'error') list.push(row(el('p', 'note', st.switching.error || ''), 'why'));
     if (st.memory && st.memory.total) { const f = fact('Graphics memory', `${GB(st.memory.used)} of ${GB(st.memory.total)} GB`), m = el('div', 'meter'), i = el('i'); i.style.width = Math.min(100, st.memory.used / st.memory.total * 100) + '%'; m.append(i); f.append(m); list.push(f); }
-    if (st.engine !== 'off' || st.llm) list.push(button('btn wide', 'Free the graphics card', free, '<path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/>'));
-    if (st.cost) { const c = button('row', 'Today\'s cost', () => { status.close(); to.act('cost'); }); c.append(el('b', null, cash((st.cost.count === 'all' ? st.cost.all_c : st.cost.today_c) / 100, st.cost.currency)), chev()); list.push(c); }
+    if (st.engine !== 'off' || st.llm) list.push(row(button('btn wide', 'Free the graphics card', free, '<path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/>'), 'free'));
+    if (st.cost) { const c = row(button('row', 'Today\'s cost', () => { status.close(); to.act('cost'); }), 'cost'); c.append(el('b', null, cash((st.cost.count === 'all' ? st.cost.all_c : st.cost.today_c) / 100, st.cost.currency)), chev()); list.push(c); }
   }
   keep(status.body, list);
 }
 const chev = () => icon('<path d="M9 6l6 6-6 6"/>');
-function fact(name, value) { const f = el('div', 'fact'); f.append(el('span', null, name), el('b', null, value)); return f; }
+function fact(name, value) { const f = row(el('div', 'fact'), name); f.append(el('span', null, name), el('b', null, value)); return f; }
 async function free() {
   try {
     try { await get('/gw/unload', { body: { force: false } }); }
@@ -61,8 +63,19 @@ async function free() {
     live.soon();
   } catch (e) { bad(e); }
 }
-// Draws a list anew without losing the place of somebody who is on it with the keyboard.
+// Draws a list anew without losing the place of somebody who is on it with the keyboard. A row (it has a name: row) that stood there
+// before slides to its new place, a new one comes, and one that is gone leaves.
+function row(e, k) { e.dataset.row = k; return e; }
 function keep(box, nodes) {
+  const rows = () => [...box.querySelectorAll('[data-row]:not(.gone)')], was = new Map(rows().map(r => [r.dataset.row, [r, r.getBoundingClientRect()]])), top = box.getBoundingClientRect();
+  draws(box, nodes); if (!was.size || motion() === 'off') return;
+  for (const r of rows()) {
+    const old = was.get(r.dataset.row); was.delete(r.dataset.row);
+    if (!old) come(r, { from: 'scale(.94)' }); else if (motion() === 'full') { const d = old[1].top - r.getBoundingClientRect().top; if (Math.abs(d) > 1) r.animate({ transform: [`translateY(${d}px)`, 'none'] }, { duration: 260, easing: IN }); }
+  }
+  for (const [r, at] of was.values()) { Object.assign(r.style, { position: 'absolute', left: at.left - top.left + 'px', top: at.top - top.top + box.scrollTop + 'px', width: at.width + 'px' }); r.classList.add('gone'); r.inert = true; box.append(r); leave(r, () => r.remove(), { from: 'scale(.94)' }); }
+}
+function draws(box, nodes) {
   const all = () => [...box.querySelectorAll('button')], at = all().indexOf(document.activeElement), key = document.activeElement && document.activeElement.dataset.key;
   box.replaceChildren(...nodes);
   if (at >= 0) (key && all().find(b => b.dataset.key === key) || all()[Math.min(at, all().length - 1)] || box.closest('dialog').querySelector('button')).focus();
@@ -95,22 +108,24 @@ function drawActivity() {
   const f = l.now.length ? far(l.now[0]) : moving.some(d => d.bytes) ? moving.reduce((n, d) => n + (d.have || 0), 0) / moving.reduce((n, d) => n + (d.bytes || 0), 0) : null;
   const on = l.now.length + moving.length > 0, wrong = l.failed.length + l.downBad.length, news = [...l.done, ...l.downDone].filter(x => !seen.has(x.id)).length;
   b.dataset.state = on ? (f == null ? 'turns' : 'fills') : 'rests'; ring.style.strokeDasharray = `${Math.round((f == null ? .28 : Math.max(.03, f)) * 100)} 100`;
-  const count = $('#actCount'); count.hidden = !(wrong || l.wait.length || news); count.className = 'count' + (wrong ? ' wrong' : !l.wait.length && news ? ' news' : '');
-  count.textContent = wrong ? '!' : l.wait.length || news || '';
+  const count = $('#actCount'), counts = !!(wrong || l.wait.length || news);
+  if (counts) { if (count.hidden || count.inert) { count.hidden = count.inert = false; come(count, { from: 'scale(.3)' }); } } else if (!count.hidden && !count.inert) { count.inert = true; leave(count, () => { count.hidden = true; count.inert = false; }); }
+  if (counts) count.className = 'count' + (wrong ? ' wrong' : !l.wait.length && news ? ' news' : '');
+  if (counts) count.textContent = wrong ? '!' : l.wait.length || news;
   const words = [on && `${l.now.length ? what(l.now[0]) : 'Download'} under way${f == null ? '' : `, ${Math.round(f * 100)} percent`}`, l.wait.length && `${l.wait.length} waiting`, wrong && `${wrong} didn't work`, news && `${news} ready`].filter(Boolean).join(', ');
   b.setAttribute('aria-label', 'Activity' + (words ? ': ' + words : '')); b.title = words || 'Activity';
   if (act.d.open) keep(act.body, draw(l));
 }
 function draw(l) {
-  const out = [], group = (name, rows, end) => { if (!rows.length) return; const s = el('section'), h = el('div', 'group-head'); h.append(el('h3', null, name)); if (end) h.append(end); s.append(h, ...rows); out.push(s); };
-  if (l.stopped && l.wait.length) { const s = el('div', 'stand'); s.append(el('b', null, 'The list waits for you.'), button('small main', 'Go on', () => press('/api/v1/jobs/go-on'))); out.push(s); }
+  const out = [], group = (name, rows, end) => { if (!rows.length) return; const s = el('section'), h = row(el('div', 'group-head'), 'group ' + name.split(',')[0]); h.append(el('h3', null, name)); if (end) h.append(end); s.append(h, ...rows); out.push(s); };
+  if (l.stopped && l.wait.length) { const s = row(el('div', 'stand'), 'stopped'); s.append(el('b', null, 'The list waits for you.'), button('small main', 'Go on', () => press('/api/v1/jobs/go-on'))); out.push(s); }
   group('Now', l.now.map(job));
   group(l.wait.length > 1 ? `Next, ${l.wait.length} waiting` : 'Next', l.wait.map(job));
   group('Downloads', [...l.down, ...l.downBad, ...l.downDone].map(download), l.downDone.length ? button('small', 'Clear finished', () => press('/api/v1/downloads/clear')) : null);
   group('Didn\'t work', l.failed.map(job), button('small', 'Clear', () => press('/api/v1/jobs/clear')));
   group('Ready', l.done.slice(0, 6).map(job));
-  if (!out.length) out.push(el('p', 'empty', 'Nothing is being made or downloaded. What you start shows here, and it goes on when you close the page.'));
-  const p = button('row', 'Phone pings', () => { act.close(); to.act('pings'); }, '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/>'); p.append(chev()); out.push(p);
+  if (!out.length) out.push(row(el('p', 'empty', 'Nothing is being made or downloaded. What you start shows here, and it goes on when you close the page.'), 'empty'));
+  const p = row(button('row', 'Phone pings', () => { act.close(); to.act('pings'); }, '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/>'), 'pings'); p.append(chev()); out.push(p);
   return out;
 }
 async function press(url, body = {}) { try { await get(url, { body }); live.soon(); } catch (e) { if (e.status !== 404) bad(e); live.soon(); } }
@@ -121,7 +136,7 @@ function sign(name, k, run, d) { const b = key(button('ib', '', run, d), k); b.s
 function named(row, of) { for (const b of row.querySelectorAll('button')) b.setAttribute('aria-label', `${b.getAttribute('aria-label') || b.textContent}: ${of}`); return row; }
 const long = s => s < 50 ? 'less than a minute' : s < 5400 ? `about ${Math.round(s / 60) || 1} minute${Math.round(s / 60) > 1 ? 's' : ''}` : `about ${Math.round(s / 3600)} hours`;
 function job(j) {
-  const r = el('div', 'job'), t = el('div', 'job-t'), title = j.title || (j.body && j.body.prompt) || '';
+  const r = row(el('div', 'job'), 'job ' + j.id), t = el('div', 'job-t'), title = j.title || (j.body && j.body.prompt) || '';
   const f = far(j), began = j.started || j.asked, run = began && f > .12 ? (Date.now() - began) / 1000 : 0;
   const line = { waiting: 'Waiting', loading: 'Loading its model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || 'Being made' : `${Math.round(f * 100)}%${run > 5 ? ', ' + long(run * (1 - f) / f) + ' left, based on your compute' : ''}`, saving: 'Saving', done: 'Ready', failed: j.why || 'It didn\'t work.', stopped: 'Stopped' }[j.state] || '';
   t.append(el('b', null, what(j) + (j.agent ? ', for Code' : '')), ...(title ? [el('span', 'job-of', title)] : []), el('small', null, line));
@@ -139,7 +154,7 @@ const stopOld = j => j.kind.endsWith('_gen') ? press(`/sdcpp/v1/jobs/${encodeURI
 function bar(f) { const b = el('div', 'meter' + (f == null ? ' turns' : '')), i = el('i'); b.setAttribute('aria-hidden', 'true');   // the words beside it say it
   if (f != null) i.style.width = Math.round(f * 100) + '%'; b.append(i); return b; }
 function download(d) {
-  const r = el('div', 'job'), t = el('div', 'job-t'), f = d.bytes ? (d.have || 0) / d.bytes : null, at = '/api/v1/downloads/' + encodeURIComponent(d.id), can = d.can || [];
+  const r = row(el('div', 'job'), 'down ' + d.id), t = el('div', 'job-t'), f = d.bytes ? (d.have || 0) / d.bytes : null, at = '/api/v1/downloads/' + encodeURIComponent(d.id), can = d.can || [];
   const size = d.bytes ? `${GB(d.have || 0)} of ${GB(d.bytes)} GB` : '';
   const line = d.trying ? `${d.trying.why} It goes on by itself.` : { waiting: 'Waiting', looking: 'Looking at its size', getting: [size, d.speed && `${(d.speed / 2 ** 20).toFixed(1)} MB a second`, d.left && long(d.left) + ' left'].filter(Boolean).join(', '), checking: 'Checking that it arrived whole', finishing: 'Setting it up', done: 'Ready to use', paused: 'Paused' + (size ? ', ' + size : ''), failed: d.why || 'It didn\'t work.' }[d.state] || '';
   t.append(el('b', null, d.name || 'Download'), el('small', null, line));
