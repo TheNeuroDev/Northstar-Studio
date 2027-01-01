@@ -11,6 +11,7 @@
 .card { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 4px 0; min-width: 0; }
 .card > .mrow + .mrow, .card > .switch-row + .switch-row, .card > .mrow + .switch-row, .card > .switch-row + .mrow { border-top: 1px solid var(--line); }
 .card > .switch-row { padding: 10px 16px; }
+#mg-icons .switch-row { padding: 10px 16px; border-top: 1px solid var(--line); } #mg-icons .note { padding: 0 16px 10px; }
 .card.pad { padding: 14px 16px; display: grid; gap: 12px; }
 
 .mrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: 12px; min-height: 3.5rem; padding: 8px 10px 8px 16px; }
