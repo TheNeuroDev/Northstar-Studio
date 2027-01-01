@@ -79,7 +79,7 @@ const PARTS = {
   },
   async phone() {
     await part('small window', PHONE, async t => {
-      const { p, G, ok, until, shot } = t, s = () => G.m.safe; await start(t); await until('there', () => has(t, 'Backup (E:)')); await fits(t, 'at first'); await btn(t, 'Make a recovery code').tap(); await until('the code', () => p.locator(`${S} .sf-code`).isVisible()); await fits(t, 'the code'); await shot('safe-phone-code'); await btn(t, 'Cancel').tap();
+      const { p, G, ok, until, shot } = t, s = () => G.m.safe; await start(t); await until('there', () => has(t, 'Backup (E:)')); await fits(t, 'at first'); await btn(t, 'Make a recovery code').tap(); await until('the code', () => p.locator(`${S} .sf-code`).isVisible()); await fits(t, 'the code'); await shot('safe-phone-code'); await btn(t, 'Cancel').tap(); await until('the code is put away', async () => !(await p.locator(`${S} .sf-code`).isVisible()));
       s().have(); s().copied(); await until('ready', () => has(t, 'The safety copy is ready.')); await fits(t, 'ready'); await btn(t, 'Done').tap(); await p.locator(`${S} [role="switch"]`).tap(); await until('its days', () => p.locator(`${S} .sf-fresh`).isVisible()); await wait(400); await fits(t, 'with everything open'); await shot('safe-phone');
       const small = await p.evaluate(() => [...document.querySelectorAll('#mg-safe button, #mg-safe input, #mg-safe select')].filter(e => e.checkVisibility()).map(e => [e.textContent.slice(0, 20), Math.round(e.getBoundingClientRect().height)]).filter(x => x[1] < 32)); ok('everything is big enough to press', !small.length, small);
     }, manage());
