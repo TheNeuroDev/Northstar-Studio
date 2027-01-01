@@ -84,8 +84,8 @@ fn a_file_that_changes_while_it_is_read() {
 }
 #[test]
 fn names_that_lead_somewhere_else() {
-    for bad in ["", "/etc/passwd", "../x", "a/../../x", "a/./b", "a//b", "C:/x", "c:x", "a\\b", "..\\x", "\\\\host\\x", "a/b.", "a/b ", "a:stream", "x\u{0}y", "x\ny", "nul", "a/CON.txt", "com1", "a/lpt9.x", "a?b", "a*", "a|b", "<a", &"x".repeat(2001)] { assert!(!good(bad), "{bad:?}"); }
-    for fine in ["a", "a/b c/d.e", ".git/HEAD", "a/.env", "com10", "console.log", "b\u{e9}/\u{1f4f7}.png", "..a", "a..b"] { assert!(good(fine), "{fine:?}"); }
+    for bad in ["", "/etc/passwd", "../x", "a/../../x", "a/./b", "a//b", "C:/x", "c:x", "a\\b", "..\\x", "\\\\host\\x", "a/b.", "a/b ", "a:stream", "x\u{0}y", "x\ny", "nul", "a/CON.txt", "com1", "a/lpt9.x", "com\u{b9}", "a/LPT\u{b3}.txt", " nul", "conout$", "a?b", "a*", "a|b", "<a", &"x".repeat(2001)] { assert!(!good(bad), "{bad:?}"); }
+    for fine in ["a", "a/b c/d.e", ".git/HEAD", "a/.env", "com10", "com", "comb", "com\u{e9}", "console.log", "b\u{e9}/\u{1f4f7}.png", "..a", "a..b"] { assert!(good(fine), "{fine:?}"); }
     for bad in ["../x", "C:/x", "a/CON", "a\\b"] {
         let mut w = Writer::new(Vec::new());
         w.text(bad, AT, b"x").unwrap();
@@ -115,6 +115,13 @@ fn what_it_says_of_itself_has_to_be_true() {
         (24, 299u32.to_le_bytes().to_vec(), "longer than it says"), (24, 301u32.to_le_bytes().to_vec(), "shorter than it says"), (24, 4_000_000_000u32.to_le_bytes().to_vec(), "can't be true"), (16, vec![0, 0, 0, 0], "damaged"),
         (20, 60_000u32.to_le_bytes().to_vec(), "isn't where"), (42, 1u32.to_le_bytes().to_vec(), "damaged"), (42, 5000u32.to_le_bytes().to_vec(), "isn't where"), (46, b"ab.txt".to_vec(), "damaged"),
     ] { let t = with(at, &b); assert!(t.contains(want), "{at}: {t}"); }
+}
+/// A file that says it has a million and one things in it is refused before any room is made for them.
+#[test]
+fn more_than_any_file_of_ours() {
+    let ends = |n: u64, size: u64| { let mut h = Vec::new(); put!(h, END64, 44u64, 45u16, 45u16, 0u32, 0u32, n, n, size, 0u64, FIND64, 0u32, 0u64, 1u32, END, 0u16, 0u16, u16::MAX, u16::MAX, u32::MAX, u32::MAX, 0u16); why(&h) };
+    for (n, size) in [(THINGS + 1, 0), (u64::MAX, 0), (1, LIST + 1), (1, u64::MAX)] { assert!(ends(n, size).contains("more files in it than"), "{n} {size}"); }
+    assert!(ends(THINGS, 46).contains("damaged"));
 }
 /// A size bomb: a million times nothing, that says it is small.
 #[test]

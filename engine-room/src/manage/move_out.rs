@@ -30,11 +30,15 @@ impl Pick {
     fn read(v: Option<&Value>) -> Pick { match v { Some(Value::Bool(true)) => Pick::All, Some(Value::Array(l)) => Pick::These(l.iter().filter_map(Value::as_str).map(str::to_string).collect()), _ => Pick::These(HashSet::new()) } }
     fn has(&self, n: &str) -> bool { match self { Pick::All => true, Pick::These(l) => l.contains(n) } }
 }
+/// The fewest characters of a password on an export.
+const LEAST: usize = 12;
 pub struct Wanted { models: Pick, code: Pick, password: Option<String> }
 impl Wanted {
     pub fn read(o: &Map<String, Value>) -> Result<Wanted, No> {
         let password = text::text(o.get("password")).to_string();
         if password.len() > 1000 { return Err(no(400, "That password is too long.")); }
+        // Whoever has the file can try for years, on many computers.
+        if (1..LEAST).contains(&password.chars().count()) { return Err(no(400, "A password for this file needs at least 12 characters.")); }
         Ok(Wanted { models: Pick::read(o.get("models")), code: Pick::read(o.get("code")), password: Some(password).filter(|p| !p.is_empty()) })
     }
 }

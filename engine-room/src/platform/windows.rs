@@ -1,5 +1,5 @@
 //! Windows: who opened a connection, the job objects that keep child programs with this one, hidden console windows, graphics cards.
-use super::{Adapter, Ends, Local, Program, Trace};
+use super::{Adapter, Ends, Local, Program, Right, Trace};
 use std::{ffi::c_void, net::IpAddr, path::PathBuf};
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
@@ -8,7 +8,7 @@ use windows::{
         Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
-        Security::{Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::ConvertSidToStringSidW, PSID, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser},
+        Security::{ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, GetAce, PSECURITY_DESCRIPTOR, Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::{ConvertSidToStringSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT}, PSID, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser},
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumePathNameW},
         System::{
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
@@ -343,6 +343,28 @@ pub fn only_mine(d: &std::path::Path) -> Result<(), String> {
     let o = c.output().map_err(|e| e.to_string())?;
     if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
 }
+/// Who may do what in a folder. None: this account can't read that. A drive that keeps no such lists (a USB drive, mostly) lets everybody
+/// do everything.
+pub fn rights(folder: &std::path::Path) -> Option<Vec<Right>> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let (mut acl, mut all, mut l) = (std::ptr::null_mut::<ACL>(), PSECURITY_DESCRIPTOR::default(), Vec::new());
+    unsafe {
+        GetNamedSecurityInfoW(PCWSTR(wide.as_ptr()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, None, None, Some(&mut acl), None, &mut all).ok().ok()?;
+        if acl.is_null() { l.push(Right { yes: true, who: "S-1-1-0".into(), may: 0x1000_0000 }); } else {
+            for i in 0..u32::from((*acl).AceCount) {
+                let mut a = std::ptr::null_mut();
+                if GetAce(acl, i, &mut a).is_err() { continue; }
+                let a = a.cast::<ACCESS_ALLOWED_ACE>(); // one that keeps out is built the same way
+                let kind = (*a).Header.AceType;
+                if kind > 1 { continue; } // for programs of a kind, or for a log
+                if let Some(who) = sid_text(PSID((&raw mut (*a).SidStart).cast())) { l.push(Right { yes: kind == 0, who, may: (*a).Mask }); }
+            }
+        }
+        let _ = LocalFree(Some(HLOCAL(all.0)));
+    }
+    Some(l)
+}
 pub fn hide(c: &mut tokio::process::Command) { c.creation_flags(0x0800_0000); } // CREATE_NO_WINDOW
 pub fn wait_for_end(pid: u32) {
     if let Ok(h) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } { let h = Owned(h); unsafe { WaitForSingleObject(h.0, INFINITE); } }
@@ -553,6 +575,31 @@ mod tests {
         assert!(is("way") && !is("there"));
         std::fs::remove_dir(d.join("way")).unwrap();
         assert!(d.join("there").is_dir());
+        let _ = std::fs::remove_dir_all(d);
+    }
+    #[test]
+    fn a_folder_says_who_else_may_change_it() {
+        use super::super::others_may_write; // this file stands in other programs too (tests\open)
+        let d = std::env::temp_dir().join(format!("ns-rights-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let icacls = |a: &[&str]| assert!(std::process::Command::new("icacls.exe").arg(&d).args(a).stdout(std::process::Stdio::null()).status().unwrap().success(), "{a:?}");
+        only_mine(&d).unwrap();
+        assert!(rights(&d).unwrap().len() == 3 && !others_may_write(&d), "{:?}", rights(&d));
+        // Users may read, then change; then everybody who signed in, only what is made in it later; then one is kept out first.
+        icacls(&["/grant", "*S-1-5-32-545:(OI)(CI)RX"]);
+        assert!(!others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/grant", "*S-1-5-32-545:(OI)(CI)M"]);
+        assert!(others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/remove", "*S-1-5-32-545"]);
+        assert!(!others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/grant", "*S-1-5-11:(OI)(CI)(IO)M"]);
+        assert!(others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/remove", "*S-1-5-11"]);
+        icacls(&["/grant", "*S-1-5-32-545:M"]);
+        icacls(&["/deny", "*S-1-5-32-545:(WD,AD,DE)"]);
+        assert!(!others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/remove", "*S-1-5-32-545"]);
+        assert_eq!(rights(&d.join("none")), None);
         let _ = std::fs::remove_dir_all(d);
     }
     #[test]

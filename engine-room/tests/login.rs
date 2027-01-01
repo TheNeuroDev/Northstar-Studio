@@ -383,6 +383,107 @@ async fn no_second_door() {
     assert!(m.file("login-in-use").exists() && m.get(DESK, "/gw/status", &c).await.code == 200, "and on once more");
 }
 
+/// A recovery code on paper, and typed back. While Northstar is stopped.
+fn paper(m: &Room) -> String {
+    let mut p = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["data", "recovery-code", "--root"]).arg(&m.r.0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let (mut out, mut l, mut code) = (std::io::BufReader::new(p.stdout.take().unwrap()), String::new(), String::new());
+    while code.is_empty() { l.clear(); assert!(out.read_line(&mut l).unwrap() > 0); if l.starts_with("    ") { code = l.trim().into(); } }
+    writeln!(p.stdin.take().unwrap(), "{code}").unwrap();
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    assert!(p.wait().unwrap().success(), "{rest}");
+    code
+}
+
+/// A passkey is the only way in, and the phone has none. "Add a device" at the computer, or wherever the owner is signed in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_lets_one_new_device_in() {
+    let mut m = room().await;
+    assert_eq!(m.post(DESK, "/api/v1/manage/login/invite", "", json!({})).await.code, 409, "off: there is nothing to let in to");
+    m.kill();
+    paper(&m);
+    m.again();
+    let (own, mut d) = (m.origin(DESK), passkey::Device::new(false));
+    let q = m.post(DESK, "/api/v1/manage/login/ask", "", json!({ "for": "new" })).await.v();
+    let a = m.post(DESK, "/api/v1/manage/login/add", "", json!({ "passkey": d.create(&q, "localhost", &own) })).await;
+    assert!(a.code == 200 && a.v()["password"] == false && a.v()["on"] == true && a.v()["invite"] == Value::Null, "{}", a.text);
+    let c = a.cookie();
+    for (cookie, body, code) in [("", json!({}), 401), (&c, json!({}), 403), (&c, json!({ "proof": { "password": WORD } }), 400), (&c, json!({ "proof": { "passkey": {} } }), 403)] { assert_eq!(m.post(DESK, "/api/v1/manage/login/invite", cookie, body.clone()).await.code, code, "{body}"); }
+    assert_eq!(m.with(DESK, "POST", "/api/v1/manage/login/invite", &[("cookie", &c), ("origin", "http://localhost:3000")], json!({})).await.code, 403, "only from Northstar's own page");
+    let mut invite = async |m: &Room| {
+        let q = m.post(DESK, "/api/v1/manage/login/ask", &c, json!({ "for": "again" })).await.v();
+        let a = m.post(DESK, "/api/v1/manage/login/invite", &c, json!({ "proof": { "passkey": d.get(&q, "localhost", &own) } })).await;
+        let (code, left) = (a.v()["code"].as_str().unwrap_or_else(|| panic!("{}", a.text)).to_string(), a.v()["ends"].as_i64().unwrap() - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64);
+        assert!(a.of("cache-control") == "no-store" && code.len() == 9 && code.chars().all(|c| c == '-' || (c.is_ascii_alphanumeric() && !"01ILOUZSB".contains(c))) && (290_000..=300_000).contains(&left), "{}", a.text);
+        code
+    };
+    let live = m.raw(DESK, "GET", "/api/v1/live", &[("cookie", &c)], Value::Null).await.into_body();
+    let (first, code) = (invite(&m).await, invite(&m).await);
+    let (new, far) = if AFAR { (PHONE, true) } else { (Here("127.0.0.1"), false) };
+    let come = async |m: &Room, t: &str| m.post(new, "/api/v1/login/in", "", json!({ "code": t })).await;
+    assert_eq!(m.get(new, "/api/v1/login", "").await.v()["elsewhere"], true);
+    assert_eq!(come(&m, &first).await.code, 403, "one at a time: a new one ends the one before");
+    assert_eq!(m.post(DESK, "/api/v1/login/in", "", json!({ "code": 5 })).await.code, 403);
+    let s = m.get(DESK, "/api/v1/manage/login", &c).await;
+    assert!(s.v()["invite"].is_i64() && !s.text.contains(&code));
+    // As people type it.
+    let a = come(&m, &format!(" {} ", code.to_lowercase().replace('-', " "))).await;
+    assert!(a.code == 200 && a.v()["offer"] == far, "{}", a.text);
+    let phone = a.cookie();
+    assert!(m.get(new, "/gw/status", &phone).await.code == 200 && come(&m, &code).await.code == 403, "one use");
+    let s = m.get(DESK, "/api/v1/manage/login", &c).await.v();
+    assert!(s["invite"] == Value::Null && s["devices"].as_array().unwrap().iter().any(|d| d["how"] == "code"), "{s}");
+    if far {
+        // Its own passkey, with nothing else to show, once. What the code opened ends with that passkey.
+        let (host, mut p, mut p2) = (m.origin(PHONE), passkey::Device::new(true), passkey::Device::new(false));
+        let ask = async |cookie: &str| m.post(PHONE, "/api/v1/login/settings/ask", cookie, json!({ "for": "new" })).await.v();
+        let add = async |cookie: &str, v: Value| m.post(PHONE, "/api/v1/login/settings/add", cookie, json!({ "passkey": v })).await.code;
+        assert_eq!(add(&phone, p.create(&ask(&phone).await, HOST, "https://other.example.ts.net")).await, 400);
+        assert_eq!(add(&phone, p.create(&ask(&phone).await, HOST, &host)).await, 200);
+        assert_eq!(add(&phone, p2.create(&ask(&phone).await, HOST, &host)).await, 403, "the next one needs a proof");
+        let q = m.post(PHONE, "/api/v1/login/ask", "", json!({})).await.v();
+        assert_eq!(m.post(PHONE, "/api/v1/login/in", "", json!({ "passkey": p.get(&q, HOST, &host) })).await.code, 200);
+        // A second phone, at the same name: it has to have its own too. Signed in as the owner it can ask for a code as well.
+        let other = Far("you@example.test", "198.51.100.8");
+        let code = invite(&m).await;
+        let b = m.post(other, "/api/v1/login/in", "", json!({ "code": code })).await;
+        assert_eq!((b.code, b.v()["offer"].clone()), (200, json!(true)), "{}", b.text);
+        assert_eq!(add(&b.cookie(), p2.create(&ask(&b.cookie()).await, HOST, &host)).await, 200);
+        let q = m.post(other, "/api/v1/manage/login/ask", &b.cookie(), json!({ "for": "again" })).await.v();
+        let ids: Vec<_> = q["allowCredentials"].as_array().unwrap().iter().map(|c| c["id"].clone()).collect();
+        assert_eq!(ids.len(), 2);
+        let a = m.post(other, "/api/v1/manage/login/remove", &b.cookie(), json!({ "id": ids[0], "proof": { "passkey": p2.get(&q, HOST, &host) } })).await;
+        assert!(a.code == 200 && m.get(PHONE, "/gw/status", &phone).await.code == 401 && m.get(other, "/gw/status", &b.cookie()).await.code == 200, "{}", a.text);
+        // Somebody else's account may come in with one, and changes nothing about the sign-in.
+        let friend = Far("friend@example.test", "198.51.100.9");
+        let b = m.post(friend, "/api/v1/login/in", "", json!({ "code": invite(&m).await })).await;
+        assert!(b.code == 200 && b.v()["offer"] == false && m.post(friend, "/api/v1/manage/login/invite", &b.cookie(), json!({})).await.code == 403);
+        assert_eq!(m.get(friend, "/api/v1/manage/login", &b.cookie()).await.v()["invite"], Value::Null);
+        // Five wrong ones, whoever typed them, and it is over. Who typed them has to wait as well.
+        let code = invite(&m).await;
+        let (x, y) = (Far("you@example.test", "203.0.113.1"), Far("friend@example.test", "203.0.113.2"));
+        for w in [x, x, y, x, y] { assert_eq!(m.post(w, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 403); }
+        assert_eq!(m.post(Far("you@example.test", "203.0.113.3"), "/api/v1/login/in", "", json!({ "code": code })).await.code, 403, "the right one, too late");
+        for _ in 0..2 { m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await; }
+        assert_eq!(m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 429);
+    }
+    // A restart ends it, and so does signing everybody out.
+    let code = invite(&m).await;
+    m.again();
+    assert_eq!(come(&m, &code).await.code, 403);
+    let last = invite(&m).await;
+    assert_eq!(m.post(DESK, "/api/v1/manage/login/lock", &c, json!({ "all": true })).await.code, 200);
+    assert_eq!(come(&m, &last).await.code, 403);
+    // Written down nowhere, and no news of it.
+    let mut all = Vec::new();
+    for dir in [m.r.0.clone(), m.r.0.parent().unwrap().join("Copy")] { let mut todo = vec![dir]; while let Some(d) = todo.pop() { if d.is_dir() { todo.extend(std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().path())); } else { all.extend(std::fs::read(&d).unwrap_or_default()); } } }
+    let mut news = live;
+    while let Ok(Some(Ok(f))) = tokio::time::timeout(Duration::from_secs(2), news.frame()).await { all.extend_from_slice(f.data_ref().unwrap()); }
+    let all = String::from_utf8_lossy(&all).into_owned();
+    assert!(all.contains("a code for a new device was made"), "the log says that there was one");
+    for c in [first, code, last] { assert!(!all.contains(&c) && !all.contains(&c.replace('-', "")), "{c}"); }
+}
+
 /// "Password locks files too": after a restart nothing opens before the password, and a passkey or a cookie doesn't do it.
 #[tokio::test(flavor = "multi_thread")]
 async fn locked_files_wait_for_the_password() {
@@ -393,16 +494,7 @@ async fn locked_files_wait_for_the_password() {
     let a = files(&m, true).await;
     assert!(a.code == 409 && a.v()["error"].as_str().unwrap().contains("recovery code"), "{}", a.text);
     m.kill();
-    let code = { // on paper, and typed back
-        let mut p = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["data", "recovery-code", "--root"]).arg(&m.r.0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let (mut out, mut l, mut code) = (std::io::BufReader::new(p.stdout.take().unwrap()), String::new(), String::new());
-        while code.is_empty() { l.clear(); assert!(out.read_line(&mut l).unwrap() > 0); if l.starts_with("    ") { code = l.trim().into(); } }
-        writeln!(p.stdin.take().unwrap(), "{code}").unwrap();
-        let mut rest = String::new();
-        out.read_to_string(&mut rest).unwrap();
-        assert!(p.wait().unwrap().success(), "{rest}");
-        code
-    };
+    let code = paper(&m);
     m.again();
     let a = files(&m, true).await;
     assert!(a.code == 200 && a.v()["files"]["on"] == true, "{}", a.text);

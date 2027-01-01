@@ -9,6 +9,7 @@
 //!   POST remove {id, proof}    off {proof}
 //!   POST files {on, proof}                  "Password locks files too"
 //!   POST after {minutes}                    so long without use, then a device has to sign in again. 0: never, as at first
+//!   POST invite {proof}                     the code for "Add a device": {code, ends}. In no other answer, log line or news
 //!   POST lock {all?}           device {id}  signs out this browser, everybody, or that device
 use super::{keep::{Keys, Passkey, Password}, *};
 use crate::data::key;
@@ -27,6 +28,7 @@ impl Login {
         if path == "lock" {
             let all = b.get("all") == Some(&Value::Bool(true));
             if all && !at.own { return Err(not_yours()); }
+            if all { self.no_invite(); }
             let n = self.sign_out(|d| all || at.cookies.iter().any(|(_, h)| *h == d.hash)).await?;
             log::line(if all { "every device was signed out" } else { "this browser was signed out" });
             return Ok(Said { value: json!({ "ok": true, "out": n }), cookie: Some(cookie("", at.https(), 0)), forget: true });
@@ -47,6 +49,7 @@ impl Login {
                 self.prove(at, b).await?;
                 let _one = self.changing.lock().await;
                 let mut k = self.keys().ok_or_else(|| no(409, "The sign-in is off."))?;
+                self.no_invite(); // whoever lost a device may have lost one that had just made a code
                 let n = k.passkeys.len();
                 k.passkeys.retain(|p| b64(&p.id) != text(b, "id"));
                 if k.passkeys.len() == n { return Err(no(404, "That passkey is not here any more.")); }
@@ -64,7 +67,8 @@ impl Login {
                 log::line("the sign-in was turned off");
                 Ok(Said { value: self.stands(at).await?, cookie: Some(cookie("", at.https(), 0)), forget: false })
             }
-            "device" => { let id = text(b, "id").to_string(); if self.sign_out(|d| !id.is_empty() && d.hash.starts_with(&id) && id.len() == 16).await? == 0 { return Err(no(404, "That device is signed out already.")); } Ok(self.stands(at).await?.into()) }
+            "invite" => { self.prove(at, b).await?; Ok(self.new_invite()?.into()) }
+            "device" => { self.no_invite(); let id = text(b, "id").to_string(); if self.sign_out(|d| !id.is_empty() && d.hash.starts_with(&id) && id.len() == 16).await? == 0 { return Err(no(404, "That device is signed out already.")); } Ok(self.stands(at).await?.into()) }
             "files" => self.files(at, b).await,
             "after" => {
                 let Some(n) = b.get("minutes").and_then(Value::as_i64).filter(|n| AFTER.contains(n)) else { return Err(no(400, "Pick one of the times on the page.")) };
@@ -92,6 +96,8 @@ impl Login {
         let password = s.keys.as_ref().is_some_and(|k| k.password.is_some());
         let why = if at.data.is_none() { "Your chats are not in Northstar's own store yet." } else if !can { "Your chats still lie beside the store as normal files, as a way back, until Northstar 1.0. Locking the store alone would keep nobody from reading them." } else if paper != "checked" { "Make a recovery code first, and type it in once. Without it a forgotten password would mean that your chats are gone." } else if !password { "It needs a password. A passkey can't do this." } else { "" };
         let mut v = json!({ "on": self.on(), "own": at.own, "here": here(at.who), "password": password, "recovery": paper, "after": s.keys.as_ref().map_or(0, |k| k.after),
+            // Until when a code for a new device counts, never the code. null: none waits, or it was used.
+            "invite": s.invite.as_ref().filter(|i| at.own && i.counts(now())).map(|i| i.ends),
             // Where a passkey can be made: this address, or the one that has to be opened for it.
             "address": { "name": name, "open": if name.is_none() && here(at.who) { format!("http://localhost{port}") } else { String::new() } },
             "files": { "on": closed, "can": closed || why.is_empty(), "why": if closed { "" } else { why } }, "passkeys": [], "devices": [] });
@@ -130,6 +136,7 @@ impl Login {
         k.password = Some(Password { way: way.clone(), check, made: now() });
         self.keep(k).await?;
         if let Some((d, p)) = closed { self.beside(move |_| key::only(&p, &d.key, &way)).await?.map_err(trouble)?; }
+        self.no_invite();
         self.sign_out(|_| true).await?;
         log::line("the sign-in has a new password");
         self.back_in(at, "password", "").await
@@ -144,8 +151,11 @@ impl Login {
     async fn new_passkey(self: &Arc<Self>, at: &At<'_>, b: &Value) -> Result<Said, No> {
         let (was_on, v) = (self.on(), b.get("passkey").cloned().unwrap_or_default());
         if !was_on && !self.beside({ let p = at.places.clone(); move |_| p.is_some_and(|p| p.data.is_dir() && key::recovery(&p).is_ok_and(|r| r == "checked")) }).await? { return Err(no(409, "Set a password first, or make a recovery code. Otherwise a lost passkey would lock you out.")); }
-        self.prove(at, b).await?;
+        // A device that just came in with a code has nothing else to show yet.
+        let welcome = b.get("proof").is_none_or(Value::is_null) && self.is_welcome(at);
+        if !welcome { self.prove(at, b).await?; }
         let _one = self.changing.lock().await;
+        if welcome && !self.is_welcome(at) { return Err(no(403, "This device has its passkey already.")); } // two at the same moment
         let q = self.answered(at, &v, |w| matches!(w, What::New { .. })).ok_or_else(|| no(403, "That took too long. Try again."))?;
         let n = passkey::new(&v, &passkey::Asked { challenge: &q.bytes, name: &q.name, origin: &at.origin }).map_err(|e| { log::line(&format!("a new passkey was refused: {e}")); no(400, "This passkey can't be used here. Try again, or use a password.") })?;
         let mut k = match self.keys() { Some(k) => k, None => blank_keys(if let What::New { user } = &q.what { user.clone() } else { Vec::new() })? };
@@ -154,6 +164,7 @@ impl Login {
         let by = b64(&n.id);
         k.passkeys.push(Passkey { id: n.id, key: n.key, at: q.name, count: n.count, name: device_name(&at.agent), made: now(), used: now() });
         self.keep(k).await?;
+        if welcome { self.welcomed(at, &by).await?; }
         log::line("the sign-in has a new passkey");
         if was_on { Ok(self.stands(at).await?.into()) } else { self.back_in(at, "passkey", &by).await }
     }

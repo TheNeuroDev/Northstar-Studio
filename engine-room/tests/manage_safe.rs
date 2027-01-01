@@ -23,6 +23,8 @@ fn names(d: &Path) -> Vec<String> { let mut l: Vec<_> = std::fs::read_dir(d).int
 /// On Windows a virus scanner may hold a folder for a moment.
 fn moved(a: &Path, b: &Path) { for _ in 0..100 { if std::fs::rename(a, b).is_ok() { return; } std::thread::sleep(Duration::from_millis(30)); } std::fs::rename(a, b).unwrap(); }
 fn mark(d: &Path) -> Value { serde_json::from_slice(&std::fs::read(d.join(MARK)).unwrap()).unwrap() }
+/// The same for a copy that Northstar may be deleting right now: null once it is gone.
+fn mark_if_there(d: &Path) -> Value { match std::fs::read(d.join(MARK)) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null, b => serde_json::from_slice(&b.unwrap()).unwrap() } }
 fn parts(j: &Value, key: &str) -> [u64; 4] { let p = j["parts"].as_array().unwrap().iter().find(|p| p["key"] == key).cloned().unwrap_or_default(); ["new", "here", "gone", "beside"].map(|k| p[k].as_u64().unwrap_or(0)) }
 
 /// A Northstar with chats, notes and a setting, and a drive beside it that is plugged in.
@@ -363,7 +365,7 @@ async fn from_afar_only_once_more_to_the_same_place() {
     std::fs::set_permissions(&ts, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     a.again(&[("NORTHSTAR_TEST_TAILSCALE", ts.to_str().unwrap())]);
     a.code().await;
-    let own = [("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "100.64.0.9")];
+    let own = [("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "100.64.0.0")];
     let (c, v) = a.ask_as(&own, "GET", "/api/v1/manage/safe", Value::Null).await;
     assert!(c == 200 && v["here"] == false, "{c} {v}");
     for s in ["code", "confirm", "place", "auto", "look", "back", "drop"] { assert_eq!(a.ask_as(&own, "POST", &format!("/api/v1/manage/safe/{s}"), json!({ "path": a.stick, "to": a.stick })).await.0, 403, "{s}"); }
@@ -390,10 +392,11 @@ async fn kept_fresh_by_itself() {
     assert_eq!((a.post("safe/auto", json!({ "on": true, "every": "hour", "to": a.stick })).await.0, a.post("safe/auto", json!({ "on": true, "every": "day" })).await.0), (400, 400));
     let (c, v) = a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick })).await;
     assert!(c == 200 && v["auto"]["on"] == true && v["auto"]["every"] == "day" && v["auto"]["to"] == a.stick.to_str().unwrap() && v["auto"]["next"].is_number() && v["holds"]["chats"] == 3, "{v}");
-    let alone = |a: &Pc| a.whole().into_iter().filter(|p| mark(p)["alone"] == true).collect::<Vec<_>>();
+    let alone = |a: &Pc| a.whole().into_iter().filter(|p| mark_if_there(p)["alone"] == true).collect::<Vec<_>>();
     async fn until(what: &str, is: impl Fn() -> bool) { let end = Instant::now() + Duration::from_secs(30); while !is() { assert!(Instant::now() < end, "never: {what}"); tokio::time::sleep(Duration::from_millis(20)).await; } }
     until("one by itself", || !alone(&a).is_empty()).await;
-    assert!(a.job().await.is_null() || a.job().await["alone"] == true, "nobody has to close anything");
+    let j = a.job().await; // asked once: between two asks it can have ended
+    assert!(j.is_null() || j["alone"] == true, "nobody has to close anything: {j}");
     // One that says it was made so, and isn't in this Northstar's list. And one in the list whose folder says that somebody pressed for it.
     let strange = a.stick.join("Northstar safety copy 2020-05-05 0000");
     std::fs::create_dir(&strange).unwrap();
@@ -407,12 +410,13 @@ async fn kept_fresh_by_itself() {
     a.m.kill();
     let f = a.r.0.join("manage/safe.json");
     let mut note: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+    if note["alone"].is_null() { note["alone"] = json!([]); } // ended between the copy's name and this list: the next start writes it in
     note["alone"].as_array_mut().unwrap().push(json!({ "path": begun, "made": 6 }));
     std::fs::write(&f, note.to_string()).unwrap();
     a.again(&day);
     let when = |p: &Path| mark(p)["made"].as_i64().unwrap(); // a name is used again once its folder is gone
     let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
-    until("seven of them, one after the other", || { let l = alone(&a); assert!(l.len() <= 5, "three stay, and one is new: {l:?}"); seen.borrow_mut().extend(l.iter().map(|p| when(p))); seen.borrow().len() >= 8 }).await;
+    until("seven of them, one after the other", || { let l = alone(&a); assert!(l.len() <= 5, "three stay, and one is new: {l:?}"); seen.borrow_mut().extend(l.iter().filter_map(|p| mark_if_there(p)["made"].as_i64())); seen.borrow().len() >= 8 }).await;
     a.post("safe/auto", json!({ "on": false })).await;
     a.over().await;
     let l = alone(&a);

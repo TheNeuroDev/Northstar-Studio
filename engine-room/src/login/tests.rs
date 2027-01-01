@@ -1,7 +1,7 @@
 //! What time does to a sign-in, and the files. From outside, as browsers meet it: engine-room\tests\login.rs.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 const WORD: &str = "seven blue herons";
 struct Home(PathBuf);
@@ -104,6 +104,37 @@ async fn wrong_tries_are_counted_for_each_device() {
     // A crowd of made-up addresses doesn't fill the disk.
     for i in 0..300 { let mut a = from(&phone, "studio.example.test", ""); a.from = format!("198.51.100.{i}"); let _ = l.may_try(&whose(&a)).await; }
     assert!(l.state().tries.len() <= DEVICES);
+}
+#[tokio::test]
+async fn a_code_ends_by_itself() {
+    let (h, me) = (home(), Caller::Owner);
+    let (l, a) = on(&h).await;
+    let at = from(&me, DESK, &a);
+    let make = async || said(l.answer(&at, true, "invite", &json!({ "proof": { "password": WORD } })).await).value["code"].as_str().unwrap().to_string();
+    let come = async |c: &str| code(l.public(&from(&me, DESK, ""), true, "in", &json!({ "code": c })).await);
+    let c = make().await;
+    l.state().invite.as_mut().unwrap().ends -= 5 * MINUTE;
+    assert_eq!(come(&c).await, 403, "five minutes");
+    let c = make().await;
+    l.state().invite.as_mut().unwrap().ends += MINUTE;
+    assert_eq!(come(&c).await, 403, "a clock that was turned back gives no more");
+    let c = make().await;
+    l.no_invite();
+    assert_eq!(come(&c).await, 403);
+    // A device that came in with one may add its passkey for five minutes, and no longer.
+    let c = make().await;
+    let b = cookie_of(&said(l.public(&from(&me, DESK, ""), true, "in", &json!({ "code": c })).await));
+    let new = from(&me, DESK, &b);
+    assert!(l.is_welcome(&new) && !l.is_welcome(&at));
+    if let Some(w) = l.state().welcome.as_mut() { w.1 -= FRESH; }
+    assert!(!l.is_welcome(&new) && is_in(&l, &me, &b));
+    // Every letter is used, and two are never the same.
+    let all: BTreeSet<String> = { let mut s = BTreeSet::new(); for _ in 0..200 { s.insert(l.new_invite().map_err(|n| n.say).unwrap()["code"].as_str().unwrap().to_string()); } s };
+    assert!(all.len() == 200 && all.iter().flat_map(|c| c.chars()).collect::<BTreeSet<_>>().len() == 28);
+    // A new password, or a lost passkey taken away: no code from before counts.
+    let c = make().await;
+    said(l.answer(&at, true, "password", &json!({ "password": "another sentence", "proof": { "password": WORD } })).await);
+    assert_eq!(come(&c).await, 403);
 }
 #[tokio::test]
 async fn what_lies_on_the_disk() {
