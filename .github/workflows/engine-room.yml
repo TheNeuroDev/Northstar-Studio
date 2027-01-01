@@ -49,7 +49,7 @@ jobs:
 
       - name: Its own tests
         shell: bash
-        run: cargo test --locked -- --show-output
+        run: cargo test --locked --no-fail-fast -- --show-output   # one failed test hides no other
 
       - name: Build
         shell: bash
