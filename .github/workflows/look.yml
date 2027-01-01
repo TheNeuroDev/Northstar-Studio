@@ -1,0 +1,18 @@
+# Throwaway: the page tests of the new Manage in one go, as on a slow computer, three times each. Never merged.
+name: Look
+on: { push: { branches: ['try/**'] } }
+permissions: { contents: read }
+concurrency: { group: 'look-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { slow: ['6'], t: [manage_page_e2e, manage_models_e2e, 'manage_here_e2e manage_updates_e2e manage_power_e2e', 'manage_move_e2e manage_uninstall_e2e manage_safe_e2e', 'manage_login_e2e manage_pings_e2e', frame_e2e] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - env: { SLOW: "${{ matrix.slow }}" }
+        run: |
+          npm install --prefix $RUNNER_TEMP/e playwright-core@1 --no-audit --no-fund --loglevel=error
+          bad=0; export NODE_PATH=$RUNNER_TEMP/e/node_modules CHROMIUM=$(command -v google-chrome)
+          for n in 1 2 3; do for t in ${{ matrix.t }}; do echo "=== $t, $n"; timeout 900 node tests/$t.js 2>&1 | grep -vE '^ok ' ; [ ${PIPESTATUS[0]} = 0 ] || bad=1; done; done; exit $bad
