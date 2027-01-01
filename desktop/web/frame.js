@@ -135,12 +135,13 @@ $('#menuBtn').onclick = () => api?.menu();
 // st.n: how many were open at this step. It is set right a moment later, when a window has opened or closed for good.
 // st.i: its number, counted from the first,, so that Back is told from Forward.
 let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
+let asked = '';   // a section that opens only once everything is in: until then the address goes on saying it, so a page that is loaded again for an update opens it too
 const open = () => over.length + (mine ? 0 : shows.over || 0), here = () => mine || (shows.part === 'gallery' ? 'gallery' : shows.view);   // Manage is a window over a section
 function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); long = history.length; }
 function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
 heard.addEventListener('over', () => settle());
 function settle() { clearTimeout(soon); soon = setTimeout(() => {
-  if (moving) return;
+  if (moving || asked && !up) return;
   const at = here(); if (!at) return;
   if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + at); }
   if (steps.at !== at && !(at === 'gallery' && steps.at === 'studio')) return put({ at, n: open() });   // the page inside went there itself
@@ -208,11 +209,11 @@ activity.start({ go, act: k => { if (k === 'cost' && OWN.manage) return go('mana
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {
-  const asked = location.hash.slice(1), below = asked === 'gallery' ? 'studio' : OWN[asked] ? '' : asked;   // to the page inside the gallery is a part of Studio
+  const to = location.hash.slice(1), below = to === 'gallery' ? 'studio' : OWN[to] ? '' : to;   // to the page inside the gallery is a part of Studio
   // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
   if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
-  if (asked === 'gallery' || OWN[asked]) heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
-  if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
+  if (to === 'gallery' || OWN[to]) { asked = to; heard.addEventListener('ready', () => go(to, { back: true }), { once: true }); }
+  if (look.own.full && FULL.includes(to)) location.replace('/?full=1#' + to);
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
   const late = () => { ready(true); if (!api) missing(); }, never = setTimeout(late, 20000);   // whatever happens, the star doesn't stay
   settings().then(() => {
