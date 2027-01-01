@@ -20,7 +20,7 @@ try {
     $Root = $root; $InstalledCache = @{}; $Brand = @{}; $ModelsCfg = Get-ModelsCfg; $Profiles = $ModelsCfg.profiles
 
     # mode.ps1: its lines from the image settings to $ImgArgs, and what 'mode.ps1 image' does.
-    $mode = [IO.File]::ReadAllText((Join-Path $desk 'mode.ps1')); $a = $mode.IndexOf('$ImgExe   ='); $b = $mode.IndexOf('$Uv        =')
+    $mode = [IO.File]::ReadAllText((Join-Path $desk 'mode.ps1')); $a = $mode.IndexOf('$ImgExe   ='); $b = $mode.IndexOf('$VoiceDir  =')
     $image = ((& $tree 'mode.ps1').Find({ param($x) $x -is [Management.Automation.Language.SwitchStatementAst] -and @($x.Clauses | Where-Object { $_.Item1.Extent.Text -eq "'image'" }).Count -and $x.Extent.Text -match 'ImgExe' }, $true).Clauses | Where-Object { $_.Item1.Extent.Text -eq "'image'" }).Item2.Extent.Text
     $startImage = [scriptblock]::Create($mode.Substring($a, $b - $a) + "`n" + $image.Trim().Substring(1, $image.Trim().Length - 2))
     function Fail($m) { throw $m }
