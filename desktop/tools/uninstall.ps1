@@ -193,7 +193,7 @@ function Clear-Agent([string]$d, [string]$sid) {
     if ((Test-DriveRoot $d) -and @($acl.Access | Where-Object { $_.IsInherited }).Count) {
         try { $acl.SetAccessRuleProtection($true, $true); $acl.PurgeAccessRules((New-Object Security.Principal.SecurityIdentifier($sid))); [IO.Directory]::SetAccessControl($d, $acl) } catch { Say "note: $d`: $($_.Exception.GetBaseException().Message)" }
     } else {
-        & icacls.exe $d /remove "*$sid" /C /Q 2>$null | Out-Null
+        Run-Long "taking the rule for Code's user off $d" 'icacls.exe' "$(Quote $d) /remove *$sid /C /Q"
         # icacls may refuse the number of an account that is gone (after a removal that stopped half way): then without it.
         if (Test-AgentEntry $d $sid) { try { $acl.PurgeAccessRules((New-Object Security.Principal.SecurityIdentifier($sid))); if (Test-Folder $d) { [IO.Directory]::SetAccessControl($d, $acl) } else { [IO.File]::SetAccessControl($d, $acl) } } catch { Say "note: $d`: $($_.Exception.GetBaseException().Message)" } }
     }
@@ -210,6 +210,16 @@ function Get-AgentPlaces($sb, [string[]]$more) {
     $l += "$env:SystemDrive\Users\Public"
     return @($l | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { [string]$_ } | Select-Object -Unique)
 }
+
+# Runs a program that can take minutes. A line says what it does, and while it runs the seconds count up under it.
+$live = $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsOutputRedirected
+function Run-Long([string]$text, [string]$exe, [string]$arguments) {
+    Write-Output "$text..."
+    $p = Start-Process $exe $arguments -WindowStyle Hidden -PassThru; $w = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $p.WaitForExit(500)) { if ($live) { [Console]::Write("`r  $([int]$w.Elapsed.TotalSeconds) s ") } }
+    if ($live) { [Console]::Write("`r$(' ' * 20)`r") }
+}
+function Quote($p) { if ($p -match '\s') { "`"$($p.TrimEnd('\'))`"" } else { $p } }   # a drive's top, D:\, has no space: a quote behind its \ would not end there
 
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by tests\uninstall_test.ps1: functions only
 Set-Location -LiteralPath $env:TEMP   # a shell sitting inside the engine folder would stop it from being deleted
@@ -341,6 +351,7 @@ if (-not $Yes) {
     if ((Read-Host 'Type REMOVE to uninstall Northstar (anything else cancels)') -cne 'REMOVE') { Write-Output 'Cancelled. Nothing changed.'; exit 0 }
     if (-not $DeleteMyFiles -and (Read-Host "Also delete your files ($($mine -join ', '), models, cloned voices, Code skills and chats) for good? Type DELETE, or press Enter to keep them") -ceq 'DELETE') { $DeleteMyFiles = $true; $DeleteModels = $true }
 }
+Write-Output 'Removing Northstar. This can take minutes: it is done when it says so here. Stopped before that? Run it again.'
 $log = Join-Path $env:TEMP "northstar-uninstall-$(Get-Date -Format yyyyMMdd-HHmmss).log"
 Start-Transcript -LiteralPath $log | Out-Null
 
@@ -408,6 +419,7 @@ foreach ($d in $e2e, $setup, $window) { Allow $d; Remove-Ours $d }
 Remove-Empty (Split-Path $setup)
 if ($link) { Allow $link; if (Test-Link $link) { Remove-Ours $link } }
 if ($eng) {
+    Write-Output "deleting $eng..."
     $models = @($moveModels | ForEach-Object { $_[0] }) + "$eng\uninstalling.txt"
     try { [IO.File]::WriteAllText("$eng\uninstalling.txt", 'Northstar is being removed from this folder. If this is still here, something was in use: run the uninstaller again.') } catch {}
     foreach ($x in @(Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { (Test-Ours $_.Name) -and $models -notcontains $_.FullName })) { Allow $x.FullName; Remove-Ours $x.FullName }
@@ -438,7 +450,7 @@ if ($hasAgent) {
     if ($sid -match '^S-1-5-21-[\d-]+$') { foreach ($d in (Get-AgentPlaces $sb (@($eng, $home2) + $mine))) { Clear-Agent $d $sid } }
     # What is left gets normal Windows permissions again (setup-agent-user.ps1 had locked it). What somebody else keeps in the folder takes its rules again by itself.
     if ($home2 -and (Test-Path -LiteralPath $home2)) { & icacls.exe $home2 /reset /C /Q 2>$null | Out-Null; & icacls.exe $home2 /inheritance:e /Q 2>$null | Out-Null }
-    foreach ($d in @($mine) + @($moveModels | ForEach-Object { "$keep\$($_[1])" }) + @($KeptNames.Keys | ForEach-Object { "$keep\$_" })) { if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { & icacls.exe $d /reset /T /C /Q 2>$null | Out-Null } }
+    foreach ($d in @($mine) + @($moveModels | ForEach-Object { "$keep\$($_[1])" }) + @($KeptNames.Keys | ForEach-Object { "$keep\$_" })) { if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { Run-Long "giving $d normal rights again" 'icacls.exe' "$(Quote $d) /reset /T /C /Q" } }
     if ($u) {
         if (Test-Path -LiteralPath "$PSScriptRoot\agent-lsa.ps1") { . "$PSScriptRoot\agent-lsa.ps1"; [void][NsLsa]::Set($sid, 'SeBatchLogonRight', $false) }
         Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue   # its profile folder
