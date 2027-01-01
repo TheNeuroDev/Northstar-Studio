@@ -9,7 +9,7 @@ if (-not $Node) { 'skipped: no Node, Bun or OpenCode program found'; exit 3 }
 . (Join-Path $PSScriptRoot 'scratch_gateway.ps1')
 $g = $null; $code = 1
 try {
-    $g = Start-ScratchGateway 'contract' @{ "'http://127.0.0.1:8099'" = "'http://127.0.0.1:$(Free-Port)'" }   # a port of its own: something else on this computer can have Chat's
+    $g = Start-ScratchGateway 'contract' @{ "'http://127.0.0.1:8099'" = "'http://127.0.0.1:1'" }   # nobody listens there: something else on this computer can have Chat's own port
     if (-not $g.up) { $g.why } else { & $Node (Join-Path $PSScriptRoot 'contract.js') $g.base; $code = $LASTEXITCODE }
     if (-not $code -and $env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core'))) {
         $page = @{ Origin = $g.base }; $say = { param($p, $b) [void](Invoke-RestMethod -UseBasicParsing -Method Post -ContentType 'application/json' -Headers $page -Body $b "$($g.base)$p") }
@@ -24,6 +24,6 @@ try {
         $mem = @($m.rows | Where-Object { $_.id -eq 'rest-memory' })[0]; if ($mem.middle -gt 20 -and $mem.note -match 'powershell \d+') { '  ok   it counts the gateway''s own memory' } else { "  FAIL it counts the gateway's own memory: $($mem.middle) MB, $($mem.note)"; $code = 1 }
         if ($p.rows[0].worst -eq 1010 -and $p.rows[0].n -eq 10) { '  ok   and reads the times a phone wrote down' } else { "  FAIL it reads the times a phone wrote down: $($p.rows[0] | ConvertTo-Json -Compress)"; $code = 1 }
     }
-    if ($code) { 'gateway log:'; Get-Content "$($g.root)\logs\gateway.log" -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { "  $_" } }
+    if ($code) { "chat engines that run: $((Get-Process llama-server -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }) -join ', ')"; 'gateway log:'; Get-Content "$($g.root)\logs\gateway.log" -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { "  $_" } }
 } finally { Stop-ScratchGateway $g }
 exit $code
