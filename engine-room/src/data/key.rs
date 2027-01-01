@@ -1,0 +1,276 @@
+//! The key of the store. Everything the store writes is sealed with one random key: the database with its log and its copies
+//! (SQLCipher does that), and the files beside it.
+//!
+//!   Data\northstar.key            the key, sealed several times over. Each lock opens it by itself
+//!   Data\backups\northstar.key    the same file once more: without the key nothing in here can ever be read again
+//!
+//! A lock is one of the system's own (platform\keep.rs: nobody types anything at a start) or the recovery code, a paper key for the
+//! day when Windows was reset or the folder lies on another computer. A password or a passkey can be one more lock for the same key:
+//! a lock of a kind that this version doesn't know is kept as it is.
+//!
+//! No key is ever made while a database, or a copy of one, lies there without its key: that would only hide what is lost.
+//! A key that can't be opened is no damage. The database stays where it is, untouched, until it can.
+use super::{Fault, Places, Res, at, chats::write_whole, copies, list, now, read_file};
+use crate::{log, platform::keep::KEEPERS, seal};
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use serde_json::{Value, json};
+use std::{fs::File, io::Read, path::{Path, PathBuf}};
+
+const NAME: &str = "northstar.key";
+const RECOVERY: &str = "recovery";
+/// How a message begins when the key is there and can't be opened now.
+const LOCKED: &str = "The store is locked. ";
+/// No I, L, O or U: they look like 1, 0 and V.
+const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+pub fn is_locked(f: &Fault) -> bool { f.0.starts_with(LOCKED) }
+
+pub struct Key { raw: [u8; 32], database: [u8; 32], files: [u8; 32], names: [u8; 32], id: [u8; 16] }
+impl Key {
+    fn new(raw: [u8; 32]) -> Res<Key> {
+        let of = |what: &str| seal::derive(&raw, what.as_bytes()).map_err(Fault);
+        let mut id = [0u8; 16];
+        for (i, b) in id.iter_mut().zip(of("id")?) { *i = b; }
+        Ok(Key { database: of("database")?, files: of("files")?, names: of("names")?, id, raw })
+    }
+    /// The first thing said on every connection. The database's first 16 bytes are the key's own mark: they tell whose database it is
+    /// without opening it, and nothing else.
+    pub fn pragma(&self) -> String { format!("PRAGMA cipher_log_level = NONE; PRAGMA key = \"x'{}{}'\";", hex(&self.database), hex(&self.id)) }
+    /// The name of a file, made from what is in it. Only this key gives this name, so nobody can look whether a certain picture is here.
+    pub fn name(&self, hash: &str) -> Res<String> { let n = hex(&seal::derive(&self.names, hash.as_bytes()).map_err(Fault)?); Ok(format!("{}/{n}", n.get(..2).unwrap_or_default())) }
+    /// `about`: where the file is, from the store's folder. It opens only there.
+    pub fn seal(&self, about: &str, b: &[u8]) -> Res<Vec<u8>> { seal::seal(&self.files, about, b).map_err(Fault) }
+    pub fn open(&self, about: &str, b: &[u8]) -> Option<Vec<u8>> { seal::open(&self.files, about, b) }
+}
+fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
+
+const PLAIN: &[u8] = b"SQLite format 3\0";
+fn whose_mark(p: &Path) -> Res<Option<Vec<u8>>> { super::there(p, |p| { let mut b = Vec::new(); File::open(p)?.take(16).read_to_end(&mut b)?; Ok(b) }) }
+pub fn before_that(db: &Path) -> Fault { Fault(format!("{} is from before the store was encrypted. Nothing was changed. Move it out of that folder, then your data can be moved in again (northstar data import).", db.display())) }
+
+/// What a database file is, by its beginning.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Whose { Ours, /// Too short, or empty where the mark should be: it was cut off.
+    Broken, /// Readable by anyone: from before the store was encrypted.
+    Plain, /// Another key's, or its beginning is damaged. The two can't be told apart.
+    Other }
+pub fn whose(k: &Key, p: &Path) -> Res<Whose> {
+    let Some((b, n)) = super::there(p, |p| { let f = File::open(p)?; let n = f.metadata()?.len(); let mut b = Vec::new(); f.take(16).read_to_end(&mut b)?; Ok((b, n)) })? else { return Ok(Whose::Broken) };
+    Ok(if b == k.id { Whose::Ours } else if b == PLAIN { Whose::Plain } else if n < 4096 || n % 4096 != 0 || b.iter().all(|b| *b == 0) { Whose::Broken } else { Whose::Other })
+}
+
+/// One at a time: a start, and a new recovery code that is made meanwhile.
+fn alone(p: &Places) -> Res<File> { let l = p.data.join("key-in-use"); let f = at(&l, File::options().create(true).truncate(false).write(true).open(&l))?; at(&l, f.lock())?; Ok(f) }
+fn both(p: &Places) -> [PathBuf; 2] { [p.data.join(NAME), p.backups().join(NAME)] }
+/// The key files that can be read, the one that belongs to the database first.
+fn files(p: &Places) -> Res<Vec<Value>> {
+    let (mut l, mut trouble) = (Vec::new(), None);
+    for f in both(p) {
+        let good = |v: &Value| v.get("id").and_then(Value::as_str).is_some_and(|i| i.len() == 32) && !locks(v).is_empty();
+        match read_file(&f) {
+            Ok(Some(b)) => match serde_json::from_slice::<Value>(&b) { Ok(v) if good(&v) => l.push(v), _ => log::line(&format!("{} can't be read", f.display())) },
+            Ok(None) => {}
+            Err(e) => trouble = Some(e), // held by another program for a moment: the other file is enough
+        }
+    }
+    if let Some(e) = trouble.filter(|_| l.is_empty()) { return Err(e); }
+    let mark = whose_mark(&p.db())?.map(|b| hex(&b));
+    l.sort_by_key(|v| v.get("id").and_then(Value::as_str) != mark.as_deref()); // stable: else the one in the store's folder
+    Ok(l)
+}
+fn locks(v: &Value) -> &[Value] { v.get("locks").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() }
+fn kind(l: &Value) -> &str { l.get("kind").and_then(Value::as_str).unwrap_or_default() }
+fn sealed(l: &Value) -> Option<Vec<u8>> { B64.decode(l.get("sealed")?.as_str()?).ok() }
+/// The key that a lock gave, when it is the one this file is about.
+fn right(v: &Value, b: Vec<u8>) -> Option<Key> { Key::new(b.try_into().ok()?).ok().filter(|k| v.get("id").and_then(Value::as_str) == Some(&hex(&k.id))) }
+
+/// With the system's own locks. The words: why each one didn't open.
+fn by_system(v: &Value) -> Result<Key, String> {
+    let mut why = Vec::new();
+    for k in KEEPERS { for l in locks(v).iter().filter(|l| kind(l) == k.kind).take(k.keep) {
+        match sealed(l).ok_or_else(|| "it is broken".to_string()).and_then(|b| (k.open)(&b)) { Ok(b) => match right(v, b) { Some(k) => return Ok(k), None => why.push(format!("{}: another key", k.kind)) }, Err(e) => why.push(format!("{}: {e}", k.kind)) }
+    } }
+    Err(if why.is_empty() { "there is no lock of this system".into() } else { why.join("; ") })
+}
+/// Writes both key files, and reads each one back. The first is good before the second is touched.
+fn write(p: &Places, v: &Value) -> Res<()> {
+    let b = serde_json::to_vec_pretty(v).map_err(|e| Fault(e.to_string()))?;
+    for f in both(p) { write_whole(&f, &b)?; if read_file(&f)?.as_deref() != Some(&b) { return Err(Fault(format!("{} was not written as it should be", f.display()))); } }
+    Ok(())
+}
+/// A lock of each kind that the system can give now and that doesn't open the key yet. Each one is tried before it counts. The kinds
+/// that are new, and whether there was one before that has stopped working. Older ones stay behind it: this folder may have been on
+/// another computer, and may go back there.
+fn lock_here(v: &mut Value, k: &Key, signed_in: bool) -> Vec<(&'static str, bool)> {
+    let (mut new, mut say) = (Vec::new(), Vec::new());
+    for s in KEEPERS.iter().filter(|s| signed_in || !s.sign_in) {
+        let mut old = locks(v).iter().filter(|l| kind(l) == s.kind).take(s.keep).peekable();
+        let had = old.peek().is_some();
+        if old.any(|l| sealed(l).and_then(|b| (s.open)(&b).ok()).is_some_and(|b| b == k.raw)) { continue; }
+        match (s.seal)(&k.raw).and_then(|b| (s.open)(&b).map(|o| (b, o == k.raw))) {
+            Ok((b, true)) => { say.push((s.kind, had)); new.push(json!({ "kind": s.kind, "made": now(), "sealed": B64.encode(b) })); }
+            Ok(_) => log::line(&format!("the key of the store has no lock with {}: it gave something else back", s.kind)),
+            Err(e) => log::line(&format!("the key of the store has no lock with {}: {e}", s.kind)),
+        }
+    }
+    if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) {
+        for n in new { l.insert(0, n); }
+        for s in KEEPERS { let mut n = 0; l.retain(|x| { n += usize::from(kind(x) == s.kind); kind(x) != s.kind || n <= s.keep }); }
+    }
+    say
+}
+
+/// The key of this store. A new one only where there is nothing yet that would need the old one.
+pub fn get(p: &Places) -> Res<Key> {
+    let _one = alone(p)?;
+    let l = files(p)?;
+    let Some(first) = l.first() else {
+        if whose_mark(&p.db())?.as_deref() == Some(PLAIN) { return Err(before_that(&p.db())); }
+        let there = both(p).iter().any(|f| f.exists());
+        let whole = |f: &PathBuf| std::fs::metadata(f).map_or(true, |m| m.len() > 0);
+        if there || (p.db().exists() && whole(&p.db())) || !copies(p)?.is_empty() || list(&p.data)?.iter().any(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("northstar.damaged-"))) {
+            return Err(Fault(format!("{} is missing or broken, and so is its copy in the folder backups. Without it nobody can open the database that lies there. Put one of the two back from a copy of your own. Nothing was changed.", both(p).first().map(|f| f.display().to_string()).unwrap_or_default())));
+        }
+        return new(p);
+    };
+    // Either file will do: the locks in one of them can be broken although it can be read.
+    let mut why = None;
+    let open = l.iter().filter(|v| v.get("id") == first.get("id")).find_map(|v| match by_system(v) { Ok(k) => Some((v, k)), Err(e) => { why.get_or_insert(e); None } });
+    let (v, k) = open.map(|(v, k)| {
+        // The file that can't be opened may be the newer one: a recovery code that only it knows is not lost.
+        let mut v = v.clone();
+        if v != *first && let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { for x in locks(first).iter().filter(|x| kind(x) == RECOVERY) { if !l.contains(x) { l.push(x.clone()); } } }
+        (v, k)
+    }).ok_or_else(|| why.unwrap_or_default()).map_err(|e| Fault(format!("{LOCKED}Its key can't be opened by this account right now ({e}). Before you have signed in to this computer that is normal on one without a security chip: Northstar opens it by itself after that. On another computer, or after Windows was reset, your recovery code opens it: northstar data recover")))?;
+    let b = serde_json::to_vec_pretty(&v).map_err(|e| Fault(e.to_string()))?;
+    let mut same = true;
+    for f in both(p) { same &= read_file(&f).ok().flatten().as_deref() == Some(&b); }
+    // The key is open: a copy that can't be written now is no reason to stay closed.
+    if !same && let Err(e) = write(p, &v) { log::line(&format!("the two key files are not the same yet: {e}")); }
+    Ok(k)
+}
+fn blank(k: &Key) -> Value { json!({ "about": "The key of Northstar's store, sealed. Keep this file with the database: without it nothing in there can be read.", "version": 1, "id": hex(&k.id), "locks": [] }) }
+fn new(p: &Places) -> Res<Key> {
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|e| Fault(e.to_string()))?;
+    let k = Key::new(raw)?;
+    let mut v = blank(&k);
+    if lock_here(&mut v, &k, true).is_empty() { return Err(Fault("This computer can't keep a key for your account right now. Sign in and try again. Nothing was made.".into())); }
+    write(p, &v)?;
+    // It counts only once it was read back from the disk and opened.
+    let v = files(p)?;
+    v.first().and_then(|v| by_system(v).ok()).filter(|n| n.raw == raw).ok_or_else(|| Fault("The new key can't be opened again. Nothing was made with it.".into()))
+}
+/// Soon after a start and once a day: a lock that the system couldn't give before, or that has stopped working. What a person should know
+/// about it. Nothing is lost by any of this: the key was open when it is called.
+/// `signed_in`: whether the user is, at this computer. Before that Windows would refuse a good lock of its own.
+pub fn upkeep(p: &Places, k: &Key, signed_in: bool) -> Res<Vec<String>> {
+    let _one = alone(p)?;
+    let Some(mut v) = files(p)?.into_iter().next() else {
+        // The key is still open here: it is written again, unless the database is another one by now.
+        let mut v = blank(k);
+        if whose(k, &p.db())? != Whose::Ours || lock_here(&mut v, k, signed_in).is_empty() { return Ok(vec!["The key file of the store is gone from the disk. Northstar has the key open and works on. Restart it only after a copy of northstar.key is back in its place.".into()]); }
+        write(p, &v)?;
+        return Ok(vec!["The key file of the store was gone from the disk. Northstar wrote it again, and nothing is lost. The recovery code on your paper no longer opens the store on this computer, only copies of its folder that were made before now: make a new recovery code, then a new copy, then throw the old paper away.".into()]);
+    };
+    if right(&v, k.raw.to_vec()).is_none() { return Ok(Vec::new()); }
+    let new = lock_here(&mut v, k, signed_in);
+    if !new.is_empty() { write(p, &v)?; }
+    Ok(new.iter().filter(|(_, had)| *had).map(|(kind, _)| match *kind {
+        "chip" => "The computer's security chip no longer had Northstar's key: it was cleared, updated or replaced. It has it again. Nothing is lost.",
+        "windows" => "Windows could no longer open Northstar's key for your account, as after a new password from an administrator. It has it again. Nothing is lost.",
+        _ => "This computer could no longer open Northstar's key by itself. It has it again. Nothing is lost.",
+    }.to_string()).collect())
+}
+
+/// The system's own locks: "yes", or why one doesn't open the key now. Without a store: whether each one would work here.
+pub fn ways(p: &Places) -> Res<Vec<(&'static str, String)>> {
+    let l = files(p)?;
+    let Some(v) = l.first() else { return Ok(KEEPERS.iter().map(|s| (s.kind, match (s.seal)(&[7; 32]).and_then(|b| (s.open)(&b)) { Ok(b) if b == [7; 32] => "it would".into(), Ok(_) => "no".into(), Err(e) => format!("no ({e})") })).collect()) };
+    Ok(KEEPERS.iter().map(|s| {
+        let mut why = "no (it has no such lock yet)".to_string(); // only looking: nothing is made for this
+        for l in locks(v).iter().filter(|l| kind(l) == s.kind).take(s.keep) { match (s.open)(&sealed(l).unwrap_or_default()) { Ok(b) if right(v, b.clone()).is_some() => { why = "yes".into(); break; } Ok(_) => {} Err(e) => why = format!("no ({e})") } }
+        (s.kind, why)
+    }).collect())
+}
+/// "none", "unchecked" (made, and never typed back) or "checked".
+pub fn recovery(p: &Places) -> Res<&'static str> {
+    let l = files(p)?;
+    let all = l.first().map(locks).unwrap_or_default();
+    let of = |checked: bool| all.iter().any(|l| kind(l) == RECOVERY && l.get("checked").is_some() == checked);
+    Ok(if of(true) { "checked" } else if of(false) { "unchecked" } else { "none" })
+}
+fn from_code(code: &[u8; 16]) -> Res<[u8; 32]> { seal::derive(code, b"recovery code").map_err(Fault) }
+fn by_code(v: &Value, code: &[u8; 16]) -> Res<Option<(Key, usize)>> {
+    let with = from_code(code)?;
+    Ok(locks(v).iter().enumerate().filter(|(_, l)| kind(l) == RECOVERY).find_map(|(i, l)| Some((right(v, seal::open(&with, RECOVERY, &sealed(l)?)?)?, i))))
+}
+/// Seven groups of four letters. The last two letters are made from the others, so a slip of the pen is told apart from a wrong code.
+fn write_code(c: &[u8; 16]) -> String {
+    let n = (u128::from_be_bytes(*c), u128::from(check(c)));
+    let letter = |n: u128| char::from(LETTERS.get((n & 31) as usize).copied().unwrap_or_default());
+    let all: Vec<char> = (0..26).rev().map(|i| letter(n.0 >> (5 * i))).chain([letter(n.1 >> 5), letter(n.1)]).collect();
+    all.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
+}
+fn check(c: &[u8; 16]) -> u16 { use sha2::Digest; let h = sha2::Sha256::digest(c); h.iter().take(2).fold(0, |n, b| n << 8 | u16::from(*b)) & 1023 }
+/// As a person types it: small letters, spaces, an O for a 0.
+fn read_code(t: &str) -> Res<[u8; 16]> {
+    let slip = |t: &str| Fault(format!("That can't be the code: {t}. It has 28 letters and digits, in seven groups of four."));
+    let mut v = Vec::new();
+    for c in t.chars().filter(|c| !c.is_whitespace() && !matches!(c, '-' | '\u{2010}'..='\u{2015}' | '.' | '_' | '\u{feff}')) {
+        let c = match c.to_ascii_uppercase() { 'O' => '0', 'I' | 'L' => '1', c => c };
+        v.push(LETTERS.iter().position(|l| char::from(*l) == c).ok_or_else(|| slip(&format!("\"{c}\" is in no code")))? as u128);
+    }
+    if v.len() != 28 { return Err(slip(&format!("it has {}", v.len()))); }
+    let part = |l: &[u128]| l.iter().fold(0u128, |n, d| n << 5 | d);
+    let (body, last) = v.split_at(26);
+    let c = part(body).to_be_bytes();
+    if body.first().is_some_and(|f| *f > 7) || part(last) != u128::from(check(&c)) { return Err(slip("one of the letters is wrong")); }
+    Ok(c)
+}
+/// A new recovery code. It counts at once, and so does the one before it, until this one was typed back (`confirm`): nobody is ever
+/// left with a code on paper that opens nothing, and none in hand.
+pub fn new_code(p: &Places) -> Res<String> {
+    let k = get(p)?;
+    let _one = alone(p)?;
+    let mut code = [0u8; 16];
+    getrandom::fill(&mut code).map_err(|e| Fault(e.to_string()))?;
+    let mut v = files(p)?.into_iter().next().ok_or_else(|| Fault("the key file is gone".into()))?;
+    let new = json!({ "kind": RECOVERY, "made": now(), "sealed": B64.encode(seal::seal(&from_code(&code)?, RECOVERY, &k.raw).map_err(Fault)?) });
+    if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { l.retain(|l| kind(l) != RECOVERY || l.get("checked").is_some()); l.push(new); }
+    write(p, &v)?;
+    // Both files, as they are on the disk, open with it.
+    let good = |f: &PathBuf| Ok::<_, Fault>(read_file(f)?.and_then(|b| serde_json::from_slice(&b).ok()).map(|v: Value| by_code(&v, &code)).transpose()?.flatten().is_some_and(|(n, _)| n.raw == k.raw));
+    for f in both(p) { if !good(&f)? { return Err(Fault(format!("The new code doesn't open {}. The one before still counts.", f.display()))); } }
+    Ok(write_code(&code))
+}
+/// The code as the person wrote it down. When it opens the key it is the only one from now on.
+pub fn confirm(p: &Places, code: &str) -> Res<bool> {
+    let c = read_code(code)?;
+    let _one = alone(p)?;
+    let mut v = files(p)?.into_iter().next().ok_or_else(|| Fault("There is no key file here.".into()))?;
+    let Some((_, i)) = by_code(&v, &c)? else { return Ok(false) };
+    let mut n = 0;
+    if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) {
+        if let Some(o) = l.get_mut(i).and_then(Value::as_object_mut) { o.insert("checked".into(), now().into()); }
+        l.retain(|l| { n += 1; kind(l) != RECOVERY || n == i + 1 });
+    }
+    write(p, &v)?;
+    Ok(true)
+}
+/// On another computer, or after Windows was reset: the code opens the key, and this computer gets a lock of its own for it.
+pub fn recover(p: &Places, code: &str) -> Res<bool> {
+    let c = read_code(code)?;
+    if !p.data.is_dir() { return Err(Fault(format!("There is no store in {}. Put the folder there first.", p.data.display()))); }
+    let _one = alone(p)?;
+    let l = files(p)?;
+    if l.is_empty() { return Err(Fault(format!("There is no key file in {} or in its folder backups. The code opens that file, not the database by itself.", p.data.display()))); }
+    for mut v in l {
+        let Some((k, _)) = by_code(&v, &c)? else { continue };
+        if p.db().exists() && whose(&k, &p.db())? == Whose::Other { return Err(Fault("The code is right for this key file, but the database beside it was made with another key. Nothing was changed.".into())); }
+        if by_system(&v).is_err() && lock_here(&mut v, &k, true).is_empty() { return Err(Fault("The code is right, but this computer can't keep a key for your account right now. Sign in and try again.".into())); }
+        write(p, &v)?;
+        return Ok(true);
+    }
+    Ok(false)
+}

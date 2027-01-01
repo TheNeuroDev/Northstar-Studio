@@ -12,7 +12,7 @@ function Read-Json { $script:Body }
 function Send-Json($ctx, $code, $obj) { $script:Sent = @{ code = $code; error = [string]$obj.error } }
 function Status { $script:St }
 function Start-Switch($e, $p) { $script:Started = $e }
-function Chat-Log {} ; function Caller {} ; function Log {} ; function Vc-OwnModel { $false } ; function Test-CodeApplying { $false }
+function Send-InstallWait { $false } ; function Chat-Log {} ; function Caller {} ; function Log {} ; function Vc-OwnModel { $false } ; function Test-CodeApplying { $false }
 function AgentJob-HoldsGpu { $false } ; function Mesh-HoldsGpu { $false } ; function Engine-Ready { $true }
 function Get-LlmCfg($role) { $role } ; function Get-LlmSig($c) { if ($script:SameModel) { 'one' } else { $c } } ; function Get-LlmState { @{ sig = $script:Loaded; oc = 'one' } } ; function Set-LlmRole {}
 $EngineCache = @{}; $Profiles = [ordered]@{ turbo = @{}; video = @{} }

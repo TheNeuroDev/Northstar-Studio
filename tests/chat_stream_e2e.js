@@ -34,7 +34,7 @@ const server = http.createServer((req, res) => {
   let browser; try { browser = await chromium.launch({ channel: 'msedge' }); } catch { browser = await chromium.launch(); }
   for (const [name, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
     const { defaultBrowserType, ...o } = opts;
-    const page = await (await browser.newContext(o)).newPage();
+    const page = await require('./arrive')((await browser.newContext(o)).newPage());
     await page.goto(url);
     await page.addStyleTag({ content: '.ambient { display: none !important }' });   // no blurred background: without a GPU it alone holds the page under 25 frames a second
     await page.fill('#chatInput', 'hello');
