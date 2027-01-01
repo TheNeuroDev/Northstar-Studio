@@ -115,7 +115,7 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 .sheet.mg-add { width: min(42rem, calc(100vw - 24px)); }
 .choice-row.wrap { flex-wrap: wrap; } .choice-row.wrap button { flex: 1 0 auto; }
 .choice-row button small { display: block; font-size: .75rem; font-weight: 500; }
-.add-box, .offers { display: grid; gap: 12px; } .offers:empty { display: none; }
+.add-box, .offers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } :is(.offers, .mg-acts) > .btn { min-width: 0; padding-block: 8px; white-space: normal; text-align: center; } .offers:empty { display: none; }
 .add-use, .add-link { display: flex; align-items: center; gap: 8px; } .add-use > select, .add-link > :first-child { flex: 1; } .add-use > span { font-weight: 600; }
 .mg-add :is(input:not([type="file"]), select) { min-height: 2.75rem; min-width: 0; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); color: var(--text); font: inherit; }
 .mrow.offer { align-items: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
@@ -125,6 +125,7 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
   .mrow:is(.feat, .model):not(:has(> .mrow-a > .small)) > .mrow-a { grid-column: 4; padding-bottom: 0; }   /* only drawings: they need no line of their own */
   .mrow.wide > .mrow-a:has(> .small) { padding-left: 0; } .mrow.feat.wide > .mrow-a:has(> .small) { padding-left: 2.9rem; }
   :is(.mg, .mg-add) :is(.small, .choice-row button) { min-height: 2.75rem; }
+  .offer a { display: inline-flex; align-items: center; min-height: 2.75rem; }
   .sheet.mg-add { width: auto; } .mg-foot > .btn { flex: 1 1 100%; }
   .mg input, .mg-add input, .mg-add select { font-size: 1rem; }   /* smaller, and an iPhone zooms in */
 }
