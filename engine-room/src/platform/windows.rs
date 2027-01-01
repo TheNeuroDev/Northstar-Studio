@@ -350,7 +350,6 @@ pub fn end_program(p: &Program) -> bool {
 }
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "Scripts\\python.exe";
-/// What this computer calls itself.
 /// Which disk a folder is on (or will be), how much of it is free for this user, and how big it is.
 pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
