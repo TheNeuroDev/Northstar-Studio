@@ -5,7 +5,7 @@ use crate::{Door, data::{Fault, Res, chats::private_id, disk_is_full, json, tree
 use axum::{body::Body, http::{Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, atomic::Ordering::Relaxed}, time::Duration};
 
 fn no(code: u16, word: &str, why: &str) -> Response<Body> { say(code, &json!({ "error": why, "code": word })) }
 fn trouble(e: &Fault) -> Response<Body> {
@@ -13,6 +13,7 @@ fn trouble(e: &Fault) -> Response<Body> {
     if disk_is_full(e) { no(507, "full", "Your computer's disk is full, so this could not be saved. What was saved before is safe.") } else { no(500, "store", "Northstar could not save or read this. What was saved before is safe. The log (front-door.log) says more.") }
 }
 fn yes<T>(r: Told<T>, f: impl FnOnce(T) -> Value) -> Response<Body> { match r { Ok(Ok(t)) => say(200, &f(t)), Ok(Err(No(code, word, why))) => no(code, word, why), Err(e) => trouble(&e) } }
+fn ended() -> Response<Body> { no(410, "gone", "This private chat has ended. Nothing of it was kept.") }
 fn good_ask(a: &str) -> bool { a.strip_prefix("a_").is_some_and(|r| (8..=40).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
 fn list(v: Option<&Value>) -> Vec<String> { v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() }
 fn places(v: Option<&Value>) -> Vec<usize> { v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).map(|n| n as usize).collect() }
@@ -25,7 +26,7 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
     let get = matches!(*req.method(), Method::GET | Method::HEAD);
     if get {
         return match path.as_str() {
-            "list" => match c.store(|d| d.talks()).await { Ok(mut l) => { let w = c.writing(); for t in &mut l { if let Some(o) = t.as_object_mut() { let is = w.iter().any(|w| o.get("id").is_some_and(|i| i == w)); o.insert("writing".into(), is.into()); } } packed(&req, &json!({ "sync": c.sync.load(std::sync::atomic::Ordering::Relaxed), "chats": l })) } Err(e) => trouble(&e) },
+            "list" => match c.store(|d| d.talks()).await { Ok(mut l) => { let w = c.writing(); for t in &mut l { if let Some(o) = t.as_object_mut() { let is = w.iter().any(|w| o.get("id").is_some_and(|i| i == w)); o.insert("writing".into(), is.into()); } } packed(&req, &json!({ "sync": c.sync.load(Relaxed), "chats": l })) } Err(e) => trouble(&e) },
             "before" => { let (id, n) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0)); match c.of(&id.clone(), move |d| d.window(&id, Some(n), crate::data::tree::WINDOW)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This chat is not there any more."), Err(e) => trouble(&e) } }
             "find" => { let q = arg("q"); match c.store(move |d| d.find(&q)).await { Ok(l) => say(200, &json!({ "found": l })), Err(e) => trouble(&e) } }
             "export" => export(&c, arg("chat")).await,
@@ -58,6 +59,9 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
     let n = a.get("n").and_then(Value::as_i64);
     let ask = json::text(a.get("ask")).to_string();
     if !(matches!(path.as_str(), "settings" | "file" | "longer") || path == "draft" && id.is_empty()) && !good_id(&id) { return no(400, "bad", "That is no chat."); }
+    // What is meant for a private chat never falls back to what is kept: not with a name that is none, and not once the chat has ended.
+    if matches!(path.as_str(), "file" | "draft") && !id.is_empty() && !good_id(&id) { return no(400, "bad", "That is no chat."); }
+    if private_id(&id) && !matches!(path.as_str(), "stop" | "delete") && c.has_ended(&id) { return ended(); }
     if matches!(path.as_str(), "send" | "edit" | "again") && !good_ask(&ask) { return no(400, "bad", "That request can't be read."); }
     let how: Map<String, Value> = ["web", "think"].iter().filter_map(|k| Some(((*k).to_string(), Value::Bool(json::yes(Some(a.get(*k)?)))))).collect();
     let ok = |()| json!({ "ok": true });
@@ -65,19 +69,19 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
     match path.as_str() {
         "send" | "edit" => {
             if path == "edit" && n.is_none() { return no(400, "bad", "Which message?"); }
-            let s = Say { chat: id.clone(), ask, text: json::text(a.get("text")).to_string(), images: list(a.get("images")), files: list(a.get("files")), keep: (list(a.get("keep")), places(a.get("keep"))), beside: if path == "edit" { n } else { None }, how: how.clone() };
+            let s = Say { chat: id.clone(), ask, text: json::text(a.get("text")).to_string(), images: list(a.get("images")), files: list(a.get("files")), keep: (list(a.get("keep")), places(a.get("keep"))), beside: if path == "edit" { n } else { None }, after: a.get("after").and_then(Value::as_i64), how: how.clone() };
             let set = how;
             let i = id.clone();
-            let d = match c.begun_in(&id) { Ok(d) => d, Err(e) => return trouble(&e) };
+            let d = match c.begun_in(&id) { Ok(Some(d)) => d, Ok(None) => return ended(), Err(e) => return trouble(&e) };
             let r = on(d, move |d| { let r = d.say(s)?; if r.is_ok() && !set.is_empty() { let _ = d.set_talk(&i, &set, true)?; } Ok(r) }).await;
-            if matches!(r, Ok(Ok(_))) { moved(&c, &id); }
+            if let Ok(Ok(s)) = &r { if let Some(n) = n.filter(|_| path == "edit") { replaced(&c, &id, n, s).await; } moved(&c, &id); }
             yes(r, begun)
         }
         "again" => {
             let Some(n) = n else { return no(400, "bad", "Which answer?") };
             let i = id.clone();
             let r = c.of(&id, move |d| d.say_again(&i, &ask, n, &how)).await;
-            if matches!(r, Ok(Ok(_))) { moved(&c, &id); }
+            if let Ok(Ok(s)) = &r { replaced(&c, &id, n, s).await; moved(&c, &id); }
             yes(r, begun)
         }
         "go-on" => { let Some(n) = n else { return no(400, "bad", "Which answer?") }; let i = id.clone(); let r = c.of(&id, move |d| d.go_on(&i, n)).await; if matches!(r, Ok(Ok(()))) { moved(&c, &id); } yes(r, ok) }
@@ -111,7 +115,8 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             // The private search is one for all of Northstar: on in Chat means that it is switched on there too.
             if a.get("web").is_some_and(|v| json::yes(Some(v))) { let _ = door.gateway("/gw/search", Some(&json!({ "enabled": true })), Duration::from_secs(5)).await; }
             let s = c.clone();
-            match tokio::task::spawn_blocking(move || s.set(&a)).await { Ok(Ok(Ok(()))) => settings(door, &c).await, Ok(Ok(Err(e))) => no(400, "bad", &e), Ok(Err(e)) => trouble(&e), Err(_) => no(500, "store", "That did not work. Try again.") }
+            let notes = a.contains_key("memory");
+            match tokio::task::spawn_blocking(move || s.set(&a)).await { Ok(Ok(Ok(()))) => { if notes { c.notes_changed(); } settings(door, &c).await } Ok(Ok(Err(e))) => no(400, "bad", &e), Ok(Err(e)) => trouble(&e), Err(_) => no(500, "store", "That did not work. Try again.") }
         }
         _ => files::problem(404, "not found"),
     }
@@ -131,6 +136,12 @@ pub async fn coming(door: &Door) -> bool {
     let Some(f) = &door.fetch else { return false };
     f.list().await.is_ok_and(|l| l.get("list").and_then(Value::as_array).is_some_and(|l| l.iter().any(|d| json::text(d.get("feature")) == "chat" && !["done", "stopped", "failed"].contains(&json::text(d.get("state"))))))
 }
+/// Another version took the place of message `n`: what was still being answered there is stopped, or the new answer would wait behind one that nobody sees.
+async fn replaced(c: &Arc<Chats>, id: &str, n: i64, s: &Said) {
+    if s.again { return; }
+    let (i, but) = (id.to_string(), s.answer);
+    match c.of(id, move |d| d.due_below(&i, n, but)).await { Ok(l) => for n in l { if let Err(e) = c.stop(id, Some(n)).await { log::line(&format!("an answer that was replaced: {e}")); } }, Err(e) => log::line(&format!("an answer that was replaced: {e}")) }
+}
 /// Something was said in it: the pages hear of it, and whoever writes the answers begins.
 fn moved(c: &Arc<Chats>, id: &str) { c.room(id).changed(); c.told(); c.work(id); }
 fn packed(req: &Request<Body>, v: &Value) -> Response<Body> {
@@ -143,13 +154,15 @@ fn packed(req: &Request<Body>, v: &Value) -> Response<Body> {
 async fn note(c: &Chats, id: &str, n: i64, i: usize, what: String) -> Told<()> {
     let gone = || Ok(Err(No(404, "gone", "This note is not there any more.")));
     let chat = id.to_string();
-    c.of(id, move |d| {
+    let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let did = changed.clone();
+    let r = c.of(id, move |d| {
         let Some(r) = d.message(&chat, n)? else { return gone() };
         let Some(x) = r.body.get("notes").and_then(Value::as_array).and_then(|l| l.get(i)).cloned() else { return gone() };
         let (state, kept) = (json::text(x.get("state")).to_string(), x.get("id").filter(|v| v.is_string()).cloned());
         let (to, new) = match (what.as_str(), state.as_str()) {
-            ("undo", "saved" | "kept") => { if let Some(k) = &kept { let _ = d.change_memory("delete", &json!({ "ids": [k] }), false)?; } ("undone", kept) }
-            ("keep", "asks" | "undone") => match d.change_memory("add", &json!({ "text": x.get("text"), "topic": x.get("topic"), "from": "you" }), false)? { Ok(v) => ("kept", v.pointer("/item/id").cloned()), Err(e) => return Ok(Err(No(e.0, "note", e.1))) },
+            ("undo", "saved" | "kept") => { if let Some(k) = &kept { let _ = d.change_memory("delete", &json!({ "ids": [k] }), false)?; did.store(true, Relaxed); } ("undone", kept) }
+            ("keep", "asks" | "undone") => match d.change_memory("add", &json!({ "text": x.get("text"), "topic": x.get("topic"), "from": "you" }), false)? { Ok(v) => { did.store(true, Relaxed); ("kept", v.pointer("/item/id").cloned()) } Err(e) => return Ok(Err(No(e.0, "note", e.1))) },
             ("no", "asks") => ("undone", None),
             _ => return Ok(Ok(())), // pressed twice, or on another device a moment ago
         };
@@ -157,11 +170,12 @@ async fn note(c: &Chats, id: &str, n: i64, i: usize, what: String) -> Told<()> {
             if let Some(o) = b.get_mut("notes").and_then(Value::as_array_mut).and_then(|l| l.get_mut(i)).and_then(Value::as_object_mut) { o.insert("state".into(), to.into()); if let Some(k) = new { o.insert("id".into(), k); } }
             Ok(())
         })
-    }).await
+    }).await;
+    if changed.load(Relaxed) { c.notes_changed(); }
+    r
 }
 async fn file(c: &Arc<Chats>, a: Map<String, Value>) -> Response<Body> {
-    let of = json::text(a.get("chat"));
-    let d = match c.begun_in(if private_id(of) { of } else { "" }) { Ok(d) => d, Err(e) => return trouble(&e) };
+    let d = match c.begun_in(json::text(a.get("chat"))) { Ok(Some(d)) => d, Ok(None) => return ended(), Err(e) => return trouble(&e) };
     let r = on(d, move |d| { let r = d.keep_file(&a)?; Ok(match r { Ok((id, f)) => { let t = d.text_of(json::text(f.get("text")))?.unwrap_or_default(); Ok((id, f, t)) } Err(e) => Err(e) }) }).await;
     let (id, f, t) = match r { Ok(Ok(x)) => x, Ok(Err(No(code, word, why))) => return no(code, word, why), Err(e) => return trouble(&e) };
     let at = answers::model_now(&c.engines).filter(|_| c.engines.now().loaded == Some(Need::Chat));
@@ -181,7 +195,7 @@ async fn settings(door: &Arc<Door>, c: &Arc<Chats>) -> Response<Body> {
     let (p, web) = tokio::join!(async { match &at { Some(at) => ask::props(at).await, None => ask::Props::default() } }, tools::web(door));
     let sees = p.sees.or_else(|| m.as_ref().map(|m| m.mmproj.is_some()));
     let ctx = if p.ctx > 0 { p.ctx as i64 } else { m.as_ref().map_or(0, |m| m.ctx) };
-    let mut v = json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "web_show": s.web_show, "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "aloud": s.aloud, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
+    let mut v = json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "online": web.is_some(), "web_show": s.web_show.unwrap_or_else(|| web.as_ref().is_none_or(|w| w.shows)), "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "aloud": s.aloud, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
     if let (Some(o), Some(d)) = (v.as_object_mut(), draft) { o.insert("draft".into(), d); }
     say(200, &v)
 }

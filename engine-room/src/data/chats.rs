@@ -120,10 +120,12 @@ impl Data {
     /// changed by it, and while that is on nothing is taken out either: a page that didn't know the last messages only makes another branch.
     pub fn put(&self, t: &Connection, id: &str, mut chat: Chat) -> Res<()> {
         let mut updated = json::number(chat.head.get("updated")).unwrap_or_default();
-        if self.branching.load(Relaxed) && let Some((at, name)) = t.query_row("SELECT updated, CASE WHEN json_extract(more, '$.rough') = ?3 THEN json_extract(head, '$.title') END FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, json::text(chat.head.get("title"))), |r| Ok((r.get::<_, f64>(0)?, r.get::<_, Option<String>>(1)?))).optional()? {
-            // It still has the first words as the name, and the chat has got a better one since.
+        let mut before = None;
+        if self.branching.load(Relaxed) && let Some((at, name, count, preview)) = t.query_row("SELECT updated, CASE WHEN json_extract(more, '$.rough') = ?3 OR EXISTS(SELECT 1 FROM json_each(more, '$.was') WHERE value = ?3) THEN json_extract(head, '$.title') END, count, preview FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, json::text(chat.head.get("title"))), |r| Ok((r.get::<_, f64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))).optional()? {
+            // It still has the first words or an older name, and the chat has got a better one since.
             if let (Some(name), Some(o)) = (name, chat.head.as_object_mut()) { o.insert("title".into(), name.into()); }
             updated = updated.max(at);
+            before = Some((count, preview));
         }
         let (n, shown): (i64, Option<i64>) = t.query_row("INSERT INTO chats(owner, id, device, head, listed, updated, count, preview) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
             ON CONFLICT(owner, id) DO UPDATE SET head = excluded.head, listed = excluded.listed, updated = excluded.updated, count = excluded.count, preview = excluded.preview RETURNING n, shown",
@@ -142,9 +144,21 @@ impl Data {
         let keeps = self.branching.load(Relaxed);
         // It knew less, and has nothing new: what shows stays.
         if keeps && same == chat.messages.len() && old.len() > same { t.execute("UPDATE chats SET count = ?2 WHERE n = ?1", (n, old.len() as i64))?; return Ok(()); }
+        // It still shows an older version: what it has of that one is here already, and is followed as far as it goes.
+        let mut known = same;
+        if keeps {
+            let mut q = t.prepare_cached("SELECT n, body FROM messages WHERE chat = ?1 AND parent IS ?2 AND (id = ?3 OR id IS NULL AND ?3 IS NULL AND body = ?4) ORDER BY n DESC LIMIT 1")?;
+            for m in chat.messages.iter().skip(same) {
+                let Some((row, body)) = q.query_row((n, last, &m.id, &m.body), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).optional()? else { break };
+                if body != m.body && !by_new(&body) { t.execute("UPDATE messages SET role = ?2, body = ?3 WHERE n = ?1", (row, &m.role, &m.body))?; t.execute("DELETE FROM attachments WHERE message = ?1", [row])?; belongs(t, row, m)?; }
+                last = Some(row);
+                known += 1;
+            }
+            if known > same && known == chat.messages.len() && let Some((count, preview)) = before { t.execute("UPDATE chats SET count = ?2, preview = CASE WHEN ?4 THEN preview ELSE ?3 END WHERE n = ?1", (n, count, preview, same > 0))?; return Ok(()); }
+        }
         // What the page took out of this branch is gone, except where another branch still hangs on it.
         for (row, _, _) in old.iter().skip(same).rev().filter(|_| !keeps) { t.execute("DELETE FROM messages WHERE n = ?1 AND state IS NULL AND NOT EXISTS(SELECT 1 FROM messages WHERE parent = ?1)", [row])?; }
-        for m in chat.messages.iter().skip(same) {
+        for m in chat.messages.iter().skip(known) {
             t.execute("INSERT INTO messages(owner, chat, parent, id, role, body) VALUES(?1, ?2, ?3, ?4, ?5, ?6)", (ME, n, last, &m.id, &m.role, &m.body))?;
             let row = t.last_insert_rowid();
             belongs(t, row, m)?;
@@ -209,7 +223,11 @@ impl Data {
     }
     /// A chat as the page sent it. The second: pictures that are gone here and in the old file (their place stays empty). One that only
     /// can't be read right now is an error: the page would save its empty place for good.
-    pub fn chat(&self, id: &str, gone_too: bool) -> Res<Option<(Value, Vec<String>)>> {
+    pub fn chat(&self, id: &str, gone_too: bool) -> Res<Option<(Value, Vec<String>)>> { self.chat_with(id, gone_too, true) }
+    /// The same as it stands in the old file, which any program can read: of what the new Chat wrote it gets no picture and no file's text.
+    /// They are in the store only, and a line says so in their place.
+    pub fn chat_for_file(&self, id: &str) -> Res<Option<(Value, Vec<String>)>> { self.chat_with(id, true, false) }
+    fn chat_with(&self, id: &str, gone_too: bool, whole: bool) -> Res<Option<(Value, Vec<String>)>> {
         let c = self.db()?;
         let Some((n, head, listed, shown, gone)) = c.query_row("SELECT n, head, listed, shown, EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = n) FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, bool>(4)?))).optional()? else { return Ok(None) };
         if gone && !gone_too { return Ok(None); }
@@ -223,6 +241,7 @@ impl Data {
             let mut list = Vec::with_capacity(rows.len());
             for (_, _, body) in &rows {
                 let mut m = parse(body)?;
+                if !whole && by_new(body) { without_files(&mut m); }
                 texts(&mut m, &mut |s| {
                     if s.starts_with(KEEP) { return Ok(Some(String::new())); }
                     if let Some(file) = s.strip_prefix(TEXT) { return Ok(Some(self.bytes_of(file)?.map_or_else(|| { missing.push(file.to_string()); String::new() }, |b| String::from_utf8_lossy(&b).into_owned()))); }
@@ -244,6 +263,18 @@ impl Data {
 /// A person's or a model's own text that looks like one of the marks is no mark.
 pub fn escaped(s: &str) -> Option<String> { [MARK, TEXT, KEEP].iter().any(|m| s.starts_with(m)).then(|| format!("{MARK}:{s}")) }
 pub fn unescaped(s: &str) -> &str { s.strip_prefix(MARK).and_then(|r| r.strip_prefix(':')).unwrap_or(s) }
+const ELSEWHERE: &str = "[It is kept in Northstar's store. Open this chat in the new Chat to read it.]";
+fn without_files(m: &mut Value) {
+    let Some(o) = m.as_object_mut() else { return };
+    if let Some(Value::Array(l)) = o.shift_remove("images") {
+        let t = format!("{}\n\n[{} here. Open this chat in the new Chat to see {}.]", json::text(o.get("text")), if l.len() == 1 { "A picture was".into() } else { format!("{} pictures were", l.len()) }, if l.len() == 1 { "it" } else { "them" });
+        o.insert("text".into(), t.trim_start().into());
+    }
+    for f in o.get_mut("files").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        for k in ["frames", "scans", "sound", "original"] { f.shift_remove(k); }
+        f.insert("text".into(), ELSEWHERE.into());
+    }
+}
 /// Was this message written by the new Chat?
 pub fn by_new(body: &str) -> bool { body.contains("\"v\":1") && json::read(body.as_bytes()).is_some_and(|(v, _)| v.get("v").and_then(Value::as_i64) == Some(1)) }
 fn belongs(t: &Connection, row: i64, m: &Message) -> Res<()> {

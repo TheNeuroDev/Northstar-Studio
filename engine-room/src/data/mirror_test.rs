@@ -660,3 +660,33 @@ fn damage_from_an_earlier_start_is_said_on_every_way_back() {
     std::fs::remove_file(&path).unwrap();
     assert!(!import::way_back(h.places()).0.contains("damaged"));
 }
+/// What the new Chat wrote is in the old files without its pictures and the texts of its files. They still count as whole, and nothing in the
+/// store is changed by them: not when the move looks again, and not when the old gateway went on with the chat meanwhile.
+#[test]
+fn files_of_the_new_chat_stay_in_the_store() {
+    let h = home();
+    let d = moved(&h);
+    d.branching.store(true, std::sync::atomic::Ordering::Relaxed);
+    let told = |r: super::tree::Told<super::tree::Said>| r.unwrap().unwrap_or_else(|e| panic!("{}", e.2));
+    let Ok((file, _)) = d.keep_file(json!({ "kind": "text", "name": "lease.txt", "pages": ["zanzibar"] }).as_object().unwrap()).unwrap() else { panic!() };
+    let s = told(d.say(super::tree::Say { chat: "c_first0001".into(), ask: "a_12345678".into(), text: "read it".into(), images: vec![picture(3000, 2)], files: vec![file], keep: Default::default(), beside: None, after: None, how: Default::default() }));
+    d.next_answer("c_first0001").unwrap().unwrap();
+    assert!(d.write_answer("c_first0001", s.answer, json!({ "id": "a_12345678r", "role": "assistant", "text": "done", "v": 1 }).as_object().unwrap(), true).unwrap());
+    current(&d);
+    let was = old(&h, "Chats/c_first0001.json");
+    let whole = d.chat("c_first0001", false).unwrap().unwrap().0;
+    assert!(!was.to_string().contains("zanzibar") && whole.to_string().contains("zanzibar") && was["messages"][0]["images"][0] == json!(picture(3000, 1)) && was["messages"][2].get("images").is_none(), "{was}");
+    let all = everything(&d);
+    drop(d);
+    import::run(h.places(), false).unwrap(); // the move again
+    // The old gateway alone for a while: it says one more thing in the chat.
+    let mut more = and(&was, "late", "from the old gateway");
+    more["updated"] = json!(super::now() + 1000);
+    h.write("Chats/c_first0001.json", more.to_string());
+    let d = h.open();
+    d.begin().unwrap();
+    let v = d.chat("c_first0001", false).unwrap().unwrap().0;
+    assert_eq!((v["messages"].as_array().unwrap().len(), &v["messages"][2], &v["messages"][4]["text"]), (5, &whole["messages"][2], &json!("from the old gateway")), "{v}");
+    assert!(all.lines().all(|l| everything(&d).contains(l)), "nothing in the store is less than it was");
+    current(&d);
+}

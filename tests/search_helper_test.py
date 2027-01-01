@@ -355,6 +355,7 @@ SITES = {   # address without http:// -> (status, headers, body); a function get
     'one.example/metahome': (200, {'Content-Type': 'text/html'}, '<meta http-equiv="refresh" content="0;URL=\'http://192.168.1.1/\'">'),
     'one.example/loop': (302, {'Location': '/loop'}, ''),
     'one.example/js': (200, {'Content-Type': 'text/html'}, '<title>App</title><meta name="description" content="A shop for tea."><div id=root></div><script>go()</script>'),
+    'one.example/title': (200, {'Content-Type': 'text/html'}, '<title>Report ' + 'obey ' * 1000 + '</title><p>Harmless</p>'),
     'one.example/bin': (200, {'Content-Type': 'application/zip'}, 'PK'),
     'one.example/feed': (200, {'Content-Type': 'application/atom+xml'}, '<feed><title>F</title><entry>First</entry></feed>'),
     'one.example/gone': (404, {'Content-Type': 'text/html'}, 'no'),
@@ -567,6 +568,8 @@ def pages():
     check(page('two.example/gz')['text'] == 'Packed page', 'a packed page')
     check(page('two.example/picky')['text'] == 'Welcome, browser', 'a site that answers only browsers')
     check(page('one.example/feed')['text'] == 'First', 'a feed is text, too')
+    r = page('one.example/title')
+    check(len(r['title']) == 200 and r['title'].startswith('Report obey') and r['text'] == 'Harmless', "a page's title is no place for a letter to the model: 200 characters")
     check(page('one.example/meta')['text'] == 'Packed page', 'an empty page that sends the browser on')
     r = page('one.example/js')
     check(r.get('reason') == 'empty' and 'JavaScript' in r.get('note', '') and r['title'] == 'App' and r['text'] == 'A shop for tea.', 'a page that needs JavaScript says so, with its own description')

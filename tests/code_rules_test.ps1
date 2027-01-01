@@ -17,6 +17,13 @@ function Get-AboutPc { 'about' }
 function Get-OcConfigDir { $tmp }
 $AgentSkillsDir = "$tmp\my-skills"
 function Get-AgentMemory { '' }
+# The real one, under another name: what the user wrote or kept reaches the agent, what Chat's model noted by itself does not.
+$am = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-AgentMemory' }, $true)
+$notes = & { function Get-NorthstarPaths { @{ chats = $tmp } }; . ([scriptblock]::Create($am.Extent.Text.Replace('function Get-AgentMemory', 'function Read-AgentMemory')))
+    [IO.File]::WriteAllText("$tmp\memory.json", '{"enabled":true,"auto":true,"items":[{"id":"m_1","text":"Typed by hand","from":"you"},{"id":"m_2","text":"Noted by the model","from":"auto"},{"id":"m_3","text":"Kept by this agent","from":"code"},{"id":"m_4","text":"From long ago"}]}')
+    Read-AgentMemory }
+Remove-Item "$tmp\memory.json"
+Check "memory: the user's notes and this agent's own, not what Chat's model saved by itself" ($notes.Contains('- Typed by hand') -and $notes.Contains('- Kept by this agent') -and $notes.Contains('- From long ago') -and -not $notes.Contains('Noted by the model'))
 function Get-AgentSandbox { $null }
 $OcSys = $tmp; $OcDirs = @{ config = "$tmp\user" }   # the system folder is the one written (Get-OcConfigDir above)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\desktop')).Path; $LlmPort = 8099; $LlmCfgDir = "$tmp\config"; $LlmModels = "$tmp\models"; $AgentProfileFile = "$tmp\none.md"; $CodeSettingsFile = "$tmp\code-settings.json"
