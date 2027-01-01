@@ -1,0 +1,21 @@
+# Throwaway: two parts again and again, to catch a press that gets lost. Never merged.
+name: Look
+on: { push: { branches: ['try/**'] } }
+permissions: { contents: read }
+concurrency: { group: 'look-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  look:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest], slow: ['1'], t: ['page_mock_e2e'] } }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - env: { SLOW: "${{ matrix.slow }}", T: "${{ matrix.t }}" }
+        run: |
+          npm install --prefix e playwright-core@1 --no-audit --no-fund --loglevel=error
+          export NODE_PATH=$PWD/e/node_modules; [ "$RUNNER_OS" = Windows ] && export CHROMIUM="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" || export CHROMIUM=$(command -v google-chrome)
+          set -- $T; bad=0; end=$((SECONDS + 300)); n=0
+          one() { timeout 240 node tests/$1.js $2 > out.$3 2>&1 || { echo "== $3"; grep -vE '^ok ' out.$3; touch bad; }; }
+          while [ $SECONDS -lt $end ]; do for k in 1 2 3 4 5; do n=$((n+1)); one $1 $2 $n & done; wait; done; echo "rounds: $n"; [ ! -e bad ]
