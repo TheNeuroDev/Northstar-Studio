@@ -216,6 +216,13 @@ fn write_code(c: &[u8; 16]) -> String {
     all.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
 }
 fn check(c: &[u8; 16]) -> u16 { use sha2::Digest; let h = sha2::Sha256::digest(c); h.iter().take(2).fold(0, |n, b| n << 8 | u16::from(*b)) & 1023 }
+/// What a code is called: four letters worked out from it, so that it can be said which paper opens which copy. They are made one way and
+/// stand in the open. Whoever has them still has 108 bits of the code to guess.
+fn name_of(c: &[u8; 16]) -> Res<String> { Ok(seal::derive(c, b"the name of a recovery code").map_err(Fault)?.iter().take(4).filter_map(|b| LETTERS.get(usize::from(b & 31))).map(|l| char::from(*l)).collect()) }
+/// The same for a code as it is written.
+pub fn called(code: &str) -> Res<String> { name_of(&read_code(code)?) }
+/// A name that stands in a file. "": it has none, as a code from before there were names, or it is something else.
+pub fn name(l: &Value) -> String { l.get("name").and_then(Value::as_str).filter(|n| n.len() == 4 && n.bytes().all(|b| LETTERS.contains(&b))).unwrap_or_default().into() }
 /// As a person types it: small letters, spaces, an O for a 0.
 fn read_code(t: &str) -> Res<[u8; 16]> {
     let slip = |t: &str| Fault(format!("{SLIP}: {t}. It has 28 letters and digits, in seven groups of four."));
@@ -239,7 +246,7 @@ pub fn new_code(p: &Places) -> Res<String> {
     let mut code = [0u8; 16];
     getrandom::fill(&mut code).map_err(|e| Fault(e.to_string()))?;
     let mut v = files(p)?.into_iter().next().ok_or_else(|| Fault("the key file is gone".into()))?;
-    let new = json!({ "kind": RECOVERY, "made": now(), "sealed": B64.encode(seal::seal(&from_code(&code)?, RECOVERY, &k.raw).map_err(Fault)?) });
+    let new = json!({ "kind": RECOVERY, "made": now(), "name": name_of(&code)?, "sealed": B64.encode(seal::seal(&from_code(&code)?, RECOVERY, &k.raw).map_err(Fault)?) });
     if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { l.retain(|l| kind(l) != RECOVERY || l.get("checked").is_some()); l.push(new); }
     write(p, &v)?;
     // Both files, as they are on the disk, open with it.
@@ -255,7 +262,7 @@ pub fn confirm(p: &Places, code: &str) -> Res<bool> {
     let Some((_, i)) = by_code(&v, &c)? else { return Ok(false) };
     let mut n = 0;
     if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) {
-        if let Some(o) = l.get_mut(i).and_then(Value::as_object_mut) { o.insert("checked".into(), now().into()); }
+        if let Some(o) = l.get_mut(i).and_then(Value::as_object_mut) { o.insert("checked".into(), now().into()); o.insert("name".into(), name_of(&c)?.into()); }
         l.retain(|l| { n += 1; kind(l) != RECOVERY || n == i + 1 });
     }
     write(p, &v)?;
@@ -279,16 +286,20 @@ pub fn recover(p: &Places, code: &str) -> Res<bool> {
 }
 
 /* ---- a safety copy on another disk (safe.rs) ---- */
-/// When the code that counts was made. None: there is no checked one.
-pub fn paper(p: &Places) -> Res<Option<i64>> { Ok(files(p)?.first().map(locks).unwrap_or_default().iter().find(|l| kind(l) == RECOVERY && l.get("checked").is_some()).map(|l| l.get("made").and_then(Value::as_i64).unwrap_or_default())) }
+/// A recovery code: when it was made, and what it is called.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Paper { pub made: i64, pub name: String }
+impl Paper { fn of(l: &Value) -> Paper { Paper { made: l.get("made").and_then(Value::as_i64).unwrap_or_default(), name: name(l) } } }
+/// The code that counts, or the one that was made and never typed back. None: there is no such one.
+pub fn paper(p: &Places, checked: bool) -> Res<Option<Paper>> { Ok(files(p)?.first().map(locks).unwrap_or_default().iter().find(|l| kind(l) == RECOVERY && l.get("checked").is_some() == checked).map(Paper::of)) }
 /// The key file for a copy: only the checked recovery code opens it, wherever it lies. The locks of this computer would be of no use there.
-/// The second: when that code was made. None: there is no such code, and nobody could ever open the copy.
-pub fn for_paper(p: &Places, k: &Key) -> Res<Option<(Vec<u8>, i64)>> {
+/// The second: which code that is. None: there is no such code, and nobody could ever open the copy.
+pub fn for_paper(p: &Places, k: &Key) -> Res<Option<(Vec<u8>, Paper)>> {
     let Some(first) = files(p)?.into_iter().next().filter(|v| v.get("id").and_then(Value::as_str) == Some(&hex(&k.id))) else { return Ok(None) };
     let Some(l) = locks(&first).iter().find(|l| kind(l) == RECOVERY && l.get("checked").is_some()) else { return Ok(None) };
     let mut v = blank(k);
     if let Some(o) = v.as_object_mut() { o.insert("locks".into(), json!([l])); }
-    Ok(Some((serde_json::to_vec_pretty(&v).map_err(|e| Fault(e.to_string()))?, l.get("made").and_then(Value::as_i64).unwrap_or_default())))
+    Ok(Some((serde_json::to_vec_pretty(&v).map_err(|e| Fault(e.to_string()))?, Paper::of(l))))
 }
 /// The key of a copy, with the code from the paper. It only reads. None: that code doesn't open it.
 pub fn by_paper(p: &Places, code: &str) -> Res<Option<Key>> {

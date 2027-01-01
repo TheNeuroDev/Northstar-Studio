@@ -398,6 +398,7 @@ async fn run(a: Args) -> Result<(), String> {
     manage::begin(&door);
     if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
     if manage::on(&door) { let d = door.clone(); let _ = tokio::task::spawn_blocking(move || { manage::moving::tidy(&d); manage::safe::tidy(&d); }).await; }
+    manage::safe::begin(&door);
     let end = tokio_util::sync::CancellationToken::new();
     let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });
     settings::refresh_owner(&door.settings).await; // before the first request

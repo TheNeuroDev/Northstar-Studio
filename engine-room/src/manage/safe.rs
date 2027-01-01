@@ -1,15 +1,18 @@
 //! "Safety copy and recovery code": how the store is locked on this computer, the code for paper that opens a copy anywhere, the copy
 //! itself, and bringing back from one. The copy and the look into one: data\safe.rs.
 //!
-//!   GET  safe           { here, open, ways, notices, recovery, holds, last, job }       POST safe/code      a new recovery code, shown this once
+//!   GET  safe           { here, ways, notices, recovery, holds, last, job, auto }        POST safe/code      a new recovery code, shown this once
 //!   GET  safe/places    { places, need, copies }: the other drives, and what is there    POST safe/confirm   { code }: typed back from the paper
 //!   POST safe/place     { path }: the same for a folder that somebody types              POST safe/copy      { to }
 //!   POST safe/look      { path, code }: what is in a copy, and what of it is new here     POST safe/back      adds what is missing here
 //!   POST safe/drop      { path }: deletes one copy                                       POST safe/stop, safe/close
+//!   POST safe/auto      { on, every: day|week|month, to }: "Keep it fresh"
 //!
 //! All of it but how it stands is only for whoever sits at this computer. The code is in one answer and nowhere else: no log, no file, no
 //! error and no news has it. A copy is always a new folder: it is written as "<name>.half" and gets its name when it was opened again and is
-//! whole, so whatever has the name of a copy is one. Engine\manage\safe.json knows the last good one, and the one that is being written.
+//! whole, so whatever has the name of a copy is one. Engine\manage\safe.json knows the last good one, the one that is being written, how
+//! to keep it fresh, and which copies Northstar made by itself: of those the last three stay. One that somebody pressed for is never
+//! deleted without a press.
 use super::{Ask, No, Said, here, move_in::Part, moving::{self, half, portable, rename, size}, no, own, swap::point};
 use crate::{Door, data::{Data, Fault, Res, at, bring::Came, chats::write_whole, disk_is_full, gallery, json as text, key, list, now, read_file, safe::{Holds, NEWER, store_in}}, files, log, platform};
 use serde_json::{Map, Value, json};
@@ -23,6 +26,8 @@ const STOPPED: &str = moving::STOPPED;
 const LEFT: u64 = 20 << 20;
 /// A copy that was opened with its code is closed again after an hour that nobody did anything with it.
 const OPEN: Duration = Duration::from_secs(3600);
+/// So many of those that were made by themselves stay.
+const KEEP: usize = 3;
 
 #[derive(Default)]
 pub struct Safe {
@@ -32,16 +37,22 @@ pub struct Safe {
     looked: Mutex<Option<Arc<Looked>>>,
     /// Asking the security chip takes a moment, and nothing about it changes from one minute to the next.
     ways: Mutex<Option<(Instant, Value)>>,
+    /// Why the next one that Northstar makes by itself waits, and until when it doesn't try.
+    waits: Mutex<(String, Option<Instant>)>,
+    wake: tokio::sync::Notify,
 }
 struct Looked { dir: PathBuf, them: Data }
 
 /* ---------------- one at a time ---------------- */
-struct Work { door: Arc<Door>, what: &'static str, stop: AtomicBool, done: AtomicU64, total: AtomicU64, said: Mutex<(String, Instant)>, _awake: Option<platform::Awake> }
+/// `alone`: nobody pressed for it. Then what stood there before comes back when it is over.
+struct Work { door: Arc<Door>, what: &'static str, alone: Option<Value>, stop: AtomicBool, done: AtomicU64, total: AtomicU64, said: Mutex<(String, Instant)>, _awake: Option<platform::Awake> }
 impl Work {
-    fn begin(door: &Arc<Door>, what: &'static str, says: &str) -> Result<Arc<Work>, No> {
+    fn begin(door: &Arc<Door>, what: &'static str, says: &str, alone: bool) -> Result<Arc<Work>, No> {
         let mut j = door.manage.safe.job.lock().map_err(|_| no(500, "Northstar could not do that. Start it again."))?;
         if let Some(j) = &*j { return Err(no(409, match j.what { "copy" => "A safety copy is being made. Wait until it is done, or stop it.", _ => "A safety copy is being read. Wait until that is done, or stop it." })); }
-        let w = Arc::new(Work { door: door.clone(), what, stop: AtomicBool::new(false), done: AtomicU64::new(0), total: AtomicU64::new(0), said: Mutex::new((says.into(), Instant::now())), _awake: platform::Awake::new("Northstar is making a safety copy") });
+        // Somebody is looking into a copy and hasn't decided yet.
+        if alone && door.manage.safe.looked.lock().is_ok_and(|l| l.is_some()) { return Err(no(409, "A safety copy is open.")); }
+        let w = Arc::new(Work { door: door.clone(), what, alone: alone.then(|| door.manage.safe.now.lock().map(|n| n.clone()).unwrap_or_default()), stop: AtomicBool::new(false), done: AtomicU64::new(0), total: AtomicU64::new(0), said: Mutex::new((says.into(), Instant::now())), _awake: platform::Awake::new("Northstar is making a safety copy") });
         *j = Some(w.clone());
         drop(j);
         w.tell();
@@ -49,7 +60,7 @@ impl Work {
     }
     fn tell(&self) {
         let t = self.said.lock().map(|mut s| { s.1 = Instant::now(); s.0.clone() }).unwrap_or_default();
-        tell(&self.door, json!({ "do": self.what, "state": "running", "text": t, "done": self.done.load(SeqCst), "total": self.total.load(SeqCst) }));
+        tell(&self.door, json!({ "do": self.what, "state": "running", "alone": self.alone.is_some(), "text": t, "done": self.done.load(SeqCst), "total": self.total.load(SeqCst) }));
     }
     fn says(&self, t: &str) { if let Ok(mut s) = self.said.lock() { s.0 = t.into(); } self.tell(); }
     fn step(&self, n: u64) -> io::Result<()> {
@@ -59,7 +70,7 @@ impl Work {
         Ok(())
     }
     /// It is over. The last word stays until the page closes it.
-    fn end(&self, v: Value) { if let Ok(mut j) = self.door.manage.safe.job.lock() { *j = None; } tell(&self.door, v); }
+    fn end(&self, v: Value) { if let Ok(mut j) = self.door.manage.safe.job.lock() { *j = None; } tell(&self.door, self.alone.clone().unwrap_or(v)); }
     fn failed(&self, e: &Fault, what: &str, kept: &str, full: &str) -> Value {
         if e.0 == STOPPED { return json!({ "do": self.what, "state": "stopped", "text": format!("Stopped. {kept}") }); }
         log::line(&format!("safety copy, {}: {e}", self.what));
@@ -75,22 +86,27 @@ fn tell(door: &Door, v: Value) {
 }
 fn paper(root: &Path) -> PathBuf { root.join("manage").join("safe.json") }
 fn noted(root: &Path) -> Map<String, Value> { read_file(&paper(root)).ok().flatten().and_then(|b| text::read(&b)).and_then(|v| match v.0 { Value::Object(o) => Some(o), _ => None }).unwrap_or_default() }
-fn note(root: &Path, k: &str, v: Value) -> Res<()> {
+/// One at a time: a press on the page comes while a copy is being written.
+fn change(root: &Path, f: impl FnOnce(&mut Map<String, Value>)) -> Res<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut o = noted(root);
-    if v.is_null() { o.remove(k); } else { o.insert(k.into(), v); }
+    f(&mut o);
     write_whole(&paper(root), text::write(&Value::Object(o)).as_bytes())
 }
+fn note(root: &Path, k: &str, v: Value) -> Res<()> { change(root, |o| if v.is_null() { o.remove(k); } else { o.insert(k.into(), v); }) }
 /// Once at a start: what was cut off. Half a copy goes, and one that got its name in the last moment counts.
 pub fn tidy(door: &Door) {
     let root = &door.settings.root;
     if let Some(d) = &door.data { d.look_over(); }
-    let Some(to) = noted(root).get("going").map(|g| PathBuf::from(text::text(Some(g)))) else { return };
-    let whole = to.is_dir().then(|| about(&to)).flatten();
-    if let Some(v) = &whole { let _ = note(root, "last", last_of(&to, v)); }
+    let Some(g) = noted(root).remove("going") else { return };
+    let (to, alone) = (PathBuf::from(text::text(g.get("path"))), g.get("alone") == Some(&json!(true)));
+    let good = whole(&to);
+    if let Some(v) = &good { let _ = keep(root, &to, v); }
     // The drive isn't there now: the next copy that goes there clears it away.
-    let _ = remove(&half(&to));
+    let _ = clear_half(&half(&to));
     let _ = note(root, "going", Value::Null);
-    if whole.is_none() { tell(door, json!({ "do": "copy", "state": "failed", "error": "Northstar was closed while it made the safety copy. Your data is as it was. Make the copy again." })); }
+    if good.is_none() && !alone { tell(door, json!({ "do": "copy", "state": "failed", "error": "Northstar was closed while it made the safety copy. Your data is as it was. Make the copy again." })); }
 }
 
 /* ---------------- copies on a drive ---------------- */
@@ -101,18 +117,45 @@ fn about(dir: &Path) -> Option<Value> {
     text::read(&std::fs::read(dir.join(MARK)).ok()?).map(|v| v.0).filter(|v| text::text(v.get("northstar")) == "safety copy")
 }
 fn whole(dir: &Path) -> Option<Value> { about(dir).filter(|v| v.get("made").and_then(Value::as_i64).is_some() && dir.extension().is_none_or(|e| e != "half")) }
-fn last_of(dir: &Path, v: &Value) -> Value { json!({ "path": dir.display().to_string(), "place": place_name(dir), "at": v.get("made"), "code": v.get("code"), "bytes": v.get("bytes"), "chats": v.get("chats") }) }
+fn last_of(dir: &Path, v: &Value) -> Value { json!({ "path": dir.display().to_string(), "place": place_name(dir), "at": v.get("made"), "code": v.get("code"), "name": key::name(v), "bytes": v.get("bytes"), "chats": v.get("chats") }) }
+/// It is there, and good: that is written down before anything else is done.
+fn keep(root: &Path, dir: &Path, v: &Value) -> Res<()> {
+    let (last, parent) = (last_of(dir, v), dir.parent().unwrap_or(dir).display().to_string());
+    change(root, |o| {
+        o.insert("last".into(), last);
+        if let Some(a) = o.get_mut("auto").and_then(Value::as_object_mut).filter(|a| text::text(a.get("to")) == parent) { for k in ["made", "code"] { a.insert(k.into(), v.get(k).cloned().unwrap_or_default()); } }
+        if v.get("alone") == Some(&json!(true)) { let l = o.entry("alone").or_insert_with(|| json!([])); if let Some(l) = l.as_array_mut() { l.push(json!({ "path": dir.display().to_string(), "made": v.get("made") })); } }
+    })
+}
 /// Deletes a copy, or half of one: only a folder with Northstar's own marker in it, and nothing that somebody has put beside it.
 fn remove(dir: &Path) -> Result<(), No> {
     if about(dir).is_none() { return Err(no(404, "That is not a safety copy that Northstar made, so it stays.")); }
-    let ours = ["Data", READ, MARK];
-    if list(dir).map_err(|e| no(409, format!("That folder can't be read right now. {e}")))?.iter().any(|p| !p.file_name().is_some_and(|n| ours.iter().any(|o| n == *o))) { return Err(no(409, "There are other files in that folder. Move them out first, then it can be deleted.")); }
+    if !only_ours(dir)? { return Err(no(409, "There are other files in that folder. Move them out first, then it can be deleted.")); }
     let not = |e: io::Error| no(409, format!("It can't be deleted right now. Is something in it open? {e}"));
     // From here on it is no whole copy any more, however far this comes.
     let away = if dir.extension().is_some_and(|e| e == "half") { dir.to_path_buf() } else { let h = half(dir); rename(dir, &h).map_err(not)?; h };
     if away.join("Data").exists() { std::fs::remove_dir_all(away.join("Data")).map_err(not)?; }
-    for f in [READ, MARK] { match std::fs::remove_file(away.join(f)) { Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(not(e)), _ => {} } }
-    std::fs::remove_dir(&away).map_err(not)
+    empty(&away).map_err(not)
+}
+/// What write_whole (data\chats.rs) had begun and was cut off in counts too.
+fn only_ours(dir: &Path) -> Result<bool, No> {
+    let ours = |n: &str| ["Data", READ, MARK].contains(&n) || (n.ends_with(".half") && [READ, MARK].iter().any(|o| n.starts_with(o)));
+    Ok(list(dir).map_err(|e| no(409, format!("That folder can't be read right now. {e}")))?.iter().all(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(ours)))
+}
+/// The few files beside Data, the mark last, and then the folder.
+fn empty(dir: &Path) -> io::Result<()> {
+    let mut l = list(dir).map_err(|e| io::Error::other(e.0))?;
+    l.sort_by_key(|p| p.file_name().is_some_and(|n| n == MARK));
+    for f in l { std::fs::remove_file(f)?; }
+    std::fs::remove_dir(dir)
+}
+/// Half a copy of this store. Another computer may be writing its own there right now. One that was cut off before it had its mark, or after
+/// that was taken away, has no data in it.
+fn clear_half(dir: &Path) -> Result<(), No> {
+    if about(dir).is_some() { return remove(dir); }
+    let real = std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !platform::is_link(&m));
+    if real && dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(NAME) && n.ends_with(".half")) && !dir.join("Data").exists() && !dir.join(MARK).exists() && only_ours(dir)? { let _ = empty(dir); }
+    Ok(())
 }
 /// "E:", a share in the network, or the folder where the drive hangs.
 fn place_name(p: &Path) -> String {
@@ -135,7 +178,7 @@ fn copies(d: &Data, dir: &Path) -> Vec<Value> {
     let mine = d.mark();
     let mut l: Vec<Value> = list(dir).unwrap_or_default().iter().filter_map(|p| {
         let v = whole(p)?;
-        Some(json!({ "path": p.display().to_string(), "name": p.file_name()?.to_str()?, "made": v.get("made"), "bytes": v.get("bytes"), "chats": v.get("chats"), "computer": v.get("computer"), "code": v.get("code"), "ours": text::text(v.get("store")) == mine }))
+        Some(json!({ "path": p.display().to_string(), "folder": p.file_name()?.to_str()?, "name": key::name(&v), "alone": v.get("alone") == Some(&json!(true)), "made": v.get("made"), "bytes": v.get("bytes"), "chats": v.get("chats"), "computer": v.get("computer"), "code": v.get("code"), "ours": text::text(v.get("store")) == mine }))
     }).collect();
     l.sort_by_key(|v| std::cmp::Reverse(v.get("made").and_then(Value::as_i64)));
     l
@@ -146,17 +189,37 @@ fn places(d: &Data, root: &Path) -> Res<Value> {
     // A part of the disk that the data is on helps nobody when that disk breaks. What the system can't tell apart is said to be so.
     let mut l: Vec<Value> = drives().iter().filter(|x| same_disk(&x.path, &d.places.data) != Some(true)).map(|x| place(d, &x.path, &x.name, x.total)).collect();
     let known: Vec<String> = l.iter().map(|v| text::text(v.get("path")).to_string()).collect();
-    // Where a copy went before, when somebody had typed it.
-    if let Some(p) = noted(root).get("last").and_then(|v| PathBuf::from(text::text(v.get("path"))).parent().map(Path::to_path_buf)).filter(|p| p.is_dir() && !known.contains(&p.display().to_string())) { l.push(place(d, &p, &p.display().to_string(), 0)); }
+    // Where copies go, when somebody had typed it.
+    for p in set_places(root) { if p.is_dir() && !known.contains(&p.display().to_string()) { l.push(place(d, &p, &p.display().to_string(), 0)); } }
     Ok(json!({ "places": l, "need": d.safety_bytes()? }))
+}
+/// Where the last one went, and where those go that Northstar makes by itself.
+fn set_places(root: &Path) -> Vec<PathBuf> {
+    let o = noted(root);
+    let mut l: Vec<PathBuf> = o.get("auto").map(|a| PathBuf::from(text::text(a.get("to")))).into_iter().chain(o.get("last").and_then(|v| PathBuf::from(text::text(v.get("path"))).parent().map(Path::to_path_buf))).filter(|p| p.is_absolute()).collect();
+    l.dedup();
+    l
 }
 /// A folder that somebody has typed.
 fn typed(t: &str) -> Result<PathBuf, No> {
     let t = t.trim().trim_matches('"');
     let p = if t.len() == 2 && t.ends_with(':') { PathBuf::from(format!("{t}\\")) } else { PathBuf::from(t) };
     if !p.is_absolute() || p.components().any(|c| c == std::path::Component::ParentDir) { return Err(no(400, "Write the whole path of the folder. It starts with the drive, for example E:\\, or with \\\\ for another computer.")); }
+    platform::no_windows();
     if !p.is_dir() { return Err(no(404, "There is no such folder, or it can't be reached right now. Is the drive plugged in?")); }
     Ok(p)
+}
+
+/// Can a copy go there? The folder, and about how big it will be.
+fn target(d: &Data, root: &Path, t: &str) -> Result<(PathBuf, u64), No> {
+    if key::paper(&d.places, true).map_err(|e| odd(&e))?.is_none() { return Err(no(409, NO_CODE)); }
+    let to = typed(t)?;
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.into());
+    if [&d.places.data, root].iter().any(|p| real(&to).starts_with(real(p))) { return Err(no(400, "That folder is Northstar's own. Choose another drive.")); }
+    if to.ancestors().any(|p| about(p).is_some()) { return Err(no(400, "That folder is a safety copy itself. Choose the folder that it lies in.")); }
+    let (need, free) = (d.safety_bytes().map_err(|e| odd(&e))?, free(&to));
+    if need > free { return Err(no(507, format!("There is not enough room there: the copy needs about {}, and {} are free.", size(need), size(free)))); }
+    Ok((to, need))
 }
 
 /* ---------------- making one ---------------- */
@@ -164,38 +227,136 @@ const NO_CODE: &str = "Make your recovery code first. On another computer nothin
 fn make(w: &Work, d: &Data, to: &Path) -> Value {
     let root = w.door.settings.root.clone();
     // What an earlier try has left there, cut off by a power cut or a drive that was pulled out.
-    for p in list(to).unwrap_or_default() { if p.extension().is_some_and(|e| e == "half") { let _ = remove(&p); } }
+    for p in list(to).unwrap_or_default() { if p.extension().is_some_and(|e| e == "half") && about(&p).is_none_or(|v| text::text(v.get("store")) == d.mark()) { let _ = clear_half(&p); } }
     let t = platform::local(now());
     let name = format!("{NAME} {:04}-{:02}-{:02} {:02}{:02}", t.year, t.month, t.day, t.hour, t.minute);
     let Some(dir) = (1..100).map(|k| to.join(if k == 1 { name.clone() } else { format!("{name} ({k})") })).find(|p| !p.exists() && !half(p).exists()) else { return w.failed(&Fault("no name is free".into()), "The copy can't be made there.", "", "") };
     let part = half(&dir);
     let r = (|| -> Res<(Holds, Value)> {
-        note(&root, "going", dir.display().to_string().into())?;
+        note(&root, "going", json!({ "path": dir.display().to_string(), "alone": w.alone.is_some() }))?;
         at(&part, std::fs::create_dir(&part))?;
-        write_whole(&part.join(MARK), json!({ "northstar": "safety copy", "whole": false }).to_string().as_bytes())?;
+        write_whole(&part.join(MARK), json!({ "northstar": "safety copy", "whole": false, "store": d.mark() }).to_string().as_bytes())?;
         point("safe-begun");
         let h = d.safety_copy(&part.join("Data"), &|t| w.says(t), &|n| w.step(n))?;
-        let v = json!({ "northstar": "safety copy", "format": 1, "made": now(), "computer": platform::name(), "version": crate::VERSION, "store": d.mark(), "code": h.code, "chats": h.chats, "memory": h.memory, "gallery": h.gallery, "pictures": h.pictures, "bytes": h.bytes });
+        let v = json!({ "northstar": "safety copy", "format": 1, "made": now(), "computer": platform::name(), "version": crate::VERSION, "store": d.mark(), "alone": w.alone.is_some(), "code": h.code.made, "name": h.code.name, "chats": h.chats, "memory": h.memory, "gallery": h.gallery, "pictures": h.pictures, "bytes": h.bytes });
         write_whole(&part.join(READ), read_me(&h).replace('\n', "\r\n").as_bytes())?;
         write_whole(&part.join(MARK), v.to_string().as_bytes())?;
         w.step(0)?;
         point("safe-checked");
         at(&dir, rename(&part, &dir))?;
         point("safe-named");
-        note(&root, "last", last_of(&dir, &v))?;
+        keep(&root, &dir, &v)?;
         Ok((h, v))
     })();
-    if r.is_err() && let Err((_, e)) = remove(&part) && part.exists() { log::line(&format!("safety copy: half of one stays in {}: {e}", part.display())); }
+    if r.is_err() && let Err((_, e)) = clear_half(&part) && part.exists() { log::line(&format!("safety copy: half of one stays in {}: {e}", part.display())); }
     let _ = note(&root, "going", Value::Null);
     match r {
-        Ok((h, v)) => { log::line(&format!("safety copy: {} chats, {}, in {}", h.chats, size(h.bytes), dir.display())); json!({ "do": "copy", "state": "done", "path": dir.display().to_string(), "place": place_name(&dir), "bytes": h.bytes, "chats": h.chats, "memory": h.memory, "gallery": h.gallery, "lost": h.lost, "code": v.get("code") }) }
+        Ok((h, v)) => { log::line(&format!("safety copy: {} chats, {}, in {}", h.chats, size(h.bytes), dir.display())); json!({ "do": "copy", "state": "done", "path": dir.display().to_string(), "place": place_name(&dir), "bytes": h.bytes, "chats": h.chats, "memory": h.memory, "gallery": h.gallery, "lost": h.lost, "code": v.get("code"), "name": h.code.name }) }
         Err(e) => w.failed(&e, "The safety copy could not be made.", "Your data is as it was, and no half copy counts.", "That drive is full."),
     }
 }
+/// Of those that Northstar made by itself at this place only the last three stay. It has to say so twice: in Northstar's own list, and in the copy.
+fn clear_old(root: &Path, d: &Data, dir: &Path) {
+    let all = noted(root).remove("alone").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    let path = |v: &Value| PathBuf::from(text::text(v.get("path")));
+    let (mut here, mut stay): (Vec<Value>, Vec<Value>) = all.into_iter().partition(|v| path(v).parent() == dir.parent());
+    // Gone, moved, or another one by now: nothing of this any more.
+    here.retain(|v| whole(&path(v)).is_some_and(|c| c.get("alone") == Some(&json!(true)) && text::text(c.get("store")) == d.mark() && c.get("made") == v.get("made")));
+    // The one that was checked just now is the newest, whatever the clock said before.
+    here.sort_by_key(|v| (path(v) != dir, std::cmp::Reverse(v.get("made").and_then(Value::as_i64))));
+    for (i, v) in here.into_iter().enumerate() {
+        let p = path(&v);
+        if i < KEEP { stay.push(v); continue; }
+        match remove(&p) { Ok(()) => log::line(&format!("safety copy: {} was deleted, {KEEP} newer ones are there", p.display())), Err((_, e)) => { log::line(&format!("safety copy: {} stays: {e}", p.display())); stay.push(v); } }
+    }
+    let _ = note(root, "alone", stay.into());
+}
+
+/* ---------------- "Keep it fresh" ---------------- */
+/// The tests have short days.
+fn a_day() -> u64 { moving::told("NORTHSTAR_TEST_DAY").unwrap_or(86_400_000) }
+fn days(every: &str) -> Option<i64> { match every { "day" => Some(1), "week" => Some(7), "month" => Some(30), _ => None } }
+/// What was set, with when the next one is due. A new recovery code makes one due at once: what is there opens only with the older one.
+fn fresh(root: &Path, code: Option<i64>, now: i64) -> Option<(String, PathBuf, i64)> {
+    let a = noted(root).remove("auto").filter(|a| a.get("on") == Some(&json!(true)))?;
+    let every = text::text(a.get("every")).to_string();
+    let n = |k: &str| a.get(k).and_then(Value::as_i64);
+    let had = n("made").filter(|m| *m <= now && n("code") == code);
+    Some((text::text(a.get("to")).into(), days(&every)?)).map(|(to, d)| (every, to, had.map_or(now, |m| m.saturating_add(d.saturating_mul(a_day() as i64)))))
+}
+fn waits(door: &Door, why: &str, rest: Option<Duration>) { if let Ok(mut w) = door.manage.safe.waits.lock() { *w = (why.into(), rest.map(|r| Instant::now() + r)); } }
+/// Only while Northstar runs: it looks once a minute.
+pub fn begin(door: &Arc<Door>) {
+    let door = door.clone();
+    let test = moving::told("NORTHSTAR_TEST_DAY").is_some();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(if test { 50 } else { 90_000 })).await;
+        loop {
+            if super::on(&door) { look(&door).await; }
+            tokio::select! { () = tokio::time::sleep(Duration::from_millis(if test { 50 } else { 60_000 })) => {} () = door.manage.safe.wake.notified() => {} }
+        }
+    });
+}
+async fn look(door: &Arc<Door>) {
+    let s = &door.manage.safe;
+    if s.waits.lock().is_ok_and(|w| w.1.is_some_and(|t| Instant::now() < t)) { return; }
+    let (Some(d), root) = (door.data.clone(), door.settings.root.clone()) else { return };
+    let d2 = d.clone();
+    let r = beside(move || {
+        let Some((_, to, due)) = fresh(&root, key::paper(&d2.places, true).map_err(|e| odd(&e))?.map(|p| p.made), now()) else { return Ok(None) };
+        if due > now() { return Ok(None); }
+        platform::no_windows();
+        if !to.is_dir() { return Err(no(404, format!("{} isn't there right now. The copy is made as soon as it is.", to.display()))); }
+        target(&d2, &root, &to.display().to_string()).map(Some)
+    }).await;
+    let (to, total) = match r { Ok(Some(t)) => t, Ok(None) => return waits(door, "", None), Err((code, t)) => return waits(door, &t, (code == 507).then(|| Duration::from_millis(a_day() / 24))) };
+    if let Some(e) = &door.engines {
+        let busy = !e.now().holds.is_empty() || super::renew::busy(&crate::engines::routes::status(door, e).await);
+        if busy { return waits(door, "Northstar is making or answering something. The copy is made right after that.", None); }
+    }
+    let Ok(w) = Work::begin(door, "copy", "Copying your chats", true) else { return }; // one is being made or read: a minute later
+    w.total.store(total, SeqCst);
+    waits(door, "", None);
+    let door = door.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        let v = make(&w, &d, &to);
+        match text::text(v.get("state")) {
+            "done" => clear_old(&door.settings.root, &d, Path::new(text::text(v.get("path")))),
+            "stopped" => waits(&door, "You stopped the last one. Northstar tries again in a day.", Some(Duration::from_millis(a_day()))),
+            _ => waits(&door, text::text(v.get("error")), Some(Duration::from_millis(a_day() / 24))),
+        }
+        w.end(v);
+    }).await;
+}
+fn set_fresh(door: &Door, d: &Data, ask: (bool, String, String)) -> Result<(), No> {
+    let (root, (on, every, to)) = (&door.settings.root, ask);
+    let was = noted(root).remove("auto").unwrap_or_default();
+    let old = |k: &str| text::text(was.get(k)).to_string();
+    let every = if every.is_empty() { old("every") } else { every };
+    let every = if every.is_empty() { "week".into() } else { every };
+    if days(&every).is_none() { return Err(no(400, "Every day, every week or every month?")); }
+    // The drive may be in a drawer while only the days change.
+    let to = if to.is_empty() || to == old("to") { old("to") } else if on { target(d, root, &to)?.0.display().to_string() } else { typed(&to)?.display().to_string() };
+    if on && to.is_empty() { return Err(no(400, "Choose first where the copies go.")); }
+    if on && key::paper(&d.places, true).map_err(|e| odd(&e))?.is_none() { return Err(no(409, NO_CODE)); }
+    // A copy that is there already counts, also one that somebody pressed for.
+    let there = if to == old("to") { None } else { copies(d, Path::new(&to)).into_iter().find(|c| c.get("ours") == Some(&json!(true))) };
+    change(root, |o| {
+        let a = o.entry("auto").or_insert_with(|| json!({}));
+        if let Some(a) = a.as_object_mut() {
+            if text::text(a.get("to")) != to { for k in ["made", "code"] { a.insert(k.into(), there.as_ref().and_then(|c| c.get(k)).cloned().unwrap_or_default()); } }
+            for (k, v) in [("on", on.into()), ("every", every.into()), ("to", to.into())] { a.insert(k.into(), v); }
+        }
+    }).map_err(|e| odd(&e))?;
+    waits(door, "", None);
+    door.manage.safe.wake.notify_one();
+    Ok(())
+}
 fn day(ms: i64) -> String { let t = platform::local(ms); format!("{:04}-{:02}-{:02}", t.year, t.month, t.day) }
 fn read_me(h: &Holds) -> String {
-    let (computer, today, code) = (platform::name(), day(now()), day(h.code));
-    format!("NORTHSTAR SAFETY COPY\n\nMade on {today}, on the computer {computer}.\n\nWhat it is\n  A copy of what Northstar keeps in its store: {} chats with their pictures, {} memory notes,\n  the list of your gallery and the list of your settings. It is locked. Without your recovery code nobody can read it.\n  Not in it: the pictures, videos and songs of your gallery, Code projects, and models.\n\nWhat opens it\n  The recovery code that you made on {code} on the computer {computer}.\n  A code that you made later does not open this copy. Keep that paper as long as you keep this folder.\n\nHow to bring it back\n  1. Install Northstar on the computer, or start the one that is there.\n  2. Plug in this drive.\n  3. In Northstar: Manage, Safety copy and recovery code, Bring back from a safety copy.\n  4. Choose this folder and type your recovery code.\n  Northstar adds what is missing. Nothing that is there already is changed.\n\nLeave the files in here as they are, and don't put others beside them.\n", h.chats, h.memory)
+    let (computer, today) = (platform::name(), day(now()));
+    let code = if h.code.name.is_empty() { String::new() } else { format!(" named {}", h.code.name) } + " that you made on " + &day(h.code.made);
+    format!("NORTHSTAR SAFETY COPY\n\nMade on {today}, on the computer {computer}.\n\nWhat it is\n  A copy of what Northstar keeps in its store: {} chats with their pictures, {} memory notes,\n  the list of your gallery and the list of your settings. It is locked. Without your recovery code nobody can read it.\n  Not in it: the pictures, videos and songs of your gallery, Code projects, and models.\n\nWhat opens it\n  The recovery code{code} on the computer {computer}.\n  A code that you made later does not open this copy. Keep that paper as long as you keep this folder.\n\nHow to bring it back\n  1. Install Northstar on the computer, or start the one that is there.\n  2. Plug in this drive.\n  3. In Northstar: Manage, Safety copy and recovery code, Bring back from a safety copy.\n  4. Choose this folder and type your recovery code.\n  Northstar adds what is missing. Nothing that is there already is changed.\n\nLeave the files in here as they are, and don't put others beside them.\n", h.chats, h.memory)
 }
 
 /* ---------------- bringing back ---------------- */
@@ -264,7 +425,7 @@ fn pictures(w: &Work, _: &Path, us: &Data, them: &Data, really: bool, p: &mut Pa
         let Some((v, _)) = text::read(b.as_bytes()) else { continue };
         // The same number made at the same moment is the same thing. Another thing with this number is somebody else's, and its files aren't here.
         let same = |l: &Vec<(Value, bool)>| l.iter().filter(|k| k.0.get("created") == v.get("created")).map(|k| k.1).min();
-        match known.get(&gallery::id(&v)) { Some(l) => { if let Some(deleted) = same(l) { p.one(if deleted { Came::Gone } else { Came::Here }, 0); } else { gone += 1; } continue; } None => {} }
+        if let Some(l) = known.get(&gallery::id(&v)) { if let Some(deleted) = same(l) { p.one(if deleted { Came::Gone } else { Came::Here }, 0); } else { gone += 1; } continue; }
         let names: Vec<String> = gallery::files(&v).into_iter().map(|f| f.replace('\\', "/")).collect();
         if names.is_empty() || names.iter().any(|n| used.contains(&n.to_lowercase()) || !files::inside(base, n).is_some_and(|f| f.is_file())) { gone += 1; continue; }
         used.extend(names.iter().map(|n| n.to_lowercase()));
@@ -281,7 +442,7 @@ fn looking(w: &Work, us: &Data, l: &Looked) -> Value {
     let mut parts = Vec::new();
     if let Err(e) = us.take_new().and_then(|_| all(w, us, &l.them, false, &mut parts)) { return w.failed(&e, "That copy can't be looked at.", KEPT, "The disk of this computer is full."); }
     let v = l.dir.parent().and_then(about).or_else(|| about(&l.dir)).unwrap_or_default();
-    json!({ "do": "back", "state": "looked", "path": l.dir.display().to_string(), "made": v.get("made"), "computer": v.get("computer"), "parts": told(&parts), "news": parts.iter().any(|p| p.1.new + p.1.beside > 0) })
+    json!({ "do": "back", "state": "looked", "path": l.dir.display().to_string(), "made": v.get("made"), "computer": v.get("computer"), "name": key::name(&v), "parts": told(&parts), "news": parts.iter().any(|p| p.1.new + p.1.beside > 0) })
 }
 fn bring_back(w: &Work, us: &Data, l: &Looked) -> Value {
     let mut parts = Vec::new();
@@ -322,35 +483,38 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     let what = ask.path.strip_prefix("safe").unwrap_or_default().trim_start_matches('/').to_string();
     let (d, root, at_home) = (data(door)?, door.settings.root.clone(), here(ask.who));
     if !ask.post && what.is_empty() { let o = door.clone(); return beside(move || first(&o, &d, at_home)).await; }
-    if !at_home { return Err(no(403, "That works only at the computer itself: the code and the copy open everything of yours.")); }
+    // From afar only once more what was set up here: a copy to the same place, and the end of it.
+    let again = ask.post && matches!(what.as_str(), "copy" | "stop") || (ask.post && what == "close" && door.manage.safe.looked.lock().is_ok_and(|l| l.is_none()));
+    if !at_home && !again { return Err(no(403, "That works only at the computer itself: the code and the copy open everything of yours.")); }
     let ok = || Ok(json!({ "ok": true }));
     let s = &door.manage.safe;
     let running = || s.job.lock().is_ok_and(|j| j.is_some());
     match (ask.post, what.as_str()) {
         (false, "places") => beside(move || places(&d, &root).map_err(|e| odd(&e))).await,
         (true, "place") => { let t = ask.text("path").to_string(); beside(move || { let p = typed(&t)?; Ok(place(&d, &p, &p.display().to_string(), 0)) }).await }
-        (true, "code") => beside(move || { log::line("a new recovery code was made"); key::new_code(&d.places).map(|c| json!({ "code": c, "computer": platform::name() })).map_err(|e| odd(&e)) }).await,
+        (true, "code") => beside(move || { log::line("a new recovery code was made"); key::new_code(&d.places).and_then(|c| Ok(json!({ "name": key::called(&c)?, "code": c, "computer": platform::name() }))).map_err(|e| odd(&e)) }).await,
         (true, "confirm") => {
             let t = ask.text("code").to_string();
-            let r = beside(move || key::confirm(&d.places, &t).map_err(|e| if key::is_slip(&e) { no(400, e.0) } else { odd(&e) })).await?;
-            if r { ok() } else { Err(no(403, "That isn't the code that was shown. Compare it with your paper once more, letter by letter.")) }
+            beside(move || {
+                let bad = |e: Fault| if key::is_slip(&e) { no(400, e.0) } else { odd(&e) };
+                let name = key::called(&t).map_err(bad)?;
+                // The older paper still counts. Typed here it would take the new code away again, and somebody would keep a paper that opens nothing.
+                if let (Some(old), Some(new)) = (key::paper(&d.places, true).map_err(bad)?, key::paper(&d.places, false).map_err(bad)?) && name == old.name && name != new.name { return Err(no(403, format!("That is your older code, {name}. Type the new one. Its name is {}.", new.name))); }
+                if key::confirm(&d.places, &t).map_err(bad)? { Ok(json!({ "ok": true })) } else { Err(no(403, "That isn't the code that was shown. Compare it with your paper once more, letter by letter.")) }
+            }).await
         }
         (true, "copy") => {
             if running() { return Err(no(409, "A safety copy is being made or read. Wait until that is done, or stop it.")); }
-            let t = ask.text("to").to_string();
-            let (to, total) = { let d = d.clone(); beside(move || {
-                if key::paper(&d.places).map_err(|e| odd(&e))?.is_none() { return Err(no(409, NO_CODE)); }
-                let to = typed(&t)?;
-                let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.into());
-                if [&d.places.data, &root].iter().any(|p| real(&to).starts_with(real(p))) { return Err(no(400, "That folder is Northstar's own. Choose another drive.")); }
-                let (need, free) = (d.safety_bytes().map_err(|e| odd(&e))?, free(&to));
-                if need > free { return Err(no(507, format!("There is not enough room there: the copy needs about {}, and {} are free.", size(need), size(free)))); }
-                Ok((to, need))
-            }).await? };
-            let w = Work::begin(door, "copy", "Copying your chats")?;
+            let t = if at_home { ask.text("to").to_string() } else { set_places(&root).first().map(|p| p.display().to_string()).ok_or_else(|| no(409, "Make the first copy at the computer itself. After that it works from here too."))? };
+            let (to, total) = { let d = d.clone(); beside(move || target(&d, &root, &t)).await? };
+            let w = Work::begin(door, "copy", "Copying your chats", false)?;
             w.total.store(total, SeqCst);
             tokio::task::spawn_blocking(move || { let v = make(&w, &d, &to); w.end(v); });
             ok()
+        }
+        (true, "auto") => {
+            let (o, a) = (door.clone(), (ask.yes("on"), ask.text("every").to_string(), ask.text("to").trim().to_string()));
+            beside(move || { set_fresh(&o, &d, a)?; first(&o, &d, true) }).await
         }
         (true, "drop") => {
             if running() { return Err(no(409, "A safety copy is being made or read. Wait until that is done, or stop it.")); }
@@ -370,7 +534,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
         }
         (true, "look") => {
             let (p, code) = (ask.text("path").to_string(), ask.text("code").to_string());
-            let w = Work::begin(door, "back", "Opening the copy")?;
+            let w = Work::begin(door, "back", "Opening the copy", false)?;
             let (o, w2) = (door.clone(), w.clone());
             // A slip in the code is told right at the field.
             let r = beside(move || {
@@ -381,7 +545,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
                 if !matches!(r, Ok(Some(_))) { d.look_over(); }
                 match r {
                     Ok(Some(them)) => Ok(Arc::new(Looked { dir, them })),
-                    Ok(None) => Err(no(403, match dir.parent().and_then(about).and_then(|v| v.get("code")?.as_i64()) { Some(t) => format!("This code doesn't open that copy. It opens with the recovery code that you made on {}.", day(t)), None => "This code doesn't open that copy. It opens with the recovery code that counted when it was made.".into() })),
+                    Ok(None) => Err(no(403, match dir.parent().and_then(about).and_then(|v| Some((v.get("code")?.as_i64()?, key::name(&v)))) { Some((t, n)) => format!("This code doesn't open that copy. It opens with the recovery code{} that you made on {}.", if n.is_empty() { n } else { format!(" named {n}") }, day(t)), None => "This code doesn't open that copy. It opens with the recovery code that counted when it was made.".into() })),
                     Err(e) if key::is_slip(&e) => Err(no(400, e.0)),
                     Err(e) if e.0 == NEWER => Err(no(409, "That copy comes from a newer Northstar. Update Northstar on this computer first.")),
                     Err(e) => { log::line(&format!("safety copy: {e}")); Err(if e.0 == STOPPED { no(409, "Stopped. Nothing was changed.") } else if disk_is_full(&e) { no(507, "There is not enough room on this computer to open that copy.") } else { no(409, "That copy can't be opened: it is damaged or not all there. If you have another one, try that.") }) }
@@ -400,7 +564,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
         }
         (true, "back") => {
             let l = s.looked.lock().ok().and_then(|l| l.clone()).ok_or_else(|| no(404, "Choose the copy once more."))?;
-            let w = Work::begin(door, "back", "Bringing back what is missing")?;
+            let w = Work::begin(door, "back", "Bringing back what is missing", false)?;
             let (o, rt) = (door.clone(), tokio::runtime::Handle::current());
             tokio::task::spawn_blocking(move || {
                 let v = bring_back(&w, &d, &l);
@@ -431,11 +595,17 @@ fn first(door: &Door, d: &Data, at_home: bool) -> Said {
         v
     } };
     let c = d.counts().map_err(|e| odd(&e))?;
-    let code = key::paper(&d.places).map_err(|e| odd(&e))?;
-    let mut last = noted(&door.settings.root).remove("last").unwrap_or_default();
-    if let Some(o) = last.as_object_mut() { let older = o.get("code").and_then(Value::as_i64) != code; o.insert("older".into(), older.into()); }
+    let code = key::paper(&d.places, true).map_err(|e| odd(&e))?;
+    let mut ways = ways;
+    if let Some(w) = ways.as_object_mut() { w.insert("paper".into(), code.is_some().into()); }
+    let mut all = noted(&door.settings.root);
+    let mut last = all.remove("last").unwrap_or_default();
+    if let Some(o) = last.as_object_mut() { let older = o.get("code").and_then(Value::as_i64) != code.as_ref().map(|c| c.made); o.insert("older".into(), older.into()); }
     let job = s.now.lock().map(|n| n.clone()).unwrap_or_default();
-    Ok(json!({ "here": at_home, "ways": ways, "notices": d.notices(), "recovery": { "is": c.get("recovery"), "made": code }, "holds": { "chats": c.get("chats"), "memory": c.get("memory"), "gallery": c.get("gallery"), "bytes": c.get("bytes") }, "last": last, "job": job }))
+    let (auto, next) = (all.remove("auto").unwrap_or_default(), fresh(&door.settings.root, code.as_ref().map(|c| c.made), now()).map(|f| f.2));
+    let why = if next.is_some() { s.waits.lock().map(|w| w.0.clone()).unwrap_or_default() } else { String::new() };
+    let auto = json!({ "on": next.is_some(), "every": auto.get("every").unwrap_or(&json!("week")), "to": auto.get("to").unwrap_or(&json!("")), "next": next, "why": why });
+    Ok(json!({ "here": at_home, "ways": ways, "notices": d.notices(), "recovery": { "is": c.get("recovery"), "made": code.as_ref().map(|c| c.made), "name": code.map(|c| c.name).unwrap_or_default() }, "holds": { "chats": c.get("chats"), "memory": c.get("memory"), "gallery": c.get("gallery"), "bytes": c.get("bytes") }, "last": last, "job": job, "auto": auto }))
 }
 #[cfg(test)]
 #[path = "safe_test.rs"]

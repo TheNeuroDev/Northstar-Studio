@@ -412,6 +412,8 @@ pub fn pieces(folder: &std::path::Path) -> Vec<String> {
     };
     of().unwrap_or_default()
 }
+/// From now on this thread gets an error for a drive without a disk in it, and the screen no window that asks for one.
+pub fn no_windows() { unsafe { SetThreadErrorMode(1, std::ptr::null_mut()); } }
 /// Every drive with a letter that something can be copied to: disks, USB drives and shares. A reader without a card in it is none.
 pub fn drives() -> Vec<super::Drive> {
     let mut was = 0;

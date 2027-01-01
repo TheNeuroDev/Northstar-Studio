@@ -54,7 +54,7 @@ fn no(why: &str, d: impl std::fmt::Display) -> No { (why.into(), d.to_string()) 
 /// The sum of this file in SHA256SUMS.txt.
 fn sum_of(text: &str, name: &str) -> Option<String> { text.lines().filter_map(|l| l.trim().split_once(char::is_whitespace)).find(|(_, n)| n.trim().trim_start_matches('*') == name).map(|(s, _)| s.to_ascii_lowercase()).filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())) }
 async fn says(exe: &Path) -> Told<String> { let (ok, t) = projects::ask(exe, &["version"], Duration::from_secs(60)).await?; t.lines().find_map(|l| l.trim().strip_prefix("northstar ")).filter(|_| ok).map(str::to_string).ok_or_else(|| format!("it says: {t}")) }
-fn busy(s: &Value) -> bool { let n = |k: &str| s.get(k).and_then(Value::as_f64).unwrap_or(0.0) > 0.0; n("busy") || n("answering") || s.get("clip").is_some_and(|c| !c.is_null()) }
+pub fn busy(s: &Value) -> bool { let n = |k: &str| s.get(k).and_then(Value::as_f64).unwrap_or(0.0) > 0.0; n("busy") || n("answering") || s.get("clip").is_some_and(|c| !c.is_null()) }
 
 /// `o`: None = back to the version before. Ok: this program is about to be ended. Err: nothing was changed.
 pub async fn hand_over(door: &Arc<Door>, e: &Arc<Engines>, net: &Net, o: Option<&Offer>, stop: &CancellationToken) -> Result<(), No> {

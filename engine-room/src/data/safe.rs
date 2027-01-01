@@ -15,10 +15,10 @@ use std::{fs::File, io::Write, path::{Path, PathBuf}, sync::{Mutex, atomic::{Ato
 pub type Step<'a> = &'a (dyn Fn(u64) -> std::io::Result<()> + Sync);
 const BESIDE: [&str; 2] = [PLACE, "unreadable"];
 /// What the page says about it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Holds { pub chats: i64, pub memory: i64, pub gallery: i64, pub pictures: u64, /// Sealed files that were damaged here already. They are not in the copy.
-    pub lost: u64, pub bytes: u64, /// When the recovery code was made that opens it.
-    pub code: i64 }
+    pub lost: u64, pub bytes: u64, /// The recovery code that opens it.
+    pub code: key::Paper }
 
 /// How many rows each list has.
 fn rows(c: &Connection) -> Res<Vec<i64>> { ["chats", "messages", "attachments", "memory", "settings", "gallery", "deleted"].iter().map(|t| Ok(c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?)).collect() }
