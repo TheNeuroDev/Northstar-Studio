@@ -12,6 +12,7 @@
 # key written there, a release is used only when its list is signed with that key and names this very version; its program
 # (northstar.exe) is compared with the list and put beside Install.cmd, and the installer lets it place Northstar's files.
 # A branch or a commit asked for with -Version is no release and has no list.
+# The bar moves with what has really arrived and been checked, never with a clock.
 # What the checks are worth: docs\INSTALL.md. It needs no Git, and it changes no Windows setting.
 # It uses .NET instead of Expand-Archive and Get-FileHash, which Windows PowerShell can't load where scripts are switched
 # off (the normal setting of a new Windows). Everything is inside a function, so half a download runs nothing.
@@ -38,9 +39,13 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         [void]$s.TransformBlock($h, 0, $h.Length, $h, 0); [void]$s.TransformFinalBlock($b, 0, $b.Length)
         return [BitConverter]::ToString($s.Hash).Replace('-', '').ToLower()
     }
+    # One line that is written over, and gone when its work is done. (The same two are in scripts\start-install.ps1.)
+    function Get-Bar([double]$part, [string]$text) { $n = [int][Math]::Floor(24 * [Math]::Max(0.0, [Math]::Min(1.0, $part))); return '[' + ([string][char]0x2588 * $n) + ([string][char]0x2591 * (24 - $n)) + "] $text" }
+    function Show-Bar([string]$t) { if ($Host.Name -ne 'ConsoleHost' -or [Console]::IsOutputRedirected) { return }; $w = [Math]::Max(20, [Math]::Min(110, [Console]::WindowWidth - 1)); if ($t.Length -gt $w) { $t = $t.Substring(0, $w) }; Write-Host ("`r" + $t.PadRight($w) + $(if (-not $t) { "`r" })) -NoNewline }
     try {
         if ($env:OS -ne 'Windows_NT') { throw 'Northstar runs on Windows 10 or 11 only.' }
 
+        Show-Bar (Get-Bar 0 'Asking GitHub for the version')
         # Which version: the newest release. No release yet (404) means main; any other trouble stops here.
         $name = $Version; $rel = $null
         if (-not $name) {
@@ -53,15 +58,10 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; throw "There is no version `"$name`" of Northstar." }
         if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'GitHub gave no answer that makes sense.' }
 
+        Show-Bar ''
         Write-Host ''
         Write-Host "Northstar $name ($($sha.Substring(0, 7))), from github.com/$repo"
-        Write-Host "  1. Its files (about 3 MB) go to $dir"
-        Write-Host '  2. Windows asks for permission: click Yes. (An account without administrator rights needs an administrator''s password.)'
-        Write-Host '  3. Northstar opens in your browser, and you are done here. Setup asks which features you want.'
-        Write-Host '     Each one says how much it downloads. Nothing of them is fetched until you press Next there.'
-        Write-Host '  Is Northstar here already? Then its program is updated. Your settings, chats, creations and models stay.'
-        Write-Host ''
-
+        Show-Bar (Get-Bar 0 'Downloading')
         foreach ($d in $new, $old) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
         [void][IO.Directory]::CreateDirectory($new)
 
@@ -77,21 +77,26 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
             if (-not (Test-Signed $signed $sig $Signer)) { throw "The list of release $name is not signed with Northstar's key, so nothing of it was used." }
             $l = try { (New-Object Text.UTF8Encoding($false)).GetString($signed) | ConvertFrom-Json } catch { $null }
             if (-not $l -or [string]$l.tag -ne $name -or [string]$l.commit -ne $sha) { throw "The signed list is the list of another version ($([string]$l.tag)), so nothing of it was used." }
-            Write-Host "The list of release $name is signed with Northstar's key."
+            Show-Bar ''; Write-Host "The list of release $name is signed with Northstar's key."; Show-Bar (Get-Bar 0 'Downloading')
             $program = @($l.files | Where-Object { $_.name -eq 'northstar-windows-x64.exe' })[0]
             if ($program -and -not $have[[string]$program.name]) { throw "Release $name lacks the program its signed list names, so nothing of it was used." }
         }
 
-        Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/$repo/zip/$sha" -OutFile "$new\northstar.zip"
+        $list = Invoke-RestMethod "$api/git/trees/$sha`?recursive=1"
+        $want = @($list.tree | Where-Object { $_.type -eq 'blob' })
+        # GitHub doesn't say how big the packed file is: about 45% of what it lists.
+        $size = 0.45 * ($want | Measure-Object size -Sum).Sum; $at = 0; $buf = New-Object byte[] 65536
+        $web = [Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse(); $in = $web.GetResponseStream(); $out = [IO.File]::Create("$new\northstar.zip")
+        try { while ($n = $in.Read($buf, 0, $buf.Length)) { $out.Write($buf, 0, $n); $at += $n; Show-Bar (Get-Bar (0.7 * [Math]::Min(1.0, $at / [Math]::Max(1.0, $size))) ('Downloading: {0:0.0} MB' -f ($at / 1e6))) } } finally { $out.Dispose(); $web.Dispose() }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory("$new\northstar.zip", "$new\files")
         $got = @([IO.Directory]::GetDirectories("$new\files"))[0]
 
         # Every file must be the one GitHub lists for this commit, and there must be no others.
-        $list = Invoke-RestMethod "$api/git/trees/$sha`?recursive=1"
-        $want = @($list.tree | Where-Object { $_.type -eq 'blob' })
         $latin = [Text.Encoding]::GetEncoding(28591)   # one byte = one character, so nothing else changes
+        $done = 0
         $wrong = @(foreach ($f in $want) {
+            if ($done++ % 20 -eq 0) { Show-Bar (Get-Bar (0.7 + 0.3 * $done / $want.Count) "Checking: $done of $($want.Count) files") }
             $p = Join-Path $got $f.path
             if (-not [IO.File]::Exists($p)) { $f.path; continue }
             $b = [IO.File]::ReadAllBytes($p)
@@ -103,6 +108,7 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         if ($list.truncated -or -not $want.Count -or $wrong.Count -or @([IO.Directory]::GetFiles($got, '*', 'AllDirectories')).Count -ne $want.Count) {
             throw "The download is not what GitHub lists for this version$(if ($wrong.Count) { " ($($wrong[0]))" }), so it was thrown away. Try again."
         }
+        Show-Bar ''
         Write-Host "All $($want.Count) files match GitHub's list for this version."
 
         # The release's program, compared with the signed list. The installer finds it beside Install.cmd.
@@ -121,8 +127,8 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         try { [IO.Directory]::Move($got, $dir) } catch { if (Test-Path -LiteralPath $old) { [IO.Directory]::Move($old, $dir) }; throw }
         foreach ($d in $new, $old) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
     } catch {
-        $why = $_.Exception.Message
-        if ([int]$_.Exception.Response.StatusCode -in 403, 429) { $why = 'GitHub has answered too many questions from your network. Try again in an hour.' }
+        $e = $_.Exception; if ($e -is [Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }; $why = $e.Message; Show-Bar ''
+        if ([int]$e.Response.StatusCode -in 403, 429) { $why = 'GitHub has answered too many questions from your network. Try again in an hour.' }
         Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue
         Write-Host "Nothing was installed or changed. $why" -ForegroundColor Yellow
         $global:LASTEXITCODE = 1
