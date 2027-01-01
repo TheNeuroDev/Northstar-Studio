@@ -1,6 +1,6 @@
 //! The waiting list, cut off at every point where a crash or a power cut can cut it off.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-use super::{jobs::*, tests::{Home, home, shut}, *};
+use super::{jobs::*, tests::{Home, home, raw, shut}, *};
 use crate::engines::Need;
 use serde_json::{Map, Value, json};
 
@@ -19,13 +19,13 @@ fn gallery(d: &Data) -> usize { d.gallery().unwrap().len() }
 fn a_store_from_part_2_gets_the_new_list_and_a_copy_first() {
     let h = home();
     std::fs::create_dir_all(h.0.join("Data")).unwrap();
-    let c = Connection::open(h.0.join("Data/northstar.db")).unwrap();
+    let c = raw(&h);
     c.execute_batch(STEPS[0]).unwrap();
     c.execute_batch("INSERT INTO owners VALUES(1, 'owner', 1); INSERT INTO chats(owner, id, device, head, listed, updated, count, preview) SELECT 1, 'c_abcdef', 1, '{}', 1, 1, 0, '' WHERE 0; PRAGMA user_version = 1;").unwrap();
     drop(c);
     let d = h.open();
     ask(&d, 1);
-    assert_eq!((ids(&d), super::list(&h.0.join("Data/backups")).unwrap().len()), (vec!["1".to_string()], 1));
+    assert_eq!((ids(&d), super::list(&h.0.join("Data/backups")).unwrap().iter().filter(|p| p.extension().is_some_and(|e| e == "db")).count()), (vec!["1".to_string()], 1));
 }
 #[test]
 fn an_ask_that_comes_twice_is_one_job() {
@@ -110,7 +110,7 @@ fn cut_off_while_saving_it_is_in_the_gallery_once_or_made_again() {
 fn another_program_that_writes_is_waited_for() {
     let h = home();
     let d = h.open();
-    let other = rusqlite::Connection::open(h.0.join("Data/northstar.db")).unwrap();
+    let other = raw(&h);
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let t = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(600)); other.execute_batch("COMMIT").unwrap(); });
     ask(&d, 1); // not refused at once

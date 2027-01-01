@@ -3,7 +3,7 @@
 html.inside { --safe-t: 0px; --safe-r: 0px; --safe-b: 0px; --safe-l: 0px; --rail-w: 0px; --tab-h: 0px !important; --bar-b: 0px; --page-b: 0px; --top-h: 0px !important; --vv-b: 0px !important; background: transparent; }
 .inside body { background: transparent; }
 .inside :is(.ambient, .splash, #top, #siderail, #boot, .foot, .code-pane, .chat-bar, #wsTabs, #queue, body > .toasts) { display: none !important; }
-.inside .splash ~ * { visibility: visible !important; animation: none !important; }
+.inside .splash ~ * { visibility: visible !important; opacity: 1 !important; animation: none !important; }
 .more-btn { display: none !important; }
 /* Below the bar everything starts at once: no second gap under it. */
 .inside :is(.studio, .codev) { padding-top: 0; }

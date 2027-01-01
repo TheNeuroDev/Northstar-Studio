@@ -16,7 +16,7 @@ fn folder() -> PathBuf {
     let root = std::env::temp_dir().join(format!("ns-door-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
     for d in ["Engine/web", "Engine/config", "Studio/2026-12", "Studio/.trash"] { std::fs::create_dir_all(root.join(d)).unwrap(); }
     let w = root.join("Engine/web");
-    std::fs::write(w.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<link rel=\"stylesheet\" href=\"/base.css\"><a href=\"/files\"></a><script src=\"/gw/ui.js\"></script><script src=\"/core.js\"></script></html>").unwrap();
+    std::fs::write(w.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<link rel=\"stylesheet\" href=\"/base.css\"><a href=\"/files\"></a><script src=\"/gw/ui.js\"></script><script src=\"/core.js\"></script><p id=\"splashText\"></p></html>").unwrap();
     std::fs::write(w.join("base.css"), "body{}".repeat(500)).unwrap();
     std::fs::write(w.join("core.js"), "'use strict';\n").unwrap();
     std::fs::write(w.join("icon-192.png"), "png").unwrap();
@@ -56,6 +56,8 @@ async fn gateway(l: TcpListener, key: Arc<PathBuf>, seen: Arc<AtomicUsize>, stre
                 let turn = one.lock().await;
                 let send = |kind: &str, b: Vec<u8>| { let mut o = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nETag: \"t\"\r\nContent-Length: {}\r\n\r\n", b.len()).into_bytes(); o.extend(b); o };
                 if path == "/gw/ui.js" { w.write_all(&send("text/javascript", br##"window.NORTHSTAR_UI = {"brand":{"accent":"#a1b2c3","appName":"Nova","shortName":"Nv"},"model":"</script><b>"};"##.to_vec())).await.unwrap(); }
+                else if path == "/gw/page" { w.write_all(&send("text/html", b"<script>1</script>".to_vec())).await.unwrap(); }
+                else if path.starts_with("/gw/code/raw/") { w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: sandbox allow-scripts\r\nContent-Length: 1\r\n\r\nx").await.unwrap(); }
                 else if path == "/gw/big" { if w.write_all(&send("application/json", vec![b' '; BIG])).await.is_err() { return; } }
                 else if path == "/gw/video" { if w.write_all(&send("video/mp4", vec![7; BIG])).await.is_err() { return; } }
                 else if path == "/gw/stream" {
@@ -94,6 +96,29 @@ impl Room {
 fn text(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
 fn unzip(b: &[u8]) -> Vec<u8> { let mut o = Vec::new(); flate2::read::GzDecoder::new(b).read_to_end(&mut o).unwrap(); o }
 
+/// A browser sends a small body a moment after the headers. A no must reach it all the same: a connection that is closed on a body nobody
+/// read takes the answer with it on Windows, and the page only hears that Northstar is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_no_arrives_when_the_body_comes_later() {
+    let r = room().await;
+    let mut c = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+    for _ in 0..2 { // the connection is still good for the next one
+        c.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: 2\r\n\r\n", r.port).as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        c.write_all(b"{}").await.unwrap();
+        let (mut got, mut b) = (String::new(), [0u8; 2048]);
+        while !got.ends_with('}') { let n = tokio::time::timeout(Duration::from_secs(5), c.read(&mut b)).await.unwrap().unwrap(); assert!(n > 0, "closed after: {got}"); got += &text(&b[..n]); }
+        assert!(got.starts_with("HTTP/1.1 403"), "{got}");
+    }
+    // One that never sends its body, or a large one, holds nobody up.
+    for n in [2, 5_000_000] {
+        let (t, mut c, mut b) = (Instant::now(), TcpStream::connect(("127.0.0.1", r.port)).await.unwrap(), [0u8; 12]);
+        c.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: {n}\r\n\r\n", r.port).as_bytes()).await.unwrap();
+        c.read_exact(&mut b).await.unwrap();
+        assert!(&b == b"HTTP/1.1 403" && t.elapsed() < Duration::from_secs(4), "{n}: {:?}", t.elapsed());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_page_and_its_files() {
     let mut r = room().await;
@@ -115,6 +140,13 @@ async fn the_page_and_its_files() {
     assert!(!page2.contains(&css) && text(&r.get("/base.css", &[]).await.2) == "a{}");
     assert!(text(&r.get("/manifest.webmanifest", &[]).await.2).contains("Nova Studio"));
     assert_eq!(text(&r.get("/icon-192.png", &[]).await.2), "png");
+    // What is being installed stands under the star from the first picture on, as text and nothing else.
+    assert!(page.contains("<p id=\"splashText\"></p>"));
+    let part = |k: &str, v: &str| { std::fs::create_dir_all(r.root.join("Engine/install")).unwrap(); std::fs::write(r.root.join(format!("Engine/install/{k}.json")), v).unwrap(); };
+    part("llm", r#"{"state":"ok","text":"old"}"#); part("voice", r#"{"state":"waiting"}"#); part("clip", r#"{"state":"running","text":"<b>PyTorch & co","done":1999,"total":4000}"#);
+    assert!(text(&r.get("/", &[]).await.2).contains("<p id=\"splashText\">Installing Clip: &lt;b&gt;PyTorch &amp; co, 49%</p>"));
+    part("clip", r#"{"state":"running","text":"","done":5,"total":0}"#); assert!(text(&r.get("/", &[]).await.2).contains(">Installing Clip</p>"));
+    part("clip", r#"{"state":"ok"}"#); assert!(text(&r.get("/", &[]).await.2).contains("<p id=\"splashText\"></p>"));
     // The settings are asked for once, and again after a change.
     let n = r.seen.load(SeqCst);
     r.get("/", &[]).await;
@@ -153,9 +185,15 @@ async fn the_new_frame_is_there_only_when_it_is_switched_on() {
     let cookie = h["set-cookie"].to_str().unwrap().to_string();
     assert!(s == 200 && cookie.starts_with("northstar-frame=new; ") && cookie.contains("Max-Age=31536000") && cookie.contains("HttpOnly"), "{cookie}");
     let t = page("/", "a=b; northstar-frame=new").await;
-    assert!(t.contains("the frame") && t.contains("<title>today</title>") && t.contains("\"kit\": \"/core.js?v=") && t.contains("window.NORTHSTAR_UI = {") && t.contains("--accent:#a1b2c3"), "{t}");
+    assert!(t.contains("the frame") && t.contains("<title>today</title>") && t.contains("\"kit\": \"/core.js?v=") && t.contains("--accent:#a1b2c3"), "{t}");
     // Today's page inside it, and as the way out.
-    for q in ["/?inside=1", "/?full=1"] { assert!(page(q, "northstar-frame=new").await.contains("todays page"), "{q}"); }
+    let (inside, full) = (page("/?inside=1", "northstar-frame=new").await, page("/?full=1", "northstar-frame=new").await);
+    assert!(inside.contains("todays page") && full.contains("todays page"));
+    // The frame and the page inside it are kept on the device: no settings in them. They are asked for, and come as data that no other site can load as a script.
+    assert!(!t.contains("Nova") && t.contains("fetch('/gw/ui.js'") && !inside.contains("Nova") && inside.contains("parent.NorthstarFrame") && full.contains("\"appName\":\"Nova\""), "{t}{inside}");
+    let (s, h, b) = r.get("/gw/ui.js", &[]).await;
+    assert!(s == 200 && h["content-type"].to_str().unwrap().starts_with("application/json") && h["x-content-type-options"] == "nosniff" && h["cache-control"] == "no-store");
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&b).unwrap()["brand"]["appName"], "Nova");
     assert_eq!(use_it(r#"{"use":"else"}"#).await.0, 400);
     // "new": everybody, but for who chose the old one.
     set("new");
@@ -169,10 +207,10 @@ async fn the_new_frame_is_there_only_when_it_is_switched_on() {
 async fn a_request_goes_through_unchanged() {
     let r = room().await;
     let own = format!("http://127.0.0.1:{}", r.port);
-    let (s, h, b) = r.ask("POST", "/gw/a%2Fb%20c?x=1+2&y=%26&e=", &[("origin", &own), ("x-thing", "kept"), ("x-northstar-caller", "owner-made-up"), ("x-northstar-door", "made-up"), ("x-northstar-login", "me@example.test"), ("accept-encoding", "gzip")], vec![1; 3_000_000]).await;
+    let (s, h, b) = r.ask("POST", "/gw/a%3Fb%20c?x=1+2&y=%26&e=", &[("origin", &own), ("x-thing", "kept"), ("x-northstar-caller", "owner-made-up"), ("x-northstar-door", "made-up"), ("x-northstar-login", "me@example.test"), ("accept-encoding", "gzip")], vec![1; 3_000_000]).await;
     let t = text(&if h.contains_key("content-encoding") { unzip(&b) } else { b.to_vec() });
     assert_eq!(s, 200);
-    assert!(t.starts_with("POST /gw/a%2Fb%20c?x=1+2&y=%26&e= HTTP/1.1") && t.ends_with("|3000000|3000000"), "{t}");
+    assert!(t.starts_with("POST /gw/a%3Fb%20c?x=1+2&y=%26&e= HTTP/1.1") && t.ends_with("|3000000|3000000"), "{t}");
     assert!(t.contains("x-thing: kept") && !t.contains("made-up") && !t.contains("me@example.test") && t.matches("x-northstar-caller: ").count() == 1 && t.contains(&format!("x-northstar-host: 127.0.0.1:{}", r.port)), "{t}");
     assert_eq!(h.get_all("set-cookie").iter().count(), 2);
     let (_, h, b) = r.get("/gw/long", &[("accept-encoding", "gzip"), ("x-pad", &"p".repeat(2000)), ("if-none-match", "W/\"t\"")]).await;
@@ -227,8 +265,48 @@ async fn pictures_and_videos_come_from_the_disk() {
     assert_eq!((s.as_u16(), h["content-range"].to_str().unwrap(), &b[..]), (206, "bytes 10-19/100", &(10..20u8).collect::<Vec<_>>()[..]));
     let (_, h, b) = r.get("/gw/file/2026-12/a%20b.mp4", &[]).await;
     assert!(b.len() == 100 && h["cache-control"].to_str().unwrap().starts_with("private") && h["content-type"] == "video/mp4");
-    for bad in ["/gw/file/.trash/gone.png", "/gw/file/.TRASH/gone.png", "/gw/file/..%2F..%2FEngine%2Fweb%2Findex.html", "/gw/file/%2e%2e/Engine/web/core.js", "/gw/file/none.png", "/gw/file/", "/gw/file/2026-12"] { assert_eq!(r.get(bad, &[]).await.0, 404, "{bad}"); }
+    for bad in ["/gw/file/.trash/gone.png", "/gw/file/.TRASH/gone.png", "/gw/file/none.png", "/gw/file/", "/gw/file/2026-12"] { assert_eq!(r.get(bad, &[]).await.0, 404, "{bad}"); }
+    // An address that the gateway would read in another way reaches neither it nor a file.
+    for bad in ["/gw/file/..%2F..%2FEngine%2Fweb%2Findex.html", "/gw/file/%2e%2e/Engine/web/core.js", "/gw/%69nside/notify", "/gw/%63hats/save", "/gw//chats", "/gw/%u0063hats"] { assert_eq!(r.get(bad, &[]).await.0, 400, "{bad}"); }
+    let mut s = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap(); // as it is, with nothing in between that tidies it up
+    s.write_all(format!("GET /gw/x/../inside/notify HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", r.port).as_bytes()).await.unwrap();
+    let mut b = [0; 12];
+    s.read_exact(&mut b).await.unwrap();
+    assert_eq!(&b, b"HTTP/1.1 400");
     assert_eq!(r.seen.load(SeqCst), n);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_runs_only_its_own_scripts_and_a_file_is_never_a_page() {
+    let r = room().await;
+    let rule = |h: &HeaderMap| h.get("content-security-policy").map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+    // The page (A4): its own files and what stands in it, here the settings. Kept by the browser it has the same rule again.
+    let (_, h, b) = r.get("/", &[]).await;
+    let (page, csp) = (text(&b), rule(&h));
+    let hash = |t: &str| { use base64::Engine; use sha2::Digest; format!("'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(t.as_bytes()))) };
+    let inside = page.split("<script>").nth(1).unwrap().split("</script>").next().unwrap();
+    assert!(inside.starts_with("window.NORTHSTAR_UI") && csp.contains(&format!("script-src 'self' {};", hash(inside))) && csp.contains("frame-src 'self' http://127.0.0.1:4097;") && csp.contains("frame-ancestors 'self'") && csp.contains("base-uri 'none'"), "{csp}");
+    let (s, h, _) = r.get("/", &[("if-none-match", h["etag"].to_str().unwrap())]).await;
+    assert_eq!((s.as_u16(), rule(&h)), (304, csp));
+    // With Windows' line endings a browser works the hash out from what it reads, not from what was sent.
+    std::fs::write(r.root.join("Engine/web/index.html"), "<html lang=\"en\">\r\n<script>\r\nlet a;\r\n</script>").unwrap();
+    assert!(rule(&r.get("/", &[]).await.1).contains(&hash("\nlet a;\n")));
+    assert_eq!(rule(&r.get("/gw/status", &[]).await.1), "");
+    assert!(rule(&r.get("/gw/page", &[]).await.1).starts_with("sandbox; default-src 'none'"), "a page of the gateway's or an engine's");
+    assert_eq!(rule(&r.get("/gw/code/raw/demo/index.html", &[]).await.1), "sandbox allow-scripts", "a preview keeps the rule of its own");
+    // Files (A3).
+    let d = r.root.join("Studio/2026-12");
+    for (n, b) in [("page.html", "<script>1</script>"), ("x.xhtml", "<html/>"), ("m.svg", "<svg/>"), ("part.stl", "solid"), ("m.json", "{}"), ("K\u{fc}che.png", "png"), ("s.mp3", "mp3")] { std::fs::write(d.join(n), b).unwrap(); }
+    let link: [(&str, &str); 3] = [("sec-fetch-site", "cross-site"), ("sec-fetch-mode", "navigate"), ("sec-fetch-dest", "document")];
+    for base in ["/gw/file/", "/GW/File/"] { for more in [&[][..], &link[..]] {
+        if base != "/gw/file/" && !more.is_empty() { continue; } // another site may only link to the address as it is
+        for (n, shown) in [("page.html", false), ("x.xhtml", false), ("part.stl", false), ("m.json", false), ("m.svg", true), ("K%C3%BCche.png", true), ("s.mp3", true), ("a%20b.mp4", true)] {
+            let (s, h, _) = r.get(&format!("{base}2026-12/{n}"), more).await;
+            let (kind, csp) = (h["content-type"].to_str().unwrap(), rule(&h));
+            assert!(s == 200 && csp.starts_with("sandbox") && !csp.contains("allow-scripts") && csp.contains("default-src 'none'") && h["x-content-type-options"] == "nosniff", "{n}: {csp}");
+            assert_eq!((kind != "application/octet-stream", h.get("content-disposition").is_none()), (shown, shown), "{n}: {kind}");
+        }
+    } }
 }
 
 #[test]

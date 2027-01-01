@@ -61,7 +61,7 @@ function gateway(G) {
     const open = async (view = '') => {
       const G = { engine: 'image', picture: 'making', asks: [], made: [] };
       const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: 'reduce' }); await ctx.route('**/*', gateway(G));
-      const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
+      const page = await require('./arrive')(ctx.newPage()); const errs = []; page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
       await page.goto('http://northstar.test/' + view, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => !document.querySelector('#splash')?.offsetParent, null, { timeout: 12000 }).catch(() => {}); await page.waitForTimeout(800);
       return { G, ctx, page, errs };

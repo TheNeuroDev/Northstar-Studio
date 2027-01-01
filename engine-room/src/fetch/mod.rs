@@ -195,6 +195,7 @@ impl Fetch {
         let same = all.iter().find(|d| set.as_ref().is_some_and(|(name, _)| d.state != State::Finishing && d.then.get("set").and_then(Value::as_str) == Some(name)))
             .or_else(|| all.iter().find(|d| d.state != State::Finishing && o.parts.iter().all(|p| has(d, p))));
         let mut then = o.then.clone();
+        if let (Some(y), Some(t)) = (o.open, then.as_object_mut()) { t.insert("open".into(), y.into()); }
         if let (Some((name, count)), Some(t)) = (&set, then.as_object_mut()) { t.insert("set".into(), name.as_str().into()); t.insert("count".into(), (*count).into()); }
         if let Some(d) = same {
             let changed = self.data.change_download(&d.id, |d| {
@@ -312,7 +313,7 @@ fn show(d: &Download, now: Option<&Now>) -> Value {
     let speed = live.filter(|n| d.state == State::Getting && n.trying.is_none()).and_then(Now::speed);
     let left = speed.zip(d.bytes()).map(|(s, b)| b.saturating_sub(have) / s);
     let file = live.map_or_else(|| d.parts.iter().filter(|p| p.whole).count(), |n| n.file) + 1;
-    let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Failed if d.code == work::KIND => &["stop"], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"], State::Newer => &[] };
+    let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"], State::Newer => &[] };
     // The page knows no such state. It is over for this program, and it can say why.
     let (state, why) = if d.state == State::Newer { ("failed", "A newer Northstar was downloading this. Update Northstar to go on with it.") } else { (d.state.word(), d.why.as_str()) };
     json!({ "id": d.id, "name": d.name, "feature": d.feature, "use": d.used_by(), "state": state, "bytes": d.bytes(), "have": have, "speed": speed, "left": left,

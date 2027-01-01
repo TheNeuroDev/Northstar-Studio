@@ -19,7 +19,7 @@ try {
 
     Check 'never set up by this version: Code works as before' ((Get-WallProblem $on) -eq '')
     Set-AgentWall 'unfinished' 'its set-up stopped half way'
-    Check 'a set-up that stopped half way: Code is off, and it says why and what to do' ((Get-WallProblem $on) -match 'never finished \(its set-up stopped half way\).*Install\.cmd')
+    Check 'a set-up that stopped half way: Code is off, and it says why and what to do' ((Get-WallProblem $on) -match 'never finished \(its set-up stopped half way\).*install line')
     Set-AgentWall 'failed' '2 of its checks' @('E:\ (exFAT)')
     Check 'a failed test: Code is off' ((Get-WallProblem $on) -match 'failed its test \(2 of its checks\)')
     Check 'with the fence switched off (the agent runs as you) there is no wall to wait for' ((Get-WallProblem $off) -eq '')

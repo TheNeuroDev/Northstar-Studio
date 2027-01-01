@@ -104,7 +104,7 @@ const isCut = (r, g, b) => r > 150 && r - b > 60 && g > 60 && g < r;   // the se
     G = { posts: [] };
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.route('**/*', gateway());
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200);
     await page.evaluate(() => { setMode('cad', false); showEntry(S.gallery.find(g => g.id === 'cad_v1')); });

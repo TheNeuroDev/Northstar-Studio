@@ -64,7 +64,7 @@ function gateway() {
     const ctx = await browser.newContext({ ...device, colorScheme: 'dark' });
     await ctx.addInitScript(() => { localStorage.setItem('northstar.chatOpen', '"c_test"'); localStorage.removeItem('northstar.chatDraft'); });
     await ctx.route('**/*', gw.route);
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
     await page.goto(ORIGIN + '/#chat', { waitUntil: 'domcontentloaded' });
     // Chat opens on a new chat, so pick the test chat from the list (a drawer on phones, so no real tap).

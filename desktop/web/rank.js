@@ -165,5 +165,12 @@ const Rank = (() => {
     }));
   }
 
-  return { RUNS, runs, llmWhy, studioWhy, compare, llm, studio, studioSpeed, llmQuality };
+  // The server's own three (engine-room\src\models\tags.rs), each with a tag and a line why: "Recommended", "Small, but fast", "Large, but
+  // slow". null with a server that gives none: then the page ranks them itself. good: what this one is for, in words.
+  const ROLE = ['recommended', 'small', 'large', 'closest'];
+  function tagged(list, good) {
+    const l = list.filter(m => ROLE.includes(m.tag)).sort((a, b) => ROLE.indexOf(a.tag) - ROLE.indexOf(b.tag));
+    return l.length ? l.map(m => ({ role: m.tag, label: m.tag_text || '', m, reason: [m.tag_why, good(m)].filter(Boolean).join(' ') })) : null;
+  }
+  return { RUNS, tagged, llmGood, runs, llmWhy, studioWhy, compare, llm, studio, studioSpeed, llmQuality };
 })();
