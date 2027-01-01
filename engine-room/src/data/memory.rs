@@ -64,7 +64,12 @@ impl Data {
                 let text = tidy(ask.get("text"));
                 if text.is_empty() { return no(400, "Nothing to remember."); }
                 if long(&text) { return no(400, "A memory can be at most 1000 characters."); }
-                if let Some((_, n)) = have.iter().find(|(_, n)| json::text(n.get("text")).to_uppercase() == text.to_uppercase()) { item = Some(n.clone()); }
+                if let Some((_, n)) = have.iter().find(|(_, n)| json::text(n.get("text")).to_uppercase() == text.to_uppercase()) {
+                    // Typed or kept by you now: it is yours, and no longer only the model's own.
+                    let (mut n, row) = (n.clone(), have.iter().find(|(_, h)| h == n).map(|h| h.0));
+                    if !agent && json::text(ask.get("from")) == "you" && n.get("from").is_some_and(|f| f == "auto") && let Some(o) = n.as_object_mut() { o.insert("from".into(), "you".into()); t.execute("UPDATE memory SET body = ?2 WHERE n = ?1", (row, json::write(&n)))?; }
+                    item = Some(n);
+                }
                 else {
                     if have.len() >= MOST { return no(400, "Memory is full (200 notes). Delete some first."); }
                     let from: String = if agent { "code".into() } else { json::text(ask.get("from")).chars().filter(char::is_ascii_alphabetic).collect() };
@@ -81,7 +86,7 @@ impl Data {
                     let text = tidy(ask.get("text"));
                     if text.is_empty() { return no(400, "A note needs some text. To remove it, delete it."); }
                     if long(&text) { return no(400, "A memory can be at most 1000 characters."); }
-                    if let Some(o) = n.as_object_mut() { o.insert("text".into(), text.into()); }
+                    if let Some(o) = n.as_object_mut() { o.insert("text".into(), text.into()); if !agent && o.get("from").is_some_and(|f| f == "auto") { o.insert("from".into(), "you".into()); } }
                 }
                 if ask.get("topic").is_some() {
                     let want = json::text(ask.get("topic")).to_lowercase();
