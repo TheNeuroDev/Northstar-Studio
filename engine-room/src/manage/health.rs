@@ -1,10 +1,10 @@
 //! Is Northstar all right (GET /api/v1/manage/health)? A few looks that take a moment, each a line for the page. Nothing is added up and no
 //! folder is walked while somebody waits, and every disk in use is looked at (review problem 214). Also which engines are here, for the
 //! end of the page (GET /api/v1/manage/health/engines).
-use super::{Ask, Said, no, plain, storage};
+use super::{Ask, Said, no, own, plain, storage};
 use crate::{Door, data::{self, now}, engines::{self, Stage}, log, platform::{self, Program}};
 use serde_json::{Value, json};
-use std::{io::{Read, Seek, SeekFrom}, path::Path, sync::Arc, time::Duration};
+use std::{io::{Read, Seek, SeekFrom}, path::{Path, PathBuf}, sync::Arc, time::Duration};
 
 /// When this program began.
 pub struct Since(i64);
@@ -32,13 +32,15 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
         _ => return Err(no(404, "not found")),
     }
     let old = tokio::time::timeout(Duration::from_secs(5), door.ask("/gw/whoami")).await.ok().flatten().is_some();
-    let lines = tokio::task::spawn_blocking(move || look(&d, old)).await.map_err(|_| no(500, "Northstar could not look after itself just now. Try again."))?;
+    let mine = own(door, ask.who);
+    let lines = tokio::task::spawn_blocking(move || look(&d, old, mine)).await.map_err(|_| no(500, "Northstar could not look after itself just now. Try again."))?;
     let root = &door.settings.root;
     // Whichever came last: an update writes the first, the installer the second.
     let updated = ["DEPLOYED.txt", "VERSION"].iter().filter_map(|f| std::fs::metadata(root.join(f)).and_then(|m| m.modified()).ok()).map(data::ms).max();
     Ok(json!({ "good": lines.iter().all(|l| l.is == "good"), "lines": lines.iter().map(|l| json!({ "is": l.is, "text": l.text, "more": l.more })).collect::<Vec<_>>(), "since": door.manage.since.0, "version": crate::VERSION, "commit": crate::COMMIT, "updated": updated }))
 }
-fn look(door: &Door, old: bool) -> Vec<Line> {
+/// `mine`: it is the owner who looks. Who may change Northstar's files is for nobody else to know.
+fn look(door: &Door, old: bool, mine: bool) -> Vec<Line> {
     let root = &door.settings.root;
     let mut l = room(&storage::disks(door).iter().map(|d| (d.name.as_str(), d.free)).collect::<Vec<_>>());
     if let Some(d) = &door.data { l.push(match d.counts() { Ok(c) => store(&c), Err(e) => line("bad", "Your chats and the gallery's list can't be read right now. Start Northstar again; if this stays, report it.", e.0) }); }
@@ -51,6 +53,10 @@ fn look(door: &Door, old: bool) -> Vec<Line> {
         });
     }
     l.push(if old { line("good", "All parts of Northstar answer.", "") } else { line("bad", "A part of Northstar doesn't answer. It is started again by itself, so look once more in a minute.", "") });
+    if mine {
+        let all = std::iter::once(root.clone()).chain(door.data.iter().flat_map(|d| [&d.places.data, &d.places.chats, &d.places.studio, &d.places.pictures]).cloned());
+        l.extend(open(all.collect(), platform::others_may_write));
+    }
     let logs = root.join("logs");
     let day = now() - 86_400_000;
     let here = platform::local(day);
@@ -61,6 +67,13 @@ fn look(door: &Door, old: bool) -> Vec<Line> {
     let left = strays(&platform::programs(), root);
     if !left.is_empty() { l.push(line("look", format!("{} of Northstar's helper programs still {} from a job that is over. Restarting the computer ends {}.", left.len(), if left.len() == 1 { "runs" } else { "run" }, if left.len() == 1 { "it" } else { "them" }), left.join("\n"))); }
     l
+}
+/// Folders that other accounts of this computer may change. Who can change a program there has it run as you.
+fn open(all: Vec<PathBuf>, may: impl Fn(&Path) -> bool) -> Option<Line> {
+    let mut l: Vec<PathBuf> = Vec::new();
+    for p in all { if !l.iter().any(|o| p.starts_with(o)) && p.is_dir() && may(&p) { l.push(p); } }
+    let which = match l.len() { 0 => return None, 1 => "this folder", _ => "each of these folders" };
+    Some(line("look", "Other accounts on this computer can change Northstar's files.", format!("In Windows, right-click {which}, choose Properties, Security and Advanced, turn off inheritance and remove \"Users\", \"Authenticated Users\" and \"Everyone\":\n{}", l.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))))
 }
 fn room(disks: &[(&str, u64)]) -> Vec<Line> {
     let low: Vec<Line> = disks.iter().filter(|(_, free)| *free < LITTLE).map(|(name, free)| {
@@ -145,6 +158,16 @@ mod tests {
         let l = room(&[("C:", 100 * GB), ("D:", 12 * GB), ("E:", GB / 2)]);
         assert_eq!(l.iter().map(|l| l.is).collect::<Vec<_>>(), ["look", "bad"]);
         assert!(l[0].text.starts_with("D: has only 12 GB left.") && l[1].text.starts_with("E: has less than 1 GB left."));
+    }
+    #[test]
+    fn who_else_can_change_northstar() {
+        let h = home();
+        for d in ["Engine/data", "Chats", "Studio"] { std::fs::create_dir_all(h.0.join(d)).unwrap(); }
+        let all = || ["Engine", "Engine/data", "Chats", "Studio", "Studio", "none"].iter().map(|d| h.0.join(d)).collect::<Vec<_>>();
+        assert_eq!(open(all(), |_| false), None);
+        let l = open(all(), |p| !p.ends_with("Chats")).unwrap();
+        assert_eq!((l.is, l.text.as_str(), l.more.lines().skip(1).map(PathBuf::from).collect::<Vec<_>>()), ("look", "Other accounts on this computer can change Northstar's files.", vec![h.0.join("Engine"), h.0.join("Studio")]), "each once, and not what lies inside another");
+        assert!(l.more.contains("each of these folders") && open(all(), |p| p.ends_with("Chats")).unwrap().more.contains("right-click this folder"));
     }
     #[test]
     fn only_northstars_own_leftovers() { // review problem 226
