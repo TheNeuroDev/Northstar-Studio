@@ -333,7 +333,8 @@ async fn cut_off_at_any_moment_it_goes_on_by_itself() {
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     r.cut().await;
     let mut cuts = 0;
-    for wait in (0..).map(|i| 3 + (i * 17) % 90) {
+    // Slowly longer: a computer that needs most of the time to start would never get to the end.
+    for wait in (0..).map(|i| 3 + (i * 17) % 90 + i / 2) {
         let r = w.start();
         tokio::time::sleep(Duration::from_millis(wait)).await;
         let over = r.see(&id).await["state"] == "done";
