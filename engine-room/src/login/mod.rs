@@ -5,6 +5,7 @@
 //!   password.rs  Argon2id, and how long to wait after wrong tries
 //!   passkey.rs   WebAuthn
 //!   settings.rs  turning it on and off, passkeys, devices: /api/v1/login/settings, the same as /api/v1/manage/login
+//!   invite.rs    "Add a device": a code that lets one new device in, once
 //!   wait.rs      "Password locks files too": the start stops before the store until the password was typed
 //!   page.rs      the page (web\login.html), whole in one answer
 //!
@@ -16,6 +17,7 @@
 //!
 //! "Lock now", and the time without use, close the door for a device: its sign-in is over, and whatever it is still being sent ends. The key
 //! of the store stays in memory while Northstar runs, so a picture that is being made still finds its place.
+mod invite;
 pub mod keep;
 pub mod page;
 pub mod passkey;
@@ -63,7 +65,9 @@ struct Question { bytes: [u8; 32], what: What, name: String, who: String, at: i6
 
 #[derive(Default)]
 struct State { keys: Option<Keys>, /// login.json is there and can't be read: nobody comes in.
-    broken: bool, devices: Vec<Device>, tries: Tries, asked: Vec<Question> }
+    broken: bool, devices: Vec<Device>, tries: Tries, asked: Vec<Question>,
+    invite: Option<invite::Invite>, /// The device that came in with a code, and when: it may add its own passkey, once, with nothing else to show.
+    welcome: Option<(String, i64)> }
 impl State { /// How long a device may rest before it has to sign in again. 0: as long as it likes.
     fn idle(&self) -> i64 { self.keys.as_ref().map_or(0, |k| k.after * MINUTE) } }
 pub struct Login {
@@ -404,6 +408,7 @@ impl Login {
         match path {
             "in" => {
                 if let Some(p) = b.get("passkey") { let by = self.passkey_is(at, p, What::In).await?; return self.let_in(at, "passkey", &by).await; }
+                if let Some(c) = b.get("code") { return self.by_code(at, c.as_str().unwrap_or_default()).await; }
                 self.password_is(at, b.get("password").and_then(Value::as_str).unwrap_or_default()).await?;
                 let mut said = self.let_in(at, "password", "").await?;
                 // A passkey belongs to one address, so each device needs its own. Right after the password is the moment to ask (login.js).
@@ -430,7 +435,7 @@ impl Login {
     }
     /// Could this device have a passkey for this address, and has none yet?
     fn fits_passkey(&self, at: &At) -> bool {
-        let Some(name) = passkey::name_of(&at.host).filter(|n| at.https() || n == "localhost") else { return false };
+        let Some(name) = at.names_a_passkey() else { return false };
         self.state().keys.as_ref().is_some_and(|k| !k.passkeys.iter().any(|p| p.at == name))
     }
     /// The question to a passkey that is known here.
@@ -444,6 +449,8 @@ impl At<'_> {
     pub fn new<'a>(who: &'a Caller, rules: &access::Rules, h: &HeaderMap, data: Option<&'a Arc<Data>>, places: Option<Places>) -> At<'a> {
         At { who, from: field(h, "x-forwarded-for").rsplit(',').next().unwrap_or_default().trim().chars().take(45).collect(), host: field(h, "host").to_ascii_lowercase(), origin: field(h, "origin").to_string(), agent: field(h, "user-agent").to_string(), cookies: cookies(h), own: own(who, rules), data, places }
     }
+    /// The name that a passkey made here belongs to. None: none can be made at this address.
+    fn names_a_passkey(&self) -> Option<String> { passkey::name_of(&self.host).filter(|n| self.https() || n == "localhost") }
     fn https(&self) -> bool { self.origin.starts_with("https://") }
     fn paper(&self) -> bool { self.places.as_ref().is_some_and(|p| p.data.is_dir() && data::key::recovery(p).is_ok_and(|r| r != "none")) }
 }

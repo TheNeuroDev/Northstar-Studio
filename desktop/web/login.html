@@ -29,8 +29,15 @@
       <button class="go" id="in" type="submit">Sign in</button>
     </form>
     <button class="go second" id="key" type="button">Use a passkey</button>
+    <!-- "Add a device" in Manage shows this code: eight letters and digits, for one device, for five minutes. -->
+    <form id="pair" hidden>
+      <label for="pairing">The code from your other device</label>
+      <input id="pairing" name="pairing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" maxlength="20" required>
+      <button class="go" id="join" type="submit">Sign in</button>
+    </form>
+    <button class="plain" id="have" type="button" hidden>I have a code from another device</button>
   </div>
-  <!-- After the password, on a device that has no passkey for this address yet (login.js). -->
+  <!-- After the password or the code, on a device that has no passkey for this address yet (login.js). -->
   <div id="offer" hidden>
     <button class="go" id="yes" type="button">Use this device's passkey next time</button>
     <button class="go second" id="no" type="button">Not now</button>

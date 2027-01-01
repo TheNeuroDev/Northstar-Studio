@@ -238,4 +238,4 @@
 @media (max-width: 640px) { .un-act .btn { width: 100%; } }
 /* Sign-in (manage-login.js) */
 .lg-field { display: grid; gap: 6px; font-weight: 600; } .lg-field input { min-height: 2.75rem; min-width: 0; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); color: var(--text); font: 400 1rem var(--sans); }
-#signin .note.bad { min-height: 1.45em; }
+.lg-code b { font-size: 1.75rem; } #signin .note.bad { min-height: 1.45em; }

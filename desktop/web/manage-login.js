@@ -3,7 +3,7 @@
 // window. Program: engine-room\src\login\settings.rs. The page before you are in: login.html. Map: AGENTS.md "Code map".
 import { el, button, arrows, sheet } from 'kit';
 import { say } from 'say';
-import { ask, post, row, words, list, toggle, note, come, there, trouble, wrong, dot } from 'manage-kit';
+import { ask, post, row, words, list, toggle, note, come, there, reveal, trouble, wrong, dot } from 'manage-kit';
 
 const from = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const text = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -96,14 +96,26 @@ export default { id: 'login', title: 'Sign-in', make(body, m, sec) {
     const r = row(), b = button('small', 'Sign out', async () => { b.disabled = true; try { take(await post('login/device', { id: d.id })); } catch (e) { wrong(e); b.disabled = false; load(); } }); b.setAttribute('aria-label', `Sign out ${d.name}`); if (!d.this) r.press(b);
     return { row: r.row, set(d) { r.say('name', d.name); r.say('note', dot(d.this ? 'This browser' : d.where, `with a ${d.how}`, 'used ' + day(d.used))); } };
   });
-  rest.append(ways, where, add, locks, timeCard, lockCard, why, head, devices);
+  // "Add a device": a code for one new device. It is on this window only, and gone from it when the window closes or the code is over.
+  const more = button('btn', 'Add a device', () => invite().catch(wrong));
+  async function invite() {
+    let c = null; if (!await proof('Add a device', 'A device that is new here needs a code, once. Then it gets a passkey of its own.', 'Show the code', async p => { c = await post('login/invite', { proof: p }); })) return;
+    const known = new Set(s.devices.map(d => d.id)), box = el('div', 'mg-body'), says = note('On the new device, open Northstar and type this code. It works once.'), code = el('div', 'sf-code lg-code'), how = el('p', 'note'), acts = el('div', 'sheet-row'), ok = button('btn main', 'Close', () => win.close()), anew = button('btn', 'Make a new code', () => { win.close(); setTimeout(() => invite().catch(wrong)); });
+    code.append(...c.code.split('-').map(t => el('b', null, t))); how.setAttribute('role', 'status'); anew.hidden = true; acts.append(anew, ok); box.append(says, code, how, acts); win.title.textContent = 'Add a device'; win.body.replaceChildren(box);
+    ask('remote').then(r => { if (r.step === 'on' && r.address) words(says, `On the new device, open ${r.address} and type this code. It works once.`); }).catch(() => {});
+    const over = t => { clearInterval(clock); code.querySelectorAll('b').forEach(b => { b.textContent = ''; }); there(code, false); words(how, t); };
+    const until = new Date(c.ends).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); how.textContent = `It counts until ${until}.`;
+    const look = async () => { let v; try { v = await ask('login'); } catch { return; } if (!win.d.open) return; const came = v.devices.find(d => !known.has(d.id)); if (came) { over(`${came.name} is signed in.`); take(v); } else if (v.invite !== c.ends) { over('This code is over.'); reveal(anew); } }, clock = setInterval(look, 2000);
+    win.d.addEventListener('close', () => { clearInterval(clock); box.remove(); load(); }, { once: true }); win.open(); ok.focus();
+  }
+  rest.append(ways, where, add, locks, timeCard, lockCard, why, head, devices, more);
 
   function draw() {
     for (const b of line.children) b.setAttribute('aria-pressed', b.dataset.k === is());
     words(says, !s.on ? 'A forgotten password can only be turned off at this computer.' : 'After 30 days each device has to sign in again. Code keeps a sign-in of its own.');
     there(rest, s.on, () => hold.append(rest)); if (!s.on) return;
     pass.say('note', s.password ? 'It counts at every address.' : 'You have none. It would be your second way in.'); words(change.querySelector('span'), s.password ? 'Change' : 'Set one'); keyRows.set(s.passkeys);
-    add.hidden = !can || !s.address.name || s.passkeys.some(k => k.here); words(where, s.address.name ? 'A passkey works only at the address where it was made, so each device adds its own: open Northstar there, sign in once with your password, and it offers you that device\'s passkey for the next time.' : nameless());
+    add.hidden = !can || !s.address.name || s.passkeys.some(k => k.here); words(where, s.address.name ? 'A passkey works only at the address where it was made, so each device adds its own: open Northstar there, sign in once with your password, and it offers you that device\'s passkey for the next time. Without a password, "Add a device" below shows a code that lets it in.' : nameless());
     for (const b of timeRow.children) b.setAttribute('aria-pressed', +b.dataset.m === s.after); words(rested, s.after ? 'Without a touch, a key or the mouse for that long, a device has to sign in again. Each one counts for itself, and what Northstar is making goes on.' : 'A device stays signed in until you lock it or its 30 days are over.');
     files.set(s.files.on); files.disabled = !s.files.can; words(why, s.files.why); why.hidden = !s.files.why; deviceRows.set(s.devices);
   }
