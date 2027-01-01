@@ -116,6 +116,16 @@ if (-not $Yes) {
     if ((Read-Host 'Type REMOVE to uninstall Northstar (anything else cancels)') -cne 'REMOVE') { Write-Output 'Cancelled. Nothing changed.'; exit 0 }
     if (-not $DeleteMyFiles -and (Read-Host "Also delete your files ($($mine -join ', '), models, Code chats) for good? Type DELETE, or press Enter to keep them") -ceq 'DELETE') { $DeleteMyFiles = $true }
 }
+# Runs a program that can take minutes. A line says what it does, and while it runs the seconds count up under it.
+$live = $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsOutputRedirected
+function Run-Long([string]$text, [string]$exe, [string]$arguments) {
+    Write-Output "$text..."
+    $p = Start-Process $exe $arguments -WindowStyle Hidden -PassThru; $w = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $p.WaitForExit(500)) { if ($live) { [Console]::Write("`r  $([int]$w.Elapsed.TotalSeconds) s ") } }
+    if ($live) { [Console]::Write("`r$(' ' * 20)`r") }
+}
+function Quote($p) { if ($p -match '\s') { "`"$($p.TrimEnd('\'))`"" } else { $p } }   # a drive's top, D:\, has no space: a quote behind its \ would not end there
+Write-Output 'Removing Northstar. This can take minutes: it is done when it says so here. Stopped before that? Run it again.'
 $log = Join-Path $env:TEMP "northstar-uninstall-$(Get-Date -Format yyyyMMdd-HHmmss).log"
 Start-Transcript -LiteralPath $log | Out-Null
 
@@ -139,7 +149,9 @@ foreach ($r in $fw) { Remove-NetFirewallRule -Name $r.Name; Write-Output "remove
 $u = Get-LocalUser $AgentUser -ErrorAction SilentlyContinue
 if ($u) {
     $sid = $u.SID.Value
-    foreach ($d in @(@($sb['denied']) + @($sb['refused']) + @($sb['seen']) + @($sb['granted'] | ForEach-Object { $_['path'] }))) { if ($d -and (Test-Path -LiteralPath $d)) { icacls $d /remove "*$sid" /C /Q 2>$null | Out-Null } }
+    # Each folder's rule goes from everything in it: on a full drive that takes minutes.
+    $rules = @(@($sb['denied']) + @($sb['refused']) + @($sb['seen']) + @($sb['granted'] | ForEach-Object { $_['path'] }) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }); $n = 0
+    foreach ($d in $rules) { $n++; Run-Long "taking the rule for Code's user off $d ($n of $($rules.Count))" 'icacls.exe' "$(Quote $d) /remove *$sid /C /Q" }
     if (Test-Path -LiteralPath "$PSScriptRoot\agent-lsa.ps1") { . "$PSScriptRoot\agent-lsa.ps1"; [void][NsLsa]::Set($sid, 'SeBatchLogonRight', $false) }
     Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue   # its profile folder
     Remove-LocalUser -SID $sid
@@ -158,7 +170,7 @@ if (Test-Path -LiteralPath $setup) {
 foreach ($x in $hfOurs) { Remove-Item -LiteralPath $x.FullName -Recurse -Force; Write-Output "removed $($x.FullName)" }
 foreach ($x in $lnks) { Remove-Item -LiteralPath $x.FullName -Force; Write-Output "removed shortcut $($x.FullName)" }
 if ($DeleteMyFiles) {
-    foreach ($d in $mine + @($ocData)) { if ($d -and (Test-Path -LiteralPath $d)) { cmd /c rmdir /s /q "`"$d`""; Write-Output "deleted $d" } }
+    foreach ($d in $mine + @($ocData)) { if ($d -and (Test-Path -LiteralPath $d)) { Run-Long "deleting $d" 'cmd.exe' "/d /c rmdir /s /q `"$d`""; Write-Output "deleted $d" } }
 } elseif ($eng -and -not $home2) {
     Write-Output "no folder outside the engine folder to keep your models in: $eng is left in place so nothing of yours is lost"; $eng = $null
 } elseif ($eng) {
@@ -170,10 +182,10 @@ if ($DeleteMyFiles) {
     if ($stuck) { Write-Output "could not move $($stuck -join ', '): the engine folder is left in place so nothing of yours is lost"; $eng = $null }
 }
 if ($link) { cmd /c rmdir "`"$link`""; Write-Output "removed link $link" }   # rmdir without /s removes only the link
-if ($eng -and (Test-Path -LiteralPath $eng)) { cmd /c rmdir /s /q "`"$eng`""; Write-Output "deleted $eng" }
+if ($eng -and (Test-Path -LiteralPath $eng)) { Run-Long "deleting $eng" 'cmd.exe' "/d /c rmdir /s /q `"$eng`""; Write-Output "deleted $eng" }
 # What is left gets normal Windows permissions again (setup-agent-user.ps1 had locked it).
 foreach ($d in @($home2) + $mine) {
-    if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { icacls $d /reset /T /C /Q 2>$null | Out-Null; icacls $d /inheritance:e /Q 2>$null | Out-Null }
+    if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { Run-Long "giving $d normal Windows permissions" 'icacls.exe' "$(Quote $d) /reset /T /C /Q"; icacls $d /inheritance:e /Q 2>$null | Out-Null }
 }
 if ($DeleteMyFiles -and $home2 -and (Test-Path -LiteralPath $home2) -and -not @(Get-ChildItem -LiteralPath $home2 -Force).Count) { Remove-Item -LiteralPath $home2; Write-Output "deleted $home2" }
 # Shortcuts to your files, now that they are gone.
