@@ -39,13 +39,16 @@ Set-Content "$Dir\src\NORTHSTAR-COMMIT.txt" $Commit
 Write-Host '2/5 Python 3.11 environment'
 if (-not (Test-Path "$Dir\.venv\Scripts\python.exe")) { Invoke-SetupOk $Uv "venv --python 3.11 `"$Dir\.venv`"" $Dir 'Python' $Log }
 $Py = "$Dir\.venv\Scripts\python.exe"
+# autoclip's own command, without its .exe: uv makes that file here, so no computer but this one has it, and Windows' Smart App
+# Control blocks it ("we can't confirm who published autoclip.exe"). python.exe is signed.
+$Auto = '-I -c "from autoclip.cli import app; app()"'
 
 Write-Host '3/5 autoclip + CUDA libraries for Whisper (a few GB the first time)'
 Invoke-SetupOk $Uv "pip install --python `"$Py`" `"$Dir\src[gpu]`"" $Dir 'what autoclip runs on' $Log
 $null = Invoke-Setup $Uv "pip uninstall --python `"$Py`" yt-dlp" $Dir 'autoclip' $Log   # autoclip's video downloader: Clip takes uploads only, and nothing else uses it
 
 Write-Host '4/5 face-tracking models and the Whisper model'
-Invoke-SetupOk "$Dir\.venv\Scripts\autoclip.exe" 'fetch-models' $Dir 'the face-tracking models' $Log
+Invoke-SetupOk $Py "$Auto fetch-models" $Dir 'the face-tracking models' $Log
 Invoke-SetupOk $Py "-I -c `"from faster_whisper import download_model; print(download_model('$Whisper'))`"" $Dir 'Whisper, the model that hears the words' $Log "$Dir\hf"
 
 Write-Host '5/5 settings: local llama-server (northstar-chat) picks the clips'
@@ -58,5 +61,5 @@ $cfg = [ordered]@{
     export = [ordered]@{ ratio = '9:16'; caption_style = 'bold_pop'; prefer_hardware_encoder = $true }
 }
 [IO.File]::WriteAllText("$Dir\home\config.json", ($cfg | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))   # no BOM: Python's json refuses one
-$null = Invoke-Setup "$Dir\.venv\Scripts\autoclip.exe" 'doctor' $Dir 'checking autoclip' $Log
+$null = Invoke-Setup $Py "$Auto doctor" $Dir 'checking autoclip' $Log
 Write-Host 'ok clip engine installed'

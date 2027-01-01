@@ -1,0 +1,46 @@
+{
+  "_comment": "Copy to C:\\Northstar\\Engine\\config\\models.json and edit for the models YOU chose (docs/INSTALL-MODELS.md). Paths are relative to C:\\Northstar\\Engine\\image-models. Profile keys are yours to choose (a profile named 'video' is the video model; 'edit' is the edit model). recipe = the sd-server recipe name for that model family (see stable-diffusion.cpp docs).",
+  "preload": {
+    "diffusion_model": "diffusion_models/YOUR-IMAGE-MODEL.gguf",
+    "llm": "text_encoders/YOUR-TEXT-ENCODER.gguf",
+    "vae": "vae/YOUR-VAE.safetensors"
+  },
+  "profiles": {
+    "turbo": {
+      "label": "My image model",
+      "recipe": "YOUR-SD-SERVER-RECIPE",
+      "models": {
+        "diffusion_model": "diffusion_models/YOUR-IMAGE-MODEL.gguf",
+        "llm": "text_encoders/YOUR-TEXT-ENCODER.gguf",
+        "vae": "vae/YOUR-VAE.safetensors"
+      }
+    }
+  },
+  "_ui_comment": "OPTIONAL 'ui' block. Without it the page builds its image picker from your profiles. labels: key -> name shown. picker: [key, button label, note]. steps: key -> [min, max, default, hint]. alias: a picker key that runs another profile's weights. sampler: key -> extra sample_params sent with each request (see the model's stable-diffusion.cpp docs); a sampler may give shift_sigmas {sigmas, base_shift, max_shift} instead of custom_sigmas, and the page shifts those sigmas for each image size the way diffusers' dynamic exponential shift does (what Lightning-style distilled models were trained on). sizeMp: key -> {draft, standard, high} megapixels. engines: names shown for voice and music. defaultModel / editProfile / fallbackProfile / preloadProfile: profile keys (preloadProfile = the one in 'preload').",
+  "ui": {
+    "picker": [
+      [
+        "turbo",
+        "Fast",
+        "about N seconds on my GPU"
+      ]
+    ],
+    "steps": {
+      "turbo": [
+        4,
+        30,
+        8,
+        "Tuned for 8 steps."
+      ]
+    },
+    "sampler": {
+      "turbo": {
+        "guidance": {
+          "txt_cfg": 1.0
+        }
+      }
+    },
+    "defaultModel": "turbo",
+    "preloadProfile": "turbo"
+  }
+}

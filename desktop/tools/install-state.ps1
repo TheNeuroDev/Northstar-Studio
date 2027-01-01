@@ -56,6 +56,10 @@ function Test-InstallPart([string]$key) {
         'code' { Test-Path -LiteralPath "$r\tools\opencode\opencode.exe" }
     })
 }
+# Windows 11's Smart App Control: switched on, it blocks every program without a signature that Microsoft doesn't know yet, and
+# no single one can be let through. Most engines are such programs. 1 = on (0 off, 2 only watching): learn.microsoft.com,
+# "Test your app with Smart App Control".
+function Test-SmartAppControl { return (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState -eq 1 }
 # Does an installer run right now? Each one holds a name in Windows for as long as it lives ($kind: parts | code), so a
 # computer that was switched off half way is told apart from one that is still busy.
 function Get-InstallLockName([string]$kind) { "Global\NorthstarInstall-$kind" }

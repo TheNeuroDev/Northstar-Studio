@@ -25,7 +25,11 @@ $src2 = 'public class P { public static void Main() { System.Console.WriteLine("
 Add-Type -TypeDefinition $src2 -OutputAssembly "$w\control.exe" -OutputType ConsoleApplication
 try { & "$w\control.exe" } catch { "control: $($_.Exception.Message)" }
 . C:\Northstar\Engine\tools\install-state.ps1
-if ($Part -eq 'gateway') {
+if ($Part -eq 'old') {
+    Remove-Item C:\Northstar\Engine -Recurse -Force; Copy-Item old\desktop C:\Northstar\Engine -Recurse; New-Item -ItemType Directory -Force C:\Northstar\Engine\logs | Out-Null
+    foreach ($f in 'install-ffmpeg', 'setup-audio', 'setup-clip') { $o = powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Northstar\Engine\tools\$f.ps1" 2>&1; "$f exit $LASTEXITCODE"; $o | Select-Object -Last 3 }
+    Set-Content C:\Northstar\Engine\install-old.txt x
+} elseif ($Part -eq 'gateway') {
     $p = Start-Process powershell.exe '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1' -PassThru -WindowStyle Hidden; Start-Sleep 40
     foreach ($u in 'whoami', 'status', 'setup', 'health') { try { "$u " + [int](Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:1240/gw/$u" -TimeoutSec 30).StatusCode } catch { "$u $($_.Exception.Message)" } }
     Get-Content C:\Northstar\Engine\logs\gateway.log -Tail 12
@@ -42,8 +46,9 @@ if ($Part -eq 'clip') {
     '--- launchers'; Get-ChildItem C:\Northstar\Engine\clip\.venv\Scripts\*.exe | ForEach-Object { "$($_.Name) $($_.Length) $((Get-AuthenticodeSignature $_.FullName).Status) $((Get-FileHash $_.FullName).Hash.Substring(0,16))" }
 }
 if ($Part -eq 'music') {
-    $env:UV_PYTHON_INSTALL_DIR = 'C:\Northstar\Engine\tools\python'; $env:UV_CACHE_DIR = 'C:\Northstar\Engine\tools\uv-cache'
-    $p = Start-Process C:\Northstar\Engine\tools\uv\uv.exe 'run --no-sync acestep-api --host 127.0.0.1 --port 8001' -WorkingDirectory C:\Northstar\Engine\audio\ace-step -PassThru -NoNewWindow; Start-Sleep 60; taskkill /PID $p.Id /T /F | Out-Null
+    $env:PATH = "C:\Northstar\Engine\tools\ffmpeg\bin;$env:PATH"; $env:PYTHONUTF8 = '1'
+    $p = Start-Process cmd.exe '/c "C:\Northstar\Engine\audio\ace-step\.venv\Scripts\python.exe -u -c "from acestep.api_server import main; main()" --host 127.0.0.1 --port 8001 > C:\music.log 2>&1"' -WorkingDirectory C:\Northstar\Engine\audio\ace-step -PassThru -WindowStyle Hidden
+    for ($i = 0; $i -lt 100; $i++) { try { "music answers after $i s: " + (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8001/health -TimeoutSec 5).Content.Substring(0, 80); break } catch { Start-Sleep 1 } }; Get-Content C:\music.log -Tail 15; taskkill /PID $p.Id /T /F | Out-Null
 }
 if ($Part -eq 'voice') {
     foreach ($s in @(@('voice', 'voice_server.py'), @('speech', 'speech_server.py'))) { $py = "C:\Northstar\Engine\audio\$($s[0])\.venv\Scripts\python.exe"; $p = Start-Process $py "-I C:\Northstar\Engine\audio\$($s[1])" -PassThru -NoNewWindow; Start-Sleep 25; taskkill /PID $p.Id /T /F | Out-Null }
@@ -56,4 +61,6 @@ $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegr
 $ev | ForEach-Object { $d = @{}; ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }; "$($_.Id) $(($d['File Name'] -replace '^\\Device\\HarddiskVolume\d+', '') ) <- $(Split-Path -Leaf $d['Process Name'])" } | Group-Object | Sort-Object Count -Descending | Select-Object -First 80 | ForEach-Object { "$($_.Count)x $($_.Name)" }
 "total events $($ev.Count); all ids: " + ((Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; StartTime = $from } -ErrorAction SilentlyContinue | Group-Object Id | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' ')
 '=== LISTENS AND BINDS under C:\Northstar'
-Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 5154, 5158; StartTime = $from } -ErrorAction SilentlyContinue | ForEach-Object { $d = @{}; ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }; if ($d.Application -match 'northstar|python|uv') { "$($_.Id) proto $($d.Protocol) $($d.SourceAddress) $(if ($_.Id -eq 5154) { $d.SourcePort }) $(Split-Path -Leaf $d.Application)" } } | Group-Object | Sort-Object Count -Descending | Select-Object -First 40 | ForEach-Object { "$($_.Count)x $($_.Name)" }
+Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 5154, 5158; StartTime = $from } -ErrorAction SilentlyContinue | ForEach-Object { $d = @{}; ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }; if ($d.Application -match 'northstar|python|uv' -or ($_.Id -eq 5154 -and $d.SourceAddress -notmatch '^127|^::1')) { "$($_.Id) proto $($d.Protocol) $($d.SourceAddress) $(if ($_.Id -eq 5154) { $d.SourcePort }) $(Split-Path -Leaf $d.Application)" } } | Group-Object | Sort-Object Count -Descending | Select-Object -First 40 | ForEach-Object { "$($_.Count)x $($_.Name)" }
+
+'=== RULES Windows made because it asked'; Get-NetFirewallRule -Direction Inbound | Where-Object { $_.Name -match 'Query User' } | ForEach-Object { "$($_.DisplayName) $($_.Action)" }

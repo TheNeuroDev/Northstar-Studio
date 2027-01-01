@@ -3,12 +3,34 @@
 #   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, get, line, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
 #                    get: bytes to download when it isn't here (tools\install-state.ps1). line: only the install line can set it up (Code, without administrator rights)
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
+#                    shortcuts: what GET /gw/shortcuts says. sac: Windows' Smart App Control is on, which can block an engine
+#   GET  /gw/shortcuts   {here, asked, desktop, start, taken}   this computer's own icons (tools\shortcuts.ps1). here: asked at this PC by its owner. taken: a "Northstar" that opens something else
+#   POST /gw/shortcuts   {desktop?, start?} true or false   makes or removes them -> the same answer. At this PC by its owner only
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
 #   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
 # "First start" = setup was never finished or skipped, and no Chat, Code or image model is configured: an install that
 # already works never sees the screen by itself. Manage > "Run setup again" opens it any time.
 
+# The icons on this computer's Desktop and in its Start menu. Setup asks once (iconsAsked), Manage changes them later.
+. "$Root\tools\shortcuts.ps1"
+function Get-Icons($req) {
+    $r = [ordered]@{ here = [bool](Test-OwnerHere $req); asked = [bool]$NorthstarCfg['iconsAsked']; desktop = $false; start = $false; taken = $false }
+    if ($r.here) { $d = Get-LinkDirs; foreach ($k in 'desktop', 'start') { $r[$k] = [bool](Get-OurLinks $d[$k] $Port); if ((Test-OurLink "$($d[$k])\$($LinkNames[0])" $Port) -eq $false) { $r.taken = $true } } }
+    return $r
+}
+function Handle-Shortcuts($ctx, $m) {
+    if ($m -eq 'GET') { Send-Json $ctx 200 (Get-Icons $ctx.Request); return $true }
+    if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+    $data = Read-Json $ctx
+    $want = @(if ($data -is [System.Collections.IDictionary]) { 'desktop', 'start' | Where-Object { $data.ContainsKey($_) } })
+    if (-not $want.Count -or @($want | Where-Object { $data[$_] -isnot [bool] }).Count) { Send-Json $ctx 400 @{ error = 'desktop and start must be true or false.' }; return $true }
+    if (-not (Test-OwnerHere $ctx.Request)) { Send-Json $ctx 403 @{ error = 'Icons can only be added at the computer that runs Northstar, by the Windows user it runs as.' }; return $true }
+    try { $d = Get-LinkDirs; foreach ($k in $want) { $l = Set-OurLink $d[$k] $data[$k] "$Root\northstar.ico" $Port; Log "icon ($k): $(if ($l) { $l } else { 'none' })" } }
+    catch { Send-Json $ctx 409 @{ error = "The icon could not be changed: $($_.Exception.Message)" }; return $true }
+    $bad = Set-NorthstarCfg ([ordered]@{ iconsAsked = $true }); if ($bad) { Send-Json $ctx 409 @{ error = $bad }; return $true }
+    Send-Json $ctx 200 (Get-Icons $ctx.Request); return $true
+}
 function Test-FirstStart {
     if ($NorthstarCfg['setupDone'] -or $Profiles.Count) { return $false }
     return -not ((Get-LlmCfg 'chat').gguf -or (Get-LlmCfg 'code').gguf)
@@ -153,7 +175,7 @@ function Handle-Setup($ctx, $m, $path) {
     if ($m -eq 'GET') {
         $c = Get-LlmCfg 'chat'; $own = Read-LlmFile 'chat'
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
-                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; density = [string]$Brand.density; startView = (Get-StartView)
+                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; density = [string]$Brand.density; startView = (Get-StartView); shortcuts = (Get-Icons $ctx.Request); sac = [bool](Test-SmartAppControl)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
         Start-Work $SetupScript @($ctx, $out, $Smi, $(if ([string]$ctx.Request.Url.Query -match '[?&]sizes=1') { $SetupParts })) | Out-Null; return $true
     }

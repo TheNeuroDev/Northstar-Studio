@@ -1,0 +1,1232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Northstar Studio</title>
+<meta name="description" content="Images, edits, video, voice, music, chat and code, made on your computer and reachable anywhere on your tailnet.">
+<meta name="theme-color" content="#07070a">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Northstar">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- A still star while the page is on its way, when opened from an iPhone or iPad home screen: one picture per screen size (scripts/make-icon.py). -->
+<link rel="apple-touch-startup-image" href="/startup-1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1206x2622.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1242x2208.png" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1242x2688.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1260x2736.png" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1320x2868.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-1488x2266.png" media="(device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2266x1488.png" media="(device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-1536x2048.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2048x1536.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-1620x2160.png" media="(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2160x1620.png" media="(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-1640x2360.png" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2360x1640.png" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-1668x2224.png" media="(device-width: 834px) and (device-height: 1112px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2224x1668.png" media="(device-width: 834px) and (device-height: 1112px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-1668x2388.png" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2388x1668.png" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-1668x2420.png" media="(device-width: 834px) and (device-height: 1210px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2420x1668.png" media="(device-width: 834px) and (device-height: 1210px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-2048x2732.png" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2732x2048.png" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="/startup-2064x2752.png" media="(device-width: 1032px) and (device-height: 1376px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="/startup-2752x2064.png" media="(device-width: 1032px) and (device-height: 1376px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<!-- The star's own look, inside the page: the first thing on the screen waits for no other file. Your color is --accent (Send-Page). -->
+<style>
+html { background: #07070a; }
+.splash { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; }
+.splash svg { width: 72px; height: 72px; fill: var(--accent, #ff5d8f); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--accent, #ff5d8f) 75%, transparent)); transform-origin: 50% 45.83%; animation: splash-star 3.6s ease-in-out infinite; }   /* the star's middle is at 12,11 of its 24 by 24 box */
+.splash:not(.done) ~ * { visibility: hidden; }
+.splash.done { display: none; }
+@keyframes splash-star { 0%, 50%, 100% { transform: none; opacity: 1; } 25% { transform: rotate(45deg) scale(.86); opacity: .65; } 75% { transform: rotate(-45deg) scale(.86); opacity: .65; } }   /* right, center, left, center */
+@media (prefers-reduced-motion: reduce) { .splash svg { animation: none; } }
+</style>
+<script>
+// A stylesheet that doesn't arrive is asked for again, up to five times. The star stays until it is in (main.js), so the page never shows half styled.
+var stylesAgain = [];
+addEventListener('error', function (e) {
+  var link = e.target; if (link.rel !== 'stylesheet' || link.again) return;
+  stylesAgain.push(new Promise(function (done) { (function ask(old, n) { setTimeout(function () {
+    var l = old.cloneNode(); l.again = true; l.onload = done; l.onerror = function () { n < 5 ? ask(l, n + 1) : done(); }; old.replaceWith(l); }, 400); })(link, 1); }));
+}, true);
+</script>
+</head>
+<body data-view="studio">
+<div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
+<!-- Shown first, in your color, until your own data is in (main.js). Goes by itself if a script fails (base.css). -->
+<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></div>
+<!-- After the star on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/views.css">
+<link rel="stylesheet" href="/chat.css">
+<link rel="stylesheet" href="/code.css">
+<link rel="stylesheet" href="/cost.css">
+<link rel="stylesheet" href="/rail.css">
+<link rel="stylesheet" href="/clip.css">
+<link rel="stylesheet" href="/select.css">
+<link rel="stylesheet" href="/clip-ai.css">
+<link rel="stylesheet" href="/models.css">
+<link rel="stylesheet" href="/setup.css">
+<link rel="stylesheet" href="/cad.css">
+<link rel="stylesheet" href="/voice-control.css">
+
+<div class="shell">
+  <nav class="siderail" id="siderail" aria-label="Sections">
+    <a class="mark-link rail-mark" href="#" aria-label="Northstar Studio home"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></a>
+    <div class="views" id="views" role="tablist" aria-label="Mode">
+      <button type="button" role="tab" data-view="studio" aria-selected="true"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="vdot"></span></span><span class="vl">Studio</span></button>
+      <button type="button" role="tab" data-view="chat" aria-selected="false"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 01-11.6 7.1L4 20l1-4.1A8 8 0 1120 12z"/></svg><span class="vdot"></span></span><span class="vl">Chat</span></button>
+      <button type="button" role="tab" data-view="code" aria-selected="false"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg><span class="vdot"></span></span><span class="vl">Code</span></button>
+    </div>
+    <a class="rail-arch" id="railArch" href="#archive"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg></span><span class="vl">Gallery</span><span class="count" id="navCount">0</span></a>
+    <button class="rail-arch rail-manage" id="railManage" type="button" aria-haspopup="dialog" aria-controls="modelsSheet" title="Models and files"><span class="vi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V5.5"/><path d="M4.5 12v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V12"/></svg></span><span class="vl">Manage</span></button>
+  </nav>
+  <header class="top" id="top">
+    <div class="brand">
+      <a class="mark-link" href="#" data-view-link="studio" aria-label="Northstar Studio home"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></a>
+      <span class="brand-name"><span data-brand>Northstar</span><em id="viewName">Studio</em></span>
+    </div>
+    <nav class="modes" id="modes" role="tablist" aria-label="What to make"></nav>
+    <div class="top-right">
+      <button class="cost-pill" id="costPill" hidden type="button" aria-haspopup="dialog" aria-controls="costSheet" title="Electricity cost">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.2 2 4.5 13.4h6.1L9.8 22l8.7-11.4h-6.1z"/></svg>
+        <b id="costPillVal">–</b><span class="long">today</span>
+      </button>
+      <button class="gpu-btn notify-btn" id="notifyBtn" type="button" aria-haspopup="dialog" aria-controls="notifySheet" aria-label="Phone pings" title="Phone pings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/></svg>
+      </button>
+      <div class="engine" id="engine" data-state="unknown" role="status" aria-live="polite">
+        <span class="dot"></span><span id="engineText">Connecting<span class="long"> to your computer</span>…</span>
+      </div>
+      <button class="gpu-btn" id="gpuBtn" type="button" hidden aria-label="Unload the model to free the GPU" title="Unload the model to free the GPU">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="studio" id="create">
+    <section class="stage" aria-label="Canvas">
+      <div class="canvas is-empty" id="canvas">
+        <div class="hero" id="hero">
+          <div class="hero-inner">
+            <span class="eyebrow"><i></i><span id="heroEyebrow">On your computer</span></span>
+            <h1 id="heroTitle">Make light<br><em>out of words.</em></h1>
+            <p id="heroText">Describe a scene and press Generate. Every image is saved to your computer and waits for you in your gallery.</p>
+            <div class="ideas" id="ideas"></div>
+          </div>
+        </div>
+        <div class="fit" id="fit">
+          <div class="placeholder" id="ph"><div class="shimmer" style="position:absolute;inset:0"></div></div>
+          <img class="preview" id="preview" alt="">
+          <img class="final" id="final" alt="">
+          <video id="finalVid" playsinline muted loop controls preload="metadata"></video>
+        </div>
+        <div class="audio-stage" id="audioStage"></div>
+        <div class="audio-stage cad-stage" id="cadStage"></div>
+        <div class="bar" id="bar"></div>
+        <div class="hud" id="hud" aria-live="polite">
+          <span class="spinner"></span>
+          <span id="hudText"><strong>Queued</strong></span>
+          <span class="t" id="hudTime">0.0s</span>
+          <button class="icon-btn" id="cancelBtn" title="Cancel" aria-label="Cancel" style="width:30px;height:30px;border-radius:50%">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <div class="sleep" id="sleep">
+          <div class="sleep-card">
+            <div class="moon" aria-hidden="true"></div>
+            <h3 id="sleepTitle">Loading <em>the model…</em></h3>
+            <p id="sleepText"></p>
+            <div class="sw-bar" id="swBar"><i></i></div>
+            <div class="sw-time" id="swTime"></div>
+            <div class="row" id="sleepRow">
+              <button class="btn" id="sleepCancel" type="button">Not now</button>
+              <button class="go" id="wakeBtn" type="button" style="height:44px;flex:1.4"><span id="wakeLabel">Switch</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="meta" id="meta">
+        <div class="meta-prompt" id="metaPrompt"></div>
+        <div class="chips" id="metaChips"></div>
+        <div class="actions">
+          <a class="icon-btn" id="dlBtn" title="Download" aria-label="Download" download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg></a>
+          <button class="icon-btn" id="remixBtn" title="Remix: load these settings" aria-label="Load these settings into the composer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11a4 4 0 010 8H8m0 0l3-3m-3 3l3 3"/></svg></button>
+          <button class="icon-btn" id="rerollBtn" title="Re-roll: same prompt, new seed" aria-label="Generate again with a new seed">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></button>
+          <button class="icon-btn" id="expandBtn" title="Open" aria-label="Open in viewer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
+          <button class="icon-btn" id="homeBtn" title="Close: back to the start page" aria-label="Close and go back to the Studio start page">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+      <div class="strip" id="strip"></div>
+    </section>
+
+    <aside class="composer" aria-label="Composer">
+
+      <!-- IMAGE -->
+      <div class="panel" data-panel="image" role="tabpanel">
+        <div class="panel-head"><h2>Make <em>an image</em></h2><span class="model" id="imgModelNote"></span></div>
+        <div class="field">
+          <div class="label"><span>Model</span></div>
+          <div class="seg" id="imgModel" role="group" aria-label="Image model"></div>
+        </div>
+        <div class="field">
+          <label class="label" for="imgPrompt"><span>Prompt</span><span id="imgCount">0</span></label>
+          <div class="prompt-wrap">
+            <textarea id="imgPrompt" class="text" placeholder="A rain-soaked Tokyo alley at night, neon reflections, shot on 35mm film…" spellcheck="true"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" data-surprise="image" type="button" title="Fill in a random prompt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Surprise me</button>
+              <button class="tool right" data-clear="imgPrompt" type="button">Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Aspect ratio</span><span id="dimsLabel">1024 × 1024</span></div>
+          <div class="ratios" id="ratios" role="group" aria-label="Aspect ratio"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Resolution</span><span id="mpLabel">1.0 MP</span></div>
+          <div class="seg" id="sizes" role="group" aria-label="Resolution"></div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <div class="label"><span>Images</span></div>
+            <div class="stepper">
+              <button type="button" id="countDown" aria-label="Fewer images">−</button>
+              <output id="countOut" aria-live="polite">1</output>
+              <button type="button" id="countUp" aria-label="More images">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <div class="label"><span>Seed</span></div>
+            <div class="seed" data-seed="image"></div>
+          </div>
+        </div>
+        <details class="adv">
+          <summary>Fine-tuning <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="adv-body">
+            <div class="field">
+              <div class="label"><span>Steps</span><span id="imgStepsOut">8</span></div>
+              <input type="range" id="imgSteps" min="4" max="16" step="1" value="8" aria-label="Sampling steps">
+              <p class="hint" id="imgStepsHint"></p>
+            </div>
+            <div class="field">
+              <div class="label"><span>File format</span></div>
+              <div class="seg" id="formats" role="group" aria-label="File format"></div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- EDIT -->
+      <div class="panel" data-panel="edit" role="tabpanel">
+        <div class="panel-head"><h2>Edit <em>an image</em></h2><span class="model" data-label="edit">Edit model</span></div>
+        <div class="field">
+          <div class="label"><span>Image to edit</span></div>
+          <div class="src" data-src="edit"></div>
+        </div>
+        <div class="field">
+          <label class="label" for="editPrompt"><span>What should change?</span><span id="editCount">0</span></label>
+          <div class="prompt-wrap">
+            <textarea id="editPrompt" class="text short" placeholder="Make it a snowy winter night. Keep everything else the same." spellcheck="true"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" data-surprise="edit" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Ideas</button>
+              <button class="tool right" data-clear="editPrompt" type="button">Clear</button>
+            </div>
+          </div>
+          <p class="hint">Best at recolouring, signs and lettering, and new scenery. A person moved onto a new background can look pasted in.</p>
+        </div>
+        <div class="field">
+          <div class="label"><span>Output size</span><span id="editDims">—</span></div>
+          <div class="seg" id="editSizes" role="group" aria-label="Output size"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Seed</span></div>
+          <div class="seed" data-seed="edit"></div>
+        </div>
+        <details class="adv">
+          <summary>Fine-tuning <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="adv-body">
+            <div class="field">
+              <div class="label"><span>Steps</span><span id="editStepsOut">40</span></div>
+              <input type="range" id="editSteps" min="20" max="60" step="1" value="40" aria-label="Sampling steps">
+              <p class="hint" id="editStepsHint">Fewer steps are faster but softer.</p>
+            </div>
+          </div>
+        </details>
+        <div class="note" id="editNote" hidden></div>
+      </div>
+
+      <!-- VIDEO -->
+      <div class="panel" data-panel="video" role="tabpanel">
+        <div class="panel-head"><h2>Make <em>a video</em></h2><span class="model"><span data-label="video">Video model</span></span></div>
+        <div class="field">
+          <label class="label" for="vidPrompt"><span>Prompt</span><span id="vidCount">0</span></label>
+          <div class="prompt-wrap">
+            <textarea id="vidPrompt" class="text" placeholder="A red fox trotting through a misty pine forest at dawn, slow tracking shot, cinematic…" spellcheck="true"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" data-surprise="video" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Surprise me</button>
+              <button class="tool right" data-clear="vidPrompt" type="button">Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Start from an image</span><small>optional</small></div>
+          <div class="src" data-src="video"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Shape</span><span id="vidDims">832 × 480</span></div>
+          <div class="seg" id="vidShapes" role="group" aria-label="Video shape"></div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <div class="label"><span>Length</span></div>
+            <div class="seg" id="vidLengths" role="group" aria-label="Video length"></div>
+          </div>
+          <div class="field">
+            <div class="label"><span>Quality</span></div>
+            <div class="seg" id="vidRes" role="group" aria-label="Video resolution"></div>
+          </div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Seed</span></div>
+          <div class="seed" data-seed="video"></div>
+        </div>
+        <details class="adv">
+          <summary>Fine-tuning <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="adv-body">
+            <div class="field">
+              <div class="label"><span>Steps</span><span id="vidStepsOut">20</span></div>
+              <input type="range" id="vidSteps" min="8" max="40" step="1" value="20" aria-label="Sampling steps">
+              <p class="hint">Fewer steps finish sooner with less detail.</p>
+            </div>
+          </div>
+        </details>
+        <div class="note" id="vidNote" hidden></div>
+      </div>
+
+      <!-- VOICE -->
+      <div class="panel" data-panel="voice" role="tabpanel">
+        <div class="panel-head"><h2>Text <em>to speech</em></h2><span class="model" data-label="voice">Voice model</span></div>
+        <div class="field">
+          <label class="label" for="voiceText"><span>What should it say?</span><span id="voiceCount">0 / 6000</span></label>
+          <div class="prompt-wrap">
+            <textarea id="voiceText" class="text" maxlength="6000" placeholder="Welcome back. Tonight we're going somewhere new…" spellcheck="true"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" data-surprise="voice" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Sample script</button>
+              <button class="tool right" data-clear="voiceText" type="button">Clear</button>
+            </div>
+          </div>
+          <div class="tags" id="voiceTags" aria-label="Insert a sound"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Voice</span><span id="voiceNote"></span></div>
+          <div class="voices" id="voices"></div>
+          <p class="hint">Add your own voice from a clean recording of about 15 seconds. It's stored only on your computer.</p>
+        </div>
+        <details class="adv">
+          <summary>Fine-tuning <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="adv-body">
+            <div class="field">
+              <div class="label"><span>Expressiveness</span><span id="voiceTempOut">0.8</span></div>
+              <input type="range" id="voiceTemp" min="0.4" max="1.2" step="0.05" value="0.8" aria-label="Expressiveness">
+              <p class="hint">Lower is steadier, higher is livelier and less predictable.</p>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- MUSIC -->
+      <div class="panel" data-panel="music" role="tabpanel">
+        <div class="panel-head"><h2>Make <em>a song</em></h2><span class="model" data-label="music">Music model</span></div>
+        <div class="field">
+          <label class="label" for="musicPrompt"><span>Style</span><span id="musicCount">0</span></label>
+          <div class="prompt-wrap">
+            <textarea id="musicPrompt" class="text short" placeholder="Warm lo-fi hip hop, dusty vinyl drums, mellow Rhodes, rainy night, 80 BPM" spellcheck="true"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" data-surprise="music" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Surprise me</button>
+              <button class="tool right" data-clear="musicPrompt" type="button">Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="toggles">
+          <label class="toggle"><span><b>Instrumental</b><small>No vocals</small></span><input type="checkbox" id="musicInstr"><span class="switch"></span></label>
+          <label class="toggle" id="autoLyricsRow"><span><b>Write the lyrics for me</b><small>The model writes words that fit the style</small></span><input type="checkbox" id="musicAuto"><span class="switch"></span></label>
+        </div>
+        <div class="field" id="lyricsField">
+          <label class="label" for="musicLyrics"><span>Lyrics</span><span>[verse] [chorus] [bridge]</span></label>
+          <div class="prompt-wrap">
+            <textarea id="musicLyrics" class="text mono" placeholder="[verse]&#10;City lights are fading slow&#10;&#10;[chorus]&#10;Hold on, hold on…" spellcheck="true"></textarea>
+          </div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Length</span><span id="musicDurOut">1:00</span></div>
+          <input type="range" id="musicDur" min="10" max="240" step="5" value="60" aria-label="Song length in seconds">
+        </div>
+        <div class="field">
+          <div class="label"><span>Seed</span></div>
+          <div class="seed" data-seed="music"></div>
+        </div>
+      </div>
+
+      <!-- CLIP -->
+      <div class="panel" data-panel="clip" role="tabpanel">
+        <div class="panel-head"><h2>Clip <em>a video</em></h2><span class="model" data-label="clip">autoclip · local</span></div>
+        <div class="field">
+          <div class="label"><span>Video</span><span id="clipSourceNote"></span></div>
+          <div class="seg" id="clipSources" role="group" aria-label="Where the video comes from"></div>
+        </div>
+        <div class="field" id="clipFileField" hidden>
+          <div class="label"><span>Video file</span><span id="clipFileState"></span></div>
+          <div class="clip-file" id="clipFile"></div>
+          <input type="file" id="clipFileInput" accept="video/*,.mp4,.mov,.m4v,.mkv,.webm,.avi" hidden>
+        </div>
+        <div class="field" id="clipLinkField">
+          <label class="label" for="clipUrl"><span>Video link</span><span id="clipUrlState"></span></label>
+          <div class="prompt-wrap">
+            <textarea id="clipUrl" class="text line" rows="1" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="YouTube link"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" id="clipPaste" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="4" rx="1.5"/><path d="M9 6H7a2 2 0 00-2 2v11a2 2 0 002 2h10a2 2 0 002-2V8a2 2 0 00-2-2h-2"/></svg>Paste</button>
+              <button class="tool right" data-clear="clipUrl" type="button">Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <div class="label"><span>How many clips</span><small>best moments first</small></div>
+          <div class="seg" id="clipCounts" role="group" aria-label="Number of clips"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Suggested clip length</span><span id="clipLenOut">Auto</span></div>
+          <input type="range" id="clipLen" min="0" max="7" step="1" value="0" aria-label="Suggested clip length">
+          <p class="hint" id="clipLenHint"></p>
+        </div>
+        <div class="field">
+          <div class="label"><span>Shape</span><small id="clipRatioNote">Shorts, Reels, TikTok</small></div>
+          <div class="seg" id="clipRatios" role="group" aria-label="Clip shape"></div>
+        </div>
+        <div class="field">
+          <div class="label"><span>Captions</span><span id="clipStyleNote"></span></div>
+          <div class="seg" id="clipStyles" role="group" aria-label="Caption style"></div>
+        </div>
+        <p class="hint">Whisper writes the captions, your Chat model picks the moments, and the speaker stays in frame. It all runs on your computer. A 15-minute video takes a few minutes.</p>
+        <div class="note" id="clipNote" hidden></div>
+        <div class="field clip-ask">
+          <label class="label" for="clipAsk"><span>Instructions for AI</span><small>saved separately for each</small></label>
+          <div class="seg cai-for" id="clipAskFor" role="group" aria-label="Write for"></div>
+          <div class="prompt-wrap">
+            <textarea id="clipAsk" class="text" rows="3" placeholder="e.g. Write an intriguing description with 5 relevant hashtags"></textarea>
+            <div class="prompt-tools">
+              <button class="tool right" data-clear="clipAsk" type="button">Clear</button>
+            </div>
+          </div>
+          <div class="cai-max">
+            <label for="clipAskMax">Max characters</label>
+            <input type="number" id="clipAskMax" inputmode="numeric" min="10" max="5000" step="1" placeholder="No limit">
+            <span><span data-brand>Northstar</span> checks the length itself and re-asks the AI if it goes over.</span>
+          </div>
+          <p class="hint">Your Chat model reads this plus what's said in each clip. Pick YouTube or Instagram, then tap Write on a clip and Copy. Instagram is capped at 5 hashtags.</p>
+        </div>
+        <div class="field clip-lib" id="clipLib">
+          <div class="label"><span>Your clips</span><span id="clipLibCount"></span></div>
+          <div class="clip-list" id="clipList"></div>
+        </div>
+      </div>
+
+      <!-- 3D MODELS (CAD, cad.js) -->
+      <div class="panel" data-panel="cad" role="tabpanel">
+        <div class="panel-head"><h2>Make <em id="cadHeadWhat">a part</em></h2><span class="model" id="cadHeadModel">CadQuery · your Chat model</span></div>
+        <div class="field">
+          <div class="label"><span>Make it with</span><small id="cadKindSub">exact sizes, editable</small></div>
+          <div class="seg" id="cadKind" role="group" aria-label="Make it with"></div>
+        </div>
+        <div class="field" id="cadMeshField" hidden>
+          <div class="label"><span>Mesh AI model</span><small>text-to-3D or picture-to-3D</small></div>
+          <select id="cadMeshModel" class="cad-select" aria-label="Mesh AI model"></select>
+          <p class="hint" id="cadMeshNote"></p>
+        </div>
+        <div class="field" id="cadPicField" hidden>
+          <div class="label"><span>Picture</span><span id="cadPicSub">optional</span></div>
+          <div class="src" data-src="cad"></div>
+        </div>
+        <div class="field cad-from" id="cadFromField" hidden>
+          <div class="label"><span>Starting from</span><span id="cadFromSize"></span></div>
+          <div class="cad-from-row">
+            <span class="cad-from-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span>
+            <span class="cad-from-name" id="cadFromName"></span>
+            <button class="tool right" id="cadFromClear" type="button">New part</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="cadPrompt"><span id="cadPromptLabel">Describe the part</span><span id="cadCount">0</span></label>
+          <div class="prompt-wrap">
+            <textarea id="cadPrompt" class="text" placeholder="An L-bracket, 3 mm thick, 50 × 40 mm legs, two M5 holes 30 mm apart in each leg" spellcheck="true"></textarea>
+            <div class="prompt-tools">
+              <button class="tool" data-surprise="cad" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Surprise me</button>
+              <button class="tool right" data-clear="cadPrompt" type="button">Clear</button>
+            </div>
+          </div>
+          <p class="hint" id="cadPromptHint">Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.</p>
+        </div>
+        <div class="field cad-open">
+          <div class="label"><span>Open a 3D file</span><small>STL, OBJ, 3MF, GLB or STEP</small></div>
+          <button class="tool cad-open-btn" id="cadOpenBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>Open a file from this device</button>
+          <input type="file" id="cadFileInput" accept=".stl,.obj,.3mf,.glb,.step,.stp" hidden>
+          <p class="hint">STL, OBJ, 3MF and GLB only show here and are not saved. A STEP file goes to your computer, which converts it and saves it to your gallery.</p>
+        </div>
+        <div class="field" id="cadSizeField" hidden>
+          <label class="label" for="cadSize"><span>Longest side</span><small>sets its real size</small></label>
+          <div class="cad-size-row"><input id="cadSize" class="cad-size" type="number" min="5" max="2000" step="1" inputmode="decimal" aria-label="Longest side in mm"><div class="seg" id="cadUnits" role="group" aria-label="Unit"></div></div>
+        </div>
+        <div class="field" id="cadParamsField" hidden>
+          <div class="label"><span>Dimensions</span><small>mm · change one and press Rebuild</small></div>
+          <div class="cad-params" id="cadParams"></div>
+        </div>
+        <details class="adv">
+          <summary>Settings <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <div class="adv-body">
+          <div id="cadMeshSettings" hidden>
+          <div class="field">
+            <div class="label"><span>Stop a mesh job after</span><small>a safety cap for a stuck job, not how long it takes; the estimate is under Make</small></div>
+            <div class="seg" id="cadMeshLimits" role="group" aria-label="Stop a mesh job after"></div>
+          </div>
+          <div class="toggles">
+            <label class="toggle"><span><b>Show a picture first</b><small>Your Image model makes a quick picture of the prompt, and the mesh build starts only when you press Use this</small></span><input type="checkbox" id="cadPreviewOn"><span class="switch"></span></label>
+          </div>
+          <p class="hint">To add a mesh model, set it up on your computer and list it in config\mesh-models.json (docs/INSTALL.md, step 6d). None comes with the app.</p>
+          </div>
+          <div id="cadCodeSettings">
+          <div class="field">
+            <div class="label"><span>AI model that writes the parts</span><button class="tool" id="cadAddModel" type="button">Add an AI model</button></div>
+            <select id="cadWriter" class="cad-select" aria-label="AI model that writes the parts"><option value="">Your Chat model</option></select>
+            <p class="hint" id="cadWriterNote"></p>
+          </div>
+          <div class="field">
+            <div class="label"><span>Tries to fix a script that fails</span><small>its error goes back to the model that wrote it</small></div>
+            <div class="seg" id="cadTries" role="group" aria-label="Tries"></div>
+          </div>
+          <div class="field">
+            <div class="label"><span>Time limit for writing each script</span><small>how long your Chat model may take to write or fix one script</small></div>
+            <div class="seg" id="cadWrite" role="group" aria-label="Time limit for writing"></div>
+          </div>
+          <div class="field">
+            <div class="label"><span>Time limit for building</span><small>how long CadQuery may run one finished script; stops one that never ends</small></div>
+            <div class="seg" id="cadLimits" role="group" aria-label="Time limit for building"></div>
+          </div>
+          <div class="toggles">
+            <label class="toggle"><span><b>Think before writing</b><small>Slower: a thinking model can spend several minutes on each try before it writes. Off is usually enough, since errors go back to it</small></span><input type="checkbox" id="cadThink"><span class="switch"></span></label>
+            <label class="toggle"><span><b>Check scripts before they run</b><small>Only CadQuery and math: no files, network or other programs</small></span><input type="checkbox" id="cadCheck"><span class="switch"></span></label>
+          </div>
+          </div>
+          </div>
+        </details>
+        <p class="hint" id="cadFootHint">Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your computer's CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.</p>
+        <div class="note" id="cadNote" hidden></div>
+        <div class="cad-preview" id="cadPreview" hidden>
+          <img id="cadPreviewImg" alt="Quick picture of your prompt" hidden>
+          <div class="cad-preview-body">
+            <b id="cadPreviewTitle">Is this what you mean?</b>
+            <small id="cadPreviewSub"></small>
+            <div class="cad-preview-acts"><button class="btn primary inline" id="cadPreviewUse" type="button">Use this</button><button class="btn" id="cadPreviewRetry" type="button">Try again</button><button class="btn" id="cadPreviewEdit" type="button">Edit prompt</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="go-wrap">
+        <div class="queue" id="queue" aria-label="Queue"></div>
+        <button class="go" id="goBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg>
+          <span id="goLabel">Generate</span><span class="sub" id="goSub"></span>
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <section class="archive" id="archive" aria-label="Gallery">
+    <div class="arch-head">
+      <div>
+        <h2>The <em>gallery</em></h2>
+        <p id="archSub">Everything you make is kept on your computer.</p>
+      </div>
+      <div class="arch-tools">
+        <div class="filters" id="filters" role="group" aria-label="Show"></div>
+        <label class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="search" type="search" placeholder="Search prompts" aria-label="Search prompts">
+        </label>
+        <button type="button" class="sel-btn" id="selBtn" aria-pressed="false">Select</button>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="sel-bar" id="selBar" role="toolbar" aria-label="Selection" hidden>
+      <button type="button" class="sb-x" id="selCancel" aria-label="Stop selecting">Cancel</button>
+      <output class="sb-n" id="selCount" aria-live="polite">0 selected</output>
+      <button type="button" class="sb-all" id="selAll">Select all</button>
+      <button type="button" class="sb-del" id="selDel" disabled>Delete</button>
+    </div>
+    <div class="arch-empty" id="archEmpty" hidden><b>Nothing here yet.</b>Your first creation will land here the moment it's done.</div>
+    <div id="sentinel" style="height:1px"></div>
+  </section>
+
+  <main class="view chat" id="chatView" aria-label="Chat">
+    <aside class="chat-rail" id="chatRail" aria-label="Conversations">
+      <div class="rail-head">
+        <button class="btn" id="newChat" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+        <button class="icon-btn" id="railClose" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="chatSearch" type="search" placeholder="Search chats" aria-label="Search chats">
+      </label>
+      <div class="chat-list" id="chatList"></div>
+    </aside>
+    <div class="rail-scrim" id="railScrim"></div>
+    <section class="chat-main" aria-label="Conversation">
+      <div class="chat-bar">
+        <button class="icon-btn rail-btn" id="railBtn" type="button" aria-label="Show chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+        <div class="chat-title" id="chatTitle">New chat</div>
+        <span class="chip" id="chatModel">Local model</span>
+        <button class="icon-btn vc-btn" id="voiceChatBtn" type="button" title="Voice chat: speak and hear the answer" aria-label="Voice chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg><span>Voice chat</span></button>
+        <button class="icon-btn" id="chatNewBtn" type="button" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/></svg></button>
+        <button class="icon-btn" id="chatSetBtn" type="button" title="Chat settings" aria-label="Chat settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+      </div>
+      <div class="thread" id="thread">
+        <div class="chat-hero" id="chatHero">
+          <span class="eyebrow"><i></i><span id="chatEyebrow">Running on your computer</span></span>
+          <h1>Think it<br><em>through, privately.</em></h1>
+          <p>Ask anything. The model runs on your own GPU, with nothing sent anywhere. Northstar adds no filter; what it will answer depends on the model you pick. Chats are saved on your computer.</p>
+          <div class="ideas" id="chatIdeas"></div>
+          <div class="chat-recent" id="chatRecent"></div>
+        </div>
+        <div class="msgs" id="msgs"></div>
+      </div>
+      <div class="chat-compose">
+        <button class="jump" id="jumpBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg>Latest</button>
+        <div class="inner">
+          <div class="loadbar" data-view="chat" hidden><i class="lb-dot" aria-hidden="true"></i><span class="lb-text" role="status"></span><span class="lb-time" aria-hidden="true"></span><button class="btn sm lb-no" type="button"></button><button class="btn sm solid lb-go" type="button"></button></div>
+          <div class="edit-chip" id="editChip" hidden><span>Editing an earlier message. Sending replaces everything after it.</span><button type="button" id="editCancel">Cancel</button></div>
+          <div class="prompt-wrap chat-box">
+            <div class="attach-row" id="attachRow"></div>
+            <textarea id="chatInput" rows="1" placeholder="Message Northstar…" aria-label="Message"></textarea>
+            <div class="chat-tools">
+              <button class="icon-btn" id="attachBtn" type="button" title="Attach a file" aria-label="Attach a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.2-8.2a3.3 3.3 0 014.7 4.7l-8.2 8.2a1.7 1.7 0 01-2.4-2.4l7.5-7.5"/></svg></button>
+              <button class="pill" id="thinkBtn" type="button" aria-pressed="false" title="Let the model reason before it answers (slower, better on hard questions)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg><span class="pill-t">Think</span></button>
+              <button class="pill" id="searchBtn" type="button" aria-pressed="false" hidden title="Search the web privately before answering (through your computer and Tor)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg><span class="pill-t" id="searchBtnText">Search</span></button>
+              <div class="model-pick" id="modelPick">
+                <button class="pill" id="modelBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelPop" title="Switch the model Chat runs on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg><span id="modelBtnName">Local model</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+                <div class="model-pop" id="modelPop" hidden>
+                  <div class="model-pop-head"><span>Chat model</span><span class="model-pop-note">Picking one reloads the model</span></div>
+                  <div class="model-list" id="modelList" role="listbox" aria-label="Chat models"></div>
+                </div>
+              </div>
+              <div class="ctx" id="ctxWrap" hidden>
+                <button class="ctx-ring" id="ctxMeter" type="button" aria-label="Context usage" aria-expanded="false" aria-controls="ctxPop">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="trk" cx="12" cy="12" r="9"/><circle class="val" id="ctxArc" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="0 100"/></svg>
+                </button>
+                <div class="ctx-pop" id="ctxPop" role="tooltip">
+                  <div class="ctx-head"><span>Context</span><b id="ctxPct">0%</b></div>
+                  <div class="ctx-bar"><i id="ctxBar"></i></div>
+                  <dl>
+                    <div><dt>Used</dt><dd id="ctxUsed">0</dd></div>
+                    <div><dt>Available</dt><dd id="ctxLeft">0</dd></div>
+                    <div><dt>Total</dt><dd id="ctxTotal">0</dd></div>
+                  </dl>
+                  <p id="ctxNote">Counted after each reply.</p>
+                </div>
+              </div>
+              <button class="icon-btn mic-btn" id="micBtn" type="button" title="Speak to type" aria-label="Speak to type" aria-pressed="false" data-state="idle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
+              <button class="send" id="sendBtn" type="button" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg></button>
+            </div>
+          </div>
+          <div class="chat-foot">Runs on your computer's GPU · Enter to send, Shift+Enter for a new line</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <main class="view codev" id="codeView" aria-label="Code">
+    <div class="seg code-pane" id="codePane" role="group" aria-label="Projects or Voice Control"><button type="button" data-pane="projects" aria-pressed="true">Projects</button><button type="button" data-pane="voice" aria-pressed="false">Voice Control</button></div>
+    <section class="vc" id="voiceControl" aria-label="Voice Control">
+      <div class="vc-head"><div><h2>Voice Control</h2><p>Freefall looks at your computer's screen and plans the clicks and typing for a task. The host computer's model does the thinking. For now this tab shows whether everything is ready; running tasks from it comes later.</p></div><button class="icon-btn" id="vcGear" type="button" aria-label="Voice Control settings" title="Settings" aria-expanded="false" aria-controls="vcSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button></div>
+      <div class="vc-settings" id="vcSettings" hidden>
+        <label class="toggle"><span><b>Keep phones and tablets out</b><small>They get a pop-up instead, so nobody starts a run on a screen they can't see</small></span><input type="checkbox" id="vcPhoneCheck" checked><span class="switch"></span></label>
+        <label class="toggle"><span><b>Freefall's model</b><small>A small one that fits on the graphics card answers in about a second. It takes turns with Chat and Code's model</small></span><span class="sel"><select id="vcModel" aria-label="Freefall's model"><option value="">Same as Chat</option></select></span></label>
+        <label class="toggle"><span><b>Think before each step</b><small>Slower. A small model can use up its whole answer on thinking</small></span><input type="checkbox" id="vcThink"><span class="switch"></span></label>
+        <button class="btn sm danger" id="vcKeyOff" type="button" hidden>Remove the key</button>
+      </div>
+      <div class="vc-chips" id="vcChips"></div>
+      <p class="vc-fix" id="vcFix" role="status" hidden></p>
+      <button class="btn sm" id="vcLoad" type="button" hidden>Load now</button>
+      <details class="vc-setup" id="vcSetup"><summary>Setup</summary><ol class="vc-steps" id="vcSteps"></ol></details>
+    </section>
+    <section class="code-hero">
+      <span class="eyebrow"><i></i><span id="codeEyebrow">OpenCode · on your computer</span></span>
+      <h1>Build it<br><em>with an agent.</em></h1>
+      <p>A coding agent that reads, edits and runs your projects on your computer. Plan, build and hand work to sub-agents, all on your own GPU.</p>
+      <div class="code-cta">
+        <button class="go" id="codeNew" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New project</button>
+        <div class="note info" id="codeNote" hidden></div>
+      </div>
+      <div class="loadbar" data-view="code" hidden><i class="lb-dot" aria-hidden="true"></i><span class="lb-text" role="status"></span><span class="lb-time" aria-hidden="true"></span><button class="btn sm lb-no" type="button"></button><button class="btn sm solid lb-go" type="button"></button></div>
+      <div class="code-model" id="codeModelRow" hidden>
+        <label for="codeModel">Coding model</label>
+        <span class="sel"><select id="codeModel"></select></span>
+        <small>Takes effect next time Code loads</small>
+      </div>
+    </section>
+    <div class="sec-head"><h2>Your <em>projects</em></h2><span id="codeRoot">C:\Northstar\Code</span><button class="btn sm" id="codeManage" type="button">Manage</button></div>
+    <div class="proj-grid" id="projGrid"></div>
+    <details class="tips-wrap" id="codeTips"><summary>How it works</summary>
+    <div class="tips">
+      <div class="tip"><b>One folder per project</b>Each project is its own folder in <code id="tipRoot">C:\Northstar\Code</code> on your computer, and the agent can only touch that folder. Start each new piece of work with New project. Its files show up in Artifacts and Preview.</div>
+      <div class="tip"><b>Sign in once</b>The workspace asks you to sign in the first time on each device.</div>
+      <div class="tip"><b>Files and GitHub</b>Drop files or folders on the workspace bar to upload them into the open project, or start a project from a folder or a public GitHub repo. Paste a GitHub link into a chat and the agent can read it too.</div>
+    </div>
+    </details>
+    <section class="code-ws" id="codeWs" aria-label="OpenCode workspace">
+      <div class="ws-bar">
+        <button class="btn" id="wsProjects" type="button" title="All projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>Projects</span></button>
+        <div class="ws-name"><span id="wsName">Workspace</span><button class="icon-btn ws-ren" id="wsRename" type="button" aria-label="Rename this project" title="Rename this project" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/><path d="M13.5 7.5l3 3"/></svg></button></div>
+        <div class="ws-menu-wrap ws-chats">
+          <button class="btn" id="wsChats" type="button" title="Chats in this project" aria-haspopup="menu" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18.5V7a2.5 2.5 0 012.5-2.5h9A2.5 2.5 0 0119 7v6.5a2.5 2.5 0 01-2.5 2.5H9z"/></svg><span id="wsChatName">Chats</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="ws-menu occ-menu" id="wsChatMenu" role="menu" hidden></div>
+        </div>
+        <span class="ws-up" id="wsUpText" hidden></span>
+        <div class="ws-menu-wrap">
+          <button class="btn" id="wsUpload" type="button" title="Upload files into this project (or drop them on this bar)" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/></svg><span>Upload</span></button>
+          <div class="ws-menu" id="wsUpMenu" role="menu" hidden>
+            <div class="ws-menu-head" id="wsUpInto"></div>
+            <button type="button" role="menuitem" data-pick="files">Files…</button>
+            <button type="button" role="menuitem" data-pick="dir" class="dir-only">A folder…</button>
+            <div class="ws-menu-foot">or drop them on this bar · up to 2 GB a file</div>
+          </div>
+        </div>
+        <button class="icon-btn" id="wsReload" type="button" aria-label="Reload workspace" title="Reload workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></button>
+        <a class="icon-btn" id="wsNewTab" href="#" target="_blank" rel="noopener" aria-label="Open workspace in a new tab" title="Open in a new tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4"/></svg></a>
+      </div>
+      <div class="ws-tabs" id="wsTabs" role="tablist" aria-label="Workspace views">
+        <button type="button" role="tab" data-tab="ws" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Workspace</button>
+        <button type="button" role="tab" data-tab="art" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7a2 2 0 00-2 2v13a2 2 0 002 2h10a2 2 0 002-2V8.5z"/><path d="M14 3.5v5h5M9 13h6M9 16.5h4"/></svg>Artifacts<span class="ct" id="wsArtCount"></span></button>
+        <button type="button" role="tab" data-tab="prev" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></svg>Preview</button>
+        <button type="button" role="tab" data-tab="set" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
+      </div>
+      <div class="loadbar" data-view="code" hidden><i class="lb-dot" aria-hidden="true"></i><span class="lb-text" role="status"></span><span class="lb-time" aria-hidden="true"></span><button class="btn sm lb-no" type="button"></button><button class="btn sm solid lb-go" type="button"></button></div>
+      <div class="ws-progress" id="wsProgress" hidden><i></i></div>
+      <div class="ws-drop" id="wsDrop" hidden><span>Drop to upload into <b id="wsDropInto"></b></span></div>
+      <div class="ws-stage" id="wsStage">
+        <div class="ws-load" id="wsLoad" hidden>
+          <canvas class="ws-load-sky" id="wsLoadSky" aria-hidden="true"></canvas>
+          <div class="ws-load-card">
+            <span class="ws-load-glow" aria-hidden="true"></span>
+            <span class="mark ws-load-mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span>
+            <b class="ws-load-title" id="wsLoadTitle">Opening your workspace</b>
+            <div class="ws-load-bar" id="wsLoadBar" role="progressbar" aria-label="Loading the workspace" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+            <small class="ws-load-text" id="wsLoadText">Connecting to your computer</small>
+          </div>
+        </div>
+        <section class="ws-pane art" id="wsArt" role="tabpanel" aria-label="Artifacts" hidden>
+          <div class="pane-head">
+            <div class="pane-title"><b id="artTitle">Artifacts</b><small id="artMeta"></small></div>
+            <button class="btn" id="artZip" type="button" title="Download this project as a zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Download all</span></button>
+            <button class="icon-btn" id="artRefresh" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></button>
+          </div>
+          <div class="art-list" id="artList"></div>
+        </section>
+        <section class="ws-pane prev" id="wsPrev" role="tabpanel" aria-label="Preview" hidden>
+          <div class="pane-head">
+            <span class="sel prev-sel"><select id="prevFile" aria-label="File to preview"></select></span>
+            <button class="icon-btn" id="prevReload" type="button" aria-label="Reload preview" title="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></button>
+            <button class="icon-btn" id="prevEdit" type="button" aria-label="Edit this file" title="Edit this file" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/><path d="M13.5 7.5l3 3"/></svg></button>
+            <a class="icon-btn" id="prevOpen" href="#" target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4"/></svg></a>
+            <a class="icon-btn" id="prevDl" href="#" aria-label="Download this file" title="Download this file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg></a>
+          </div>
+          <div class="prev-body" id="prevBody"></div>
+        </section>
+        <section class="ws-pane set" id="wsSet" role="tabpanel" aria-label="Settings" hidden>
+          <div class="pane-head">
+            <div class="pane-title"><b>Code settings</b><small id="setMeta"></small></div>
+            <button class="icon-btn" id="setRefresh" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg></button>
+          </div>
+          <details class="set-agent" id="setAgent" open>
+            <summary><b>What the agent may do</b><small>every project</small></summary>
+            <div class="toggles">
+              <label class="toggle"><span><b>Web search</b><small>Look things up online (OpenCode's built-in search, no key needed)</small></span><input type="checkbox" id="agWebsearch"><span class="switch"></span></label>
+              <label class="toggle"><span><b>Read web pages</b><small>Open links and docs you paste, including GitHub files</small></span><input type="checkbox" id="agWebfetch"><span class="switch"></span></label>
+              <div class="ag-row"><label class="toggle"><span><b>GitHub add-on</b><small id="agGithubNote">Read repos, files, issues and PRs without cloning. Read-only.</small></span><input type="checkbox" id="agGithub"><span class="switch"></span></label><button class="icon-btn ag-rm ag-key" id="agGithubKey" type="button" title="Change or remove the token" aria-label="Change or remove the GitHub token" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M14 9l2 2"/></svg></button></div>
+              <label class="toggle"><span><b>Studio jobs</b><small>Make images, speech and music. The GPU switches to Studio while a job runs, then the agent carries on. Applies at once.</small></span><input type="checkbox" id="agStudio"><span class="switch"></span></label>
+              <div class="ps-box" id="agSearchBox" hidden></div>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>What the agent knows</b><small>Added to every chat and stays on this computer. Longer text makes replies start a little slower.</small></span></div>
+              <div class="toggles">
+                <label class="toggle"><span><b>Work habits</b><small>Read before changing, check its work, say plainly what it didn't check.</small></span><input type="checkbox" id="agHabits"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Split big jobs</b><small>A job with several parts gets a plan file, and each part its own helper chat with a fresh memory. Slower to start, but long jobs don't lose their place.</small></span><input type="checkbox" id="agBigJobs"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Loop breaker</b><small>Steps in when the agent keeps reading the same code without changing anything, then stops it and tells you.</small></span><input type="checkbox" id="agLoop"><span class="switch"></span></label>
+                <div class="ag-loop" id="agLoopLimits">
+                  <label><span>Reads of the same code before it steps in</span><input class="text-input" type="number" id="agLoopReads" inputmode="numeric" min="1" max="99" step="1"></label>
+                  <label><span>Chat compactions without a change before it stops the run</span><input class="text-input" type="number" id="agLoopCompactions" inputmode="numeric" min="1" max="99" step="1"></label>
+                </div>
+                <label class="toggle"><span><b>Up-to-date summaries</b><small>When a chat fills the model's memory, it is summarized right then, so it keeps up with the latest work. Pauses the chat for about a minute each time. Off: written early, with no pause, but it can miss recent work.</small></span><input type="checkbox" id="agFresh"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Tell it about this computer</b><small>Its own model and context size, the GPU, RAM and Windows version.</small></span><input type="checkbox" id="agAboutPc"><span class="switch"></span></label>
+                <label class="toggle"><span><b>Search earlier chats</b><small>The agent can look up what was tried and decided in your earlier Code chats, in every project. Off: each chat starts with only its memory notes.</small></span><input type="checkbox" id="agPastChats"><span class="switch"></span></label>
+              </div>
+              <div id="agMemBox">
+                <div class="toggles">
+                  <label class="toggle"><span><b>Use memory</b><small id="agMemNote">Shared with Chat.</small></span><input type="checkbox" id="agMem"><span class="switch"></span></label>
+                  <label class="toggle"><span><b>Save memories automatically</b><small>The agent saves preferences and decisions worth keeping by itself. A web page could get it to save something too: check the notes now and then.</small></span><input type="checkbox" id="agMemAuto"><span class="switch"></span></label>
+                </div>
+                <button class="btn mem-open" id="agMemOpen" type="button">Open memory</button>
+              </div>
+              <div class="ag-addons-head"><span><b>Your profile</b><small>Your own words for the agent: who you are, how you like answers, rules to follow. Used from its next message.</small></span></div>
+              <textarea class="text-input ag-profile" id="agProfile" rows="6" maxlength="20000" aria-label="Your profile for the agent" placeholder="For example: I'm new to coding, so explain things simply. Keep answers short. Ask before deleting anything."></textarea>
+              <div class="ag-profile-row"><small id="agProfileNote"></small><button class="btn" id="agProfileSave" type="button" disabled>Save profile</button></div>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>Add-ons</b><small>Extra tools from outside services (MCP). Each one connects to the internet.</small></span><button class="btn" id="agAdd" type="button">Add</button></div>
+              <div class="toggles" id="agMcp"></div>
+              <div class="ag-loop"><label><span>Show an add-on's tools to the model when they take up to this much of its context, in %. A bigger one still works, but the model has to search for its tools.</span><input class="text-input" type="number" id="agMcpShare" inputmode="numeric" min="0" max="100" step="1"></label></div>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>Skills</b><small>Instructions the agent loads only when a task needs them. Built-ins come with Northstar; yours stay on this computer and are never in git.</small></span><button class="btn" id="agSkillNew" type="button">New</button></div>
+              <div class="toggles" id="agSkills"></div>
+              <div class="skill-edit" id="agSkillEdit" hidden>
+                <input class="text-input" id="agSkillName" type="text" placeholder="Skill name, e.g. my-deploy" autocomplete="off" spellcheck="false" maxlength="60" aria-label="Skill name">
+                <textarea class="text-input" id="agSkillText" rows="8" placeholder="What the skill is and when to use it, then the steps. The agent reads it only when a task matches." aria-label="Skill instructions"></textarea>
+                <div class="ag-profile-row"><small id="agSkillNote"></small><button class="btn" id="agSkillSave" type="button" disabled>Save skill</button><button class="btn" id="agSkillCancel" type="button">Cancel</button></div>
+              </div>
+            </div>
+            <div class="ag-addons">
+              <div class="ag-addons-head"><span><b>Advanced</b><small>Safety switches. The red ones are dangerous: read what they do first.</small></span></div>
+              <div class="toggles">
+                <label class="toggle"><span><b>Explain every shell command</b><small>Asks the agent to say in plain words what a command does before it runs. A command that comes without them is not blocked. Recommended.</small></span><input type="checkbox" id="agExplain"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b id="agNoFenceTitle">Let file tools work outside the project</b><small id="agNoFenceNote">Dangerous. The agent's file tools can read and edit files anywhere on this computer. Off keeps the file tools in the project folder, but a shell command you approve can still reach other folders: read each one first.</small></span><input type="checkbox" id="agNoFence"><span class="switch"></span></label>
+                <label class="toggle danger" id="agAdminRow" hidden><span><b>Give the agent administrator rights</b><small id="agAdminNote">Most dangerous. With the switch above on, the agent runs with your administrator rights: it can change Windows settings, install programs and edit system folders.</small></span><input type="checkbox" id="agAdmin"><span class="switch"></span></label>
+                <label class="toggle danger" id="agFetchFreeRow"><span><b>Open web pages without asking</b><small>Dangerous. The agent opens pages and links without your OK. A page can carry instructions that trick it, and the address it opens can carry what it read to that site.</small></span><input type="checkbox" id="agFetchFree"><span class="switch"></span></label>
+                <label class="toggle danger"><span><b>Approve all shell commands automatically</b><small>Dangerous. Commands run without your OK and can read, change or delete files anywhere on this computer, not only in the project.</small></span><input type="checkbox" id="agBash"><span class="switch"></span></label>
+              </div>
+              <p class="ag-wall" id="agWall"></p>
+              <div class="ag-folders" id="agFoldersBox" hidden>
+                <div class="ag-addons-head"><span><b>Extra folders</b><small>Folders outside Code the agent may use. Windows enforces this list.</small></span></div>
+                <div class="toggles" id="agFolders"></div>
+                <div class="mem-add"><input class="text-input" id="agFolderNew" type="text" placeholder="Folder on your computer, e.g. D:\Photos" autocomplete="off" spellcheck="false"><button class="btn inline" id="agFolderAdd" type="button">Add</button></div>
+              </div>
+            </div>
+            <div class="set-apply" id="agApplyRow" hidden><span id="agApplyText">Saved. Restart the workspace to use it now (a reply in progress stops).</span><button class="btn" id="agApply" type="button">Restart workspace</button></div>
+          </details>
+          <details class="set-agent" id="setLook">
+            <summary><b>Look</b><small>this device only</small></summary>
+            <div class="toggles">
+              <label class="toggle"><span><b>Loading animation</b><small>A moving starfield while the workspace opens. Off keeps only the progress bar.</small></span><input type="checkbox" id="setLoadAnim"><span class="switch"></span></label>
+            </div>
+          </details>
+          <div class="set-bar">
+            <label class="chk"><input type="checkbox" id="setAll"><span>Select all</span></label>
+            <span class="set-sel" id="setSel">None selected</span>
+            <a class="btn" id="setZip" href="#" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Download</span></a>
+            <button class="btn danger" id="setDel" type="button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2"/></svg><span>Delete</span></button>
+          </div>
+          <div class="set-confirm" id="setConfirm" hidden>
+            <span id="setConfirmText"></span>
+            <button class="btn" id="setNo" type="button">Cancel</button>
+            <button class="btn danger solid" id="setYes" type="button">Delete for good</button>
+          </div>
+          <div class="set-list" id="setList"></div>
+        </section>
+        <div class="ws-auth" id="wsAuth" hidden>
+          <form class="card" id="wsAuthForm" aria-labelledby="wsAuthTitle" autocomplete="on">
+            <h3 id="wsAuthTitle">Sign in</h3>
+            <p>Sign in to the workspace</p>
+            <label class="ws-field"><span>Username</span><input id="wsUser" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+            <label class="ws-field"><span>Password</span><input id="wsPass" name="password" type="password" autocomplete="current-password" required></label>
+            <div class="ws-auth-err" id="wsAuthErr" role="alert" hidden></div>
+            <button class="go" id="wsSignIn" type="submit">Sign in</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+<div class="boot" id="boot" role="dialog" aria-modal="true" aria-labelledby="bootTitle">
+  <div class="boot-card">
+    <div class="orb"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></div>
+    <span class="eyebrow"><i></i><span>Offline</span></span>
+    <h2 id="bootTitle">Can't reach <em>your computer.</em></h2>
+    <p>Check that your computer is on and that Tailscale is connected on this device.</p>
+    <div class="row"><button class="btn" id="bootBack" type="button">Back to Studio</button></div>
+  </div>
+</div>
+
+  <footer class="foot">
+    <span><span data-brand>Northstar</span> Studio · everything runs on your own computer</span>
+    <span>Saved on your computer in <code>C:\Northstar\Studio</code></span>
+  </footer>
+</div>
+
+<div class="welcome" id="welcome" role="dialog" aria-modal="true" aria-labelledby="wcTitle" hidden></div>
+
+<dialog class="lb" id="lb" aria-label="Viewer">
+  <div class="lb-view" id="lbView">
+    <img id="lbImg" alt="">
+    <video id="lbVid" playsinline controls loop preload="metadata" hidden></video>
+    <div id="lbAudio" hidden></div>
+    <div class="lb-cad" id="lbCad" hidden></div>
+    <button class="lb-nav prev" id="lbPrev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="lb-nav next" id="lbNext" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+  <div class="lb-side">
+    <div class="lb-top">
+      <span class="count" id="lbCount"></span>
+      <button class="icon-btn" id="lbClose" aria-label="Close viewer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <p class="lb-prompt" id="lbPrompt"></p>
+    <p class="lb-section lb-lyrics" id="lbLyricsHead" hidden>Lyrics</p>
+    <pre class="lyrics lb-lyrics" id="lbLyrics" hidden></pre>
+    <dl class="specs" id="lbSpecs"></dl>
+    <div class="lb-actions" id="lbActions"></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="picker" aria-label="Choose an image">
+  <div class="sheet-head"><h3>Choose <em>an image</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body"><div class="pick-grid" id="pickGrid"></div></div>
+</dialog>
+
+<!-- Talk: push-to-talk voice chat in the open Chat (talk.js) -->
+<div class="talk" id="talkView" role="dialog" aria-modal="true" aria-label="Voice chat" hidden>
+  <div class="talk-top">
+    <select id="talkVoice" aria-label="Voice"><option value="">Built-in voice</option></select>
+    <button class="icon-btn" id="talkClose" type="button" title="Close Voice chat" aria-label="Close Voice chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="talk-cap"><p class="you" id="talkYou"></p><p class="bot" id="talkBot"></p></div>
+  <button class="talk-orb" id="talkOrb" type="button" aria-label="Hold to talk" data-state="idle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
+  <div class="talk-state" id="talkState" aria-live="polite">Hold to talk</div>
+  <div class="talk-fb" id="talkFb" aria-live="polite" hidden></div>
+  <div class="talk-note">The turn is saved in this chat. Earbuds keep the answer out of the microphone.</div>
+</div>
+<dialog class="sheet" id="voiceSheet" aria-label="Add a voice">
+  <div class="sheet-head"><h3>Add <em>a voice</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <div class="field">
+      <label class="label" for="vName"><span>Name</span></label>
+      <input class="text-input" id="vName" maxlength="40" placeholder="e.g. Narrator, Me, Grandpa" autocomplete="off">
+    </div>
+    <div class="field vscript">
+      <label class="toggle"><span><b>Read-aloud script</b><small>Read it while you record: it covers the sounds of English and of your accent</small></span><input type="checkbox" id="vScriptOn" checked><span class="switch"></span></label>
+      <div class="vscript-box" id="vScriptBox">
+        <div class="label"><label for="vScript">Read this aloud</label><span id="vScriptName"></span></div>
+        <textarea id="vScript" class="vscript-text" maxlength="2000" spellcheck="true" aria-label="Passage to read aloud"></textarea>
+        <div class="vscript-tools">
+          <button class="tool" id="vScriptNext" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0113.7-5.7L20 8.6M20 4v4.6h-4.6M20 12a8 8 0 01-13.7 5.7L4 15.4M4 20v-4.6h4.6"/></svg>Another passage</button>
+          <button class="tool right" id="vScriptReset" type="button" hidden>Undo my edits</button>
+        </div>
+        <p class="hint">Read at your normal pace in your normal voice, like talking to a friend (about 15 seconds). You can edit or replace the text.</p>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label"><span>Sample</span><small id="vSampleNote">over 5 s, one speaker, no music</small></div>
+      <div class="rec" id="vRec"><span class="rec-dot"></span><span class="rec-time" id="vRecTime">No sample yet</span>
+        <button class="tool" id="vRecBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><span>Record</span></button>
+        <button class="tool" id="vUpBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/></svg>Upload</button>
+      </div>
+      <audio id="vPreview" controls hidden></audio>
+      <input type="file" id="vFile" accept="audio/*" hidden>
+    </div>
+    <div class="note info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v.5M12 11v5"/></svg><span>Only clone voices you have permission to use. Chatterbox adds an inaudible watermark to everything it generates.</span></div>
+    <div class="sheet-actions"><button class="btn" data-close type="button">Cancel</button><button class="btn primary inline" id="vSave" type="button" disabled>Save voice</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="chatSheet" aria-label="Chat settings">
+  <div class="sheet-head"><h3>Chat <em>settings</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" style="display:flex;flex-direction:column;gap:18px">
+    <div class="field"><div class="label"><span>Persona</span></div><div class="seg" id="presetSeg"></div><p class="preset-note" id="presetNote"></p></div>
+    <div class="field"><div class="label"><span>System prompt</span><small>this chat</small></div><textarea class="sys" id="sysPrompt" placeholder="Optional instructions the model follows for this whole chat."></textarea></div>
+    <div class="field"><div class="label"><span>Creativity</span><span id="tempVal">0.7</span></div><input type="range" id="tempRange" min="0" max="1.5" step="0.05" value="0.7"><p class="hint">0.7 is the default. Lower stays close to your prompt; higher is more playful and unpredictable.</p></div>
+    <div class="field"><div class="label"><span>Attachments</span><span>every chat</span></div>
+      <div class="att-set"><label>Video frames sent<input class="text-input" type="number" id="attFrames" min="2" max="16" step="1" inputmode="numeric"></label><label>Longest audio, in seconds<input class="text-input" type="number" id="attAudio" min="10" max="600" step="10" inputmode="numeric"></label></div>
+      <p class="hint">Text, code and PDFs go to any model as text. A video goes as pictures taken across the clip, only to a model that can see; more frames show more and use more of its context. Audio goes only to a model that can hear.</p></div>
+    <div class="field"><div class="label"><span>Web search</span><span>Chat and Code</span></div><div class="ps-box" id="chatSearchBox" hidden></div></div>
+    <div class="field mem"><div class="label"><span>Memory</span><span id="memSummary">every chat</span></div>
+      <button class="btn mem-open" id="memOpen" type="button">Open memory</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="projSheet" aria-label="New project">
+  <div class="sheet-head"><h3>New <em>project</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px">
+    <div class="seg" id="projKind" role="group" aria-label="Start from">
+      <button type="button" data-kind="empty" aria-pressed="true">Empty</button>
+      <button type="button" data-kind="files" aria-pressed="false">Files or folder</button>
+      <button type="button" data-kind="github" aria-pressed="false">GitHub</button>
+    </div>
+    <div class="field" id="projGhField" hidden><div class="label"><span>Repository</span><small>public repos</small></div>
+      <input class="text-input" id="projGh" type="text" placeholder="owner/repo or https://github.com/owner/repo" autocomplete="off" spellcheck="false" inputmode="url"></div>
+    <div class="field" id="projFilesField" hidden><div class="label"><span>Start from</span><span id="projFilesInfo">nothing chosen</span></div>
+      <div class="proj-pick"><button class="btn" type="button" data-pick="files">Choose files</button><button class="btn dir-only" type="button" data-pick="dir">Choose a folder</button></div></div>
+    <div class="field"><div class="label"><span>Name</span><span id="projPath"></span></div>
+      <input class="text-input" id="projName" type="text" maxlength="60" placeholder="my-app" autocomplete="off" spellcheck="false"></div>
+    <div class="note" id="projErr" hidden></div>
+    <button class="go" id="projCreate" type="button" disabled style="height:48px;margin:0">Create project</button>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="mcpSheet" aria-label="Add an add-on">
+  <div class="sheet-head"><h3>Add <em>an add-on</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <div class="mcp-cat" id="mcpCat"></div>
+    <div class="field mcp-own"><div class="label"><span>Your own add-on</span><small>any MCP server</small></div>
+      <div class="seg" id="mcpKind" role="group" aria-label="Where it runs">
+        <button type="button" data-kind="remote" aria-pressed="true">Server address</button>
+        <button type="button" data-kind="local" aria-pressed="false">Program on this computer</button>
+      </div>
+      <input class="text-input" id="mcpName" type="text" maxlength="40" placeholder="Name, e.g. my-docs" autocomplete="off" spellcheck="false" autocapitalize="none">
+      <input class="text-input" id="mcpUrl" type="url" placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="url">
+      <input class="text-input" id="mcpCmd" type="text" placeholder="Command, e.g. npx -y some-mcp-server" autocomplete="off" spellcheck="false" autocapitalize="none" hidden>
+      <input class="text-input" id="mcpKeyEnv" type="text" maxlength="64" placeholder="Key variable it reads (optional), e.g. MY_API_KEY" autocomplete="off" spellcheck="false" autocapitalize="characters" hidden>
+      <input class="text-input" id="mcpKey" type="password" placeholder="Key or token (optional)" autocomplete="off" spellcheck="false">
+      <p class="preset-note" id="mcpNote">Its tools ask you before each use. A key is saved on your computer (secrets folder) and never shown again. Servers that need a browser sign-in aren't supported yet.</p></div>
+    <div class="note" id="mcpErr" hidden></div>
+    <button class="btn primary inline" id="mcpAddOwn" type="button" disabled>Add this add-on</button>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="keySheet" aria-labelledby="keyTitle">
+  <div class="sheet-head"><h3 id="keyTitle">Key</h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px">
+    <p class="preset-note" id="keyHow"></p>
+    <input class="text-input" id="keyVal" type="password" placeholder="Paste the key or token" autocomplete="off" spellcheck="false" autocapitalize="none">
+    <p class="preset-note">Saved on your computer in the secrets folder, readable only by you. Northstar never shows it again or puts it in a settings file.</p>
+    <div class="note" id="keyErr" hidden></div>
+    <div class="sheet-actions"><button class="btn" id="keyRemove" type="button" hidden>Remove key</button><button class="btn primary inline" id="keySave" type="button" disabled>Save key</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="searchSheet" aria-labelledby="searchTitle">
+  <div class="sheet-head"><h3 id="searchTitle">Search <em>privately?</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px">
+    <p class="preset-note">These words go to search engines through your computer and Tor (or the route you picked). They see the words, not who sent them, so leave out names and personal details.</p>
+    <input class="text-input" id="searchQ" type="text" maxlength="400" autocomplete="off" aria-label="Search words">
+    <p class="preset-note" id="searchPagesNote"></p>
+    <div class="sheet-actions"><button class="btn" id="searchSkip" type="button">Don't search</button><button class="btn primary inline" id="searchGo" type="button">Search</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="privSheet" aria-labelledby="privTitle">
+  <div class="sheet-head"><h3 id="privTitle">Leave <em>private mode?</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="priv-lead">By enabling this feature, you're removing yourself from a private environment and could expose local data.</p>
+    <p class="priv-what" id="privWhat"></p>
+    <ul class="priv-list">
+      <li>The agent decides what to send, and it can include your code, file contents or what you type.</li>
+      <li>Pages and add-ons can contain hidden instructions. The agent is told to ignore them, but it isn't perfect.</li>
+      <li>You can turn it off again here at any time.</li>
+    </ul>
+    <div class="sheet-actions"><button class="btn" id="privNo" type="button">Keep it private</button><button class="btn primary inline" id="privYes" type="button">Turn it on</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="vcPhone" aria-labelledby="vcPhoneTitle">
+  <div class="sheet-head"><h3 id="vcPhoneTitle">Voice Control</h3></div>
+  <div class="sheet-body">
+    <p class="priv-lead">Voice Control isn't supported on mobile. Open <span data-brand>Northstar</span> on a computer to use it.</p>
+    <div class="sheet-actions"><button class="btn primary inline" id="vcPhoneOk" type="button">OK</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="dangerSheet" aria-labelledby="dangerTitle">
+  <div class="sheet-head"><h3 id="dangerTitle"></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="priv-lead" id="dangerLead"></p>
+    <ul class="priv-list" id="dangerList"></ul>
+    <div class="sheet-actions"><button class="btn" id="dangerNo" type="button">Keep it safe</button><button class="btn danger solid" id="dangerYes" type="button">Turn it on</button></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="notifySheet" aria-label="Phone pings">
+  <div class="sheet-head"><h3>Phone <em>pings</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body nt" id="ntBody">
+    <label class="toggle"><span><b>Phone pings</b><small>A ping when something finishes or Code needs you, through the free ntfy app. Approvals still happen here, in the page.</small></span><input type="checkbox" id="ntOn"><span class="switch"></span></label>
+    <div id="ntSetup" hidden>
+      <div class="field"><div class="label"><span>Set up your phone</span></div>
+        <ol class="nt-steps">
+          <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">iPhone</a> or <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Android</a>.</li>
+          <li>Scan this code with your phone's camera and open it in ntfy (<a id="ntLink" href="#">on this phone, tap here</a>).<div class="wc-qr nt-qr" id="ntQr"></div>Or in ntfy, tap <b>+</b> and subscribe to this topic:<div class="nt-topic"><code id="ntTopic"></code><button class="btn inline" id="ntCopy" type="button">Copy</button><button class="btn inline" id="ntNew" type="button">New topic</button></div><small id="ntSrvNote" hidden></small></li>
+          <li><button class="btn inline" id="ntTest" type="button">Send a test ping</button> <small id="ntTestNote"></small></li>
+        </ol>
+        <small class="nt-note">Anyone who knows the topic can read your pings, so it's long and random. Keep it to yourself.</small>
+        <small class="nt-err" id="ntErr"></small>
+      </div>
+      <div class="field"><div class="label"><span>Ping me when</span></div><div class="toggles" id="ntTypes"></div></div>
+      <div class="field"><div class="label"><span>Privacy and quiet</span></div>
+        <div class="toggles">
+          <label class="toggle"><span><b>Include details</b><small>Prompts, project names and the agent's words. ntfy's server sees what's sent; off sends only what happened.</small></span><input type="checkbox" id="ntDetails"><span class="switch"></span></label>
+          <label class="toggle"><span><b>Quiet hours</b><small>Pings still arrive, without sound.</small></span><input type="checkbox" id="ntQuiet"><span class="switch"></span></label>
+        </div>
+        <div class="nt-times" id="ntQuietTimes" hidden><label>From <input class="text-input" type="time" id="ntFrom"></label><label>to <input class="text-input" type="time" id="ntTo"></label></div>
+      </div>
+      <div class="field"><div class="label"><span>Coming up</span><small>running now</small></div><div class="mem-list" id="ntComing"></div></div>
+      <div class="field"><div class="label"><span>Advanced</span></div>
+        <label class="nt-server">ntfy server <input class="text-input" id="ntServer" type="url" placeholder="https://ntfy.sh" autocomplete="off"></label>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="modelsSheet" aria-label="Models and files">
+  <div class="sheet-head"><h3>Models <em>&amp; files</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body md-body">
+    <!-- Order: what you use most first (the models in use and how to change them), adding models, then what's on the
+         disk, then the rare and risky things (setup, uninstall). models.js fills each list. -->
+    <section id="mdLlmEngSec"><h4>Chat &amp; Code</h4><div id="mdLlmEngine" class="md-engine"></div><b class="md-sub">Models</b><div id="mdLlm" class="md-list"></div></section>
+    <section><h4>Image &amp; video models</h4><button type="button" class="btn" id="mdFindImage">Find an image or video model for this computer</button><div id="mdImage" class="md-list"></div></section>
+    <section id="mdEngSec" hidden><h4>Voice, music &amp; Clip models</h4><div id="mdEngines" class="md-list"></div></section>
+    <section class="md-add"><h4>Add a model</h4>
+      <!-- Order of operations: what it's for, what's downloading now, the suggestions that fit, then a link, then a file. -->
+      <div class="seg" id="mdKind" role="group" aria-label="What it's for"><button type="button" data-kind="llm" aria-pressed="true">Chat &amp; Code</button><button type="button" data-kind="image" aria-pressed="false">Image &amp; video</button></div>
+      <div id="mdDownloads" class="md-list"></div>
+      <details class="md-fitbox" id="mdFitBox"><summary>Suggested for this computer</summary><div id="mdFit"></div></details>
+      <b class="md-sub">From a download link</b>
+      <label class="md-field" id="mdFolderRow" hidden>Folder <select id="mdFolder" class="text-input"></select></label>
+      <div class="md-field md-url"><input id="mdUrl" class="text-input" type="url" placeholder="https://huggingface.co/…/resolve/main/model.gguf" aria-label="Download link"><button class="btn primary" id="mdGo" type="button" disabled>Download</button></div>
+      <small class="md-note" id="mdHfBrowse"><a href="https://huggingface.co/models?library=gguf&amp;sort=trending" target="_blank" rel="noopener noreferrer">Browse GGUF models on Hugging Face</a>, open one's Files tab and paste a .gguf file's link above.</small>
+      <small class="md-note" id="mdHfNote" hidden>Gated Hugging Face models need a token in secrets\huggingface-token.txt on your computer.</small>
+      <div class="md-field"><button class="btn" id="mdUpload" type="button">Upload a file from this device</button><input id="mdFile" type="file" hidden></div>
+      <div class="md-row md-dl" id="mdUpRow" hidden><div class="md-t"><small id="mdUpInfo"></small><div class="md-bar"><i id="mdUpBar"></i></div></div><button class="btn" id="mdUpCancel" type="button">Cancel</button></div>
+    </section>
+    <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
+    <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
+      <div class="md-end"><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button><span class="md-version" id="mdVersion"></span></div>
+      <small class="md-note">Setup shows this computer's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
+    </section>
+  </div>
+</dialog>
+
+<dialog class="sheet priv-sheet" id="uninstallSheet" aria-labelledby="unTitle">
+  <div class="sheet-head"><h3 id="unTitle">Uninstall <em>Northstar</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body md-body">
+    <p class="priv-lead" id="unLead">Checking what would be removed…</p>
+    <pre class="un-plan" id="unPlan" hidden></pre>
+    <div class="un-cmd" id="unCmdRow" hidden><code id="unCmd"></code><button class="btn inline" id="unCopy" type="button">Copy</button></div>
+    <div class="un-do" id="unDo" hidden>
+      <label class="toggle"><span><b>Also delete my files</b><small>Your Studio creations, chats, Code projects and models, for good. Off keeps them.</small></span><input type="checkbox" id="unDelete"><span class="switch"></span></label>
+      <input class="text-input" id="unConfirm" type="text" placeholder="Type REMOVE to confirm" autocomplete="off" spellcheck="false" aria-label="Type REMOVE to confirm">
+      <div class="sheet-actions"><button class="btn" id="unNo" type="button">Keep Northstar</button><button class="btn danger solid" id="unYes" type="button" disabled>Uninstall</button></div>
+    </div>
+  </div>
+</dialog>
+<dialog class="sheet" id="costSheet" aria-label="Power and cost">
+  <div class="sheet-head"><h3>Power <em>&amp; cost</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body" id="costBody">
+    <div class="cost-live" id="costLive" data-state="off" role="status" aria-live="polite"><i></i><div><b id="costLiveHead">Checking…</b><small id="costLiveSub"></small></div><span>Right now</span></div>
+    <div class="seg" id="costRange" role="group" aria-label="Period">
+      <button type="button" data-r="today" aria-pressed="true">Today</button><button type="button" data-r="week" aria-pressed="false">7 days</button><button type="button" data-r="month" aria-pressed="false">Month</button><button type="button" data-r="all" aria-pressed="false">All time</button>
+    </div>
+    <div id="costSummary">
+      <div class="cost-hero">
+        <div><div class="big" id="costBig">–</div></div>
+        <div class="cost-now"><b id="costWatts">– W</b><span>at the wall now</span></div>
+        <div class="sub" id="costSub"></div>
+      </div>
+    </div>
+    <div class="cost-split" id="costSplit" aria-hidden="true"></div>
+    <ul class="cost-legend" id="costLegend"></ul>
+    <div class="cost-stats" id="costStats"></div>
+    <div class="cost-foot"><button class="btn primary inline" id="costDetailsBtn" type="button">Details</button></div>
+    <details class="cost-rate" id="costRate">
+      <summary><span>Rate · <span id="costUtil">Your utility</span></span><b id="costRateVal">–</b></summary>
+      <div class="in">
+        <div class="grid">
+          <label>Price ¢/kWh<input id="ratePrice" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" id="rateSave" type="button">Save</button>
+        </div>
+        <div class="seg" id="costCount" role="group" aria-label="What to count">
+          <button type="button" data-c="work" aria-pressed="true">Only <span data-brand>Northstar</span>'s work</button><button type="button" data-c="all" aria-pressed="false">All the time it runs</button>
+        </div>
+        <label class="toggle"><span><b>Track electricity cost</b><small>Off stops measuring and hides this button. Turn it back on in Manage &gt; Run setup again.</small></span><input type="checkbox" id="costOn" checked><span class="switch"></span></label>
+        <p id="rateNote"></p>
+        <p id="powerNote"></p>
+      </div>
+    </details>
+  </div>
+  <div class="sheet-body" id="costDetail" hidden>
+    <button class="btn cost-back" id="costBack" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+    <div class="seg" id="costTab" role="group" aria-label="Show">
+      <button type="button" data-t="studio" aria-pressed="true">Studio</button><button type="button" data-t="chats" aria-pressed="false">Chats</button><button type="button" data-t="other" aria-pressed="false">Other</button>
+    </div>
+    <ul class="cost-rows" id="costRows"></ul>
+  </div>
+</dialog>
+<!-- Memory (chat.js Mem): notes Chat and Code are given, grouped by topic. Opened from Chat settings and Code settings.
+     Last of the sheets on purpose: toast() shows in the last open dialog, so Undo lands here, not in the sheet under it. -->
+<dialog class="sheet mem-sheet" id="memSheet" aria-label="Memory">
+  <div class="sheet-head"><h3>Your <em>memory</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sheet-body mem-body">
+    <div class="toggles">
+      <label class="toggle"><span><b>Use memory</b><small>Notes here are given to the model in every chat, and to Northstar Code. Kept on your computer.</small></span><input type="checkbox" id="memOn" checked><span class="switch"></span></label>
+      <label class="toggle"><span><b>Save automatically</b><small>The model saves things worth keeping by itself, and files each under a topic.</small></span><input type="checkbox" id="memAuto" checked><span class="switch"></span></label>
+    </div>
+    <p class="mem-off" id="memOff" hidden></p>
+    <div class="mem-main" id="memMain">
+      <div class="mem-tools"><input class="text-input" id="memSearch" type="search" placeholder="Search your notes" autocomplete="off" aria-label="Search your notes"><span class="mem-count" id="memCount"></span></div>
+      <div class="mem-add"><input class="text-input" id="memNew" type="text" maxlength="1000" placeholder="Add something to remember" autocomplete="off"><select class="text-input" id="memNewTopic" aria-label="Topic"></select><button class="btn inline" id="memAddBtn" type="button">Add</button></div>
+      <div class="mem-list" id="memList"></div>
+      <button class="btn danger mem-clear" id="memClear" type="button" hidden>Clear all</button>
+    </div>
+  </div>
+</dialog>
+<input type="file" id="upFiles" multiple hidden>
+<input type="file" id="upDir" multiple webkitdirectory hidden>
+<input type="file" id="chatFile" accept="image/*,text/*,application/pdf,.pdf,.md,.csv,.json" multiple hidden>
+<input type="file" id="imgFile" accept="image/*" hidden>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="/gw/ui.js"></script>
+<script src="/core.js"></script>
+<script src="/sky.js"></script>
+<script src="/qr.js"></script>
+<script src="/status.js"></script>
+<script src="/studio.js"></script>
+<script src="/archive.js"></script>
+<script src="/cad.js"></script>
+<script src="/cad-open.js"></script>
+<script src="/modelstates.js"></script>
+<script src="/views.js"></script>
+<script src="/chat-attach.js"></script>
+<script src="/search.js"></script>
+<script src="/chat.js"></script>
+<script src="/talk.js"></script>
+<script src="/dictate.js"></script>
+<script src="/code.js"></script>
+<script src="/voice-control.js"></script>
+<script src="/notify.js"></script>
+<script src="/cost.js"></script>
+<script src="/rank.js"></script>
+<script src="/fit.js"></script>
+<script src="/picker.js"></script>
+<script src="/models.js"></script>
+<script src="/setup.js"></script>
+<script src="/main.js"></script>
+<script src="/clip-ai.js"></script>
+</body>
+</html>

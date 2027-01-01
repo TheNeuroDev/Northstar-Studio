@@ -1,0 +1,6 @@
+{
+  "_readme": "Optional. Copy to C:\\Northstar\\Engine\\config\\paths.json to move Northstar's data folders. Missing fields use these defaults.",
+  "code": "C:\\Northstar\\Code",
+  "studio": "C:\\Northstar\\Studio",
+  "chats": "C:\\Northstar\\Chats"
+}
