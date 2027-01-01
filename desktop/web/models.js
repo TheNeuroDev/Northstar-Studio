@@ -87,8 +87,8 @@ const Models = (() => {
     const dot = (...bits) => bits.filter(Boolean).join(' · ');
     // While it arrives: how long it takes first, then how much and how fast. All measured, in the megabytes of the sizes. No speed (too early), 0
     // (nothing comes) or a size that nobody knows: it says so, no guess. How far it is, is the line that fills, so no percentage.
-    const left = s => s < 60 ? 'Under a minute left' : s < 5400 ? `${Math.round(s / 60)} min left` : s < 86400 ? `${Math.round(s / 3600)} hours left` : 'More than a day left';
-    const soon = d => d.state !== 'getting' || d.trying ? '' : d.speed === 0 ? 'Not moving right now' : !d.speed ? 'Working out the time left' : d.left != null ? left(d.left) : 'Time left not known';
+    const left = s => s < 60 ? 'Seconds left' : s < 5400 ? `${Math.round(s / 60)} min left` : s < 86400 ? `${Math.round(s / 3600)} hours left` : 'Over a day';
+    const soon = d => d.state !== 'getting' || d.trying ? '' : d.speed === 0 ? 'Not moving right now' : !d.speed ? 'Starting' : d.left != null ? left(d.left) : 'Size not known';
     const much = d => !d.bytes ? (d.have ? size(d.have) + ' so far' : '') : size(d.have || 0).split(' ')[1] === size(d.bytes).split(' ')[1] ? `${size(d.have).split(' ')[0]} of ${size(d.bytes)}` : of(d);
     const facts = d => [much(d), d.speed ? size(d.speed).replace(/\.\d(?= MB)/, '') + '/s' : ''].filter(Boolean).join(', ');
     function words(d) {
