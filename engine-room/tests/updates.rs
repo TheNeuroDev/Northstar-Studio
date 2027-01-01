@@ -335,8 +335,8 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
     const AT: &str = "TheNeuroDev/Northstar-Studio/releases/download";
     /// `program`: what it brings as Northstar. `more`: for the stand-in (examples/release.rs).
     fn release(tmp: &Path, tag: &str, program: &[u8], files: &[(&str, &str)], more: &Value) -> Release {
-        let from = tmp.join(format!("files-{tag}"));
-        let _ = std::fs::remove_dir_all(&from);
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let from = tmp.join(format!("files-{}", N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
         for (n, t) in [("gateway.ps1", "new"), ("gw/http.ps1", "new"), ("web/index.html", "<html>new window.NORTHSTAR_UI</html>"), ("web/added.js", "new"), ("fonts/a.txt", "a new kind of file"), ("config/made.example.json", "{}"), ("VERSION", "aaaaaaa")].iter().chain(files) { let p = from.join(n); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); }
         script(&from, "northstar", ""); std::fs::write(from.join("northstar"), program).unwrap();
         let mut me = json!({ "says": format!("{} (aaaaaaa)", tag.trim_start_matches('v')), "from": from, "gone": { "web/old.js": sha(b"old") } });
