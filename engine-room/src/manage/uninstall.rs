@@ -70,6 +70,7 @@ fn lists(p: &Place, s: Option<Sizes>) -> Value {
     if !engines.is_empty() { out.push(json!({ "key": "engines", "text": format!("The engines it downloaded for {}", said(&engines)), "more": "", "bytes": s.map(|s| s.engines) })); }
     if any(&root.join("secrets")) { out.push(line("keys", "The passwords and keys it saved, such as the one for Code".into(), "")); }
     if root.join("config").join("agent-sandbox.json").exists() { out.push(line("agent", "The separate Windows account that Code's agent works in, with every rule that kept it out of your folders".into(), "")); }
+    if any(&p.profile.join("AppData").join("Local").join("Northstar").join("Window")) { out.push(line("window", "The profile of Northstar's own window".into(), "Its cache and its sign-in on this PC. Your everyday browser is not touched.")); }
     out.push(line("start", "Its start with Windows, and its shortcuts on the desktop and in the Start menu".into(), ""));
     if p.remote { out.push(line("remote", "Its address for your phone and your other devices".into(), "Tailscale itself stays.")); }
 
