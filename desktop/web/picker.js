@@ -15,6 +15,8 @@ const Picker = (() => {
   // Large, Medium, Small: the biggest, middle and smallest picks that run well, among the model makers' own uploads. When none
   // does, those that run slowly; when none does either, the one that asks the least. Never nothing.
   function three(picks, families) {
+    const fam = new Map((families || []).map(f => [f.id, f])), own = Rank.tagged(picks, p => p.about || (fam.get(p.family) || {}).about);
+    if (own) return own.map(r => ({ size: r.label, p: r.m, about: r.reason }));
     const like = (...states) => { const l = picks.filter(p => p.disk_ok !== false && states.includes(Rank.runs(p))), own = l.filter(p => p.official); return own.length < 3 ? l : own; };
     let ok = like('well'); if (!ok.length) ok = like('slowly', '');
     if (!ok.length && picks.length) return [{ size: 'Closest fit', p: picks.slice().sort((a, b) => (a.disk_ok === false) - (b.disk_ok === false) || (a.need_gb || a.bytes || 0) - (b.need_gb || b.bytes || 0))[0] }];
@@ -42,13 +44,15 @@ const Picker = (() => {
     return t.map(([s, c]) => el('span', 'pk-tag ' + c, s));
   }
   function mount(box, opts = {}) {
-    const feature = opts.feature || 'image';
+    const feature = opts.feature || 'image', key = ['voice', 'music'].includes(feature) ? feature : 'image';   // key: the part it runs on
     let res = null, more = false;
     // Censored or not means something only for what makes pictures and videos.
     const picture = /^(image|edit|video)$/.test(feature), sw = Suggest.openSwitch(() => { if (res) draw(); });
     box.replaceChildren(sw.node);
     const fill = (...nodes) => { while (box.lastChild !== sw.node) box.lastChild.remove(); box.append(...nodes); };   // the switch stays, with the focus on it
     async function load(refresh) {
+      // Pictures and video: a model can download before their engine is in, but not when nobody asked for the engine.
+      if (key === 'image' && !Install.part(key) && S.st && S.st.installed && S.st.installed.image_engine === false) { res = { engine: false, picks: [] }; draw(); return; }
       const asked = sw.ask(); res = null; fill(searching());
       try { const r = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); sw.hear(r, asked, picture && r.source !== 'none' && !r.error); res = r; draw(); }
       catch (e) { res = null; fill(el('div', 'ag-empty pk-fail', `The model search didn't finish: ${e.message}`), btnEl('Try again', () => load(true))); }
@@ -73,7 +77,8 @@ const Picker = (() => {
       const b = Suggest.button(p.id, Suggest.verb(state), name, () => install(p, name, lang && lang.value), !!size);
       const bits = [p.license ? 'License: ' + p.license : 'No license listed', p.uploader ? 'by ' + p.uploader : '', p.updated ? 'updated ' + when(p.updated) : ''];
       const link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      t.append(el('b', null, (size ? size + ' · ' : '') + name), Suggest.label(state, Rank.studioWhy(p, res && res.vram_gb)).box);
+      const head = el('b', null, (size ? size + ' · ' : '') + name), takes = Suggest.icons(p); if (takes) head.append(takes);
+      t.append(head, Suggest.label(state, Rank.studioWhy(p, res && res.vram_gb)).box);
       if (about || p.about) t.append(el('small', 'fit-reason', about || p.about));
       if (come(p) && come(p) < p.bytes) bits.unshift('the rest is here already');
       t.append(Suggest.sizeLine(el('small', 'fit-size'), come(p), bits)); const tg = tags(p, picture, own); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
@@ -103,8 +108,13 @@ const Picker = (() => {
       }
       const acts = el('div', 'pk-acts');
       if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
-        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
-        acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
+        const p = Install.part(key);
+        out.push(el('div', 'ag-empty', p ? Install.wait(p.key) + (p.state === 'failed' ? ' Setup\'s Your computer step says why.' : ' Its models show up here by themselves when it is in.')
+          : 'This feature isn\'t added yet. Its models show up here once it is in.'));
+        const come = e => { if (!box.isConnected) document.removeEventListener('northstar-install', come); else if (e.detail.came.includes(key)) { document.removeEventListener('northstar-install', come); load(true); } };
+        document.addEventListener('northstar-install', come);
+        const again = btnEl('Check again', () => load(true));
+        acts.append(p ? again : btnEl('Add it' + Install.size(key), async e => { e.target.disabled = true; if (await Install.act(key, 'add')) { draw(); if (key === 'image') load(); } else e.target.disabled = false; }, 'btn primary'), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
         fill(...out); return;
       }
       const picks = Suggest.half(res.picks || [], sw), top = three(picks, res.families);

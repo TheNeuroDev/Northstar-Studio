@@ -10,11 +10,9 @@ button:disabled { cursor: default; }
 h1, h2, h3, p { margin: 0; }
 svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* the loading star ends (its look is in the page itself) */
-.splash { background: var(--bg); }
-.splash.stuck:not(.done) { display: grid; align-content: center; justify-items: center; gap: 20px; } .splash.stuck:not(.done) ~ * { visibility: hidden; }   /* a slow start may still come: then all of this goes */
-.splash.done ~ .frame { animation: come .25s ease-out; }
-@keyframes come { from { opacity: 0; } }
+@keyframes come { from { opacity: 0; } }   /* a section that the frame draws itself, with less motion */
+/* A press answers at once. What comes and goes is moved by frame-kit.js. */
+[data-motion="full"] button { transition: scale .09s; } [data-motion="full"] button:active:not(:disabled) { scale: .96; }
 
 /* ---------- the frame ---------- */
 .frame { position: fixed; z-index: 1; left: 0; right: 0; top: var(--top, 0px); height: var(--high, 100%); display: grid; grid-template: "side bar" calc(var(--bar) + var(--safe-t)) "side page" minmax(0, 1fr) / calc(var(--side) + var(--safe-l)) minmax(0, 1fr); }
@@ -26,7 +24,12 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 @keyframes section { from { opacity: 0; translate: 28px 0; } }
 [data-motion="calm"] .own { animation-name: come; }
 .frame.whole { grid-template: "page" minmax(0, 1fr) / minmax(0, 1fr); padding-top: var(--safe-t); }
-.frame.whole > .bar, .frame.whole > .sections { display: none; }
+.frame > :is(.bar, .sections) { transition: opacity .2s, visibility 0s; }
+/* Behind an open window the page steps back a little. */
+[data-motion="full"] .frame { transition: scale .24s cubic-bezier(.5,0,.8,.4); } [data-motion="full"] body:has(> .sheet[open]:not(.menu)) > .frame { scale: .975; transition: scale .34s cubic-bezier(.16,.84,.3,1); }
+/* Something has the whole window: both fade where they are, over it, and come back the same way. */
+.frame.whole > :is(.bar, .sections) { position: absolute; z-index: 1; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s, visibility 0s .16s; }
+.frame.whole > .bar { top: 0; right: 0; left: calc(var(--side) + var(--safe-l)); height: calc(var(--bar) + var(--safe-t)); } .frame.whole > .sections { top: 0; bottom: 0; left: 0; width: calc(var(--side) + var(--safe-l)); }
 
 /* ---------- top bar ---------- */
 .bar { grid-area: bar; display: flex; align-items: center; gap: 4px; min-width: 0; padding: var(--safe-t) calc(12px + var(--safe-r)) 0 16px; }
@@ -42,12 +45,13 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 .has-tabs .acts { flex: none; }
 .tabs { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; margin-left: -8px; }
 .tabs::-webkit-scrollbar { display: none; }
-.tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 2.75rem; padding: 0 12px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: .9375rem; font-weight: 550; white-space: nowrap; outline-offset: -3px; }
+.tab { transition: color .2s, scale .09s; position: relative; display: inline-flex; align-items: center; gap: 6px; height: 2.75rem; padding: 0 12px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: .9375rem; font-weight: 550; white-space: nowrap; outline-offset: -3px; }
 .tab svg { width: 1.0625rem; height: 1.0625rem; }
 .tab:hover { color: var(--text); }
 .tab[aria-selected="true"] { color: var(--text); }
 .tab[aria-selected="true"] svg { color: color-mix(in oklab, var(--rose), #fff 20%); }
-.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; border-radius: 2px; background: var(--grad); }
+.tab::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; border-radius: 2px; background: var(--grad); opacity: 0; scale: .3 1; transition: opacity .2s, scale .2s; }
+.tab[aria-selected="true"]::after { opacity: 1; scale: 1; }
 
 /* ---------- Status: the dot says it by shape too, not only by color ---------- */
 .dot { width: .625rem; height: .625rem; flex: none; border-radius: 50%; border: 2px solid var(--muted); }
@@ -78,7 +82,7 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 .sections { grid-area: side; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: calc(8px + var(--safe-t)) 0 calc(12px + var(--safe-b)) var(--safe-l); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
 .star { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; margin-bottom: 12px; border-radius: 10px; background: var(--grad); flex: none; }
 .star svg { width: 1.125rem; height: 1.125rem; fill: #fff; stroke: none; }
-.sections button { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; width: 4rem; min-height: 3.5rem; flex: none; padding: 6px 0; border: 0; border-radius: 14px; background: transparent; color: var(--muted); font-size: .75rem; font-weight: 550; line-height: 1.1; outline-offset: -2px; }
+.sections button { transition: color .2s, background .2s, scale .09s; position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; width: 4rem; min-height: 3.5rem; flex: none; padding: 6px 0; border: 0; border-radius: 14px; background: transparent; color: var(--muted); font-size: .75rem; font-weight: 550; line-height: 1.1; outline-offset: -2px; }
 .sections button:hover { color: var(--text); background: var(--surface-2); }
 .sections button[aria-current] { color: var(--text); background: var(--surface-3); }
 .sections button[aria-current] svg { color: color-mix(in oklab, var(--rose), #fff 15%); }
@@ -105,17 +109,20 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
   .star { display: none; }
   .sections button { flex: 1; width: auto; min-width: 0; min-height: 0; gap: 2px; padding: 5px 0 4px; font-size: .6875rem; }
   .sections button[aria-current] { background: transparent; }
-  .sections button[aria-current]::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 2px; border-radius: 2px; background: var(--grad); }
+  .sections button::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 2px; border-radius: 2px; background: var(--grad); opacity: 0; scale: .3 1; transition: opacity .2s, scale .2s; }
+  .sections button[aria-current]::before { opacity: 1; scale: 1; }
+  .frame.whole > .bar { left: 0; } .frame.whole > .sections { top: auto; right: 0; width: auto; height: calc(3.125rem + var(--low)); }
 }
 
 /* ---------- windows ---------- */
-.sheet { position: fixed; inset: calc(var(--bar) + var(--safe-t) + 4px) calc(12px + var(--safe-r)) auto auto; width: min(24rem, calc(100vw - 24px)); max-width: none; max-height: min(44rem, calc(100dvh - var(--bar) - var(--safe-t) - 24px)); margin: 0; padding: 0; border: 1px solid var(--line-2); border-radius: 18px; background: #14131b; color: var(--text); box-shadow: 0 24px 70px -16px rgba(0,0,0,.85); overflow: hidden; }
-.sheet[open] { display: flex; flex-direction: column; animation: drop .16s ease-out; }
-@keyframes drop { from { opacity: 0; translate: 0 -6px; } }
-.sheet::backdrop { background: rgba(4,4,7,.35); }
+/* The dark behind one is its own shadow, so the two come and go as one thing. .leaves: closed, and its picture is on its way back. */
+.sheet { position: fixed; inset: calc(var(--bar) + var(--safe-t) + 4px) calc(12px + var(--safe-r)) auto auto; width: min(24rem, calc(100vw - 24px)); max-width: none; max-height: min(44rem, calc(100dvh - var(--bar) - var(--safe-t) - 24px)); margin: 0; padding: 0; border: 1px solid var(--line-2); border-radius: 18px; background: #14131b; color: var(--text); box-shadow: 0 24px 70px -16px rgba(0,0,0,.85), 0 0 0 300vmax rgba(4,4,7,var(--dark, .35)); overflow: hidden; }
+.sheet:is([open], .leaves) { display: flex; flex-direction: column; }
+.sheet.leaves { z-index: 70; pointer-events: none; }
+.sheet::backdrop { background: transparent; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 0 16px; flex: none; }
 .sheet-head h2 { min-width: 0; font-size: 1.0625rem; font-weight: 650; letter-spacing: -.015em; overflow-wrap: anywhere; }
-.sheet-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; scrollbar-width: thin; }
+.sheet-body { position: relative; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; scrollbar-width: thin; }
 .sheet-body > * { flex: none; }
 .small-sheet { inset: 0; margin: auto; height: fit-content; }
 .sheet.menu { inset: calc(var(--bar) + var(--safe-t) + 4px) auto auto 12px; width: min(18rem, calc(100vw - 24px)); }
@@ -160,7 +167,7 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
 .choice legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .choice .note { margin-top: 6px; }
 .choice-row { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface-2); }
-.choice-row button { flex: 1; min-height: 2.25rem; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; }
+.choice-row button { transition: color .2s, background .2s, scale .09s; flex: 1; min-height: 2.25rem; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; }
 .choice-row button[aria-pressed="true"] { background: #ece8f2; color: #17131d; }
 .switch-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 2.75rem; padding: 4px 0; border: 0; background: transparent; text-align: left; }
 .switch-t { flex: 1; display: grid; } .switch-t b { font-weight: 600; } .switch-t small { color: var(--muted); font-size: .8125rem; }
@@ -170,15 +177,13 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
 [aria-checked="true"] > .switch::after { left: calc(100% - 4px - 1rem); background: #17131d; }
 @media (max-width: 640px) {
   .sheet.side, .sheet.menu { inset: auto 0 0 0; width: auto; max-height: calc(100dvh - var(--safe-t) - 40px); border-width: 1px 0 0; border-radius: 18px 18px 0 0; }
-  .sheet.side[open], .sheet.menu[open] { animation-name: rise; }
   .sheet.side .sheet-body, .sheet.menu .sheet-body { padding-bottom: calc(12px + var(--safe-b)); }
-  .sheet::backdrop { background: rgba(4,4,7,.6); }
+  .sheet { --dark: .6; }
 }
-@keyframes rise { from { opacity: .4; translate: 0 24px; } }
 
 /* ---------- messages, hints, your computer is away ---------- */
 .says { position: fixed; z-index: 80; top: calc(var(--top, 0px) + var(--bar) + var(--safe-t) + 4px); right: calc(12px + var(--safe-r)); display: grid; gap: 8px; width: min(22rem, calc(100vw - 24px)); pointer-events: none; }
-.say { pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 2px 2px 2px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: #1b1923; box-shadow: 0 16px 44px -12px rgba(0,0,0,.8); animation: drop .16s ease-out; }
+.say { pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 2px 2px 2px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: #1b1923; box-shadow: 0 16px 44px -12px rgba(0,0,0,.8); transform-origin: 50% 0; }
 .say p { padding: 10px 0; overflow-wrap: anywhere; }
 .say .dot { border-color: var(--ok); background: var(--ok); }
 .say.info .dot { border-color: var(--muted); background: transparent; }
@@ -186,7 +191,7 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
 .say.error .dot { border-color: var(--bad); background: var(--bad); border-radius: 3px; }
 .say .ib { align-self: start; }
 .say-row { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; }
-.hint { grid-row: 1; justify-self: center; margin: 4px 8px; display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(30rem, calc(100% - 16px)); padding: 6px 6px 6px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: #1b1923; box-shadow: 0 16px 44px -12px rgba(0,0,0,.8); font-size: .875rem; }
+.hint { grid-area: 1 / 1; justify-self: center; margin: 4px 8px; display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(30rem, calc(100% - 16px)); padding: 6px 6px 6px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: #1b1923; box-shadow: 0 16px 44px -12px rgba(0,0,0,.8); font-size: .875rem; }
 .away { position: absolute; inset: 0; z-index: 10; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7,7,10,.94); }
 .away svg { width: 2rem; height: 2rem; color: var(--muted); }
 .away h2 { font-size: 1.375rem; font-weight: 650; letter-spacing: -.02em; }
@@ -194,7 +199,7 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
 .away .sheet-row { justify-content: center; }
 
 /* ---------- Motion (frame-look.js) and high contrast ---------- */
-[data-motion="calm"] :is(.sheet, .say, .frame) { animation: none !important; }
+[data-motion="calm"] .tab::after, [data-motion="calm"] .sections button::before { scale: 1; }
 @media (forced-colors: active) {
   .sections button[aria-current], .tab[aria-selected="true"], .choice-row button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .sections button[aria-current] svg, .tab[aria-selected="true"] svg { color: HighlightText; }

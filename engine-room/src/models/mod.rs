@@ -1,13 +1,14 @@
 //! The models: where they lie, which one suits this computer, and what has to happen so that one is used. What fetches them is src\fetch.
-pub mod about;
 pub mod config;
 pub mod files;
 pub mod find;
 pub mod fit;
 pub mod gguf;
 pub mod launch;
+pub mod notes;
 pub mod routes;
 pub mod setup;
+pub mod tags;
 pub mod what;
 
 use crate::{data::{downloads::{Download, Part}, json}, engines::card::Card};
@@ -24,6 +25,8 @@ pub struct Order {
     pub parts: Vec<Part>,
     /// What to do once all of it is here. An empty object: nothing.
     pub then: Value,
+    /// Uncensored or not, as far as its name and its maker say.
+    pub open: Option<bool>,
 }
 /// The folders that models live in. Settings and the store keep only the kind and the place inside it.
 pub fn folder(root: &Path, kind: &str) -> Option<PathBuf> {
@@ -44,21 +47,14 @@ pub fn place(root: &Path, kind: &str, rel: &str) -> Option<PathBuf> {
 }
 /// "<file>.done": this file arrived whole. The image engine and the page count only such files.
 pub fn done(p: &Path) -> PathBuf { beside(p, "done") }
-/// What the mark says: the file's checksum, and in a second line whose it is (Part::from). The older ones have only the first, or nothing.
-pub fn mark(sha: &str, from: &str) -> String { if from.is_empty() { sha.into() } else { format!("{sha}\n{from}") } }
-pub fn from(p: &Path) -> Vec<String> { std::fs::read_to_string(done(p)).ok().and_then(|m| Some(m.lines().nth(1)?.split_whitespace().take(4).map(str::to_string).collect())).unwrap_or_default() }
-/// "maker/name" out of a link to one of the two model sites. No other link is kept: it may hold more than its place.
-pub fn repo_of(url: &str) -> Option<String> {
-    let t = url.strip_prefix("https://")?;
-    let mut p = t.strip_prefix("huggingface.co/").or_else(|| t.strip_prefix("modelscope.cn/models/")).or_else(|| t.strip_prefix("www.modelscope.cn/models/"))?.split(['/', '?', '#']);
-    good_repo(&format!("{}/{}", p.next()?, p.next()?))
-}
-pub fn good_repo(t: &str) -> Option<String> { let (a, b) = t.split_once('/')?; let ok = |t: &str| !t.is_empty() && t.len() <= 100 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)); (ok(a) && ok(b)).then(|| t.into()) }
 pub fn is_here(p: &Path) -> bool { p.is_file() && done(p).is_file() }
 pub fn beside(p: &Path, end: &str) -> PathBuf { let mut n = p.file_name().unwrap_or_default().to_os_string(); n.push("."); n.push(end); p.with_file_name(n) }
 /// Does what an order said to do once all of it is here. Doing it twice changes nothing more.
 pub fn carry_out(root: &Path, card: &Card, d: &Download) -> Result<(), String> {
     let t = |k: &str| json::text(d.then.get(k)).to_string();
+    // The label in Manage is about the model itself, not about what comes along with it.
+    let main = Some(t("main")).filter(|m| !m.is_empty());
+    if let Some(p) = d.parts.iter().find(|p| main.as_ref().is_none_or(|m| *m == p.rel)).filter(|p| matches!(p.kind.as_str(), "llm" | "image")) { notes::came(root, &p.kind, &p.rel, d.then.get("open").and_then(Value::as_bool))?; }
     match t("do").as_str() {
         "" => return Ok(()),
         "use" => {

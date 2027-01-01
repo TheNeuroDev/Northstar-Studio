@@ -199,68 +199,51 @@ fn join(mut a: Head, l: Vec<Head>) -> Head {
     }
     a
 }
-/// What the first bytes of a file say of it, as far as they go. For a file that may be no language model at all (what.rs), and for what its
-/// maker wrote about it. Nothing here has to make sense: what can't be read ends it.
-#[derive(Debug, Default)]
-pub struct Start { pub texts: HashMap<String, String>, pub numbers: HashMap<String, u64>, /// Short lists of words, such as its tags.
-    pub words: HashMap<String, Vec<String>>, /// The names of what it holds, each with how many dimensions it has.
-    pub holds: Vec<(String, usize)> }
-/// So much is read of a file: the word list of a language model comes after everything that is asked for here.
-pub const START: usize = 1 << 20;
-pub fn start(b: &[u8]) -> Option<Start> {
-    let mut r = Bytes { b, at: 0 };
-    if r.take(4).ok()? != b"GGUF" { return None; }
-    let mut s = Start::default();
-    let _ = tell(&mut r, &mut s);
-    Some(s)
+/// What a file of this kind is called and made of, for telling what it is (what.rs). Without what it takes up: also a head that is not a
+/// language model's, or not one at all but a picture model's list of parts, can be read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Names { pub arch: String, /// general.type: "model", "adapter", "mmproj".
+    pub of_kind: String, /// It says how much it reads at once.
+    pub reads: bool, /// Of the part that lets a model see and hear. None: it doesn't say.
+    pub sees: Option<bool>, pub hears: Option<bool>, pub parts: Vec<String> }
+/// Err: as far as it could be read, and whether the head goes on after these bytes.
+pub fn names(b: &[u8]) -> Result<Names, (Names, bool)> {
+    let mut g = Names::default();
+    match names_into(b, &mut g) { Ok(()) => Ok(g), Err(n) => { let short = matches!(n, No::Short); Err((g, short)) } }
 }
-fn tell(r: &mut Bytes, s: &mut Start) -> Result<(), No> {
+fn names_into(b: &[u8], g: &mut Names) -> Result<(), No> {
+    let mut r = Bytes { b, at: 0 };
+    if r.take(4)? != b"GGUF" { return bad(ODD); }
     r.u32()?;
     let (tensors, count) = (r.u64()?, r.u64()?);
-    let say = |b: &[u8]| String::from_utf8_lossy(b.get(..b.len().min(1000)).unwrap_or_default()).into_owned();
-    for _ in 0..count.min(10_000) {
-        let (key, kind) = (say(r.text()?), r.u32()?);
+    if tensors > 100_000 || count > 10_000 { return bad(ODD); }
+    for _ in 0..count {
+        let key = String::from_utf8_lossy(r.text()?).into_owned();
+        let kind = r.u32()?;
+        if !g.arch.is_empty() && key == format!("{}.context_length", g.arch) { g.reads = true; }
         match kind {
-            8 => { s.texts.insert(key, say(r.text()?)); }
-            9 => {
-                let (of, n) = (r.u32()?, r.u64()?);
-                if let Some(w) = width(of) { r.take(n.checked_mul(w).ok_or(No::Short)?)?; continue; }
-                if of != 8 { return bad(ODD); }
-                let mut l = Vec::new();
-                for i in 0..n { let t = r.text()?; if i < 100 { l.push(say(t)); } }
-                if n <= 100 { s.words.insert(key, l); }
-            }
-            k => { let b = r.take(width(k).ok_or(No::Short)?)?; if let Some(n) = whole(k, b) { s.numbers.insert(key, n); } }
+            8 => { let t = r.text()?; if t.len() <= 200 { let t = || String::from_utf8_lossy(t).into_owned(); match key.as_str() { "general.architecture" => g.arch = t(), "general.type" => g.of_kind = t(), _ => {} } } }
+            9 => { let (of, n) = (r.u32()?, r.u64()?); match width(of) { Some(w) => { r.take(n.checked_mul(w).ok_or_else(|| No::Bad(ODD.into()))?)?; } None if of == 8 && n <= 8_000_000 => for _ in 0..n { r.text()?; }, None => return bad(ODD) } }
+            k => { let v = r.take(width(k).ok_or_else(|| No::Bad(ODD.into()))?)?; let yes = || Some(whole(k, v).is_some_and(|n| n > 0)); match key.as_str() { "clip.has_vision_encoder" => g.sees = yes(), "clip.has_audio_encoder" => g.hears = yes(), _ => {} } }
         }
     }
-    for _ in 0..tensors.min(100_000) {
-        let (name, dims) = (say(r.text()?), r.u32()?.min(8));
-        for _ in 0..dims { r.u64()?; }
-        r.take(12)?;
-        s.holds.push((name, dims as usize));
+    for _ in 0..tensors {
+        let name = String::from_utf8_lossy(r.text()?).chars().take(300).collect();
+        let dims = r.u32()?;
+        if dims > 8 { return bad(ODD); }
+        r.take(u64::from(dims) * 8 + 4 + 8)?;
+        g.parts.push(name);
     }
     Ok(())
 }
-/// Only what kind of model it is, from the first lines of its head ("clip": the part that sees pictures). None: it doesn't say.
-pub fn arch(p: &Path) -> Option<String> {
+/// The same of a file on the disk, from its first lines only.
+pub fn first_lines(p: &Path) -> Names {
     let mut b = Vec::new();
-    std::fs::File::open(p).ok()?.take(4096).read_to_end(&mut b).ok()?;
-    let (mut at, size) = (24usize, |t: u32| Some(match t { 0 | 1 | 7 => 1, 2 | 3 => 2, 4..=6 => 4, 10..=12 => 8, _ => return None }));
-    let mut take = |n: usize| { let r = b.get(at..at.checked_add(n)?); at += n; r };
-    if !b.starts_with(b"GGUF") { return None; }
-    let word = |t: Option<&[u8]>| t.and_then(|t| <[u8; 4]>::try_from(t).ok()).map(u32::from_le_bytes);
-    for _ in 0..32 {
-        let n = u64::from_le_bytes(take(8)?.try_into().ok()?);
-        let key = take(usize::try_from(n).ok().filter(|n| *n < 256)?)?.to_vec();
-        let kind = word(take(4))?;
-        if kind == 8 {
-            let n = u64::from_le_bytes(take(8)?.try_into().ok()?);
-            let v = take(usize::try_from(n).ok().filter(|n| *n < 4096)?)?;
-            if key == b"general.architecture" { return Some(String::from_utf8_lossy(v).into_owned()); }
-        } else { take(size(kind)?)?; }
-    }
-    None
+    if std::fs::File::open(p).and_then(|f| f.take(1 << 16).read_to_end(&mut b)).is_err() { return Names::default(); }
+    names(&b).unwrap_or_else(|(g, _)| g)
 }
+/// Only what kind of model it is ("clip": the part that sees pictures). None: it doesn't say.
+pub fn arch(p: &Path) -> Option<String> { Some(first_lines(p).arch).filter(|a| !a.is_empty()) }
 /// name-00001-of-00003.gguf: all three. Any other name: only itself.
 pub fn parts(name: &str) -> Vec<String> {
     let all = || { let (stem, of) = name.strip_suffix(".gguf")?.rsplit_once("-of-")?; let stem = stem.strip_suffix("-00001")?; let n = of.parse::<u32>().ok().filter(|n| (1..=PARTS).contains(n))?; Some((1..=n).map(|i| format!("{stem}-{i:05}-of-{of}.gguf")).collect()) };

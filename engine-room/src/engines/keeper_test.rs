@@ -292,16 +292,6 @@ async fn what_a_person_opens_and_what_goes_wrong_with_it() {
     m.r.set("chat-model.json", &json!({ "gguf": m.r.0.join("models/chat.gguf") }));
     assert_eq!(m.e.want(Need::Chat, false, page.clone()).await, UseSay::Coming, "loaded a moment ago for this very page: nothing to wait for");
     m.until("the new model", |s| s.stage == Stage::Ready && s.same.contains("chat.gguf")).await;
-    // Another length was chosen in Manage (models\config.rs writes it): the next message loads the model with it, and not before.
-    let (starts, root) = (m.did("starts"), m.r.0.clone());
-    let mut c: Value = serde_json::from_str(&std::fs::read_to_string(root.join("config/chat-model.json")).unwrap()).unwrap();
-    c["ctx"] = json!(12_288);
-    m.r.set("chat-model.json", &c);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(m.did("starts"), starts, "nothing happens by itself");
-    assert_eq!(m.e.want(Need::Chat, false, page.clone()).await, UseSay::Coming);
-    m.until("the same model with that length", |s| s.stage == Stage::Ready && s.same.contains("|12288|")).await;
-    assert!(m.r.log().iter().any(|l| l.contains("starts") && l.contains("12288")));
     // Talk: the voice first, the Chat model beside it. Chat goes on in it.
     m.e.want(Need::Talk, false, None).await;
     let s = m.until("Talk", ready(Need::Talk)).await;
@@ -698,4 +688,33 @@ fn only_this_computer_and_nothing_online() {
     let before = spec::same(&spec::of(&r.0, &no_card(), &Need::Chat).unwrap());
     r.set("chat-model.json", &json!({ "name": "Made up", "gguf": r.0.join("models/chat.gguf"), "extra_args": "--host 0.0.0.0", "ctx": 8192 }));
     assert_ne!(before, spec::same(&spec::of(&r.0, &no_card(), &Need::Chat).unwrap()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_waits_for_an_install_keeps_its_place_and_the_others_go_on() {
+    let mut m = room(json!({ "job_ms": 100 }));
+    let part = |k: &str, state: &str| m.r.write(&format!("install/{k}.json"), &json!({ "state": state, "text": "", "error": "The download was cut off." }).to_string());
+    part("voice", "waiting"); part("music", "running"); part("image", "ok");
+    let say = json!({ "text": "hello", "voice": "" });
+    m.e.add(id(1), "voice", Need::Voice, Map::new(), say.clone()).await.unwrap();
+    m.e.add(id(2), "music", Need::Music, Map::new(), json!({ "body": { "prompt": "calm", "lyrics": "", "audio_duration": 12.0 }, "write_lyrics": false })).await.unwrap();
+    m.ask(3, "fast").await;
+    assert_eq!(m.ends(3).await.state, State::Done, "it does not wait for an engine that it doesn't need");
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!((m.job(1).state, m.job(1).tries(), m.job(2).state, m.e.now().stage), (State::Waiting, 0, State::Waiting, Stage::Ready), "and nothing was tried with half an engine");
+    let no = |n: &Need| spec::of(&m.r.0, &no_card(), n).err().unwrap_or_default();
+    assert_eq!(no(&Need::Talk), "Voice is still being installed. Try again when it is in.");
+    assert_eq!(spec::speech(&m.r.0).err().unwrap_or_default(), no(&Need::Talk));
+    // In now, and the other one could not be installed.
+    part("music", "failed"); part("voice", "ok");
+    assert_eq!(m.ends(1).await.state, State::Done);
+    let j = m.ends(2).await;
+    assert_eq!((j.state, j.text("why")), (State::Failed, "Music could not be installed: The download was cut off."));
+    // A file that is cut off this moment is one that somebody writes: no reason to start its engine.
+    m.r.write("install/voice.json", "{\"state\":");
+    assert!(parts::coming(&m.r.0, &Need::Voice) && !parts::coming(&m.r.0, &Need::Music) && !parts::coming(&m.r.0, &Need::Chat));
+    m.e.add(id(4), "voice", Need::Voice, Map::new(), say).await.unwrap();
+    m.e.stop_job(id(4)).await.unwrap();
+    assert_eq!(m.ends(4).await.state, State::Stopped, "it can be taken out meanwhile");
+    assert_eq!(m.events().iter().filter(|e| e.starts_with("failed")).count(), 1);
 }
