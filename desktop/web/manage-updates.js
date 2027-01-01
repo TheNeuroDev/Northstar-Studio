@@ -2,6 +2,7 @@
 // Each update keeps the version before and goes back by itself when it doesn't work here. Program: engine-room\src\manage\updates.rs.
 import { el, button } from 'kit';
 import { live } from 'live';
+import { say } from 'say';
 import { D, size, many, dot, row, list, toggle, bar, words, come, leave, note, ask, post, wrong, gap } from 'manage-kit';
 
 const NAMES = {};
@@ -38,7 +39,8 @@ function make(body, m) {
     auto.set(now.auto); for (const i of now.items) NAMES[i.key] = i.name;
     const free = i => i.offers.length && !on.some(o => o.key === i.key && !ENDED.includes(o.state));
     const good = now.items.filter(i => free(i) && i.offers.some(o => o.tested && !o.bad)), un = now.items.filter(i => free(i) && !i.offers.some(o => o.tested && !o.bad));
-    look.say('note', now.trouble ? `${now.trouble}${now.checked ? ` The last look was ${when(now.checked)}.` : ''}` : now.checked ? `Last look: ${when(now.checked)}. ${good.length + un.length ? many(good.length + un.length, 'update is', 'updates are') + ' there.' : 'Everything is up to date.'}` : 'For Northstar and every project it uses. It goes online only when you press this.');
+    const n = good.length + un.length + now.items.filter(i => i.key === 'northstar' && i.newer && i.hold).length;   // one that only the install line can put in is there too
+    look.say('note', now.trouble ? `${now.trouble}${now.checked ? ` The last look was ${when(now.checked)}.` : ''}` : now.checked ? `Last look: ${when(now.checked)}. ${n ? many(n, 'update is', 'updates are') + ' there.' : 'Everything is up to date.'}` : 'For Northstar and every project it uses. It goes online only when you press this.');
     show(bulk, good.length > 0 && good.length + un.length > 1); all.disabled = !can;
     words(skipped, un.length ? `Update All leaves out what was not tested yet${un.some(i => i.offers.some(o => o.bad)) ? ' or didn\'t work here' : ''} (${un.map(i => i.name).join(', ')}). You can still update ${un.length === 1 ? 'it' : 'those'} one by one.` : ''); skipped.hidden = !un.length;
     show(box, true); rows.set(now.items);
@@ -73,7 +75,7 @@ function make(body, m) {
     } };
   }
   function story(h) {
-    const r = row(), d = button('small', 'Details', () => wrong({ message: h.details, data: { error: h.why || 'What it said', details: h.details }, status: 1 }));
+    const r = row(), d = button('small', 'Details', () => h.how === 'done' ? say(h.details, { seconds: 15 }) : wrong({ message: h.details, data: { error: h.why || 'What it said', details: h.details }, status: 1 }));
     return { row: r.row, set(n) { h = n; const to = h.to ? plain(h.to) : 'the version before';
       r.say('name', { done: `${NAMES[h.key] || h.key}: now ${to}`, back: `${NAMES[h.key] || h.key}: ${to} didn't work here`, failed: `${NAMES[h.key] || h.key}: not updated to ${to}` }[h.how]); r.say('note', dot(h.why, when(h.at))); r.press(...(h.details ? [d] : [])); } };
   }
