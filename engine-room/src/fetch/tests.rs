@@ -333,8 +333,8 @@ async fn cut_off_at_any_moment_it_goes_on_by_itself() {
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     r.cut().await;
     let mut cuts = 0;
-    // Slowly longer: a computer that needs most of the time to start would never get to the end.
-    for wait in (0..).map(|i| 3 + (i * 17) % 90 + i / 2) {
+    // Each time a little longer than the last: a slow computer can need more than any fixed wait to open the list and fetch a piece.
+    for wait in (0..).map(|i| 3 + (i * 17) % 90 + i) {
         let r = w.start();
         tokio::time::sleep(Duration::from_millis(wait)).await;
         let over = r.see(&id).await["state"] == "done";
@@ -479,7 +479,9 @@ async fn it_tries_again_by_itself_long_after_it_gave_up() {
     r.state(&id, "failed").await;
     w.site.put(PA, Made::of(&body));
     r.until(&id, |d| { r.f.look.notify_one(); d["state"] == "done" }).await;
-    let said: Vec<bool> = std::iter::from_fn(|| r.heard.try_recv().ok()).map(|n| matches!(n, News::Done(_))).collect();
+    // Word of it comes just after the list shows it, so wait for the good news instead of looking once.
+    let mut said = Vec::new();
+    while said.last() != Some(&true) { said.push(matches!(tokio::time::timeout(Duration::from_secs(10), r.heard.recv()).await.unwrap(), Some(News::Done(_)))); }
     assert_eq!(said, [false, true], "the person hears of it once, not every ten minutes");
 }
 /// The page asks for a model in parts file by file, and was closed after the first.
