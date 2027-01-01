@@ -82,13 +82,11 @@ pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b
 pub struct Conn { ends: platform::Ends, who: Arc<OnceCell<platform::Trace>> }
 impl Conn { pub async fn trace(&self) -> platform::Trace { self.who.get_or_init(|| { let e = self.ends; async move { tokio::task::spawn_blocking(move || platform::trace(e)).await.unwrap_or(platform::Trace::NoOne) } }).await.clone() } }
 /// Sends every piece at once: a chat answer comes in small ones.
-pub struct AtOnce(pub Arc<TcpListener>);
+struct AtOnce(TcpListener);
 impl Listener for AtOnce {
     type Io = TcpStream;
     type Addr = SocketAddr;
-    async fn accept(&mut self) -> (TcpStream, SocketAddr) { 
-        loop { match self.0.accept().await { Ok((s, a)) => { let _ = s.set_nodelay(true); return (s, a); } Err(e) => if !matches!(e.kind(), std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset) { tokio::time::sleep(Duration::from_secs(1)).await; } } } // as axum does it: with no handle left it waits for one
-    }
+    async fn accept(&mut self) -> (TcpStream, SocketAddr) { let (s, a) = Listener::accept(&mut self.0).await; let _ = s.set_nodelay(true); (s, a) }
     fn local_addr(&self) -> std::io::Result<SocketAddr> { self.0.local_addr() }
 }
 impl Connected<IncomingStream<'_, AtOnce>> for Conn {
@@ -99,7 +97,9 @@ impl Connected<IncomingStream<'_, AtOnce>> for Conn {
     }
 }
 
-async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Conn>, mut req: Request) -> Response<Body> {
+/// Answers on these from now on.
+pub fn listen(l: Vec<TcpListener>, app: Router) { for l in l { let app = app.clone(); tokio::spawn(async move { let _ = axum::serve(AtOnce(l), app.into_make_service_with_connect_info::<Conn>()).await; }); } }
+pub async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Conn>, mut req: Request) -> Response<Body> {
     req.extensions_mut().insert(data::chats::Turn::next());
     let mut seat = login::Seat::default();
     let mut r = handle(&door, &conn, req, &mut seat).await;
@@ -416,14 +416,16 @@ async fn run(a: Args) -> Result<(), String> {
     // Before any engine or anything else is used: what an update left half done. A test copy leaves that to the live Northstar.
     let mended = if a.beside.is_none() || cfg!(debug_assertions) { manage::renew::at_start(&a.root, port); let r = a.root.clone(); tokio::task::spawn_blocking(move || manage::updates::mend(&r)).await.ok().flatten() } else { None };
     let login = login::Login::open(&a.root, a.beside.is_none() || tested);
-    let all: Vec<Arc<TcpListener>> = [Some(v4), v6].into_iter().flatten().map(Arc::new).collect();
-    let mut told = false;
-    let opened = match closed(&a, &settings) {
-        Some(p) => { println!("listening on {port}"); told = true; tokio::select! { k = login::wait::room(&all, &login, settings.clone(), p) => Some(k?), () = ends_with(a.parent) => return Ok(()) } }
-        None => None,
-    };
+    let mut all: Vec<TcpListener> = [Some(v4), v6].into_iter().flatten().collect();
+    let (mut room_before, mut key_typed) = (None, None);
+    if let Some(p) = closed(&a, &settings) {
+        let (r, typed) = login::wait::room(std::mem::take(&mut all), &login, settings.clone(), p);
+        println!("listening on {port}");
+        key_typed = tokio::select! { k = typed => Some(k.map_err(|_| "the sign-in page ended")?), () = ends_with(a.parent) => return Ok(()) };
+        room_before = Some(r);
+    }
     let wanted_here = wanted(&a, &settings);
-    let data = store(&a, &settings, opened, login.on())?;
+    let data = store(&a, &settings, key_typed, login.on())?;
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("engines").and_then(serde_json::Value::as_str) == Some("new") } else { a.engines };
     let room = match &data { Some(d) if wanted => match room(&a, &settings, d.clone(), &key).await { Ok(r) => Some(r), Err(e) => { log::line(&format!("the engines can't be run from here, so the old gateway runs them: {e}")); d.notice(format!("Northstar runs the AI engines the old way for now: {e}")); None } }, _ => None };
     // Without them the old gateway counts the cost itself, and goes on from what was measured here. A picture that was just being saved is finished.
@@ -466,13 +468,10 @@ async fn run(a: Args) -> Result<(), String> {
         tokio::spawn(gateway::keep(door.clone(), behind, tx));
         if !rx.await.unwrap_or(false) { return Err("the gateway did not come up behind the front door".into()); }
     }
-    for l in all {
-        let app = app.clone();
-        tokio::spawn(async move { let _ = axum::serve(AtOnce(l), app.into_make_service_with_connect_info::<Conn>()).await; });
-    }
+    if let Some(r) = &room_before { r.opened(door.clone()); } else { listen(all, app); }
     let gone = ends_with(a.parent);
     let stop = async { let _ = tokio::signal::ctrl_c().await; };
-    if !told { println!("listening on {port}"); }
+    if room_before.is_none() { println!("listening on {port}"); }
     tokio::select! { () = gone => log::line("what started it has ended: ending too"), () = stop => {} }
     end.cancel();
     if let Some(f) = fetching { let _ = f.await; }

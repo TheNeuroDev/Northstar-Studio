@@ -4,30 +4,30 @@
 //!
 //! A passkey can't do this: it says who you are, but it has no secret that could open a file.
 use super::{keep::Password, *};
-use crate::{AtOnce, Conn, data::key::{self, Key}, platform::Trace, settings};
+use crate::{Conn, data::key::{self, Key}, platform::Trace, settings};
 use axum::{Router, extract::{ConnectInfo, State as Kept}};
 use std::{sync::atomic::AtomicI64, time::Duration};
-use tokio::{net::TcpListener, sync::oneshot};
+use tokio::{net::TcpListener, sync::{oneshot, watch}};
 
-struct Room { login: Arc<Login>, settings: Arc<Settings>, places: Places, open: Mutex<Option<oneshot::Sender<Key>>>, asked: AtomicI64 }
+pub struct Room { login: Arc<Login>, settings: Arc<Settings>, places: Places, open: Mutex<Option<oneshot::Sender<Key>>>, asked: AtomicI64, door: watch::Sender<Option<Arc<Door>>> }
 
-/// The listeners stay the same: nobody is turned away between this and the rest of the start.
-pub async fn room(l: &[Arc<TcpListener>], login: &Arc<Login>, settings: Arc<Settings>, places: Places) -> Result<Key, String> {
+/// Answers on the door's own connections from now on, and after `opened` the door does, on the very same ones: nobody is turned away between.
+pub fn room(l: Vec<TcpListener>, login: &Arc<Login>, settings: Arc<Settings>, places: Places) -> (Arc<Room>, oneshot::Receiver<Key>) {
     log::line("the store is locked with your password: waiting for it");
     let (tx, rx) = oneshot::channel();
-    let room = Arc::new(Room { login: login.clone(), settings, places, open: Mutex::new(Some(tx)), asked: AtomicI64::new(0) });
-    let end = CancellationToken::new();
-    let served: Vec<_> = l.iter().map(|l| {
-        let (l, end, app) = (AtOnce(l.clone()), end.clone(), Router::new().fallback(enter).with_state(room.clone()));
-        tokio::spawn(async move { let _ = axum::serve(l, app.into_make_service_with_connect_info::<Conn>()).with_graceful_shutdown(end.cancelled_owned()).await; })
-    }).collect();
-    let k = rx.await.map_err(|_| "the sign-in page ended".to_string())?;
-    end.cancel(); // the answer that says "open" still goes out
-    for s in served { let mut s = s; if tokio::time::timeout(Duration::from_secs(3), &mut s).await.is_err() { s.abort(); } }
-    log::line("the store is open");
-    Ok(k)
+    let room = Arc::new(Room { login: login.clone(), settings, places, open: Mutex::new(Some(tx)), asked: AtomicI64::new(0), door: watch::channel(None).0 });
+    crate::listen(l, Router::new().fallback(enter).with_state(room.clone()));
+    (room, rx)
 }
-async fn enter(Kept(room): Kept<Arc<Room>>, ConnectInfo(conn): ConnectInfo<Conn>, req: Request<Body>) -> Response<Body> { crate::framed(answer(&room, &conn, req).await) }
+async fn enter(Kept(room): Kept<Arc<Room>>, ConnectInfo(conn): ConnectInfo<Conn>, req: Request<Body>) -> Response<Body> {
+    let mut door = room.door.subscribe();
+    let now = door.borrow().clone();
+    if let Some(d) = now { return crate::enter(Kept(d), ConnectInfo(conn), req).await; }
+    if room.open.lock().is_ok_and(|o| o.is_some()) { return crate::framed(answer(&room, &conn, req).await); }
+    // Somebody typed it: the rest of the start takes some seconds.
+    let d = match tokio::time::timeout(Duration::from_secs(150), door.wait_for(Option::is_some)).await { Ok(Ok(d)) => d.clone(), _ => None };
+    match d { Some(d) => crate::enter(Kept(d), ConnectInfo(conn), req).await, None => crate::framed(files::problem(503, "Northstar is starting. Try again in a moment.")) }
+}
 async fn answer(room: &Arc<Room>, conn: &Conn, req: Request<Body>) -> Response<Body> {
     let trace = conn.trace().await;
     // The rest of the start would have asked Tailscale whose computer this is. Here only when somebody comes from there, and not all the time.
@@ -54,6 +54,8 @@ async fn answer(room: &Arc<Room>, conn: &Conn, req: Request<Body>) -> Response<B
     say(r)
 }
 impl Room {
+    /// The start is over.
+    pub fn opened(&self, d: Arc<Door>) { log::line("the store is open"); self.door.send_replace(Some(d)); }
     /// Hands the key on. Only the first one counts: two people may type it at once.
     fn hand_on(&self, k: Key) { if let Some(tx) = self.open.lock().ok().and_then(|mut o| o.take()) { let _ = tx.send(k); } }
     async fn by_password(&self, at: &At<'_>, typed: String) -> Result<Said, No> {

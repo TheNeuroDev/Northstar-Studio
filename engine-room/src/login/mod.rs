@@ -445,10 +445,14 @@ pub async fn serve(door: &Door, who: &Caller, rules: &access::Rules, req: Reques
     let (p, body) = req.into_parts();
     let at = At::new(who, rules, &p.headers, door.data.as_ref(), places);
     if p.uri.path() == "/login" { return page::page(&door.settings, &p.method, StatusCode::OK, &p.headers, !at.cookies.is_empty() && !l.is_in(&at)).await; }
-    let (post, b) = match read(&p.method, body).await { Ok(v) => v, Err(r) => return r };
     let path = p.uri.path();
-    let r = match path.strip_prefix("/api/v1/manage/login").or_else(|| path.strip_prefix("/api/v1/login/settings").filter(|r| r.is_empty() || r.starts_with('/'))) {
-        Some(rest) => if l.on() && l.seat(who, &at.cookies).is_none() { return first() } else { l.answer(&at, post, rest.trim_start_matches('/'), &b).await },
+    let settings = path.strip_prefix("/api/v1/manage/login").or_else(|| path.strip_prefix("/api/v1/login/settings").filter(|r| r.is_empty() || r.starts_with('/')));
+    let out = settings.is_some() && l.on() && l.seat(who, &at.cookies).is_none();
+    let read = read(&p.method, body).await; // heard to its end also when it is refused: Windows drops the answer otherwise
+    if out { return first(); }
+    let (post, b) = match read { Ok(v) => v, Err(r) => return r };
+    let r = match settings {
+        Some(rest) => l.answer(&at, post, rest.trim_start_matches('/'), &b).await,
         None => l.public(&at, post, path.strip_prefix("/api/v1/login").unwrap_or_default().trim_start_matches('/'), &b).await,
     };
     say(r)

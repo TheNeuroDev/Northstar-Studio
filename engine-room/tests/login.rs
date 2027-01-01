@@ -38,8 +38,8 @@ async fn room() -> Room {
     let r = root();
     let up = r.0.parent().unwrap().to_path_buf();
     for f in ["index.html", "login.html", "login.css", "login.js", "look.css", "sign-in.js", "manifest.webmanifest", "icon.svg"] { std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop/web").join(f), r.0.join("web").join(f)).unwrap(); }
-    for d in ["Copy/Chats", "Copy/Studio", "Studio/2026-12", "Studio/.trash", "ts"] { std::fs::create_dir_all(up.join(d)).unwrap(); }
-    std::fs::write(up.join("Studio/2026-12/a.png"), "a picture").unwrap();
+    for d in ["Copy/Chats", "Copy/Studio/2026-12", "Copy/Studio/.trash", "ts"] { std::fs::create_dir_all(up.join(d)).unwrap(); }
+    std::fs::write(up.join("Copy/Studio/2026-12/a.png"), "a picture").unwrap();
     // The command line finds the same store as the copy that runs.
     r.set("paths.json", &json!({ "data": up.join("Copy"), "chats": up.join("Copy/Chats"), "studio": up.join("Copy/Studio") }));
     r.set("northstar.json", &json!({ "publicHost": HOST, "allowedTailnetUsers": ["friend@example.test"] }));
@@ -47,7 +47,7 @@ async fn room() -> Room {
     let (ts, name) = (up.join("ts"), format!("made_up_tailscale{}", std::env::consts::EXE_SUFFIX));
     let from = std::env::current_exe().unwrap().ancestors().map(|d| d.join("examples").join(&name)).find(|p| p.is_file()).expect("cargo build --example made_up_tailscale");
     std::fs::copy(from, ts.join(format!("tailscale{}", std::env::consts::EXE_SUFFIX))).unwrap();
-    std::fs::write(ts.join("status.json"), json!({ "BackendState": "Running", "Self": { "HostName": "TEST-PC", "DNSName": format!("{HOST}."), "UserID": 7 }, "User": { "7": { "LoginName": "you@example.test" } } }).to_string()).unwrap();
+    std::fs::write(ts.join("tailscale.json"), json!({ "serve": {}, "status": { "BackendState": "Running", "Self": { "HostName": "TEST-PC", "DNSName": format!("{HOST}."), "UserID": 7 }, "User": { "7": { "LoginName": "you@example.test" } } } }).to_string()).unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (heard, old_port) = (Heard::default(), l.local_addr().unwrap().port());
     let app = Router::new().fallback(old).with_state(heard.clone());
@@ -145,9 +145,9 @@ async fn without_a_sign_in_no_address_says_anything() {
         for (who, c) in [(DESK, ""), (DESK, "northstar-login=0000000000000000000000000000000000000000000000000000000000000000"), (Here("127.0.0.1"), ""), (PHONE, "")] {
             if matches!(who, Far(..)) && !AFAR { continue; }
             let a = m.get(who, p, c).await;
+            if p.starts_with("/api/v1/login/") && !p.starts_with("/api/v1/login/settings") { assert_eq!((a.code, a.v()), (404, json!({ "error": "not found" })), "GET {p}"); continue; } // the sign-in's own, each with a test below
             assert_eq!((a.code, a.v()), (401, json!({ "error": "Sign in to Northstar first.", "login": true })), "GET {p}");
             assert!(a.of("x-northstar-login") == "1" && a.of("cache-control") == "no-store" && a.of("set-cookie").is_empty(), "GET {p}");
-            if p.starts_with("/api/v1/login/") && !p.starts_with("/api/v1/login/settings") { continue; } // the sign-in's own: below
             for method in ["POST", "PUT", "DELETE"] { let a = m.ask(who, method, p, c, json!({})).await; assert!(a.code == 401 || (a.code == 405 && p.starts_with("/api/v1/manage/login")), "{method} {p}: {} {}", a.code, a.text); }
             tried += 1;
         }
@@ -162,7 +162,7 @@ async fn without_a_sign_in_no_address_says_anything() {
     for p in ["/icon.svg", "/manifest.webmanifest", "/login"] { assert_eq!(m.get(DESK, p, "").await.code, 200, "{p}"); }
     assert!(m.heard.lock().unwrap().is_empty(), "the gateway heard nothing of it: {:?}", m.heard.lock().unwrap());
     // Signed in: as before, and the gateway doesn't see the cookie.
-    for p in ["/gw/status", "/gw/anything", "/gw/file/2026-12/a.png", "/api/v1/version", "/api/v1/manage"] { assert_eq!(m.get(DESK, p, &format!("a=1; {cookie}; b=2")).await.code, 200, "{p}"); }
+    for p in ["/gw/status", "/gw/anything", "/gw/file/2026-12/a.png", "/api/v1/version", "/api/v1/manage/login"] { assert_eq!(m.get(DESK, p, &format!("a=1; {cookie}; b=2")).await.code, 200, "{p}"); }
     assert!(m.heard.lock().unwrap().iter().all(|h| !h.contains("northstar-login")) && m.heard.lock().unwrap().iter().any(|h| h == "GET /gw/anything [a=1; b=2]"));
     let p = m.get(DESK, "/", &cookie).await;
     assert!(p.code == 200 && p.text.contains("<html lang=\"en\" data-login") && p.of("cache-control") == "no-store" && p.of("etag").is_empty());
