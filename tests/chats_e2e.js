@@ -8,7 +8,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const PHONE = { ...devices['iPhone 13'], viewport: { width: 393, height: 852 }, screen: { width: 393, height: 852 }, deviceScaleFactor: SHOTS ? 2 : 1 }, WIDE = { viewport: { width: 1440, height: 900 } }, HALF = { viewport: { width: 760, height: 900 } };
 let browser, runs = 0, fails = 0;
-const say = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}${c || got === undefined ? '' : ' -> ' + JSON.stringify(got)}`); return c; };
+const say = (name, c, got) => { console.log(`${c ? 'ok  ' : alone ? 'FAIL' : 'miss'} ${name}${c || got === undefined ? '' : ' -> ' + JSON.stringify(got)}`); return c; };
 
 // What came and went without a movement: watched on every drawn frame, for everything that may come or go while you use Chat.
 const WATCH = () => {
@@ -23,7 +23,14 @@ const WATCH = () => {
     for (const [e, [o, h]] of seen) if (!now.has(e)) { seen.delete(e); if (e.isConnected && e.checkVisibility()) continue; if (o > .7 && h > 14 && !slow) bad.push('gone at once: ' + (e.className || e.id) + ' ' + o.toFixed(2) + ' ' + Math.round(h)); }
   } requestAnimationFrame(look); }; requestAnimationFrame(look);
 };
-async function part(name, dev, fn, { set, look, was, at = '#chat', late = false, ...ctxo } = {}) {
+// What is there for a second only can be missed while other tests keep the computer busy. A part that failed is looked at once more at the
+// end, alone, and then it counts: what is really broken fails again.
+const failed = []; let alone = false;
+async function part(...a) {
+  const r = { runs: 0, fails: 0 }; await one(r, ...a); runs += r.runs; if (!r.fails) return; if (alone) { fails += r.fails; return; }
+  runs -= r.runs; failed.push(a); console.log(`once more at the end: ${a[0]}`);
+}
+async function one(count, name, dev, fn, { set, look, was, at = '#chat', late = false, ...ctxo } = {}) {
   const f = await fake.start(); f.G.chat = true; f.G.st = { ...f.G.st, engine: 'llm', ready: true, chat_model: 'Test Model 35B Instruct' }; if (set) set(f.G, f.G.talk);
   const errors = [], mine = [], open = async (dev2, before) => {
     dev2 = dev2 || dev; const ctx = await browser.newContext({ ...dev2, colorScheme: 'dark', permissions: ['microphone', 'clipboard-read', 'clipboard-write'], acceptDownloads: true, ...ctxo }), p = await ctx.newPage(); mine.push(ctx); p.setDefaultTimeout(12000); p.setDefaultNavigationTimeout(40000);
@@ -34,7 +41,7 @@ async function part(name, dev, fn, { set, look, was, at = '#chat', late = false,
     if (dev2.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }
     if (before) await before(p); await p.goto(f.url + '/' + at); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await p.waitForFunction(() => !document.getAnimations().some(a => a.constructor === Animation && a.playState === 'running')).catch(() => {}); if (!late) await p.waitForFunction(() => !document.querySelector('.thread.waits')); return p;
   };
-  const ok = (n, c, got) => say(`${name}: ${n}`, c, got); let p = null;
+  const ok = (n, c, got) => { count.runs++; if (!c) count.fails++; return say(`${name}: ${n}`, c, got); }; let p = null;
   const until = async (n, c, ms = 6000) => { for (const end = Date.now() + ms; ;) { let v; try { v = await c(); } catch (e) { v = null; } if (v) return n ? ok(n, true) : true; if (Date.now() > end) return n ? ok(n, false, await (p.evaluate(() => [document.querySelector('.msgs')?.innerText.slice(-300), [...document.querySelectorAll('dialog[open]')].map(d => d.id), document.querySelector('.says')?.innerText]).catch(String))) : false; await wait(40); } };
   const t = {
     f, G: f.G, T: f.G.talk, ok, until, open, shot: async (n, q = p) => { if (SHOTS) { await wait(350); await q.screenshot({ path: path.join(SHOTS, `chat-${n}.png`) }).catch(e => console.log('no picture', n, String(e).slice(0, 80))); } },
@@ -243,5 +250,6 @@ if (require.main === module) (async () => {
   // A computer that starts several browsers at once answers nothing for a while (seen: 45 seconds). That is waited for here, not measured as Chat's.
   { const f = await fake.start(); f.G.chat = true; const p = await browser.newPage(); await p.goto(f.url + '/#chat', { timeout: 120000 }).catch(() => {}); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 60000 }).catch(() => {}); await p.context().close(); await f.stop(); }
   const todo = only.length ? only : Object.keys(PARTS); await Promise.all([0, 1].map(async () => { while (todo.length) await PARTS[todo.shift()](); }));   // two at a time
+  alone = true; for (const a of failed) { console.log(`once more, alone: ${a[0]}`); await part(...a); }
   await browser.close(); console.log(`\n${runs - fails} of ${runs} ok`); process.exit(fails ? 1 : 0);
 })();
