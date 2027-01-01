@@ -58,6 +58,7 @@ if ($Layer -eq 'fast') {
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
     Step 'Code starts only with a wall that held (agent_wall_state_test.ps1)' { & $ps 'agent_wall_state_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
+    Step 'only our own engines are counted or ended (own_program_test.ps1)' { & $ps 'own_program_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
@@ -74,9 +75,10 @@ if ($Layer -eq 'fast') {
     Step 'Code: a project is deleted and renamed while Code has it loaded, stays while the agent works, says who holds it (code_delete_test.ps1)' { & $ps 'code_delete_test.ps1' }
     Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
+    Step 'uninstaller: only what is on the list is deleted, what is yours is moved out, OpenCode''s own settings stay, the window''s words (uninstall_test.ps1)' { & $ps 'uninstall_test.ps1' }
+    Step 'the copy to the second computer: no keys, no programs, Code''s chats whole (backup_host_test.ps1)' { & $ps 'backup_host_test.ps1' }
+    Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'what is still being installed: state, waiting, cut off, try again (install_parts_test.ps1)' { & $ps 'install_parts_test.ps1' }
-    Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
-    Step 'Magnitude bridge: paths, model name, streaming, limits (magnitude_bridge_test.ps1)' { & $ps 'magnitude_bridge_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'your data: what the scripts and the front door agree on (data_files_test.ps1)' { & $ps 'data_files_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
@@ -117,6 +119,8 @@ if ($Layer -eq 'fast') {
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
+        Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
+        Step 'Manage''s list of models: which files are one model, what it is for, what goes with it (manage_group_test.js)' { & node (Join-Path $PSScriptRoot 'manage_group_test.js') }
         Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
         Step 'QR codes match a reference encoder (qr_test.js)' { & node (Join-Path $PSScriptRoot 'qr_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
@@ -129,6 +133,15 @@ if ($Layer -eq 'fast') {
             'opening the page on a slow connection: your color and a loading star, never an empty page, desktop + phone|page_start_e2e.js',
             'a streaming answer redraws a few times a second, desktop + phone|chat_stream_e2e.js',
             'Studio GPU notice fits the media window, desktop + phone|gpu_notice_fit_e2e.js',
+            'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
+            'small repairs: high contrast, sheets stay open, dead buttons, pings, arrow keys, no connection, GPU notice, desktop + phone|page_repairs_e2e.js',
+            'the new frame: switch, sections, Back, news and fifty cut lines, Activity, messages, keyboard, sizes, 70% for the chat|frame_e2e.js',
+            'the new Manage: what takes the room on your disks, is Northstar all right, which engines are here|manage_here_e2e.js',
+            'Manage in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
+            'Manage > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
+            'Manage: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
+            'Manage, Move to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
+            'Manage: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
             'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
             'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',
@@ -143,6 +156,7 @@ if ($Layer -eq 'fast') {
             'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone|code_edit_e2e.js',
             'Code settings: the window stays put, Private web search says when Code isn''t private yet, opened from the start page without a project, desktop + phone|code_settings_e2e.js',
             'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone|models_e2e.js',
+            'Model suggestions on a 6 GB laptop: something for every kind, sizes, labels, a download that goes on, desktop + phone|model_picks_e2e.js',
             'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone|setup_e2e.js',
             'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone|cost_e2e.js',
             'Studio progress pill stays on screen, desktop + phones|hud_fit_e2e.js',

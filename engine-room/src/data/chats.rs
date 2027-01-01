@@ -44,7 +44,7 @@ pub fn write_whole(path: &Path, b: &[u8]) -> Res<()> {
 /// What a write left behind that was cut off. Only at a start: nobody else writes then.
 pub fn no_halves(dir: &Path) -> Res<()> { for p in super::list(dir)?.iter().filter(|p| p.extension().is_some_and(|e| e == "half")) { let _ = std::fs::remove_file(p); } Ok(()) }
 /// Every text in a value, changed where `f` gives another.
-fn texts(v: &mut Value, f: &mut impl FnMut(&str) -> Res<Option<String>>) -> Res<()> {
+pub fn texts(v: &mut Value, f: &mut impl FnMut(&str) -> Res<Option<String>>) -> Res<()> {
     match v {
         Value::String(s) => if let Some(n) = f(s)? { *s = n; },
         Value::Array(a) => for x in a { texts(x, f)?; },
@@ -159,7 +159,7 @@ impl Data {
         let mut c = self.db()?;
         let ids: Vec<&String> = { let l = self.turns()?; ids.iter().filter(|i| l.get(*i).is_none_or(|(saved, _)| *saved < turn.0)).collect() };
         let t = c.transaction()?;
-        for id in &ids { if t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))? > 0 { self.behind(&t, &format!("chats/{id}"))?; } }
+        for id in &ids { t.execute("DELETE FROM answers WHERE owner = ?1 AND chat = ?2", (ME, id))?; if t.execute("INSERT OR IGNORE INTO deleted(owner, kind, item, at, device) SELECT owner, 'chats', n, ?3, device FROM chats WHERE owner = ?1 AND id = ?2", (ME, id, now()))? > 0 { self.behind(&t, &format!("chats/{id}"))?; } }
         t.commit()?;
         let names: Vec<String> = ids.iter().map(|id| format!("chats/{id}")).collect();
         { let mut l = self.turns()?; for id in ids.into_iter().filter(|i| good_id(i)) { l.entry(id.clone()).or_default().1 = turn.0; } }
@@ -183,11 +183,13 @@ impl Data {
     }
     /// A chat as the page sent it. The second: pictures that are gone here and in the old file (their place stays empty). One that only
     /// can't be read right now is an error: the page would save its empty place for good.
-    pub fn chat(&self, id: &str, gone_too: bool) -> Res<Option<(Value, Vec<String>)>> {
+    pub fn chat(&self, id: &str, gone_too: bool) -> Res<Option<(Value, Vec<String>)>> { self.chat_to(id, gone_too, None) }
+    /// The same with another branch in it: the one that ends with this message.
+    pub fn chat_to(&self, id: &str, gone_too: bool, last: Option<i64>) -> Res<Option<(Value, Vec<String>)>> {
         let c = self.db()?;
         let Some((n, head, listed, shown, gone)) = c.query_row("SELECT n, head, listed, shown, EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = n) FROM chats WHERE owner = ?1 AND id = ?2", (ME, id), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, bool>(4)?))).optional()? else { return Ok(None) };
         if gone && !gone_too { return Ok(None); }
-        let rows = branch(&c, shown)?;
+        let rows = branch(&c, last.or(shown))?;
         drop(c); // the pictures are read without holding anybody up
         let parse = |t: &str| json::read(t.as_bytes()).map(|v| v.0).ok_or_else(|| Fault(format!("chat {n}: a row that can't be read")));
         let mut v = parse(&head)?;

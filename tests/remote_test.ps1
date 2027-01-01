@@ -53,6 +53,11 @@ Check 'share done: publicHost saved and the Origin check takes the new address a
 $saved = $null; $Remote.newHost = 'bad host/x'; Use-RemoteHost
 Check 'share done: a name that is not a host name is not saved' ($null -eq $saved -and $PublicHost -eq 'desktop-test.example-tailnet.ts.net')
 
+# The front door shared it and saved the name itself: this gateway only has to know it.
+$saved = $null; Set-RemoteHost 'other-test.example-tailnet.ts.net'
+Check 'a name from the front door counts at once and is not saved again' ($PublicHost -eq 'other-test.example-tailnet.ts.net' -and 'https://other-test.example-tailnet.ts.net' -match $OriginOk -and $null -eq $saved)
+Set-RemoteHost 'bad host/x'; Check 'and only a host name does' ($PublicHost -eq 'other-test.example-tailnet.ts.net')
+
 # ---- who may start a step ----
 $sent = New-Object System.Collections.ArrayList; $started = New-Object System.Collections.ArrayList
 function Send-Json($ctx, $code, $obj) { [void]$script:sent.Add(@{ code = $code; obj = $obj }) }

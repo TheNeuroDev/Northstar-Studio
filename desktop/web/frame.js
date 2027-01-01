@@ -1,0 +1,202 @@
+// Northstar's frame: the top bar, the sections, and today's page inside it (/?inside=1, inside.js) for all that isn't rebuilt yet.
+// It opens once and stays, so what runs in it stays open while you switch. Map: AGENTS.md "Code map".
+import { $, UI, el, icon, button, store, over, heard, sheet, arrows, phone } from 'kit';
+import { live, begin, LONG } from 'live';
+import { say, offline, cover } from 'say';
+import * as activity from 'activity';
+import * as look from 'look';
+
+const root = document.documentElement, frame = $('#frame'), page = $('#page');
+const FULL = ['studio', 'gallery', 'code'];                     // the plan's way out: these open as pages of their own
+let old = null, api = null;                                     // the page inside, and what it answers to
+let shows = { view: '', part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false };
+
+/* ---------------- sections ---------------- */
+const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Manage' };
+const nav = [...$('#sections').querySelectorAll('button')];
+export function go(where, { back = false, today = false, ...o } = {}) {
+  if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
+  for (const o of [...over].reverse()) o.close();
+  if (OWN[where] && !today) { const was = mine; enter(where, o); if (!back && was !== where) note(where); return; }
+  leave();
+  if (!api) return void missing();
+  const again = steps && steps.at === where;
+  api.show(where);
+  if (!back && !again && where !== 'manage') note(where);   // Manage is a window over the section you are in
+}
+
+/* ---------------- sections that the frame draws itself ---------------- */
+// Today's page inside goes on under them: what plays or is made there doesn't stop. A section is a module whose default export is
+// make(box, { go, today }) -> { show(o), hide() } (today(f): f gets the page inside, which shows from then on); it is fetched when you open it for the first time. page.rs says which are new.
+const OWN = { ...(root.dataset.manage && { manage: () => import('manage') }) };
+const made = {}; let mine = '';   // the one that shows in place of the page inside, or ''
+function enter(where, o = {}) {
+  if (mine && mine !== where) made[mine].now?.hide?.();
+  mine = where; let s = made[where];
+  if (!s) {
+    s = made[where] = { box: el('section', 'own'), now: null, o }; s.box.id = 'own-' + where; s.box.tabIndex = -1; s.box.setAttribute('aria-label', NAMES[where]); page.append(s.box);
+    OWN[where]().then(async m => { s.now = await m.default(s.box, { go, today: f => { leave(); if (api) f(api); } }); if (mine === where) s.now.show?.(s.o); }).catch(e => {
+      console.error(e); s.box.replaceChildren(cover(`${NAMES[where]} didn't open`, 'Try it once more. Everything else still works.', button('btn main', 'Try again', () => { s.box.remove(); delete made[where]; if (mine === where) enter(where, s.o); }))); });
+  } else if (s.now) s.now.show?.(o); else s.o = o;
+  for (const k in made) made[k].box.hidden = k !== where;
+  page.classList.add('has-own'); draw(); settle();
+}
+function leave() { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); draw(); }
+
+// Manage has something for you (a tested update): a quiet dot on it, never a message. It is known without going online (manage-updates.js).
+function dot(n) {
+  const b = nav.find(b => b.dataset.go === 'manage'); let d = b && $('.news', b); if (!b || !d === !n) return;
+  if (n) { b.append(d = el('i', 'news')); b.setAttribute('aria-label', 'Manage, updates are there'); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on'))); } else { d.classList.remove('on'); d.classList.remove('news'); b.removeAttribute('aria-label'); setTimeout(() => d.remove(), 300); }
+}
+for (const b of nav) b.onclick = () => go(b.dataset.go);
+arrows($('#sections'), () => nav);
+
+// The page inside didn't come (an update that went wrong). Then the ways out are here, not behind Manage.
+let gap = null;
+function missing(is = true) {
+  if (!is) { gap?.remove(); gap = null; return; }
+  if (gap || !up) return;
+  gap = cover('Northstar didn\'t open completely', 'Try it once more. If it stays like this, today\'s look still works.', button('btn main', 'Try again', () => location.reload()), button('btn', 'Back to the old look on this device', look.leave));
+  old.after(gap);   // under the words about a computer that doesn't answer
+}
+
+/* ---------------- what the page inside tells ---------------- */
+// Named here before the page inside opens: it looks for this at its start.
+window.NorthstarFrame = {
+  hello(a) { api = a; missing(false); if (keep && keep.controller) keep.controller.postMessage('right?'); look.pass(a); if (live.status) a.status(live.status); },
+  ready() { ready(); },
+  // The page inside went somewhere by itself (you opened a result from Activity): then that is what you want to see.
+  tell(o) { const was = shows; shows = { ...shows, ...o }; if (mine && was.view && (shows.view !== was.view || shows.part && shows.part !== was.part)) leave(); draw(); settle(); },
+  open: (where, o) => OWN[where] ? (go(where, o), true) : false,
+  // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
+  hear(subject, f) { const now = () => { const v = live[subject]; if (v != null) f(v); }; now(); return live.on(kind => { if (kind === subject) now(); }); },
+  say, status: () => live.up === true && live.status, fly: activity.fly, hint: look.hint, settings: () => look.open(),
+};
+function draw() {
+  const s = mine ? { ...shows, view: mine, part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false } : shows;
+  const at = s.part || s.view, title = s.title || NAMES[at] || 'Northstar';
+  document.body.dataset.at = at; document.title = s.title && s.title !== NAMES[at] ? `${s.title} · Northstar` : 'Northstar';
+  for (const b of nav) { if (b.dataset.go === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  $('#where').textContent = title;
+  $('#menuBtn').hidden = !s.menu;
+  const more = s.acts.length > 0; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
+  if (up && (shows.part === 'manage') !== store.get('manage', false)) store.set('manage', shows.part === 'manage');
+  drawTabs(s); drawActs(s);
+  frame.classList.toggle('whole', !!s.full);
+  if (at) look.hint(at);
+}
+// Tabs of the page inside (Studio's modes, a Code project's views), here so that they take no row of their own.
+let tabsAre = '';
+function drawTabs(shows) {
+  const box = $('#tabs'), is = shows.tabs.map(t => t.k + t.l).join('|');
+  box.hidden = !shows.tabs.length; frame.classList.toggle('has-tabs', !box.hidden);
+  if (is !== tabsAre) {
+    tabsAre = is; box.setAttribute('aria-label', shows.view === 'code' ? 'Views of this project' : 'What to make');
+    box.replaceChildren(...shows.tabs.map(t => { const b = button('tab', t.l, () => api.tab(t.k)); if (t.i) b.prepend(icon(t.i)); b.dataset.k = t.k; b.setAttribute('role', 'tab'); return b; }));
+  }
+  for (const b of box.children) {
+    const on = b.dataset.k === shows.tab, was = b.getAttribute('aria-selected') === 'true';
+    b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
+    if (on && !was) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: look.moves() ? 'smooth' : 'auto' });
+  }
+}
+arrows($('#tabs'), () => [...$('#tabs').children], true);
+let actsAre = '';
+function drawActs(shows) {
+  const is = shows.acts.map(a => a.k + a.l).join('|'); if (is === actsAre) return; actsAre = is;
+  $('#acts').replaceChildren(...shows.acts.map(a => { const b = button('ib', '', () => api.act(a.k), a.i); b.title = a.l; b.setAttribute('aria-label', a.l); return b; }));
+}
+// On a phone the title is the button for what a wide window shows beside it.
+const menu = sheet('where-menu', 'Chat', 'menu');
+$('#whereBtn').onclick = () => {
+  menu.title.textContent = shows.title;
+  menu.body.replaceChildren(...shows.acts.map(a => button('row', a.l, () => { menu.close(); api.act(a.k); }, a.i)));
+  menu.open();
+};
+arrows(menu.body, () => [...menu.body.children]);
+$('#menuBtn').onclick = () => api?.menu();
+
+/* ---------------- Back ---------------- */
+// Every section and everything that lies over the page is one step back. The page inside only says how many of its own are open.
+// st.n: how many were open at this step. It is set right a moment later, when a window has opened or closed for good.
+// st.i: its number, counted from the first,, so that Back is told from Forward.
+let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
+const open = () => over.length + (mine ? 0 : shows.over || 0), here = () => mine || (shows.part === 'gallery' ? 'gallery' : shows.view);   // Manage is a window over a section
+function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); long = history.length; }
+function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
+heard.addEventListener('over', () => settle());
+function settle() { clearTimeout(soon); soon = setTimeout(() => {
+  if (moving) return;
+  const at = here(); if (!at) return;
+  if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + at); }
+  if (steps.at !== at && !(at === 'gallery' && steps.at === 'studio')) return put({ at, n: open() });   // the page inside went there itself
+  const n = open();
+  if (n > steps.n) put({ ...steps, n });
+  else if (n < steps.n) {   // closed by hand: its step goes too
+    // Not when a project in Code has written steps of its own on top of it, in the same history: Back would take one of those, and
+    // nothing would be heard here. Then the step stays, as an empty one. (The same when it turns out so only afterwards.)
+    const empty = n => { steps = { ...steps, n }; history.replaceState(steps, ''); };
+    if (history.length > long) return empty(n);
+    history.back();
+    moving = setTimeout(() => { moving = 0; gaveUp = performance.now(); empty(0); settle(); }, 1000);
+  }
+}, 60); }
+addEventListener('popstate', e => {
+  const was = steps, own = moving; clearTimeout(moving); moving = 0;
+  steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[location.hash.slice(1)] ? location.hash.slice(1) : shows.view, n: 0 }) };
+  if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
+  if (open() > steps.n) { for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else if (!mine) api?.back(); } }
+  else if (NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
+  else if (was && steps.i < was.i && steps.i > 0 && performance.now() - gaveUp > 3000) return history.back();   // an empty step: a press on Back never does nothing
+  settle();
+});
+
+/* ---------------- the keyboard ---------------- */
+// An iPhone lays its keyboard over the page and moves it up. The frame takes the part that is left instead, so the page inside
+// is simply shorter and its message box stands right above the keyboard. The section bar steps aside meanwhile.
+if (window.visualViewport) {
+  const vv = visualViewport; let q = 0;
+  const fit = () => {
+    q = 0; const typing = vv.scale < 1.02 && root.clientHeight - vv.height > 120;
+    root.classList.toggle('typing', typing);
+    root.style.setProperty('--top', typing ? Math.max(0, vv.offsetTop) + 'px' : '0px'); root.style.setProperty('--high', typing ? vv.height + 'px' : '100%');
+    if (!typing && scrollY) scrollTo(0, 0);   // iOS can leave the page moved once the keyboard is gone
+  };
+  const later = () => { if (!q) q = requestAnimationFrame(fit); };
+  for (const [t, e] of [[vv, 'resize'], [vv, 'scroll'], [window, 'resize'], [window, 'focusin'], [window, 'focusout']]) t.addEventListener(e, later);
+}
+
+/* ---------------- start ---------------- */
+// The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
+const keep = navigator.serviceWorker; let up = false, inner = false, right = !(keep && keep.controller);
+function renew() {
+  const last = store.get('renewed', 0);
+  if (Date.now() - last < 20000) return void (right = true, ready());   // once is enough: a page that differs every time must not turn in circles
+  store.set('renewed', Date.now());
+  if (!up) location.reload(); else say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
+}
+if (keep) {
+  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
+  keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
+}
+function ready(anyway) {
+  inner = true; if (up || (!right && !anyway)) return; up = true; $('#splash').classList.add('done'); draw(); heard.dispatchEvent(new Event('ready'));
+  if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const m = performance.mark('northstar-ready'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight}`); }));   // tests\measure.js
+}
+if (OWN.manage) live.on(kind => { if (kind === 'manage' && live.manage?.updates) dot(live.manage.updates.news > 0); });
+look.start(() => api);
+activity.start({ go, act: k => { if (k === 'cost' && OWN.manage) return go('manage', { at: 'power' }); leave(); api?.act(k); }, inside: () => api });
+live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
+begin();
+{
+  const asked = location.hash.slice(1), below = asked === 'gallery' ? 'studio' : OWN[asked] ? '' : asked;   // to the page inside the gallery is a part of Studio
+  // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('ready', () => go('manage'), { once: true });
+  if (asked === 'gallery' || OWN[asked]) heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
+  if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
+  old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
+  old.src = '/?inside=1#' + (below || (UI.setup ? '' : store.get('at', ''))); page.append(old);
+  setTimeout(() => { ready(true); if (!api) missing(); }, 10000);   // whatever happens inside, the star doesn't stay
+  setTimeout(() => { right = true; if (inner) ready(); }, 2500);   // a slow connection: open, and say it when there is a new one
+}
+phone.addEventListener('change', () => settle());

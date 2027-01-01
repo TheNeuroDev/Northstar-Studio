@@ -24,9 +24,9 @@ pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request
     let turn = req.extensions().get::<Turn>().copied().unwrap_or_else(Turn::next);
     let (p, body) = req.into_parts();
     let program = !p.headers.contains_key(header::ORIGIN); // the agent's tools send none, and the page always does
-    let most = door.settings.config("northstar.json").get("bodyMaxMb").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(64.0) * 1024.0 * 1024.0;
+    let most = door.settings.body_most();
     let post = p.method == Method::POST;
-    let body = if post { match Limited::new(body, most as usize).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") } } else { Bytes::new() };
+    let body = if post { match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") } } else { Bytes::new() };
     let gzip = files::takes_gzip(&p.headers);
     let what = format!("{} {path}", p.method);
     let low = path.to_ascii_lowercase();

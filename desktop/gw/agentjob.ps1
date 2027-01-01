@@ -22,6 +22,8 @@ $AgentJobMax = 60   # minutes a running job may take before it counts as failed
 
 function Test-AgentJobCall($m, $path) { return ($m -eq 'POST' -and $path -eq '/gw/agent/job' -and (Get-CodeSettings).studio) }
 function AgentJob-HoldsGpu { return ($AgentJobs.Count -gt 0 -and $AgentJobs[0].stage -in 'switching', 'running', 'returning') }
+# The agent's turn is over while it waits for a job, so Code calls the project idle. Its result still goes into that folder.
+function AgentJob-In($dir) { return [bool]@($AgentJobs | Where-Object { $_.stage -ne 'waking' -and $_.dir -and ([string]$_.dir).TrimEnd('\') -eq ([string]$dir).TrimEnd('\') }).Count }
 function AgentJob-Brief {
     if (-not $AgentJobs.Count) { return $null }
     $j = $AgentJobs[0]
@@ -87,7 +89,8 @@ function Stop-AgentJob($why) {
     foreach ($j in @($AgentJobs)) {
         if ($j.stage -eq 'waking') { continue }
         if ($j.task -and $Tasks[$j.task]) { $t = $Tasks[$j.task]; if ($t.status -eq 'running') { Cancel-Task $t } }
-        if ($j.job) { try { [void]$Quick.PostAsync("$Sd/sdcpp/v1/jobs/$($j.job)/cancel", (JsonBody @{})) } catch {} }
+        if ($EngineRoom) { if ($j.stage -eq 'returning') { Stop-Switch }; $id = if ($j.job) { $j.job } else { $j.ask_id }; if ($id) { [void](Inside-Ask 'POST' "/job/$id/stop" @{}) } }
+        elseif ($j.job) { try { [void]$Quick.PostAsync("$Sd/sdcpp/v1/jobs/$($j.job)/cancel", (JsonBody @{})) } catch {} }
         $j.error = "Stopped: $why."; $j.resume = $false; AgentJob-Stage $j 'waking'
         Log "agent job $($j.id) stopped: $why"
     }
@@ -104,6 +107,7 @@ function AgentJob-OcPost($pathAndQuery, $obj) {
 
 # The result goes into the project (the agent can't read the Studio folder): <project>\studio\<file name>.
 function AgentJob-Copy($j, $rels) {
+    if (-not (Test-Path -LiteralPath $j.dir)) { return , @() }   # deleted meanwhile: it does not come back for this
     $dest = Join-Path $j.dir 'studio'
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     $copied = New-Object System.Collections.ArrayList   # not $out: PowerShell names ignore case, and $Out is the Studio folder
@@ -160,8 +164,9 @@ function Tick-AgentJob {
             if ((Get-Date) -lt $j.nextPoll) { return }
             $j.nextPoll = (Get-Date).AddSeconds(1)
             $st = Status
-            if ($script:Parked) { $j.wait = 'the GPU was freed on purpose; load any model to let it run'; return }
+            if ($script:Parked -or ($EngineRoom -and (Inside-State)['stopped'])) { $j.wait = 'the GPU was freed on purpose; load any model to let it run'; return }
             if (($script:Switch -and $script:Switch.stage -notin 'done', 'error') -or $st.busy -gt 0 -or $st.answering -gt 0 -or $st.clip) { $j.wait = 'for other GPU work to finish'; return }
+            if ($EngineRoom) { AgentJob-Stage $j 'running'; return }   # it gets in line there, and its engine is loaded when its turn comes
             if ($st.engine -eq $j.engine -and $st.ready -and (-not $j.profile -or $st.profile -eq $j.profile)) { AgentJob-Stage $j 'running'; return }
             Start-Switch $j.engine $j.profile
             AgentJob-Stage $j 'switching'
@@ -174,6 +179,7 @@ function Tick-AgentJob {
         }
         'running' {
             if (((Get-Date) - $j.at).TotalMinutes -gt $AgentJobMax) { Stop-AgentJob "it ran longer than $AgentJobMax minutes"; return }
+            if ($EngineRoom) { AgentJob-Inside $j; return }
             switch ($j.mode) {
                 'voice' {
                     if (-not $j.task) { $t = Start-Voice @{ text = $j.prompt; voice = [string]$j.opts['voice'] }; $t.agent = $true; $j.task = $t.id; return }

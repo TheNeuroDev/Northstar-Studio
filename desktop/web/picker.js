@@ -1,50 +1,59 @@
 // Northstar page: model picks for a Studio feature (image, edit, upscale), searched live (gw\picker.ps1 /gw/picker).
 // Used by setup's "Your Studio" step. Picker.mount(box, {feature, onStarted, onSkip}) draws into any box.
-// Three picks that fit this computer (Large, Medium, Small, from the model makers' own uploads), Show more (everything the
-// search found, community fine-tunes included, with why a pick doesn't fit), Use my own (a pasted model page link),
-// and Skip. Non-commercial licenses are shown with a tag, not hidden. Music and Voice (gw\picker-audio.ps1) answer in the
+// Three picks that run well on this computer (from the model makers' own uploads; when none does, the one that comes
+// closest, labelled as it is), Show more (everything the search found, community fine-tunes included, with how well each
+// runs), Use my own (a pasted model page link), and Skip. The label, the size, the Censored / Uncensored switch and the
+// Download button are Suggest's (fit.js), the same as for chat models. Non-commercial licenses are shown with a tag, not hidden. Music and Voice (gw\picker-audio.ps1) answer in the
 // same shape with a few more fields: note, engine (false: not installed yet), own (false: no Use my own), install (the
 // route that downloads a pick), and per pick about and languages (a language to choose, for a multilingual voice).
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const Picker = (() => {
-  const GB = b => b < 107374182 ? Math.max(1, Math.round(b / 1048576)) + ' MB' : (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
-  const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope' };
-  const FIT = { fits: '', tight: 'Tight: may need a smaller file or RAM offload', big: 'Too big for this GPU', unknown: 'GPU memory unknown' };
+  const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope', github: 'GitHub' };
   const NOUN = { image: 'image', edit: 'picture editing', upscale: 'upscaling', video: 'video', music: 'music', voice: 'voice' };
   const when = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); };
-  // Large, Medium, Small: the biggest, middle and smallest picks that fit, among the model makers' own uploads.
-  function three(picks, vram, families) {
-    let ok = picks.filter(p => p.fit === 'fits' && p.disk_ok && p.official);
-    if (ok.length < 3) ok = picks.filter(p => p.fit === 'fits' && p.disk_ok);
+  // Large, Medium, Small: the biggest, middle and smallest picks that run well, among the model makers' own uploads. When none
+  // does, those that run slowly; when none does either, the one that asks the least. Never nothing.
+  function three(picks, families) {
+    const like = (...states) => { const l = picks.filter(p => p.disk_ok !== false && states.includes(Rank.runs(p))), own = l.filter(p => p.official); return own.length < 3 ? l : own; };
+    let ok = like('well'); if (!ok.length) ok = like('slowly', '');
+    if (!ok.length && picks.length) return [{ size: 'Closest fit', p: picks.slice().sort((a, b) => (a.disk_ok === false) - (b.disk_ok === false) || (a.need_gb || a.bytes || 0) - (b.need_gb || b.bytes || 0))[0] }];
     // Image, Edit and Upscale (web\rank.js) instead: the best for this computer, a lighter one and another good one, by speed and
-    // detail, with a plain line on what it's good at and why it suits this computer in place of the about line. Music, Voice and Video
-    // keep size order.
-    const ranked = Rank.studio(ok, vram, families);
-    if (ranked) return ranked.map(r => ({ size: r.label, p: Object.assign({}, r.m, { about: r.reason }) }));
+    // detail, with a plain line on what it's good at in place of the about line. Music, Voice and Video keep size order.
+    const ranked = Rank.studio(ok, families);
+    if (ranked) return ranked.map(r => ({ size: ranked.length === 1 && Rank.runs(r.m) !== 'well' ? 'Closest fit' : r.label, p: r.m, about: r.reason }));
     ok = ok.slice().sort((a, b) => b.need_gb - a.need_gb);
     if (!ok.length) return [];
     const idx = [...new Set([0, Math.floor((ok.length - 1) / 2), ok.length - 1])];
     const names = idx.length === 3 ? ['Large', 'Medium', 'Small'] : idx.length === 2 ? ['Large', 'Small'] : ['Fits'];
+    if (idx.length === 1 && Rank.runs(ok[0]) !== 'well') names[0] = 'Closest fit';
     return idx.map((i, n) => ({ size: names[n], p: ok[i] }));
   }
-  function tags(p) {
+  // What still has to be fetched: a text encoder that another model brought is here already.
+  const come = p => typeof p.left === 'number' ? p.left : p.bytes;
+  function tags(p, picture, own) {
     const t = [];
+    if (own && p.open === true) t.push(['Uncensored', '']);
     if (p.new) t.push(['New', 'pk-new']);
     if (p.nc) t.push(['Non-commercial', 'pk-warn']);
     if (p.gated) t.push(['Needs a Hugging Face token', 'pk-warn']);
-    if (!p.official) t.push(['Community', 'pk-tag']);
+    if (!p.official) t.push(['Community', '']);
+    if (picture && Suggest.openTag(p)) t.push([Suggest.openTag(p), '']);
     return t.map(([s, c]) => el('span', 'pk-tag ' + c, s));
   }
   function mount(box, opts = {}) {
     const feature = opts.feature || 'image', key = ['voice', 'music'].includes(feature) ? feature : 'image';   // key: the part it runs on
     let res = null, more = false;
+    // Censored or not means something only for what makes pictures and videos.
+    const picture = /^(image|edit|video)$/.test(feature), sw = Suggest.openSwitch(() => { if (res) draw(); });
+    box.replaceChildren(sw.node);
+    const fill = (...nodes) => { while (box.lastChild !== sw.node) box.lastChild.remove(); box.append(...nodes); };   // the switch stays, with the focus on it
     async function load(refresh) {
       // Pictures and video: a model can download before their engine is in, but not when nobody asked for the engine.
       if (key === 'image' && !Install.part(key) && S.st && S.st.installed && S.st.installed.image_engine === false) { res = { engine: false, picks: [] }; draw(); return; }
-      box.replaceChildren(searching());
-      try { res = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); draw(); }
-      catch (e) { box.replaceChildren(el('div', 'ag-empty pk-fail', `The model search didn't finish: ${e.message}`), btnEl('Try again', () => load(true))); }
+      const asked = sw.ask(); res = null; fill(searching());
+      try { const r = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); sw.hear(r, asked, picture && r.source !== 'none' && !r.error); res = r; draw(); }
+      catch (e) { res = null; fill(el('div', 'ag-empty pk-fail', `The model search didn't finish: ${e.message}`), btnEl('Try again', () => load(true))); }
     }
     // While it searches: a small star with a planet in orbit, a row of stars lighting up one after another, and the
     // seconds so far, so a slow first search reads as working, not stuck. Reduced motion: the star only pulses.
@@ -60,18 +69,18 @@ const Picker = (() => {
       return w;
     }
     function btnEl(text, fn, cls = 'btn') { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
-    function row(p, size) {
-      const r = el('div', 'md-row fit-row pk-row'), t = el('div', 'md-t'), name = p.label + (p.quant ? ' ' + p.quant : '');
+    function row(p, size, about, own) {
+      const r = el('div', 'md-row fit-row pk-row'), t = el('div', 'md-t'), name = p.label + (p.quant ? ' ' + p.quant : ''), state = Rank.runs(p);
       const lang = p.languages && p.languages.length ? langSelect(p.languages) : null;
-      const b = btnEl('Download', () => install(b, p, name, lang && lang.value), size ? 'btn primary' : 'btn');
-      const head = el('b', null, (size ? size + ' · ' : '') + name);
-      const bits = [p.need_gb + ' GB of GPU memory', p.bytes ? GB(p.bytes) + ' download' : 'already on this computer', p.license ? 'License: ' + p.license : 'No license listed', 'by ' + p.uploader, p.updated ? 'updated ' + when(p.updated) : ''].filter(Boolean);
-      const meta = el('small', null, bits.join(' · ')), link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      t.append(head); if (p.about) t.append(el('small', null, p.about)); t.append(meta); const tg = tags(p); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
-      if (p.fit !== 'fits') t.append(el('small', 'pk-why', FIT[p.fit] || p.fit));
-      if (!p.disk_ok) t.append(el('small', 'pk-why', 'Not enough free disk on the computer for this one.'));
+      const b = Suggest.button(p.id, Suggest.verb(state), name, () => install(p, name, lang && lang.value), !!size);
+      const bits = [p.license ? 'License: ' + p.license : 'No license listed', p.uploader ? 'by ' + p.uploader : '', p.updated ? 'updated ' + when(p.updated) : ''];
+      const link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      t.append(el('b', null, (size ? size + ' · ' : '') + name), Suggest.label(state, Rank.studioWhy(p, res && res.vram_gb)).box);
+      if (about || p.about) t.append(el('small', 'fit-reason', about || p.about));
+      if (come(p) && come(p) < p.bytes) bits.unshift('the rest is here already');
+      t.append(Suggest.sizeLine(el('small', 'fit-size'), come(p), bits)); const tg = tags(p, picture, own); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }
+      if (p.disk_ok === false) { t.append(el('small', 'pk-why', 'There is not enough free space on the computer for this one.')); b.dataset.off = 1; b.disabled = true; }
       t.append(link); if (lang) t.append(lang);
-      b.disabled = !p.disk_ok; b.setAttribute('aria-label', 'Download ' + name);
       r.append(t, b); return r;
     }
     function langSelect(codes) {
@@ -79,23 +88,20 @@ const Picker = (() => {
       for (const c of codes) { const o = el('option', null, names ? (names.of(c) || c) : c); o.value = c; s.append(o); }
       s.value = codes.includes('en') ? 'en' : codes[0]; s.setAttribute('aria-label', 'Language it speaks'); return s;
     }
-    async function install(b, p, name, language) {
-      b.disabled = true; const was = b.textContent; b.textContent = 'Starting…';
-      try {
-        const r = await post(res.install || '/gw/picker/install', language ? { id: p.id, feature, language } : { id: p.id, feature });
-        UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
-        const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the computer.` : '';   // one video profile (gw\picker.ps1)
-        toast((r.tasks.length ? `Downloading ${name} (${GB(p.bytes)}). Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
-        if (opts.onStarted) opts.onStarted(name);
-      } catch (e) { toast(e.message, 'error', 6000); }
-      b.disabled = false; b.textContent = was;
+    async function install(p, name, language) {
+      let r = null;
+      if (!await Suggest.press(p.id, async () => { r = await post(res.install || '/gw/picker/install', language ? { id: p.id, feature, language } : { id: p.id, feature }) || {}; return r.id || ((r.tasks || []).length ? '' : null); })) return;
+      UI.skipped = [].concat(UI.skipped || []).filter(x => x !== feature);
+      const repl = feature === 'video' && UI.labels && UI.labels.video ? ` It replaces ${UI.labels.video} as the video model; those files stay on the computer.` : '';   // one video profile (gw\picker.ps1)
+      toast((r.id || (r.tasks || []).length ? `Downloading ${name}${come(p) ? ` (${Suggest.sz(come(p))})` : ''}. Studio can use it once it's done; it keeps going if you close this.` : `${name} is ready. Reload the page to use it.`) + repl, 'ok', 5200);
+      if (opts.onStarted) opts.onStarted(name);
     }
     function draw() {
       const out = [], src = SOURCE[res.source];
       if (res.source === 'none' || res.error) {
         out.push(el('div', 'ag-empty', res.error || 'The search found nothing.'), btnEl('Try again', () => load(true)));
         if (res.families && res.families.length) out.push(el('small', 'md-note', 'Model families Northstar can set up: ' + res.families.map(f => f.label).join(', ') + '.'));
-        box.replaceChildren(...out); return;
+        fill(...out); return;
       }
       const acts = el('div', 'pk-acts');
       if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
@@ -106,13 +112,14 @@ const Picker = (() => {
         document.addEventListener('northstar-install', come);
         const again = btnEl('Check again', () => load(true));
         acts.append(p ? again : btnEl('Add it' + Install.size(key), async e => { e.target.disabled = true; if (await Install.act(key, 'add')) { draw(); if (key === 'image') load(); } else e.target.disabled = false; }, 'btn primary'), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
-        box.replaceChildren(...out); return;
+        fill(...out); return;
       }
-      const top = three(res.picks, res.vram_gb, res.families);
-      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file, from its maker\'s own page where there is one.' : 'Sizes include the text encoder and VAE each model needs.'))));
-      if (top.length) for (const { size, p } of top) out.push(row(p, size));
-      else out.push(el('div', 'ag-empty', 'None of the models found fits this computer well. Show more lists them all, with what each needs.'));
-      const shown = new Set(top.map(x => x.p.id)), rest = res.picks.filter(p => !shown.has(p.id)).sort((a, b) => (a.fit === 'fits' ? 0 : 1) - (b.fit === 'fits' ? 0 : 1) || b.downloads - a.downloads);
+      const picks = Suggest.half(res.picks || [], sw), top = three(picks, res.families);
+      out.push(el('small', 'md-note', `Found on ${src} for ${res.vram_gb ? `a graphics card with ${res.vram_gb} GB` : 'this computer'}. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file, from its maker\'s own page where there is one.' : 'Sizes count everything that the model needs.'))));
+      if (top.length) for (const { size, p, about } of top) out.push(row(p, size, about));
+      else out.push((res.picks || []).length ? Suggest.noneHere(`${NOUN[feature] || ''} model`, sw) : el('div', 'ag-empty', 'The search found no model this time.'));
+      const place = p => ['well', 'slowly', '', 'no'].indexOf(Rank.runs(p));
+      const shown = new Set(top.map(x => x.p.id)), rest = picks.filter(p => !shown.has(p.id)).sort((a, b) => place(a) - place(b) || (b.downloads || 0) - (a.downloads || 0));
       if (rest.length) {
         const d = el('details', 'wc-more pk-more'), s = el('summary', null, `Show more (${rest.length})`); d.open = more; d.ontoggle = () => { more = d.open; };
         d.append(s); for (const p of rest) d.append(row(p)); out.push(d);
@@ -122,7 +129,7 @@ const Picker = (() => {
       acts.append(btnEl('Search again', () => load(true)), btnEl('Skip this feature', skip, 'btn'));
       if (res.own !== false) out.push(own());   // Music and Voice: their engine loads only its own models
       out.push(acts);
-      box.replaceChildren(...out);
+      fill(...out);
     }
     // Use my own: a model page link, checked against one family's rules (which files its engine can load).
     function own() {
@@ -134,7 +141,7 @@ const Picker = (() => {
         go.disabled = true; list.replaceChildren(el('div', 'ag-empty', 'Checking…'));
         try {
           const r = await req(`/gw/picker?feature=${feature}&family=${encodeURIComponent(fam.value)}&repo=${encodeURIComponent(url.value.trim())}`);
-          list.replaceChildren(...(r.picks && r.picks.length ? r.picks.map(p => row(p)) : [el('div', 'ag-empty', r.error || 'No file there that this kind of model can load.')]));
+          list.replaceChildren(...(r.picks && r.picks.length ? r.picks.map(p => row(p, '', '', true)) : [el('div', 'ag-empty', r.error || 'No file there that this kind of model can load.')]));
         } catch (e) { list.replaceChildren(el('div', 'ag-empty', e.message)); }
         go.disabled = false;
       }

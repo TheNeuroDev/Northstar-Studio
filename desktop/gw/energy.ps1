@@ -48,14 +48,20 @@ function Rate-C { return [double]$Rate['price_c'] }   # cents per kWh
 function Cents($wh) { return [Math]::Round([double]$wh / 1000.0 * (Rate-C), 4) }
 
 $Energy = @{ items = @{}; days = @{}; lastT = 0; now = $null; dirty = $false; saveAt = (Get-Date).AddMinutes(1); state = $null; stateAt = [DateTime]::MinValue }
-if (Test-Path $EnergyFile) {
-    try {
-        $l = $Json.DeserializeObject([IO.File]::ReadAllText($EnergyFile, $Utf8))
-        foreach ($k in @($l['items'].Keys)) { $Energy.items[$k] = $l['items'][$k] }
-        foreach ($k in @($l['days'].Keys)) { $Energy.days[$k] = $l['days'][$k] }
-    } catch { Log "energy ledger unreadable, starting fresh: $_"; try { Copy-Item $EnergyFile "$EnergyFile.bad" -Force } catch {} }
+# What is in the file is added to what was counted since the start. $false: another program has the file right now. Then nothing is
+# written either, or everything from before would be gone. A file that is no ledger any more is kept beside it as .bad.
+function Load-Energy {
+    if (-not (Test-Path $EnergyFile)) { return $true }
+    try { $text = [IO.File]::ReadAllText($EnergyFile, $Utf8) } catch { return $false }
+    try { $l = $Json.DeserializeObject($text); $items = $l['items']; $days = $l['days'] } catch { Log "energy ledger unreadable, starting fresh: $_"; try { Copy-Item $EnergyFile "$EnergyFile.bad" -Force } catch {}; return $true }
+    foreach ($k in @(if ($items) { $items.Keys })) { $new = $Energy.items[$k]; $Energy.items[$k] = $items[$k]; if ($new) { $Energy.items[$k]['wh'] = [double]$Energy.items[$k]['wh'] + [double]$new['wh']; $Energy.items[$k]['end'] = $new['end'] } }
+    foreach ($k in @(if ($days) { $days.Keys })) { $new = $Energy.days[$k]; $Energy.days[$k] = $days[$k]; if ($new) { foreach ($x in @($new.Keys)) { $Energy.days[$k][$x] = [double]$Energy.days[$k][$x] + [double]$new[$x] } } }
+    return $true
 }
+$Energy.loaded = Load-Energy
+if (-not $Energy.loaded) { Log 'energy ledger: another program has it, so it is read again later' }
 function Save-Energy {
+    if (-not $Energy.loaded) { $Energy.loaded = Load-Energy; if (-not $Energy.loaded) { return } }
     try {
         [IO.File]::WriteAllText("$EnergyFile.tmp", $Json.Serialize(@{ v = 1; items = $Energy.items; days = $Energy.days }), $Utf8)
         Move-Item -Force "$EnergyFile.tmp" $EnergyFile
@@ -158,7 +164,7 @@ function Energy-Keys($s) {
     }
     # 2. gateway tasks: upscale, voice, music
     foreach ($t in @($Tasks.Values)) {
-        if ($t.status -ne 'running' -or $t.kind -eq 'import') { continue }
+        if ($t.status -ne 'running' -or $t.kind -in 'import', 'model') { continue }
         $kind = switch ($t.kind) { 'upscale' { 'image' } 'voice' { 'voice' } 'music' { 'music' } 'clip' { 'video' } default { 'other' } }
         $label = if ($t.kind -eq 'voice') { [string]$t.text } elseif ($t.kind -eq 'upscale' -and $t.source) { [string]$t.source['prompt'] } elseif ($t.prompt) { [string]$t.prompt } else { '' }
         [void](Energy-Item "task:$($t.id)" @{ kind = $kind; sub = $(if ($t.kind -eq 'upscale') { 'upscale' } else { $t.kind }); label = $label })

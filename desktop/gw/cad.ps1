@@ -26,8 +26,8 @@ $CadJobs = "$CadDir\jobs"
 $CadExt = [ordered]@{ step = 'step'; stl = 'stl'; '3mf' = '3mf'; glb = 'glb'; py = 'py'; mesh = 'mesh.json' }
 
 # A job left running by the last gateway (restart or crash) has no task to report to: end it, then clear old work.
-foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*cad_run.py*' -or $_.CommandLine -like '*cad_worker.py*' })) {
-    & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null; Log "cad: ended a job left over from before the restart (pid $($p.ProcessId))"
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$Root\*cad_run.py*" -or $_.CommandLine -like "*$Root\*cad_worker.py*" })) {
+    End-Tree $p.ProcessId; Log "cad: ended a job left over from before the restart (pid $($p.ProcessId))"
 }
 foreach ($d in @(Get-ChildItem -LiteralPath $CadJobs -Directory -ErrorAction SilentlyContinue)) {
     try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop } catch {}
@@ -60,7 +60,8 @@ function Start-Cad([string]$prompt, $from, $scriptPath, $params, [int]$tries, [i
     $psi.EnvironmentVariables['NORTHSTAR_CAD_SCRIPT'] = [string]$scriptPath
     $psi.EnvironmentVariables['NORTHSTAR_CAD_PARAMS'] = $pf
     $psi.EnvironmentVariables['NORTHSTAR_CAD_IMPORT'] = $stepFile
-    $psi.EnvironmentVariables['NORTHSTAR_CAD_LLM'] = "$Llm/v1"
+    $psi.EnvironmentVariables['NORTHSTAR_CAD_LLM'] = $(if ($env:NORTHSTAR_MODEL_URL) { $env:NORTHSTAR_MODEL_URL } else { "$Llm/v1" })
+    $psi.EnvironmentVariables['NORTHSTAR_CAD_KEY'] = [string]$env:NORTHSTAR_MODEL_KEY
     $psi.EnvironmentVariables['NORTHSTAR_CAD_MODEL'] = 'northstar-chat'
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $t.proc = [Diagnostics.Process]::Start($psi)
@@ -145,7 +146,7 @@ function Tick-CadStatus($t, [string]$save, [string]$stopped) {
     # cad_run.py stops itself within a second of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
         Log "$($t.kind) $($t.id): did not stop on its own, ending it"
-        & taskkill.exe /PID $t.proc.Id /T /F 2>$null | Out-Null
+        End-Tree $t.proc.Id
     }
     if ($t.proc.HasExited) {
         Start-Sleep -Milliseconds 300   # let the last status write land
@@ -203,6 +204,7 @@ function Handle-Cad($ctx, $m, $path) {
         }
         if (Cad-Running) { Send-Json $ctx 409 @{ error = 'A model is already being made. Wait for it to finish, or cancel it.' }; return $true }
         if ($prompt -and -not (Engine-Ready 'llm')) { Send-Json $ctx 409 @{ error = 'needs-llm' }; return $true }
+        if ($prompt -and $EngineRoom -and -not (Inside-Hold 'cad' 'llm')) { Send-Json $ctx 409 @{ error = $InsideBusy }; return $true }
         $tries = 3; if ($data['tries']) { $tries = [Math]::Max(1, [Math]::Min(5, [int]$data['tries'])) }
         $limit = 60; if ($data['limit']) { $limit = [Math]::Max(10, [Math]::Min(600, [int]$data['limit'])) }
         $write = 600; if ($data['write']) { $write = [Math]::Max(60, [Math]::Min(3600, [int]$data['write'])) }

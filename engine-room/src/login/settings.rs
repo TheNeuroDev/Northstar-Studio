@@ -80,10 +80,10 @@ impl Login {
             "address": { "name": name, "open": if name.is_none() && here(at.who) { format!("http://localhost{port}") } else { String::new() } },
             "files": { "on": closed, "can": closed || why.is_empty(), "why": if closed { "" } else { why } }, "passkeys": [], "devices": [] });
         if at.own && let Some(k) = &s.keys {
-            v["passkeys"] = k.passkeys.iter().map(|p| json!({ "id": b64(&p.id), "name": p.name, "at": p.at, "here": Some(&p.at) == name.as_ref(), "made": p.made, "used": p.used })).collect();
+            put(&mut v, "passkeys", k.passkeys.iter().map(|p| json!({ "id": b64(&p.id), "name": p.name, "at": p.at, "here": Some(&p.at) == name.as_ref(), "made": p.made, "used": p.used })).collect::<Vec<_>>());
             let mut l: Vec<_> = s.devices.iter().filter(|d| now() - d.used < KEPT).collect();
             l.sort_by_key(|d| std::cmp::Reverse(d.used));
-            v["devices"] = l.iter().map(|d| json!({ "id": d.hash.get(..16), "name": d.name, "where": if d.who == "owner" || d.who == "unknown" { "At this computer" } else if d.who.starts_with("tailnet") { "Over Tailscale" } else { "Another account of this computer" }, "how": d.how, "made": d.made, "used": d.used, "this": at.cookies.iter().any(|(_, h)| *h == d.hash) })).collect();
+            put(&mut v, "devices", l.iter().map(|d| json!({ "id": d.hash.get(..16), "name": d.name, "where": if d.who == "owner" || d.who == "unknown" { "At this computer" } else if d.who.starts_with("tailnet") { "Over Tailscale" } else { "Another account of this computer" }, "how": d.how, "made": d.made, "used": d.used, "this": at.cookies.iter().any(|(_, h)| *h == d.hash) })).collect::<Vec<_>>());
         }
         Ok(v)
     }
@@ -122,7 +122,7 @@ impl Login {
     async fn back_in(self: &Arc<Self>, at: &At<'_>, how: &str) -> Result<Said, No> {
         let mut said = self.let_in(at, how).await?;
         said.value = self.stands(at).await?;
-        if let Some(l) = said.value.get_mut("devices").and_then(Value::as_array_mut) && let Some(d) = l.first_mut() { d["this"] = true.into(); } // its cookie is only on the way
+        if let Some(l) = said.value.get_mut("devices").and_then(Value::as_array_mut) && let Some(d) = l.first_mut() { put(d, "this", true); } // its cookie is only on the way
         Ok(said)
     }
     async fn new_passkey(self: &Arc<Self>, at: &At<'_>, b: &Value) -> Result<Said, No> {

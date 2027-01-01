@@ -11,21 +11,31 @@ publish = false
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "1.55", features = ["rt-multi-thread", "net", "fs", "io-util", "process", "sync", "time", "macros", "signal"] }
 hyper = { version = "1.13", features = ["client", "http1"] }
-hyper-util = { version = "0.1.23", features = ["client-legacy", "http1", "tokio"] }
+hyper-util = { version = "0.1.23", features = ["client-legacy", "client-proxy", "client-proxy-system", "http1", "tokio"] }
 http-body-util = "0.1.5"
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls-no-provider", "system-proxy"] } # the way out: model lists and downloads
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
 futures-core = "0.3"
 flate2 = "1.2"
 sha2 = "0.11"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] } # what is kept comes back exactly: the order of its fields, every digit
 getrandom = "0.4"
+ring = "0.17" # the password on an export (manage/lockbox.rs). rustls brings it in any case
 if-addrs = "0.16"
 rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 base64 = "0.22"
 openssl = "0.10" # what SQLCipher brings anyway: it seals what lies beside the database
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+nvml-wrapper = "0.13"
+regex-lite = "0.1" # the rules files of the model finders
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
+windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Performance", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Services", "Win32_System_Threading", "Win32_System_Time"] }
+windows-link = "0.101"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.release]
 opt-level = "s"

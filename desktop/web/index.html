@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Northstar Studio</title>
-<meta name="description" content="Images, edits, video, voice, music, chat and code, made on your computer and reachable anywhere on your tailnet.">
+<meta name="description" content="Chat, create and code with AI on your own computer.">
 <meta name="theme-color" content="#07070a">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -67,6 +67,7 @@ addEventListener('error', function (e) {
     var l = old.cloneNode(); l.again = true; l.onload = done; l.onerror = function () { n < 5 ? ask(l, n + 1) : done(); }; old.replaceWith(l); }, 400); })(link, 1); }));
 }, true);
 </script>
+<!-- end of what frame.html takes over -->
 </head>
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
@@ -74,6 +75,7 @@ addEventListener('error', function (e) {
 <div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><p id="splashText"></p></div>
 <!-- After the star on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
 <link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/look.css">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/views.css">
@@ -88,6 +90,7 @@ addEventListener('error', function (e) {
 <link rel="stylesheet" href="/setup.css">
 <link rel="stylesheet" href="/cad.css">
 <link rel="stylesheet" href="/voice-control.css">
+<link rel="stylesheet" href="/inside.css">
 
 <div class="shell">
   <nav class="siderail" id="siderail" aria-label="Sections">
@@ -161,7 +164,7 @@ addEventListener('error', function (e) {
             <div class="sw-time" id="swTime"></div>
             <div class="row" id="sleepRow">
               <button class="btn" id="sleepCancel" type="button">Not now</button>
-              <button class="go" id="wakeBtn" type="button" style="height:44px;flex:1.4"><span id="wakeLabel">Switch</span></button>
+              <button class="go" id="wakeBtn" type="button"><span id="wakeLabel">Switch</span></button>
             </div>
           </div>
         </div>
@@ -547,6 +550,7 @@ addEventListener('error', function (e) {
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg>
           <span id="goLabel">Generate</span><span class="sub" id="goSub"></span>
         </button>
+        <small class="go-why" id="goWhy" hidden>Time based on your compute</small>
       </div>
     </aside>
   </main>
@@ -697,12 +701,12 @@ addEventListener('error', function (e) {
         <button class="btn" id="wsProjects" type="button" title="All projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>Projects</span></button>
         <div class="ws-name"><span id="wsName">Workspace</span><button class="icon-btn ws-ren" id="wsRename" type="button" aria-label="Rename this project" title="Rename this project" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/><path d="M13.5 7.5l3 3"/></svg></button></div>
         <div class="ws-menu-wrap ws-chats">
-          <button class="btn" id="wsChats" type="button" title="Chats in this project" aria-haspopup="menu" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18.5V7a2.5 2.5 0 012.5-2.5h9A2.5 2.5 0 0119 7v6.5a2.5 2.5 0 01-2.5 2.5H9z"/></svg><span id="wsChatName">Chats</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <button class="btn" id="wsChats" type="button" title="Chats in this project" aria-haspopup="menu" aria-expanded="false" aria-controls="wsChatMenu" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18.5V7a2.5 2.5 0 012.5-2.5h9A2.5 2.5 0 0119 7v6.5a2.5 2.5 0 01-2.5 2.5H9z"/></svg><span id="wsChatName">Chats</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           <div class="ws-menu occ-menu" id="wsChatMenu" role="menu" hidden></div>
         </div>
         <span class="ws-up" id="wsUpText" hidden></span>
         <div class="ws-menu-wrap">
-          <button class="btn" id="wsUpload" type="button" title="Upload files into this project (or drop them on this bar)" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/></svg><span>Upload</span></button>
+          <button class="btn" id="wsUpload" type="button" title="Upload files into this project (or drop them on this bar)" aria-haspopup="menu" aria-expanded="false" aria-controls="wsUpMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14"/></svg><span>Upload</span></button>
           <div class="ws-menu" id="wsUpMenu" role="menu" hidden>
             <div class="ws-menu-head" id="wsUpInto"></div>
             <button type="button" role="menuitem" data-pick="files">Files…</button>
@@ -860,8 +864,8 @@ addEventListener('error', function (e) {
     <div class="orb"><span class="mark"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></span></div>
     <span class="eyebrow"><i></i><span>Offline</span></span>
     <h2 id="bootTitle">Can't reach <em>your computer.</em></h2>
-    <p>Check that your computer is on and that Tailscale is connected on this device.</p>
-    <div class="row"><button class="btn" id="bootBack" type="button">Back to Studio</button></div>
+    <p id="bootText"></p>
+    <div class="row"><button class="btn" id="bootBack" type="button">Back to Studio</button><button class="btn" id="bootRetry" type="button">Try again</button></div>
   </div>
 </div>
 
@@ -1056,6 +1060,7 @@ addEventListener('error', function (e) {
   <div class="sheet-head"><h3>Phone <em>pings</em></h3><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sheet-body nt" id="ntBody">
     <label class="toggle"><span><b>Phone pings</b><small>A ping when something finishes or Code needs you, through the free ntfy app. Approvals still happen here, in the page.</small></span><input type="checkbox" id="ntOn"><span class="switch"></span></label>
+    <small class="nt-err" id="ntDown" role="status"></small>
     <div id="ntSetup" hidden>
       <div class="field"><div class="label"><span>Set up your phone</span></div>
         <ol class="nt-steps">
@@ -1069,7 +1074,7 @@ addEventListener('error', function (e) {
       <div class="field"><div class="label"><span>Ping me when</span></div><div class="toggles" id="ntTypes"></div></div>
       <div class="field"><div class="label"><span>Privacy and quiet</span></div>
         <div class="toggles">
-          <label class="toggle"><span><b>Include details</b><small>Prompts, project names and the agent's words. ntfy's server sees what's sent; off sends only what happened.</small></span><input type="checkbox" id="ntDetails"><span class="switch"></span></label>
+          <label class="toggle"><span><b>Include details</b><small>Prompts, project names and the agent's words. ntfy's server sees what's sent; off sends only what happened, and with a remote connection this computer's address there, so that a tap opens Northstar.</small></span><input type="checkbox" id="ntDetails"><span class="switch"></span></label>
           <label class="toggle"><span><b>Quiet hours</b><small>Pings still arrive, without sound.</small></span><input type="checkbox" id="ntQuiet"><span class="switch"></span></label>
         </div>
         <div class="nt-times" id="ntQuietTimes" hidden><label>From <input class="text-input" type="time" id="ntFrom"></label><label>to <input class="text-input" type="time" id="ntTo"></label></div>
@@ -1087,7 +1092,7 @@ addEventListener('error', function (e) {
   <div class="sheet-body md-body">
     <!-- Order: what you use most first (the models in use and how to change them), adding models, then what's on the
          disk, then the rare and risky things (setup, uninstall). models.js fills each list. -->
-    <section id="mdLlmEngSec"><h4>Chat &amp; Code</h4><div id="mdLlmEngine" class="md-engine"></div><b class="md-sub">Models</b><div id="mdLlm" class="md-list"></div></section>
+    <section id="mdLlmEngSec"><h4>Chat &amp; Code</h4><div id="mdLlm" class="md-list"></div></section>
     <section><h4>Image &amp; video models</h4><button type="button" class="btn" id="mdFindImage">Find an image or video model for this computer</button><div id="mdImage" class="md-list"></div></section>
     <section id="mdEngSec" hidden><h4>Voice, music &amp; Clip models</h4><div id="mdEngines" class="md-list"></div></section>
     <section class="md-add"><h4>Add a model</h4>
@@ -1134,7 +1139,7 @@ addEventListener('error', function (e) {
     <div id="costSummary">
       <div class="cost-hero">
         <div><div class="big" id="costBig">–</div></div>
-        <div class="cost-now"><b id="costWatts">– W</b><span>at the wall now</span></div>
+        <div class="cost-now"><b id="costWatts">– W</b><span id="costWattsOf">at the wall now</span></div>
         <div class="sub" id="costSub"></div>
       </div>
     </div>
@@ -1216,6 +1221,7 @@ addEventListener('error', function (e) {
 <script src="/picker.js"></script>
 <script src="/models.js"></script>
 <script src="/setup.js"></script>
+<script src="/inside.js"></script>
 <script src="/main.js"></script>
 <script src="/clip-ai.js"></script>
 </body>

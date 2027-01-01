@@ -43,7 +43,8 @@ function Remote($script) {
 function Busy-Reason {
     try { $s = Invoke-RestMethod -UseBasicParsing -TimeoutSec 10 "$PublicUrl/gw/status" } catch { return $null }
     $why = @()
-    if ([int]$s.busy -gt 0) { $why += "$($s.busy) job(s) running" }
+    $busy = [int]$s.busy; if ($s.queue) { $busy -= [int]$s.waiting }   # what waits in the front door's list is still there after a restart
+    if ($busy -gt 0) { $why += "$busy job(s) running" }
     if ([int]$s.answering -gt 0) { $why += 'a chat answer is being written' }
     if ($s.clip) { $why += 'a clip job is running' }
     if ($s.switching -and $s.switching.stage -notin 'done', 'error') { $why += "loading the $($s.switching.engine) engine" }
@@ -159,7 +160,7 @@ Get-ChildItem $DR\skills -File | Copy-Item -Destination "`$b\skills\" -ErrorActi
         if (Test-Path "$Src\audio") { Get-ChildItem "$Src\audio" -File | Copy-Item -Destination "$stage\audio\" }
         if (Test-Path "$Src\skills") { New-Item -ItemType Directory -Force "$stage\skills" | Out-Null; Get-ChildItem "$Src\skills" -File -Filter *.md | Copy-Item -Destination "$stage\skills\" }
     }
-    $zip = "$stage.zip"
+    $zip = "$stage.zip"; $staged = @(Get-ChildItem $stage -Recurse -File).Count
     Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
     if ($Local) { Copy-Item -LiteralPath $zip "$DR\archive\incoming-$stamp.zip" -Force }
     else {
@@ -172,12 +173,20 @@ Expand-Archive -LiteralPath `$z -DestinationPath `$x -Force
 foreach (`$d in 'web', 'gw', 'tools', 'audio', 'skills') { if (Test-Path "`$x\`$d") { New-Item -ItemType Directory -Force "$DR\`$d" | Out-Null; Get-ChildItem "`$x\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
 Get-ChildItem `$x -File -Filter *.ps1 | Where-Object Name -ne 'gateway.ps1' | Copy-Item -Destination $DR\ -Force
 if (Test-Path "`$x\gateway.ps1") { Copy-Item "`$x\gateway.ps1" $DR\ -Force }   # last: it needs the gw\ files above
-`$n = (Get-ChildItem `$x -Recurse -File).Count
+`$all = @(Get-ChildItem `$x -Recurse -File)
+`$not = @(`$all | Where-Object { `$t = '$DR' + `$_.FullName.Substring(`$x.Length); `$h = Get-FileHash -LiteralPath `$t -ErrorAction SilentlyContinue; -not `$h -or `$h.Hash -ne (Get-FileHash -LiteralPath `$_.FullName).Hash } | ForEach-Object { `$_.FullName.Substring(`$x.Length + 1) })
 Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
-"placed `$n"
+if (`$not.Count) { "missing `$(`$not.Count) of `$(`$all.Count): `$((`$not | Select-Object -First 5) -join ', ')" } else { "placed `$(`$all.Count)" }
 "@
+    # Every file is looked at in its place: one that is open there, a full disk or a dropped connection must not end with "Done".
+    $placed = ($placed | Out-String).Trim()
+    if ($placed -ne "placed $staged" -or -not $staged) {
+        Write-Host '  not everything arrived: rolling back'
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rollback.ps1') "deploy-$stamp" -Yes | ForEach-Object { Write-Host "  $_" }
+        throw "not every file could be put in place ($(if ($placed) { $placed } else { 'the host computer did not answer' })), so deploy-$stamp is back. Close what uses these files and deploy again."
+    }
     Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "  copied: $(($placed | Out-String).Trim()) files"
+    Write-Host "  copied: $placed files, and every one is what was sent"
     if (-not $WebOnly) {
         $after = @(Remote $hashCmd | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Sort-Object)
         if ("$before" -ne "$after") {
@@ -186,6 +195,7 @@ Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
 Stop-ScheduledTask -TaskName 'Northstar Gateway'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*gateway.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Start-Sleep -Seconds 2
+for ($i = 0; $i -lt 440 -and (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }   # the front door ends its engines first, and has the port until then
 Start-ScheduledTask -TaskName 'Northstar Gateway'
 for ($i = 0; $i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
 "  gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)

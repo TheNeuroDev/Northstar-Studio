@@ -1,0 +1,31 @@
+/* Northstar: what every page shares: the colors, your accent color, the space around a phone's screen, the star field. First in
+   index.html and frame.html. Only here stands env(): inside the frame these spaces are the frame's (inside.css). Map: AGENTS.md "Code map". */
+:root { --bg: #07070a; --panel: #0f0f15; --panel-2: #14141c; --surface: rgba(255,255,255,.035); --surface-2: rgba(255,255,255,.06); --surface-3: rgba(255,255,255,.10); --line: rgba(255,255,255,.075); --line-2: rgba(255,255,255,.13); --text: #f4f1ec; --muted: #a19daa; --faint: #8a8594; --amber: #ffb46b; --rose: #ff5d8f; --violet: #8d6bff; --grad: linear-gradient(115deg, #ffb46b 0%, #ff5d8f 48%, #8d6bff 100%); --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --r-lg: 24px; --r-md: 14px; --r-sm: 10px; --sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --serif: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif; --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace; --ease: cubic-bezier(.2,.7,.1,1); --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --page-b: var(--safe-b); --rail-w: 84px; --tab-h: 0px; }
+/* Your color (welcome screen; Send-Page and page.rs put it on <html>). */
+html[data-accent] { --rose: var(--accent); --amber: color-mix(in oklab, var(--accent), #ffd9a0 45%); --violet: color-mix(in oklab, var(--accent), #6a5cff 45%);
+  --grad: linear-gradient(115deg, var(--amber) 0%, var(--rose) 48%, var(--violet) 100%); }
+
+/* ---------- ambient background: the star field ---------- */
+/* One shared, reusable background: <div class="starfield"></div> in any box (the page's .ambient, the welcome screen).
+   Still stars in two tiled layers, tinted by your color (--rose), with a soft glow of it.
+   Themes can restyle it here; nothing else draws the background. */
+.ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.starfield { position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  background: radial-gradient(90% 60% at 80% 0%, color-mix(in srgb, var(--rose) 16%, transparent), transparent 70%),
+    radial-gradient(70% 50% at 0% 100%, color-mix(in srgb, var(--violet) 12%, transparent), transparent 70%), var(--bg); }
+.starfield::before, .starfield::after { content: ''; position: absolute; inset: 0; }
+.starfield::before { background-image: radial-gradient(1px 1px at 231px 238px, rgba(255,255,255,0.53), transparent), radial-gradient(1.2px 1.2px at 97px 94px, rgba(255,255,255,0.52), transparent), radial-gradient(1px 1px at 95px 48px, rgba(255,255,255,0.46), transparent), radial-gradient(1.2px 1.2px at 46px 21px, rgba(255,255,255,0.69), transparent), radial-gradient(1.2px 1.2px at 231px 80px, rgba(255,255,255,0.36), transparent), radial-gradient(1px 1px at 32px 30px, rgba(255,255,255,0.42), transparent), radial-gradient(1px 1px at 123px 15px, rgba(255,255,255,0.46), transparent), radial-gradient(1.2px 1.2px at 100px 119px, rgba(255,255,255,0.45), transparent), radial-gradient(1px 1px at 2px 43px, rgba(255,255,255,0.58), transparent), radial-gradient(1.2px 1.2px at 208px 42px, rgba(255,255,255,0.44), transparent), radial-gradient(1px 1px at 117px 147px, rgba(255,255,255,0.37), transparent), radial-gradient(1px 1px at 55px 205px, rgba(255,255,255,0.65), transparent), radial-gradient(1px 1px at 197px 34px, rgba(255,255,255,0.65), transparent), radial-gradient(1px 1px at 0px 109px, rgba(255,255,255,0.67), transparent); background-size: 260px 260px; opacity: .8; }
+.starfield::after { background-image: radial-gradient(1.8px 1.8px at 26px 240px, rgba(255,255,255,0.94), transparent), radial-gradient(1.4px 1.4px at 203px 214px, rgba(255,255,255,0.8), transparent), radial-gradient(2.2px 2.2px at 101px 398px, rgba(255,255,255,0.69), transparent), radial-gradient(1.8px 1.8px at 44px 159px, rgba(255,255,255,0.61), transparent), radial-gradient(1.4px 1.4px at 209px 388px, rgba(255,255,255,0.65), transparent), radial-gradient(1.4px 1.4px at 361px 51px, rgba(255,255,255,0.62), transparent), radial-gradient(1.4px 1.4px at 408px 249px, rgba(255,255,255,0.84), transparent); background-size: 420px 420px; opacity: .8; }
+/* A slight hue of your color over the stars. */
+.starfield > i { position: absolute; inset: 0; background: color-mix(in srgb, var(--rose) 22%, transparent); mix-blend-mode: soft-light; }
+/* The stars stay still. Now and then a shooting star crosses one spot (sky.js adds it; none with reduced motion). */
+.starfield .shoot { position: absolute; width: 150px; height: 2px; border-radius: 2px; transform-origin: 100% 50%; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rose) 55%, #fff) 70%, #fff);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--rose) 80%, #fff)); animation: shoot 1.2s cubic-bezier(.3,.6,.4,1) forwards; }
+@keyframes shoot { 0% { opacity: 0; transform: rotate(var(--a)) translateX(0) scaleX(.3); } 15% { opacity: 1; }
+  70% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(380px) scaleX(1); } }
+
+/* Motion (the frame's Look and comfort, on <html> of both pages): calm has still stars and nothing that flies or pulses, off moves nothing at all. */
+[data-motion="calm"] :is(.engine .dot, .placeholder)::after, [data-motion="calm"] .placeholder::before, [data-motion="calm"] :is(.shimmer, .splash svg) { animation: none !important; }
+html:is([data-motion="calm"], [data-motion="off"]) { scroll-behavior: auto !important; }
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }

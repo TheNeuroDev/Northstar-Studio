@@ -9,6 +9,9 @@
 | Northstar Code (OpenCode) password | `C:\Northstar\Engine\secrets\opencode-password.txt` (host computer) | `setup-code.ps1` makes a random one |
 | Northstar Code username (optional, default `opencode`) | `C:\Northstar\Engine\secrets\opencode-username.txt` | you, or `scripts\set-opencode-login.ps1` |
 | OpenCode's own server key (new random one at every start; only the gate uses it) | `C:\Northstar\Engine\secrets\opencode-server-key.txt` | `mode.ps1`, automatically |
+| Key to the language model, once the front door runs the engines | `C:\Northstar\Engine\secrets\model-key.txt`; OpenCode's settings hold it too (`%ProgramData%\opencode`), and every Windows account of this computer can read those. It opens the language model and nothing else | `northstar.exe`, automatically |
+| Key between a test copy of the front door and the running gateway (gone after `try-stop`) | `C:\Northstar\Engine\secrets\door-key.txt` | `northstar.exe`, automatically |
+| The same keys on their way into OpenCode (its server key, GitHub's and the add-ons'), when the agent has its own Windows account; written again at every start | `C:\Northstar\Engine\agent\run.json`: you, administrators and the agent may read it. The copy to a second computer (`scripts\extras\backup-host.ps1`) leaves it out | `mode.ps1`, automatically |
 | Code sign-in sessions (hashes only) | `C:\Northstar\Engine\secrets\code-gate-sessions.txt` | the gate, automatically |
 | Host computer tailnet name | `C:\Northstar\Engine\config\northstar.json` → `publicHost` | you (copy `desktop\config\northstar.example.json`) |
 | Laptop settings: page URL, SSH target, laptop folder | `northstar.config.json` in the repo root (gitignored) | you (copy `northstar.config.example.json`) |

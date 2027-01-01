@@ -45,7 +45,7 @@ async fn answer(room: &Arc<Room>, conn: &Conn, req: Request<Body>) -> Response<B
     let (post, b) = match read(&p.method, body).await { Ok(v) => v, Err(r) => return r };
     let word = |k: &str| b.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let r = match (post, sub.trim_start_matches('/')) {
-        (false, "" | "state") => { let mut v = room.login.looks(&at, true); v["wait"] = ((room.login.left(&kinds(&who)) + 999) / 1000).into(); Ok(v.into()) }
+        (false, "" | "state") => { let mut v = room.login.looks(&at, true); put(&mut v, "wait", (room.login.left(&kinds(&who)) + 999) / 1000); Ok(v.into()) }
         (true, "in") => room.by_password(&at, word("password")).await,
         (true, "recover") => room.by_paper(&at, word("code")).await,
         _ => return first(),

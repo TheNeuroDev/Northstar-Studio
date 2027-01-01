@@ -4,10 +4,13 @@
 //!   northstar serve --root C:\Northstar\Engine               on 127.0.0.1:1240, with the gateway behind it on 1241
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
 //!                   ... --data <folder>                      with a store and lists of its own (data import --copy-to made it)
+//!                   ... --engines new                        and engines of its own: only while the other gateway has none loaded
+//!                   ... --downloads new                      and its own way to fetch models, into the real folders
 //!   northstar data check --root ...                      looks over the store of chats, memory, settings and the gallery's list
 //!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
 //!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
+//!   northstar update --root ...                          puts a new version of itself in place (manage\renew.rs). Started by itself
 //!   northstar data locks --root ...                      what opens the store on this computer by itself, also while Northstar runs
 //!   northstar data recovery-code --root ...              makes the code for paper that opens the store, or a copy of it, when this computer can't any more
 //!   northstar data recover --root ...                    opens it with that code: on another computer, or after Windows was reset
@@ -17,15 +20,21 @@
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
 mod data;
+mod engines;
+mod fetch;
 mod files;
 mod gateway;
+mod live;
 mod log;
 mod login;
+mod manage;
+mod models;
 mod page;
 mod pass;
 mod platform;
 mod seal;
 mod settings;
+mod told;
 
 use access::{Ask, Caller};
 use axum::{Router, body::Body, extract::{ConnectInfo, Request, State, connect_info::Connected}, http::{HeaderValue, Method, Response, StatusCode, header}, serve::{IncomingStream, Listener}};
@@ -49,6 +58,18 @@ pub struct Door {
     /// The store, when chats, memory and the gallery's list come from it. None: the old gateway answers for them.
     data: Option<Arc<data::Data>>,
     login: Arc<login::Login>,
+    /// The engines, when they are run here. None: the old gateway runs them.
+    engines: Option<Arc<engines::Engines>>,
+    inside: Option<engines::inside::Inside>,
+    /// Fetches models, when that is done here. None: the old gateway does.
+    fetch: Option<Arc<fetch::Fetch>>,
+    /// Finds models, wherever they are fetched from here.
+    finder: Option<Arc<models::find::Finder>>,
+    /// What was read of the model files on this computer.
+    shelf: models::files::Shelf,
+    /// What changes by itself, for every open page.
+    pub live: Arc<live::Live>,
+    manage: manage::Manage,
 }
 pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
 
@@ -89,6 +110,12 @@ pub fn framed(mut r: Response<Body>) -> Response<Body> {
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     r
 }
+/// Reads what is left of a short question before the answer ends the connection: with something unread, Windows drops the connection, and
+/// whoever asked never sees the answer. A long one, or one that doesn't come, isn't waited for.
+async fn hear_out(b: Body) {
+    use http_body_util::{BodyExt, Limited};
+    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(1), Limited::new(b, 1 << 16).collect()).await; }
+}
 /// Who is this, and may they come in at all? Before anything else, and before the sign-in.
 pub fn who(settings: &settings::Settings, trace: &platform::Trace, rules: &access::Rules, req: &Request) -> Result<Caller, access::Refused> {
     let headers = req.headers();
@@ -106,13 +133,26 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
         Err(e) => {
             log::line(&format!("refused {method} {path}: {}", e.why));
             if trace == platform::Trace::Tailscale { door.owner_again(Duration::from_secs(30)); } // signed in with another account since?
+            hear_out(req.into_body()).await;
             return files::problem(e.code, &e.say);
         }
     };
     // The sign-in, when it is on: behind the rules above, before everything below.
     if login::mine(&path) { return login::serve(door, &who, &rules, req).await; }
     if door.login.on() { match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(s) => *seat = s, Err(r) => return r } } else if path == "/api/v1/live" { *seat = door.login.unseated(); }
+    if let Caller::Tailnet { .. } = who { manage::remote::came(door, req.headers()); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
+    if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, req).await; }
+    if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
+    if models::files::mine(door, &path) { return models::files::serve(door, req).await; }
+    if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
+    if manage::mine(door, &path) { return manage::serve(door, &who, req).await; }
+    if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
+    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
+    if path == "/api/v1/frame" && method == Method::POST {
+        use http_body_util::{BodyExt, Limited};
+        return match Limited::new(req.into_body(), 4096).collect().await { Ok(b) => page::choose(door, &b.to_bytes()), Err(_) => files::problem(400, "use: new or old") };
+    }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
     if path == "/gw/whoami" { return whoami(&who, &rules); }
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
@@ -143,17 +183,17 @@ impl Door {
     }
 }
 
-struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32>, data: Option<PathBuf> }
+struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32>, data: Option<PathBuf>, engines: bool, downloads: bool }
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs> [--data <folder of a test copy>]] [--parent <process>]\n       northstar version".into()) }
-    let (mut root, mut port, mut beside, mut parent, mut data) = (None, 1240, None, None, None);
+    let (mut root, mut port, mut beside, mut parent, mut data, mut engines, mut downloads) = (None, 1240, None, None, None, false, false);
     while let Some(k) = a.next() {
         let v = a.next().ok_or_else(|| format!("{k} needs a value"))?;
         let bad = |_| format!("{k}: {v} is not a number");
-        match k.as_str() { "--root" => root = Some(PathBuf::from(&v)), "--data" => data = Some(PathBuf::from(&v)), "--port" => port = v.parse().map_err(bad)?, "--beside" => beside = Some(v.parse().map_err(bad)?), "--parent" => parent = Some(v.parse().map_err(bad)?), _ => return Err(format!("{k} is not known")) }
+        match k.as_str() { "--root" => root = Some(PathBuf::from(&v)), "--data" => data = Some(PathBuf::from(&v)), "--engines" => engines = v == "new", "--downloads" => downloads = v == "new", "--port" => port = v.parse().map_err(bad)?, "--beside" => beside = Some(v.parse().map_err(bad)?), "--parent" => parent = Some(v.parse().map_err(bad)?), _ => return Err(format!("{k} is not known")) }
     }
-    Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data })
+    Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data, engines, downloads })
 }
 
 enum Do { Check, Old, Import(bool), Copy(PathBuf), Code, Recover, Locks, Out(String, PathBuf) }
@@ -214,6 +254,7 @@ fn login_command() -> ExitCode {
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("data") { return data_command(); }
     if std::env::args().nth(1).as_deref() == Some("login") { return login_command(); }
+    if std::env::args().nth(1).as_deref() == Some("update") { return manage::renew::command(); }
     let a = match args() { Ok(a) => a, Err(m) => { println!("{m}"); return if m.starts_with("northstar ") { ExitCode::SUCCESS } else { ExitCode::from(2) }; } };
     log::start(&a.root);
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };
@@ -284,6 +325,61 @@ async fn look_after(d: Arc<data::Data>) {
     }
 }
 async fn ends_with(parent: Option<u32>) { match parent { Some(p) => { let _ = tokio::task::spawn_blocking(move || platform::wait_for_end(p)).await; } None => std::future::pending().await } }
+type Room = (Arc<engines::Engines>, engines::inside::Inside, TcpListener, tokio::sync::mpsc::UnboundedReceiver<engines::Event>);
+/// The engines, ready to be asked. Nothing is loaded yet.
+async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str) -> Result<Room, String> {
+    if a.beside.is_none() { let r = a.root.clone(); tokio::task::spawn_blocking(move || engines::old::clear(&r)).await.map_err(|e| e.to_string())??; }
+    let (l, inside) = engines::inside::open(&a.root, a.beside.is_none(), key).await?;
+    let cfg = s.config("northstar.json");
+    let (card, watts, look) = tokio::task::spawn_blocking(move || {
+        let nv = engines::card::Nvidia::open().map(Arc::new);
+        let card = engines::card::find(nv.as_deref(), &cfg);
+        let look = engines::card::look(&card, nv.clone());
+        let watts = nv.filter(|_| card.vendor == engines::card::Vendor::Nvidia).map(|n| { let id = card.uuid.clone(); Arc::new(move || n.watts(&id)) as engines::power::Watts });
+        (card, watts, look)
+    }).await.map_err(|e| e.to_string())?;
+    log::line(&format!("the engines run on {}", card.write()));
+    let mut http = HttpConnector::new();
+    http.set_nodelay(true);
+    http.set_connect_timeout(Some(Duration::from_secs(3)));
+    let http = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(0).build(http); // a connection for each question: an engine may close one it has answered on just as the next question goes out, and what was asked can't be sent twice
+    // A test copy leaves OpenCode alone: its settings are the live Northstar's.
+    let open = if a.beside.is_none() { gateway::code_opener(a.root.clone(), inside.model(), inside.key.clone()) } else { None };
+    let (e, heard) = engines::Engines::start(a.root.clone(), data, http, card, watts, open).map_err(|e| e.0)?;
+    if let Some(l) = look { e.memory.set(l); }
+    Ok((e, inside, l, heard))
+}
+/// What was made or went wrong goes to the old gateway: it sends the pings to the phone, and ends Clip and 3D models.
+async fn news(door: Arc<Door>, mut heard: tokio::sync::mpsc::UnboundedReceiver<engines::Event>) {
+    while let Some(e) = heard.recv().await {
+        let (path, what) = match e {
+            engines::Event::LetGo => ("/gw/inside/let-go", serde_json::json!({})),
+            engines::Event::Made(j) | engines::Event::Failed(j, _) if j.body.contains_key("agent") => continue, // Code says so itself once the agent has carried on
+            engines::Event::Made(j) => ("/gw/inside/notify", serde_json::json!({ "kind": j.kind, "made": j.made().len(), "of": j.made().first() })),
+            engines::Event::Failed(j, why) => ("/gw/inside/notify", serde_json::json!({ "kind": j.kind, "why": why })),
+        };
+        let d = door.clone();
+        tokio::spawn(async move { d.tell(path, &what).await; });
+    }
+}
+type Fetcher = (Arc<fetch::Fetch>, tokio::sync::mpsc::UnboundedReceiver<fetch::News>);
+fn fetcher(s: &settings::Settings, card: engines::card::Card, data: Arc<data::Data>, live: Arc<live::Live>) -> Result<Fetcher, String> {
+    // The tests bring their own internet. A finished program never listens to this.
+    let made_up = if cfg!(debug_assertions) { std::env::var("NORTHSTAR_TEST_SITE").ok() } else { None };
+    let stall = s.config("northstar.json").get("downloadStallSec").and_then(serde_json::Value::as_f64).filter(|n| (1.0..=3600.0).contains(n)).unwrap_or(120.0);
+    let net = Arc::new(fetch::net::Net::new(&s.root, data.clone(), made_up)?);
+    net.allow_home(s.config("northstar.json").get("downloadAllowLan") == Some(&serde_json::Value::Bool(true)));
+    log::line("models are fetched from here");
+    Ok(fetch::Fetch::new(s.root.clone(), data, net, live, fetch::Pace::usual(Duration::from_secs_f64(stall)), Arc::new(move |root, d| models::carry_out(root, &card, d))))
+}
+/// A model came, or didn't: the old gateway reads its settings again and tells the phone.
+async fn arrived(door: Arc<Door>, mut heard: tokio::sync::mpsc::UnboundedReceiver<fetch::News>) {
+    while let Some(n) = heard.recv().await {
+        door.shelf.changed();
+        let (d, why) = match &n { fetch::News::Done(d) => (d, ""), fetch::News::Failed(d) => (d, d.why.as_str()) };
+        door.tell("/gw/inside/models", &serde_json::json!({ "name": d.name, "feature": d.feature, "use": d.used_by(), "why": why })).await;
+    }
+}
 async fn run(a: Args) -> Result<(), String> {
     if !a.root.join("web").join("index.html").is_file() { return Err(format!("{} is not Northstar's Engine folder", a.root.display())); }
     // Port 0: any free one (the tests).
@@ -304,6 +400,8 @@ async fn run(a: Args) -> Result<(), String> {
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
     let settings = Arc::new(settings::Settings::new(a.root.clone()));
+    // Before any engine or anything else is used: what an update left half done. A test copy leaves that to the live Northstar.
+    let mended = if a.beside.is_none() || cfg!(debug_assertions) { manage::renew::at_start(&a.root, port); let r = a.root.clone(); tokio::task::spawn_blocking(move || manage::updates::mend(&r)).await.ok().flatten() } else { None };
     let login = login::Login::open(&a.root, a.beside.is_none());
     let all: Vec<Arc<TcpListener>> = [Some(v4), v6].into_iter().flatten().map(Arc::new).collect();
     let mut told = false;
@@ -312,19 +410,46 @@ async fn run(a: Args) -> Result<(), String> {
         None => None,
     };
     let data = store(&a, &settings, opened)?;
+    let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("engines").and_then(serde_json::Value::as_str) == Some("new") } else { a.engines };
+    let room = match &data { Some(d) if wanted => match room(&a, &settings, d.clone(), &key).await { Ok(r) => Some(r), Err(e) => { log::line(&format!("the engines can't be run from here, so the old gateway runs them: {e}")); d.notice(format!("Northstar runs the AI engines the old way for now: {e}")); None } }, _ => None };
+    // Without them the old gateway counts the cost itself, and goes on from what was measured here. A picture that was just being saved is finished.
+    if let (None, Some(d)) = (&room, &data) {
+        let d = d.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(e) = d.pick_up_jobs(None) { log::line(&format!("the waiting list: {e}")); }
+            if let Err(e) = d.write_ledger(&d.places.ledger()) { log::line(&format!("the cost history: {e}")); }
+        }).await;
+    }
+    let (engines, inside, heard) = match room { Some((e, i, l, h)) => (Some(e), Some(i), Some((l, h))), None => (None, None, None) };
+    let live = live::Live::new();
+    let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("downloads").and_then(serde_json::Value::as_str) == Some("new") } else { a.downloads };
+    let (fetch, ends) = match (&data, &engines) {
+        (Some(d), Some(e)) if wanted => match fetcher(&settings, e.card.clone(), d.clone(), live.clone()) { Ok((f, ends)) => (Some(f), Some(ends)), Err(e) => { log::line(&format!("models can't be fetched from here, so the old gateway does it: {e}")); (None, None) } },
+        _ => (None, None),
+    };
+    let finder = fetch.as_ref().zip(engines.as_ref()).map(|(f, e)| Arc::new(models::routes::finder(&settings.root, f.net.clone(), &e.card)));
     let door = Arc::new(Door {
-        data, settings, login, page: page::Page::default(),
+        data, login, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(), manage: manage::Manage::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
+    let _ = door.manage.port.set(port);
+    manage::updates::begin(&door, mended);
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
+    manage::begin(&door);
+    if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
+    if manage::on(&door) { let d = door.clone(); let _ = tokio::task::spawn_blocking(move || manage::moving::tidy(&d)).await; }
+    let end = tokio_util::sync::CancellationToken::new();
+    let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });
     settings::refresh_owner(&door.settings).await; // before the first request
+    tokio::spawn(told::tell(door.clone()));
+    manage::remote::start(&door, port);
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());
     // Until the gateway answers, a page that is opened waits for it instead of showing an error.
     if a.beside.is_none() {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        tokio::spawn(gateway::keep(door, behind, tx));
+        tokio::spawn(gateway::keep(door.clone(), behind, tx));
         if !rx.await.unwrap_or(false) { return Err("the gateway did not come up behind the front door".into()); }
     }
     for l in all {
@@ -335,6 +460,9 @@ async fn run(a: Args) -> Result<(), String> {
     let stop = async { let _ = tokio::signal::ctrl_c().await; };
     if !told { println!("listening on {port}"); }
     tokio::select! { () = gone => log::line("what started it has ended: ending too"), () = stop => {} }
+    end.cancel();
+    if let Some(f) = fetching { let _ = f.await; }
+    if let Some(e) = &door.engines { e.end().await; }
     Ok(())
 }
 

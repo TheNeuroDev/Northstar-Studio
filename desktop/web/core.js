@@ -47,6 +47,40 @@ const IC = {
 // side rail and the composer beside the canvas. The CSS uses the same width (base.css "responsive").
 const PHONE = '(max-width: 640px)';
 
+// Is the page open at the computer itself, or on another device over the tailnet?
+const AT_PC = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+
+/* ---------------- mouse and keyboard ---------------- */
+// Where the mouse went down and where it came up. A click counts for the nearest box around both, so marking text in a sheet
+// and letting go outside looks like a click on what is behind it: pressedOn is true only when it began and ended there.
+const press = { path: [] };   // path: all it went down in, also when that was drawn again since
+addEventListener('pointerdown', e => { press.from = press.to = e.target; press.path = e.composedPath(); }, true);
+addEventListener('pointerup', e => { press.to = e.target; }, true);
+addEventListener('keydown', () => { press.from = press.to = null; press.path = []; }, true);
+const pressedOn = (...n) => n.includes(press.from) && n.includes(press.to);
+// Tabs: which one is open. Only that one is a stop for the Tab key; the arrow keys reach the others.
+function pickTab(box, on) { for (const b of $(box).children) { const s = on(b); b.setAttribute('aria-selected', s); b.tabIndex = s ? 0 : -1; } }
+// A button's menu or pick list: shown or hidden. The focus goes back to the button when it was inside.
+function popUp(btn, box, on) { if (!on && box.contains(document.activeElement)) btn.focus(); box.hidden = !on; btn.setAttribute('aria-expanded', on); }
+const listItems = box => $$('[role="tab"], [role="menuitem"], [role="option"]', box).filter(b => !b.disabled && b.offsetParent);
+function enterList(box) { const a = listItems(box), b = a.find(x => x.getAttribute('aria-selected') === 'true') || a[0]; if (b) b.focus(); }
+// Arrows, Home and End move the focus through tabs, menus and pick lists; Enter picks. In a row with small buttons (Rename,
+// Delete) left and right reach those. The down arrow opens a button's list, Esc closes it.
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+  const t = e.target, btn = t.closest('[aria-haspopup="menu"], [aria-haspopup="listbox"]'), box = t.closest('[role="tablist"], [role="menu"], [role="listbox"]');
+  if (e.key === 'Escape') { const b = $('[aria-haspopup="menu"][aria-expanded="true"], [aria-haspopup="listbox"][aria-expanded="true"]'); if (b) { b.click(); b.focus(); } return; }
+  if (btn && e.key === 'ArrowDown') { e.preventDefault(); if (btn.getAttribute('aria-expanded') === 'true') enterList(document.getElementById(btn.getAttribute('aria-controls'))); else btn.click(); return; }
+  const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, Home: 1, End: -1 }[e.key];
+  if (!by || !box || t.matches('input, textarea')) return;
+  const all = listItems(box), side = /Left|Right/.test(e.key), lying = box.matches('[role="tablist"]') && all.length > 1 && all[1].offsetTop === all[0].offsetTop;
+  if (!all.length || (lying && /Up|Down/.test(e.key))) return;   // tabs side by side: up and down scroll the page
+  e.preventDefault();
+  let n = e.key === 'Home' ? -1 : e.key === 'End' ? 0 : all.indexOf(t.closest('button'));
+  do n = (n + by + all.length) % all.length; while (!side && all[n].matches('.icon-btn') && all.some(b => !b.matches('.icon-btn')));
+  all[n].focus();
+});
+
 /* ---------------- models & modes ---------------- */
 // Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\Northstar\Engine\config\models.json).
 const UI = window.NORTHSTAR_UI || {};
@@ -260,6 +294,22 @@ async function req(url, opts = {}) {
   return d;
 }
 const post = (url, body, headers = {}) => req(url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body || {}) });
+// The waiting list on the computer (the engine room): what you ask for is written down there at once and made in turn, also with this
+// page closed. The page names each ask, so sending it again after a lost connection never makes it twice.
+const lineOn = () => !!(S.st && S.st.queue);
+// This page's name on that computer. Everybody who waits for a model has one wish there: it is said again every few seconds while this page
+// waits (`again`: the same press, not a new one), and taken back when you change your mind.
+const PAGE_ID = [...crypto.getRandomValues(new Uint8Array(12))].map(n => 'abcdefghijklmnopqrstuvwxyz012345'[n & 31]).join('');
+const unwish = () => { if (lineOn()) post('/gw/use', { cancel: true, page: PAGE_ID }).catch(() => {}); };
+// Clip and 3D models can't be put back into the line: whoever takes the card from them ends them for good.
+const lost = () => { const h = lineOn() && (S.st.holds || [])[0]; return h ? ({ clip: 'the clips being made', mesh: 'the 3D model being made', cad: 'the 3D model being made' }[h] || 'the work of another program') : ''; };
+async function ask(url, body, headers = {}) {
+  const h = Object.assign({ 'X-Northstar-Ask': 'j_' + [...crypto.getRandomValues(new Uint8Array(20))].map(n => 'abcdefghijklmnopqrstuvwxyz012345'[n & 31]).join('') }, headers);
+  for (let n = 0; ; n++) {
+    try { return await post(url, body, h); }
+    catch (e) { if (e.status || !lineOn() || n > 4) throw e; await sleep(700 * (n + 1)); }
+  }
+}
 // Debug log: what this page saw (drops, retries, sleep/wake), never message text. Kept in localStorage until
 // the desktop has it, so events from a lost connection arrive later. Ends up in logs\chat-debug.log.
 const Dbg = (() => {
@@ -285,24 +335,27 @@ const Dbg = (() => {
   return { log };
 })();
 const api = {
-  status: () => req('/gw/status'),
-  use: (engine, profile, force) => post('/gw/use', { engine, profile: profile || '', force: !!force }),
+  // A connection that hangs (a changed network) counts as no connection after 8 seconds. Long requests have no limit.
+  status: () => req('/gw/status', { signal: AbortSignal.timeout && AbortSignal.timeout(8000) }),
+  use: (engine, profile, force, again) => post('/gw/use', { engine, profile: profile || '', force: !!force, page: PAGE_ID, again: !!again }),
   unload: force => post('/gw/unload', { force: !!force }),
   gallery: () => req('/gw/gallery'),
   remove: ids => post('/gw/delete', { ids }),
   restore: ids => post('/gw/restore', { ids }),
-  submit: (kind, body, meta) => post('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}) }),
+  // A header carries plain letters only: any other one in a model's name goes as \uXXXX, which JSON reads the same.
+  submit: (kind, body, meta) => ask('/sdcpp/v1/' + kind, body, { 'X-Northstar-Meta': JSON.stringify(meta || {}).replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) }),
   job: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id)),
   cancel: id => req('/sdcpp/v1/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }),
-  upscale: (id, repeats) => post('/gw/upscale', { id, repeats: repeats || 1 }),
-  tts: body => post('/gw/voice/tts', body),
+  upscale: (id, repeats) => ask('/gw/upscale', { id, repeats: repeats || 1 }),
+  tts: body => ask('/gw/voice/tts', body),
   voices: () => req('/gw/voice/voices'),
   addVoice: (name, wav) => post('/gw/voice/voices', { name, wav }),
   delVoice: name => post('/gw/voice/delete', { name }),
-  music: body => post('/gw/music', body),
+  music: body => ask('/gw/music', body),
   task: id => req('/gw/task/' + encodeURIComponent(id)),
   clip: body => post('/gw/clip', body),
   clipCancel: task => post('/gw/clip/cancel', { task }),
+  jobNow: id => post('/api/v1/jobs/' + encodeURIComponent(id) + '/now'),
   taskCancel: task => post('/gw/task/cancel', { task }),
   clipDiscard: upload => post('/gw/clip/discard', { upload }),
   cad: body => post('/gw/cad', body),
@@ -393,7 +446,7 @@ function downloadName(it) {
 }
 function itemTitle(it) { return (it.prompt || '').trim() || (kindOf(it) === 'music' ? 'Untitled song' : 'Untitled'); }
 
-/* ---------------- time estimates (learned from the archive) ---------------- */
+/* ---------------- time estimates (learned from the archive, so from this computer's own runs) ---------------- */
 const FALLBACK_RATE = { edit: 2500, voice: 45, upscale: null };   // ms per unit, from first benchmarks
 function median(a) { if (!a.length) return null; a.sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; }
 function rateFor(test, unit) {
@@ -420,7 +473,7 @@ function estimate(mode) {
     u = mp(d.w, d.h) * cfg.edit.steps;
   } else if (mode === 'video') {
     const { w, h } = vidDims();
-    r = rateFor(g => kindOf(g) === 'video', g => mp(g.width, g.height) * (g.frames || 49) * (g.steps || 20));
+    r = rateFor(g => kindOf(g) === 'video' && g.mode !== 'clip', g => mp(g.width, g.height) * (g.frames || 49) * (g.steps || 20));
     u = mp(w, h) * vidFrames() * cfg.video.steps;
   } else if (mode === 'voice') {
     r = rateFor(g => kindOf(g) === 'voice', g => (g.prompt || '').length) || FALLBACK_RATE.voice;

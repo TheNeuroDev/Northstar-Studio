@@ -41,7 +41,7 @@ function gateway(S) {
       // Bigger isn't better by itself (web/rank.js): a dense 32B that spills into RAM, and a newer 9B that fits on the GPU and scores higher.
       { name: 'other/Dense-32B', params: '32B', params_b: 32, fit: 'good', run: 'cpu_offload', score: 55, quality: 92, tps: 3, date: '2026-03-01', caps: [], repos: ['a/Dense-32B-GGUF'], quant: 'Q4_K_M' },
       { name: 'fresh/Fresh-9B', params: '9B', params_b: 9, fit: 'perfect', run: 'gpu', score: 80, quality: 86, tps: 40, mem: 6.5, date: new Date().toISOString().slice(0, 10), caps: ['vision'], repos: ['a/Fresh-9B-GGUF'], quant: 'Q4_K_M' }] }));
-    if (p === '/gw/models/hf') return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] });
+    if (p === '/gw/models/hf') { S.hf = (S.hf || 0) + 1; return json({ files: [{ path: 'New-35B-Q4_K_M.gguf', bytes: 20 * GB }] }); }
     if (p === '/gw/models/download') { S.downloads.push({ id: 'd1', kind: 'llm', name: body.name, status: 'running', stage: 'downloading 1 GB of 20 GB', progress: 5, use: body.use }); return json({ task: 'd1' }, 202); }
     // Studio's live picks (web/picker.js, gw/picker.ps1): 3 official fits, one too big, one community fine-tune.
     const pick = (id, label, quant, need, fit, official, nc) => ({ id, family: 'f', label, quant, bytes: (need - 1.5) * GB, need_gb: need, fit, disk_ok: true, official, nc: !!nc, gated: false, new: id === 'c',
@@ -208,13 +208,14 @@ function gateway(S) {
     await shot('3-model-failed');
     await page.click('.fit-fail button:has-text("Try again")'); await page.waitForSelector('.fit-row');
     ok(S.fitTries === 2 && !(await page.locator('.fit-fail').count()), `${sz}: Try again asks again and shows the picks`);
-    const fitHeads = await page.locator('.fit-row b').allTextContents(), fitRows = await page.locator('.fit-row').allTextContents();
-    ok(fitHeads.join('|') === 'Best for this computer · Fast|Stronger, slower · Slow|Also good · Fast' && /Fresh-9B/.test(fitRows[0]) && /Dense-32B/.test(fitRows[1]) && /New-35B Example/.test(fitRows[2]) && !/Old-70B|Squeezed/.test(fitRows.join()),
+    const fitHeads = await page.locator('.fit-row .md-t > b').allTextContents(), fitRows = await page.locator('.fit-row').allTextContents();
+    ok(fitHeads.join('|') === 'Best for this computer · Fresh-9B|Stronger, slower · Dense-32B|Also good · New-35B Example' && /Runs well/.test(fitRows[0]) && /Runs, but slowly/.test(fitRows[1]) && /Try anyway/.test(fitRows[1]) && /Runs well/.test(fitRows[2]) && !/Old-70B|Squeezed/.test(fitRows.join()),
       `${sz}: plain picks: a newer 9B that fits beats bigger ones that spill into RAM or are squeezed to Q2, and the stronger, slower one is still offered (${fitHeads.join('|')})`);
     const why = await page.locator('.fit-row .fit-reason').allTextContents();
-    ok(/^Chats, helps with code, and can look at pictures you attach\. Released .*Fits fully on your graphics card \(about 6\.5 of its 12 GB\), so replies come quickly\.$/.test(why[0]) && /runs from regular memory and replies come slowly/.test(why[1]) && why.every(w => !/\bthan\b|best pick|\d+B\b/.test(w)),
+    ok(/^Chats, helps with code, and can look at pictures you attach\. Released \w+ \d{4}\.$/.test(why[0]) && /Fits fully on your graphics card \(about 6\.5 of its 12 GB\)\./.test(fitRows[0]) && /runs from regular memory and replies come slowly/.test(fitRows[1]) && why.every(w => !/\bthan\b|best pick|\d+B\b/.test(w)),
       `${sz}: each pick says, on its own, what it's good at and why it suits this computer, naming no other model (${why.join(' | ')})`);
-    ok(!/tok\/s/.test(await page.textContent('.wc-body')) && !(await page.locator('.wc-body .fit-uses').count()) && !(await page.locator('.wc-body .fit-sort').count()), `${sz}: no guessed speeds, no use filters or sort in setup`);
+    const sizes = await page.locator('.wc-body .fit-size').allTextContents(); ok(sizes.length === 3 && sizes.every(x => /^about \d+(\.\d)? GB/.test(x)) && !S.hf, `${sz}: every pick says about how big the download is, and no site was asked for it before a press (${sizes.join(' | ')})`);
+    ok(!/tok\/s|\bFast\b/.test(await page.textContent('.wc-body')) && !(await page.locator('.wc-body .fit-uses').count()) && !(await page.locator('.wc-body .fit-sort').count()), `${sz}: no guessed speeds, no use filters or sort in setup`);
     ok(await page.locator('.wc-body button', { hasText: 'More ways to add a model' }).isVisible(), `${sz}: advanced users can find their own model`);
     await page.click('.wc-body button:has-text("More ways to add a model")'); await page.waitForTimeout(500);
     ok(await page.$eval('#modelsSheet', d => d.open) && await page.$eval('#mdFitBox', d => d.open) && await page.getAttribute('#mdKind button[data-kind="llm"]', 'aria-pressed') === 'true'
@@ -251,15 +252,15 @@ function gateway(S) {
     ok(!(await page.locator('.pk-scan').count()), `${sz}: the loader goes once the picks are in`);
     const img = page.locator('.pk-feature[data-feature="image"]');
     ok(await img.evaluate(d => d.open) && (await page.locator('.pk-feature').evaluateAll(ds => ds.map(d => d.dataset.feature + (d.open ? '+' : '')).join())) === 'image+,edit,upscale,video,music,voice', `${sz}: Your Studio has a section per feature; only the one you opened is open`);
-    const tops = await img.locator(':scope > div > .pk-row b').allTextContents();
+    const tops = await img.locator(':scope > div > .pk-row .md-t > b').allTextContents();
     ok(tops.join('|') === 'Best for this computer · Z-Image Turbo Q8_0|Lighter · Z-Image Turbo Q4_K_M|Also good · FLUX.2 Klein 4B Q4_K_M', `${sz}: three picks that fit, ranked by speed and detail (not by GPU memory, so the bigger SDXL isn't first), from the makers' own uploads (${tops.join('|')})`);
     const pkWhy = await img.locator(':scope > div > .pk-row .md-t > small:first-of-type').allTextContents();
-    ok(pkWhy[0] === 'Quick, photo-like pictures. This download keeps full detail. Fits in your graphics card\'s memory with about 1.8 GB to spare.' && /This download is compressed to save space and memory, at a small cost in detail/.test(pkWhy[1]) && !/smaller version/.test(pkWhy.join()) && pkWhy.every(w => !/SDXL|\bthan\b|best pick|scores?/.test(w)),
+    ok(pkWhy[0] === 'Quick, photo-like pictures. This download keeps full detail.' && /Runs wellFits in your graphics card's memory with about 1\.8 GB to spare\./.test(await img.locator('.pk-row').first().textContent()) && /This download is compressed to save space and memory, at a small cost in detail/.test(pkWhy[1]) && !/smaller version/.test(pkWhy.join()) && pkWhy.every(w => !/SDXL|\bthan\b|best pick|scores?/.test(w)),
       `${sz}: each Studio pick says what it's good at and why it fits, naming no model that isn't shown (${pkWhy.join(' | ')})`);
     ok(/Show more \(3\)/.test(await img.locator('.pk-more summary').textContent()) && /Not found this time: Gone Family/.test(await img.textContent()), `${sz}: the rest under Show more, and a family with nothing found says so`);
     await img.locator('.pk-more summary').click();
     const more = await img.locator('.pk-more').textContent();
-    ok(/Too big for this GPU/.test(more) && /Non-commercial/.test(more) && /Community/.test(more), `${sz}: Show more says what doesn't fit, and tags non-commercial and community models`);
+    ok(/Not recommendedIt needs about 30 GB of graphics memory, and your card has 12 GB\./.test(more) && /Try anyway/.test(more) && /Non-commercial/.test(more) && /Community/.test(more), `${sz}: Show more says what doesn't fit, and tags non-commercial and community models`);
     ok(/New/.test(await page.locator('.pk-row', { hasText: 'FLUX.2 Klein 4B' }).first().textContent()), `${sz}: a model from the last 30 days is tagged New`);
     await shot('3b-studio');
     await img.locator('.pk-row', { hasText: 'Also good' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(500);
@@ -275,7 +276,7 @@ function gateway(S) {
     await openSec('upscale'); await up.locator('.pk-row').first().waitFor();
     ok(/one small file/.test(await up.textContent()) && /RealESRGAN_x4plus/.test(await up.textContent()), `${sz}: Upscale lists upscalers by file name`);
     ok(await up.locator('.pk-row > .md-t > b').evaluateAll(bs => bs.map(b => b.textContent).join('|')) === 'Best for this computer · RealESRGAN_x4plus|Lighter · 4xNomos2_hq_mosr|Also good · 4x-UltraSharp', `${sz}: the best one for this computer first, a lighter one and another good one`);
-    ok(/For photos and most other pictures\. Fits in your graphics card's memory/.test(await up.locator('.pk-row').first().textContent()) && /64 MB download · License: apache-2\.0/.test(await up.locator('.pk-row').first().textContent()) && /Non-commercial/.test(await up.locator('.pk-row').nth(2).textContent()), `${sz}: each says what it is for, its size and its license`);
+    ok(/Fits in your graphics card's memory with about 11 GB to spare\.\s*For photos and most other pictures\./.test(await up.locator('.pk-row').first().textContent()) && /64 MB download · License: apache-2\.0/.test(await up.locator('.pk-row').first().textContent()) && /Non-commercial/.test(await up.locator('.pk-row').nth(2).textContent()), `${sz}: each says what it is for, its size and its license`);
     ok(/Use for Upscale/.test(await up.locator('.pk-own').textContent()), `${sz}: and where a file of your own goes`);
     await up.locator('.pk-row').first().locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install').some(b => b.id === 'u1' && b.feature === 'upscale'), `${sz}: an upscaler installs by its id`);
@@ -285,14 +286,14 @@ function gateway(S) {
     await shot('3c-studio-failed');
     await vid.locator('button', { hasText: 'Try again' }).click();
     await vid.locator('.pk-row').first().waitFor();
-    const vtops = await vid.locator(':scope > div > .pk-row b').allTextContents();
-    ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Too big for this GPU/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
+    const vtops = await vid.locator(':scope > div > .pk-row .md-t > b').allTextContents();
+    ok(await vid.evaluate(d => d.open) && vtops.join('|') === 'Fits · Wan 2.2 TI2V 5B Q8_0' && /Not recommended/.test(await vid.locator('.pk-more').textContent()), `${sz}: Video: the one that fits on top, the A14B that doesn't under Show more (${vtops.join('|')})`);
     await vid.locator('button', { hasText: 'Skip this feature' }).click(); await page.waitForTimeout(300);
     ok(sent('/gw/picker/skip').some(b => b.feature === 'video') && /Skipped/.test(await vid.locator(':scope > summary').textContent()), `${sz}: Skip on Video skips video`);
     const mus = '.pk-feature[data-feature="music"]', voi = '.pk-feature[data-feature="voice"]';
     // Music: ACE-Step's own models, each with its song planner; no Use my own; one already on the PC says so.
     await openSec('music'); await page.waitForSelector(mus + ' .pk-row');
-    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this computer/.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
+    ok(/Music runs ACE-Step 1\.5/.test(await page.textContent(mus)) && /Large · ACE-Step 1\.5 SFT with 0\.6B song planner/.test(await page.textContent(mus)) && /already on this computer/i.test(await page.textContent(mus)) && /Fast songs/.test(await page.textContent(mus)) && !(await page.locator(mus + ' .pk-own').count()), `${sz}: Music offers ACE-Step's own models with their song planner, and no Use my own`);
     await page.locator(mus + ' .pk-row', { hasText: 'Turbo' }).locator('button', { hasText: 'Download' }).click(); await page.waitForTimeout(400);
     ok(sent('/gw/picker/install-audio')[0].id === 'music|turbo|lm' && !('language' in sent('/gw/picker/install-audio')[0]) && /Downloading/.test(await page.textContent(mus + ' > summary')), `${sz}: a Music pick goes to its own install route`);
     await openSec('voice'); await page.locator(voi + ' .pk-acts').waitFor();

@@ -150,7 +150,7 @@ function heroEyebrow() {
 }
 function setMode(mode, user) {
   cfg.mode = mode; save();
-  for (const b of $('#modes').children) b.setAttribute('aria-selected', b.dataset.mode === mode);
+  pickTab('#modes', b => b.dataset.mode === mode);
   for (const p of $$('.panel')) p.classList.toggle('on', p.dataset.panel === mode);
   const [h, t] = HERO[mode];
   $('#heroTitle').innerHTML = h; $('#heroText').textContent = t;
@@ -229,11 +229,11 @@ function syncGo() {
   else if (mode === 'clip' && S.clipUp.status !== 'ready') { label = 'Choose the video again'; disabled = true; }
   else if (mode === 'cad' && cadGoLabel()) [label, sub, disabled] = cadGoLabel();   // a running job, or Change / Rebuild an earlier model (Rebuild needs no AI)
   else if (S.pending && sameNeed(S.pending.need, need)) { label = 'Loading model…'; disabled = true; }
-  else if (isReady(need)) {
-    if (need.engine === 'image' && S.jobs.size) label = 'Add to queue';
+  else if (isReady(need) || (lineOn() && IN_LINE.includes(mode))) {
+    if (lineOn() ? S.jobs.size + S.tasks.size : need.engine === 'image' && S.jobs.size) label = 'Add to queue';
     sub = fmtEst(estimate(mode));
   } else sub = '+ load model';
-  go.disabled = disabled;
+  go.disabled = disabled; $('#goWhy').hidden = !sub.startsWith('≈');
   $('#goLabel').textContent = label; $('#goSub').textContent = sub;
   heroEyebrow();
 }
@@ -321,7 +321,7 @@ function openPicker(which) {
   $('#picker').showModal();
 }
 for (const d of $$('dialog.sheet')) {
-  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  d.addEventListener('click', e => { if ((e.target === d && pressedOn(d)) || e.target.closest('[data-close]')) d.close(); });
 }
 
 /* ---------------- voices ---------------- */
@@ -507,8 +507,7 @@ function go(over) {
   const m = MODES.find(x => x.key === mode), need = needFor(mode);
   const run = { image: runImage, edit: runEdit, video: runVideo, voice: runVoice, music: runMusic, clip: runClip, cad: runCad }[mode];
   const snap = snapshot(mode, over);
-  ensure(need, needLabel(need), () => run(snap));
-  if (S.pending) S.pending.mode = mode;
+  ensure(need, needLabel(need), () => run(snap), mode);
   renderEngine();
 }
 // Capture the settings now, so a model switch in between doesn't change what runs.
@@ -543,7 +542,7 @@ function runImage(s) {
   const body = { prompt: s.prompt, negative_prompt: '', width: d.w, height: d.h, seed: s.seedValue,
     batch_count: o.count || s.count, output_format: s.format, output_compression: s.format === 'jpeg' ? 92 : 100,
     preview: 'proj', preview_interval: 1, sample_params: sp };
-  submitSd('img_gen', body, { model: PROFILE_LABEL[s.model], mode: 'create' }, 'image');
+  submitSd('img_gen', body, { model: PROFILE_LABEL[s.model], profile: engProfile(s.model), mode: 'create' }, 'image');
 }
 async function runEdit(s) {
   const src = s.src; if (!src) return;
@@ -553,15 +552,15 @@ async function runEdit(s) {
   const body = { prompt: s.prompt, negative_prompt: '', width: w, height: h, seed: s.seedValue, batch_count: 1,
     ref_images: [ref], output_format: 'png', output_compression: 100, preview: 'proj', preview_interval: 1,
     sample_params: Object.assign({ sample_steps: s.steps }, samplerFor(EDIT_PROFILE, w, h)) };
-  submitSd('img_gen', body, { model: PROFILE_LABEL.edit, mode: 'edit', parent: src.item ? src.item.id : null }, 'edit');
+  submitSd('img_gen', body, { model: PROFILE_LABEL.edit, profile: EDIT_PROFILE, mode: 'edit', parent: src.item ? src.item.id : null }, 'edit');
 }
 async function runVideo(s) {
   const [w, h] = VID_DIMS[vidRes(s.res)][s.shape], frames = (VID_LEN.find(l => l[0] === s.len) || VID_LEN[0])[2];
   const src = VID.inputs === 'text' ? null : s.src;   // a prompt-only model gets no starting image
   const body = { prompt: s.prompt, negative_prompt: '', width: w, height: h, seed: s.seedValue, video_frames: frames, fps: VID_FPS,
-    output_format: 'webm', output_compression: 100, preview: 'proj', preview_interval: 1, sample_params: { sample_steps: s.steps } };
+    output_format: 'webm', output_compression: 100, preview: 'proj', preview_interval: 1, sample_params: Object.assign({ sample_steps: s.steps }, samplerFor('video', w, h)) };
   if (src) { try { body.init_image = await sourceDataUrl(src, w, h); } catch (e) { toast(e.message, 'error'); return; } }
-  submitSd('vid_gen', body, { model: PROFILE_LABEL.video, mode: src ? 'animate' : 'video', parent: src && src.item ? src.item.id : null }, 'video');
+  submitSd('vid_gen', body, { model: PROFILE_LABEL.video, profile: 'video', mode: src ? 'animate' : 'video', parent: src && src.item ? src.item.id : null }, 'video');
 }
 async function runVoice(s) {
   try {
@@ -671,11 +670,11 @@ function runUpscale(it) {
     if (S.st && S.st.downloads) { toast('The upscaler is still downloading.', 'info'); return; }
     closeLb(); toast('No upscaler yet. Pick one that fits your computer.', 'info', 3600); Setup.open({ again: true, step: 'studio', feature: 'upscale' }); return;   // picker.js
   }
-  ensure({ engine: 'image', profile: null }, 'the image engine', async () => {
+  // Any image model will do: the one that is loaded, or the one you use.
+  ensure({ engine: 'image', profile: S.st.engine === 'image' ? null : engProfile(cfg.image.model) }, 'the image engine', async () => {
     try { const r = await api.upscale(it.id, 1); addTask(r.task, 'upscale', 'Upscaling 4×', it.prompt || 'Image', it); }
     catch (e) { toast('Could not upscale: ' + e.message, 'error', 5000); }
-  });
-  if (S.pending) S.pending.mode = 'upscale';
+  }, 'upscale');
   closeLb();
 }
 
@@ -692,8 +691,9 @@ function addTask(id, kind, label, title, source) {
 function activeWork() { return (S.activeId && (S.jobs.get(S.activeId) || S.tasks.get(S.activeId))) || null; }
 function pickActive() {
   let pick = null;
-  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick) pick = j; }
-  if (!pick) for (const t of S.tasks.values()) { pick = t; break; }
+  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick || (lineOn() && (j.queue || 0) < (pick.queue || 0))) pick = j; }
+  const task = [...S.tasks.values()].sort((a, b) => (a.queue || 0) - (b.queue || 0))[0];
+  if (task && (!pick || (lineOn() && pick.status !== 'generating' && (task.queue || 0) < (pick.queue || 0)))) pick = task;
   S.activeId = pick ? pick.id : null;
 }
 async function pump() {
@@ -705,7 +705,7 @@ async function pump() {
           const d = await api.job(j.id);
           j.errors = 0;
           if (d.status === 'generating' && j.status !== 'generating') j.startedAt = Date.now();
-          j.status = d.status; j.progress = d.progress; j.queue = d.queue_position || 0;
+          j.status = d.status; j.state = d.state; j.progress = d.progress; j.queue = d.queue_position || 0;
           if (d.preview && d.preview.b64_json) j.preview = 'data:image/png;base64,' + d.preview.b64_json;
           if (d.status === 'completed') { S.jobs.delete(j.id); await onJobDone(j, d); }
           else if (d.status === 'failed' || d.status === 'cancelled') {
@@ -715,13 +715,16 @@ async function pump() {
             afterWork();
           }
         } catch (e) {
-          if (++j.errors > 25) { S.jobs.delete(j.id); toast('Lost track of a job. It may still appear in your gallery.', 'error', 6000); afterWork(); }
+          // No answer at all: your computer is off or the connection is down. The job goes on there, so the page waits for it.
+          if (e.status && ++j.errors > 25) { S.jobs.delete(j.id); S.seen.delete(j.id); toast('Lost track of a job. It may still appear in your gallery.', 'error', 6000); afterWork(); }
         }
       }
       for (const t of [...S.tasks.values()]) {
         try {
           const d = await api.task(t.id);
-          t.errors = 0; t.stage = d.stage || t.stage; t.progress = d.progress || ''; t.pct = d.pct;
+          t.errors = 0; t.queue = d.queue_position || 0;
+          if (['waiting', 'loading'].includes(t.stage) && !['waiting', 'loading'].includes(d.stage)) t.startedAt = Date.now();   // the time in line is not the time it took
+          t.stage = d.stage || t.stage; t.progress = d.progress || ''; t.pct = d.pct;
           if (t.kind === 'clip' && d.title && !/^https?:/.test(d.title)) t.title = d.title;
           if (d.status === 'done') { S.tasks.delete(t.id); await onTaskDone(t, d.entry, d); }
           else if (d.status === 'failed') { S.tasks.delete(t.id); toast(d.error || 'That failed.', 'error', 7000); afterWork(); }
@@ -729,12 +732,12 @@ async function pump() {
         } catch (e) {
           // 404: the gateway doesn't know this job, so it restarted (an update or a crash) and the job ended with it.
           if (e.status === 404) { S.tasks.delete(t.id); toast(`${BRAND.appName} restarted on your computer, so ${({ clip: 'the clip job', voice: 'the voice', music: 'the song', upscale: 'the upscale', cad: 'the 3D model' })[t.kind] || 'this job'} stopped. Start it again.`, 'error', 9000); afterWork(); }
-          else if (++t.errors > 25) { S.tasks.delete(t.id); toast('Lost track of a task. It may still appear in your gallery.', 'error', 6000); afterWork(); }
+          else if (e.status && ++t.errors > 25) { S.tasks.delete(t.id); S.seen.delete(t.id); toast('Lost track of a task. It may still appear in your gallery.', 'error', 6000); afterWork(); }
         }
       }
       pickActive(); renderQueue(); syncGo();
       const a = activeWork(); if (a) showProgress(a);
-      await sleep(S.jobs.size ? 1200 : 1000);   // each job poll carries a full preview image: keep phone data down
+      await sleep(!S.reachable ? 3000 : S.jobs.size ? 1200 : 1000);   // each job poll carries a full preview image: keep phone data down
     }
   } finally { S.pumping = false; }
 }
@@ -774,5 +777,5 @@ async function onTaskDone(t, entry, d) {
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
   if (t.kind === 'cad') cadAfterDone(it);   // the next prompt changes this part
   const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: '3D model' }[t.kind] || 'Result';
-  toast(`${what} saved to your computer · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
+  toast(`${what} saved to your computer · ${fmtMs(Date.now() - (t.startedAt || t.t0))}`, 'ok', 2800);
 }

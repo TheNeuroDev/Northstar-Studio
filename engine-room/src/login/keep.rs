@@ -39,7 +39,7 @@ impl Keys {
         Some(Keys { id: text(&v, "id").filter(|i| i.len() == 32)?, user: bin(&v, "user")?, password, passkeys }).filter(|k| k.password.is_some() || !k.passkeys.is_empty())
     }
     pub fn write(&self) -> Vec<u8> {
-        let password = self.password.as_ref().map(|p| { let mut v = p.way.write(); v["check"] = B64.encode(p.check).into(); v["made"] = p.made.into(); v });
+        let password = self.password.as_ref().map(|p| { let mut v = p.way.write(); super::put(&mut v, "check", B64.encode(p.check)); super::put(&mut v, "made", p.made); v });
         let keys: Vec<_> = self.passkeys.iter().map(|p| json!({ "id": B64.encode(&p.id), "key": B64.encode(&p.key), "at": p.at, "count": p.count, "name": p.name, "made": p.made, "used": p.used })).collect();
         serde_json::to_vec_pretty(&json!({ "about": "Northstar's sign-in. If you can't sign in any more: stop Northstar, then northstar login off", "version": 1, "id": self.id, "user": B64.encode(&self.user), "password": password, "passkeys": keys })).unwrap_or_default()
     }

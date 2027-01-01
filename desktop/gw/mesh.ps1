@@ -22,8 +22,8 @@ $MeshRun = "$Root\tools\mesh_run.py"
 $MeshExt = [ordered]@{ glb = 'glb'; obj = 'obj'; ply = 'ply'; stl = 'stl'; '3mf' = '3mf'; mesh = 'mesh.json' }
 $MeshMime = @{ glb = 'model/gltf-binary'; obj = 'model/obj'; ply = 'application/octet-stream'; stl = 'model/stl' }
 
-foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*mesh_run.py*' })) {
-    & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null; Log "mesh: ended a job left over from before the restart (pid $($p.ProcessId))"
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$Root\*mesh_run.py*" })) {
+    End-Tree $p.ProcessId; Log "mesh: ended a job left over from before the restart (pid $($p.ProcessId))"
 }
 
 # The models in mesh-models.json, each with ready (its Python and adapter exist) and problem (why not, in plain words).
@@ -56,7 +56,7 @@ function Mesh-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'cad'
 function Mesh-HoldsGpu { $t = Mesh-Running; return [bool]($t -and $t.stage -in 'gpu', 'run', 'convert') }
 
 # Start a job: free the GPU (Tick-Mesh starts the model once it is free).
-function Start-Mesh($model, [string]$prompt, $imagePath, [double]$size, [int]$limit) {
+function Start-Mesh($model, [string]$prompt, $imagePath, [double]$size, [int]$limit, [bool]$force = $false) {
     $title = if ($prompt) { $prompt } else { 'From a picture' }
     $t = New-Task 'cad' @{ prompt = $title; mode = 'mesh'; model = $model; size = $size; limit = $limit; image = $imagePath
                            status_file = ''; dir = ''; pct = 0.0; proc = $null; cancelAt = $null; from = $null; gpuAt = Get-Date }
@@ -65,8 +65,9 @@ function Start-Mesh($model, [string]$prompt, $imagePath, [double]$size, [int]$li
     $t.status_file = Join-Path $t.dir 'status.json'
     $t.log = "$LogDir\mesh-$($t.id).log"
     if ($imagePath -is [byte[]]) { $f = Join-Path $t.dir 'picture.png'; [IO.File]::WriteAllBytes($f, $imagePath); $t.image = $f }
-    $st = Status
-    if ($st.engine -ne 'off' -or $st.llm) { Start-Switch 'stop' $null; $t.stage = 'gpu'; $t.progress = 'Freeing the GPU'; $t.pct = 0.01 }
+    $st = if ($EngineRoom) { @{ engine = 'off'; llm = $false } } else { Status }
+    if ($EngineRoom) { $t.stage = 'gpu'; $t.progress = 'Freeing the GPU'; $t.pct = 0.01; $t.force = $force }
+    elseif ($st.engine -ne 'off' -or $st.llm) { Start-Switch 'stop' $null; $t.stage = 'gpu'; $t.progress = 'Freeing the GPU'; $t.pct = 0.01 }
     else { Start-MeshProc $t }
     Log "mesh $($t.id) started with $($model.name) ($([int]$size) mm, $limit s$(if ($t.image) { ', from a picture' }))"
     return $t
@@ -130,6 +131,12 @@ function Mesh-Save($t, $s) {
 function Tick-Mesh($t) {
     if ($t.stage -eq 'gpu') {
         if ($t.cancelAt) { Cad-DropDir $t; Fail-Task $t 'Cancelled.'; return }
+        if ($EngineRoom) {   # the front door frees it, and keeps it free until Tick-Holds no longer names this job
+            if ((Inside-Hold 'mesh' $null) -and (Inside-Free 'mesh' $false)) { Start-MeshProc $t; return }
+            if ($t.force) { $t.force = $false; [void](Inside-Free 'mesh' $true) }
+            if (((Get-Date) - $t.gpuAt).TotalSeconds -gt 120) { Cad-DropDir $t; Fail-Task $t 'The GPU was not freed in 2 minutes. Use the power button at the top to unload, then try again.' }
+            return
+        }
         $sw = $script:Switch
         if ($sw -and $sw.engine -eq 'stop' -and $sw.stage -eq 'error') { Cad-DropDir $t; Fail-Task $t "The GPU could not be freed: $($sw.error)"; return }
         $run = Engine-Running
@@ -168,12 +175,13 @@ function Handle-Mesh($ctx, $data) {
     if ($script:Switch -and $script:Switch.stage -notin 'done', 'error') { Send-Json $ctx 409 @{ error = "Still switching to $($script:Switch.engine). Try again in a moment." }; return }
     $st = Status
     $others = @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -notin 'import', 'model', 'cad' }).Count + $Pending.Count
+    if ($EngineRoom) { $in = Inside-State; $others += @($in['line']).Count; $st.answering = [int]$in['answering'] }
     if (-not $data['force'] -and ($st.answering -gt 0 -or $others -gt 0 -or $st.clip -or (AgentJob-HoldsGpu))) {
         $what = if ($st.answering -gt 0) { 'a Chat answer is being written' } elseif ($st.clip) { 'a clip job is running' } elseif (AgentJob-HoldsGpu) { 'the Code agent is making something in Studio' } else { 'another Studio job is running' }
         Send-Json $ctx 409 @{ error = 'gpu-busy'; message = "The mesh model needs the whole GPU, and $what. Wait for it to finish, then try again." }; return
     }
     $size = 100.0; if ($data['size']) { $size = [Math]::Max(5.0, [Math]::Min(2000.0, [double]$data['size'])) }
     $limit = $model.limit; if ($data['limit']) { $limit = [Math]::Max(30, [Math]::Min(7200, [int]$data['limit'])) }
-    $t = Start-Mesh $model $prompt $image $size $limit
+    $t = Start-Mesh $model $prompt $image $size $limit ([bool]$data['force'])
     Send-Json $ctx 202 @{ task = $t.id }
 }

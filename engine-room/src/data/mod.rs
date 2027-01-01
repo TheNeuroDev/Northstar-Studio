@@ -13,18 +13,25 @@
 //!
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
+pub mod answers;
+pub mod bring;
 pub mod chats;
+pub mod downloads;
 pub mod gallery;
 pub mod import;
+pub mod jobs;
 pub mod json;
 pub mod key;
 pub mod memory;
 mod mirror;
 pub mod old;
+pub mod power;
 pub mod routes;
-mod settings;
+pub mod settings;
 #[cfg(test)]
-mod tests;
+pub mod tests;
+#[cfg(test)]
+mod bring_test;
 #[cfg(test)]
 mod key_test;
 #[cfg(test)]
@@ -33,6 +40,10 @@ mod import_test;
 mod gallery_test;
 #[cfg(test)]
 mod mirror_test;
+#[cfg(test)]
+mod jobs_test;
+#[cfg(test)]
+mod power_test;
 
 use crate::{log, platform};
 use rusqlite::{Connection, OptionalExtension};
@@ -91,6 +102,8 @@ pub struct Places {
 }
 impl Places {
     /// A test copy: the store and the old lists are in a folder of their own, the pictures are the real ones and are never moved.
+    /// The old gateway's cost history. A test copy has its own.
+    pub fn ledger(&self) -> PathBuf { if self.studio == self.pictures { self.config.parent().unwrap_or(&self.config).join("energy").join("ledger.json") } else { self.data.join("ledger.json") } }
     pub fn copy(self, to: &Path) -> Places { Places { feed: self.pictures.join("gallery.jsonl"), data: to.into(), chats: to.join("Chats"), studio: to.join("Studio"), ..self } }
     fn db(&self) -> PathBuf { self.data.join("northstar.db") }
     fn backups(&self) -> PathBuf { self.data.join("backups") }
@@ -115,7 +128,7 @@ pub struct Data {
 }
 
 /// One step per version, never changed once it is out. A new version adds a step.
-const STEPS: [&str; 1] = ["
+const STEPS: [&str; 5] = ["
     CREATE TABLE owners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE devices(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, key_hash TEXT, folders TEXT NOT NULL DEFAULT '[]', seen INTEGER, off INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE chats(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, device INTEGER NOT NULL REFERENCES devices,
@@ -134,6 +147,18 @@ const STEPS: [&str; 1] = ["
     CREATE TABLE connections(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, at INTEGER NOT NULL, host TEXT NOT NULL, why TEXT NOT NULL);
     CREATE TABLE deleted(owner INTEGER NOT NULL REFERENCES owners, kind TEXT NOT NULL, item INTEGER NOT NULL, at INTEGER NOT NULL, device INTEGER NOT NULL REFERENCES devices, note TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(kind, item)) WITHOUT ROWID;
     CREATE TABLE old_files(name TEXT PRIMARY KEY, stamp TEXT NOT NULL DEFAULT '', stale INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+", "
+    ALTER TABLE jobs ADD COLUMN place REAL NOT NULL DEFAULT 0;
+    ALTER TABLE jobs ADD COLUMN ask TEXT NOT NULL DEFAULT '{}';
+    CREATE INDEX jobs_state ON jobs(state);
+", "
+    CREATE TABLE answers(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, chat TEXT NOT NULL, asked INTEGER NOT NULL, ended INTEGER, body TEXT NOT NULL DEFAULT '', UNIQUE(owner, id));
+", "
+    CREATE TABLE power(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, day TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, sub TEXT NOT NULL, wh REAL NOT NULL, ms INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, UNIQUE(owner, day, kind, item));
+    CREATE INDEX power_item ON power(owner, item);
+    CREATE TABLE power_old(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, kind TEXT NOT NULL, old REAL NOT NULL DEFAULT 0, given REAL NOT NULL DEFAULT 0, want REAL NOT NULL DEFAULT 0, body TEXT NOT NULL DEFAULT '{}', UNIQUE(owner, name, kind));
+", "
+    CREATE TABLE downloads(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, device INTEGER NOT NULL REFERENCES devices, id TEXT NOT NULL, state TEXT NOT NULL, asked INTEGER NOT NULL, changed INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(owner, id));
 "];
 
 /// Why a database can't be used. Only the first is damage: a full disk or a busy file passes, and then the good database is still there.
@@ -142,9 +167,11 @@ impl From<rusqlite::Error> for Bad {
     fn from(e: rusqlite::Error) -> Self { match e.sqlite_error_code() { Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => Bad::Damaged(e.to_string()), _ => Bad::Now(e.into()) } }
 }
 fn connect(p: &Path, k: &key::Key) -> rusqlite::Result<Connection> {
-    let c = Connection::open(p)?;
+    let mut c = Connection::open(p)?;
     // Before anything else: until then nothing in it can be read. An error says what went wrong and never the words that were sent: the key is in them.
     c.execute_batch(&k.pragma()).map_err(|e| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(e.sqlite_error().map_or(rusqlite::ffi::SQLITE_ERROR, |e| e.extended_code.into())), Some("the key was not taken".into())))?;
+    // Every transaction here writes. One that only finds that out halfway is refused at once when another program writes, without the wait.
+    c.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     c.busy_timeout(Duration::from_secs(5))?;
     // FULL: what was saved is still there after a power cut, not only whole.
     c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
@@ -227,7 +254,7 @@ impl Data {
         self.close_feed()?;
         settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))
     }
-    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
+    pub fn daily(&self) -> Res<()> { settings::set(&*self.db()?, "store", "in use", &serde_json::json!(now()))?; let n = self.prune()?; self.write_old()?; self.prune_jobs()?; self.prune_answers()?; self.prune_power()?; self.prune_downloads()?; if n > 0 { log::line(&format!("{n} deleted things were older than 30 days and are gone")); } self.back_up()?; Ok(()) }
     /// The key's locks are looked over: not at the start itself, a security chip takes its time.
     pub fn upkeep(&self, signed_in: bool) -> Res<()> { for n in key::upkeep(&self.places, &self.key, signed_in)? { self.notice(n); } Ok(()) }
     pub fn db(&self) -> Res<MutexGuard<'_, Connection>> { self.db.lock().map_err(|_| Fault("the store is not usable any more".into())) }
@@ -241,6 +268,8 @@ impl Data {
         copy_of(&connect(&self.places.db(), &self.key)?, &self.places)?; // its own connection: saving goes on meanwhile
         Ok(true)
     }
+    /// A copy now, however new the last one is: before something big changes.
+    pub fn back_up_now(&self) -> Res<()> { copy_of(&connect(&self.places.db(), &self.key)?, &self.places) }
     /// Writes a file of the store. `name`: where it is, from the store's folder. Nobody else can read it.
     pub fn write_sealed(&self, name: &str, b: &[u8]) -> Res<()> { chats::write_whole(&self.places.data.join(name), &self.key.seal(name, b)?) }
     /// A readable copy of one of them, for a person. It only looks: nothing is put aside, whatever name was typed.
@@ -265,6 +294,23 @@ impl Data {
         let live = |t: &str| n(&format!("SELECT count(*) FROM {t} t WHERE NOT EXISTS(SELECT 1 FROM deleted d WHERE d.kind = '{t}' AND d.item = t.n)"));
         Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "behind": n("SELECT count(*) FROM old_files WHERE stale = 1")?, "recovery": key::recovery(&self.places)?, "notices": self.notices() }))
     }
+}
+/// Which step the store is at, without opening it for use. None: there is none, or it can't be read now.
+pub fn store_version(p: &Places) -> Option<usize> { if !p.db().is_file() { return None; } step_of(&p.db(), &key::get(p).ok()?) }
+fn step_of(f: &Path, k: &key::Key) -> Option<usize> { let c = Connection::open_with_flags(f, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?; c.execute_batch(&k.pragma()).ok()?; version(&c).ok() }
+/// After an update that didn't work, while nothing runs: a store that the newer Northstar has changed can't be read by the one before. The copy
+/// that was made right before that change takes its place, and the changed one stays beside it. True: that was needed.
+pub fn put_version_back(p: &Places, v: usize) -> Res<bool> {
+    if store_version(p).is_none_or(|now| now <= v) { return Ok(false); }
+    let k = key::get(p)?;
+    let copy = copies(p)?.into_iter().rev().find(|f| step_of(f, &k) == Some(v)).ok_or_else(|| Fault("there is no copy of the store from before the update".into()))?;
+    { let c = connect(&p.db(), &k)?; c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?; }
+    let aside = p.data.join(format!("northstar-newer-{}.db", now()));
+    at(&aside, std::fs::rename(p.db(), &aside))?;
+    for e in ["db-wal", "db-shm"] { let _ = std::fs::remove_file(p.db().with_extension(e)); }
+    chats::write_whole(&p.db(), &at(&copy, std::fs::read(&copy))?)?;
+    log::line(&format!("the store is as it was before the update. What the newer Northstar wrote is in {}", aside.display()));
+    Ok(true)
 }
 /// Oldest first.
 fn copies(p: &Places) -> Res<Vec<PathBuf>> { Ok(list(&p.backups())?.into_iter().filter(|p| p.extension().is_some_and(|e| e == "db")).collect()) }

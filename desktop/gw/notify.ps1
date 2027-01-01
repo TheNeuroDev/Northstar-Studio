@@ -102,8 +102,8 @@ function Tick-Notify {
                 if ($idle -gt $s.since -and $s.idle[$id] -ne $idle) {
                     $s.idle[$id] = $idle
                     if ($x['parentID'] -or $waits.ContainsKey($id)) { continue }
-                    $what = if ([string]$x['outcome'] -in '', 'succeeded') { "Code finished in $name" } else { "Code stopped in $name ($($x['outcome']))" }
-                    [void](Notify 'codeDone' $what ([string]$x['title']) 'code')
+                    $what = if ([string]$x['outcome'] -in '', 'succeeded') { 'Code finished' } else { "Code stopped ($($x['outcome']))" }
+                    [void](Notify 'codeDone' $what ((@($name, [string]$x['title']) | Where-Object { $_ }) -join ', ') 'code')   # the project's name is a detail: sent only with those
                 }
             }
             $s.busy = $busy
@@ -117,7 +117,7 @@ function Tick-Notify {
         foreach ($r in @($d['data'])) {
             if (-not $r -or $s.asked.ContainsKey([string]$r['id'])) { continue }
             $s.asked[[string]$r['id']] = 1
-            [void](Notify 'codeAsk' "Code needs your OK in $($s.busy[$id])" ([string]$r['action']) 'code')
+            [void](Notify 'codeAsk' 'Code needs your OK' ((@([string]$s.busy[$id], [string]$r['action']) | Where-Object { $_ }) -join ', ') 'code')
         }
     }
     if ((Get-Date) -lt $s.next -or $s.list) { return }
@@ -138,6 +138,7 @@ function Notify-ComingUp($n) {
         [void]$out.Add([ordered]@{ what = "Studio: $mode"; ping = [bool]($n.on -and $n.types.studio) })
     }
     foreach ($t in @($Tasks.Values)) { if ($t.status -eq 'running' -and $t.kind -ne 'import') { [void]$out.Add([ordered]@{ what = "Studio: $($t.kind)"; ping = [bool]($n.on -and $n.types.studio) }) } }
+    if ($EngineRoom) { foreach ($j in @((Inside-State)['line'])) { if ($j -and -not $j['agent']) { [void]$out.Add([ordered]@{ what = "Studio: $(if ($j['mode']) { $j['mode'] } else { $InsideWord[[string]$j['kind']] })"; ping = [bool]($n.on -and $n.types.studio) }) } } }   # the front door's own list
     foreach ($j in @($AgentJobs)) { [void]$out.Add([ordered]@{ what = "Code agent's Studio job: $($j.mode)"; ping = [bool]($n.on -and $n.types.studio) }) }
     foreach ($name in @($NotifyOc.busy.Values)) { [void]$out.Add([ordered]@{ what = "Code: working in $name"; ping = [bool]($n.on -and $n.types.codeDone) }) }
     return , $out.ToArray()

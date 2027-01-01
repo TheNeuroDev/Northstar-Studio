@@ -26,6 +26,8 @@ impl Settings {
         files.insert(name, (now, v.clone()));
         v
     }
+    /// The biggest request that is taken into memory (northstar.json bodyMaxMb).
+    pub fn body_most(&self) -> usize { (self.config("northstar.json").get("bodyMaxMb").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(64.0) * 1024.0 * 1024.0) as usize }
     pub fn rules(&self) -> Rules {
         let c = self.config("northstar.json");
         let list = |v: &Value| match v { Value::Array(a) => a.iter().filter_map(Value::as_str).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect(), Value::String(s) if !s.trim().is_empty() => vec![s.trim().to_lowercase()], _ => Vec::new() };
@@ -84,6 +86,8 @@ impl Settings {
         let studio = self.studio()?;
         Some(crate::data::Places { data, config: self.root.join("config"), chats, feed: studio.join("gallery-new.jsonl"), pictures: studio.clone(), studio, voices: self.root.join("audio").join("voices") })
     }
+    /// Where Code keeps its projects, a folder for each (config\paths.json).
+    pub fn code(&self) -> Option<PathBuf> { self.folder("code", "Code") }
     /// Where the pictures, videos and songs are (config\paths.json).
     pub fn studio(&self) -> Option<PathBuf> {
         self.folder("studio", "Studio")
@@ -104,7 +108,7 @@ pub fn read_owner(status: &str) -> String {
 }
 /// Asks Tailscale who that is, and writes it down for Code's sign-in gate (config\tailnet-owner.txt), which has the same rule.
 pub async fn refresh_owner(s: &Settings) {
-    let Some(exe) = platform::tailscale() else { return };
+    let Some(exe) = crate::manage::remote::program() else { return };
     let mut c = tokio::process::Command::new(exe);
     c.args(["status", "--json"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     platform::hide(&mut c);

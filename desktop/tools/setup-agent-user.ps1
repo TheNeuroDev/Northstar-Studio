@@ -60,9 +60,9 @@ $old = Get-AgentSandbox
 if ($old) { $sb.created = $old['created']; if ($old['denied']) { $sb.denied = @($old['denied']) }; if ($old['granted']) { $sb.granted = @($old['granted']) }; if ($old['seen']) { $sb.seen = @($old['seen']) } }
 
 # Stop OpenCode while its folders change.
-$wasRunning = [bool](Get-Process opencode -ErrorAction SilentlyContinue)
+$wasRunning = [bool](Get-OwnProcess opencode)
 Get-ScheduledTask -TaskName $AgentTask -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue
-Get-Process opencode -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-OwnProcess opencode | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # 2. Lock Northstar's folders.
 $paths = Get-NorthstarPaths

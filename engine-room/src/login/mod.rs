@@ -99,6 +99,7 @@ fn strip(h: &mut HeaderMap) {
 }
 fn cookie(value: &str, https: bool, age: i64) -> String { format!("{}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{}", if https { SAFE_COOKIE } else { COOKIE }, if https { "; Secure" } else { "" }) }
 fn random<const N: usize>() -> Result<[u8; N], No> { let mut b = [0u8; N]; getrandom::fill(&mut b).map_err(|e| broke(e.to_string()))?; Ok(b) }
+pub fn put(v: &mut Value, k: &str, x: impl Into<Value>) { if let Some(o) = v.as_object_mut() { o.insert(k.into(), x.into()); } }
 fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
 fn seconds(ms: i64) -> String { let s = (ms + 999) / 1000; if s < 91 { format!("{s} second{}", if s == 1 { "" } else { "s" }) } else { format!("{} minutes", (s + 59) / 60) } }
 /// "iPhone, Safari": enough to tell your devices apart.
@@ -120,7 +121,7 @@ impl Login {
         let l = Login::blank(root);
         if l.files.keys().exists() {
             // At a restart the one before may still be closing.
-            for i in 0..if live { 60 } else { 1 } { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(50)); } if l.take() { break; } }
+            let _ = (0..if live { 60 } else { 1 }).any(|i| { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(50)); } l.take() });
             l.look();
             l.program_key();
             log::line(if l.state().broken { "the sign-in is on, and its file can't be read: nobody can sign in. The recovery code or northstar login off turns it off" } else { "the sign-in is on" });
@@ -319,7 +320,7 @@ impl Login {
     }
     fn is_in(&self, at: &At) -> bool { let (who, t) = (who_key(at.who), now()); self.state().devices.iter().any(|d| d.who == who && t - d.used < KEPT && at.cookies.iter().any(|(_, h)| *h == d.hash)) }
     async fn public(self: &Arc<Self>, at: &At<'_>, post: bool, path: &str, b: &Value) -> Result<Said, No> {
-        if !post { if self.state().broken { let _ = self.beside(Login::look).await; } let mut v = self.looks(at, false); v["wait"] = ((self.left(&kinds(at.who)) + 999) / 1000).into(); return if path.is_empty() || path == "state" { Ok(v.into()) } else { Err(no(404, "not found")) }; }
+        if !post { if self.state().broken { let _ = self.beside(Login::look).await; } let mut v = self.looks(at, false); put(&mut v, "wait", (self.left(&kinds(at.who)) + 999) / 1000); return if path.is_empty() || path == "state" { Ok(v.into()) } else { Err(no(404, "not found")) }; }
         if path == "out" { let n = self.sign_out(|d| at.cookies.iter().any(|(_, h)| *h == d.hash)).await?; return Ok(Said { value: json!({ "ok": true, "out": n }), cookie: Some(cookie("", at.https(), 0)), forget: true }); }
         if !self.on() { return Err(no(409, "The sign-in is off. Open Northstar.")); }
         match path {
@@ -393,7 +394,7 @@ fn say(r: Result<Said, No>) -> Response<Body> {
             if s.forget { a.headers_mut().insert("clear-site-data", HeaderValue::from_static("\"cache\"")); } // pictures that this browser kept
             a
         }
-        Err(n) => { let mut v = if n.more.is_object() { n.more } else { json!({}) }; v["error"] = n.say.into(); files::answer(StatusCode::from_u16(n.code).unwrap_or(StatusCode::BAD_REQUEST), &JSON, v.to_string()) }
+        Err(n) => { let mut v = if n.more.is_object() { n.more } else { json!({}) }; put(&mut v, "error", n.say); files::answer(StatusCode::from_u16(n.code).unwrap_or(StatusCode::BAD_REQUEST), &JSON, v.to_string()) }
     }
 }
 /// "Sign in first", for a program or a script of the page.

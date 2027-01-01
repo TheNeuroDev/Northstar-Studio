@@ -12,6 +12,7 @@ pub async fn keep(door: Arc<Door>, port: u16, ready: tokio::sync::oneshot::Sende
         let script = door.settings.root.join("gateway.ps1");
         let mut c = tokio::process::Command::new(if cfg!(windows) { "powershell.exe" } else { "pwsh" });
         c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).env("NORTHSTAR_DOOR_KEY", &door.key).env("NORTHSTAR_DATA", if door.data.is_some() { "new" } else { "old" }).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        if let Some(i) = &door.inside { c.env("NORTHSTAR_ENGINES", i.gateway()).env("NORTHSTAR_MODEL_URL", i.model()).env("NORTHSTAR_MODEL_KEY", &i.key); }
         platform::hide(&mut c);
         match c.spawn() {
             Ok(mut child) => {
@@ -38,12 +39,29 @@ async fn answers(door: &Door) -> bool {
     }
     false
 }
+/// Opens Code's workspace on the model that is loaded: mode.ps1 writes OpenCode's settings and starts it. Elsewhere there is none yet.
+pub fn code_opener(root: std::path::PathBuf, url: String, key: String) -> Option<crate::engines::OpenCode> {
+    if !cfg!(windows) || !root.join("mode.ps1").is_file() { return None; }
+    Some(Box::new(move || {
+        let mut c = tokio::process::Command::new("powershell.exe");
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(root.join("mode.ps1")).arg("code").env("NORTHSTAR_ROOT", &root).env("NORTHSTAR_MODEL_URL", &url).env("NORTHSTAR_MODEL_KEY", &key).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        platform::hide(&mut c);
+        Box::pin(async move {
+            let o = tokio::time::timeout(Duration::from_secs(180), c.output()).await.map_err(|_| "Code's workspace did not start within 3 minutes.".to_string())?.map_err(|e| format!("Code's workspace could not be started: {e}"))?;
+            let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if t.lines().any(|l| l.starts_with("ok")) { return Ok(()); }
+            log::line(&format!("mode.ps1 code: {t} {}", String::from_utf8_lossy(&o.stderr).trim()));
+            Err(t.strip_prefix("error:").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Code's workspace could not be started.".into()))
+        })
+    }))
+}
 /// Code's agent reads the memory notes from its house rules: mode.ps1 writes those again.
 pub fn rules_again(door: &Door) {
     let script = door.settings.root.join("mode.ps1");
     if !cfg!(windows) || !script.is_file() { return; }
     let mut c = tokio::process::Command::new("powershell.exe");
     c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).arg("rules").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    if let Some(i) = &door.inside { c.env("NORTHSTAR_MODEL_URL", i.model()).env("NORTHSTAR_MODEL_KEY", &i.key); } // or Code's settings would lose the way to the model
     platform::hide(&mut c);
     match c.spawn() { Ok(mut p) => { tokio::spawn(async move { let _ = p.wait().await; }); } Err(e) => log::line(&format!("Code's house rules could not be written again: {e}")) }
 }

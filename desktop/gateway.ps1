@@ -46,7 +46,7 @@
 #   GET  /gw/code/settings, POST /gw/code/settings {websearch, webfetch, webfetch_ask, bash, github, habits, bigjobs, loopguard, loop_reads, loop_compactions, mcp_share, freshsummary, aboutpc, pastchats, mcp, mcp_add, mcp_remove, skill_save, skill_delete}, POST /gw/code/settings/apply, GET /gw/code/skill?name=   agent permissions + MCP add-ons + skills (gw\code.ps1)
 #   GET  /gw/code/models, POST /gw/code/model {gguf}     coding model (C:\Northstar\Engine\config\code-model.json; next Code load)
 #   GET  /gw/models, POST /gw/models/download|cancel|upload|rename|delete|engine-delete|use   models + storage, the Manage sheet (gw\models.ps1)
-#   GET/POST /gw/models/engine       which engine runs Chat and Code: llama.cpp or Magnitude (northstar.json; gw\models.ps1)
+#   POST /gw/models/note             "OK" to what the page said about a changed engine (northstar.json engineNote; gw\models.ps1)
 #   GET  /gw/models/fit?use=, POST /gw/models/fit/install|catalog, GET /gw/models/hf?repo=   picks for this PC from llmfit (gw\fit.ps1)
 #   GET  /gw/picker?feature=image, POST /gw/picker/install {id} | skip {feature, skip}   Studio model picks searched live (gw\picker.ps1)
 #   GET  /gw/picker?feature=music|voice, POST /gw/picker/install-audio {id, language}   Music and Voice picks (gw\picker-audio.ps1)
@@ -356,6 +356,8 @@ function Prune-Trash {
         if ($keep.Count -ne $all.Count) { [IO.File]::WriteAllLines("$DeletedIndex.tmp", [string[]]$keep, $Utf8); Move-Item -Force "$DeletedIndex.tmp" $DeletedIndex }
     }
 }
+if ($EngineRoom) { . "$Root\gw\engineroom.ps1" }   # the front door runs the engines: last, because it takes the place of functions above
+try { Move-FromMagnitude } catch { Log "moving to llama.cpp: $_" }
 try { Prune-Trash } catch { Log "trash prune error: $_" }
 $nextPrune = (Get-Date).AddDays(1)
 
@@ -385,6 +387,7 @@ while ($listener.IsListening) {
         Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
     }
     $Lap.Restart(); try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }; Lap-Check 'Tick-Switch'
+    if ($EngineRoom) { try { Tick-Holds } catch { Log "engine room: $_" } }
     try { Tick-Install } catch { Log "install error: $_" }; Lap-Check 'Tick-Install'
     try { Tick-Tasks } catch { Log "task error: $_" }; Lap-Check 'Tick-Tasks'
     try { Tick-Energy } catch { Log "energy error: $_" }; Lap-Check 'Tick-Energy'

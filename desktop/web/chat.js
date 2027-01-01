@@ -428,16 +428,12 @@ const Chat = (() => {
   $('#thinkBtn').onclick = () => { pref.think = !pref.think; store.set('chatPrefs', pref); $('#thinkBtn').setAttribute('aria-pressed', pref.think); };
   /* ----- model switcher: every downloaded model, switchable mid-chat (the model reloads while you wait) ----- */
   const modelBtn = $('#modelBtn'), modelPop = $('#modelPop');
-  const modelOpen = on => { modelPop.hidden = !on; modelBtn.setAttribute('aria-expanded', on); };
+  const modelOpen = on => popUp(modelBtn, modelPop, on);
   modelBtn.onclick = async e => {
     e.stopPropagation();
     const open = modelPop.hidden; modelOpen(open);
     if (!open) return;
     const list = $('#modelList'); list.innerHTML = '';
-    if (S.st && S.st.llm_engine === 'magnitude') {   // Magnitude runs a model from its own list, picked in Manage (models.js)
-      const b = el('button', 'model-item', 'Change it in Manage'); b.type = 'button'; b.onclick = () => { modelOpen(false); Models.open(); };
-      list.append(el('div', 'model-empty', 'Magnitude runs Chat and Code. Its model is chosen in Manage > Chat & Code models.'), b); return;
-    }
     let d; try { d = await req('/gw/code/models'); } catch (er) { list.append(el('div', 'model-empty', er.message)); return; }
     const items = d.models || [];
     if (!items.length) { list.append(el('div', 'model-empty', 'No models downloaded yet. Add one in Code > Manage > Models & files.')); return; }
@@ -448,6 +444,7 @@ const Chat = (() => {
       b.disabled = !m.complete; b.onclick = () => pickModel(m, d);
       list.append(b);
     }
+    if (!e.detail) enterList(list);   // opened with the keyboard
   };
   async function pickModel(m, d) {
     modelOpen(false);
@@ -466,7 +463,6 @@ const Chat = (() => {
     await refreshStatus(); pollStatusSoon();
   }
   document.addEventListener('pointerdown', e => { if (!modelPop.hidden && !e.target.closest('#modelPick')) modelOpen(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modelPop.hidden) modelOpen(false); });
   $('#attachBtn').onclick = () => $('#chatFile').click();
   $('#chatFile').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
   $('#newChat').onclick = () => { startNew(); closeRail(); };

@@ -1,4 +1,4 @@
-// The Studio GPU notice ("The GPU is busy with Chat" / "Loading ...") must never be cut off by the media window.
+// The Studio GPU notice ("Chat's model is loaded" / "Loading ...") must never be cut off by the media window.
 // Fake gateway, no desktop, no GPU. Every Studio tab x empty / wide picture / tall picture x phone and desktop.
 //   node tests\gpu_notice_fit_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)   SHOTS=1 -> tests\shots\notice-*.png
 // Checks: the whole notice card sits inside the canvas, and both buttons can be tapped (nothing on top of them).
@@ -39,7 +39,7 @@ function gateway(pix, G) {
     if (p.startsWith('/gw/task/')) { G.running = []; return json({ status: 'done', entry: gallery[0] }); }
     if (p === '/gw/clip/upload') return json({ ok: true, upload: 'up0123456789abcdef', bytes: 4096 });
     if (p === '/gw/clip') { G.clip = route.request().postDataJSON(); return json({ task: 'clip1' }, 202); }
-    if (p === '/gw/use') return json({ error: 'llm-busy' }, 409);          // Chat holds the GPU -> "The GPU is busy with Chat"
+    if (p === '/gw/use') return json({ error: 'llm-busy' }, 409);          // Chat holds the GPU -> "Chat's model is loaded"
     if (p === '/gw/gallery') return json({ items: gallery, count: gallery.length });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/memory') return json({ enabled: true, items: [] });
