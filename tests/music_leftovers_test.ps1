@@ -23,12 +23,27 @@ try {
     function Stop-MagnitudeModel { }
     function Get-Engine($name) { @() }
 
+    # What was there before this version is the owner's to delete: it is put aside, once, and never touched again.
+    Plant
+    Stop-Others 'llm'
+    Check 'the first time, older songs and words are put aside whole, not deleted' ((Test-Path "$cache/before/tmp/api_audio/one.mp3") -and (Test-Path "$cache/before/tmp/api_audio/two.mp3") -and (Test-Path "$cache/before/local_redis/cache.db"))
+    Check 'and no longer lie where the engine writes' (-not (Test-Path "$cache/tmp") -and -not (Test-Path "$cache/local_redis"))
+
     Plant
     Stop-Others 'music'
     Check 'while the music engine stays, its files stay' ((Test-Path "$songs/one.mp3") -and (Test-Path "$cache/local_redis/cache.db"))
     Stop-Others 'llm'
     Check 'once it is stopped, no song and no words are left' (-not (Test-Path "$cache/tmp") -and -not (Test-Path "$cache/local_redis"))
     Check 'what makes its next start quick stays' (Test-Path "$cache/triton/kernel.bin")
+    Check 'and what was put aside stays' ((Test-Path "$cache/before/tmp/api_audio/two.mp3") -and (Test-Path "$cache/before/local_redis/cache.db"))
+
+    # Something holds one of them open the first time: nothing may be taken for new and deleted later.
+    Remove-Item -Recurse -Force "$cache/before", "$Root/logs"
+    Plant
+    & { function Move-Item { throw 'in use' }; Stop-Others 'llm' }
+    Check 'when they can''t be put aside, they stay where they are' ((Test-Path "$songs/one.mp3") -and (Test-Path "$cache/local_redis/cache.db"))
+    Stop-Others 'llm'
+    Check 'and are put aside the next time' ((Test-Path "$cache/before/tmp/api_audio/one.mp3") -and (Test-Path "$cache/before/local_redis/cache.db"))
 
     # A song that is ready: the gateway has just got its bytes.
     Plant

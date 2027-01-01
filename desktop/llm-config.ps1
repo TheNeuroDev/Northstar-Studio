@@ -189,8 +189,17 @@ function Set-LlmRole($role) { $s = Get-LlmState; if ($s) { $s['role'] = $role; S
 
 # The music engine (ACE-Step) keeps every song it made and its words in files of its own. Studio has its own copy, so nobody reads
 # them, and they would outlive a song that you delete. Only while the engine is off: it holds them open.
+# What an older version left may hold a song that Studio never got (a cancelled one), so the first time it is all put aside in
+# .cache\acestep\before. Nothing here deletes that: the owner decides.
 function Clear-MusicLeftovers {
-    foreach ($d in 'local_redis', 'tmp') { Remove-Item -LiteralPath "$NorthstarRoot\audio\ace-step\.cache\acestep\$d" -Recurse -Force -ErrorAction SilentlyContinue }
+    $c = "$NorthstarRoot\audio\ace-step\.cache\acestep"; $done = "$NorthstarRoot\logs\music-put-aside.txt"
+    $there = @('local_redis', 'tmp' | Where-Object { Test-Path -LiteralPath "$c\$_" })
+    if (Test-Path -LiteralPath $done) { foreach ($d in $there) { Remove-Item -LiteralPath "$c\$d" -Recurse -Force -ErrorAction SilentlyContinue }; return }
+    try {
+        foreach ($d in $there) { New-Item -ItemType Directory -Force "$c\before" -ErrorAction Stop | Out-Null; Move-Item -LiteralPath "$c\$d" "$c\before\$d" -ErrorAction Stop }
+        New-Item -ItemType Directory -Force "$NorthstarRoot\logs" -ErrorAction Stop | Out-Null
+        [IO.File]::WriteAllText($done, "What the music engine kept before $(Get-Date -Format 'yyyy-MM-dd') lies in $c\before, if there was anything.")
+    } catch {}   # in use: it all stays, and the next time tries again
 }
 
 # Where Northstar keeps its files: C:\Northstar\Engine\config\paths.json {code, studio, chats, data} (every field optional).
