@@ -59,6 +59,7 @@ exports.start = async (port = 0) => {
     if (p === '/login' || closed && p === '/') { const b = f => fs.readFileSync(path.join(WEB, f), 'utf8'); return send(p === '/' ? 401 : 200, TYPES.html, b('login.html').replace('<link rel="stylesheet" href="/login.css">', () => `<style>${b('look.css')}\n${b('login.css')}</style>`).replace('<script src="/login.js"></script>', () => `<script>${b('login.js')}</script>`), { 'x-northstar-login': '1' }); }
     if (closed && p !== '/api/v1/login/in') return send(401, 'application/json', '{}', { 'x-northstar-login': '1' });
     if (p === '/') {
+      if (G.insideLate && q.url === '/?inside=1') { const ms = G.insideLate; G.insideLate = 0; return setTimeout(() => server.emit('request', q, r), ms); }   // the page inside is asked for, and this is how long its answer takes
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
       if (G.noInside && u.searchParams.has('inside')) return send(200, TYPES.html, '<!doctype html><html lang="en" data-frame="new"><title>nothing</title></html>');
