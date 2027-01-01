@@ -38,9 +38,9 @@ export function coming(f) { const d = ((live.downloads && live.downloads.list) |
 /* ---------------- a file from this device ---------------- */
 const ups = []; let tell = () => {}, n = 0;
 addEventListener('beforeunload', e => { if (ups.length) e.preventDefault(); });   // the copy ends with the page
-// Resolves with { path } once it is there, or with null.
-// wants: what it is meant for (image, edit, video, upscale); the computer looks whether the file is that. as: the same in words, for its row.
-export function bring(file, kind, folder = '', wants = '', as = '') {
+// Resolves with { path } once it is there, or with null. where: what it is for, and its kind and folder when you said them; the computer
+// looks itself whether the file is that (engine-room\src\models\files.rs). as: what it is for, in words, for its row.
+export function bring(file, where, as) {
   return new Promise(done => {
     const x = new XMLHttpRequest(), u = { id: 'up' + ++n, up: true, for: as, name: file.name, state: 'getting', bytes: file.size, have: 0, can: ['stop'] }; let ended = false;
     u.stop = () => { ended = true; x.abort(); }; ups.unshift(u); tell();
@@ -51,7 +51,7 @@ export function bring(file, kind, folder = '', wants = '', as = '') {
       if (!ended) wrong({ status: x.status, data: d, message: `HTTP ${x.status}` }, `The copy of ${file.name} broke off. Is your computer still on? Nothing was changed.`);
       done(null);
     };
-    x.open('POST', '/gw/models/upload?' + new URLSearchParams({ kind, name: file.name, folder, for: wants })); x.send(file);
+    x.open('POST', '/gw/models/upload?' + new URLSearchParams({ name: file.name, ...where })); x.send(file);
   });
 }
 
