@@ -366,7 +366,8 @@ const Code = (() => {
   }
   function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; wsLoadShow(); }
   // Why Code can't be used here: '' = it can, its wall isn't complete (the gateway's words), or it isn't installed.
-  const whyOff = () => (S.st && S.st.code_wall) || (isInstalled() ? '' : 'The coding workspace isn\'t installed on your computer yet (run tools\\setup-code.ps1 in the Northstar folder).');
+  const whyOff = () => Install.wait('code') || (S.st && S.st.code_wall) || (isInstalled() ? '' : NOT_ADDED);
+  const NOT_ADDED = 'Code isn\'t added yet. It lets your model write and run code in projects.';
   let offShown = '';
   function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } else if (state && whyOff() !== offShown) render(); tellModel(); }
   async function load() {
@@ -377,7 +378,8 @@ const Code = (() => {
   function render() {
     const u = wsUrl(), note = $('#codeNote');
     note.hidden = true;
-    if ((offShown = whyOff())) { note.hidden = false; note.innerHTML = IC.info + `<span>${esc(offShown)}</span>`; }
+    if ((offShown = whyOff())) { note.hidden = false; note.innerHTML = IC.info + `<span>${esc(offShown)}</span>`;
+      if (offShown === NOT_ADDED) { const b = el('button', 'btn', 'Add it' + Install.size('code')); b.type = 'button'; b.onclick = async () => { b.disabled = true; await Install.act('code', 'add'); render(); }; note.append(b); } }
     else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace opens at this computer (http://127.0.0.1:1240) or from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
@@ -811,7 +813,7 @@ const Code = (() => {
       : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
     const gaps = wall && !open && ag.wall_open || [];   // a memory card, say: no Windows permissions to keep anyone out
-    if (gaps.length) $('#agWall').textContent += ` It can't cover ${gaps.join(', ')}: the agent can read and change what is there. Take a card or stick out or format it as NTFS, then run Install.cmd again.`;
+    if (gaps.length) $('#agWall').textContent += ` It can't cover ${gaps.join(', ')}: the agent can read and change what is there. Take a card or stick out or format it as NTFS, then paste the install line again.`;
     $('#agFoldersBox').hidden = !wall;
     const fl = $('#agFolders'); fl.innerHTML = '';
     const folders = ag.folders || [];
