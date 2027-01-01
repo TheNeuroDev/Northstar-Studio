@@ -267,11 +267,12 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Welcome screen (first start, Manage > Run setup again), accent color, Size (Spacious / Moderate / Tight) | `setup.js` (`setDensity` in `core.js`) | `setup.css` | `setup.ps1` |
 | Layouts by width: phone (640 px and under; spacing scale `--g1` to `--g3`, tab bar and swipe-line space `--bar-b`, `--page-b`), tablet (641 to 900), desktop | `core.js` (`PHONE`) | `rail.css` (phones), `base.css` ("responsive"), `studio.css` | |
 | Manage > Uninstall Northstar | `models.js` | `models.css` | `setup.ps1` (`Handle-Uninstall`), `..\tools\uninstall.ps1` |
+| Manage > Features and Models (new Manage only): ticks and one Add button, so the whole size is known before anything downloads; the models by use, with a label, drawings and their context; Add a model. Making 3D parts is off in 1.0 (`MAKES_PARTS` in `parts.rs`) | `manage-features.js`, `manage-models.js`, `manage-group.js`, `manage-add.js`, `manage-find.js` | `manage.css` | `engine-room\src\manage\parts.rs`, `engine-room\src\models` |
+| Manage > Storage, This Northstar and Advanced (new Manage only), and the page that all its parts stand on | `manage.js`, `manage-kit.js`, `manage-storage.js`, `manage-here.js` | `manage.css` | `engine-room\src\manage\mod.rs`, `storage.rs`, `health.rs` |
 | Phone and laptop access (welcome screen, Your way) | `setup.js` | `setup.css` | `remote.ps1` |
 | Power & cost tracker (and "right now": idle, model loaded, loading or working, from `/gw/status`) | `cost.js` | `cost.css` | `energy.ps1`, `engines.ps1` (`Status`) |
 | The space behind the page, the loading screen, how the page comes in; its shooting stars | `space.js`; `sky.js` | `index.html` (`.ambient`, `.splash`), `look.css` | |
 | What today's page and the new frame share: colors, your accent, the space around a phone's screen (the only place with `env()`, beside the loading line in `index.html`), Motion, a shooting star's look | | `look.css` | |
-| Manage > Features and Models (new Manage only): ticks and one Add button, so the whole size is known before anything downloads; the models by use, with a label, drawings and their context; Add a model. Making 3D parts is off in 1.0 (`MAKES_PARTS` in `parts.rs`) | `manage-features.js`, `manage-models.js`, `manage-group.js`, `manage-add.js`, `manage-find.js` | `manage.css` | `engine-room\src\manage\parts.rs`, `engine-room\src\models` |
 | Health | | | `health.ps1` |
 | Start-up (runs last) | `main.js` | | |
 
