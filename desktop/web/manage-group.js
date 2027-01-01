@@ -41,7 +41,7 @@ export function models(d) {
     for (const m of l) eyes.get(m).push(e);
     if (!l.length) out.push({ id: 'llm:' + e.path, kind: 'llm', name: family(e.path), files: [e], used: e.used, lone: true, takes: takes(e, [e]) });
   }
-  for (const m of mains) { const twin = mains.some(x => x !== m && fam(x) === fam(m)); out.push({ id: 'llm:' + m.path, kind: 'llm', name: [family(m.path), twin && quality(m.path)].filter(Boolean).join(' '), files: [m, ...eyes.get(m)], used: m.used, main: m, sees: eyes.get(m).length > 0, takes: takes(m, eyes.get(m)), open: m.open, odd: m.odd || '' }); }
+  for (const m of mains) { const twin = mains.some(x => x !== m && fam(x) === fam(m)); out.push({ id: 'llm:' + m.path, kind: 'llm', name: [family(m.path), twin && quality(m.path)].filter(Boolean).join(' '), files: [m, ...eyes.get(m)], used: m.used, main: m, sees: eyes.get(m).length > 0, takes: takes(m, eyes.get(m)), open: m.open, odd: m.odd || '', length: m.length || null }); }
   // A picture model is a setting with all its files. Files that no setting names go by their name.
   const sets = new Map(), add = (k, name, f, used) => { const g = sets.get(k) || sets.set(k, { kind: 'image', name, files: [], used: [], set: k[0] === '=' }).get(k); g.files.push(f); g.used.push(...used); };
   for (const f of (d.image && d.image.files) || []) {

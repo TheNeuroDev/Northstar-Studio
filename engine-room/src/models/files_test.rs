@@ -114,3 +114,24 @@ fn the_list_says_censored_or_not_and_what_a_model_takes() {
     let e = seen(&h, "llm").into_iter().find(|v| v["vision"] == true).unwrap();
     assert_eq!((&e["images"], &e["sound"]), (&json!(true), &json!(false)));
 }
+#[test]
+fn a_model_in_use_says_its_length_and_what_else_there_is() {
+    let h = Home::new();
+    for f in ["A.gguf", "B.gguf"] { h.model(f); }
+    h.set("chat-model.json", json!({ "gguf": h.at("A.gguf"), "ctx": 65_536 }));
+    let of = |n: &str, card: u64| shown(&h.0, "llm", &Uses::read(&h.0, &crate::models::config::tests::card()), &Shelf::default(), Some(Room { card: card << 30, ram: 32 << 30 })).into_iter().find(|v| v["path"] == n).unwrap()["length"].clone();
+    assert!(of("B.gguf", 12).is_null(), "nobody uses it");
+    let l = of("A.gguf", 12);
+    assert_eq!((&l["now"], &l["chosen"], &l["auto"]), (&json!([{ "role": "Chat", "ctx": 65_536 }]), &json!(false), &json!(65_536)));
+    let runs = |l: &Value| l["choices"].as_array().unwrap().iter().map(|c| (c["ctx"].as_u64().unwrap(), c["runs"].as_str().unwrap().to_string())).collect::<Vec<_>>();
+    assert_eq!(runs(&l).iter().map(|c| c.0).collect::<Vec<_>>(), [8_192, 16_384, 32_768, 65_536, 131_072], "up to what it was made for");
+    assert!(runs(&l)[0].1 == "well" && runs(&l)[4].1 == "slowly", "the long ones don't fit a 12 GB card: {l}");
+    h.set("code-model.json", json!({ "gguf": h.at("A.gguf"), "ctx": 32_768 }));
+    let l = of("A.gguf", 12);
+    assert_eq!((l["now"].as_array().unwrap().len(), runs(&l)[0].0), (2, 16_384), "Code can't work with less");
+    assert_eq!(length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": 16_384 }))).0, 200);
+    let l = of("A.gguf", 12);
+    assert_eq!((&l["chosen"], &l["auto"], &l["now"][1]["ctx"]), (&json!(true), &json!(65_536), &json!(16_384)));
+    assert_eq!((length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": "x" }))).0, length(&h.0, &card(), &a(json!({ "path": "B.gguf", "ctx": 16_384 }))).0, length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": 0 }))).0), (400, 409, 200));
+    assert_eq!((h.get("chat-model.json")["ctx"].clone(), h.get("code-model.json")["ctx"].clone()), (json!(65_536), json!(32_768)));
+}

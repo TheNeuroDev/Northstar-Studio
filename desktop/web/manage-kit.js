@@ -8,6 +8,7 @@ export const D = {   // drawings
   trash: '<path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7M10.4 10.5v5.5M13.6 10.5v5.5"/>', pen: '<path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/>', more: '<path d="M9 6l6 6-6 6"/>', plus: '<path d="M12 5v14M5 12h14"/>', get: '<path d="M12 4v11M7.5 11L12 15.5 16.5 11M5 19.5h14"/>', copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 00-2-2h-7a2 2 0 00-2 2v7a2 2 0 002 2h2"/>',
 };
 export const size = b => b == null ? '' : b >= 995e6 ? (b / 1e9).toFixed(b >= 995e7 ? 0 : 1) + ' GB' : b >= 1e6 ? Math.round(b / 1e6) + ' MB' : b > 0 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : '0 KB';   // as Windows counts a download, and as the makers of models do
+export const kilo = n => n % 1024 ? Math.round(n / 1000) + 'K' : n % 1048576 ? n / 1024 + 'K' : n / 1048576 + 'M';   // a length in tokens, as everybody writes it: 32768 is 32K
 export const many = (n, one, more = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 export const dot = (...bits) => bits.filter(Boolean).join(' · ');
 const ms = n => document.documentElement.dataset.motion === 'full' ? n : document.documentElement.dataset.motion === 'calm' ? Math.min(n, 200) : 0;

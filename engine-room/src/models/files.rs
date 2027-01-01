@@ -38,7 +38,7 @@ impl Shelf {
     pub fn changed(&self) { if let Ok(mut s) = self.sizes.lock() { *s = None; } }
 }
 
-pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload" | "/api/v1/models/what") }
+pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload" | "/api/v1/models/what" | "/api/v1/models/length") }
 pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     let (Some(f), Some(e)) = (door.fetch.clone(), door.engines.clone()) else { return files::problem(404, "not found") };
     let low = req.uri().path().to_ascii_lowercase();
@@ -53,7 +53,7 @@ pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     }
     let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "That request is too big.") };
     let Some((Value::Object(a), _)) = json::read(&b.to_bytes()) else { return files::problem(400, "That request can't be read.") };
-    if low != "/gw/models/use" {
+    if low != "/gw/models/use" && low != "/api/v1/models/length" {
         let (kind, rels) = if low == "/gw/models/engine-delete" { (json::text(a.get("key")), vec![json::text(a.get("dir")).to_string()]) } else {
             let l: Vec<&str> = match a.get("paths").or(a.get("path")) { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).collect(), Some(Value::String(s)) => vec![s], _ => Vec::new() };
             // All parts of a split one.
@@ -64,6 +64,7 @@ pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
     let loaded = { let s = inside::state(&e); let of = |k: &str| json::text(s.get(k).and_then(|l| l.get("engine"))).to_string(); (of("loaded"), of("to")) };
     let r = tokio::task::spawn_blocking(move || match low.as_str() {
         "/gw/models/use" => take(&root, &card, &a),
+        "/api/v1/models/length" => length(&root, &card, &a),
         "/gw/models/rename" => rename(&root, &a),
         "/gw/models/delete" => delete(&root, &card, &a),
         _ => delete_part(&root, &a, |k| loaded.0 == k || loaded.1 == k),
@@ -91,7 +92,7 @@ pub(crate) fn below(dir: &Path, f: &mut impl FnMut(&Path, &std::fs::Metadata)) {
 fn size(dir: &Path) -> (u64, u64) { let (mut b, mut n) = (0, 0); below(dir, &mut |_, m| { b += m.len(); n += 1; }); (b, n) }
 
 /// What the settings use, read once for the whole list.
-struct Uses { language: Vec<(PathBuf, String)>, image: BTreeMap<String, Vec<String>>, upscaler: String }
+struct Uses { language: Vec<(PathBuf, String)>, lengths: Vec<config::Length>, image: BTreeMap<String, Vec<String>>, upscaler: String }
 impl Uses {
     fn read(root: &Path, card: &Card) -> Uses {
         let mut language = Vec::new();
@@ -109,7 +110,7 @@ impl Uses {
         }
         for f in c.get("preload").and_then(Value::as_object).into_iter().flat_map(Map::values).filter_map(Value::as_str) { let e = image.entry(f.replace('\\', "/")).or_default(); if e.is_empty() { e.push("Image (preloaded)".into()); } }
         let upscaler = Models::read(root).ok().and_then(|m| spec::upscaler(root, &m).ok().flatten()).unwrap_or_default();
-        Uses { language, image, upscaler }
+        Uses { language, lengths: config::lengths(root, card), image, upscaler }
     }
     fn of(&self, kind: &str, full: &Path, rel: &str) -> Vec<String> {
         if kind == "llm" { return self.language.iter().filter(|(p, _)| same(p, full)).map(|(_, l)| l.clone()).collect(); }
@@ -144,11 +145,20 @@ fn roles(c: &Map<String, Value>) -> BTreeMap<String, Vec<String>> {
     add(&text("preloadProfile"), "Preloaded");
     l
 }
+/// How much of a talk a model in use has in view, and what else can be chosen. None: nobody uses it.
+fn in_view(uses: &Uses, room: Room, shelf: &Shelf, p: &Path) -> Option<Value> {
+    let who: Vec<&config::Length> = uses.lengths.iter().filter(|l| same(&l.gguf, p)).collect();
+    let one = who.first()?;
+    let least = if who.iter().any(|l| l.role == "code") { config::CODE_LEAST } else { 0 };
+    let choices = if who.iter().any(|l| l.own) { Vec::new() } else { shelf.heads.read(p).ok().filter(|h| !h.layers.is_empty()).map(|h| fit::lengths(room, &h, eyes_size(p), fit::Kept::of(&one.kept), least)).unwrap_or_default() };
+    Some(json!({ "now": who.iter().map(|l| json!({ "role": if l.role == "chat" { "Chat" } else { "Code" }, "ctx": l.ctx })).collect::<Vec<_>>(), "chosen": who.iter().any(|l| l.auto.is_some()), "auto": one.auto.unwrap_or(one.ctx), "card": room.card > 0,
+        "choices": choices.iter().map(|(n, f)| json!({ "ctx": n, "runs": f.runs.word() })).collect::<Vec<_>>() }))
+}
+fn eyes_size(p: &Path) -> u64 { config::eyes_of(p).and_then(|e| std::fs::metadata(e).ok()).map_or(0, |m| m.len()) }
 /// How a chat model runs here, from its own file: the label of the suggestions, for one that is here already.
 fn suits(room: Room, shelf: &Shelf, p: &Path) -> Option<(fit::Runs, String)> {
     let h = shelf.heads.read(p).ok().filter(|h| !h.layers.is_empty())?;
-    let eyes = config::eyes_of(p).and_then(|e| std::fs::metadata(e).ok()).map_or(0, |m| m.len());
-    fit::contexts(room, &h, eyes).into_iter().find(|c| c.best).map(|c| (c.fits.runs, c.fits.why))
+    fit::contexts(room, &h, eyes_size(p)).into_iter().find(|c| c.best).map(|c| (c.fits.runs, c.fits.why))
 }
 /// The files of picture models of a family that was made without limits, as Northstar's own list of families says.
 fn without_limits(root: &Path, rules: &Value) -> HashSet<String> {
@@ -179,7 +189,8 @@ fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf, room: Option<Room>
         let suits = room.filter(|_| kind == "llm" && !eyes && whole).and_then(|r| suits(r, shelf, p));
         // Censored or not is asked only of what answers or draws, not of the parts that come with it.
         let a = if kind == "llm" { shelf.about(p, *s, |p| about::chat(&o, p)) } else if matches!(rel.split('/').next(), Some("text_encoders" | "vae" | "upscale_models")) { About::default() } else { About { open: if free.contains(&rel) { Some(true) } else { shelf.about(p, *s, |p| About { open: about::picture(&o, p), ..About::default() }).open }, ..About::default() } };
-        out.push(json!({ "kind": kind, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": eyes, "images": eyes && a.images, "sound": eyes && a.sound, "video": !eyes && a.video, "open": a.open.filter(|_| !eyes), "odd": a.is.and_then(|i| what::wrong(i, "llm", "")).filter(|_| kind == "llm").map(|w| w.say), "runs": suits.as_ref().map(|s| s.0.word()), "why": suits.as_ref().map(|s| s.1.as_str()), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
+        let view = room.filter(|_| kind == "llm" && !eyes && whole).and_then(|r| in_view(uses, r, shelf, p));
+        out.push(json!({ "kind": kind, "length": view, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": eyes, "images": eyes && a.images, "sound": eyes && a.sound, "video": !eyes && a.video, "open": a.open.filter(|_| !eyes), "odd": a.is.and_then(|i| what::wrong(i, "llm", "")).filter(|_| kind == "llm").map(|w| w.say), "runs": suits.as_ref().map(|s| s.0.word()), "why": suits.as_ref().map(|s| s.1.as_str()), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
     }
     out
 }
@@ -264,6 +275,11 @@ fn take(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
     if !matches!(role, "chat" | "code") { return no(400, "role must be chat, code or upscale."); }
     if !place(root, "llm", rel).is_some_and(|p| p.is_file()) { return no(404, "There is no such model."); }
     match config::use_model(root, card, &[role], rel, None) { Ok(name) => (200, json!({ "ok": true, "role": role, "name": name })), Err(e) => no(409, e) }
+}
+/// POST /api/v1/models/length {path, ctx}: how much of a talk this model has in view, for Chat and Code. 0: automatic.
+fn length(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
+    let Some(n) = a.get("ctx").and_then(Value::as_u64) else { return no(400, "ctx must be a number of tokens, or 0 for automatic.") };
+    match config::set_length(root, card, json::text(a.get("path")), Some(n).filter(|n| *n > 0)) { Ok(()) => (200, json!({ "ok": true })), Err(e) => no(409, e) }
 }
 fn rename(root: &Path, a: &Map<String, Value>) -> Said {
     let kind = json::text(a.get("kind"));

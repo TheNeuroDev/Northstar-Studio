@@ -4,7 +4,7 @@
 import { el, button } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
-import { row, marks, bar, note, size, dot, words, wrong, trouble, ask, post } from 'manage-kit';
+import { row, marks, bar, note, size, kilo, dot, words, wrong, trouble, ask, post } from 'manage-kit';
 import { bare, both } from 'manage-group';
 import { open } from 'manage-down';
 
@@ -53,13 +53,13 @@ export const filesOf = repo => look('/gw/models/hf?repo=' + encodeURIComponent(r
 const LENGTH = { well: 'There is enough memory for this length too.', slowly: 'This length needs more memory, so replies come slower.', no: 'This length needs more memory than there is.' };
 function chat(x, sys, roles) {
   const m = x.m, name = Fit.friendly(m.name), all = (Array.isArray(m.contexts) ? m.contexts : []).filter(c => c && c.ctx > 0), best = all.find(c => c.best) || all[0]; let ctx = best;
-  const pages = c => c.pages ? `about ${c.pages.toLocaleString()} pages` : '', how = () => [(ctx && Rank.RUNS[ctx.runs] && ctx.runs) || Rank.runs(m), ctx && ctx !== best ? ctx.why || LENGTH[ctx.runs] : Rank.llmWhy(m, sys)];
-  const more = []; if (all.length > 1) { const w = el('div', 'offer-len'); w.append(el('small', null, 'How much it reads at once'), pick(`How much ${name} reads at once`, all.map(c => [c, c.name || String(c.ctx), pages(c)]), best, c => { ctx = c; r.again(...how()); b.verb(verb(how()[0])); })); more.push(w); }
+  const how = () => [(ctx && Rank.RUNS[ctx.runs] && ctx.runs) || Rank.runs(m), ctx && ctx !== best ? ctx.why || LENGTH[ctx.runs] : Rank.llmWhy(m, sys)];
+  const more = []; if (all.length > 1) { const w = el('div', 'offer-len'); w.append(el('small', null, 'Context'), pick(`Context of ${name}`, all.map(c => [c, kilo(c.ctx)]), best, c => { ctx = c; r.again(...how()); b.verb(verb(how()[0])); })); more.push(w); }
   const b = getter('llm ' + m.name, name, verb(how()[0]), async () => {
     for (const repo of m.repos) { const l = await filesOf(repo), f = Fit.choose(l, m.quant); if (f) return fetchChat(repo, m.caps.includes('vision') ? l : l.filter(f => !/mmproj/i.test(f.path)), f, name, roles(), ctx && ctx.ctx, m.name); }
     throw Object.assign(new Error('no file'), { status: 404, data: { error: `No file of ${name} was found to download. Try another one.` } });
   }, !!x.label);
-  const has = k => m.caps.includes(k), r = offer({ name, role: x.label, runs: how()[0], why: how()[1], reason: x.reason, side: typeof m.bytes === 'number' ? size(m.bytes) : `about ${size(Fit.about(m))}`, takes: { image: has('vision'), video: has('video'), sound: has('audio') }, open: m.open, bits: [m.license ? `License: ${m.license}` : 'No license listed', x.label ? '' : m.name], more, b });
+  const has = k => m.caps.includes(k), r = offer({ name, role: x.label, runs: how()[0], why: how()[1], reason: x.reason, side: typeof m.bytes === 'number' ? size(m.bytes) : `about ${size(Fit.about(m))}`, takes: { image: has('vision'), video: has('video'), sound: has('audio') }, open: m.open, bits: [all.length === 1 && `Context: ${kilo(best.ctx)}`, m.license ? `License: ${m.license}` : 'No license listed', x.label ? '' : m.name], more, b });
   return r.row;
 }
 /* ---------------- a model for pictures, video, sound ---------------- */

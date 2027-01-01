@@ -149,6 +149,13 @@ async fn a_model_in_parts_becomes_chats_once_all_of_it_is_here() {
     let row = l["llm"]["files"].as_array().unwrap().iter().find(|f| f["path"] == "Big-00001-of-00002.gguf").cloned().unwrap();
     assert_eq!((&row["used"], &row["parts"], &row["complete"]), (&json!(["Chat"]), &json!(2), &json!(true)));
     assert_eq!((&l["downloads"][0]["status"], &l["downloads"][0]["progress"], &l["hf_token"]), (&json!("done"), &json!(100.0), &json!(false)));
+    // Another length for it, and the way back. The gateway hears of it: it writes the length into Code's own settings.
+    let ctx = || serde_json::from_slice::<Value>(&m.file("config/chat-model.json").unwrap()).unwrap()["ctx"].clone();
+    let told = || m.heard.lock().unwrap().iter().filter(|h| h.starts_with("/gw/inside/models")).count();
+    let before = told();
+    assert_eq!((m.post("/api/v1/models/length", json!({ "path": "Big-00001-of-00002.gguf", "ctx": 16384 })).await.0, ctx(), told()), (200, json!(16384), before + 1));
+    assert_eq!((m.post("/api/v1/models/length", json!({ "path": "Big-00001-of-00002.gguf", "ctx": 0 })).await.0, ctx()), (200, json!(65536)));
+    assert_eq!(m.post("/api/v1/models/length", json!({ "path": "../config/chat-model.json", "ctx": 16384 })).await.0, 409);
     assert!(l["free"].as_u64() > Some(0) && l["storage"].as_array().unwrap().len() == 5 && l["storage"][3]["files"].as_u64() > Some(5), "{}", l["storage"]);
 }
 #[tokio::test(flavor = "multi_thread")]
