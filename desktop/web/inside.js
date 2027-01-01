@@ -63,7 +63,7 @@ const Inside = (() => {
     back() { const l = layers(); if (l.length) l.at(-1)(); },
     status() { if (!document.hidden) pollNow(); },
     look({ text, motion }) { root.dataset.motion = motion; size(text); },
-    log: Dbg.log,
+    log: Dbg.log, tell,
   };
 
   /* ---------------- one status for both ---------------- */

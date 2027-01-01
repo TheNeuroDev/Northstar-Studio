@@ -8,7 +8,7 @@ use super::{Data, Fault, HERE, ME, Res, at, json, now, read_file};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
-use std::{collections::HashMap, io::Write, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering::Relaxed}};
+use std::{collections::HashMap, io::Write, path::Path, sync::atomic::{AtomicU64, Ordering::Relaxed}};
 
 /// Stands where a picture was: this, its content's hash, ":" and what came before the content. No page writes such a text; one
 /// that starts like it is kept with one more ":".
@@ -75,19 +75,22 @@ fn preview(messages: &[Value]) -> String {
 }
 
 impl Data {
-    pub fn picture_file(&self, file: &str) -> PathBuf { self.places.data.join(PLACE).join(file) }
-    /// Bytes as the file of this name. A private chat's stay in memory.
+    /// Bytes as the store's file of this name (`key.name`), sealed. A private chat's stay in memory.
     pub fn keep_as(&self, file: &str, raw: &[u8]) -> Res<()> {
         if let Some(i) = &self.inside { i.lock().map_err(|_| Fault("the store is not usable any more".into()))?.entry(file.into()).or_insert_with(|| raw.into()); return Ok(()); }
-        let path = self.picture_file(file);
-        let whole = || std::fs::metadata(&path).map(|m| m.len()).ok() == Some(raw.len() as u64);
-        if !whole() { if let Err(e) = write_whole(&path, raw) && !whole() { return Err(e); } } // another save may have written the same one meanwhile
+        let (name, size) = (format!("{PLACE}/{file}"), raw.len() + crate::seal::MORE);
+        let path = self.places.data.join(&name);
+        let whole = || std::fs::metadata(&path).map(|m| m.len()).ok() == Some(size as u64);
+        if !whole() { if let Err(e) = self.write_sealed(&name, raw) && !whole() { return Err(e); } } // another save may have written the same one meanwhile
         // Today's date, so that it isn't cleaned away before the chat that takes it is saved.
         else { let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
         Ok(())
     }
-    /// What is in it. None: it is not there.
-    pub fn bytes_of(&self, file: &str) -> Res<Option<Vec<u8>>> { match &self.inside { Some(i) => Ok(i.lock().ok().and_then(|i| i.get(file).map(|b| b.to_vec()))), None => read_file(&self.picture_file(file)) } }
+    /// What is in it. None: it is not there. The end that its address has in the page (tree.rs: `file_of`) is no part of the name here.
+    pub fn bytes_of(&self, file: &str) -> Res<Option<Vec<u8>>> {
+        let file = file.split('.').next().unwrap_or_default();
+        match &self.inside { Some(i) => Ok(i.lock().ok().and_then(|i| i.get(file).map(|b| b.to_vec()))), None => self.read_sealed(&format!("{PLACE}/{file}")) }
+    }
     pub fn prepare(&self, v: Value) -> Res<Chat> {
         let Value::Object(mut head) = v else { return Err(Fault("not a chat".into())) };
         let listed = matches!(head.get("messages"), Some(Value::Array(_)));
@@ -102,8 +105,7 @@ impl Data {
                 // Only when it comes back letter for letter.
                 let Some(raw) = B64.decode(b).ok().filter(|r| B64.encode(r) == b) else { return Ok(None) };
                 let hash = crate::sha256_hex(&raw);
-                let end = match before.split(';').next().unwrap_or_default() { "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", _ => "bin" };
-                let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
+                let file = self.key.name(&hash)?; // neither the content's hash nor its kind: a name tells nothing
                 self.keep_as(&file, &raw)?;
                 let new = format!("{MARK}{file}:data:{before};base64,");
                 if !pictures.iter().any(|p: &Picture| p.file == file) { pictures.push(Picture { hash, bytes: raw.len(), file }); }
@@ -223,13 +225,13 @@ impl Data {
                 let mut m = parse(body)?;
                 texts(&mut m, &mut |s| {
                     if s.starts_with(KEEP) { return Ok(Some(String::new())); }
-                    if let Some(file) = s.strip_prefix(TEXT) { return Ok(Some(read_file(&self.picture_file(file))?.map_or_else(|| { missing.push(file.to_string()); String::new() }, |b| String::from_utf8_lossy(&b).into_owned()))); }
+                    if let Some(file) = s.strip_prefix(TEXT) { return Ok(Some(self.bytes_of(file)?.map_or_else(|| { missing.push(file.to_string()); String::new() }, |b| String::from_utf8_lossy(&b).into_owned()))); }
                     let Some(rest) = s.strip_prefix(MARK) else { return Ok(None) };
                     if let Some(kept) = rest.strip_prefix(':') { return Ok(Some(kept.to_string())); }
                     let Some((file, before)) = rest.split_once(':') else { return Ok(None) };
-                    let p = self.picture_file(file);
-                    let mut b = read_file(&p)?;
-                    if b.is_none() && !looked { looked = true; self.refill(id)?; b = read_file(&p)?; }
+                    let name = format!("{PLACE}/{file}");
+                    let mut b = self.read_sealed(&name)?;
+                    if b.is_none() && !looked { looked = true; self.refill(id)?; b = self.read_sealed(&name)?; }
                     match b { Some(b) => { let mut s = String::with_capacity(before.len() + b.len() * 4 / 3 + 4); s.push_str(before); B64.encode_string(b, &mut s); Ok(Some(s)) } None => { missing.push(file.to_string()); Ok(Some(String::new())) } }
                 })?;
                 list.push(m);

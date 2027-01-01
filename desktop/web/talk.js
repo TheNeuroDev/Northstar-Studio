@@ -33,7 +33,7 @@ const Talk = (() => {
   const needLabel = n => n === NEED_TALK ? ENGINE_LABEL.talk : ENGINE_LABEL.llm;
   async function open() {
     if (typeof Dictate !== 'undefined') Dictate.stop();   // one microphone at a time: dictation stops (and types what it heard) first
-    if (!installed('speech')) { toast('Voice chat needs its speech server. Install it with tools\\setup-audio.ps1 on your computer.', 'error', 6000); return; }
+    if (!installed('speech')) { toast(typeof Install !== 'undefined' && Install.wait('voice') || 'Voice chat needs Voice. Add it in Manage > Add or remove features.', 'error', 6000); return; }
     post('/gw/talk/start', {}).catch(e => toast('Voice chat could not start: ' + e.message, 'error', 6000));
     K.need = need();
     ensure(K.need, needLabel(K.need), show);

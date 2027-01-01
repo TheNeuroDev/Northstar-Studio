@@ -21,7 +21,7 @@ const idle = s => !(s.busy > 0 || s.answering > 0 || s.clip || s.switching && ![
 const BIG = 'c_measure1000', LINES = ['A short answer.', 'Some text with **bold**, *italic* and `code`, long enough to wrap onto a second line on most screens and a third on a phone.', '- first point\n- second point with more words\n- third point', '```js\nconst x = 1;\nfor (let i = 0; i < 10; i++) console.log(i);\n```', '| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |'];
 const bigChat = () => ({ id: BIG, title: 'Measure', created: 1, updated: 2, preset: 'default', system: '', temp: 0.7, usage: 20000, messages: Array.from({ length: 1000 }, (_, i) => i % 2 ? { id: 'a' + i, role: 'assistant', text: `## Part ${i}\n\n` + LINES.map((_, k) => LINES[(k + i) % LINES.length]).slice(0, 2 + i % 4).join('\n\n'), at: 1 } : { id: 'u' + i, role: 'user', text: `Question ${i}: ` + 'lorem ipsum dolor '.repeat(1 + i % 6), at: 1 }) });
 
-// Opening: from asking for the page until its own content shows (the page's own mark, main.js).
+// Opening: from asking for the page until its own content is in it (the page's own mark, main.js). The space then brings the page in, about 1.6 seconds by design (space.js), which isn't counted.
 async function openings(browser) {
   const open = async (page, hash) => { await page.goto('about:blank'); await page.goto(BASE + '/' + hash, { waitUntil: 'commit' });
     const t = await page.waitForFunction(() => { const m = performance.getEntriesByName('northstar-ready')[0]; return m && m.startTime; }, null, { timeout: 30000, polling: 50 }); return t.jsonValue(); };
@@ -42,7 +42,7 @@ async function quiet(browser, hash, setup) {
     if (u.pathname === '/gw/chats') return send(r, { chats: [{ id: BIG, title: 'Measure', created: 1, updated: 2, count: 1000, preview: '' }] });
     if (u.pathname === '/gw/chats/' + BIG) return send(r, chat);
     return m === 'GET' ? r.continue() : send(r, { ok: true, ready: true }); });
-  const page = await c.newPage(); await page.goto(BASE + '/' + hash); await page.waitForFunction(() => performance.getEntriesByName('northstar-ready').length, null, { timeout: 30000 });
+  const page = await c.newPage(); await page.goto(BASE + '/' + hash); await page.waitForFunction(() => performance.getEntriesByName('northstar-open').length, null, { timeout: 30000 });
   // On an install whose first-time setup isn't finished, its window covers the page. "Skip setup" closes it here only: what
   // the page sends stays in this browser (above), so Northstar still shows its setup the next time you open it.
   if (await page.evaluate(() => !document.querySelector('#welcome').hidden)) {
@@ -119,7 +119,7 @@ async function job(browser, kind) {
     // A window you can see is measured with the graphics card, like yours. Without a screen it runs hidden, and says so.
     for (const o of [...(has('--headless') ? [] : [{ channel: 'msedge', headless: false }]), { channel: 'msedge' }, {}]) { try { browser = await pw.chromium.launch(o); out.headed = o.headless === false; break; } catch {} }
     if (!browser) throw new Error('Microsoft Edge could not be started.'); out.browser = browser.version();
-    const test = await (await browser.newContext()).newPage(); await test.goto(BASE + '/main.js'); if (!(await test.content()).includes('northstar-ready')) throw new Error('This Northstar is older than the measuring kit: its page does not say when it is ready. Update it first.'); await test.context().close();
+    const test = await (await browser.newContext()).newPage(); await test.goto(BASE + '/main.js'); if (!(await test.content()).includes('northstar-open')) throw new Error('This Northstar is older than the measuring kit: its page does not say when it is ready. Update it first.'); await test.context().close();
     if (JOB) await job(browser, JOB);
     else for (const [n, f] of [['open', openings], ['press', pressing], ['scroll', scrolling], ['crawl', crawl]]) if (!ONLY || ONLY === n) try { await f(browser); } catch (e) { not(n, n, String(e.message || e).split('\n')[0]); code = 1; }
   } catch (e) { out.error = String(e.message || e).split('\n')[0]; say(out.error); code = 1; }

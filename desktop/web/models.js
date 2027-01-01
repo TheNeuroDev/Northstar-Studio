@@ -351,6 +351,7 @@ const Models = (() => {
   $('#railManage').onclick = open;
   $('#mdVersion').textContent = UI.version ? `Version ${UI.version}` : '';
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open({ again: true }); };
+  $('#mdFeatures').onclick = () => { sheet.close(); Setup.open({ again: true, step: 'pc' }); };
   $('#mdFindImage').onclick = () => { sheet.close(); Setup.open({ again: true, step: 'studio' }); };   // the live picker (picker.js)
 
   // Uninstall Northstar (gw\setup.ps1 /gw/uninstall): shows tools\uninstall.ps1's plan first. Removing works only on the

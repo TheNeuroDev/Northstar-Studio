@@ -51,7 +51,7 @@ async function fakeGateway(route, mode) {
   const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
   const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
   const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(html|js|css|webmanifest)$/.test(p) ? p.slice(1) : null;   // any page file, like the gateway
-  if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
+  if (file) return route.fulfill({ status: 200, body: fs.readFileSync(path.join(WEB, file)), headers: p === '/' ? { 'content-security-policy': require('./csp').rule(fs.readFileSync(path.join(WEB, file), 'utf8'), new URL(ORIGIN).host) } : {}, contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : 'application/json' });
   if (p === '/gw/ui.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';' });
   if (mode === 'down' && (p.startsWith('/gw/') || p.startsWith('/llm/'))) return json({ error: 'The gateway is not running.' }, 503);
   if (p === '/gw/status') return json({ ...STATUS, saved: GALLERY.length, running: RUNNING });
@@ -123,8 +123,8 @@ async function fakeGateway(route, mode) {
     for (const mode of ['up', 'down']) {
       const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
       await ctx.route('**/*', r => fakeGateway(r, mode));
-      const page = await ctx.newPage(); const errs = [];
-      page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
+      page.on('pageerror', e => errs.push(String(e).slice(0, 200))); require('./csp').watch(page, errs);
       const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${name}-${mode}-${tag}.png`) }); };
       await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(1500); await shot('studio');
@@ -146,6 +146,8 @@ async function fakeGateway(route, mode) {
       check(await page.isVisible('#notifySheet') && !(await page.isChecked('#ntOn')) && !(await page.isVisible('#ntSetup')), `${name}: phone pings open from the bell, off by default`);
       await page.evaluate(() => document.querySelector('#ntOn').click());
       check(await page.isVisible('#privSheet'), `${name}: turning pings on asks before leaving private mode`);
+      // The open sheet asks the gateway again every 5 seconds, also behind this question: a yes after that still counts.
+      await page.evaluate(() => Notify.load());
       await page.click('#privYes');
       await page.waitForFunction(() => !document.querySelector('#ntSetup').hidden, null, { timeout: 3000 }).catch(() => {});
       check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote'), `${name}: pings on, the topic shows`);
