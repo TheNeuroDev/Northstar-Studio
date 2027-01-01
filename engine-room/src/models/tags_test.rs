@@ -21,6 +21,11 @@ fn nothing_is_called_slow_or_fast_that_is_not() {
     let mut l = vec![m("a/Mid-14B", 14.0, "well", 90.0, json!({})), m("b/Mix-35B-A3B", 35.0, "well", 62.0, json!({ "moe": true })), m("c/Tiny-3B", 3.0, "slowly", 50.0, json!({}))];
     chat(&mut l);
     is(&l, &[("recommended", "a/Mid-14B")]);
+    // Nobody rated these two, and they count as equally good.
+    let plain = |name: &str, b: f64, more: Value| { let mut v = m(name, b, "well", 0.0, more); v.as_object_mut().unwrap().remove("quality"); v };
+    let mut l = vec![plain("a/Mid-14B", 14.0, json!({ "date": "2026-11-01" })), plain("b/Mix-35B-A3B", 35.0, json!({ "moe": true }))];
+    chat(&mut l);
+    is(&l, &[("recommended", "a/Mid-14B")]);
     // No bigger one that is rated lower.
     let mut l = vec![m("a/Mid-9B", 9.0, "well", 84.0, json!({})), m("c/Big-32B", 32.0, "slowly", 84.0, json!({}))];
     chat(&mut l);
