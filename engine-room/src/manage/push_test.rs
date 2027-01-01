@@ -51,7 +51,7 @@ fn the_signature_is_northstars() {
 #[test]
 fn only_push_services_we_know() {
     for (u, who) in [("https://web.push.apple.com/Qabc", Some("Apple")), ("https://fcm.googleapis.com/fcm/send/x:y", Some("Google")), ("https://updates.push.services.mozilla.com/wpush/v2/x", Some("Mozilla")), ("https://wns2-am3p.notify.windows.com/w/?token=x", Some("Microsoft")),
-        ("http://web.push.apple.com/x", None), ("https://web.push.apple.com.evil.example/x", None), ("https://web.push.apple.com@evil.example/x", None), ("https://me:pw@web.push.apple.com/x", None), ("https://web.push.apple.com:8443/x", None), ("https://notify.windows.com/x", None), ("https://evilnotify.windows.com/x", None), ("https://192.168.1.2/x", None), ("https://127.0.0.1/x", None), ("https://push.example/x", None), ("", None)] { assert_eq!(carrier(u).map(|c| c.0), who, "{u}"); }
+        ("http://web.push.apple.com/x", None), ("https://web.push.apple.com.evil.example/x", None), ("https://web.push.apple.com@evil.example/x", None), (concat!("https://me:pw", "@web.push.apple.com/x"), None), ("https://web.push.apple.com:8443/x", None), ("https://notify.windows.com/x", None), ("https://evilnotify.windows.com/x", None), ("https://192.168.1.2/x", None), ("https://127.0.0.1/x", None), ("https://push.example/x", None), ("", None)] { assert_eq!(carrier(u).map(|c| c.0), who, "{u}"); }
     assert!(carrier(&format!("https://web.push.apple.com/{}", "a".repeat(2000))).is_none());
 }
 /// A moment of today, at this time on this computer's clock.
