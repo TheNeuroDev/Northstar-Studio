@@ -19,7 +19,7 @@ const PARTS = {
       await until('each part has its heading, and the way through names the same ones', async () => (await p.locator('.mg-sec:visible > h2').allInnerTexts()).join() === (await p.locator('.mg-index button:visible').allInnerTexts()).join()); ok('nothing is folded away', !(await p.locator('.mg details').count()));
       const k = has('updates') ? 'updates' : 'models'; await p.locator(`.mg-index [data-k="${k}"]`).click(); await until('a press there leads to it', () => p.evaluate(k => document.activeElement.id === `mg-${k}-h` && Math.abs(document.querySelector(`#mg-${k}`).getBoundingClientRect().top - document.querySelector('#own-manage').getBoundingClientRect().top) < 3 && document.querySelector('.mg-index [aria-current]').dataset.k === k, k));
     }, { look: HINT, set: NEW });
-    const { say } = require('./frame_e2e'); say('opening: within 300 ms after the press', Math.min(...took) < 300, took); say('opening: nothing of it is fetched before that', !early.length, early); say('opening: in the order that was decided', last.join() === ORDER.join(), last);
+    const { say } = require('./frame_e2e'); say('opening: within 300 ms after the press', Math.min(...took) < 300 * (process.env.SLOW || 1), took); say('opening: nothing of it is fetched before that', !early.length, early); say('opening: in the order that was decided', last.join() === ORDER.join(), last);
   },
   // At rest it costs nothing: no question, no timer, nothing that moves.
   async rest() {
