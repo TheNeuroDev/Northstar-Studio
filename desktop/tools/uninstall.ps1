@@ -192,7 +192,11 @@ function Clear-Agent([string]$d, [string]$sid) {
     # A drive's top folder has no parent, yet some computers mark its entries "inherited", and icacls would drop those all.
     if ((Test-DriveRoot $d) -and @($acl.Access | Where-Object { $_.IsInherited }).Count) {
         try { $acl.SetAccessRuleProtection($true, $true); $acl.PurgeAccessRules((New-Object Security.Principal.SecurityIdentifier($sid))); [IO.Directory]::SetAccessControl($d, $acl) } catch { Say "note: $d`: $($_.Exception.GetBaseException().Message)" }
-    } else { & icacls.exe $d /remove "*$sid" /C /Q 2>$null | Out-Null }
+    } else {
+        & icacls.exe $d /remove "*$sid" /C /Q 2>$null | Out-Null
+        # icacls may refuse the number of an account that is gone (after a removal that stopped half way): then without it.
+        if (Test-AgentEntry $d $sid) { try { $acl.PurgeAccessRules((New-Object Security.Principal.SecurityIdentifier($sid))); if (Test-Folder $d) { [IO.Directory]::SetAccessControl($d, $acl) } else { [IO.File]::SetAccessControl($d, $acl) } } catch { Say "note: $d`: $($_.Exception.GetBaseException().Message)" } }
+    }
     if (Test-AgentEntry $d $sid) { Leave-Behind "a rule on $d for the account of Code's agent" 'Windows would not change it; it does nothing any more, because that account is gone' '' } else { Say "removed the agent's rule on $d" }
 }
 # Everywhere the set-up can have written one: the list it kept, and in any case the top of every drive with the folders there.
@@ -264,7 +268,7 @@ $ocSys = "$env:ProgramData\opencode"
 function Test-OcHas([string]$d) {   # did Northstar write here?
     return ((Test-Path -LiteralPath "$d\northstar-rules.md") -or [bool]@(Get-ChildItem -LiteralPath "$d\plugins" -Filter 'northstar-*.js' -ErrorAction SilentlyContinue).Count -or
         ((Test-Path -LiteralPath "$d\AGENTS.md") -and [bool](Select-String -LiteralPath "$d\AGENTS.md" -Pattern '^# Northstar Code rules' -Quiet)) -or
-        [bool](Select-String -Path "$d\opencode.json", "$d\opencode.jsonc" -Pattern '"northstar"\s*:' -Quiet -ErrorAction SilentlyContinue))
+        [bool]@("$d\opencode.json", "$d\opencode.jsonc" | Where-Object { (Test-Path -LiteralPath $_) -and (Select-String -LiteralPath $_ -Pattern '"northstar"\s*:' -Quiet) }).Count)   # for a file that isn't there Select-String writes an error, whatever -ErrorAction says
 }
 $ocDirs = @(@($ocCfg, $ocSys) | Where-Object { Test-OcHas $_ })
 $setup = "$($who.local)\Northstar\Setup"   # what the install line downloaded (get.ps1)
