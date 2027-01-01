@@ -1,6 +1,6 @@
 // Manage > Sign-in (desktop\web\manage-login.js), wide and on a phone, against the made-up computer of tests\manage_fake\login.js, with the
 // browser's own made-up security key. The program itself: engine-room\tests\login.rs. The page before you are in: tests\login_page_test.js.
-//   node tests\manage_login_e2e.js [part ...] [--shots]     parts: on keys devices code after files far
+//   node tests\manage_login_e2e.js [part ...] [--shots]     parts: on keys devices code after files lock far
 const { part, wait, run, PHONE, WIDE } = require('./frame_e2e');
 const SIZES = [['wide', WIDE], ['phone', PHONE]], WORD = 'seven blue herons';
 const DEVICE = (id, more = {}) => ({ id, name: 'iPhone, Safari', where: 'Over Tailscale', how: 'password', made: Date.now() - 9e8, used: Date.now() - 864e5, this: false, ...more });
@@ -66,6 +66,22 @@ const PARTS = {
       L.recovery = 'checked'; L.files = { on: false, can: true, why: '' }; await p.reload(); await until('now it can', () => sw.isEnabled()); await sw.click(); await box.waitFor(); ok('it says what a forgotten password means', /only your recovery code opens them/.test(await box.innerText()));
       await p.keyboard.press('Escape'); await until('called off: the switch goes back', async () => await sw.getAttribute('aria-checked') === 'false' && !posted('files').length);
       await sw.click(); await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Lock them').click(); await until('on', async () => await sw.getAttribute('aria-checked') === 'true' && L.files.on);
+    });
+  },
+  // Locked from another device: nothing stays on this one, not on the screen, not in its store, not behind Back.
+  async lock() {
+    for (const [sz, dev] of SIZES) await at('locked and Back, ' + sz, dev, async ({ p, f, L, ok, until, old }) => {
+      const kept = () => p.evaluate(async () => await caches.has('northstar-page') && !!await (await caches.open('northstar-page')).match('/')), door = async () => await p.title() === 'Sign in to Northstar' && await p.locator('#password').isVisible() && !(await p.locator('#frame, #old').count()), enter = async () => { await p.fill('#password', WORD); await p.click('#in'); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); };
+      await until('before: the page is kept on this device', async () => { if (await p.evaluate(() => !!navigator.serviceWorker.controller) && await kept()) return true; await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); return false; }, 40000);
+      for (const k of ['chat', 'studio']) { await p.click(`#sections [data-go="${k}"]`); await until(k, () => p.evaluate(k => document.body.dataset.at === k, k)); await wait(200); }
+      Object.assign(L, { on: true, word: WORD }); f.lock(); await until('locked: the sign-in page', door, 10000); ok('with the way back to where you were', p.url().endsWith('/login?to=%2F%23studio'), p.url()); ok('and nothing is kept any more', !(await kept()));
+      await p.goBack(); await until('Back: the sign-in page again', door, 10000); ok('with nothing of yours in it', !(await p.evaluate(() => /Plan a weekend|test picture|Test Model/.test(document.documentElement.innerHTML))));
+      await enter(); await until('the password opens it', async () => await p.locator('#sections').isVisible() && !!old()); ok('while it is on nothing is kept', !(await kept()));
+      // As Safari brings a page back: whole, as it was, out of its memory.
+      L.out = true; ok('out of the browser\'s memory: nothing shows before it was asked', await p.evaluate(() => { dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); return getComputedStyle(document.documentElement).visibility; }) === 'hidden'); await until('then the sign-in page', door, 10000);
+      await enter(); L.out = false; await p.evaluate(() => { dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); }); await until('still signed in: it is there again', () => p.evaluate(() => getComputedStyle(document.documentElement).visibility === 'visible' && !!document.querySelector('#frame')));
+      // A device that slept meanwhile hears of nothing, and has the page of before.
+      L.on = false; await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('off: it is kept again', kept, 10000); Object.assign(L, { on: true, out: true }); await p.goto('about:blank'); await p.goto(f.url + '/#chat').catch(() => {}); await until('opened later it is the sign-in page all the same', door, 15000); ok('and what was kept is gone', !(await kept()));
     });
   },
   async far() { await part('somebody else\'s account', WIDE, async ({ p, ok }) => { await p.waitForSelector('#mg-login', { state: 'attached' }); await wait(500); ok('it is not theirs to see', !(await p.locator('#mg-login').isVisible())); }, { at: '#manage', set: G => { G.manage = 'new'; G.m.own = false; } }); },
