@@ -214,7 +214,7 @@ async fn remove(door: &Arc<Door>, f: &'static Feature, who: &Caller) -> Said {
     let work = tokio::spawn(async move {
         let root = d.settings.root.clone();
         let own = f.key == "llm" || (f.key == "image" && root.join("sd-vulkan").is_dir());
-        let r = if own { tokio::task::spawn_blocking(move || away(&root, f)).await.unwrap_or_else(|e| Err(e.to_string())).map_err(|t| no(409, t)) } else { told(d.order("/gw/setup/remove", &json!({ "key": f.key })).await, "This version of Northstar can't remove features from here.").map(|_| ()) };
+        let r = if own { tokio::task::spawn_blocking(move || away(&root, f)).await.unwrap_or_else(|e| Err(e.to_string())).map_err(|t| no(409, t)) } else { told(d.order("/gw/setup/remove", &json!({ "key": f.key, "models": "stay" })).await, "This version of Northstar can't remove features from here.").map(|_| ()) };
         if r.is_ok() { log::line(&format!("feature removed: {}", f.name)); d.tell("/gw/inside/models", &json!({})).await; }
         d.manage.parts.going(f.key, r.as_ref().err().filter(|_| after.load(SeqCst)).map(|e| e.1.clone()));
         say(&d);

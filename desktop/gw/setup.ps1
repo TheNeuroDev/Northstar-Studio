@@ -3,7 +3,8 @@
 #   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, get, line, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
 #                    get: bytes to download when it isn't here (tools\install-state.ps1). line: only the install line can set it up (Code, without administrator rights)
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
-#   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}. Only at this
+#   POST /gw/setup/remove {key, models?}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}; models = 'stay':
+#                    without the models that lie in them (Voice, Music). Only at this
 #                    computer, as uninstalling: gigabytes that a phone can't put back
 #   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
@@ -56,11 +57,14 @@ function Set-NorthstarCfg($changes) {   # $null takes a setting out
 # Parts the page can remove (Your PC step): the folders that hold each one, its program and downloaded models. Voice's
 # models sit in the shared Hugging Face cache and stay (Manage lists them). What you made stays in the Studio folder.
 # Code is not here: it also made a sign-in user and tailnet settings, so it goes only with Uninstall.
-$SetupParts = [ordered]@{ image = @{ label = 'The image engine'; dirs = @("$Root\sd") }; voice = @{ label = 'Voice'; dirs = @("$Root\audio\voice") }
-                          music = @{ label = 'Music'; dirs = @("$Root\audio\ace-step") }; clip = @{ label = 'Clip'; dirs = @("$Root\clip") }; cad = @{ label = 'Model (3D CAD)'; dirs = @("$Root\cad") } }
+$SetupParts = [ordered]@{ image = @{ label = 'The image engine'; dirs = @("$Root\sd") }; voice = @{ label = 'Voice'; dirs = @("$Root\audio\voice"); models = 'models' }
+                          music = @{ label = 'Music'; dirs = @("$Root\audio\ace-step"); models = 'checkpoints' }; clip = @{ label = 'Clip'; dirs = @("$Root\clip") }; cad = @{ label = 'Model (3D CAD)'; dirs = @("$Root\cad") } }
 # A removal renames the folder to <name>.removing-<id> at once and deletes it in the background; one cut short by a
 # restart is finished here.
+function Keep-PartModels($gone, $dir, $name) { if ($name -and [IO.Directory]::Exists("$gone\$name") -and -not [IO.Directory]::Exists("$dir\$name")) { [void][IO.Directory]::CreateDirectory($dir); try { [IO.Directory]::Move("$gone\$name", "$dir\$name") } catch { [IO.Directory]::Delete($dir); throw } } }
 foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Filter '*.removing-*' -ErrorAction SilentlyContinue)) {
+    # (.removing-k...: its models were to stay, and a restart came between the two)
+    if ($d.Name -match '^(.+)\.removing-k[0-9a-f]{8}$') { $was = Join-Path $d.Parent.FullName $Matches[1]; $part = @($SetupParts.Values | Where-Object { @($_.dirs) -contains $was })[0]; if ($part) { try { Keep-PartModels $d.FullName $was $part.models } catch { continue } } }
     try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop; Log "setup: finished removing $($d.Name)" } catch {}
 }
 # Each part is a feature's program (its engine). Its models are a separate thing, so each says where they come from
@@ -142,11 +146,12 @@ function Handle-Setup($ctx, $m, $path) {
         if (-not $dirs.Count) { $InstalledCache.at = [DateTime]::MinValue; Send-Json $ctx 200 @{ ok = $true }; return $true }
         foreach ($d in $dirs) { if ((New-Object IO.DirectoryInfo $d).Attributes -band [IO.FileAttributes]::ReparsePoint) { Send-Json $ctx 409 @{ error = "$d is a link, so it can only be removed outside Northstar." }; return $true } }
         # Renamed first, so the part is gone at once and a file still in use stops it before anything is deleted.
-        $tag = [guid]::NewGuid().ToString('N').Substring(0, 8); $moved = @()
+        $stay = $part.models -and [string]$data['models'] -eq 'stay'; $tag = $(if ($stay) { 'k' }) + [guid]::NewGuid().ToString('N').Substring(0, 8); $moved = @()
         foreach ($d in $dirs) {
             try { $to = "$d.removing-$tag"; [IO.Directory]::Move($d, $to); $moved += $to }
-            catch { foreach ($x in $moved) { try { [IO.Directory]::Move($x, ($x -replace '\.removing-[0-9a-f]{8}$', '')) } catch {} }; Send-Json $ctx 409 @{ error = "A file of $($part.label) is in use, so nothing was removed. Close what uses it and try again." }; return $true }
+            catch { foreach ($x in $moved) { try { [IO.Directory]::Move($x, ($x -replace '\.removing-k?[0-9a-f]{8}$', '')) } catch {} }; Send-Json $ctx 409 @{ error = "A file of $($part.label) is in use, so nothing was removed. Close what uses it and try again." }; return $true }
         }
+        if ($stay) { foreach ($x in $moved) { try { Keep-PartModels $x ($x -replace '\.removing-k[0-9a-f]{8}$', '') $part.models } catch { try { [IO.Directory]::Move($x, ($x -replace '\.removing-k[0-9a-f]{8}$', '')) } catch {}; Send-Json $ctx 409 @{ error = "The models of $($part.label) are in use, so nothing was removed. Close what uses them and try again." }; return $true } } }
         $InstalledCache.at = [DateTime]::MinValue; Set-InstallPart $key 'off'; Read-Install   # an update doesn't bring it back
         Log "setup: removing $key ($($dirs -join ', '))"
         Start-Work $PartRemoveScript @($ctx, [string[]]$moved, [string]$part.label) | Out-Null; return $true
