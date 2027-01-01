@@ -34,7 +34,7 @@ const gateway = async route => {
   for (const width of [390, 700, 860, 1000, 1400]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'dark' });
     await ctx.route('**/*', gateway);
-    const page = await ctx.newPage(), errs = [];
+    const page = await require('./arrive')(ctx.newPage()), errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
     for (const mode of await page.$$eval('#modes button', bs => bs.map(b => b.dataset.mode))) {

@@ -1,6 +1,6 @@
 //! The one that decides. Everybody who wants something from the graphics card tells this task, and it does one step at a time:
 //! end an engine, start one, begin a job (plan.rs says which). It never waits for a step itself, so it always answers at once.
-use super::{Engines, Event, Need, Seen, Stage, Trouble, plan::{self, Card, Step, View, Want}, run::{self, Running}, save, spec::{self, Models, Spec}, work};
+use super::{Engines, Event, Need, Seen, Stage, Trouble, parts, plan::{self, Card, Step, View, Want}, run::{self, Running}, save, spec::{self, Models, Spec}, work};
 use crate::{data::{Fault, jobs::{Job, State}, settings}, log, platform};
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -293,7 +293,8 @@ impl Keeper {
         if self.rest.is_some_and(|t| t.elapsed() < REST) { self.publish(); return; }
         self.rest = None;
         if let Err(e) = self.left_over().await { self.not_now(&e); return; }
-        let job = self.line.iter().find(|j| matches!(j.state, State::Waiting | State::Loading));
+        // What needs a part that is still being installed keeps its place, and the others go on.
+        let job = self.line.iter().find(|j| matches!(j.state, State::Waiting | State::Loading) && !j.need().is_some_and(|n| parts::coming(&self.e.root, &n)));
         let need = job.and_then(Job::need);
         // A job whose need can't be read any more would hold up all the others.
         if let (Some(j), None) = (job, &need) { let id = j.id.clone(); let _ = self.store(move |d| d.fail_job(&id, "What this needs is not known to this Northstar.")).await; self.look().await; self.publish(); return; }
@@ -508,7 +509,7 @@ async fn picture_model(e: &Engines, running: &[Running], name: &str, stop: &Canc
         let t = String::from_utf8_lossy(&b).into_owned();
         // It lists the files when it starts: one that came since is new to it, once.
         if code == StatusCode::BAD_REQUEST && t.contains("unknown model") && !again { again = true; let _ = r.at.ask(Method::POST, "/sdcpp/v1/models/refresh", Some(&json!({})), Duration::from_secs(60)).await; continue; }
-        if code == StatusCode::NOT_FOUND { return Err(format!("This image engine is too new for Northstar. Delete the folder {} and run Install.cmd again: it gets the version that works.", e.root.join("sd").display())); }
+        if code == StatusCode::NOT_FOUND { return Err(format!("This image engine is too new for Northstar. Delete the folder {} and add Image and video again in Manage > Add or remove features: that gets the version that works.", e.root.join("sd").display())); }
         return Err(run::reason(&m.label(name), &t, &format!("HTTP {}", code.as_u16())));
     }
 }

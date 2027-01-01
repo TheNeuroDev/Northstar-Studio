@@ -355,7 +355,7 @@ function Move-FromMagnitude {
         if ($f) { [void](Set-LlmModel $role $f) }
     }
     $c = Get-LlmCfg 'chat'
-    $say = if (-not (& $here $c.server)) { 'Magnitude is no longer part of Northstar, and llama.cpp, which runs Chat and Code now, is not installed yet. Run Install.cmd again on your computer: it adds it.' }
+    $say = if (-not (& $here $c.server)) { 'Magnitude is no longer part of Northstar, and llama.cpp, which runs Chat and Code now, is not here yet. Add Chat in Manage > Add or remove features.' }
            elseif (& $here $c.gguf) { "Magnitude is no longer part of Northstar, so Chat and Code now run on llama.cpp ($($c.name))." }
            else { 'Magnitude is no longer part of Northstar. Add a model for Chat in Manage > Add a model, and it runs on llama.cpp.' }
     if ($runs) { $say += ' Magnitude is still open on your computer and may hold the graphics card: close it there.' }

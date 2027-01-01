@@ -10,6 +10,10 @@
 //!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
 //!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
+//!   northstar data locks --root ...                      what opens the store on this computer by itself, also while Northstar runs
+//!   northstar data recovery-code --root ...              makes the code for paper that opens the store, or a copy of it, when this computer can't any more
+//!   northstar data recover --root ...                    opens it with that code: on another computer, or after Windows was reset
+//!   northstar data take-out <file> <to> --root ...       a readable copy of a sealed file beside the database (unreadable\..., attachments\...)
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
@@ -24,6 +28,7 @@ mod models;
 mod page;
 mod pass;
 mod platform;
+mod seal;
 mod settings;
 
 use access::{Ask, Caller};
@@ -89,7 +94,7 @@ async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Con
 /// whoever asked never sees the answer. A long one, or one that doesn't come, isn't waited for.
 async fn hear_out(b: Body) {
     use http_body_util::{BodyExt, Limited};
-    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(1), Limited::new(b, 1 << 16).collect()).await; }
+    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(2), Limited::new(b, 1 << 16).collect()).await; }
 }
 async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     let trace = conn.who.get_or_init(|| { let e = conn.ends; async move { tokio::task::spawn_blocking(move || platform::trace(e)).await.unwrap_or(platform::Trace::NoOne) } }).await.clone();
@@ -123,7 +128,7 @@ fn json(v: &serde_json::Value) -> Response<Body> { files::answer(StatusCode::OK,
 /// The new addresses. Those of a paired helper (1.1) are 404 for everyone until then.
 fn own(_: &Door, method: &Method, path: &str) -> Response<Body> {
     match (method.as_str(), path) {
-        ("GET", "/api/v1/version") => json(&serde_json::json!({ "version": VERSION, "commit": COMMIT })),
+        ("GET", "/api/v1/version") => json(&serde_json::json!({ "version": VERSION, "commit": COMMIT, "store": data::OFF.get() })), // null, or why the store isn't used
         _ => files::problem(404, "not found"),
     }
 }
@@ -156,12 +161,12 @@ fn args() -> Result<Args, String> {
     Ok(Args { root: root.ok_or("--root is missing")?, port, beside, parent, data, engines, downloads })
 }
 
-enum Do { Check, Old, Import(bool), Copy(PathBuf) }
+enum Do { Check, Old, Import(bool), Copy(PathBuf), Code, Recover, Locks, Out(String, PathBuf) }
 /// `northstar data ...`: for a person or a script.
 fn data_command() -> ExitCode {
     let mut a: Vec<String> = std::env::args().skip(2).collect();
     let root = a.iter().position(|x| x == "--root").and_then(|i| { a.remove(i); (i < a.len()).then(|| a.remove(i)) });
-    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>"); return ExitCode::from(2) };
+    let (Some(root), Some(what)) = (root, match a.iter().map(String::as_str).collect::<Vec<_>>()[..] { ["check"] => Some(Do::Check), ["old-files"] => Some(Do::Old), ["import"] => Some(Do::Import(false)), ["import", "--trial"] => Some(Do::Import(true)), ["import", "--copy-to", to] => Some(Do::Copy(to.into())), ["recovery-code"] => Some(Do::Code), ["recover"] => Some(Do::Recover), ["locks"] => Some(Do::Locks), ["take-out", file, to] => Some(Do::Out(file.replace('\\', "/"), to.into())), _ => None }) else { println!("usage: northstar data check | old-files --root <Northstar's Engine folder>\n       northstar data import [--trial | --copy-to <new folder>] --root <Northstar's Engine folder>\n       northstar data locks | recovery-code | recover | take-out <file> <to> --root <Northstar's Engine folder>"); return ExitCode::from(2) };
     let settings = settings::Settings::new(root.into());
     // The old gateway looks at the same paths.json, so a slip in it is mended before it takes over.
     let mended = if matches!(what, Do::Old) { settings.mend_paths() } else { Ok(None) };
@@ -170,9 +175,39 @@ fn data_command() -> ExitCode {
         Do::Import(trial) => data::import::run(places, trial),
         Do::Copy(to) => data::import::copy_to(places, &to),
         Do::Old => { let (text, back) = data::import::way_back(places); println!("{text}"); return ExitCode::from(match back { data::import::Back::Current => 0, data::import::Back::Owed => 1, data::import::Back::NoStore => 3 }); }
-        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; Ok((format!("{:#}\n{}", d.counts()?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
+        Do::Locks => locks(&places).map(|t| (t.trim_end().to_string(), true)),
+        Do::Code => recovery_code(&places),
+        Do::Recover => recover(&places),
+        Do::Out(file, to) => data::Data::open(places).and_then(|d| { let b = d.take_out(&file)?; data::at(&to, std::fs::File::create_new(&to).and_then(|mut f| std::io::Write::write_all(&mut f, &b)))?; Ok((format!("A readable copy is in {}.", to.display()), true)) }),
+        Do::Check => data::Data::open(places).and_then(|d| { let lost = d.read_settings(false)?; d.back_up()?; d.upkeep(true)?; Ok((format!("{:#}\n{}{}", d.counts()?, locks(&d.places)?, lost.iter().map(|f| format!("config\\{f} can't be read\n")).collect::<String>()), true)) }),
     };
     match r { Ok((text, ok)) => { println!("{text}"); ExitCode::from(u8::from(!ok)) } Err(e) => { println!("{e}"); ExitCode::from(1) } }
+}
+/// What a person types, never an argument: other programs can read those. None: there is nobody there.
+fn typed(ask: &str) -> Option<String> {
+    println!("{ask}");
+    let mut t = String::new();
+    std::io::stdin().read_line(&mut t).ok().filter(|n| *n > 0).map(|_| t.trim().to_string())
+}
+/// Three tries. None: nobody typed anything any more.
+fn tries(ask: &str, mut right: impl FnMut(&str) -> data::Res<bool>) -> data::Res<bool> {
+    for i in 0..3 {
+        let Some(t) = typed(ask) else { return Ok(false) };
+        match right(&t) { Ok(true) => return Ok(true), Ok(false) => println!("That code doesn't open this store."), Err(e) if i < 2 => println!("{e}"), Err(e) => return Err(e) }
+    }
+    Ok(false)
+}
+fn locks(p: &data::Places) -> data::Res<String> { Ok(data::key::ways(p)?.iter().map(|(k, o)| format!("opens with {k}: {o}\n")).collect()) }
+fn recovery_code(p: &data::Places) -> data::Res<(String, bool)> {
+    if data::key::recovery(p)? == "none" && !p.data.join("northstar.db").exists() { return Err(data::Fault("Your data has not been moved into the store yet (northstar data import).".into())); }
+    let code = data::key::new_code(p)?;
+    println!("Your recovery code:\n\n    {code}\n\nWrite it on paper, and keep it away from this computer. Together with the folder\n{} it opens your chats when Windows was reset, or on another computer. The paper alone opens\nnothing: keep a copy of that folder on another disk (made while Northstar is stopped, without the folder \"before\" in it,\nwhich anyone can read). Each computer has a code of its own: write its name on the paper too. Without the code, and without\nthis Windows account, nobody can open your chats again, and nobody can help. It is shown only now.\n", p.data.display());
+    let ok = tries("Type it here from your paper, to check it:", |t| data::key::confirm(p, t))?;
+    Ok((if ok { "Right. This code counts from now on. An older one no longer opens the store on this computer, but it still\nopens copies of the folder that were made before now. So make a new copy first, then throw the old paper away.".into() } else { "It was not checked. It counts, but so does the one before it, if there was one. Run this again when you have pen and paper.".into() }, ok))
+}
+fn recover(p: &data::Places) -> data::Res<(String, bool)> {
+    let ok = tries("Your recovery code:", |t| data::key::recover(p, t))?;
+    Ok((if ok { "The store opens on this computer from now on. The code still counts.".into() } else { "The store stays closed. Nothing was changed.".into() }, ok))
 }
 
 fn main() -> ExitCode {
@@ -195,17 +230,38 @@ fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, St
     let open = |p: data::Places| data::Data::open(p).and_then(|d| { if a.data.is_none() { d.read_settings(true)?; if !data::import::done(&d)? { return Err(data::Fault("your data has not been moved into the store yet (northstar data import)".into())); } } d.begin()?; Ok(Arc::new(d)) });
     let wanted = a.data.is_none() && a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new");
     if !wanted && (a.data.is_none() || a.beside.is_none()) { return Ok(None); }
-    let no = |e: &dyn std::fmt::Display| { log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); Ok(None) };
+    let no = |e: &dyn std::fmt::Display| { let _ = data::OFF.set(e.to_string()); log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); Ok(None) };
     let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
     let places = match s.places() { Ok(p) => p, Err(e) => return if wanted { no(&e) } else { Err(e) } };
     if wanted && !places.data.join("northstar.db").exists() && !places.data.join("backups").exists() { return no(&"your data has not been moved into the store yet (northstar data import)"); }
+    let known = platform::sign_ins(); // before the try: a sign-in that comes in the middle of it is a new one
     match &a.data {
         Some(to) => { log::line(&format!("a test copy with its own data in {}", to.display())); open(places.copy(to)).map(Some).map_err(|e| e.0) }
         None => match open(places) {
             Ok(d) => { log::line("chats, memory and the gallery's list come from the store"); if let Some(m) = mended { d.notice(m); } Ok(Some(d)) }
-            Err(e) => no(&e),
+            Err(e) => { if data::key::is_locked(&e) { tokio::spawn(after_sign_in(s.root.clone(), known)); } no(&e) }
         },
     }
+}
+/// Whether one of these sign-ins is new since Northstar started again for one. They are written down first: what can't be written down
+/// is no reason to start again, or it would never end.
+fn new_sign_in(mark: &std::path::Path, now: &[i64]) -> bool {
+    let before = std::fs::read_to_string(mark).unwrap_or_default();
+    now.iter().any(|i| !before.lines().any(|b| b == i.to_string())) && std::fs::write(mark, now.iter().map(|i| format!("{i}\n")).collect::<String>()).is_ok()
+}
+/// The key is with Windows' own keeping only, and nobody has signed in yet. A program that was started before can't open it even
+/// afterwards, so Northstar's task has to start once more. Once for each time that this account signs in, also for one that came while the task
+/// was still loading, and never twice for the same: if it is locked all the same, starting again helps nothing.
+async fn after_sign_in(root: PathBuf, known: Vec<i64>) {
+    let look = || async { tokio::task::spawn_blocking(platform::sign_ins).await.unwrap_or_default() };
+    let mark = root.join("logs").join("started-again-for.txt");
+    if !new_sign_in(&mark, &known) {
+        let mut now = known.clone();
+        while !now.iter().any(|i| !known.contains(i)) { tokio::time::sleep(Duration::from_secs(5)).await; now = look().await; }
+        new_sign_in(&mark, &now);
+    }
+    log::line("you have signed in: starting again, to open the store");
+    if let Err(e) = gateway::start_again(&root) { log::line(&format!("Northstar could not start again: {e}")); }
 }
 /// Old files that could not be written at once, and once a day what is due.
 async fn look_after(d: Arc<data::Data>) {
@@ -214,8 +270,8 @@ async fn look_after(d: Arc<data::Data>) {
         tokio::time::sleep(Duration::from_secs(60)).await;
         minutes += 1;
         let d = d.clone();
-        let day = minutes.is_multiple_of(1440);
-        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || if day { d.daily() } else { d.write_old() }).await { log::line(&format!("the store: {e}")); }
+        let (day, first) = (minutes.is_multiple_of(1440), minutes == 1);
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || { if day { d.daily() } else { d.write_old() }?; if day || first { d.upkeep(!cfg!(windows) || !platform::sign_ins().is_empty()) } else { Ok(()) } }).await { log::line(&format!("the store: {e}")); }
     }
 }
 type Room = (Arc<engines::Engines>, engines::inside::Inside, TcpListener, tokio::sync::mpsc::UnboundedReceiver<engines::Event>);
@@ -338,4 +394,19 @@ async fn run(a: Args) -> Result<(), String> {
     if let Some(f) = fetching { let _ = f.await; }
     if let Some(e) = &door.engines { e.end().await; }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    #[test]
+    fn it_starts_again_once_for_each_sign_in() {
+        let d = std::env::temp_dir().join(format!("ns-signin-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (mark, new) = (d.join("for.txt"), super::new_sign_in);
+        assert!(!new(&mark, &[]) && new(&mark, &[11]) && !new(&mark, &[11]), "one that came while the task was loading, once");
+        assert!(new(&mark, &[11, 12]) && !new(&mark, &[12]) && !new(&mark, &[12, 11]) && new(&mark, &[1]));
+        assert!(!new(&d, &[5]), "what can't be written down never counts, or it would start again for ever");
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }
