@@ -22,7 +22,7 @@ export default { id: 'pings', title: 'Notifications on your phone', make(body, m
   const part = () => { const b = el('div', 'mg-body'); b.tabIndex = -1; b.is = ''; body.append(b); return b; };
   function show(b, key, nodes) {
     if (b.is === key) return; const first = !b.is, had = b.contains(document.activeElement); b.is = key;
-    Promise.all([...b.children].map(leave)).then(() => { if (b.is !== key) return; const l = nodes(); b.replaceChildren(...l); if (!first) l.forEach(n => come(n)); if (had) (b.querySelector('button, a, select') || b).focus({ preventScroll: true }); });
+    Promise.all([...b.children].map(n => leave(n))).then(() => { if (b.is !== key) return; const l = nodes(); b.replaceChildren(...l); if (!first) l.forEach(n => come(n)); if (had) (b.querySelector('button, a, select') || b).focus({ preventScroll: true }); });
   }
   const bad = part(), here = part(), devCard = el('div', 'card'), kinds = part(), trial = part();
 
