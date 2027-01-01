@@ -82,7 +82,7 @@ async fn no_copy_without_a_code_that_was_typed_back() {
     let a = pc(3).await;
     let b = pc(0).await;
     let g = a.get("safe").await.1;
-    assert_eq!((&g["here"], &g["recovery"], &g["ways"]["paper"], &g["last"], &g["job"]), (&json!(true), &json!({ "is": "none", "made": null, "name": "" }), &json!(false), &json!(""), &json!(null)), "{g}");
+    assert_eq!((&g["here"], &g["recovery"], &g["ways"]["paper"], &g["last"], &g["job"]), (&json!(true), &json!({ "is": "none", "made": null, "name": "" }), &json!(false), &json!(null), &json!(null)), "{g}");
     assert_eq!((&g["holds"]["chats"], &g["holds"]["memory"], &g["auto"]), (&json!(3), &json!(2), &json!({ "on": false, "every": "week", "to": "", "next": null, "why": "" })), "{g}");
     let copy = || a.post("safe/copy", json!({ "to": a.stick }));
     assert_eq!(copy().await.0, 409);
@@ -332,14 +332,18 @@ async fn links_and_other_peoples_folders() {
     for p in ["relative", "../up", "/nowhere/at/all"] { assert!([400, 404].contains(&a.post("safe/copy", json!({ "to": p })).await.0), "{p}"); }
 }
 
+#[cfg(unix)] // on Windows a test can't play another device
 #[tokio::test(flavor = "multi_thread")]
 async fn from_afar_only_once_more_to_the_same_place() {
-    let a = pc(2).await;
-    a.r.write("config/tailnet-owner.txt", "me@example.test");
+    let mut a = pc(2).await;
+    let ts = a.to.parent().unwrap().join("tailscale");
+    std::fs::write(&ts, "#!/bin/sh\necho '{\"BackendState\":\"Running\",\"Self\":{\"UserID\":7},\"User\":{\"7\":{\"LoginName\":\"me@example.test\"}}}'\n").unwrap();
+    std::fs::set_permissions(&ts, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    a.again(&[("NORTHSTAR_TEST_TAILSCALE", ts.to_str().unwrap())]);
     a.code().await;
     let own = [("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "100.64.0.9")];
     let (c, v) = a.ask_as(&own, "GET", "/api/v1/manage/safe", Value::Null).await;
-    if c != 200 || v["here"] != false { eprintln!("this system can't play another device: {c} {v}"); return; }
+    assert!(c == 200 && v["here"] == false, "{c} {v}");
     for s in ["code", "confirm", "place", "auto", "look", "back", "drop"] { assert_eq!(a.ask_as(&own, "POST", &format!("/api/v1/manage/safe/{s}"), json!({ "path": a.stick, "to": a.stick })).await.0, 403, "{s}"); }
     assert_eq!(a.ask_as(&own, "GET", "/api/v1/manage/safe/places", Value::Null).await.0, 403);
     assert_eq!(a.ask_as(&own, "POST", "/api/v1/manage/safe/copy", json!({ "to": a.stick })).await.0, 409, "no place was set here yet");
@@ -384,13 +388,14 @@ async fn kept_fresh_by_itself() {
     note["alone"].as_array_mut().unwrap().push(json!({ "path": begun, "made": 6 }));
     std::fs::write(&f, note.to_string()).unwrap();
     a.again(&day);
+    let when = |p: &Path| mark(p)["made"].as_i64().unwrap(); // a name is used again once its folder is gone
     let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
-    until("seven of them, one after the other", || { let l = alone(&a); assert!(l.len() <= 5, "three stay, and one is new: {l:?}"); seen.borrow_mut().extend(l); seen.borrow().len() >= 8 }).await;
+    until("seven of them, one after the other", || { let l = alone(&a); assert!(l.len() <= 5, "three stay, and one is new: {l:?}"); seen.borrow_mut().extend(l.iter().map(|p| when(p))); seen.borrow().len() >= 8 }).await;
     a.post("safe/auto", json!({ "on": false })).await;
     a.over().await;
     let l = alone(&a);
     assert!(l.len() == 4 && l.contains(&strange) && pressed.is_dir() && begun.is_dir(), "{l:?}");
-    assert!(l.iter().filter(|p| **p != strange).all(|p| seen.borrow().iter().rev().take(4).any(|s| s == p) || !seen.borrow().contains(p)), "the newest stay");
+    assert!(l.iter().filter(|p| **p != strange).all(|p| seen.borrow().iter().rev().take(3).min().unwrap() <= &when(p)), "the newest stay");
     tokio::time::sleep(Duration::from_millis(800)).await;
     let (now, g) = (alone(&a), a.get("safe").await.1);
     assert!(now == l && g["auto"]["on"] == false && g["auto"]["next"].is_null() && g["auto"]["every"] == "day", "off is off: {g}");

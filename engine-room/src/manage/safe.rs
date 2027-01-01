@@ -216,7 +216,7 @@ fn target(d: &Data, root: &Path, t: &str) -> Result<(PathBuf, u64), No> {
     let to = typed(t)?;
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.into());
     if [&d.places.data, root].iter().any(|p| real(&to).starts_with(real(p))) { return Err(no(400, "That folder is Northstar's own. Choose another drive.")); }
-    if to.ancestors().any(|p| about(p).is_some()) { return Err(no(400, "That folder is a safety copy itself. Choose the folder that it lies in.")); }
+    if real(&to).ancestors().any(|p| about(p).is_some()) { return Err(no(400, "That folder is a safety copy itself. Choose the folder that it lies in.")); }
     let (need, free) = (d.safety_bytes().map_err(|e| odd(&e))?, free(&to));
     if need > free { return Err(no(507, format!("There is not enough room there: the copy needs about {}, and {} are free.", size(need), size(free)))); }
     Ok((to, need))
