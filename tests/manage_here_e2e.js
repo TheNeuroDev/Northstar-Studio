@@ -14,7 +14,7 @@ const PARTS = {
       const w = await p.locator(S + '.disk').first().evaluate(b => [b.offsetWidth, ...[...b.children].map(i => i.offsetWidth)]); ok('the bar is right', Math.abs(w[1] / w[0] - .1365) < .02 && Math.abs(w[2] / w[0] - .6515) < .02, w);
       ok('every kind has its line', await p.locator(S + '[data-k]').count() === 11 && /64 GB/.test(await kind('studio').innerText()), await kind('studio').innerText()); await shot(`storage-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
       // Counted again: the last numbers stay, the rows stay the same ones, and the end is told.
-      await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 900; await p.click(S + 'text=Count again'); await until('it says that it counts', async () => /Counting again/.test(await text(S)) && await p.locator(S + 'button:has-text("Count again")').isDisabled());
+      await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 900; await p.click(S + '>> text=Count again'); await until('it says that it counts', async () => /Counting again/.test(await text(S)) && await p.locator(S + 'button:has-text("Count again")').isDisabled());
       ok('with the last numbers', /58 GB/.test(await kind('models').innerText())); G.m.storage.kinds[3].bytes = 70e9; await until('then the new ones', async () => /70 GB/.test(await kind('models').innerText()) && /Counted just now/.test(await text(S)));
       ok('in the same rows', await kind('models').evaluate(r => r.mine === true)); await wait(300);
       // For good, with a second press.
@@ -39,7 +39,7 @@ const PARTS = {
       // Something is wrong: said in one line, the raw words only in the details.
       G.m.health = { ...G.m.health, good: false, lines: [{ is: 'look', text: 'D: has only 12 GB left. A model can take more than that.', more: '' }, { is: 'look', text: 'Something went wrong 23 times in the last day. If Northstar works as it should, there is nothing to do.', more: '2026-12-31 music failed: os error 5' }, ...G.m.health.lines.slice(1)] };
       await go(p, 'chat'); await go(p, 'manage'); await until('two things need a look', async () => /2 things need a look/.test(await health())); ok('without raw words', !/os error/.test(await text(H))); await more.click(); await until('they come first', async () => /^D: has only 12 GB/.test((await text(H + '.mg-lines')).trim()) && /os error 5/.test(await text(H + '.mg-lines'))); await more.click();
-      G.m.healthDown = true; await go(p, 'chat'); await go(p, 'manage'); await until('no answer: a sentence and a way on', async () => /didn't say how it is/.test(await health())); G.m.healthDown = false; await p.click(H + 'text=Try again'); await until('which works', async () => /2 things/.test(await health()));
+      G.m.healthDown = true; await go(p, 'chat'); await go(p, 'manage'); await until('no answer: a sentence and a way on', async () => /didn't say how it is/.test(await health())); G.m.healthDown = false; await p.click(H + '>> text=Try again'); await until('which works', async () => /2 things/.test(await health()));
       await p.click(H + '[aria-label="Open: Look and comfort"]'); await until('Look and comfort opens', () => p.locator('dialog[open]').count()); await p.keyboard.press('Escape');
       await p.click(H + '[aria-label="Open: Today\'s Manage"]'); await until('today\'s Manage is one press away', () => p.frame({ name: 'northstar-inside' }).evaluate(() => document.querySelector('#modelsSheet').open));
     }, { ...at, set: on() });
