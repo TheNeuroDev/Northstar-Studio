@@ -38,7 +38,9 @@ if (-not (Test-Path "$Ace\pyproject.toml")) {
     $zip = "$InstallDir\download\acestep.zip"; Remove-Item "$Root\audio\_ace_tmp" -Recurse -Force -ErrorAction SilentlyContinue
     Get-File 'https://codeload.github.com/ace-step/ACE-Step-1.5/zip/refs/heads/main' $zip 'ACE-Step'
     Expand-Archive -Force $zip "$Root\audio\_ace_tmp"
-    Move-Item (Get-ChildItem "$Root\audio\_ace_tmp" -Directory | Select-Object -First 1).FullName $Ace
+    # Models that stayed when Music was removed (gw\setup.ps1) are in that folder already: the program comes beside them.
+    New-Item -ItemType Directory -Force $Ace | Out-Null
+    Get-ChildItem -LiteralPath (Get-ChildItem "$Root\audio\_ace_tmp" -Directory | Select-Object -First 1).FullName -Force | Where-Object { -not (Test-Path -LiteralPath "$Ace\$($_.Name)") } | Sort-Object { $_.Name -eq 'pyproject.toml' } | Move-Item -Destination $Ace
     Remove-Item "$Root\audio\_ace_tmp", $zip -Recurse -Force -ErrorAction SilentlyContinue
 }
 # Which ACE-Step model it loads is your pick in setup's Your Studio step (gw\picker-audio.ps1 writes ACESTEP_CONFIG_PATH
