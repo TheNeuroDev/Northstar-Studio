@@ -24,7 +24,7 @@ struct Room { r: Root, to: PathBuf, door: Child, port: u16, old: u16, site: Site
 impl Drop for Room { fn drop(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); } }
 fn start(r: &Root, to: &std::path::Path, old: u16, site: &str, env: &[(String, String)], port: u16) -> (Child, u16) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_northstar"));
-    c.args(["serve", "--root"]).arg(&r.0).args(["--port", &port.to_string(), "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).stdout(Stdio::piped());
+    c.args(["serve", "--root"]).arg(&r.0).args(["--port", &port.to_string(), "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).env("NORTHSTAR_TEST_SIGNERS", "").stdout(Stdio::piped());
     for (k, v) in env { c.env(k, v); }
     let mut c = c.spawn().unwrap();
     let (mut out, mut b) = (String::new(), [0u8; 1]);
@@ -134,6 +134,7 @@ async fn nothing_goes_online_without_a_press_and_a_good_update_stays() {
     assert_eq!(i["state"], "done", "{i}\n{}", m.log());
     let v = m.see().await;
     assert_eq!((v["on"].as_array().unwrap().len(), &v["news"], &v["history"][0]["how"]), (1, &json!(0), &json!("done")), "{v:#}");
+    assert!(v["history"][0]["details"].as_str().unwrap().contains("not who made it") && v["on"][0]["details"] == "", "what it was checked with stands in the details, and nowhere else: {v:#}");
     assert!(m.chat(1).await[0].contains("chat.gguf"), "it was tried with the Chat model");
     let i = m.item("llm").await;
     assert_eq!((&i["now"], &i["before"], &i["offers"]), (&json!("b200"), &json!("b100"), &json!([])));
@@ -314,21 +315,59 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         assert_eq!(m.over("voice").await["state"], "done", "{}", m.log());
         let i = m.item("voice").await;
         assert_eq!((&i["now"], &i["before"]), (&json!("0.1.8"), &json!("0.1.7")));
+        assert!(m.see().await["history"][0]["details"].as_str().unwrap().contains("pypi.org"));
         assert_eq!(std::fs::read_to_string(m.r.0.join("part.log")).unwrap().lines().last().unwrap(), "install voice 0.1.8");
         m.does(json!({ "do": "back", "key": "voice" })).await;
         assert_eq!((m.over("voice").await["state"].clone(), m.item("voice").await["now"].clone()), (json!("done"), json!("0.1.7")), "{}", m.log());
         let _ = std::fs::remove_dir_all(tmp);
     }
 
-    /// Northstar with a way to end and start it, as its scheduled task does.
-    async fn own(die: &str) -> (Room, PathBuf) {
+    /* ------- Northstar itself ------- */
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use openssl::{hash::MessageDigest, pkey::{PKey, Private}, rsa::Rsa, sign::Signer};
+    use std::{collections::BTreeMap, path::Path, sync::LazyLock};
+    /// Made when the tests start, and nowhere else: the one that the program knows, and a stranger's. The public half as get.ps1 has it.
+    static KEYS: LazyLock<[(PKey<Private>, String); 2]> = LazyLock::new(|| std::array::from_fn(|_| { let r = Rsa::generate(3072).unwrap(); let n = STANDARD.encode(r.n().to_vec()); (PKey::from_rsa(r).unwrap(), n) }));
+    fn sign(who: usize, b: &[u8]) -> Vec<u8> { let mut s = Signer::new(MessageDigest::sha256(), &KEYS[who].0).unwrap(); s.update(b).unwrap(); STANDARD.encode(s.sign_to_vec().unwrap()).into_bytes() }
+
+    /// What a release has, as scripts\release-list.ps1 makes it. A test may change any of it before it is published.
+    struct Release { tag: String, exe: Vec<u8>, list: Value, by: usize, sign: Option<Vec<u8>>, leave_out: &'static str }
+    const AT: &str = "TheNeuroDev/Northstar-Studio/releases/download";
+    /// `program`: a script that it brings as Northstar. None: this very one. `more`: for the stand-in (examples/release.rs).
+    fn release(tmp: &Path, tag: &str, program: Option<&str>, files: &[(&str, &str)], more: &Value) -> Release {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let from = tmp.join(format!("files-{}", N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        for (n, t) in [("gateway.ps1", "new"), ("gw/http.ps1", "new"), ("web/index.html", "<html>new window.NORTHSTAR_UI</html>"), ("web/added.js", "new"), ("fonts/a.txt", "a new kind of file"), ("config/made.example.json", "{}"), ("VERSION", "aaaaaaa")].iter().chain(files) { let p = from.join(n); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); }
+        if let Some(t) = program { script(&from, "northstar", t); } else { std::fs::hard_link(env!("CARGO_BIN_EXE_northstar"), from.join("northstar")).or_else(|_| std::fs::copy(env!("CARGO_BIN_EXE_northstar"), from.join("northstar")).map(|_| ())).unwrap(); }
+        let mut me = json!({ "says": format!("{} (aaaaaaa)", tag.trim_start_matches('v')), "from": from, "gone": { "web/old.js": sha(b"old") } });
+        for (k, v) in more.as_object().unwrap() { me[k] = v.clone(); }
+        let stand_in = std::env::current_exe().unwrap().ancestors().map(|d| d.join("examples/release")).find(|p| p.is_file()).expect("cargo build --example release");
+        let exe = format!("#!/bin/sh\nexec '{}' --as '{me}' \"$@\"\n", stand_in.display()).into_bytes();
+        let list = json!({ "northstar": 1, "tag": tag, "commit": "a".repeat(40), "date": "2099-01-05T10:00:00Z", "files": [{ "name": "northstar-windows-x64.exe", "bytes": exe.len(), "sha256": sha(&exe) }] });
+        Release { tag: tag.into(), exe, list, by: 0, sign: None, leave_out: "" }
+    }
+    /// GitHub says of everything that it is right: it is not the one that is believed.
+    fn publish(m: &Room, r: Release) {
+        let list = format!("{:#}\n", r.list).into_bytes();
+        let sign = r.sign.unwrap_or_else(|| sign(r.by, &list));
+        let l = [("northstar-windows-x64.exe", r.exe), ("release.json", list), ("release.json.sig", sign)].into_iter().filter(|(n, _)| *n != r.leave_out).map(|(n, b)| m.asset(&format!("{AT}/{}", r.tag), n, b)).collect();
+        m.releases("TheNeuroDev/Northstar-Studio", &[(&r.tag, l)]);
+    }
+
+    /// Northstar with a way to end and start it, as its scheduled task does. It was put in by a release before: its list is there. You have
+    /// changed one of its files since, and it has one that the next version no longer has.
+    async fn own(die: &str) -> (Room, Tmp) {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let tmp = std::env::temp_dir().join(format!("ns-own-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
         std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = Tmp(tmp);
         let (stop, go) = (tmp.join("stop.sh").display().to_string(), tmp.join("start.sh").display().to_string());
-        let mut m = room(&[("NORTHSTAR_TEST_STOP", &stop), ("NORTHSTAR_TEST_START", &go), ("NORTHSTAR_TEST_DIE", die), ("NORTHSTAR_TEST_WELL", "6")]).await;
+        let mut m = room(&[("NORTHSTAR_TEST_STOP", &stop), ("NORTHSTAR_TEST_START", &go), ("NORTHSTAR_TEST_DIE", die), ("NORTHSTAR_TEST_WELL", "6"), ("NORTHSTAR_TEST_SIGNERS", &KEYS[0].1)]).await;
         let (root, pid) = (m.r.0.display().to_string(), tmp.join("pid").display().to_string());
-        for (f, t) in [("gateway.ps1", "old"), ("gw/http.ps1", "old"), ("gw/tested-versions.json", "{}"), ("web/index.html", "<html>old window.NORTHSTAR_UI</html>"), ("config/mine.json", "mine"), ("models/mine.gguf", "mine"), ("DEPLOYED.txt", "commit old")] { m.r.write(f, t); }
+        let was = [("gateway.ps1", "old"), ("gw/http.ps1", "old"), ("gw/tested-versions.json", "{}"), ("web/index.html", "<html>old window.NORTHSTAR_UI</html>"), ("web/old.js", "old")];
+        for (f, t) in was.iter().chain(&[("config/mine.json", "mine"), ("models/mine.gguf", "mine"), ("web/mine.txt", "mine"), ("tools/my own.ps1", "mine"), ("DEPLOYED.txt", "commit old")]) { m.r.write(f, t); }
+        m.r.write("files.json", &json!({ "version": "0.9.0", "files": was.iter().map(|(f, t)| ((*f).to_string(), json!(sha(t.as_bytes())))).collect::<serde_json::Map<_, _>>() }).to_string());
+        m.r.write("gw/http.ps1", "old, and changed by you");
         std::fs::copy(env!("CARGO_BIN_EXE_northstar"), m.r.0.join("northstar")).unwrap();
         script(&tmp, "stop.sh", &format!("kill -9 $(cat {pid}) 2>/dev/null; sleep 0.2; exit 0"));
         // What starts it tries again for a while: the port may still be closing.
@@ -341,68 +380,156 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         m.world("b100", &json!({ "version": "100" }), true);
         (m, tmp)
     }
-    fn package(m: &Room, tag: &str, program: &[u8], more: &[(&str, &str)]) {
-        let name = format!("northstar-update-{tag}");
-        let files: Vec<(String, Vec<u8>)> = [("README.md", "not needed"), ("desktop/gateway.ps1", "new"), ("desktop/gw/http.ps1", "new"), ("desktop/web/index.html", "<html>new window.NORTHSTAR_UI</html>"), ("desktop/web/added.js", "new"), ("desktop/config/mine.json", "not mine"), ("desktop/VERSION", "abc1234")].iter().chain(more).map(|(n, b)| (format!("{name}/{n}"), b.as_bytes().to_vec())).chain([(format!("{name}/desktop/northstar"), program.to_vec())]).collect();
-        let zip = zip::zip(&files.iter().map(|(n, b)| zip::one(n, b)).collect::<Vec<_>>());
-        let at = format!("TheNeuroDev/Northstar-Studio/releases/download/{tag}");
-        let sums = format!("{}  {name}.pack\n", sha(&zip));
-        let l = vec![m.asset(&at, &format!("{name}.pack"), zip), m.asset(&at, "SHA256SUMS.txt", sums.into_bytes())];
-        m.releases("TheNeuroDev/Northstar-Studio", &[(tag, l)]);
-    }
+    /// Nothing of it runs or lies there afterwards, however the test ends.
+    struct Tmp(PathBuf);
+    impl std::ops::Deref for Tmp { type Target = Path; fn deref(&self) -> &Path { &self.0 } }
+    impl Drop for Tmp { fn drop(&mut self) { stop(self); let _ = std::fs::remove_dir_all(&self.0); } }
+    fn stop(tmp: &Path) { let _ = Command::new("sh").arg(tmp.join("stop.sh")).status(); }
     fn read(m: &Room, f: &str) -> String { std::fs::read_to_string(m.r.0.join(f)).unwrap_or_default() }
-    async fn ended(m: &Room, tmp: &std::path::Path) -> Value {
+    /// All of Northstar's own files and yours among them, with what is in them.
+    fn state(m: &Room) -> BTreeMap<String, String> {
+        let (mut l, mut todo) = (BTreeMap::new(), ["web", "gw", "fonts", "config", "tools", "replaced", "before"].map(|d| m.r.0.join(d)).to_vec());
+        for f in ["gateway.ps1", "northstar", "files.json", "VERSION", "DEPLOYED.txt", "models/mine.gguf"] { if let Ok(b) = std::fs::read(m.r.0.join(f)) { l.insert(f.into(), sha(&b)); } }
+        while let Some(d) = todo.pop() { for e in std::fs::read_dir(d).into_iter().flatten().flatten() { let p = e.path(); if p.is_dir() { todo.push(p); } else if !p.ends_with("stand-in.log") { l.insert(p.strip_prefix(&m.r.0).unwrap().display().to_string(), sha(&std::fs::read(&p).unwrap())); } } }
+        l
+    }
+    /// How the n-th one ended.
+    async fn ended(m: &Room, n: usize) -> Value {
         let end = Instant::now() + Duration::from_secs(60);
-        let v = loop { let v = m.see().await; if v["history"][0]["key"] == "northstar" { break v["history"][0].clone(); } assert!(Instant::now() < end, "{v}\n{}", m.log()); tokio::time::sleep(Duration::from_millis(100)).await; };
-        assert_eq!((read(m, "config/mine.json"), read(m, "models/mine.gguf")), ("mine".into(), "mine".into()), "nothing of yours changes");
+        let v = loop { let v = m.see().await; if let Some(l) = v["history"].as_array() && l.len() >= n { break v["history"][0].clone(); } assert!(Instant::now() < end, "{v}\n{}", m.log()); tokio::time::sleep(Duration::from_millis(100)).await; };
+        for (f, t) in [("config/mine.json", "mine"), ("models/mine.gguf", "mine"), ("web/mine.txt", "mine"), ("tools/my own.ps1", "mine")] { assert_eq!(read(m, f), t, "nothing of yours changes: {f}"); }
         for f in ["manage/northstar.json", "manage/northstar.new", "manage/northstar.was"] { assert!(!m.has(f), "{f}"); }
-        let _ = Command::new("sh").arg(tmp.join("stop.sh")).status();
         v
     }
+    async fn press(m: &Room) -> u16 { m.check().await; m.does(json!({ "do": "update", "key": "northstar" })).await.0 }
+
     #[tokio::test(flavor = "multi_thread")]
-    async fn northstar_renews_itself_and_comes_back_when_it_does_not_work() {
+    async fn northstar_renews_itself_and_the_version_before_can_be_had_back() {
         let (m, tmp) = own("").await;
-        package(&m, "v9.0.0", &std::fs::read(env!("CARGO_BIN_EXE_northstar")).unwrap(), &[]);
+        let before = state(&m);
+        publish(&m, release(&tmp, "v9.0.0", None, &[], &json!({})));
         let v = m.check().await;
-        assert_eq!((&v["items"][0]["offers"][0]["version"], &v["items"][0]["offers"][0]["tested"]), (&json!("v9.0.0"), &json!(true)), "{v:#}");
-        assert_eq!(m.does(json!({ "do": "update", "key": "northstar" })).await.0, 200);
-        let h = ended(&m, &tmp).await;
-        assert_eq!((&h["how"], read(&m, "gateway.ps1"), read(&m, "gw/http.ps1"), read(&m, "web/added.js")), (&json!("done"), "new".into(), "new".into(), "new".into()), "{h}\n{}", m.log());
+        assert_eq!((&v["items"][0]["offers"][0]["version"], &v["items"][0]["offers"][0]["tested"], &v["items"][0]["hold"]), (&json!("v9.0.0"), &json!(true), &json!("")), "{v:#}");
+        assert_eq!(press(&m).await, 200);
+        let h = ended(&m, 1).await;
+        assert_eq!((&h["how"], read(&m, "gateway.ps1"), read(&m, "gw/http.ps1"), read(&m, "web/added.js"), read(&m, "fonts/a.txt")), (&json!("done"), "new".into(), "new".into(), "new".into(), "a new kind of file".into()), "{h}\n{}", m.log());
+        assert!(!m.has("web/old.js") && !m.has("gw/tested-versions.json"), "what the new one no longer has is gone");
+        assert!(read(&m, "replaced/gw/http.ps1") == "old, and changed by you" && h["details"].as_str().unwrap().contains("gw/http.ps1"), "what you changed is kept, and it says so: {h}");
+        let list: Value = serde_json::from_str(&read(&m, "files.json")).unwrap();
+        for (f, s) in list["files"].as_object().unwrap() { assert_eq!(*s, sha(read(&m, f).as_bytes()), "its list is true: {f}"); }
         assert!(read(&m, "DEPLOYED.txt").starts_with("version v9.0.0") && read(&m, "before/gateway.ps1") == "old" && read(&m, "before/about.json").contains("web/added.js"), "{}", read(&m, "DEPLOYED.txt"));
 
-        // One whose program says its version and then doesn't run.
+        assert_eq!(m.does(json!({ "do": "back", "key": "northstar" })).await.0, 200);
+        let h = ended(&m, 2).await;
+        stop(&tmp);
+        assert_eq!(h["how"], "done", "{h}\n{}", m.log());
+        let now: BTreeMap<_, _> = state(&m).into_iter().filter(|(f, _)| !f.starts_with("before/") && !f.starts_with("replaced/") && f != "DEPLOYED.txt").collect();
+        assert_eq!(now, before.into_iter().filter(|(f, _)| f != "DEPLOYED.txt").collect::<BTreeMap<_, _>>(), "every file as it was, with its own list");
+    }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_northstar_without_a_list_and_a_new_one_that_does_not_run() {
         let (m, tmp) = own("").await;
+        std::fs::remove_file(m.r.0.join("files.json")).unwrap();
+        let before = state(&m);
+        // It says its version and then doesn't run.
         let says = String::from_utf8(Command::new(env!("CARGO_BIN_EXE_northstar")).arg("version").output().unwrap().stdout).unwrap();
-        package(&m, "v9.0.0", format!("#!/bin/sh\n[ \"$1\" = version ] && echo '{}' && exit 0\nexit 1\n", says.trim()).as_bytes(), &[]);
-        m.check().await;
-        m.does(json!({ "do": "update", "key": "northstar" })).await;
-        let h = ended(&m, &tmp).await;
-        assert_eq!((&h["how"], read(&m, "gateway.ps1"), read(&m, "gw/http.ps1"), read(&m, "DEPLOYED.txt"), m.has("web/added.js")), (&json!("back"), "old".into(), "old".into(), "commit old".into(), false), "{h}\n{}", m.log());
-
-        // Not what SHA256SUMS.txt says.
+        publish(&m, release(&tmp, "v9.0.0", Some(&format!("[ \"$1\" = version ] && echo '{}' && exit 0\nexit 1", says.trim())), &[], &json!({})));
+        assert_eq!(press(&m).await, 200);
+        let h = ended(&m, 1).await;
+        assert!(h["how"] == "back" && h["why"] == "It didn't work here, so the version from before is back.", "{h}\n{}", m.log());
+        assert_eq!(state(&m), before, "{}", m.log());
+        // The next one works. What older versions had goes without a list too: the new one knows it.
+        publish(&m, release(&tmp, "v9.0.1", None, &[], &json!({})));
+        assert_eq!(press(&m).await, 200);
+        let h = ended(&m, 2).await;
+        stop(&tmp);
+        assert!(h["how"] == "done" && read(&m, "gateway.ps1") == "new" && !m.has("web/old.js") && m.has("files.json"), "{h}\n{}", m.log());
+    }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_release_that_is_not_right_changes_nothing() {
         let (m, tmp) = own("").await;
-        package(&m, "v9.0.0", b"x", &[]);
-        m.asset("TheNeuroDev/Northstar-Studio/releases/download/v9.0.0", "SHA256SUMS.txt", format!("{}  northstar-update-v9.0.0.pack\n", "0".repeat(64)).into_bytes());
-        m.check().await;
-        m.does(json!({ "do": "update", "key": "northstar" })).await;
-        let h = ended(&m, &tmp).await;
-        assert!(h["how"] == "failed" && h["why"].as_str().unwrap().contains("Nothing was changed") && read(&m, "gateway.ps1") == "old", "{h}");
+        let before = state(&m);
+        let one = |change: &dyn Fn(&mut Release)| { let mut r = release(&tmp, "v9.0.0", None, &[], &json!({})); change(&mut r); r };
+        let exe = format!("/github.com/{AT}/v9.0.0/northstar-windows-x64.exe");
+        let signed = |v: &Value| sign(0, format!("{v:#}\n").as_bytes());
+        // Not even offered: no release, or one from long ago.
+        for (what, r) in [("no signature", one(&|r| r.leave_out = "release.json.sig")), ("no list", one(&|r| r.leave_out = "release.json")), ("no program", one(&|r| r.leave_out = "northstar-windows-x64.exe")), ("an older one offered again", release(&tmp, "v0.9.0", None, &[], &json!({})))] {
+            publish(&m, r);
+            assert_eq!(press(&m).await, 409, "{what}");
+            let i = m.item("northstar").await;
+            assert_eq!((&i["offers"], &i["newer"]), (&json!([]), &json!(false)), "{what}: {i}");
+        }
+        let was = m.site.asked.lock().unwrap().iter().filter(|a| a.contains(AT)).count();
+        assert_eq!(was, 0, "and nothing of them was fetched");
+        let mut n = 0;
+        for (what, says, r) in [
+            ("a changed program", "not the file that its makers put there", one(&|r| { let i = r.exe.len() - 2; r.exe[i] ^= 1; })),
+            ("a changed list", "isn't signed with Northstar's key", one(&|r| { r.sign = Some(signed(&r.list)); r.exe.push(b'\n'); r.list["files"][0] = json!({ "name": "northstar-windows-x64.exe", "bytes": r.exe.len(), "sha256": sha(&r.exe) }); })),
+            ("an empty signature", "isn't signed with Northstar's key", one(&|r| r.sign = Some(Vec::new()))),
+            ("another key", "isn't signed with Northstar's key", one(&|r| r.by = 1)),
+            ("the list of another version", "the one of another version", one(&|r| r.list["tag"] = json!("v8.0.0"))),
+            ("a list from before this program was built", "isn't newer than the one that is here", one(&|r| r.list["date"] = json!("2020-01-01T00:00:00Z"))),
+            ("a program of another version", "says that it is another version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "8.0.0 (aaaaaaa)" }))),
+            ("a program of another commit", "says that it is another version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "9.0.0 (bbbbbbb)" }))),
+            ("one that can't place its files", "can't be used", release(&tmp, "v9.0.0", None, &[], &json!({ "fail": "made up trouble" }))),
+            ("one that wants a setting of yours", "can't be used", release(&tmp, "v9.0.0", None, &[("config/mine.json", "not yours")], &json!({ "any": true }))),
+            ("a cut download", "connection dropped", one(&|_| {})),
+        ] {
+            publish(&m, r);
+            if what == "a cut download" { m.site.change(&exe, |f| f.cut = Some(f.body.len() / 2)); }
+            assert_eq!(press(&m).await, 200, "{what}");
+            n += 1;
+            let h = ended(&m, n).await;
+            assert!(h["how"] == "failed" && h["why"].as_str().unwrap().contains(says) && h["why"].as_str().unwrap().to_lowercase().contains("nothing was changed"), "{what}: {h}");
+            assert_eq!(state(&m), before, "{what}");
+            assert!(!m.has("manage/get"), "{what}");
+        }
+        // After all that a right one still goes in.
+        publish(&m, one(&|_| {}));
+        assert_eq!(press(&m).await, 200);
+        let h = ended(&m, n + 1).await;
+        stop(&tmp);
+        assert_eq!((&h["how"], read(&m, "gateway.ps1")), (&json!("done"), "new".into()), "{h}\n{}", m.log());
+    }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn without_a_key_it_says_what_to_do() {
+        let m = room(&[]).await;
+        m.world("b200", &json!({ "version": "200" }), true);
+        // Today's releases have no files, and one that has them can't be told from a wrong one either.
+        m.releases("TheNeuroDev/Northstar-Studio", &[("v9.0.0", vec![m.asset(&format!("{AT}/v9.0.0"), "release.json", b"{}".to_vec())])]);
+        let v = m.check().await;
+        let i = m.item("northstar").await;
+        assert_eq!((&i["newest"], &i["newer"], &i["offers"], &v["news"]), (&json!("v9.0.0"), &json!(true), &json!([]), &json!(2)), "{i}");
+        assert_eq!(i["hold"], "Version 9.0.0 is there, but it can't be put in from here yet: paste the install line from Northstar's page on GitHub once more, and everything of yours stays.");
+        let (c, a) = m.does(json!({ "do": "update", "key": "northstar" })).await;
+        assert!(c == 409 && a["error"].as_str().unwrap().contains("paste the install line"), "{c} {a}");
+        // What Northstar uses is updated as before.
+        assert_eq!(m.does(json!({ "do": "all" })).await.0, 200);
+        assert_eq!(m.over("llm").await["state"], "done", "{}", m.log());
+        assert!(m.see().await["on"].as_array().unwrap().len() == 1 && m.site.asked.lock().unwrap().iter().all(|a| !a.contains(AT)));
+        m.releases("TheNeuroDev/Northstar-Studio", &[(&format!("v{}", env!("CARGO_PKG_VERSION")), vec![])]);
+        m.does(json!({ "do": "check" })).await;
+        m.until("the second look", |v| v["checking"] == false && v["items"][0]["newer"] == false && v["items"][0]["hold"] == "").await;
     }
     #[tokio::test(flavor = "multi_thread")]
     async fn northstars_own_update_can_be_cut_off_anywhere() {
-        for (step, how) in [("own-copy", "failed"), ("own-placing", "back"), ("own-half", "back"), ("own-trying", "back"), ("own-good", "done")] {
+        for (step, how) in [("own-got", ""), ("own-staged", ""), ("own-copy", "failed"), ("own-placing", "back"), ("own-half", "back"), ("own-trying", "back"), ("own-good", "done"), ("own-tidy", "done")] {
             let (m, tmp) = own(step).await;
-            package(&m, "v9.0.0", &std::fs::read(env!("CARGO_BIN_EXE_northstar")).unwrap(), &[]);
+            let before = state(&m);
+            publish(&m, release(&tmp, "v9.0.0", None, &[], &json!({})));
             m.check().await;
             m.does(json!({ "do": "update", "key": "northstar" })).await;
             let end = Instant::now() + Duration::from_secs(40);
             while !m.log().contains(&format!("a test ends the program at {step}")) { assert!(Instant::now() < end, "{step}\n{}", m.log()); tokio::time::sleep(Duration::from_millis(50)).await; }
             tokio::time::sleep(Duration::from_millis(300)).await;
             // The computer is switched on again.
-            assert!(Command::new("sh").arg(tmp.join("stop.sh")).status().unwrap().success() && Command::new("env").args(["NORTHSTAR_TEST_WELL=6", &format!("NORTHSTAR_TEST_SITE={}", m.site.at), &format!("NORTHSTAR_TEST_STOP={}", tmp.join("stop.sh").display()), &format!("NORTHSTAR_TEST_START={}", tmp.join("start.sh").display()), "sh"]).arg(tmp.join("start.sh")).stdout(Stdio::null()).status().unwrap().success());
-            let h = ended(&m, &tmp).await;
-            let now = if how == "done" { "new" } else { "old" };
-            assert_eq!((h["how"].as_str(), read(&m, "gateway.ps1"), read(&m, "gw/http.ps1"), read(&m, "web/index.html").contains(now)), (Some(how), now.into(), now.into(), true), "{step}: {h}\n{}", m.log());
+            stop(&tmp);
+            assert!(Command::new("env").args(["NORTHSTAR_TEST_WELL=6", &format!("NORTHSTAR_TEST_SITE={}", m.site.at), &format!("NORTHSTAR_TEST_STOP={}", tmp.join("stop.sh").display()), &format!("NORTHSTAR_TEST_START={}", tmp.join("start.sh").display()), "sh"]).arg(tmp.join("start.sh")).stdout(Stdio::null()).status().unwrap().success());
+            m.until("it answers again", |v| v["items"].is_array()).await;
+            let h = ended(&m, usize::from(!how.is_empty())).await;
+            stop(&tmp);
+            if how == "done" { assert!(h["how"] == "done" && read(&m, "gateway.ps1") == "new" && read(&m, "gw/http.ps1") == "new" && !m.has("web/old.js") && read(&m, "replaced/gw/http.ps1") == "old, and changed by you" && read(&m, "before/web/old.js") == "old", "{step}: {h}\n{}", m.log()); }
+            else { assert_eq!((h["how"].as_str().unwrap_or_default(), state(&m)), (how, before), "{step}: {h}\n{}", m.log()); }
         }
     }
 }

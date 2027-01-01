@@ -36,7 +36,7 @@ exports.start = async (port = 0) => {
   const page = (name, choice, how) => {   // page.rs
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
-    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.manage ? ` data-manage="${G.manage}"` : ''}`);
+    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.manage ? ` data-manage="${G.manage}"` : ''}${G.login && G.login.on ? ' data-login=""' : ''}`);
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     const word = k => new RegExp(`const ${k}: &str = "(.+)";`).exec(RS)[1].replace(/\\"/g, '"');   // as page.rs writes it
     return (t + (G.mark || '') + (G.each ? `<!-- ${Math.random()} -->` : '')).replace(word('TAG'), () => how ? word(how) : `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
@@ -53,6 +53,11 @@ exports.start = async (port = 0) => {
     if (p === '/frame.js' && G.broken) return send(200, TYPES.js, 'import "nowhere";');   // never kept: a repaired one has another name
     if (p === '/frame.js' && G.late) { const ms = G.late; G.late = 0; return setTimeout(() => server.emit('request', q, r), ms); }
     if (file && fs.existsSync(file)) return /\.(js|css)$/.test(p) ? send(200, TYPES[p.split('.').pop()], web(p.slice(1)), u.searchParams.get('v') === hash(p.slice(1)) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) : send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
+    // The sign-in is on, and this browser isn't in (G.login.out; engine-room\src\login\page.rs): the sign-in page in the place of every page, and nothing else.
+    const L = G.login, closed = L && L.on && L.out, state = () => ({ on: !!(L && L.on), in: !closed, files: false, broken: false, password: true, passkey: false, elsewhere: false, recover: false, wait: 0 });
+    if (p === '/api/v1/login' || p === '/api/v1/login/state') return json(state()); if (p === '/api/v1/login/here') return closed ? send(401, 'application/json', '{}', { 'x-northstar-login': '1' }) : json({ on: state().on, after: 0 });
+    if (p === '/login' || closed && p === '/') { const b = f => fs.readFileSync(path.join(WEB, f), 'utf8'); return send(p === '/' ? 401 : 200, TYPES.html, b('login.html').replace('<link rel="stylesheet" href="/login.css">', () => `<style>${b('look.css')}\n${b('login.css')}</style>`).replace('<script src="/login.js"></script>', () => `<script>${b('login.js')}</script>`), { 'x-northstar-login': '1' }); }
+    if (closed && p !== '/api/v1/login/in') return send(401, 'application/json', '{}', { 'x-northstar-login': '1' });
     if (p === '/') {
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
@@ -67,6 +72,7 @@ exports.start = async (port = 0) => {
     }
     let body = ''; q.on('data', d => { body += d; }); q.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
+      if (p === '/api/v1/login/in') { const is = L && b.password === L.word; if (is) L.out = false; return is ? json({ ok: true }) : json({ error: 'That password isn\'t right.' }, 403); }
       if (p === '/gw/ui.js') return G.noUi ? json({ error: 'starting' }, 503) : json({ ...UI, ...G.ui });
       if (p.startsWith('/api/v1/manage') && G.manage) { if (post) G.did.push([p, b]); return void Promise.resolve(manage.answer(p.slice(15), b, post, u)).then(([code, o]) => json(o, code)); }
       if (G.manage && manage.has(p)) { if (post) G.did.push([p, b]); return void manage.other(p, b, post, u).then(([code, o]) => json(o, code)); }
@@ -116,6 +122,6 @@ exports.start = async (port = 0) => {
   });
   const beat = setInterval(() => { if (!G.hang) for (const r of streams) r.write('event: here\ndata: {}\n\n'); }, 1000); beat.unref();
   await new Promise(done => server.listen(port, '127.0.0.1', done));
-  return { G, say, streams, url: `http://127.0.0.1:${server.address().port}`, drop() { for (const r of streams) r.destroy(); streams.clear(); }, stop() { clearInterval(beat); this.drop(); server.closeAllConnections(); return new Promise(done => server.close(done)); } };
+  return { G, say, streams, lock() { G.login.out = true; for (const r of streams) r.write('event: locked\ndata: {}\n\n'); }, url: `http://127.0.0.1:${server.address().port}`, drop() { for (const r of streams) r.destroy(); streams.clear(); }, stop() { clearInterval(beat); this.drop(); server.closeAllConnections(); return new Promise(done => server.close(done)); } };
 };
 if (require.main === module) exports.start(+process.argv[2] || 1260).then(f => console.log(f.url));

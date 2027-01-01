@@ -20,7 +20,7 @@ export function go(where, { back = false, today = false, ...o } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
   for (const o of [...over].reverse()) o.close();
   if (OWN[where] && !today) { const was = mine; enter(where, o); if (!back && was !== where) note(where); return; }
-  leave();
+  leave(!api);   // the page inside says in a moment where it is, and only that comes in: from the side of what you leave
   if (!api) return void missing();
   const again = steps && steps.at === where;
   api.show(where);
@@ -38,12 +38,12 @@ function enter(where, o = {}) {
   if (!s) {
     s = made[where] = { box: el('section', 'own'), now: null, o }; s.box.id = 'own-' + where; s.box.tabIndex = -1; s.box.setAttribute('aria-label', NAMES[where]); page.append(s.box);
     OWN[where]().then(async m => { s.now = await m.default(s.box, { go, today: f => { leave(); if (api) f(api); } }); if (mine === where) s.now.show?.(s.o); }).catch(e => {
-      console.error(e); s.box.replaceChildren(cover(`${NAMES[where]} didn't open`, 'Try it once more. Everything else still works.', button('btn main', 'Try again', () => { s.box.remove(); delete made[where]; if (mine === where) enter(where, s.o); }))); });
+      console.error(e); covers(cover(`${NAMES[where]} didn't open`, 'Try it once more. Everything else still works.', button('btn main', 'Try again', () => { s.box.remove(); delete made[where]; if (mine === where) enter(where, s.o); })), c => s.box.replaceChildren(c)); });
   } else if (s.now) s.now.show?.(o); else s.o = o;
   for (const k in made) made[k].box.hidden = k !== where;
   page.classList.add('has-own'); draw(); settle();
 }
-function leave() { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); draw(); }
+function leave(draws = true) { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); if (draws) draw(); }
 
 // Manage has something for you (a tested update): a quiet dot on it, never a message. It is known without going online (manage-updates.js).
 function dot(n) {
@@ -65,7 +65,7 @@ function missing(is = true) {
 /* ---------------- what the page inside tells ---------------- */
 // Named here before the page inside opens: it looks for this at its start.
 window.NorthstarFrame = {
-  hello(a) { api = a; missing(false); if (keep && keep.controller) keep.controller.postMessage('right?'); look.pass(a); if (live.status) a.status(live.status); },
+  hello(a) { api = a; missing(false); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
   ready() { ready(); },
   // The page inside went somewhere by itself (you opened a result from Activity): then that is what you want to see.
   tell(o) { const was = shows; shows = { ...shows, ...o }; if (mine && was.view && (shows.view !== was.view || shows.part && shows.part !== was.part)) leave(); draw(); settle(); },
@@ -91,12 +91,13 @@ function draw() {
   frame.classList.toggle('whole', !!s.full);
   if (at && usable) look.hint(at);
 }
-// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Manage is a window over a section and comes by itself.
-let was = '';
+// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Today's Manage is a window over a section and comes by itself.
+let was = '', lay = false;
 function move(at) {
-  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was; was = at; Way?.look(n(at));
-  if (flat || !up || motion() === 'off' || !old?.animate) return;
-  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
+  if (!at) return; const over = at === 'manage' && !mine, by = Math.sign(nav.findIndex(b => b.dataset.go === at) - nav.findIndex(b => b.dataset.go === was)), flat = !was || over || lay, box = mine ? made[mine].box : old;
+  lay = over; if (at === was) return; was = at; Way?.look(nav.findIndex(b => b.dataset.go === at));
+  if (flat || !up || motion() === 'off' || !box?.animate) return;
+  box.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
 }
 // Tabs of the page inside (Studio's modes, a Code project's views), here so that they take no row of their own.
 let tabsAre = '';
@@ -183,6 +184,7 @@ if (window.visualViewport) {
 /* ---------------- start ---------------- */
 // The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
 const keep = navigator.serviceWorker; let up = false, usable = false, inner = false, right = !(keep && keep.controller);
+function anyhow() { right = true; if (inner) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
 function renew() {
   const last = store.get('renewed', 0);
   if (Date.now() - last < 20000) return void (right = true, ready());   // once is enough: a page that differs every time must not turn in circles
@@ -190,7 +192,8 @@ function renew() {
   if (!up) location.reload(); else say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
 }
 if (keep) {
-  keep.addEventListener('message', e => { if (e.data && NAMES[e.data.go]) return go(e.data.go); const is = e.data && e.data.page; if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
+  if (keep.controller) keep.controller.postMessage('first');   // another version by now: it opens before the page inside has even begun
+  keep.addEventListener('message', e => { if (e.data && NAMES[e.data.go]) return go(e.data.go); const is = e.data && e.data.page; if (e.data && e.data.first) { if (is === 'new' && !up && Date.now() - store.get('renewed', 0) > 20000) renew(); return; } if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
@@ -219,6 +222,5 @@ begin();
     if (UI.installing) Way?.installs(UI.installing);
     old.src = '/?inside=1#' + (below || (UI.setup ? '' : store.get('at', ''))); page.append(old); clearTimeout(never); setTimeout(late, 10000);
   });
-  setTimeout(() => { right = true; if (inner) ready(); }, 2500);   // a slow connection: open, and say it when there is a new one
 }
 phone.addEventListener('change', () => settle());

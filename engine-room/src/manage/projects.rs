@@ -1,6 +1,7 @@
 //! What Northstar is made of: which version of each is here, and which there are. Going online happens only in `look`, which is called
 //! after a press on "Check for updates" or once a day with that switch on. The list of tested versions is desktop\gw\tested-versions.json:
 //! the one that came with this Northstar, and the newest one from GitHub, which is kept up by hand.
+use super::signed;
 use crate::{engines::card::{Card, Vendor}, fetch::net::{Fail, Net}, platform};
 use serde_json::{Map, Value, json};
 use std::{path::{Path, PathBuf}, time::Duration};
@@ -82,6 +83,8 @@ fn number(v: &str) -> Option<(char, Vec<u64>)> {
 pub fn newer(a: &str, b: &str) -> bool {
     match (number(a), number(b)) { (Some((k, a)), Some((l, b))) if k == l => a > b, (Some(_), Some(_)) => false, _ => !a.is_empty() && a != b }
 }
+/// The same for Northstar itself: only when both are numbers.
+pub fn later(a: &str, b: &str) -> bool { number(a).is_some() && number(b).is_some() && newer(a, b) }
 /// A version becomes a part of a folder's name.
 pub fn plain(v: &str) -> bool { !v.is_empty() && v.len() < 64 && !v.starts_with('.') && !v.ends_with('.') && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b)) }
 
@@ -137,7 +140,7 @@ fn wanted(p: &Project, card: &Card) -> Vec<(&'static str, bool)> {
         "llm" => vec![(r"^llama-.*-bin-win-cuda-?12[\d.]*-x64\.zip$", true), (r"^cudart-llama-bin-win-cuda-?12[\d.]*-x64\.zip$", false)],
         "image" if amd => vec![(r"^sd-.*-bin-win-vulkan-x64\.zip$", true)],
         "image" => vec![(r"^sd-.*-bin-win-cuda-?12[\d.]*-x64\.zip$", true), (r"^cudart-sd-bin-win-cu(da-?)?12[\d.]*-x64\.zip$", false)],
-        "northstar" => vec![(r"^northstar-update-v[\w.-]+\.pack$", true), (r"^SHA256SUMS\.txt$", true)],
+        "northstar" => vec![(r"^release\.json$", true), (r"^release\.json\.sig$", true), (r"^northstar-windows-x64\.exe$", true)], // signed.rs
         _ => Vec::new(),
     }
 }
@@ -145,6 +148,8 @@ fn wanted(p: &Project, card: &Card) -> Vec<(&'static str, bool)> {
 fn release(p: &Project, card: &Card, r: &Value) -> Option<Offer> {
     let yes = |k: &str| r.get(k) == Some(&Value::Bool(true));
     let engine = matches!(p.how, How::Program { .. });
+    // A release of Northstar without its signed list is none, or not ready yet. Without a key it is only told that there is one.
+    let all = engine || (p.how == How::Own && !signed::keys().is_empty());
     if yes("draft") || (yes("prerelease") && !engine) || !plain(t(r, "tag_name")) { return None; }
     let mut files = Vec::new();
     for (pattern, needed) in wanted(p, card) {
@@ -153,7 +158,7 @@ fn release(p: &Project, card: &Card, r: &Value) -> Option<Offer> {
         l.sort_by_key(|a| t(a, "name").len());
         match l.first() {
             Some(a) => files.push(Part { name: t(a, "name").into(), url: t(a, "browser_download_url").into(), sha: t(a, "digest").strip_prefix("sha256:").filter(|s| s.len() == 64).unwrap_or_default().to_ascii_lowercase(), bytes: a.get("size").and_then(Value::as_u64).unwrap_or(0) }),
-            None if needed && engine => return None,
+            None if needed && all => return None,
             None => {}
         }
     }
@@ -234,7 +239,7 @@ pub async fn look(net: &Net, root: &Path, card: &Card, here: &[(&'static Project
             Ok(l) => {
                 reached = true;
                 let newest = l.first().map(|o| o.version.clone()).unwrap_or_default();
-                let offers = if p.how == How::Shown { Vec::new() } else { choose(p, l, now, &good, !tested.hold(p.key).is_empty()) };
+                let offers = if p.how == How::Shown || (p.how == How::Own && signed::keys().is_empty()) { Vec::new() } else { choose(p, l, now, &good, !tested.hold(p.key).is_empty()) };
                 Found { offers, newest, trouble: String::new() }
             }
             Err(e) => { if trouble.is_empty() { trouble.clone_from(&e); } Found { trouble: e, ..Found::default() } }
@@ -292,6 +297,8 @@ mod tests {
         assert_eq!(names(Vendor::Nvidia), ["llama-b12939-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-12.4-x64.zip"]);
         assert_eq!(names(Vendor::Amd), ["llama-b12939-bin-win-vulkan-x64.zip"]);
         assert_eq!(release(of("llm").unwrap(), &card(Vendor::Nvidia), &json!({ "tag_name": "v1.2.0", "assets": [] })), None, "a release without a build for Windows");
-        assert_eq!(release(of("northstar").unwrap(), &card(Vendor::Nvidia), &json!({ "tag_name": "v1.0.0", "draft": true, "assets": [] })), None);
+        let own = |more: Value, l: &[&str]| { let mut r = json!({ "tag_name": "v1.0.1", "assets": l.iter().map(|n| a(n)).collect::<Vec<_>>() }); r.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); release(of("northstar").unwrap(), &card(Vendor::Nvidia), &r).map(|o| o.files.len()) };
+        let three = ["northstar-windows-x64.exe", "release.json", "release.json.sig"];
+        assert_eq!((own(json!({}), &three), own(json!({ "draft": true }), &three), own(json!({ "prerelease": true }), &three)), (Some(3), None, None));
     }
 }
