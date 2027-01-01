@@ -27,6 +27,7 @@ $mine = [ordered]@{
 }
 $models = [ordered]@{ "$root\models\chat.gguf" = "$dir\models-kept\chat.gguf"; "$root\models\mine\own.gguf" = "$dir\models-kept\mine\own.gguf"; "$root\image-models\fast.gguf" = "$dir\models-kept\image-models\fast.gguf"; "$root\audio\ace-step\checkpoints\a\m.safetensors" = "$dir\models-kept\music\a\m.safetensors"; "$root\audio\voice\models\v\t3.safetensors" = "$dir\models-kept\voice\v\t3.safetensors"; "$hub\models--ResembleAI--chatterbox\blobs\x" = "$hub\models--ResembleAI--chatterbox\blobs\x" }
 $theirs = "$root\my own notes.txt", "$root\mesh\own model\northstar_mesh.py", "$dir\not northstar.txt", "$top\beside\deep\file.txt", "$oc\agents\reviewer.md", "$oc\plugins\mine.js", "$sys\somebody.json", "$me\.local\share\opencode\opencode.db", "$hub\models--somebody--else\blobs\y", "$env:TEMP\northstar-notes.txt", "$env:LOCALAPPDATA\Northstar notes\a.txt", 'C:\Northstar-not\Engine\models\x.gguf'
+$window = "$env:LOCALAPPDATA\Northstar\Window"   # the profile of its own window
 $links = "$desk\Northstar.lnk", "$menu\Northstar.lnk"; $theirLinks = "$desk\My own.lnk", "$desk\Other Northstar.lnk"
 $who = (Get-LocalUser $env:USERNAME).SID.Value
 
@@ -37,6 +38,7 @@ function Make([switch]$Agent) {
     foreach ($f in @($mine.Keys) + @($models.Keys) + $theirs) { Put $f "made up: $f $(Get-Random)" }
     Put "$dir\Chats\c_made0001.json" '{"id":"c_made0001","title":"One","updated":5,"messages":[{"id":"a","role":"user","text":"hello"}]}'; Put "$dir\Studio\gallery.jsonl" ''
     Put "$root\secrets\github-token.txt" 'made-up'; Put "$root\northstar.old-20260101120000.exe" 'old'; Put "$root\llama.cpp.before\llama-server.exe" 'old'; Put "$root\before\gateway.ps1" '# the version before'; Put "$root\THIRD-PARTY-NOTICES.md" 'licenses'; Put "$root\sd-vulkan\sd-server.exe" 'old'; Put "$root\config\mesh-models.json" '{"models":[]}'
+    Put "$window\EBWebView\Default\Network\Cookies" 'made up'; Put "$window\EBWebView\Default\Cache\f_0001" 'made up'
     # A link from inside to somebody else's folder: nothing behind it may go.
     & cmd.exe /d /c mklink /J "`"$root\tools\there`"" "`"$top\beside`"" | Out-Null
     Put "$oc\opencode.json" ('{"theme":"mine","provider":{"local":{"name":"My own"},"northstar":{"name":"Northstar"}},"model":"northstar/x"}'); Put "$oc\northstar-rules.md" 'old rules'; Put "$oc\plugins\northstar-loop.js" '// ours'
@@ -72,6 +74,7 @@ function Look($name, [switch]$Deleted, [switch]$Gone, [string[]]$But = @()) {
     $in = @(Get-ChildItem $root -Force -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } | Where-Object { $theirs -notcontains $_ -and $_ -ne "$root\mesh\mesh-models.json" -and (-not $But.Count -or $_ -ne "$root\uninstalling.txt") -and $But -notcontains $_ }); Say (-not $in.Count) "$name nothing of Northstar's is left in its folder" ($in[0..9] -join '; ')
     $x = @(Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue).Count + @(Get-ScheduledTask 'At the desk*' -ErrorAction SilentlyContinue).Count + @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyContinue).Count + @($links | Where-Object { Test-Path $_ }).Count + @(Get-Process northstar, llama-server, sd-server -ErrorAction SilentlyContinue).Count
     Say ($x -eq 0) "$name no task, firewall rule, shortcut or program of it either" $x
+    Say (-not (Test-Path -LiteralPath $window)) "$name the profile of its own window is gone" (@(Get-ChildItem -LiteralPath $window -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })[0..4] -join '; ')
     Say ((Get-ScheduledTask 'Somebody else''s Northstar' -ErrorAction SilentlyContinue) -and (Get-NetFirewallRule -DisplayName 'Somebody else''s' -ErrorAction SilentlyContinue)) "$name somebody else's task and firewall rule stay"
     $j = [IO.File]::ReadAllText("$oc\opencode.json"); Say ($j -match '"theme":\s*"mine"' -and $j -match 'My own' -and $j -notmatch 'northstar' -and -not (Test-Path "$oc\northstar-rules.md") -and -not (Test-Path "$oc\plugins\northstar-loop.js") -and -not (Test-Path "$sys\opencode.json") -and -not (Test-Path "$sys\plugins")) "$name only Northstar's part of OpenCode's settings is gone" $j
 }
@@ -80,6 +83,13 @@ function Run-It([string[]]$more) {
     $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1", "$repo\desktop\tools\agent-lsa.ps1" $c; $script:lines = "$c\state.jsonl"
     $ErrorActionPreference = 'Continue'; $script:out = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$c\uninstall.ps1" -Root $root -State $lines @more 2>&1 | Out-String); $script:code = $LASTEXITCODE; Write-Host $out
     $script:end = @([IO.File]::ReadAllLines($lines) | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.end })[0]
+}
+# The uninstaller, stopped dead as soon as it begins a step: its window closed, or the PC switched off.
+function Stop-At([string]$step, [string[]]$more) {
+    $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1", "$repo\desktop\tools\agent-lsa.ps1" $c; $f = "$c\state.jsonl"
+    $p = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $c\uninstall.ps1 -Root $root -State $f $more" -PassThru -WindowStyle Hidden
+    $there = Until { (Test-Path $f) -and (Get-Content $f -Raw) -match ('"step":"' + $step + '","is":"now"') } 300
+    & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null; [void]$p.WaitForExit(20000); return $there
 }
 # ---- the window, read and pressed as a screen reader does it ----
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
@@ -96,6 +106,7 @@ try {
     foreach ($f in "$dir\Studio\gallery.jsonl", "$dir\Chats\c_made0001.json") { $was[$f] = Hash $f }   # the store keeps them current
     $l = Get-It '/api/v1/manage/uninstall' | ConvertFrom-Json; $keys = @($l.stays | ForEach-Object { $_.key })
     Say ($l.can -and @('studio', 'chats', 'code', 'code-chats', 'voices', 'skills', 'profile', 'others' | Where-Object { $keys -notcontains $_ }).Count -eq 0) 'the page''s lists name what is there' ($keys -join ', ')
+    Say (@($l.removed | ForEach-Object { $_.key }) -contains 'window') 'and the profile of its own window' (@($l.removed | ForEach-Object { $_.key }) -join ', ')
     "       needs permission: $($l.needs_admin); Windows asks (EnableLUA): $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA); a desktop: $([Environment]::UserInteractive), session $((Get-Process -Id $PID).SessionId)"
     $r = Post-It '/api/v1/manage/uninstall' '{"models":false}'; "       $r"
     if ($r -match '"started":true') {
@@ -118,7 +129,9 @@ try {
 
     "`n== also the models, and the agent's account"
     Make -Agent; Say (@(Ruled).Count -ge 4) 'the agent has its rules' ((Ruled) -join ', ')
-    Run-It @('-Yes', '-DeleteModels'); Say ($code -eq 0 -and $end.end -eq 'good') 'it ends well' $out
+    # The step that can take minutes, and then somebody closes it. Once more has to finish the job.
+    Say (Stop-At 'agent' @('-Yes', '-DeleteModels')) 'it is stopped half way, in the agent''s step'; Say ([bool](Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue)) 'and the agent''s account is still there'
+    Run-It @('-Yes', '-DeleteModels'); Say ($code -eq 0 -and $end.end -eq 'good') 'run again, it ends well' $out
     $mine2 = @($end.kept | ForEach-Object { $_.path }); Say (@("$dir\Studio", "$dir\voices-kept", "$dir\code-skills-kept", "$dir\agent-profile-kept.md", "$dir\code-chats-kept", "$root\my own notes.txt" | Where-Object { $mine2 -notcontains $_ }).Count -eq 0) 'the last words name everything that stays (review problem 6)' ($mine2 -join ', ')
     Look 'with the models:' -Deleted
     Say (-not (Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue) -and -not @(Ruled).Count) 'the agent''s account and all its rules are gone' ((Ruled) -join ', ')

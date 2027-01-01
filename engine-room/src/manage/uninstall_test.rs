@@ -37,12 +37,13 @@ fn both_lists_say_what_is_on_this_computer() {
     for (f, n) in [("llama.cpp/llama-server.exe", 1000), ("sd/sd-server.exe", 500), ("audio/voice/.venv/x", 200), ("audio/voices/mine.wav", 40), ("audio/voices/two.WAV", 40), ("audio/ace-step/checkpoints/a/m.safetensors", 7000), ("models/a.gguf", 30_000), ("models/a.gguf.done", 0), ("web/index.html", 60), ("config/northstar.json", 2), ("secrets/github-token.txt", 10), ("config/agent-sandbox.json", 2), ("config/skills/mine/SKILL.md", 9), ("config/skills/half/notes.md", 9), ("config/agent-profile.md", 9), ("agent/home/data/opencode/opencode.db", 99), ("mesh/own/a.py", 5), ("my notes.txt", 5)] { pc.put(&format!("Northstar/Engine/{f}"), n); }
     for f in ["Studio/2026/a.png", "Chats/c_1.json", "Data/northstar.db", "Code/demo/a.txt", "Code/other/a.txt", "Code/.opencode/x"] { pc.put(&format!("Northstar/{f}"), 5); }
     pc.put("me/hub/models--ResembleAI--chatterbox/blobs/x", 3000).put("me/hub/models--somebody--else/x", 9_000_000);
+    pc.put("me/AppData/Local/Northstar/Window/EBWebView/x", 5);
     let p = Place { remote: true, ..pc.at() };
     let s = count(&p);
     assert_eq!((s.engines, s.models, s.count), (1700, 40_000, 4), "the models and the voices of an engine don't count as the engine: {s:?}");
     assert!(s.app >= 60 && s.app < 300, "{s:?}");
     let v = lists(&p, Some(s));
-    assert_eq!(keys(&v, "removed"), ["app", "engines", "keys", "agent", "start", "remote"]);
+    assert_eq!(keys(&v, "removed"), ["app", "engines", "keys", "agent", "window", "start", "remote"]);
     assert_eq!(keys(&v, "stays"), ["studio", "chats", "code", "code-chats", "voices", "skills", "profile", "others"]);
     assert_eq!((text(&v, "removed", "engines").as_str(), text(&v, "stays", "voices").as_str(), text(&v, "stays", "skills").as_str(), text(&v, "stays", "code").as_str()), ("The engines it downloaded for Chat, Image and video and Voice", "2 voices you cloned", "1 skill for Code that you wrote", "Your 2 Code projects"));
     assert_eq!(v["stays"].as_array().unwrap().last().unwrap()["more"], "mesh and my notes.txt");
