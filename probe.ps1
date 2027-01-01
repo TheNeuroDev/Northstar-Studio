@@ -21,7 +21,8 @@ New-Item -ItemType Directory -Force C:\Northstar | Out-Null; Copy-Item desktop C
 "active: " + (((CiTool.exe -lp -json | Out-String | ConvertFrom-Json).Policies | Where-Object { $_.IsEnforced -or $_.FriendlyName -like 'Like*' } | ForEach-Object { "$($_.FriendlyName) enforced=$($_.IsEnforced) authorized=$($_.IsAuthorized)" }) -join '; ')
 $from = Get-Date
 # Does it catch anything? A program nobody has ever seen, made here.
-Add-Type -TypeDefinition "public class P { public static void Main() { System.Console.WriteLine(\"own program ran $([guid]::NewGuid())\"); } }" -OutputAssembly "$w\control.exe" -OutputType ConsoleApplication
+$src2 = 'public class P { public static void Main() { System.Console.WriteLine("own program ran ' + [guid]::NewGuid() + '"); } }'
+Add-Type -TypeDefinition $src2 -OutputAssembly "$w\control.exe" -OutputType ConsoleApplication
 try { & "$w\control.exe" } catch { "control: $($_.Exception.Message)" }
 . C:\Northstar\Engine\tools\install-state.ps1
 if ($Part -eq 'gateway') {
