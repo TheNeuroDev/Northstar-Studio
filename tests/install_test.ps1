@@ -64,8 +64,8 @@ Check 'README, INSTALL.md and get.ps1 give the same install line' ($readme.Conta
 $fn = { param($file, $name) $x = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $file), [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true); "$($x.Extent.Text)" }
 Check 'both halves of the terminal draw the same bar' (-not @('Get-Bar', 'Show-Bar' | Where-Object { $a = & $fn 'get.ps1' $_; -not $a -or $a -ne (& $fn 'scripts\start-install.ps1' $_) }).Count)
 . ([scriptblock]::Create((& $fn 'get.ps1' 'Get-Bar')))
-$full = [string][char]0x2588; $bars = @(0, 0.5, 1, 7 | ForEach-Object { ((Get-Bar $_ 'x').ToCharArray() | Where-Object { "$_" -eq $full }).Count })
-Check 'the bar is empty, half, full, and never longer' (($bars -join ',') -eq '0,12,24,24' -and (Get-Bar 0.5 'Checking: 180 of 367 files').EndsWith('] Checking: 180 of 367 files'))
+$full = [string][char]0x2588; $bars = @(0, 0.3, 0.5, 0.75, 1, 7 | ForEach-Object { ((Get-Bar $_ 'x').ToCharArray() | Where-Object { "$_" -eq $full }).Count })
+Check 'the bar fills bit by bit, and never gets longer' (($bars -join ',') -eq '0,7,12,18,24,24' -and (Get-Bar 0.5 'Checking: 180 of 367 files').EndsWith('] Checking: 180 of 367 files'))
 $words = $get + [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')); $told = @([regex]::Matches($words, '(?m)Write-Host (.+)$') | ForEach-Object { $_.Groups[1].Value }) -join "`n"
 Check 'the terminal gives no instructions' ($told -match 'files match GitHub''s list' -and $told -notmatch '(?i)click yes|you are done|until you press|Tick the')
 Check 'the README offers no ZIP and nothing to unblock' ($readme -notmatch '(?i)download zip|unblock|run anyway')
@@ -84,9 +84,10 @@ if ($env:OS -eq 'Windows_NT') {
     # Over an older Northstar, or one whose removal was stopped half way: its features are there, and nobody has been through setup.
     $was = Join-Path $env:TEMP "ns-was-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force "$was\Engine\audio\voice\.venv\Scripts", "$was\Engine\audio\speech\.venv\Scripts", "$was\Engine\config" | Out-Null
-    'gateway.ps1', 'audio\voice\.venv\Scripts\python.exe', 'audio\speech\.venv\Scripts\python.exe' | ForEach-Object { [IO.File]::WriteAllText("$was\Engine\$_", '') }
+    New-Item -ItemType Directory -Force "$was\Engine\tools\opencode" | Out-Null
+    'gateway.ps1', 'tools\opencode\opencode.exe', 'audio\voice\.venv\Scripts\python.exe', 'audio\speech\.venv\Scripts\python.exe' | ForEach-Object { [IO.File]::WriteAllText("$was\Engine\$_", '') }
     $r = & $ps @($fresh, '-Plan', '-Folder', $was)
-    Check 'features of an older Northstar are left as they are until setup is finished: nothing is fetched before Next' ($r.code -eq 0 -and $r.out -match 'voice\s+here from before: waits for a tick' -and $r.out -notmatch 'while you use the page')
+    Check 'features of an older Northstar are left as they are until setup is finished: nothing is fetched before Next' ($r.code -eq 0 -and $r.out -match 'voice\s+here from before: waits for a tick' -and $r.out -notmatch 'code\s+(checked|installed)' -and $r.out -notmatch 'while you use the page')
     [IO.File]::WriteAllText("$was\Engine\config\northstar.json", '{ "setupDone": true }'); $r = & $ps @($fresh, '-Plan', '-Folder', $was)
     Check 'with setup finished an update looks after them' ($r.out -match 'voice\s+checked again while you use the page'); if ($r.out -notmatch 'voice\s+checked') { $r.out }
     New-Item -ItemType Directory -Force "$was\Engine\install" | Out-Null; [IO.File]::WriteAllText("$was\Engine\install\voice.json", '{ "state": "old" }'); $r = & $ps @($fresh, '-Plan', '-Folder', $was)

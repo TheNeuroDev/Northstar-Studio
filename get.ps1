@@ -25,11 +25,12 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         return [BitConverter]::ToString($s.Hash).Replace('-', '').ToLower()
     }
     # One line that is written over, and gone when its work is done. (The same two are in scripts\start-install.ps1.)
-    function Get-Bar([double]$part, [string]$text) { $n = [int][Math]::Floor(24 * [Math]::Max(0, [Math]::Min(1, $part))); return '[' + ([string][char]0x2588 * $n) + ([string][char]0x2591 * (24 - $n)) + "] $text" }
+    function Get-Bar([double]$part, [string]$text) { $n = [int][Math]::Floor(24 * [Math]::Max(0.0, [Math]::Min(1.0, $part))); return '[' + ([string][char]0x2588 * $n) + ([string][char]0x2591 * (24 - $n)) + "] $text" }
     function Show-Bar([string]$t) { if ($Host.Name -ne 'ConsoleHost' -or [Console]::IsOutputRedirected) { return }; $w = [Math]::Max(20, [Math]::Min(110, [Console]::WindowWidth - 1)); if ($t.Length -gt $w) { $t = $t.Substring(0, $w) }; Write-Host ("`r" + $t.PadRight($w) + $(if (-not $t) { "`r" })) -NoNewline }
     try {
         if ($env:OS -ne 'Windows_NT') { throw 'Northstar runs on Windows 10 or 11 only.' }
 
+        Show-Bar (Get-Bar 0 'Asking GitHub for the version')
         # Which version: the newest release. No release yet (404) means main; any other trouble stops here.
         $name = $Version
         if (-not $name) {
@@ -40,6 +41,7 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; throw "There is no version `"$name`" of Northstar." }
         if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'GitHub gave no answer that makes sense.' }
 
+        Show-Bar ''
         Write-Host ''
         Write-Host "Northstar $name ($($sha.Substring(0, 7))), from github.com/$repo"
         Show-Bar (Get-Bar 0 'Downloading')
@@ -50,7 +52,7 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         # GitHub doesn't say how big the packed file is: about 45% of what it lists.
         $size = 0.45 * ($want | Measure-Object size -Sum).Sum; $at = 0; $buf = New-Object byte[] 65536
         $web = [Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse(); $in = $web.GetResponseStream(); $out = [IO.File]::Create("$new\northstar.zip")
-        try { while ($n = $in.Read($buf, 0, $buf.Length)) { $out.Write($buf, 0, $n); $at += $n; Show-Bar (Get-Bar (0.7 * [Math]::Min(1, $at / [Math]::Max(1, $size))) ('Downloading: {0:0.0} MB' -f ($at / 1e6))) } } finally { $out.Dispose(); $web.Dispose() }
+        try { while ($n = $in.Read($buf, 0, $buf.Length)) { $out.Write($buf, 0, $n); $at += $n; Show-Bar (Get-Bar (0.7 * [Math]::Min(1.0, $at / [Math]::Max(1.0, $size))) ('Downloading: {0:0.0} MB' -f ($at / 1e6))) } } finally { $out.Dispose(); $web.Dispose() }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory("$new\northstar.zip", "$new\files")
         $got = @([IO.Directory]::GetDirectories("$new\files"))[0]

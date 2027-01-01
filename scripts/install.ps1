@@ -111,7 +111,7 @@ foreach ($k in $InstallParts.Keys) {
     $do[$k] = if ($With -contains 'none') { 'skipped' }
               elseif ($st -eq 'off' -and $With -notcontains $k) { 'left out' }
               elseif ($k -ne 'code' -and $here -and (($st -eq 'ok' -and [string]$was['by'] -eq (Get-InstallBy $k)) -or (-not $st -and $k -in 'llm', 'image', 'cad'))) { 'here' }
-              elseif ($here -and ($st -eq 'old' -or (-not $st -and -not $done)) -and $k -ne 'code' -and $With -notcontains $k) { 'later' }   # Code: its wall is checked every time
+              elseif ($here -and ($st -eq 'old' -or (-not $st -and -not $done)) -and $With -notcontains $k) { 'later' }
               elseif ($here -or $With -contains $k -or $st -in 'waiting', 'running', 'failed') { 'install' }
               else { 'ask' }
 }

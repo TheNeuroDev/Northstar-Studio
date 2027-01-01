@@ -13,7 +13,7 @@
 # already works never sees the screen by itself. Manage > "Run setup again" opens it any time.
 
 # The icons on this computer's Desktop and in its Start menu. Setup asks once (iconsAsked), Manage changes them later.
-. "$Root\tools\shortcuts.ps1"
+. "$PSScriptRoot\..\tools\shortcuts.ps1"
 function Get-Icons($req) {
     $r = [ordered]@{ here = [bool](Test-OwnerHere $req); asked = [bool]$NorthstarCfg['iconsAsked']; desktop = $false; start = $false; taken = $false }
     if ($r.here) { $d = Get-LinkDirs; foreach ($k in 'desktop', 'start') { $r[$k] = [bool](Get-OurLinks $d[$k] $Port); if ((Test-OurLink "$($d[$k])\$($LinkNames[0])" $Port) -eq $false) { $r.taken = $true } } }

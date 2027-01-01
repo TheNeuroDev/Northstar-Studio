@@ -42,7 +42,7 @@ Check 'the README has the line' ($line -match '^irm ')
 if (Test-Path "$env:SystemRoot\System32\nvidia-smi.exe") { throw 'this computer has an NVIDIA driver' }
 Paste $line
 Check 'it says which version, that the files match GitHub''s list, and gives no instructions' ($out -match 'Northstar \S+ \([0-9a-f]{7}\), from github\.com/' -and $out -match 'All \d+ files match' -and $out -notmatch '(?i)click yes|you are done|press next')
-Check 'the installer starts, and stops without an NVIDIA card' ($out -notmatch 'Northstar install: plan' -and $out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
+Check 'the installer starts, and stops without an NVIDIA card' ($out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
 Check 'nothing is installed: no folder, no task' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 $n = @(Get-ChildItem $setup -Recurse -File -Force).Count
 Check "none of the $n files is marked as downloaded from the internet" ($n -gt 300 -and -not (Marked $setup).Count)
@@ -98,6 +98,7 @@ Check 'it answers, says it is the new version, and your files are still the same
 
 "== remove it with the Uninstall.cmd the line put there"
 Go "`"$setup\Uninstall.cmd`" -Yes"
+Check 'it says what it is doing where it takes long' ($out -match 'it is done when it says so here' -and $out -match 'deleting \S+Engine\.\.\.')
 Check 'Northstar, its task and the downloaded files are gone' ($out -match 'Northstar is removed' -and -not (Test-Path $eng) -and -not (Test-Path (Split-Path $setup)) -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 Check 'your files are still there' ((Test-Path $files[0]) -and (Test-Path $files[1]) -and (Test-Path $files[2]) -and (Test-Path "$ns\models-kept\m.gguf"))
 

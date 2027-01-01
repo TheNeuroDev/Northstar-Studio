@@ -5,7 +5,7 @@
 $ErrorActionPreference = 'Stop'
 if ($args -contains '-Plan') { & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\install.ps1" @args; exit $LASTEXITCODE }   # changes nothing, so it needs no rights
 # One line that is written over, and gone when its work is done. (The same two are in get.ps1.)
-function Get-Bar([double]$part, [string]$text) { $n = [int][Math]::Floor(24 * [Math]::Max(0, [Math]::Min(1, $part))); return '[' + ([string][char]0x2588 * $n) + ([string][char]0x2591 * (24 - $n)) + "] $text" }
+function Get-Bar([double]$part, [string]$text) { $n = [int][Math]::Floor(24 * [Math]::Max(0.0, [Math]::Min(1.0, $part))); return '[' + ([string][char]0x2588 * $n) + ([string][char]0x2591 * (24 - $n)) + "] $text" }
 function Show-Bar([string]$t) { if ($Host.Name -ne 'ConsoleHost' -or [Console]::IsOutputRedirected) { return }; $w = [Math]::Max(20, [Math]::Min(110, [Console]::WindowWidth - 1)); if ($t.Length -gt $w) { $t = $t.Substring(0, $w) }; Write-Host ("`r" + $t.PadRight($w) + $(if (-not $t) { "`r" })) -NoNewline }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $say = Join-Path $env:TEMP "northstar-say-$([guid]::NewGuid().ToString('N').Substring(0, 8)).txt"; [IO.File]::WriteAllText($say, '')
