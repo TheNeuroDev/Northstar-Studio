@@ -42,7 +42,7 @@ const PARTS = {
   // A notification or a bookmark opens Manage, and just then there is a new version: the page is loaded once more, and it is still Manage.
   async asked() {
     await part('asked for by its address', WIDE, async t => {
-      const { p, G, ok, until } = t, mark = () => p.locator('meta[name="newer"]').count(), open = async () => { await p.goto('about:blank'); await p.goto(t.f.url + '/#manage'); await t.in(); };
+      const { p, G, ok, until } = t, mark = () => p.locator('meta[name="newer"]').count(), open = async () => { await p.goto(t.f.url + '/sw.js'); await p.goto(t.f.url + '/#manage'); await t.in(); };
       await until('the page is kept', () => p.evaluate(async () => !!navigator.serviceWorker.controller)); await p.reload(); await t.in(); await until('both of it', () => p.evaluate(async () => { const b = await caches.open('northstar-page'); return await b.match('/') && await b.match('/?inside=1'); }));
       const at = []; p.on('framenavigated', f => { if (f === p.mainFrame()) at.push(new URL(f.url()).hash); }); G.mark = '<meta name="newer">'; await open(); await until('the new version, and Manage in it', async () => { const b = p.locator('.say button', { hasText: 'Open the new version' }); if (await b.count()) await b.click({ timeout: 2000 }).catch(() => {}); return await mark() && await own(p) && /#manage$/.test(p.url()); });
       ok('and no other section on the way there', !at.some(h => h && h !== '#manage'), at);
