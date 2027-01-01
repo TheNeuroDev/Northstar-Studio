@@ -1,11 +1,13 @@
 // Northstar's frame: the top bar, the sections, and today's page inside it (/?inside=1, inside.js) for all that isn't rebuilt yet.
 // It opens once and stays, so what runs in it stays open while you switch. Map: AGENTS.md "Code map".
-import { $, UI, el, icon, button, store, over, heard, sheet, arrows, phone } from 'kit';
+import { $, UI, settings, uiNow, el, icon, button, store, over, heard, sheet, arrows, phone, motion, IN, come, word } from 'kit';
 import { live, begin, LONG } from 'live';
-import { say, offline, cover } from 'say';
+import { say, offline, cover, covers, uncover } from 'say';
 import * as activity from 'activity';
 import * as look from 'look';
 
+const Way = typeof Entrance === 'undefined' ? null : Entrance;   // space.js: how all of this comes in. Without it the page is simply there
+Way?.here(); $('#splash').classList.remove('failed');   // slow, but there
 const root = document.documentElement, frame = $('#frame'), page = $('#page');
 // The new Chat (chats.js) is a part of the frame itself: the page inside is out of sight then, and comes only when something else is asked for.
 const fresh = root.dataset.chat === 'new'; let chat = null, inChat = false, below = false, saw = false;   // below: Manage was opened over Chat, and Chat comes back after it
@@ -40,10 +42,10 @@ arrows($('#sections'), () => nav);
 // The page inside didn't come (an update that went wrong). Then the ways out are here, not behind Manage.
 let gap = null;
 function missing(is = true) {
-  if (!is) { gap?.remove(); gap = null; return; }
+  if (!is) { if (gap) uncover(gap); gap = null; return; }
   if (gap || !up) return;
   gap = cover('Northstar didn\'t open completely', 'Try it once more. If it stays like this, today\'s look still works.', button('btn main', 'Try again', () => location.reload()), button('btn', 'Back to the old look on this device', look.leave));
-  (old || page.lastElementChild).after(gap);   // under the words about a computer that doesn't answer
+  covers(gap, c => old ? old.after(c) : page.prepend(c));   // under the words about a computer that doesn't answer
 }
 
 /* ---------------- what the page inside tells ---------------- */
@@ -58,19 +60,30 @@ window.NorthstarFrame = {
   },
   // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
   hear(subject, f) { const now = () => { const v = live[subject]; if (v != null) f(v); }; now(); return live.on(kind => { if (kind === subject) now(); }); },
+  // The space and the way in are the frame's (space.js). Its parts come in together with those of the page inside.
+  entrance: Way && { ...Way, resting: false, look() {}, come(short) { api?.tell(); Way.come(short); }, color(c) { if (c) { root.dataset.accent = ''; root.style.setProperty('--accent', c); } else { delete root.dataset.accent; root.style.removeProperty('--accent'); } Way.color(c); } },
+  ui: uiNow,
   say, status: () => live.up === true && live.status, fly: activity.fly, hint: look.hint, settings: () => look.open(), ask: fresh ? url => { go('chat'); chat.picture(url); } : null,   // Studio's "Ask about this picture"
 };
 function draw() {
   const at = shows.part || shows.view, title = shows.title || NAMES[at] || 'Northstar';
   document.body.dataset.at = at; document.title = shows.title && shows.title !== NAMES[at] ? `${shows.title} · Northstar` : 'Northstar';
+  move(at);
   for (const b of nav) { if (b.dataset.go === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  $('#where').textContent = title; $('#whereSub').textContent = shows.sub || ''; $('#whereSub').hidden = !shows.sub;
-  $('#menuBtn').hidden = !shows.menu;
+  word($('#where'), title); word($('#whereSub'), shows.sub || ''); $('#whereSub').hidden = !shows.sub;
+  if ($('#menuBtn').hidden === !!shows.menu) { $('#menuBtn').hidden = !shows.menu; come($('#menuBtn'), { from: 'scale(.7)' }); }
   const more = shows.acts.length > 0 || !!shows.sub; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
   if (up && (shows.part === 'manage') !== store.get('manage', false)) store.set('manage', shows.part === 'manage');
   drawTabs(); drawActs();
   frame.classList.toggle('whole', !!shows.full);
-  if (at) look.hint(at);
+  if (at && usable) look.hint(at);
+}
+// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Manage is a window over a section and comes by itself.
+let was = '';
+function move(at) {
+  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was || fresh && (at === 'chat' || was === 'chat'); was = at; Way?.look(n(at));
+  if (flat || !up || motion() === 'off' || !old?.animate) return;
+  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
 }
 // Chat or the page inside: the one steps back, the other comes.
 function front(is) {
@@ -80,6 +93,7 @@ function front(is) {
 // The page inside, now. What needs it waits for it.
 function need(f) { if (api) return f && f(api); if (f) queue.push(() => f(api)); if (!old) { inside('studio'); setTimeout(() => { if (!api) missing(); }, 10000); } }
 const forChat = {
+  opened: new Promise(r => heard.addEventListener('open', r, { once: true })),
   tell(o) { if (!inChat) return; shows = { ...shows, ...o }; draw(); settle(); }, ready() { if (inChat) ready(); }, go: where => go(where),
   act: k => need(a => a.act(k)),
 };
@@ -90,7 +104,7 @@ function drawTabs() {
   box.hidden = !shows.tabs.length; frame.classList.toggle('has-tabs', !box.hidden);
   if (is !== tabsAre) {
     tabsAre = is; box.setAttribute('aria-label', shows.view === 'code' ? 'Views of this project' : 'What to make');
-    box.replaceChildren(...shows.tabs.map(t => { const b = button('tab', t.l, () => api.tab(t.k)); if (t.i) b.prepend(icon(t.i)); b.dataset.k = t.k; b.setAttribute('role', 'tab'); return b; }));
+    box.replaceChildren(...shows.tabs.map(t => { const b = button('tab', t.l, () => api.tab(t.k)); if (t.i) b.prepend(icon(t.i)); b.dataset.k = t.k; b.setAttribute('role', 'tab'); return b; })); come(box, { from: 'none' });
   }
   for (const b of box.children) {
     const on = b.dataset.k === shows.tab, was = b.getAttribute('aria-selected') === 'true';
@@ -102,7 +116,7 @@ arrows($('#tabs'), () => [...$('#tabs').children], true);
 let actsAre = '';
 function drawActs() {
   const is = shows.acts.map(a => a.k + a.l).join('|'); if (is === actsAre) return; actsAre = is;
-  $('#acts').replaceChildren(...shows.acts.map(a => { const b = button('ib', '', () => inChat ? chat.act(a.k, b) : api.act(a.k), a.i); b.dataset.k = a.k; b.title = a.l; b.setAttribute('aria-label', a.l); return b; }));
+  $('#acts').replaceChildren(...shows.acts.map(a => { const b = button('ib', '', () => inChat ? chat.act(a.k, b) : api.act(a.k), a.i); b.dataset.k = a.k; b.title = a.l; b.setAttribute('aria-label', a.l); return b; })); come($('#acts'), { from: 'none' });
 }
 // On a phone the title is the button for what a wide window shows beside it.
 const menu = sheet('where-menu', 'Chat', 'menu');
@@ -167,7 +181,7 @@ if (window.visualViewport) {
 
 /* ---------------- start ---------------- */
 // The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
-const keep = navigator.serviceWorker; let up = false, came = false, right = !(keep && keep.controller);
+const keep = navigator.serviceWorker; let up = false, usable = false, came = false, right = !(keep && keep.controller);
 function renew() {
   const last = store.get('renewed', 0);
   if (Date.now() - last < 20000) return void (right = true, ready());   // once is enough: a page that differs every time must not turn in circles
@@ -179,8 +193,10 @@ if (keep) {
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
-  came = true; if (up || (!right && !anyway)) return; up = true; $('#splash').classList.add('done'); draw(); heard.dispatchEvent(new Event('ready'));
-  if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const m = performance.mark('northstar-ready'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight}`); }));   // tests\measure.js
+  came = true; if (up || (!right && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
+  const m = performance.mark('northstar-ready');   // everything is in; `northstar-open`, when it can be used, is about 1.6 s later by design (main.js, tests\measure.js)
+  const inIs = () => { setTimeout(() => { usable = true; draw(); }, 1200); heard.dispatchEvent(new Event('open')); if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const o = performance.mark('northstar-open'); const s = `opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight} usable=${Math.round(o.startTime)}`; if (api) api.log(s); else queue.push(() => api.log(s)); })); };
+  if (Way) Way.ready(anyway || live.up !== true).then(inIs); else { $('#splash').classList.add('done'); inIs(); }   // plain, without the flash, when something is wrong
 }
 look.start(() => api);
 activity.start({ go, act: k => fresh ? need(a => a.act(k)) : api?.act(k), inside: () => api });
@@ -189,15 +205,21 @@ begin();
 {
   const asked = location.hash.slice(1), under = asked === 'gallery' ? 'studio' : asked;   // to the page inside the gallery is a part of Studio
   // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
-  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('ready', () => go('manage'), { once: true });
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
   if (asked === 'gallery') heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
   if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
-  if (fresh && (!asked || asked === 'chat' || !NAMES[asked]) && !UI.setup) {   // Chat first. The page inside follows once Chat stands there, so that another section opens at once.
-    inChat = true; document.body.classList.add('in-chat'); look.HINT.chat = 'Photos, files and web search are under the + beside your message.';
-    import('chat').then(m => { chat = m; return m.begin(forChat); }).catch(e => { console.error(e); inChat = false; document.body.classList.remove('in-chat'); inside(''); });
-    heard.addEventListener('ready', () => setTimeout(() => need(), 1200), { once: true });
-  } else { inside(under); if (fresh) import('chat').then(async m => { chat = m; await m.begin(forChat); m.visible(inChat); }).catch(e => console.error(e)); }
-  setTimeout(() => { ready(true); if (!api && old) missing(); }, 10000);   // whatever happens inside, the star doesn't stay
+  const first = fresh && import('chat'), late = () => { ready(true); if (!api && old) missing(); }, never = setTimeout(late, 20000);   // whatever happens, the star doesn't stay
+  if (first) first.catch(() => {});
+  settings().then(() => {
+    if (UI.installing) Way?.installs(UI.installing);
+    if (fresh && (!asked || asked === 'chat' || !NAMES[asked]) && !UI.setup) {   // Chat first. The page inside follows once Chat stands there, so that another section opens at once.
+      inChat = true; document.body.classList.add('in-chat'); look.HINT.chat = 'Photos, files and web search are under the + beside your message.';
+      if (UI.brand?.accent) window.NorthstarFrame.entrance?.color(UI.brand.accent);   // else the page inside says it
+      first.then(m => { chat = m; Way?.start('Opening your chats'); return m.begin(forChat); }).catch(e => { console.error(e); inChat = false; document.body.classList.remove('in-chat'); inside(''); });
+      heard.addEventListener('open', () => setTimeout(() => need(), 1200), { once: true });
+    } else { inside(under); if (fresh) first.then(async m => { chat = m; await m.begin(forChat); m.visible(inChat); }).catch(e => console.error(e)); }
+    clearTimeout(never); setTimeout(late, 10000);
+  });
   setTimeout(() => { right = true; if (came) ready(); }, 2500);   // a slow connection: open, and say it when there is a new one
 }
 function inside(at) {

@@ -10,7 +10,7 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 const b64 = s => Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function run(browser, name, opts) {
   const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
-  const page = await ctx.newPage(); const errs = [];
+  const page = await require('./arrive')(ctx.newPage()); const errs = [];
   page.on('pageerror', e => errs.push(`pageerror: ${e}`));
   const shot = s => page.screenshot({ path: path.join(OUT, `rename-${name}-${s}.png`) });
   await page.goto(URL, { waitUntil: 'load', timeout: 60000 });

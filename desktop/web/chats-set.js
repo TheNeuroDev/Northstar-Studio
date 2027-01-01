@@ -27,8 +27,8 @@ function number(name, note, now, lo, hi, run) {
 
 /* ---------------- the page ---------------- */
 let page = null, web = null;
-export async function open(by) {
-  if (!page) page = win('chat-settings', 'Chat settings', 'settings'); draw(); page.open(by);
+export async function open() {
+  if (!page) page = win('chat-settings', 'Chat settings', 'settings'); draw(); page.open();
   try { web = await get('/gw/search'); } catch { web = null; } const at = page.body.querySelector('[data-part="web"]'); if (at && web) { const n = webPart(); at.replaceWith(n); arrive(n, 'fade'); } notes();
 }
 function draw() {
@@ -101,12 +101,12 @@ function noteRow(n) {
 /* ---------------- the first time ---------------- */
 export function first() {
   const w = win('chat-first', 'How should Chat work for you?', 'small-sheet first'), o = { open: 'last', memory: 'off', web: !!S.set.online && S.set.web_ready !== false }; let said = false;
-  const done = manual => { said = true; w.close(); save({ ...o, first: false }); if (manual) setTimeout(() => open(null), 260); };
+  const done = manual => { said = true; w.close(); save({ ...o, first: false }); if (manual) setTimeout(() => open(), 260); };
   w.body.append(
     el('h4', null, 'When you come back, open'), pickOne('When you come back, open', [['last', 'The chat I had open last'], ['new', 'A new chat']], o.open, v => { o.open = v; }),
     turn('Memory', 'Northstar notes what you tell it about yourself, shows each note, and you can undo it.', false, v => { o.memory = v ? 'show' : 'off'; }),
     turn('Web search', S.set.web_ready === false ? 'Not on this computer yet. Chat settings say how.' : 'The model may search when a question needs it. Only the search words go out.', o.web, v => { o.web = v; }));
   if (S.set.web_ready === false) w.body.lastChild.disabled = true;
   const row = el('div', 'sheet-row ends'); row.append(button('quiet', 'Manual setup', () => done(true)), button('btn main', 'Start', () => done(false))); w.body.append(row, el('p', 'note', 'You can change all of this later in Chat settings.'));
-  w.d.addEventListener('close', () => { if (!said) save({ ...o, first: false }); w.d.remove(); }, { once: true }); w.open(null); row.lastChild.focus();
+  w.d.addEventListener('close', () => { if (!said) save({ ...o, first: false }); setTimeout(() => w.d.remove(), 600); }, { once: true }); w.open(); row.lastChild.focus();
 }

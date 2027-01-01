@@ -8,7 +8,7 @@ const times = {};
 export const time = k => times[k] || (times[k] = parseFloat(getComputedStyle(root).getPropertyValue('--t-' + k)) || 200);
 const IN = 'cubic-bezier(.16,.84,.3,1)', OUT = 'cubic-bezier(.3,.5,.7,1)', going = new WeakMap();
 // How each kind looks before it is there.
-const FAR = { menu: 'scale(.9)', window: 'scale(.94)', message: 'translateY(14px)', row: 'translateY(6px)', left: 'translateX(-28px)', up: 'translateY(28px)', fade: 'none' };
+const FAR = { menu: 'scale(.9)', window: 'scale(.86)', message: 'translateY(14px)', row: 'translateY(6px)', left: 'translateX(-28px)', up: 'translateY(28px)', fade: 'none' };
 
 // One movement per element, played forward to come and backward (faster) to leave. A second press turns it round where it is.
 function play(e, kind, on, from) {
@@ -73,22 +73,9 @@ export function rows(box, want, quiet = false) {
 }
 
 /* ---------------- windows and menus ---------------- */
-// A window of the frame (frame-kit.js) that comes from the button which called it and goes back there.
-export function win(name, title, cls = '', kind = 'window') {
-  const me = sheet(name, title, 'moves ' + cls), shutNow = me.close, openNow = me.open; let from = null, leaving = null;
-  me.open = by => {
-    from = by || null; if (leaving) leaving.back = true; if (me.d.open && !leaving) return;
-    if (!me.d.open) openNow(); me.d.classList.remove('goes'); arrive(me.d, kind, kind === 'window' ? from : null);
-  };
-  me.close = async () => {
-    if (!me.d.open || leaving) return; const l = leaving = { back: false };
-    me.d.classList.add('goes'); me.gone();   // Back and the frame count it as closed from here on
-    const f = going.get(me.d); if (!f && !still()) { play(me.d, kind, true, kind === 'window' ? out(me.d, from) : ''); going.get(me.d)?.a.finish(); }
-    await leave(me.d, kind, { keep: true }); leaving = null; me.d.classList.remove('goes'); if (!l.back) shutNow();
-  };
-  me.d.addEventListener('cancel', e => { e.preventDefault(); me.close(); });
-  return me;
-}
+// A window of the frame (frame-kit.js): from the button which called it, and back there. The list comes from its side.
+export const win = (name, title, cls = '', kind = 'window') => sheet(name, title, 'moves ' + cls, { from: FAR[kind], ms: time(kind), out: time(kind + '-out') });
+
 // A small menu beside its button. items: [{ icon, text, marks (small grey pictures, each [icon, words]), note, on (a switch: true or false), danger, run }]
 let menuNow = null;
 export function menu(by, items, { above = false, right = false } = {}) {

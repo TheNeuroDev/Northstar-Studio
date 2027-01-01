@@ -57,16 +57,19 @@ fn tip(c: &Connection, mut n: i64) -> Res<i64> {
     while let Some(next) = q.query_row([n], |r| r.get::<_, Option<i64>>(0))? { n = next; }
     Ok(n)
 }
-pub fn address(file: &str) -> String { format!("/api/v1/chat/file/{file}") }
-/// The store's file behind a mark, whichever of the three it is.
-pub fn file_of(s: &str) -> Option<&str> {
-    let r = s.strip_prefix(TEXT).or_else(|| s.strip_prefix(KEEP)).or_else(|| s.strip_prefix(MARK).and_then(|r| r.split_once(':')).map(|r| r.0))?;
-    good_file(r).then_some(r)
+pub fn address(file: String) -> String { format!("/api/v1/chat/file/{file}") }
+/// The store's file behind a mark, whichever of the three it is, with the end that says what it is. The file itself has none: its name tells nothing.
+pub fn file_of(s: &str) -> Option<String> {
+    let r = match (s.strip_prefix(TEXT), s.strip_prefix(KEEP)) { (Some(f), _) => format!("{f}.txt"), (_, Some(f)) => f.to_string(), _ => { let (f, k) = s.strip_prefix(MARK)?.split_once(':')?; format!("{f}.{}", end_of(k.strip_prefix("data:").unwrap_or_default())) } };
+    good_file(&r).then_some(r)
+}
+fn end_of(kind: &str) -> &'static str {
+    match kind.split(';').next().unwrap_or_default() { "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", "audio/wav" | "audio/x-wav" => "wav", "application/pdf" => "pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => "docx", k if k.starts_with("text/") => "txt", _ => "bin" }
 }
 /// ab/<64 letters and digits>.<end>
 pub fn good_file(f: &str) -> bool { f.split_once('/').is_some_and(|(d, n)| d.len() == 2 && n.starts_with(d) && n.split_once('.').is_some_and(|(h, e)| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=5).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()))) }
 fn marks(v: &Value, out: &mut Vec<String>) {
-    match v { Value::String(s) => if let Some(f) = file_of(s) && !out.iter().any(|o| o == f) { out.push(f.into()); }, Value::Array(a) => for x in a { marks(x, out); }, Value::Object(o) => for x in o.values() { marks(x, out); }, _ => {} }
+    match v { Value::String(s) => if let Some(f) = file_of(s) && !out.contains(&f) { out.push(f); }, Value::Array(a) => for x in a { marks(x, out); }, Value::Object(o) => for x in o.values() { marks(x, out); }, _ => {} }
 }
 /// A message as the page gets it (part-6/contract.md). Texts of files stay here, pictures are addresses.
 fn page(r: &Row, of: &[i64]) -> Value {
@@ -194,8 +197,9 @@ impl Data {
         let mut l = Vec::new();
         marks(body, &mut l);
         for f in l {
-            let bytes = if self.is_private() { 0 } else { std::fs::metadata(self.picture_file(&f)).map_or(0, |m| m.len()) };
-            t.execute("INSERT OR IGNORE INTO attachments(owner, message, hash, bytes, device, place, file) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)", (ME, n, f.get(3..67).unwrap_or_default(), bytes as i64, HERE, PLACE, &f))?;
+            let f = f.split('.').next().unwrap_or_default();
+            let bytes = if self.is_private() { 0 } else { std::fs::metadata(self.places.data.join(PLACE).join(f)).map_or(0, |m| m.len()) };
+            t.execute("INSERT OR IGNORE INTO attachments(owner, message, hash, bytes, device, place, file) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)", (ME, n, f.get(3..67).unwrap_or_default(), bytes as i64, HERE, PLACE, f))?;
         }
         Ok(n)
     }
@@ -410,9 +414,8 @@ impl Data {
     }
 
     /// Bytes as a file of the store, named after what is in them.
-    pub fn keep_bytes(&self, b: &[u8], end: &str) -> Res<String> {
-        let hash = crate::sha256_hex(b);
-        let file = format!("{}/{hash}.{end}", hash.get(..2).unwrap_or_default());
+    pub fn keep_bytes(&self, b: &[u8]) -> Res<String> {
+        let file = self.key.name(&crate::sha256_hex(b))?;
         self.keep_as(&file, b)?;
         Ok(file)
     }
@@ -420,8 +423,7 @@ impl Data {
     fn keep_address(&self, s: &str) -> Res<Option<(String, String)>> {
         let Some((kind, b)) = s.strip_prefix("data:").and_then(|s| s.split_once(";base64,")).filter(|(k, _)| k.len() < 200) else { return Ok(None) };
         let Ok(raw) = B64.decode(b) else { return Ok(None) };
-        let end = match kind.split(';').next().unwrap_or_default() { "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", "audio/wav" | "audio/x-wav" => "wav", "application/pdf" => "pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => "docx", k if k.starts_with("text/") => "txt", _ => "bin" };
-        Ok(Some((self.keep_bytes(&raw, end)?, kind.to_string())))
+        Ok(Some((self.keep_bytes(&raw)?, kind.to_string())))
     }
     /// A file that the page has read: its text, pictures of pages without any, and the file itself. It waits a day for the message that takes it.
     pub fn keep_file(&self, a: &Map<String, Value>) -> Told<(String, Map<String, Value>)> {
@@ -438,15 +440,15 @@ impl Data {
         if !pages.is_empty() {
             o.insert("pages".into(), pages.len().into());
             o.insert("chars".into(), text.chars().count().into());
-            o.insert("text".into(), if text.is_empty() { String::new() } else { format!("{TEXT}{}", self.keep_bytes(text.as_bytes(), "txt")?) }.into());
+            o.insert("text".into(), if text.is_empty() { String::new() } else { format!("{TEXT}{}", self.keep_bytes(text.as_bytes())?) }.into());
         }
         let mut scans = Map::new();
-        for (page, v) in a.get("scans").and_then(Value::as_object).into_iter().flatten() { if let (Ok(n), Some((f, _))) = (page.parse::<usize>(), self.keep_address(json::text(Some(v)))?) { scans.insert(n.to_string(), format!("{KEEP}{f}").into()); } }
+        for (page, v) in a.get("scans").and_then(Value::as_object).into_iter().flatten() { if let (Ok(n), Some((f, kind))) = (page.parse::<usize>(), self.keep_address(json::text(Some(v)))?) { scans.insert(n.to_string(), format!("{KEEP}{f}.{}", end_of(&kind)).into()); } }
         if !scans.is_empty() { o.insert("scans".into(), scans.into()); }
         let mut frames = Vec::new();
         for v in a.get("frames").and_then(Value::as_array).into_iter().flatten() { if let Some((f, kind)) = self.keep_address(json::text(Some(v)))? { frames.push(Value::String(format!("{MARK}{f}:data:{kind};base64,"))); } }
         if kind == "video" { if frames.is_empty() { return no(400, "empty", "No pictures could be taken from this video."); } o.insert("frames".into(), frames.into()); for k in ["times", "dur"] { if let Some(v) = a.get(k) { o.insert(k.into(), v.clone()); } } }
-        for k in ["sound", "original"] { if let Some((f, _)) = self.keep_address(json::text(a.get(k)))? { o.insert(k.into(), format!("{KEEP}{f}").into()); } }
+        for k in ["sound", "original"] { if let Some((f, kind)) = self.keep_address(json::text(a.get(k)))? { o.insert(k.into(), format!("{KEEP}{f}.{}", end_of(&kind)).into()); } }
         if let Some(v) = a.get("secs") { o.insert("secs".into(), v.clone()); }
         if kind == "audio" && !o.contains_key("sound") { return no(400, "empty", "There is no sound in this file."); }
         if matches!(kind, "pdf" | "word" | "text") && text.trim_matches(['\u{c}', ' ', '\n']).is_empty() && !o.contains_key("scans") { return no(400, "empty", "There is no text in this file."); }
@@ -458,12 +460,12 @@ impl Data {
     }
     pub fn prune_files(&self) -> Res<()> { self.db()?.execute("DELETE FROM files WHERE made < ?1", [now() - 86_400_000])?; Ok(()) }
     /// The text behind a mark, or the text itself. None: its file is gone.
-    pub fn text_of(&self, s: &str) -> Res<Option<String>> { match s.strip_prefix(TEXT) { Some(_) => Ok(match file_of(s) { Some(f) => self.bytes_of(f)?.map(|b| String::from_utf8_lossy(&b).into_owned()), None => None }), None => Ok(Some(unescaped(s).to_string())) } }
+    pub fn text_of(&self, s: &str) -> Res<Option<String>> { match s.strip_prefix(TEXT) { Some(_) => Ok(match file_of(s) { Some(f) => self.bytes_of(&f)?.map(|b| String::from_utf8_lossy(&b).into_owned()), None => None }), None => Ok(Some(unescaped(s).to_string())) } }
     /// What a mark stands for as a data: address, for the model.
     pub fn picture_of(&self, s: &str) -> Res<Option<String>> {
         let Some(f) = file_of(s) else { return Ok(s.starts_with("data:").then(|| s.to_string())) };
         let kind = match f.rsplit_once('.').map_or("", |e| e.1) { "png" => "image/png", "webp" => "image/webp", "gif" => "image/gif", "wav" => "audio/wav", _ => "image/jpeg" };
-        Ok(self.bytes_of(f)?.map(|b| format!("data:{kind};base64,{}", B64.encode(b))))
+        Ok(self.bytes_of(&f)?.map(|b| format!("data:{kind};base64,{}", B64.encode(b))))
     }
 }
 /// About a line around the first of the words, with each of them marked.

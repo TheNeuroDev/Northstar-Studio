@@ -282,7 +282,8 @@ async fn edit_again_and_the_branches() {
     m.does("show", json!({ "chat": "c_tree00", "n": q2, "step": 0 })).await;
     assert_eq!(texts(&m.now("c_tree00").await)[2], "another");
     assert_eq!(m.ask("POST", "/api/v1/chat/edit", json!({ "chat": "c_tree00", "ask": "a_tree00006", "n": q + 9999, "text": "x" })).await.0, 404);
-    assert_eq!(m.ask("GET", "/api/v1/chat/file/ab/../../northstar.db", Value::Null).await.0, 404);
+    assert_eq!(m.ask("GET", "/api/v1/chat/file/ab/../../northstar.db", Value::Null).await.0, 400); // the front door knows no such way
+    assert_eq!(m.ask("GET", "/api/v1/chat/file/northstar.db", Value::Null).await.0, 404);
     // As a file for any other program.
     let t = m.get("/api/v1/chat/export?chat=c_tree00").await;
     assert!(t.as_str().unwrap().contains("## You\n\na question\n") && t.as_str().unwrap().contains("## Northstar\n\nfirst"), "{t}");
@@ -509,6 +510,10 @@ async fn a_file_longer_than_the_model_can_read() {
     assert_eq!(m.done("c_file00").await["messages"][0]["files"][0]["name"], "lease.pdf");
     assert_eq!(m.ask("POST", "/api/v1/chat/send", json!({ "chat": "c_file00", "ask": "a_file00003", "text": "x", "files": ["f_nothere00"] })).await.0, 410);
     assert_eq!(m.ask("POST", "/api/v1/chat/file", json!({ "kind": "exe", "name": "x" })).await.0, 400);
+    // In the store nobody can read them, and no name says what one is.
+    let all: Vec<PathBuf> = std::fs::read_dir(m.to.join("attachments")).unwrap().flat_map(|d| std::fs::read_dir(d.unwrap().path()).unwrap()).map(|e| e.unwrap().path()).collect();
+    assert!(all.len() > 4 && all.iter().all(|p| p.extension().is_none()), "{all:?}");
+    for p in &all { let b = std::fs::read(p).unwrap(); assert!(!["boathouse", "<script>", "PNG", "%PDF"].iter().any(|w| b.windows(w.len()).any(|x| x == w.as_bytes())), "{}", p.display()); }
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn todays_page_on_another_device_takes_nothing_away() {
