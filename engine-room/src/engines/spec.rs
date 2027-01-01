@@ -177,14 +177,14 @@ fn voice(root: &Path) -> Told<Spec> {
 }
 /// Talk's hearing and its stand-in voice, on the processor. It is no engine of the card, so it runs beside any of them.
 pub fn speech(root: &Path) -> Told<Spec> { all_in(root, &["voice"])?; python(root, "speech", "Talk's speech server", "speech_server.py", "speech", "speech-server.log") }
+/// Its own Python, which is signed. Not acestep-api.exe: uv made that file on this computer, and Windows' Smart App Control blocks such a file.
 fn music(root: &Path) -> Told<Spec> {
     let folder = root.join("audio").join("ace-step");
-    let uv = root.join("tools").join("uv").join(exe("uv"));
-    if !folder.join(".venv").is_dir() || !uv.is_file() { return Err(parts::not_added("music")); }
-    let tools = root.join("tools");
-    let env = vec![("ACESTEP_API_KEY".into(), KEY.into()), ("UV_PYTHON_INSTALL_DIR".into(), shown(&tools.join("python"))), ("UV_CACHE_DIR".into(), shown(&tools.join("uv-cache"))), ("UV_OFFLINE".into(), "1".into())];
+    let exe = folder.join(".venv").join(platform::PYTHON);
+    if !exe.is_file() { return Err(parts::not_added("music")); }
+    let env = vec![("ACESTEP_API_KEY".into(), KEY.into())];
     let cfg = settings(root, "music.json")?.unwrap_or_default();
-    Ok(Spec { name: "music", title: "The music engine", exe: uv, args: ["run", "--no-sync", "acestep-api", "--host", "127.0.0.1", "--port", PORT].map(String::from).to_vec(), env, folder, log: root.join("logs").join("music-server.log"), ready: "/health", loose: true, within: Duration::from_secs(900), same: format!("music|{}", json::write(&Value::Object(cfg))), model: "ACE-Step 1.5".into() })
+    Ok(Spec { name: "music", title: "The music engine", exe, args: ["-u", "-c", "from acestep.api_server import main; main()", "--host", "127.0.0.1", "--port", PORT].map(String::from).to_vec(), env, folder, log: root.join("logs").join("music-server.log"), ready: "/health", loose: true, within: Duration::from_secs(900), same: format!("music|{}", json::write(&Value::Object(cfg))), model: "ACE-Step 1.5".into() })
 }
 
 /// A part that is still being installed can have its folder already.

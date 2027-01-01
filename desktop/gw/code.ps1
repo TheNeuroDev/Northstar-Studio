@@ -241,7 +241,7 @@ $OcWork = {
             $msg = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($method)), "$codeUrl/api$pathAndQuery")
             if ($pw) { $msg.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Basic', [Convert]::ToBase64String($utf8.GetBytes("opencode:$pw"))) }
             if ($null -ne $body) { $msg.Content = New-Object System.Net.Http.StringContent($json.Serialize($body), $utf8, 'application/json') }
-            $r = $http.SendAsync($msg).Result
+            $r = $http.SendAsync($msg).GetAwaiter().GetResult()   # not .Result: Windows PowerShell swallows its error, and "off" below needs it
             $txt = $r.Content.ReadAsStringAsync().Result
             return @{ ok = [bool]$r.IsSuccessStatusCode; data = $(if ($txt) { try { $json.DeserializeObject($txt) } catch { $null } }) }
         } catch { return @{ ok = $false; data = $null; off = $_.Exception.GetBaseException() -is [Net.Sockets.SocketException] } }   # off: nothing listens there

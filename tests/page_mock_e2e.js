@@ -146,6 +146,8 @@ async function fakeGateway(route, mode) {
       check(await page.isVisible('#notifySheet') && !(await page.isChecked('#ntOn')) && !(await page.isVisible('#ntSetup')), `${name}: phone pings open from the bell, off by default`);
       await page.evaluate(() => document.querySelector('#ntOn').click());
       check(await page.isVisible('#privSheet'), `${name}: turning pings on asks before leaving private mode`);
+      // The open sheet asks the gateway again every 5 seconds, also behind this question: a yes after that still counts.
+      await page.evaluate(() => Notify.load());
       await page.click('#privYes');
       await page.waitForFunction(() => !document.querySelector('#ntSetup').hidden, null, { timeout: 3000 }).catch(() => {});
       check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote'), `${name}: pings on, the topic shows`);
@@ -187,7 +189,7 @@ async function fakeGateway(route, mode) {
       for (let i = 0; i < 30 && AGENT.loop_reads !== 5; i++) await page.waitForTimeout(100);
       check(AGENT.loop_reads === 5, `${name}: the loop breaker's limit can be changed`);
       await page.evaluate(() => document.querySelector('#agLoop').click());
-      for (let i = 0; i < 30 && AGENT.loopguard !== false; i++) await page.waitForTimeout(100);
+      for (let i = 0; i < 30 && !(AGENT.loopguard === false && await page.isHidden('#agLoopLimits')); i++) await page.waitForTimeout(100);
       check(AGENT.loopguard === false && await page.isHidden('#agLoopLimits'), `${name}: the loop breaker can be turned off, its limits hide`);
       check(await page.isChecked('#agFresh'), `${name}: up-to-date summaries are on by default`);
       await page.evaluate(() => document.querySelector('#agFresh').click());
