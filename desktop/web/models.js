@@ -84,8 +84,13 @@ const Models = (() => {
     const OPEN = ['waiting', 'looking', 'getting', 'checking', 'finishing'], NAMES = { chat: 'Chat', code: 'Code' };
     const ACTS = { pause: ['Pause', 'Pausing…'], 'go-on': ['Go on', 'Going on…'], stop: ['Stop', 'Stopping…'], clear: ['Clear', 'Clearing…'] };
     const open = d => OPEN.includes(d.state), of = d => d.bytes ? (d.have ? `${size(d.have)} of ` : '') + size(d.bytes) : d.have ? size(d.have) + ' so far' : '';
-    const left = s => s < 60 ? 'less than a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} hours left`;
     const dot = (...bits) => bits.filter(Boolean).join(' · ');
+    // While it arrives: how long it takes first, then how much and how fast. All measured, in the megabytes of the sizes. No speed (too early), 0
+    // (nothing comes) or a size that nobody knows: it says so, no guess. How far it is, is the line that fills, so no percentage.
+    const left = s => s < 60 ? 'Under a minute left' : s < 5400 ? `${Math.round(s / 60)} min left` : s < 86400 ? `${Math.round(s / 3600)} hours left` : 'More than a day left';
+    const soon = d => d.state !== 'getting' || d.trying ? '' : d.speed === 0 ? 'Not moving right now' : !d.speed ? 'Working out the time left' : d.left != null ? left(d.left) : 'Time left not known';
+    const much = d => !d.bytes ? (d.have ? size(d.have) + ' so far' : '') : size(d.have || 0).split(' ')[1] === size(d.bytes).split(' ')[1] ? `${size(d.have).split(' ')[0]} of ${size(d.bytes)}` : of(d);
+    const facts = d => [much(d), d.speed ? size(d.speed).replace(/\.\d(?= MB)/, '') + '/s' : ''].filter(Boolean).join(', ');
     function words(d) {
       if (!d.state) return d.status === 'running' ? d.stage : d.status === 'done' ? 'Downloaded' : (d.error || d.status);
       if (d.trying && open(d)) return dot(`${d.trying.why || 'The connection dropped.'} It tries again by itself.`, of(d));
@@ -93,7 +98,7 @@ const Models = (() => {
       switch (d.state) {
         case 'waiting': return dot('Waiting for its turn', of(d));
         case 'looking': return 'Checking its size and the free space';
-        case 'getting': return dot(of(d) || 'Starting', d.speed ? size(d.speed).replace(/\.\d(?= MB)/, '') + ' a second' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
+        case 'getting': return dot(soon(d), facts(d));
         case 'checking': return 'Checking that all of it arrived whole';
         case 'finishing': return 'Setting it up';
         case 'done': return use ? `Ready for ${use}` : 'Ready';
@@ -110,7 +115,7 @@ const Models = (() => {
       function set(d) {
         const was = r.d; r.d = d;
         if (was && was.state !== d.state) { r.busy = ''; clearTimeout(r.armed); r.armed = 0; }
-        name.textContent = d.name; line.textContent = words(d); row.dataset.state = d.state || d.status;
+        name.textContent = d.name; line.textContent = words(d); if (soon(d)) line.replaceChildren(el('span', 'md-first', soon(d)), facts(d) ? ' · ' + facts(d) : ''); row.dataset.state = d.state || d.status;
         const full = d.state === 'checking' || d.state === 'finishing', p = full ? 100 : d.state ? (d.bytes ? 100 * (d.have || 0) / d.bytes : 0) : d.progress || 2;
         bar.hidden = d.state ? !(full || d.state === 'getting' || p && ['waiting', 'paused', 'failed'].includes(d.state)) : d.status !== 'running';
         fill.style.width = Math.min(100, p).toFixed(1).replace(/\.0$/, '') + '%'; bar.setAttribute('aria-valuenow', Math.round(p)); bar.setAttribute('aria-label', d.name);

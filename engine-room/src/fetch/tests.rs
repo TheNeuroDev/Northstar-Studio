@@ -393,6 +393,24 @@ async fn the_page_hears_every_change_and_the_progress() {
     let places: Vec<_> = states.iter().map(|s| order.iter().position(|o| o == s).unwrap()).collect();
     assert!(places.is_sorted() && states.contains(&"getting".to_string()) && haves.len() >= 3 && speeds > 0, "{states:?} {haves:?} {speeds}");
 }
+/// The speed is what arrived over time, and the time left is the rest of the files at that speed. Without one there is no number.
+#[test]
+fn speed_and_time_left_are_measured_or_not_told() {
+    let now = |seen: &[(u64, u64)], arrived: u64| Now { have: arrived, arrived, seen: seen.iter().map(|(ms, b)| (Instant::now().checked_sub(Duration::from_millis(*ms)).unwrap(), *b)).collect(), ..Now::default() };
+    let d = |bytes: Option<u64>, state: State| Download { n: 1, id: "d_a".into(), state, asked: 0, changed: 0, name: "A".into(), feature: "chat".into(), then: json!({}), code: String::new(), why: String::new(),
+        parts: vec![Part { bytes: Some(1_000_000_000), have: 1_000_000_000, whole: true, ..Part::default() }, Part { bytes, ..Part::default() }] };
+    let told = |bytes, state, n: &Now| { let v = show(&d(bytes, state), Some(&Now { file: 1, ..n.clone() })); (v["speed"].as_u64(), v["left"].as_u64()) };
+    // 40 MB in the last 4 seconds, after 60 MB before them: 10 MB a second, and 900 MB to go.
+    let moving = now(&[(4000, 60_000_000), (200, 98_000_000)], 100_000_000);
+    let (s, l) = told(Some(1_000_000_000), State::Getting, &moving);
+    assert!(s.is_some_and(|s| (9_500_000..=10_000_000).contains(&s)) && l.is_some_and(|l| (89..=95).contains(&l)), "{s:?} {l:?}");
+    assert!(matches!(told(None, State::Getting, &moving), (Some(_), None)), "a file whose size nobody knows: how fast, but not how long");
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[], 0)), (None, None), "nothing yet");
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[(300, 1_000_000)], 9_000_000)), (None, None), "too early to tell");
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[(9000, 1_000_000), (6000, 90_000_000)], 90_000_000)), (Some(0), None), "nothing for six seconds: that is told, and no time is made up");
+    assert_eq!(told(Some(1_000_000_000), State::Checking, &moving), (None, None));
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &Now { trying: Some(("The connection dropped.".into(), 1)), ..moving.clone() }), (None, None), "it waits to try again");
+}
 #[test]
 fn a_full_disk_is_told_from_a_broken_one() {
     let e = |n| work::disk(Path::new("a.gguf"), &std::io::Error::from_raw_os_error(n)).code;
