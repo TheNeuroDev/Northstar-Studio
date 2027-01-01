@@ -219,3 +219,6 @@
 .un-done [data-is="done"] { color: var(--text); } .un-done [data-is="done"] i { border-color: var(--ok); color: var(--ok); } .un-done [data-is="done"] svg { opacity: 1; }
 .un-done [data-is="part"] i { border-color: var(--warn); }
 @media (max-width: 640px) { .un-act .btn { width: 100%; } }
+/* Sign-in (manage-login.js) */
+.lg-field { display: grid; gap: 6px; font-weight: 600; } .lg-field input { min-height: 2.75rem; min-width: 0; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); color: var(--text); font: 400 1rem var(--sans); }
+#signin .note.bad { min-height: 1.45em; }

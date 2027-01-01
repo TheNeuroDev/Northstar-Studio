@@ -8,7 +8,7 @@ main { position: relative; z-index: 1; width: min(23rem, 100%); margin: 0 auto; 
 h1 { font-size: 1.5rem; font-weight: 680; letter-spacing: -.03em; line-height: 1.2; text-align: center; }
 #about { min-height: 1.45em; text-align: center; color: var(--muted, #a19daa); }
 #ways, #lost { transition: opacity .18s; } main:not(.ready) :is(#ways, #lost) { opacity: 0; visibility: hidden; }
-#ways, form, #help { display: grid; gap: 12px; } [hidden] { display: none !important; }
+#ways, #offer, form, #help { display: grid; gap: 12px; } [hidden] { display: none !important; }
 label { font-weight: 600; font-size: .875rem; margin-bottom: -4px; }
 .field { position: relative; display: block; }
 input:not(.unseen) { width: 100%; height: 3rem; padding: 0 14px; border: 1px solid var(--line-2, rgba(255,255,255,.13)); border-radius: 14px; background: var(--panel-2, #14141c); color: inherit; font: inherit; }

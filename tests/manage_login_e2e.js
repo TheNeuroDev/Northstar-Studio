@@ -1,6 +1,6 @@
 // Manage > Sign-in (desktop\web\manage-login.js), wide and on a phone, against the made-up computer of tests\manage_fake\login.js, with the
 // browser's own made-up security key. The program itself: engine-room\tests\login.rs. The page before you are in: tests\login_page_test.js.
-//   node tests\manage_login_e2e.js [part ...] [--shots]     parts: on keys devices files far
+//   node tests\manage_login_e2e.js [part ...] [--shots]     parts: on keys devices after files far
 const { part, wait, run, PHONE, WIDE } = require('./frame_e2e');
 const SIZES = [['wide', WIDE], ['phone', PHONE]], WORD = 'seven blue herons';
 const DEVICE = (id, more = {}) => ({ id, name: 'iPhone, Safari', where: 'Over Tailscale', how: 'password', made: Date.now() - 9e8, used: Date.now() - 864e5, this: false, ...more });
@@ -41,8 +41,15 @@ const PARTS = {
   async devices() {
     for (const [sz, dev] of SIZES) await at('devices, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted }) => {
       Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { name: 'Windows, Edge', this: true }), DEVICE('bbbb000011112222'), DEVICE('cccc000011112222', { name: 'iPad, Safari' })] }); await p.reload(); await until('all three', () => S.locator('text=iPad, Safari').isVisible()); await fits('devices');
-      await S.locator('[aria-label="Sign out iPad, Safari"]').click(); await until('one is signed out, the others stay', async () => !(await S.locator('text=iPad, Safari').count()) && await S.locator('text=iPhone, Safari').isVisible()); ok('that one', posted('device')[0].id === 'cccc000011112222');
+      await S.locator('[aria-label="Sign out iPad, Safari"]').click(); await until('one is signed out, the others stay', async () => !(await S.locator('text=iPad, Safari').count()) && await S.locator('text=iPhone, Safari').isVisible()); ok('that one', posted('device')[0].id === 'cccc000011112222'); ok('how the phone gets its own passkey', /sign in once with your password/.test(await S.innerText()));
       await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' })); await S.locator('text=Lock now').click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23manage') && L.locked === 'this');
+    });
+  },
+  async after() {
+    for (const [sz, dev] of SIZES) await at('locks by itself, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted, shot }) => {
+      Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { this: true })] }); await p.reload(); const b = m => S.locator(`[data-m="${m}"]`); await until('it starts at Never', async () => await b(0).getAttribute('aria-pressed') === 'true' && (await S.locator('[data-m]').allInnerTexts()).join() === 'Never,5 minutes,15 minutes,1 hour,4 hours');
+      await fits('the times'); await b(15).click(); await until('15 minutes, and it says what that means', async () => await b(15).getAttribute('aria-pressed') === 'true' && L.after === 15 && /Without a touch, a key or the mouse/.test(await S.innerText())); await shot('login-after');
+      await b(15).click(); await b(0).click(); await until('and back', () => L.after === 0); ok('pressing what is on asks nothing', posted('after').map(x => x.minutes).join() === '15,0', posted('after'));
     });
   },
   async files() {
