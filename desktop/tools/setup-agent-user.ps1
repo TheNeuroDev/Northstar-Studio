@@ -182,8 +182,10 @@ $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -No
 $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $AgentTask -Action $a -Settings $s -User $AgentUser -Password $pw -RunLevel Limited -Force | Out-Null
 $pw = $null; $sec = $null
-# With the fence switched off the agent runs as you, without your administrator rights (S4U: no password stored).
-Register-ScheduledTask -TaskName $AgentTaskOwner -Action $a -Settings $s -Principal (New-ScheduledTaskPrincipal -UserId $owner -LogonType S4U -RunLevel Limited) -Force | Out-Null
+# With the fence switched off the agent runs as you, without your administrator rights (S4U: no password stored). Windows
+# lets an administrator make such a task only for himself: for another account it is one that runs while they are signed in.
+$as = if ($ownerSid -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { 'S4U' } else { 'Interactive' }
+Register-ScheduledTask -TaskName $AgentTaskOwner -Action $a -Settings $s -Principal (New-ScheduledTaskPrincipal -UserId $owner -LogonType $as -RunLevel Limited) -Force | Out-Null
 Say "tasks: $AgentTask, $AgentTaskOwner"
 
 # 6. OpenCode's chats move along (copied; the old folder stays as a backup).

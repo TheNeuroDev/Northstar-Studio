@@ -8,7 +8,7 @@ const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge' });
   const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
-  const page = await ctx.newPage(); const errs = [];
+  const page = await require('./arrive')(ctx.newPage()); const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   // iOS-style outage: every open stream fails with "Load failed", and so does each new request for a while.
   await page.addInitScript(() => {
