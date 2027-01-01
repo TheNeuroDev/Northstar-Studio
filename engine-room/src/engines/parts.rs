@@ -12,7 +12,7 @@ pub enum NotIn {
     Coming(&'static str),
     Failed(String),
 }
-fn label(key: &str) -> &'static str { match key { "llm" => "Chat", "image" => "Image and video", "voice" => "Voice", "music" => "Music", _ => "Code" } }
+fn label(key: &str) -> &'static str { match key { "llm" => "Chat", "image" => "Image and video", "voice" => "Voice", "music" => "Music", "clip" => "Clip", "cad" => "3D CAD", _ => "Code" } }
 /// The parts whose programs this runs.
 pub fn of(need: &Need) -> &'static [&'static str] {
     match need { Need::Chat | Need::Code | Need::Freefall => &["llm"], Need::Talk => &["llm", "voice"], Need::Image(_) => &["image"], Need::Voice => &["voice"], Need::Music => &["music"] }
@@ -43,4 +43,15 @@ pub fn coming(root: &Path, need: &Need) -> bool { of(need).iter().any(|k| matche
 pub fn say(root: &Path, need: &Need) -> Option<(u16, Value)> {
     let keys: &[&'static str] = if *need == Need::Code { &["llm", "code"] } else { of(need) };
     Some(match missing(root, keys)? { NotIn::Coming(k) => (409, serde_json::json!({ "error": "installing", "part": k })), NotIn::Failed(t) => (503, serde_json::json!({ "error": t })) })
+}
+
+/// What is being installed right now and how far it is, for the page's first picture. The same words as the old gateway's Install-Line.
+pub fn line(root: &Path) -> Option<String> {
+    ["llm", "image", "voice", "music", "clip", "cad", "code"].iter().find_map(|k| {
+        let (v, _) = json::read(&std::fs::read(root.join("install").join(format!("{k}.json"))).ok()?)?;
+        if json::text(v.get("state")) != "running" { return None; }
+        let (text, n) = (json::text(v.get("text")), |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0));
+        let far = if n("total") > 0.0 { format!(", {}%", (100.0 * n("done") / n("total")).floor().clamp(0.0, 100.0)) } else { String::new() };
+        Some(format!("Installing {}{}{text}{far}", label(k), if text.is_empty() { "" } else { ": " }))
+    })
 }

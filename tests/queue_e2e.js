@@ -51,7 +51,7 @@ function gateway(G) {
     const ok = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${sz}: ${name}${c || got === undefined ? '' : ' -> ' + JSON.stringify(got)}`); };
     const G = { line: [], st: {}, asks: [], uses: [], did: [], lose: 0, down: false };
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: 'reduce' }); await ctx.route('**/*', gateway(G));
-    const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(String(e).slice(0, 200))); page.setDefaultTimeout(8000);
+    const page = await require('./arrive')(ctx.newPage()), errs = []; page.on('pageerror', e => errs.push(String(e).slice(0, 200))); page.setDefaultTimeout(8000);
     const until = async (f, a) => page.waitForFunction(f, a, { timeout: 9000 }).then(() => true, () => false);
     await page.goto('http://northstar.test/#studio', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200);
     const came = async f => { for (let n = 0; n < 40 && !f(); n++) await page.waitForTimeout(100); return f(); };

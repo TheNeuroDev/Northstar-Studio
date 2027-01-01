@@ -95,6 +95,8 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
         Err(e) => {
             log::line(&format!("refused {method} {path}: {}", e.why));
             if trace == platform::Trace::Tailscale { door.owner_again(Duration::from_secs(30)); } // signed in with another account since?
+            // A small body that is still on its way is taken in first: closing on it takes the answer along on Windows.
+            if h("content-length").and_then(|n| n.parse::<u64>().ok()).is_some_and(|n| n > 0 && n <= 65536) { let _ = tokio::time::timeout(Duration::from_secs(2), http_body_util::BodyExt::collect(req.into_body())).await; }
             return files::problem(e.code, &e.say);
         }
     };
