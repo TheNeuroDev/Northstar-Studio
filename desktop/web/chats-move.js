@@ -61,6 +61,20 @@ export function swap(e, put) {
   if (still() || !e.isConnected || !e.firstChild) { put(); return; }
   put(); e.animate([{ opacity: .15 }, { opacity: 1 }], { duration: time('word'), easing: 'linear' });
 }
+// What stands in a place goes while something else comes there: the old fades where it is, over the new. put() fills the place.
+export function trade(e, put) {
+  if (still() || !e.isConnected || !e.firstChild || !e.checkVisibility()) return put();
+  const g = e.cloneNode(false), o = e.offsetParent, at = o && { left: e.offsetLeft, top: e.offsetTop, width: e.offsetWidth, height: e.offsetHeight }; if (!at) return put();
+  g.removeAttribute('id'); g.removeAttribute('role'); g.setAttribute('aria-hidden', 'true'); g.classList.add('ghost'); g.append(...e.childNodes); put();
+  Object.assign(g.style, { position: 'absolute', margin: 0, gridArea: 'auto', alignSelf: 'start', justifySelf: 'start', ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, v + 'px'])) }); e.after(g); g.dataset.goes = 1;
+  leave(g, 'fade'); arrive(e, 'fade');
+}
+// The same for two that take turns in one place.
+export function instead(a, b) {
+  if (still() || !a.checkVisibility()) { a.hidden = true; b.hidden = false; return; }
+  const now = { left: a.offsetLeft, top: a.offsetTop, width: a.offsetWidth }; b.style.cssText = ''; b.hidden = false; a.style.cssText = `position:absolute;left:${now.left}px;top:${now.top}px;width:${now.width}px`;
+  leave(a, 'fade', { keep: true }).then(gone => { if (gone) { a.hidden = true; a.style.cssText = ''; } }); arrive(b, 'fade');
+}
 export function word(e, text) { if (e.textContent === text) return; const was = e.textContent; swap(e, () => { e.textContent = text; }); if (!was) arrive(e, 'fade'); }
 // Rows that change places glide there; new ones open their room, those that are gone close it.
 export function rows(box, want, quiet = false) {
@@ -84,7 +98,7 @@ export function menu(by, items, { above = false, right = false } = {}) {
   const close = async (focus = false) => { if (menuNow !== me) return; menuNow = null; by.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', off, true); removeEventListener('resize', close); if (focus) by.focus(); await leave(m, 'menu'); };
   const off = e => { if (!m.contains(e.target) && !by.contains(e.target)) close(); };
   const me = menuNow = { by, close, m };
-  const l = items.filter(Boolean).map(i => {
+  const can = () => l.filter(b => !b.disabled), l = items.filter(Boolean).map(i => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'menu-row' + (i.danger ? ' danger' : ''); b.setAttribute('role', i.on == null ? 'menuitem' : 'menuitemcheckbox'); if (i.on != null) b.setAttribute('aria-checked', i.on);
     if (i.icon) b.append(i.icon); const t = document.createElement('span'); t.textContent = i.text; b.append(t);
     for (const [d, words] of i.marks || []) { const s = icon(d); s.classList.add('mark'); s.removeAttribute('aria-hidden'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', words); const w = document.createElementNS('http://www.w3.org/2000/svg', 'title'); w.textContent = words; s.prepend(w); t.append(s); }
@@ -98,8 +112,8 @@ export function menu(by, items, { above = false, right = false } = {}) {
   m.style.transformOrigin = `${Math.round(r.left + r.width / 2 - x)}px ${up ? '100%' : '0'}`;
   by.setAttribute('aria-expanded', 'true'); arrive(m, 'menu'); addEventListener('pointerdown', off, true); addEventListener('resize', close);
   m.addEventListener('keydown', e => {
-    const at = l.indexOf(document.activeElement), to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: l.length - 1 }[e.key];
-    if (to != null) { e.preventDefault(); l[(to + l.length) % l.length].focus(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } else if (e.key === 'Tab') close();
+    const on = can(), at = on.indexOf(document.activeElement), to = { ArrowDown: at + 1, ArrowUp: at < 0 ? on.length - 1 : at - 1, Home: 0, End: on.length - 1 }[e.key];
+    if (to != null) { e.preventDefault(); on[(to + on.length) % on.length]?.focus(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } else if (e.key === 'Tab') close();
   });
-  l[0].focus({ preventScroll: true }); return me;
+  (can()[0] || m).focus({ preventScroll: true }); return me;
 }

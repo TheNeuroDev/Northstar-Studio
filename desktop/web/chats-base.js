@@ -1,6 +1,6 @@
 // Chat: what all its parts share: which chat is open and what is known of it, the way to the computer, the drawn icons. It imports none of
 // the parts, so that each of them can use it from its first line. Map: AGENTS.md "Code map".
-import { button, get, store } from 'kit';
+import { button, el, get, store } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
 
@@ -21,9 +21,14 @@ export const I = {
 export const sign = (name, d, run, cls = 'ib') => { const b = button(cls, '', run, d); b.title = name; b.setAttribute('aria-label', name); return b; };
 
 // What is open. at: place of all[0] on the branch that shows. all: the numbers of the loaded messages, in order. of: number -> message.
-export const S = { id: '', win: null, at: 0, all: [], of: new Map(), set: store.get('chats.set', { web: false, think: false, model: {}, memory: 'off', open: 'last' }), sending: [], loaded: false };
+export const S = { id: '', win: null, at: 0, all: [], of: new Map(), set: store.get('chats.set', { web: false, think: false, model: {}, memory: 'off', open: 'last' }), sending: [], loaded: false, ended: new Set() };   // sending: what isn't in the store yet, of every chat. ended: private chats that are gone for good
 // A private chat: your computer has it only in its memory, and it is gone when you leave it.
 export const isPrivate = (id = S.id) => id.startsWith('p_');
 // This browser keeps of the settings only what it needs to draw the first picture, and nothing that you wrote.
 export const keepSet = () => store.set('chats.set', (({ open, web, web_ready, think, voice, frames, sound_secs, model }) => ({ open, web, web_ready, think, voice, frames, sound_secs, model }))(S.set));
+// Opened by plain http from another device, a browser has no clipboard to write to. Then the old way: words that are marked can be copied.
+export async function copyText(text, at = document.activeElement) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const t = el('textarea'); t.value = text; t.setAttribute('aria-hidden', 'true'); t.style.cssText = 'position:fixed;opacity:0'; (at && at.closest('dialog') || document.body).append(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} t.remove(); if (at) at.focus({ preventScroll: true }); return ok;
+}
 export const trouble = (e, what = 'That didn\'t work. Nothing was changed.') => say(e.status ? e.message : live.up === false ? 'Your computer doesn\'t answer. Nothing was changed.' : what, { kind: 'error', details: e.status ? `HTTP ${e.status}: ${e.message}` : e.message });

@@ -85,7 +85,7 @@ impl Data {
         let (live, trash) = (self.places.chats.join(format!("{id}.json")), self.places.chats.join(".trash").join(format!("{id}.json")));
         let (name, gone_name) = (format!("chats/{id}"), format!("chats/{id} deleted"));
         let (gone, ours): (Option<i64>, bool) = { let c = self.db()?; (c.query_row("SELECT d.at FROM deleted d JOIN chats c ON c.n = d.item WHERE d.kind = 'chats' AND c.owner = ?1 AND c.id = ?2", (ME, id), |r| r.get(0)).optional()?, c.query_row("SELECT 1 FROM old_files WHERE name = ?1", [&gone_name], |_| Ok(())).optional()?.is_some()) };
-        let Some((v, _)) = self.chat(id, true)? else { // gone for good
+        let Some((v, _)) = self.chat_for_file(id)? else { // gone for good
             if ours && trash.exists() { at(&trash, std::fs::remove_file(&trash))?; }
             self.db()?.execute("DELETE FROM old_files WHERE name = ?1", [&gone_name])?;
             return Ok(Vec::new());

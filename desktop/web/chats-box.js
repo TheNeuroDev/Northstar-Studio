@@ -2,9 +2,9 @@
 // microphone, Send or Stop. What you wrote and added stays with its chat, also when you leave it. Map: AGENTS.md "Code map".
 import { el, icon, button, get } from 'kit';
 import { say } from 'say';
-import { arrive, leave, open, shut, swap, menu, win } from 'chat-move';
-import { API, I, S, ask, isPrivate, sign, trouble } from 'chat-base';
-import { send, change, writingNow, models, pick, fileCard, settings } from 'chat';
+import { arrive, leave, open, shut, swap, trade, menu, win } from 'chat-move';
+import { API, I, S, ask, isPrivate, made, sign, trouble } from 'chat-base';
+import { send, change, toStop, writingNow, models, pick, fileCard, settings } from 'chat';
 import * as talk from 'chat-talk';
 
 const MOST = 10, touch = matchMedia('(hover: none)');
@@ -15,17 +15,17 @@ for (const [k, d] of [['mic', '<rect x="9" y="3.5" width="6" height="11" rx="3"/
 for (const f of [pictures, files]) { f.type = 'file'; f.multiple = true; f.hidden = true; f.onchange = () => { take_(f.files); f.value = ''; }; } pictures.accept = 'image/*'; pictures.setAttribute('aria-label', 'Photos'); files.setAttribute('aria-label', 'Files');
 cards.hidden = editing.hidden = true; box.append(plus, chips, input, go); node.append(cards, editing, box, pictures, files);
 
-let D = null, edits = null, hearing = '', busy = false;   // D: the draft of the chat that is open. edits: the message being changed, with the draft that waits behind it
-const drafts = new Map(), blank = () => ({ text: '', add: [], web: null, think: null });
+let D = null, hearing = '';   // D: the draft of the chat that is open. In it, edit: the message being changed there, with what waits behind it. busy: it goes out as soon as its files are read
+const drafts = new Map(), blank = () => ({ text: '', add: [], web: null, think: null, edit: null, busy: false });
 const caps = () => ({ vision: S.set.model.vision, audio: S.set.model.audio, frames: S.set.frames || 8, soundSecs: S.set.sound_secs || 120 });
 const on = k => D[k] ?? (S.win ? S.win[k] : S.set[k]) ?? false, web = () => on('web') && S.set.web_ready !== false;
 
 /* ---------------- each chat keeps its own ---------------- */
 // Your computer has it, so that no words of yours lie in this browser; a page that stays open also has its pictures.
 const told = new Map(), fly = new Map();   // chat -> what your computer has of it, and what is on its way there
-function tell(id, text, files) { const is = JSON.stringify([text, files]); if (isPrivate(id) || (told.get(id) || '["",[]]') === is) return; told.set(id, is); const f = fetch(API + 'draft', { method: 'POST', keepalive: is.length < 60000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat: id === 'new' ? '' : id, text, files }) }).then(r => { if (!r.ok) told.delete(id); }, () => told.delete(id)).finally(() => { if (fly.get(id) === f) fly.delete(id); }); fly.set(id, f); }
+function tell(id, text, files) { const is = JSON.stringify([text, files]); if (isPrivate(id) || (told.get(id) || '["",[]]') === is) return; told.set(id, is); if (id === 'new') S.set.draft = null; const f = fetch(API + 'draft', { method: 'POST', keepalive: is.length < 60000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat: id === 'new' ? '' : id, text, files }) }).then(r => { if (!r.ok) told.delete(id); }, () => told.delete(id)).finally(() => { if (fly.get(id) === f) fly.delete(id); }); fly.set(id, f); }
 // It had one: into the empty box, unless you have begun anew here.
-export function given(o) { const id = S.id || 'new', f = o.files || []; if (told.has(id) || edits || !D || D.text || input.value || D.add.length) return; told.set(id, JSON.stringify([o.text || '', f])); D.text = input.value = o.text || ''; D.add = f.map(a => ({ ...a, kept: true })); deal(D.add); size(true); stand(); }
+export function given(o) { const id = S.id || 'new', f = o.files || []; if (told.has(id) || !D || D.edit || D.text || input.value || D.add.length) return; told.set(id, JSON.stringify([o.text || '', f])); D.text = input.value = o.text || ''; D.add = f.map(a => ({ ...a, kept: true })); deal(D.add); size(true); stand(); }
 export const forget = id => { drafts.delete(id); };
 // The cards of another chat come as its conversation does.
 function deal(l) {
@@ -34,14 +34,14 @@ function deal(l) {
   cards.replaceChildren(...c); cards.hidden = false; was ? arrive(cards, 'fade') : open(cards);
 }
 export function keep() {
-  if (!D || edits) { if (edits) stopEdit(); } if (!D) return; D.text = input.value; const id = S.id || 'new', f = D.add.filter(a => a.id).map(({ kind, name, id, pages, parts }) => ({ kind, name, id, pages, parts }));
+  if (!D) return; (D.edit || D).text = input.value; const id = S.id || 'new', f = D.add.filter(a => a.id).map(({ kind, name, id, pages, parts }) => ({ kind, name, id, pages, parts }));
   drafts.set(id, D); tell(id, D.text, f);
 }
 export function take() {
-  const id = S.id || 'new'; D = drafts.get(id) || blank(); drafts.set(id, D); input.value = D.text; deal(D.add); size(true); stand();
+  const id = S.id || 'new'; D = drafts.get(id) || blank(); drafts.set(id, D); input.value = (D.edit || D).text; deal(now()); drawEdit(); size(true); stand();
 }
-let soon = 0; const later = () => { clearTimeout(soon); soon = setTimeout(() => { if (!edits) keep(); }, 800); };
-addEventListener('pagehide', () => { if (!edits) keep(); });
+let soon = 0; const later = () => { clearTimeout(soon); soon = setTimeout(keep, 800); };
+addEventListener('pagehide', keep);
 export const focus = quiet => { if (!quiet || !touch.matches) input.focus({ preventScroll: true }); };
 export function put(o) { input.value = [o.text, input.value].filter(Boolean).join('\n'); for (const u of o.images || []) attach({ kind: 'image', url: u, name: 'Picture' }); for (const f of o.show || []) if (f.id) attach(f); size(); stand(); focus(); }
 
@@ -51,11 +51,11 @@ function size(quiet) {
   input.style.transition = 'none'; input.style.height = 'auto'; const h = Math.min(input.scrollHeight, parseFloat(getComputedStyle(input).maxHeight) || 180); if (h === high || !h) { input.style.height = high ? high + 'px' : ''; return; }
   if (!quiet && high) { input.style.height = high + 'px'; void input.offsetHeight; } input.style.transition = quiet ? 'none' : ''; input.style.height = h + 'px'; high = h;
 }
-const full = () => !!(input.value.trim() || (edits ? edits.add : D.add).length);
+const full = () => !!(input.value.trim() || now().length);
 export function stand() {
-  if (!D) return; const is = hearing ? 'stop' : full() ? 'send' : writingNow() && !edits ? 'stop' : S.set.voice && navigator.mediaDevices ? 'mic' : 'send';
-  go.dataset.is = is; go.disabled = is === 'send' && !full() || busy || hearing === 'writes';
-  const name = hearing === 'writes' ? 'Writing down what you said' : { mic: 'Speak instead of typing', send: edits ? 'Send the changed message' : 'Send', stop: hearing ? 'Stop and write it down' : 'Stop the answer' }[is]; go.setAttribute('aria-label', name); go.title = name; box.classList.toggle('hears', !!hearing);
+  if (!D) return; const is = hearing ? 'stop' : full() ? 'send' : writingNow() && !D.edit ? 'stop' : S.set.voice && navigator.mediaDevices ? 'mic' : 'send';
+  go.dataset.is = is; go.disabled = is === 'send' && !full() || D.busy || hearing === 'writes'; input.readOnly = D.busy;
+  const name = hearing === 'writes' ? 'Writing down what you said' : { mic: 'Speak instead of typing', send: D.edit ? 'Send the changed message' : 'Send', stop: hearing ? 'Stop and write it down' : 'Stop the answer' }[is]; go.setAttribute('aria-label', name); go.title = name; box.classList.toggle('hears', !!hearing);
   input.placeholder = hearing === 'listens' ? 'Listening' : hearing === 'writes' ? 'Writing it down' : 'Message Northstar';
   chip('web', web(), 'Web search', I.globe); chip('think', on('think'), 'Think longer', I.think);
 }
@@ -65,9 +65,9 @@ function chip(k, is, name, d) {
 }
 async function turn(k, is) { D[k] = is; stand(); if (S.id && S.win) try { await ask('set', { chat: S.id, [k]: is }); if (S.win) S.win[k] = is; D[k] = null; } catch (e) { D[k] = !is; stand(); trouble(e); } }   // one that hasn't begun takes it along with its first message
 input.addEventListener('input', () => { size(); stand(); later(); });
-input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); if (full()) submit(); } if (e.key === 'Escape' && edits) { e.preventDefault(); stopEdit(); } });
+input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); if (full()) submit(); } if (e.key === 'Escape' && D.edit) { e.preventDefault(); stopEdit(); } });
 node.onsubmit = e => { e.preventDefault(); const is = go.dataset.is; if (hearing) return talk.dictate(); if (is === 'mic') return talk.dictate(t => { const a = input.selectionStart ?? input.value.length, was = input.value; input.value = was.slice(0, a) + (a && !/\s$/.test(was.slice(0, a)) ? ' ' : '') + t + was.slice(input.selectionEnd ?? a); D.spoke = true; size(); stand(); later(); focus(); }, h => { hearing = h; stand(); }); if (is === 'stop') return stopIt(); submit(); };
-async function stopIt() { go.classList.add('asked'); try { await ask('stop', { chat: S.id }); } catch (e) { trouble(e); } go.classList.remove('asked'); }
+async function stopIt() { go.classList.add('asked'); try { await ask('stop', { chat: S.id, n: toStop() }); } catch (e) { trouble(e); } go.classList.remove('asked'); }
 
 /* ---------------- + ---------------- */
 function add() {
@@ -81,11 +81,11 @@ function add() {
 const reader = () => import('chat-files');
 
 /* ---------------- photos and files ---------------- */
-const now = () => (edits ? edits.add : D.add);
+const now = (d = D) => (d.edit || d).add;
 // They have left. One that was added meanwhile stays.
 function rest() { const l = now(); for (const c of [...cards.children]) if (!l.some(a => a.node === c)) c.remove(); cards.hidden = !l.length; }
-function attach(a) { const l = now(); l.push(a); const c = card(a); if (cards.hidden) { cards.replaceChildren(c); cards.hidden = false; open(cards); } else { cards.append(c); arrive(c, 'menu'); } stand(); if (!edits) later(); return a; }
-function off(a) { const l = now(), i = l.indexOf(a); if (i < 0) return; l.splice(i, 1); const c = a.node; if (!l.length) shut(cards, 'row', { keep: true }).then(rest); else if (c) leave(c, 'menu'); stand(); if (!edits) later(); }
+function attach(a, l = now()) { l.push(a); const c = card(a); if (l !== now()) return a; if (cards.hidden) { cards.replaceChildren(c); cards.hidden = false; open(cards); } else { cards.append(c); arrive(c, 'menu'); } stand(); later(); return a; }
+function off(a, l = now()) { const i = l.indexOf(a); if (i < 0) return; l.splice(i, 1); const c = a.node; if (l !== now()) return; if (!l.length) shut(cards, 'row', { keep: true }).then(rest); else if (c) leave(c, 'menu'); stand(); later(); }
 function card(a) {
   const x = sign(`Take ${a.name || 'it'} out`, I.x, () => off(a), 'mini off'); let c;
   if (a.kind === 'image') { c = el('div', 'pic-card'); if (a.url) { const i = el('img'); i.src = a.url; i.alt = a.name || 'A picture'; c.append(i); } c.append(x); } else c = fileCard({ ...a, open: null }, x);
@@ -97,71 +97,84 @@ async function take_(list) {
   for (const f of l.slice(0, Math.max(0, MOST - now().length))) one(f);
 }
 export function picture(b) { take_([new File([b], 'picture.' + ((b.type.split('/')[1] || 'png').split('+')[0]), { type: b.type || 'image/png' })]); if (!input.value) { input.value = 'Describe this picture, then suggest three ways to make it better.'; size(); } stand(); focus(); }
+// It belongs to the chat that is open now, whatever is open when it has been read. A file of a private chat that has ended meanwhile goes nowhere.
 async function one(f) {
-  let R; try { R = await reader(); } catch (e) { return trouble(e, 'The file could not be read.'); } const kind = R.kindOf(f), where = D, ed = edits;
+  const chat = S.id, l = now(), ended = () => S.ended.has(chat); let R; try { R = await reader(); } catch (e) { return trouble(e, 'The file could not be read.'); } const kind = R.kindOf(f);
   if ((kind === 'image' || kind === 'video') && S.set.model.vision === false) { if (!await canSee()) return; }
-  const a = attach({ kind: kind || 'text', name: f.name, reads: true }), gone = () => !(ed ? ed.add : where.add).includes(a);
+  if (ended()) return; const a = attach({ kind: kind || 'text', name: f.name, reads: true }, l), gone = () => !l.includes(a) || ended();
   a.done = (async () => {
     try {
       const o = await R.read(f, caps()); if (gone()) return;
       if (o.kind === 'image') { Object.assign(a, o, { reads: false }); redraw(a); return; }
-      const { left, note, ...body } = o, r = await get(API + 'file', { body: isPrivate() ? { ...body, chat: S.id } : body, ms: 180000 }); Object.assign(a, { kind: o.kind, name: o.name, pages: o.pages && o.pages.length, times: o.times, id: r.id, reads: false }); redraw(a); if (o.note) say(o.note, { kind: 'info' });
-      if (r.fits === false && !gone()) await tooLong(a, r);
-    } catch (e) { if (!gone()) { off(a); say(e.status || e.plain ? e.message : `${f.name} could not be read.`, { kind: 'error', details: e.stack || e.message }); } }
-  })().finally(() => { a.done = null; if (!edits) later(); });
+      const { left, note, ...body } = o, r = await get(API + 'file', { body: isPrivate(chat) ? { ...body, chat } : body, ms: 180000 }); Object.assign(a, { kind: o.kind, name: o.name, pages: o.pages && o.pages.length, times: o.times, id: r.id, reads: false }); redraw(a); if (o.note) say(o.note, { kind: 'info' });
+      if (r.fits === false && !gone()) { if (l === now()) await tooLong(a, r, l); else a.parts = true; }   // not over another chat: then the parts that fit
+    } catch (e) { if (!gone()) { off(a, l); say(e.status || e.plain ? e.message : `${f.name} could not be read.`, { kind: 'error', details: e.stack || e.message }); } }
+  })().finally(() => { a.done = null; if (l === now()) later(); });
 }
-node.addEventListener('paste', e => { const f = [...((e.clipboardData && e.clipboardData.files) || [])]; if (f.length) { e.preventDefault(); take_(f); } });
+// Cells of a table come as words and as a picture of them: the words count. A picture that was copied has no words, and a file has its own name.
+node.addEventListener('paste', e => { const c = e.clipboardData, f = [...((c && c.files) || [])]; if (!f.length || c.getData('text/plain').trim() && f.every(x => /^image\/\w+$/.test(x.type) && /^image\.\w+$/.test(x.name))) return; e.preventDefault(); take_(f); });
 export function begin() {
   const page = document.querySelector('#chat'), drop = el('div', 'drop'); drop.append(icon(I.file), el('p', null, 'Drop it here to add it to your message')); drop.hidden = true; page.append(drop); let over = 0;
   const has = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files'), end = () => { over = 0; leave(drop, 'fade', { keep: true }).then(() => { if (!over) drop.hidden = true; }); };
-  page.addEventListener('dragenter', e => { if (!has(e)) return; e.preventDefault(); if (!over++) { drop.hidden = false; arrive(drop, 'fade'); } }); page.addEventListener('dragover', e => { if (has(e)) e.preventDefault(); });
-  page.addEventListener('dragleave', e => { if (has(e) && !--over) end(); }); page.addEventListener('drop', e => { if (!has(e)) return; e.preventDefault(); end(); take_(e.dataTransfer.files); });
+  // Anywhere on the page, the bar too: a file that is let go beside the chat would open in this tab, and Northstar would be gone.
+  const at = document, takes = () => !page.inert && !document.querySelector('dialog[open]');
+  at.addEventListener('dragenter', e => { if (!has(e)) return; e.preventDefault(); if (!over++ && takes()) { drop.hidden = false; arrive(drop, 'fade'); } }); at.addEventListener('dragover', e => { if (!has(e)) return; e.preventDefault(); if (!takes()) e.dataTransfer.dropEffect = 'none'; });
+  at.addEventListener('dragleave', e => { if (has(e) && --over <= 0) end(); }); at.addEventListener('drop', e => { if (!has(e)) return; e.preventDefault(); end(); if (takes()) take_(e.dataTransfer.files); });
 }
 // A picture, and the model has no eyes. What you wrote stays.
-let eyes = null;
-async function canSee() {
+// Asked once, however many pictures come at the same time.
+let eyes = null, asks = null;
+const canSee = () => asks = asks || askEyes().finally(() => { asks = null; });
+async function askEyes() {
   if (!eyes) { eyes = win('chat-eyes', 'This model can\'t see pictures', 'small-sheet'); } let l = []; try { l = (await models()).models.filter(m => m.sees && m.ready); } catch {}
   return new Promise(done => {
     let is = false; const row = el('div', 'sheet-row'), no = button('btn', 'Cancel', () => eyes.close()), first = l[0];
     const yes = button('btn main', first ? `Use ${first.name}` : 'Find a model that can', async () => { if (!first) { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); return; } is = true; eyes.close(); });
     eyes.body.replaceChildren(el('p', null, first ? `${first.name} is on this computer and can. The change takes a moment, and what you wrote stays.` : 'What you wrote stays. There is no model on this computer yet that can see pictures.'));
     if (l.length > 1) { const s = el('div', 'others'); s.append(...l.slice(1, 4).map(m => button('row', m.name, async () => { is = m; eyes.close(); }))); eyes.body.append(s); } row.append(no, yes); eyes.body.append(row); if (first) eyes.body.append(button('quiet', 'Find another model that can', () => { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); }));
-    eyes.d.addEventListener('close', async () => { if (is) { await pick(is === true ? first : is); S.set.model.vision = true; } done(!!is); }, { once: true }); eyes.open(); yes.focus();
+    eyes.d.addEventListener('close', async () => { if (is) { is = await pick(is === true ? first : is); if (is) S.set.model.vision = true; } done(!!is); }, { once: true }); eyes.open(); yes.focus();
   });
 }
-// More text than the model keeps in mind.
-let long = null;
-function tooLong(a, r) {
-  if (!long) long = win('chat-long', '', 'small-sheet');
+// More text than the model keeps in mind. One question for all that wait for an answer.
+let long = null, longs = [];
+function tooLong(a, r, l) {
+  if (!long) { long = win('chat-long', '', 'small-sheet'); long.d.addEventListener('close', () => { const q = longs; longs = []; for (const x of q) { if (!long.is) off(x.a, x.l); else if (long.is === 'parts') x.a.parts = true; x.done(); } }); }
   return new Promise(done => {
-    let is = false; long.title.textContent = 'This file is longer than the model can keep in mind'; const row = el('div', 'sheet-row stack');
-    row.append(button('btn main', 'Use the parts that fit my question', () => { is = true; a.parts = true; long.close(); }));
-    if (r.longer) row.append(button('btn', 'Use a longer context', async () => { is = true; long.close(); try { await ask('longer', { ctx: r.longer.ctx }, 60000); say('The model is loaded anew with a longer context. Your message goes out when it is ready.', { kind: 'info' }); settings(); } catch (e) { a.parts = true; trouble(e, 'The context was not changed. The parts that fit are used instead.'); } }));
-    row.append(button('btn quiet-btn', 'Leave the file out', () => long.close()));
-    long.body.replaceChildren(el('p', null, `${a.name}${a.pages > 1 ? ` has ${a.pages} pages` : ''}. For each question Northstar can pick the parts that fit it, and the answer names the pages.${r.longer ? ' A longer context takes in more at once, and uses more graphics memory.' : ''}`), row);
-    long.d.addEventListener('close', () => { if (!is) off(a); done(); }, { once: true }); long.open(); row.firstChild.focus();
+    longs.push({ a, r, l, done }); const many = longs.length > 1, more = longs.map(x => x.r.longer).filter(Boolean).sort((a, b) => b.ctx - a.ctx)[0];
+    const names = longs.map(x => x.a.name), all = names.length < 2 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1); long.title.textContent = `${many ? 'These files are' : 'This file is'} longer than the model can keep in mind`; const row = el('div', 'sheet-row stack');
+    row.append(button('btn main', 'Use the parts that fit my question', () => { long.is = 'parts'; long.close(); }));
+    if (more) row.append(button('btn', 'Use a longer context', async () => { const l = longs.map(x => x.a); long.is = 'longer'; long.close(); try { await ask('longer', { ctx: more.ctx }, 60000); say('The model is loaded anew with a longer context. Your message goes out when it is ready.', { kind: 'info' }); settings(); } catch (e) { for (const a of l) a.parts = true; trouble(e, 'The context was not changed. The parts that fit are used instead.'); } }));
+    row.append(button('btn quiet-btn', many ? 'Leave the files out' : 'Leave the file out', () => long.close()));
+    const put = () => long.body.replaceChildren(el('p', null, `${all}${!many && a.pages > 1 ? ` has ${a.pages} pages` : ''}. For each question Northstar can pick the parts that fit it, and the answer names the pages.${more ? ' A longer context takes in more at once, and uses more graphics memory.' : ''}`), row);
+    if (long.d.open) trade(long.body, put); else { long.is = ''; put(); long.open(); } row.firstChild.focus();
   });
 }
 
 /* ---------------- a message once more, changed ---------------- */
 export function edit(m) {
-  if (edits) stopEdit(); D.text = input.value; edits = { m, add: [...(m.images || []).map(u => ({ kind: 'image', url: u, old: u, name: 'Picture' })), ...(m.files || []).map((f, i) => ({ ...f, old: i }))] };
-  input.value = m.text || ''; deal(edits.add); editing.replaceChildren(icon(I.pen), el('span', null, 'You change an earlier message. The old one stays as another version.'), sign('Leave it as it was', I.x, () => stopEdit(), 'mini')); editing.hidden = false; open(editing); size(); stand(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  if (D.busy) return; if (D.edit) stopEdit(); D.text = input.value; D.edit = { m, text: m.text || '', add: [...(m.images || []).map(u => ({ kind: 'image', url: u, old: u, name: 'Picture' })), ...(m.files || []).map((f, i) => ({ ...f, old: i }))] };
+  input.value = D.edit.text; deal(now()); drawEdit(); size(); stand(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
 }
-function stopEdit() { if (!edits) return; edits = null; shut(editing, 'row', { keep: true }).then(() => { if (edits) editing.hidden = false; }); input.value = D.text; deal(D.add); size(); stand(); }
+function drawEdit() {
+  const is = !!D.edit; if (is && (editing.hidden || editing.inert)) { editing.replaceChildren(icon(I.pen), el('span', null, 'You change an earlier message. The old one stays as another version.'), sign('Leave it as it was', I.x, () => stopEdit(), 'mini')); editing.inert = false; editing.hidden = false; open(editing); }
+  if (!is && !editing.hidden) shut(editing, 'row', { keep: true }).then(() => { if (D.edit) editing.hidden = false; });
+}
+function stopEdit() { if (!D.edit || D.busy) return; D.edit = null; input.value = D.text; drawEdit(); deal(D.add); size(); stand(); }
 
 /* ---------------- away with it ---------------- */
+// What is there at the press goes out, into the chat where it was pressed, also when another one is open by the time its files are read.
 async function submit() {
-  if (busy || !full()) return; const l = now(), reads = l.filter(a => a.done);
-  if (reads.length) { busy = true; stand(); say(`It goes out as soon as ${reads.length > 1 ? 'your files are' : reads[0].name + ' is'} read.`, { kind: 'info' }); await Promise.all(reads.map(a => a.done)); busy = false; stand(); if (!full()) return; }
-  const text = input.value.trim(), o = { text, images: now().filter(a => a.kind === 'image' && a.old == null).map(a => a.url), files: now().filter(a => a.id && a.old == null).map(a => a.id), web: web(), think: on('think'), parts: now().some(a => a.parts) };
-  if (edits) {
-    const e = edits; o.kept = e.add.filter(a => a.old != null).map(a => a.old); busy = true; stand();
-    try { await change(e.m, o); edits = null; stopEditDone(); } catch (x) { trouble(x, 'The changed message was not sent. It is still in the box.'); } busy = false; stand(); return;
+  if (!D || D.busy || !full()) return; const d = D, e = d.edit, l = now(), took = [...l], chat = S.id, text = input.value.trim(), how = { web: web(), think: on('think') }, after = S.loaded && S.all.at(-1) || undefined, reads = took.filter(a => a.done), here = () => D === d;
+  if (reads.length) { d.busy = true; keep(); stand(); say(`It goes out as soon as ${reads.length > 1 ? 'your files are' : reads[0].name + ' is'} read.`, { kind: 'info' }); await Promise.all(reads.map(a => a.done)); d.busy = false; stand(); }
+  const mine = took.filter(a => l.includes(a)), fresh = mine.filter(a => a.old == null); if (S.ended.has(chat) || !text && !mine.length) return;
+  const o = { text, images: fresh.filter(a => a.kind === 'image').map(a => a.url), files: fresh.filter(a => a.id).map(a => a.id), ...how, parts: mine.some(a => a.parts), after };
+  if (e) {
+    o.kept = mine.filter(a => a.old != null).map(a => a.old); d.busy = true; stand();
+    try { await change(chat, e.m, o); d.busy = false; if (here()) stopEdit(); else d.edit = null; } catch (x) { d.busy = false; trouble(x, 'The changed message was not sent. It is still in the box.'); } stand(); return;
   }
-  o.spoke = D.spoke; D.spoke = false; o.show = D.add.filter(a => a.kind !== 'image').map(({ kind, name, pages, id, parts }) => ({ kind, name, pages, id, parts })); const was = S.id || 'new'; if (navigator.vibrate && touch.matches) try { navigator.vibrate(5); } catch {}
-  input.value = ''; D.text = ''; D.add = []; const c = [...cards.children]; if (c.length) shut(cards, 'row', { keep: true }).then(rest); size(); drafts.delete(was); told.delete(was);
-  const late = fly.get(was), sent = send(o); drafts.set(S.id, D); stand(); await sent;
+  o.spoke = d.spoke; d.spoke = false; o.show = mine.filter(a => a.kind !== 'image').map(({ kind, name, pages, id, parts }) => ({ kind, name, pages, id, parts })); const was = chat || 'new', id = chat || made('c_', 14), is = here(); if (navigator.vibrate && touch.matches) try { navigator.vibrate(5); } catch {}
+  d.text = ''; for (const a of mine) l.splice(l.indexOf(a), 1); drafts.delete(was); drafts.set(id, d); told.delete(was); if (was === 'new') S.set.draft = null;
+  if (is) { input.value = ''; if (cards.children.length) { if (d.add.length) rest(); else shut(cards, 'row', { keep: true }).then(rest); } size(); }
+  const late = fly.get(was), sent = send(o, id, is); stand(); await sent;
   if (late) { await late; const d = drafts.get(was); if (!d || !d.text) { told.set(was, 'sent'); tell(was, '', []); } }   // what was half typed may have come after the whole
 }
-function stopEditDone() { shut(editing, 'row', { keep: true }); input.value = D.text; deal(D.add); size(); stand(); }

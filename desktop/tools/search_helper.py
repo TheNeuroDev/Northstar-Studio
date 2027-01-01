@@ -56,6 +56,7 @@ DEFAULTS = {'enabled': False, 'route': 'tor', 'proxy': '', 'proxyPages': False, 
 ROUTES = ('tor', 'proxy', 'direct')
 FETCH_MAX_BYTES = 2 * 1024 * 1024
 FETCH_MAX_REDIRECTS = 5
+TITLE_MAX = 200          # a title is text from outside like the rest: a name, and no place for a letter to the model
 TEXT_TYPE = re.compile(r'(text/.+|application/(.+\+)?(xml|json))$')
 TOR_STUCK_SEC = 120      # no step forward for this long: say so, instead of "still connecting"
 SEARX_START_SEC = 120    # SearXNG's own time to start, whatever Tor needed (a slow disk takes long the first time)
@@ -489,7 +490,7 @@ def fetch_page(url, s, max_chars=12000, guard=True, tor_port=TOR_PORT):
             body, note = decode(bytes(raw), ctype), ''
             if 'html' in kind or 'xml' in kind:
                 p = read_html(body, kind)
-                title, text = ' '.join(p.title.split()), p.text
+                title, text = ' '.join(p.title.split())[:TITLE_MAX], p.text
                 if not text and p.refresh:
                     cur = urllib.parse.urljoin(cur, p.refresh)
                     continue
@@ -558,7 +559,7 @@ def searx_search(q, n, timeout, port=SEARX_PORT, key=''):
             continue
         seen.add(page)
         engines = [str(e) for e in (it.get('engines') or [])][:6]
-        out.append({'title': str(it.get('title') or '')[:300], 'url': u[:2000],
+        out.append({'title': ' '.join(str(it.get('title') or '').split())[:TITLE_MAX], 'url': u[:2000],
                     'snippet': ' '.join(str(it.get('content') or '').split())[:600],
                     'engine': str(it.get('engine') or (engines[0] if engines else '')), 'engines': engines})
         if len(out) >= n:

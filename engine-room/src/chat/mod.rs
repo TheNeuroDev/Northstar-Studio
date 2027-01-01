@@ -15,7 +15,7 @@ pub mod write;
 
 use crate::{Door, data::{Data, Fault, Res, chats::private_id, json, now, settings}, engines::Engines, live::Live, log};
 use serde_json::{Map, Value, json};
-use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
+use std::{collections::{HashMap, VecDeque}, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -50,10 +50,11 @@ impl Room {
 
 pub struct Chats { pub data: Arc<Data>, pub engines: Arc<Engines>, live: Arc<Live>, door: OnceLock<Weak<Door>>, rooms: Mutex<HashMap<String, Arc<Room>>>, /// Grows whenever the list of chats is different.
     sync: AtomicU64, /// The private chats: each has a store of its own in memory, and when somebody last looked at it.
-    private: Mutex<HashMap<String, (Arc<Data>, Instant)>>, /// A test copy that has it on, whatever the settings say.
+    private: Mutex<HashMap<String, (Arc<Data>, Instant)>>, /// Those that ended since this program began: what still comes for one is refused, and never begins it anew.
+    ended: Mutex<VecDeque<String>>, /// A test copy that has it on, whatever the settings say.
     always: bool, begun: tokio::sync::OnceCell<()> }
 impl Chats {
-    pub fn new(data: Arc<Data>, engines: Arc<Engines>, live: Arc<Live>, always: bool) -> Arc<Chats> { Arc::new(Chats { data, engines, live, door: OnceLock::new(), rooms: Mutex::default(), sync: AtomicU64::new(now().unsigned_abs()), private: Mutex::default(), always, begun: tokio::sync::OnceCell::new() }) }
+    pub fn new(data: Arc<Data>, engines: Arc<Engines>, live: Arc<Live>, always: bool) -> Arc<Chats> { Arc::new(Chats { data, engines, live, door: OnceLock::new(), rooms: Mutex::default(), sync: AtomicU64::new(now().unsigned_abs()), private: Mutex::default(), ended: Mutex::default(), always, begun: tokio::sync::OnceCell::new() }) }
     /// Everything runs: goes on with what was left.
     pub fn start(self: &Arc<Self>, door: &Arc<Door>) {
         let _ = self.door.set(Arc::downgrade(door));
@@ -82,13 +83,15 @@ impl Chats {
     }
     fn looked_at(&self, id: &str) -> Option<Arc<Data>> { let mut l = self.private.lock().ok()?; let p = l.get_mut(id)?; p.1 = Instant::now(); Some(p.0.clone()) }
     /// The store of a chat that is written in. A private one begins here, and ends when it is left: by a word of the page, or when none shows it any more.
-    pub fn begun_in(self: &Arc<Self>, id: &str) -> Res<Arc<Data>> {
-        if !private_id(id) { return Ok(self.data.clone()); }
-        if let Some(d) = self.looked_at(id) { return Ok(d); }
+    /// None: it has ended.
+    pub fn begun_in(self: &Arc<Self>, id: &str) -> Res<Option<Arc<Data>>> {
+        if !private_id(id) { return Ok(Some(self.data.clone())); }
+        if let Some(d) = self.looked_at(id) { return Ok(Some(d)); }
         let (d, s) = (Arc::new(Data::private()?), self.settings()?);
         { let c = d.db()?; for (k, v) in [("web", s.web), ("think", s.think)] { settings::set(&c, "chat", k, &v.into())?; } }
         // Two sends at the same moment: one of them made it.
-        let d = { let mut l = self.private.lock().map_err(|_| Fault("the store is not usable any more".into()))?; if let Some(p) = l.get(id) { return Ok(p.0.clone()); } l.insert(id.into(), (d.clone(), Instant::now())); d };
+        let d = { let mut l = self.private.lock().map_err(|_| Fault("the store is not usable any more".into()))?; if let Some(p) = l.get(id) { return Ok(Some(p.0.clone())); }
+            if self.has_ended(id) { return Ok(None); } l.insert(id.into(), (d.clone(), Instant::now())); d };
         let (me, id) = (Arc::downgrade(self), id.to_string());
         tokio::spawn(async move {
             loop {
@@ -98,12 +101,14 @@ impl Chats {
                 let busy = room.news.receiver_count() > 0 || room.writes();
                 let Ok(mut l) = me.private.lock() else { return };
                 let Some(p) = l.get_mut(&id) else { return };
-                if busy { p.1 = Instant::now(); } else if p.1.elapsed() > ALONE { l.remove(&id); return; }
+                if busy { p.1 = Instant::now(); } else if p.1.elapsed() > ALONE { me.ends(&id); l.remove(&id); return; }
             }
         });
-        Ok(d)
+        Ok(Some(d))
     }
-    pub fn forget(&self, id: &str) { if let Ok(mut l) = self.private.lock() { l.remove(id); } }
+    pub fn forget(&self, id: &str) { if let Ok(mut l) = self.private.lock() { self.ends(id); l.remove(id); } }
+    fn ends(&self, id: &str) { if let Ok(mut l) = self.ended.lock() && !l.iter().any(|e| e == id) { l.push_back(id.into()); if l.len() > 1000 { l.pop_front(); } } }
+    pub fn has_ended(&self, id: &str) -> bool { self.ended.lock().is_ok_and(|l| l.iter().any(|e| e == id)) }
     /// A file of a private chat that is open somewhere.
     pub fn private_file(&self, f: &str) -> Option<Vec<u8>> { let l: Vec<Arc<Data>> = self.private.lock().ok()?.values().map(|p| p.0.clone()).collect(); l.iter().find_map(|d| d.bytes_of(f).ok().flatten()) }
     pub fn room(&self, id: &str) -> Arc<Room> {
@@ -119,19 +124,32 @@ impl Chats {
     }
     pub fn writing(&self) -> Vec<String> { let mut l: Vec<String> = self.rooms.lock().map_or_else(|_| Vec::new(), |r| r.values().filter(|r| r.writes()).map(|r| r.id.clone()).collect()); l.sort(); l }
     /// Something changed chats past this Chat: today's page on another device, or Recently deleted.
-    pub fn changed_elsewhere(&self) { if let Ok(l) = self.rooms.lock() { for r in l.values() { r.changed(); } } self.told(); }
+    pub fn changed_elsewhere(self: &Arc<Self>) {
+        if let Ok(l) = self.rooms.lock() { for r in l.values() { r.changed(); } }
+        self.told();
+        // One that came back may have a question that still waits for its answer.
+        let me = self.clone();
+        tokio::spawn(async move { match me.store(Data::due).await { Ok(l) => for id in l { me.work(&id); }, Err(e) => log::line(&format!("the answers that wait: {e}")) } });
+    }
+    /// The notes are different: Code's agent reads them from its house rules. (A test copy has notes of its own, and Code isn't its.)
+    pub fn notes_changed(&self) {
+        log::line("the notes changed: Code's house rules are written again");
+        if self.data.places.studio == self.data.places.pictures && let Some(d) = self.door() { crate::gateway::rules_again(&d); }
+    }
     /// One writer in a chat, whoever asks for it and however often.
     pub fn work(self: &Arc<Self>, id: &str) {
         let room = self.room(id);
         { let Ok(mut w) = room.works.lock() else { return }; if w.0 { w.1 = true; return; } w.0 = true; }
         let me = self.clone();
         tokio::spawn(async move {
+            let mut tries = 0u32;
             loop {
                 let id = room.id.clone();
                 match me.of(&id.clone(), move |d| d.next_answer(&id)).await {
-                    Ok(Some(r)) => { me.answer(&room, r).await; continue; }
+                    Ok(Some(r)) => { tries = 0; me.answer(&room, r).await; continue; }
                     Ok(None) => {}
-                    Err(e) => log::line(&format!("the next answer: {e}")),
+                    // A full disk: what waits goes on waiting, and is looked at again.
+                    Err(e) => { if tries.is_multiple_of(100) { log::line(&format!("the next answer: {e}")); } tries += 1; tokio::time::sleep(write::AGAIN).await; continue; }
                 }
                 let Ok(mut w) = room.works.lock() else { return };
                 if !w.1 { w.0 = false; return; }
@@ -157,8 +175,8 @@ impl Chats {
     }
     /// Your answer to the words of a search. False: nobody waits for it.
     pub fn answered(&self, id: &str, n: i64, q: Option<String>) -> bool {
-        let Some((at, say)) = self.room(id).yes.lock().ok().and_then(|mut y| y.take()) else { return false };
-        at == n && say.send(q).is_ok()
+        let Some((_, say)) = self.room(id).yes.lock().ok().and_then(|mut y| y.take_if(|y| y.0 == n)) else { return false };
+        say.send(q).is_ok()
     }
 
     pub fn settings(&self) -> Res<Settings> {
@@ -172,7 +190,7 @@ impl Chats {
         // Off until somebody turns it on. Who has notes already had it on.
         let on = match &on { Some(v) => json::yes(Some(v)), None => !crate::data::memory::notes(&c)?.is_empty() };
         let memory = if !on { "off" } else { match kept.as_deref() { Some("ask") => "ask", Some("told") => "told", Some("show") if auto => "show", _ if auto => "show", _ => "told" } };
-        Ok(Settings { first: yes("first", true)?, open: if of("open")?.is_some_and(|v| v == "new") { "new" } else { "last" }, memory, web: yes("web", false)?, web_show: yes("web_show", false)?, think: yes("think", false)?, persona: of("persona")?.map(|v| json::text(Some(&v)).to_string()).unwrap_or_default(), creativity: num("creativity", 0.7)?.clamp(0.0, 2.0), longest: num("longest", 0.0)?.clamp(0.0, 1_000_000.0) as i64, frames: num("frames", 8.0)?.clamp(2.0, 16.0) as i64, sound_secs: num("sound_secs", 120.0)?.clamp(10.0, 600.0) as i64, aloud: yes("aloud", false)? })
+        Ok(Settings { first: yes("first", true)?, open: if of("open")?.is_some_and(|v| v == "new") { "new" } else { "last" }, memory, web: yes("web", false)?, web_show: of("web_show")?.map(|v| json::yes(Some(&v))), think: yes("think", false)?, persona: of("persona")?.map(|v| json::text(Some(&v)).to_string()).unwrap_or_default(), creativity: num("creativity", 0.7)?.clamp(0.0, 2.0), longest: num("longest", 0.0)?.clamp(0.0, 1_000_000.0) as i64, frames: num("frames", 8.0)?.clamp(2.0, 16.0) as i64, sound_secs: num("sound_secs", 120.0)?.clamp(10.0, 600.0) as i64, aloud: yes("aloud", false)? })
     }
     pub fn set(&self, a: &Map<String, Value>) -> Res<Result<(), String>> {
         let mut c = self.data.db()?;
@@ -204,7 +222,8 @@ impl Chats {
     }
 }
 #[derive(Clone)]
-pub struct Settings { pub first: bool, pub open: &'static str, pub memory: &'static str, pub web: bool, pub web_show: bool, pub think: bool, pub persona: String, pub creativity: f64, pub longest: i64, pub frames: i64, pub sound_secs: i64, pub aloud: bool }
+pub struct Settings { pub first: bool, pub open: &'static str, pub memory: &'static str, pub web: bool, /// None: nobody has chosen in this Chat, so it is as today's search has it.
+    pub web_show: Option<bool>, pub think: bool, pub persona: String, pub creativity: f64, pub longest: i64, pub frames: i64, pub sound_secs: i64, pub aloud: bool }
 
 async fn on<T: Send + 'static>(d: Arc<Data>, f: impl FnOnce(&Data) -> Res<T> + Send + 'static) -> Res<T> { tokio::task::spawn_blocking(move || f(&d)).await.map_err(|_| Fault("the store did not answer".into()))? }
 
