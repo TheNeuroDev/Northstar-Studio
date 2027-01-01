@@ -525,6 +525,20 @@ async fn a_file_from_another_version_or_from_somebody_else() {
     let new: Vec<_> = after.iter().filter(|(k, v)| before.get(*k) != Some(v)).map(|(k, _)| k.as_str()).collect();
     assert_eq!(new, ["Code/one/a.txt", "Engine/audio/voices/One.wav", "chat c_chat0001", "item j_1-0 .thumbs/2026-12/cat.png.jpg", "item j_1-0 2026-12/cat.png", "note Likes tea", "setting search.json perMinute"], "{:?}", after.keys());
     assert_eq!(files(&b.home.join("Studio")).len(), 2);
+    // One that would fill the memory: settings that go on for megabytes, and a picture that stands in its chat twenty-five times.
+    let (d, pic) = (pc(|_, _| {}), noise(9, 3 << 20));
+    let name = format!("chats/pictures/{}.png", sha(&pic));
+    let many = |n: usize| { let mut c = chat("c_many00001", 2); c["messages"][0]["images"] = (0..n).map(|_| json!(format!("northstar-picture:{name}|data:image/png;base64,"))).collect::<Vec<_>>().into(); json!({ "chat": c, "branches": [] }).to_string().into_bytes() };
+    with(&[("settings.json", Some([b"{\"search.json\":{\"perMinute\":3}}".to_vec(), vec![b' '; 17 << 20]].concat()))]);
+    let j = d.go("look", json!({ "path": f })).await;
+    assert_eq!((j["state"].clone(), part(&j, "settings")["left"].clone(), numbers(&j, "settings")[1]), (json!("looked"), json!(["The list of settings is damaged in this file."]), 0));
+    with(&[("chats/c_many00001.json", Some(many(25))), (&name, Some(pic.clone()))]);
+    assert_eq!(d.go("look", json!({ "path": f })).await["state"], "looked");
+    let j = d.go("in", json!({})).await;
+    assert_eq!((numbers(&j, "chats")[1], part(&j, "chats")["left"].clone()), (1, json!(["A picture in the chat \"About 2 \u{1f469}\u{200d}\u{1f467}\" makes it bigger than a chat can be, so the chat stays out."])), "{j}");
+    with(&[("chats/c_many00001.json", Some(many(2))), (&name, Some(pic))]);
+    assert_eq!(d.go("look", json!({ "path": f })).await["state"], "looked");
+    assert_eq!(numbers(&d.go("in", json!({})).await, "chats")[1], 1, "twice is fine");
     // One file in it isn't what the list says: only that one stays out.
     let mut bad = z["voices/One.wav"].clone();
     bad[5] ^= 1;

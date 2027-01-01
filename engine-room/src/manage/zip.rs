@@ -18,13 +18,17 @@ const BIG: u64 = 0xf000_0000;
 /// The sizes come after the content, names are UTF-8.
 const FLAGS: u16 = 0x0808;
 const PIECE: usize = 256 * 1024;
+/// More things than that are in no file of ours, and the list of a made-up one would fill the memory.
+const THINGS: u64 = 1_000_000;
+const LIST: u64 = 256 << 20;
 
 fn bad<T>(t: impl Into<String>) -> io::Result<T> { Err(io::Error::new(io::ErrorKind::InvalidData, t.into())) }
 pub fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
 
 /// A plain place inside a folder, on Windows too. The same rule as files::inside, before any folder is known.
 pub fn good(name: &str) -> bool {
-    let device = |p: &str| { let s = p.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase(); matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (s.len() == 4 && (s.starts_with("COM") || s.starts_with("LPT")) && s.ends_with(|c: char| c.is_ascii_digit())) };
+    // Windows takes the small raised numbers for numbers here.
+    let device = |p: &str| { let s = p.split('.').next().unwrap_or_default().trim().to_ascii_uppercase(); matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || s.strip_prefix("COM").or(s.strip_prefix("LPT")).is_some_and(|n| n.chars().count() == 1 && n.contains(|c: char| c.is_ascii_digit() || "\u{b9}\u{b2}\u{b3}".contains(c))) };
     name.len() <= 2000 && !name.contains(|c: char| c.is_control() || "<>:\"|?*\\".contains(c)) && name.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.ends_with(['.', ' ']) && !device(p))
 }
 
@@ -152,7 +156,8 @@ impl<R: Read + Seek> Reader<R> {
             (count, size, from) = (n.num(8)?, n.num(8)?, n.num(8)?);
             end = at;
         }
-        if from.checked_add(size) != Some(end) || count > size / 46 || size > 1 << 30 { return bad("its list is damaged"); }
+        if count > THINGS || size > LIST { return bad("there are more files in it than Northstar takes in"); }
+        if from.checked_add(size) != Some(end) || count > size / 46 { return bad("its list is damaged"); }
         let b = piece(&mut r, from, size)?;
         let mut n = Nums(&b);
         let mut l = Vec::with_capacity(count as usize);
