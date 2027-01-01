@@ -218,3 +218,10 @@
 .un-done [data-is="done"] { color: var(--text); } .un-done [data-is="done"] i { border-color: var(--ok); color: var(--ok); } .un-done [data-is="done"] svg { opacity: 1; }
 .un-done [data-is="part"] i { border-color: var(--warn); }
 @media (max-width: 640px) { .un-act .btn { width: 100%; } }
+
+/* Notifications on your phone (manage-pings.js) */
+.mg-body > .mg-body:empty { display: none; } .mg-body > .mg-body:focus { outline: none; }
+.pn-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 16px 14px; }
+.pn-times label { display: grid; gap: 6px; min-width: 0; font-size: .875rem; font-weight: 550; } .pn-times input { width: 100%; font-weight: 400; color-scheme: dark; }
+.pn-says { font-weight: 600; } .pn-says[data-is="all"] { color: var(--ok); } .pn-says:is([data-is="missing"], [data-is="gone"]) { color: color-mix(in srgb, var(--bad), #fff 35%); }
+.rm-how .small { margin: 2px 0; }

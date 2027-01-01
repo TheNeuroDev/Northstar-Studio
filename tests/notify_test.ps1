@@ -44,6 +44,16 @@ try {
     $t = Notify 'studio' 'Image finished' 'a cat   on a hat' 'archive'; $r = & $recv; [void]$t.Wait(5000)
     Check 'a ping goes to the topic, titled Northstar, with details' ($r.path -eq "/$($n.topic)" -and $r.title -eq 'Northstar' -and $r.body -eq 'Image finished: a cat on a hat' -and -not $r.prio)
     Check 'tapping it opens the page' ($r.click -eq 'https://desk.example.ts.net/#archive')
+    # Devices that signed up with the front door (engine-room\src\manage\push.rs) hear of it too, whether ntfy is on or not.
+    $EngineRoom = "http://127.0.0.1:$port/word"; Check 'nobody signed up with the front door: it isn''t told' (-not (Push-On))
+    New-Item -ItemType Directory "$tmp\manage" | Out-Null; [IO.File]::WriteAllText("$tmp\manage\push.json", '{"devices":[{"id":"a","endpoint":"https://web.push.apple.com/x"}],"trial":null}', $Utf8)
+    $n.on = $false; Save-Notify $n; $t = Notify 'codeAsk' 'Code needs your OK' 'demo, edit' 'code'; $r = & $recv; $d = $Json.DeserializeObject([string]$r.body)
+    Check 'a device that signed up with the front door: it is told, with ntfy off' ($null -eq $t -and $r.path -eq '/word/ping' -and $d['type'] -eq 'codeAsk' -and $d['text'] -eq 'Code needs your OK' -and $d['detail'] -eq 'demo, edit' -and $d['view'] -eq 'code')
+    $n.on = $true; Save-Notify $n; $t = Notify 'studio' 'Image finished' 'a cat' 'archive' -Told; $r = & $recv; [void]$t.Wait(5000)
+    Check 'what the front door said itself goes to ntfy alone' ($r.path -eq "/$($n.topic)")
+    $EngineRoom = ''
+    $n.on = $false; Save-Notify $n; $NotifyOc.since = 0; $NotifyOc.next = [datetime]::MinValue; Tick-Notify; Check 'what ended while nobody wanted to know is no news later' ((NowMs) - $NotifyOc.since -lt 5000)
+    $n.on = $true
     $n.details = $false; $n.quiet = [ordered]@{ on = $true; from = '00:00'; to = '23:59' }; Save-Notify $n
     $t = Notify 'studio' 'Image finished' 'a secret prompt' 'archive'; $r = & $recv; [void]$t.Wait(5000)
     Check 'details off: only what happened is sent' ($r.body -eq 'Image finished')

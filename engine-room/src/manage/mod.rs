@@ -10,6 +10,7 @@ pub mod move_out;
 pub mod moving;
 pub mod parts;
 pub mod projects;
+pub mod push;
 pub mod renew;
 pub mod power;
 pub mod remote;
@@ -44,6 +45,7 @@ pub struct Manage {
     pub remote: remote::Remote,
     pub moving: moving::Moving,
     pub end: uninstall::End,
+    pub push: push::Push,
 }
 impl Manage {
     /// What this section is doing. Null: nothing any more.
@@ -65,7 +67,7 @@ pub fn own(door: &Door, who: &Caller) -> bool {
     here(who) || matches!(who, Caller::Tailnet { login } if !login.is_empty() && *login == door.settings.rules().tailnet_owner)
 }
 /// Once, at the start of the program.
-pub fn begin(door: &Arc<Door>) { if on(door) { parts::finish(door.settings.root.clone()); } }
+pub fn begin(door: &Arc<Door>) { if on(door) { parts::finish(door.settings.root.clone()); push::begin(door); } }
 /// The words of a system or of a script are nothing for a person: then the sentence is `or`, and the words are the details.
 pub fn plain(t: &str, or: &str) -> (String, String) {
     let low = t.to_lowercase();
@@ -108,6 +110,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "health" => health::answer(door, &ask).await,
         "power" => power::answer(door, &ask).await,
         "remote" => remote::answer(door, &ask).await,
+        "pings" => push::answer(door, &ask).await,
         "uninstall" => uninstall::answer(door, &ask).await,
         _ => Err(no(404, "not found")),
     };

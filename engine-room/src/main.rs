@@ -259,9 +259,11 @@ async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str
     if let Some(l) = look { e.memory.set(l); }
     Ok((e, inside, l, heard))
 }
-/// What was made or went wrong goes to the old gateway: it sends the pings to the phone, and ends Clip and 3D models.
+/// What was made or went wrong goes to the old gateway: it sends the pings through ntfy, and ends Clip and 3D models. The devices that
+/// signed up for notifications straight from Northstar get them from here.
 async fn news(door: Arc<Door>, mut heard: tokio::sync::mpsc::UnboundedReceiver<engines::Event>) {
     while let Some(e) = heard.recv().await {
+        match &e { engines::Event::Made(j) if !j.body.contains_key("agent") => manage::push::made(&door, j, None), engines::Event::Failed(j, why) if !j.body.contains_key("agent") => manage::push::made(&door, j, Some(why)), _ => {} }
         let (path, what) = match e {
             engines::Event::LetGo => ("/gw/inside/let-go", serde_json::json!({})),
             engines::Event::Made(j) | engines::Event::Failed(j, _) if j.body.contains_key("agent") => continue, // Code says so itself once the agent has carried on
@@ -287,6 +289,7 @@ async fn arrived(door: Arc<Door>, mut heard: tokio::sync::mpsc::UnboundedReceive
     while let Some(n) = heard.recv().await {
         door.shelf.changed();
         let (d, why) = match &n { fetch::News::Done(d) => (d, ""), fetch::News::Failed(d) => (d, d.why.as_str()) };
+        manage::push::fetched(&door, &d.name, why);
         door.tell("/gw/inside/models", &serde_json::json!({ "name": d.name, "feature": d.feature, "use": d.used_by(), "why": why })).await;
     }
 }
