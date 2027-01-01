@@ -23,6 +23,9 @@ const LOCKED: &str = "The store is locked. ";
 /// No I, L, O or U: they look like 1, 0 and V.
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+/// A code that nobody can have been given: a slip of the pen. The words say which.
+pub fn is_slip(f: &Fault) -> bool { f.0.starts_with(SLIP) }
+const SLIP: &str = "That can't be the code";
 pub fn is_locked(f: &Fault) -> bool { f.0.starts_with(LOCKED) }
 
 pub struct Key { raw: [u8; 32], database: [u8; 32], files: [u8; 32], names: [u8; 32], id: [u8; 16] }
@@ -215,7 +218,7 @@ fn write_code(c: &[u8; 16]) -> String {
 fn check(c: &[u8; 16]) -> u16 { use sha2::Digest; let h = sha2::Sha256::digest(c); h.iter().take(2).fold(0, |n, b| n << 8 | u16::from(*b)) & 1023 }
 /// As a person types it: small letters, spaces, an O for a 0.
 fn read_code(t: &str) -> Res<[u8; 16]> {
-    let slip = |t: &str| Fault(format!("That can't be the code: {t}. It has 28 letters and digits, in seven groups of four."));
+    let slip = |t: &str| Fault(format!("{SLIP}: {t}. It has 28 letters and digits, in seven groups of four."));
     let mut v = Vec::new();
     for c in t.chars().filter(|c| !c.is_whitespace() && !matches!(c, '-' | '\u{2010}'..='\u{2015}' | '.' | '_' | '\u{feff}')) {
         let c = match c.to_ascii_uppercase() { 'O' => '0', 'I' | 'L' => '1', c => c };
@@ -274,3 +277,24 @@ pub fn recover(p: &Places, code: &str) -> Res<bool> {
     }
     Ok(false)
 }
+
+/* ---- a safety copy on another disk (safe.rs) ---- */
+/// When the code that counts was made. None: there is no checked one.
+pub fn paper(p: &Places) -> Res<Option<i64>> { Ok(files(p)?.first().map(locks).unwrap_or_default().iter().find(|l| kind(l) == RECOVERY && l.get("checked").is_some()).map(|l| l.get("made").and_then(Value::as_i64).unwrap_or_default())) }
+/// The key file for a copy: only the checked recovery code opens it, wherever it lies. The locks of this computer would be of no use there.
+/// The second: when that code was made. None: there is no such code, and nobody could ever open the copy.
+pub fn for_paper(p: &Places, k: &Key) -> Res<Option<(Vec<u8>, i64)>> {
+    let Some(first) = files(p)?.into_iter().next().filter(|v| v.get("id").and_then(Value::as_str) == Some(&hex(&k.id))) else { return Ok(None) };
+    let Some(l) = locks(&first).iter().find(|l| kind(l) == RECOVERY && l.get("checked").is_some()) else { return Ok(None) };
+    let mut v = blank(k);
+    if let Some(o) = v.as_object_mut() { o.insert("locks".into(), json!([l])); }
+    Ok(Some((serde_json::to_vec_pretty(&v).map_err(|e| Fault(e.to_string()))?, l.get("made").and_then(Value::as_i64).unwrap_or_default())))
+}
+/// The key of a copy, with the code from the paper. It only reads. None: that code doesn't open it.
+pub fn by_paper(p: &Places, code: &str) -> Res<Option<Key>> {
+    let c = read_code(code)?;
+    for v in files(p)? { if let Some((k, _)) = by_code(&v, &c)? { return Ok(Some(k)); } }
+    Ok(None)
+}
+impl Key { /// The mark at the beginning of the database: whose it is.
+    pub fn mark(&self) -> String { hex(&self.id) } }

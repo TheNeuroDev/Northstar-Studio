@@ -27,6 +27,7 @@ mod mirror;
 pub mod old;
 pub mod power;
 pub mod routes;
+pub mod safe;
 pub mod settings;
 #[cfg(test)]
 pub mod tests;
@@ -123,6 +124,8 @@ pub struct Data {
     /// Old files that could not be written a moment ago. No save waits for them again: the look once a minute does.
     held: Mutex<std::collections::HashSet<String>>,
     turns: Mutex<chats::Turns>,
+    /// It is somebody's safety copy (safe.rs): it is read, and nothing in its folder is changed.
+    looks: bool,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
 }
@@ -186,6 +189,16 @@ fn check(c: &Connection) -> Result<(), Bad> {
 }
 fn version(c: &Connection) -> rusqlite::Result<usize> { Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize) }
 
+fn up_to_date(c: &mut Connection) -> Res<()> {
+    for (i, step) in STEPS.iter().enumerate().skip(version(c)?) {
+        let t = c.transaction()?;
+        t.execute_batch(step)?;
+        t.pragma_update(None, "user_version", (i + 1) as i64)?;
+        t.commit()?;
+    }
+    Ok(())
+}
+
 impl Data {
     /// Opens the store, or makes it. A database that is damaged is put aside, never deleted, and the newest good copy takes its place.
     pub fn open(places: Places) -> Res<Data> {
@@ -228,16 +241,11 @@ impl Data {
             }
         };
         if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
-        for (i, step) in STEPS.iter().enumerate().skip(version(&c)?) {
-            let t = c.transaction()?;
-            t.execute_batch(step)?;
-            t.pragma_update(None, "user_version", (i + 1) as i64)?;
-            t.commit()?;
-        }
+        up_to_date(&mut c)?;
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, key, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), _mine: mine })
+        Ok(Data { places, key, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), looks: false, _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
     pub fn begin(&self) -> Res<()> { self.bring_together()?; self.daily() }
@@ -282,7 +290,7 @@ impl Data {
         let p = self.places.data.join(name);
         let Some(b) = read_file(&p)? else { return Ok(None) };
         let open = self.key.open(name, &b);
-        if open.is_none() { log::line(&format!("{} is damaged, and was put aside", p.display())); at(&p, std::fs::rename(&p, p.with_extension("damaged")))?; }
+        if open.is_none() && !self.looks { log::line(&format!("{} is damaged, and was put aside", p.display())); at(&p, std::fs::rename(&p, p.with_extension("damaged")))?; }
         Ok(open)
     }
     /// How much is in it.
