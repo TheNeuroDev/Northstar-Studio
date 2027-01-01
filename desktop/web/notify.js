@@ -32,8 +32,9 @@ const Notify = (() => {
     for (const c of N.coming || []) { const r = el('div', 'mem-item'); r.append(el('span', 't', c.what), el('small', 'nt-ping', c.ping ? 'pings when done' : 'no ping')); cb.append(r); }
   }
   $('#ntOn').onchange = async e => {
-    if (e.target.checked && !await askOutside('Phone pings', `the ntfy server (${host()}), which passes them to your phone`)) { e.target.checked = false; return; }
-    save({ on: e.target.checked });
+    const on = e.target.checked; // the sheet refreshes behind the question and puts the switch back to what is saved
+    if (on && !await askOutside('Phone pings', `the ntfy server (${host()}), which passes them to your phone`)) { e.target.checked = false; return; }
+    save({ on });
   };
   $('#ntDetails').onchange = e => save({ details: e.target.checked });
   $('#ntQuiet').onchange = e => save({ quiet: { on: e.target.checked } });
