@@ -25,7 +25,7 @@ const PARTS = {
       f.say('status'); await p.click('#statusBtn'); await until('in Status too', async () => /€0\.20/.test(await p.locator('#status').innerText())); await p.locator('#status .row', { hasText: 'cost' }).click(); await until('from there it leads here', async () => !(await p.locator('#status[open]').count()) && await p.evaluate(() => document.activeElement.id === 'mg-power-h'));
       await P.locator('button', { hasText: 'Whenever Northstar is open' }).click(); await until('the whole time can be counted', async () => /Northstar open, nothing made/.test(await P.innerText()) && posted().some(b => b.count === 'all'));
       await P.locator('.choice button', { hasText: 'Off' }).click(); await until('Off: nothing but the switch is left', async () => posted().some(b => b.on === false) && !(await P.locator('.pw-spans').count()) && /Nothing is measured/.test(await P.innerText())); f.say('status');
-      await p.click('#statusBtn'); await wait(200); ok('and Status has no cost', !/cost/i.test(await p.locator('#status').innerText())); await p.keyboard.press('Escape');
+      await p.click('#statusBtn'); await until('and Status has no cost', async () => !/cost/i.test(await p.locator('#status').innerText())); await p.keyboard.press('Escape');
       await P.locator('.choice button', { hasText: 'GPU only' }).click(); await until('and back', () => P.locator('.pw-spans').isVisible());
     });
     await at('a card that reports nothing', WIDE, async ({ p, P, ok }) => { await wait(600); ok('has no such section', !(await P.isVisible()) && !(await p.locator('.mg-index [data-k="power"]:visible').count())); }, G => { G.power.available = false; });

@@ -1,7 +1,7 @@
 // Manage: the pieces that all its sections are made of. A section is { id, title, make(body, m) }, one per file (manage-*.js); manage.js puts
 // them on the page. What comes and goes opens or closes its room first (motion-rules.md), and a list keeps its rows while their numbers
 // change, so nothing you are pressing, typing in or listening to is replaced under you. Map: AGENTS.md "Code map".
-import { el, icon, button, get } from 'kit';
+import { el, icon, button, get, motion, IN, word, come as fade, leave as unfade } from 'kit';
 import { say } from 'say';
 
 export const D = {   // drawings
@@ -11,39 +11,33 @@ export const size = b => b == null ? '' : b >= 995e6 ? (b / 1e9).toFixed(b >= 99
 export const kilo = n => n % 1024 ? Math.round(n / 1000) + 'K' : n % 1048576 ? n / 1024 + 'K' : n / 1048576 + 'M';   // a length in tokens, as everybody writes it: 32768 is 32K
 export const many = (n, one, more = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 export const dot = (...bits) => bits.filter(Boolean).join(' · ');
-const ms = n => document.documentElement.dataset.motion === 'full' ? n : document.documentElement.dataset.motion === 'calm' ? Math.min(n, 200) : 0;
-const calm = () => document.documentElement.dataset.motion !== 'full';
 
 /* ---------------- coming and going ---------------- */
-const IN = 'cubic-bezier(.16,.84,.3,1)', OUT = 'cubic-bezier(.5,0,.8,.4)';
-// Opens the room for a row, then the row comes (in a part that is out of sight there is nothing to see). Turned around halfway it goes back from where it is: the running one is cancelled at its place.
-export function come(n, at = null) {
-  const t = ms(240), h = n.offsetHeight; if (!t || !h || !n.animate) return n;
+// As everything in the frame (frame-kit.js), but what comes here stands in the middle of a long page: with full motion it opens and closes
+// its room step by step, so that manage.js can keep what you point at where it is. With less it only fades; out of sight there is nothing to see.
+export function come(n) {
+  const h = n.offsetHeight; if (!h || !n.animate) return n; if (motion() !== 'full') { fade(n); return n; }
   const g = getComputedStyle(n);
-  n.animate(calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }, { height: h + 'px', opacity: 0, marginTop: g.marginTop, marginBottom: g.marginBottom, paddingTop: g.paddingTop, paddingBottom: g.paddingBottom, overflow: 'hidden', offset: .55 }, { height: h + 'px', opacity: 1, overflow: 'hidden' }], { duration: t, easing: IN });
+  n.animate([{ height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }, { height: h + 'px', opacity: 0, marginTop: g.marginTop, marginBottom: g.marginBottom, paddingTop: g.paddingTop, paddingBottom: g.paddingBottom, overflow: 'hidden', offset: .55 }, { height: h + 'px', opacity: 1, overflow: 'hidden' }], { duration: 240, easing: IN });
   return n;
 }
 // The row goes, then its room closes. Resolves when it is out of the page. end: what happens then, for one that is only put out of sight.
 export function leave(n, end = () => n.remove()) {
   if (n.leaving) return n.leaving; n.inert = true;
-  const t = ms(180), h = n.offsetHeight;
-  if (!t || !h || !n.animate) { end(); return Promise.resolve(); }
-  const a = n.animate(calm() ? [{ opacity: 1 }, { opacity: 0 }] : [{ height: h + 'px', opacity: 1, overflow: 'hidden' }, { height: h + 'px', opacity: 0, overflow: 'hidden', offset: .45 }, { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }], { duration: t, easing: OUT, fill: 'forwards' });
+  const h = n.offsetHeight; if (!h || !n.animate || motion() === 'off') { end(); return Promise.resolve(); }
+  if (motion() === 'calm') { const p = n.leaving = new Promise(ok => unfade(n, () => { if (n.leaving === p) end(); ok(); })); return p; }
+  const a = n.animate([{ height: h + 'px', opacity: 1, overflow: 'hidden' }, { height: h + 'px', opacity: 0, overflow: 'hidden', offset: .45 }, { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }], { duration: 180, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' });
   const p = n.leaving = a.finished.catch(() => {}).then(() => { if (n.leaving === p) { end(); a.cancel(); } }); return p;
 }
-// There or not, for something that is kept: put() gives it its place. Turned around halfway, it stays.
-export function there(n, is, put) {
-  if (is === (n.isConnected && !n.leaving)) return; if (!is) return void leave(n);
-  n.leaving = null; n.inert = false; for (const a of n.getAnimations()) a.cancel(); put(); come(n);
-}
+// Called back while it goes: it stays.
+export function back(n) { n.leaving = null; n.inert = false; if (motion() === 'full') for (const a of n.getAnimations()) a.cancel(); }
+// There or not, for something that is kept: put() gives it its place.
+export function there(n, is, put) { if (is === (n.isConnected && !n.leaving)) return; if (!is) return void leave(n); back(n); put(); come(n); }
 // Something that is there all the time and has something to show now.
 export function reveal(n) { if (n.hidden) { n.hidden = false; come(n); } return n; }
 // Words that change fade; a number just counts (motion-rules.md 9).
-export function words(n, text) {
-  if (n.textContent === text) return n; const was = n.textContent, shape = s => s.replace(/[\d.,]+/g, '0'); n.textContent = text;
-  const t = ms(150); if (t && was && n.isConnected && n.animate && shape(was) !== shape(text)) n.animate([{ opacity: .25 }, { opacity: 1 }], { duration: t });
-  return n;
-}
+const shape = s => s.replace(/[\d.,]+/g, '0');
+export function words(n, text) { if (shape(n.textContent) === shape(text)) n.textContent = text; else word(n, text); return n; }
 // A list whose rows stay: make(item) -> { row, set(item) } for a new one, set for one that is there. The keyboard's place is kept, or goes to
 // the row that took its place. key: what an item is called.
 export function list(box, key, make) {
@@ -71,13 +65,14 @@ export function row({ d, name = '', note = '', side = '', acts = [], cls = '' } 
   if (d) r.append(icon(d)); t.append(b, s); a.append(...acts); r.append(t, e, a); s.hidden = !note; e.hidden = !side; a.hidden = !acts.length;
   return { row: r, t, name: b, note: s, side: e, acts: a, say(k, text) { words(this[k], text || ''); this[k].hidden = !text; }, press(...l) { a.replaceChildren(...l); a.hidden = !l.length; } };
 }
-// Beside a model's name: small drawings for what it takes besides text, and a quiet label. What isn't known isn't there,
-// but for a label that you can give yourself: press() then asks for it.
-const TAKES = { image: ['Sees images', '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.7" cy="10" r="1.4"/><path d="M4.5 17l4.7-4 3 2.4 3.6-3.6 4.2 4"/>'], video: ['Watches videos', '<rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.8L21 7.8v8.4l-5.5-3"/>'], sound: ['Hears sound', '<path d="M4.5 10v4M8.3 7.5v9M12 4.5v15M15.7 8v8M19.5 10.5v3"/>'] };
-export function marks(r, takes = {}, open = null, press = null) {
-  const l = Object.keys(TAKES).filter(k => takes[k]), sig = l.join() + open + !!press; if (press) r.ask = press; if (r.sig === sig) return; r.sig = sig;
+// Beside a model's name: small drawings for what it takes besides text (fit.js), and a quiet label: "censored", "uncensored", or "" for not
+// labeled. What isn't known isn't there, but for a label that you can give yourself: press() then asks for it.
+/* global Suggest */
+const LABEL = { censored: 'Censored', uncensored: 'Uncensored', '': 'Not labeled' };
+export function marks(r, m, label = null, press = null) {
+  const sig = [m.takes, label, !!press].join(); if (press) r.ask = press; if (r.sig === sig) return; r.sig = sig;
   if (!r.marks) { r.name.after(r.marks = el('span', 'marks')); r.t.classList.add('named'); }
-  r.marks.replaceChildren(...l.map(k => { const s = el('span', 'takes'); s.append(icon(TAKES[k][1])); s.title = TAKES[k][0]; s.setAttribute('role', 'img'); s.setAttribute('aria-label', s.title); s.dataset.k = k; return s; }), ...(press ? [Object.assign(button('lbl', open == null ? 'Not labeled' : open ? 'Uncensored' : 'Censored', () => r.ask()), { title: 'Change this label' })] : open == null ? [] : [el('span', 'lbl', open ? 'Uncensored' : 'Censored')])); r.marks.hidden = !r.marks.children.length;
+  const l = [Suggest.icons(m), press ? Object.assign(button('lbl', LABEL[label], () => r.ask()), { title: 'Change this label' }) : label && el('span', 'lbl', LABEL[label])].filter(Boolean); r.marks.replaceChildren(...l); r.marks.hidden = !l.length;
 }
 export function toggle(name, note, on, turn) {
   const b = button('switch-row', '', async () => { const to = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', to); b.disabled = true; try { await turn(to); } catch (e) { b.setAttribute('aria-checked', !to); wrong(e); } b.disabled = false; b.focus(); });
