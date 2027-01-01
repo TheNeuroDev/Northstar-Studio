@@ -1,0 +1,9 @@
+start-desktop-studio-400.png
+start-desktop-studio-1100.png
+start-desktop-studio-1500.png
+start-desktop-studio-1900.png
+start-desktop-studio-2300.png
+start-desktop-studio-2700.png
+start-desktop-studio-3100.png
+start-desktop-studio-3600.png
+start-desktop-studio-5500.png
