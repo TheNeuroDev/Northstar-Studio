@@ -17,7 +17,7 @@ const DAYS = { day: 'Every day', week: 'Every week', month: 'Every month' };
 export default { id: 'safe', title: 'Safety copy and recovery code', make(body, m, sec) {
   if (!m.info.own) { sec.show(false); return {}; }
   const here = m.info.here, none = gap(body, 'Your safety copies');
-  let g = null, p = null, job = null, on = false, busy = false, more = [], opening = null, heard = 0;   // heard: news of a running job, which is newer than an answer that was on its way
+  let g = null, p = null, job = null, on = false, busy = false, more = [], opening = null, heard = 0, asked = 0, again = 0;   // heard: news of a running job, which is newer than an answer that was on its way
   let secret = null, step = '';   // the code, as long as its card is open
   const codes = el('div', 'mv-stage'), make = el('div', 'mv-stage'), back = el('div', 'mv-stage'), sc = stage(codes), sm = stage(make), sb = stage(back);
   const press = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { wrong(e); } b.disabled = false; };
@@ -143,9 +143,12 @@ export default { id: 'safe', title: 'Safety copy and recovery code', make(body, 
   }
   async function places() { if (!here) { p = { places: [], need: 0 }; return; } p = await ask('safe/places', { ms: 60000 }); more = await Promise.all(more.map(x => send('place', { path: x.path }).catch(() => null))).then(l => l.filter(Boolean)); draw(); }
   async function load() {
-    if (!on) return;
-    const was = job && job.state, n = heard;
-    try { g = await ask('safe'); if (n === heard) job = g.job; none.over(); draw(); } catch (e) { if (!g) none.fail(e, load); return; }
+    clearTimeout(again); if (!on) return;
+    const was = job && job.state, n = heard, me = ++asked; let a;
+    // How a copy ended is told once, and only this answer says it: one that doesn't come is asked for again, and the newest counts.
+    try { a = await ask('safe'); } catch (e) { if (!g) none.fail(e, load); else if (me === asked) again = setTimeout(load, 3000); return; }
+    if (me !== asked) return;
+    g = a; if (n === heard) job = g.job; none.over(); draw();
     if (!p || (was === 'running' && !(job && job.state === 'running'))) places().catch(e => { if (!p) { p = { places: [], need: 0 }; draw(); } console.error(e.message); });
   }
   return {
