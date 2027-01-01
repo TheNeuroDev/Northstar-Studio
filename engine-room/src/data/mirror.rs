@@ -17,6 +17,7 @@ fn date(p: &std::path::Path, at: i64) { let _ = std::fs::File::options().write(t
 impl Data {
     /// Inside the step that changes the store: this old file is behind now.
     pub fn behind(&self, t: &Connection, name: &str) -> Res<()> {
+        if self.is_private() { return Ok(()); }
         *self.marks.lock().map_err(|_| Fault("the store is not usable any more".into()))?.entry(name.into()).or_default() += 1;
         t.execute("INSERT INTO old_files(name, stale) VALUES(?1, 1) ON CONFLICT(name) DO UPDATE SET stale = 1 WHERE stale <> 1", [name])?;
         Ok(())
@@ -27,7 +28,7 @@ impl Data {
     pub fn write_old(&self) -> Res<()> { self.held()?.clear(); self.write_these(None) }
     /// After a change: only what it changed. What else is behind waits for the next look (once a minute), and so does one of these that was in
     /// use a moment ago: no save is held up by an old file that has nothing to do with it, or twice by the same one.
-    pub fn write_changed(&self, names: &[String]) -> Res<()> { self.write_these(Some(names)) }
+    pub fn write_changed(&self, names: &[String]) -> Res<()> { if self.is_private() { Ok(()) } else { self.write_these(Some(names)) } }
     fn held(&self) -> Res<std::sync::MutexGuard<'_, std::collections::HashSet<String>>> { self.held.lock().map_err(|_| Fault("the store is not usable any more".into())) }
     fn write_these(&self, mut only: Option<&[String]>) -> Res<()> {
         for _ in 0..2 { // a second time when reading one brought up another
@@ -136,7 +137,7 @@ impl Data {
         let when = |v: &Value| json::number(v.get("updated")).unwrap_or_default();
         let rest = |v: &Value| { let mut o = v.as_object().cloned().unwrap_or_default(); o.shift_remove("updated"); o.shift_remove("messages"); o };
         Ok(when(&theirs.head) <= when(&head) && rest(&theirs.head) == rest(&head) && theirs.messages.len() <= ours.len()
-            && theirs.messages.iter().zip(&ours).all(|(m, (_, id, body))| m.id == *id && (m.body == *body || grew(&m.body, body))))
+            && theirs.messages.iter().zip(&ours).all(|(m, (_, id, body))| m.id == *id && (m.body == *body || super::chats::by_new(body) || grew(&m.body, body))))
     }
     /// The old file and the store both have something new (the program ended before the old file was written, and then the old gateway went
     /// on alone). The old file was last, so it counts; when the store has anything that it lacks, that stays as a chat of its own.
@@ -148,7 +149,7 @@ impl Data {
         let same_head = head.as_object().is_some_and(|o| o.iter().all(|(k, v)| k == "updated" || k == "messages" || theirs.head.get(k) == Some(v)));
         let there = ours.iter().enumerate().all(|(i, (_, id, body))| {
             let m = if id.is_some() { theirs.messages.iter().find(|m| m.id == *id) } else { theirs.messages.get(i) };
-            m.is_some_and(|m| m.body == *body || grew(body, &m.body))
+            m.is_some_and(|m| m.body == *body || super::chats::by_new(body) || grew(body, &m.body))
         });
         if same_head && there { return Ok(false); }
         let other = format!("c_kept{:x}r{row}", now()); // many can come in the same millisecond
