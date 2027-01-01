@@ -71,6 +71,8 @@ try {
     $u = Get-UvProgress "Downloading torch (2.3GiB)`n Downloaded torch`nPrepared 98 packages in 9s`n"; Check 'uv: all in means unpacking, without a number' ($u.text -eq ', unpacking' -and -not $u.total)
     Check 'uv: nothing to download says nothing' ($null -eq (Get-UvProgress "Audited 3 packages in 5ms`n"))
     # Run by hand (no part named): the setup scripts write no state.
+    $f = "$InstallDir\download\made up.zip"; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, 'x' * 1000); [IO.File]::WriteAllText("$f.err", '')
+    Get-File 'https://made-up.invalid/a.zip' $f 'x' 1000; Check 'switched off when a download had just come in whole: it isn''t fetched again, and nothing of it is left beside it' ((Get-Item $f).Length -eq 1000 -and -not (Test-Path -LiteralPath "$f.err")); Remove-Item -LiteralPath (Split-Path $f) -Recurse
     $env:NORTHSTAR_PART = ''; $n = @(Get-ChildItem $InstallDir).Count; Say-Install 'x' 1 2; Check 'a setup script you run yourself writes nothing down' (@(Get-ChildItem $InstallDir).Count -eq $n)
     $r = Invoke-Setup 'cmd.exe' '/c echo out & echo err 1>&2 & exit 3' $env:TEMP 'x' "$Root\x.log"; Check 'a program''s exit code and last words are kept' ($r -eq 3 -and $SetupSaid.Trim() -eq 'err' -and (Get-Content -Raw "$Root\x.log") -match 'out')
 } finally { Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue }
