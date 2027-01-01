@@ -4,7 +4,7 @@
 # 'gguf' is required: Northstar ships no model and prefers none. Missing fields fall back to neutral values below):
 #   name        label shown in Northstar and OpenCode
 #   gguf        model file;  mmproj  vision projector ("" = none; defaults to none when gguf is set)
-#   ctx         context tokens;  cpu_moe  MoE expert layers kept on the CPU (-1 = llama.cpp fits the model to the free VRAM itself);  kv_type  KV-cache type (q8_0, f16, ...)
+#   ctx         context tokens (ctx_auto, cpu_moe_auto: what ctx and cpu_moe were before you chose a length in Manage);  cpu_moe  MoE expert layers kept on the CPU (-1 = llama.cpp fits the model to the free VRAM itself);  kv_type  KV-cache type (q8_0, f16, ...)
 #   extra_args  appended to llama-server's command line (e.g. speculative-decoding flags)
 #   server      llama-server.exe to use (e.g. a newer llama.cpp build)
 # Chat and Code share one llama-server process (aliases northstar-chat,northstar-code) when all of these match, so switching
