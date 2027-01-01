@@ -358,7 +358,7 @@ async function fakeGateway(route, mode) {
       await page.waitForFunction(() => document.querySelector('#grid .tile[data-id="job60-0"]'), null, { timeout: 8000 }).catch(() => {});
       check(GALLERY.length === 60 && await page.locator('#grid .tile[data-id="job60-0"]').count() === 1, `${name}: Undo restored them (${GALLERY.length})`);
       await page.click('#selBtn'); await page.click('#selAll');
-      check(/60 selected/.test(await page.textContent('#selCount')) && /Delete 60/.test(await page.textContent('#selDel')), `${name}: Select all picks all 60, not only the 40 on screen`);
+      check(/60 selected/.test(await page.textContent('#selCount')) && /Delete 60/.test(await page.textContent('#selDel')), `${name}: Select all picks all 60, not only the 40 on screen (${(await page.locator('#selBar').innerText()).replace(/\s+/g, ' ')}; ${await page.locator('#grid .tile.sel').count()} of ${await page.locator('#grid .tile').count()} ticked)`);
       await page.click('#selCancel');
       check(!(await page.isVisible('#selBar')) && !(await page.locator('#grid .tile.sel').count()), `${name}: Cancel clears the selection`);
       await page.goto(ORIGIN + '/#chat', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1200);
