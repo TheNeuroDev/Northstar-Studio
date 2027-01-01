@@ -46,8 +46,10 @@ export default async function make(box, { go, today }) {
   function hold(anew) { if (box.hidden) return; moved(); const b = box.getBoundingClientRect(), n = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); if (n !== held || anew && n && Math.abs(top(n) - y) >= 1) { held = n; y = n ? top(n) : 0; } }
   box.style.overflowAnchor = 'none';
   new ResizeObserver(() => { if (box.hidden) { gone = true; return; } moved(); gone = false; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(top(held) - y) >= .5) box.scrollTop += top(held) - y; was = box.scrollTop; hold(true); mark(); }).observe(page);
-  box.addEventListener('scroll', () => { if (!box.hidden && moved()) hold(); mark(); }, { passive: true });
-  page.addEventListener('pointerover', e => { over = e.pointerType === 'mouse' ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', () => hold());
+  box.addEventListener('scroll', () => { if (!box.hidden && moved()) { if (over) over = document.elementFromPoint(px, py); hold(); } mark(); }, { passive: true });
+  // A mouse that rests gets a pointerover too, whenever something moves under it, and before the observer could move it back: that is no pointing.
+  let px = -1, py = -1;
+  page.addEventListener('pointerover', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.clientX === px && e.clientY === py && over && over.isConnected) return; px = e.clientX; py = e.clientY; over = mouse ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', () => hold());
   const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
   function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(true); }, 900); to(p, now); $('h2', p.sec).focus({ preventScroll: true }); }
 
