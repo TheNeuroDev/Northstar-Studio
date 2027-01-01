@@ -21,7 +21,7 @@ flate2 = "1.2"
 sha2 = "0.11"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] } # what is kept comes back exactly: the order of its fields, every digit
 getrandom = "0.4"
-ring = "0.17" # the password on an export (manage/lockbox.rs). rustls brings it in any case
+ring = "0.17" # the signature of a release (manage/signed.rs), and the password on an export (manage/lockbox.rs). rustls brings it in any case
 if-addrs = "0.16"
 rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 base64 = "0.22"
