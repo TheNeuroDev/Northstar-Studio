@@ -16,6 +16,7 @@ $DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (default C:
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $Local = [bool]$Northstar.desktopLocal   # running on the desktop itself: no SSH
 function Remote($script) {
+    $ErrorActionPreference = 'Continue'   # an error line of the other computer is only text here: with 'Stop' it would end this script half way
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
     if ($Local) { & powershell -NoProfile -EncodedCommand $enc 2>$null | Where-Object { $_ -notmatch '#< CLIXML|<Objs' }; return }
     & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |

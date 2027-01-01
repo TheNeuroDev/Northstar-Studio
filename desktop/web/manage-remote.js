@@ -4,7 +4,7 @@
 import { el, button } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
-import { ask, post, row, words, list, note, copy, come, leave, there, wrong, dot } from 'manage-kit';
+import { ask, post, row, words, list, note, copy, come, leave, there, wrong, gap, dot } from 'manage-kit';
 
 const GET = 'https://tailscale.com/download';
 const STEPS = [['install', 'Get Tailscale'], ['sign-in', 'Sign in'], ['share', 'Let your devices open Northstar']];
@@ -18,7 +18,7 @@ function code(text, what) {
 const ago = at => { const s = (Date.now() - at) / 1000; return s < 90 ? 'opened Northstar just now' : s < 5400 ? `opened Northstar ${Math.round(s / 60)} minutes ago` : `opened Northstar at ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
 
 export default { id: 'remote', title: 'Remote connection', make(body, m, sec) {
-  let r = null, was = '', wants = 0, timer = 0, ends = false, held = false, seen = !!m.info.own;
+  const none = gap(body, 'Your remote connection'); let r = null, was = '', wants = 0, timer = 0, ends = false, held = false, seen = !!m.info.own;
   sec.show(seen);
   body.append(note('Open Northstar on your phone, a tablet or another computer, wherever you are. It uses Tailscale, a free service that connects your own devices with each other privately over the internet. Nobody else can reach Northstar. You need an account with Tailscale.'));
   const trouble = el('div', 'rm-bad'), main = el('div', 'rm-main'); trouble.hidden = true; trouble.setAttribute('role', 'alert'); body.append(trouble, main);
@@ -90,15 +90,16 @@ export default { id: 'remote', title: 'Remote connection', make(body, m, sec) {
     if (main.now !== to) { const old = main.now; main.now = to; (old ? leave(old) : Promise.resolve()).then(() => { if (main.now === to) { there(to, true, () => main.append(to)); if (isOn && lost()) found.focus({ preventScroll: true }); } }); }
   }
   function take(v) {
+    none.over();
     r = v; draw(); clearTimeout(timer);
     if (ends && !r.busy) { ends = false; if (r.step === 'share' && !r.error) say('The remote connection is off. Your devices can\'t open Northstar any more.', { action: { label: 'Turn it on again', run: () => press('share') } }); }
     if (r.own && !r.busy && !['on', 'share', 'taken', 'install'].includes(r.step)) timer = setTimeout(again, 5000);   // what somebody does in Tailscale itself, Northstar isn't told
   }
   const again = () => { if (!sec.shows) return; if (document.hidden) timer = setTimeout(again, 5000); else load(); };
-  async function load() { const n = ++wants; try { const v = await ask('remote', { ms: 30000 }); if (n === wants) take(v); } catch (e) { console.error(e); } }
+  async function load() { const n = ++wants; try { const v = await ask('remote', { ms: 30000 }); if (n === wants) take(v); } catch (e) { if (!r && n === wants) none.fail(e, load); } }
   let heard = '';
   return {
-    show() { sec.shows = true; load(); }, hide() { sec.shows = false; clearTimeout(timer); },
+    show() { sec.shows = true; return load(); }, hide() { sec.shows = false; clearTimeout(timer); },
     live(kind) { if (kind !== 'manage') return; const now = JSON.stringify(live.manage.remote || null); if (now !== heard) { heard = now; load(); } },
   };
 } };
