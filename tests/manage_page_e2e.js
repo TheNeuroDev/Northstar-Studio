@@ -1,6 +1,6 @@
 // The new Manage as one page (desktop\web\manage.js): how fast it opens, that it rests, Back and reload, its scroll place, that news never
 // moves what you press, the keyboard alone, less motion, and how all of it looks at every size (--shots: one long picture and one a section).
-//   node tests\manage_page_e2e.js [part ...] [--shots]     parts: open rest back still keys motion look windows states
+//   node tests\manage_page_e2e.js [part ...] [--shots]     parts: open rest back asked still keys motion look windows states
 const { part, go, wait, run, PHONE, WIDE, HALF } = require('./frame_e2e'), fs = require('fs'), path = require('path');
 const GB = 1e9, SHOTS = process.argv.includes('--shots') && path.join(__dirname, 'shots'), HINT = { hints: false }, NEW = G => { G.manage = 'new'; }, on = (o = {}) => ({ at: '#manage', look: HINT, ...o, set: G => { NEW(G); o.set?.(G); } });
 // Each step of Part 7 brings sections of its own (manage-<name>.js): what isn't there yet is not asked for.
@@ -38,6 +38,15 @@ const PARTS = {
       await p.locator('#mg-storage').evaluate(e => e.scrollIntoView()); await wait(300); const place = () => p.locator('#own-manage').evaluate(e => Math.round(e.scrollTop)), was = await place(); await go(p, 'chat'); await until('Chat', async () => await at() === 'chat'); await go(p, 'manage'); await wait(700); ok('the place is kept', was > 300 && Math.abs(await place() - was) <= 2, [was, await place()]);
       await p.click('[aria-label="Open: Today\'s Manage"]'); const sheet = () => old().evaluate(() => document.querySelector('#modelsSheet').open); await until('today\'s Manage is one press away', async () => await sheet() && !(await own(p))); await wait(200); await p.goBack(); await until('and Back leads from it to the new one', async () => await own(p) && !(await sheet())); await wait(200); await p.goBack(); await until('and from there to Chat', async () => await at() === 'chat' && !(await own(p)));
     }, { look: HINT, set: NEW });
+  },
+  // A notification or a bookmark opens Manage, and just then there is a new version: the page is loaded once more, and it is still Manage.
+  async asked() {
+    await part('asked for by its address', WIDE, async t => {
+      const { p, G, ok, until } = t, mark = () => p.locator('meta[name="newer"]').count(), open = async () => { await p.goto('about:blank'); await p.goto(t.f.url + '/#manage'); await t.in(); };
+      await until('the page is kept', () => p.evaluate(async () => !!navigator.serviceWorker.controller)); await p.reload(); await t.in(); await until('both of it', () => p.evaluate(async () => { const b = await caches.open('northstar-page'); return await b.match('/') && await b.match('/?inside=1'); }));
+      const at = []; p.on('framenavigated', f => { if (f === p.mainFrame()) at.push(new URL(f.url()).hash); }); G.mark = '<meta name="newer">'; await open(); await until('the new version, and Manage in it', async () => { const b = p.locator('.say button', { hasText: 'Open the new version' }); if (await b.count()) await b.click({ timeout: 2000 }).catch(() => {}); return await mark() && await own(p) && /#manage$/.test(p.url()); });
+      ok('and no other section on the way there', !at.some(h => h && h !== '#manage'), at);
+    }, on());
   },
   // News comes while you are about to press: a download starts, a feature gets a line. What is under your finger stays there.
   async still() {
