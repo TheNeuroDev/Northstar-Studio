@@ -1,0 +1,17 @@
+# Only on the branch ci/chat-first: the page with the real program. Never merged.
+name: Chat page
+on: { push: { branches: ['ci/chat-first'] } }
+permissions: { contents: read }
+jobs:
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'northstar-e2e'; New-Item -ItemType Directory -Force -Path $d | Out-Null
+          npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
+          
+          $env:NODE_PATH = "$d\node_modules"; 1..2 | ForEach-Object { Start-Process node -ArgumentList "tests\chats_e2e.js" -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\o$_.txt" -RedirectStandardError "$env:RUNNER_TEMP\e$_.txt" }; node tests\first.js; exit $LASTEXITCODE
