@@ -31,8 +31,9 @@
 .mrow-t.named { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .named > * { flex: 1 0 100%; min-width: 0; } .named > b, .named > a { flex: 0 1 auto; } .named > :is(.marks, .view) { flex: none; }
 .marks { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+button.lbl { position: relative; background: none; font-family: inherit; cursor: pointer; } button.lbl::after { content: ''; position: absolute; inset: -12px -8px; } button.lbl:hover { color: var(--text); border-color: var(--muted); }
 .takes { display: grid; } .takes svg { width: 1.0625rem; height: 1.0625rem; }
-.lbl { padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; font-size: .75rem; line-height: 1.25rem; white-space: nowrap; }
+.lbl { padding: 0 6px; color: inherit; border: 1px solid var(--line-2); border-radius: 6px; font-size: .75rem; line-height: 1.25rem; white-space: nowrap; }
 
 /* the second press */
 .twice { position: relative; transition: background .16s, color .16s; }
