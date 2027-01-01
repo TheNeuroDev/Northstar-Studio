@@ -51,7 +51,7 @@ function missing(is = true) {
 /* ---------------- what the page inside tells ---------------- */
 // Named here before the page inside opens: it looks for this at its start.
 window.NorthstarFrame = {
-  hello(a) { api = a; missing(false); for (const f of queue.splice(0)) setTimeout(f); if (keep && keep.controller) keep.controller.postMessage('right?'); look.pass(a); if (live.status) a.status(live.status); },
+  hello(a) { api = a; missing(false); for (const f of queue.splice(0)) setTimeout(f); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
   ready() { if (!inChat) ready(); },
   tell(o) {
     const manage = saw; inner = { ...inner, ...o }; saw = inner.part === 'manage'; if (below && manage && !saw) { below = false; return front(true); }
@@ -181,7 +181,9 @@ if (window.visualViewport) {
 
 /* ---------------- start ---------------- */
 // The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
-const keep = navigator.serviceWorker; let up = false, usable = false, came = false, right = !(keep && keep.controller);
+// own: the frame itself is. That is enough for Chat, which needs nothing of the page inside.
+const keep = navigator.serviceWorker; let up = false, usable = false, came = false, own = false, right = !(keep && keep.controller);
+function anyhow() { right = true; if (came) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
 function renew() {
   const last = store.get('renewed', 0);
   if (Date.now() - last < 20000) return void (right = true, ready());   // once is enough: a page that differs every time must not turn in circles
@@ -189,11 +191,12 @@ function renew() {
   if (!up) location.reload(); else say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
 }
 if (keep) {
-  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (came) ready(); } });
+  if (keep.controller) keep.controller.postMessage('first');   // another version by now: it opens before the page inside has even begun
+  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.first) { if (is === 'new' && !up && Date.now() - store.get('renewed', 0) > 20000) renew(); else { own = true; if (came) ready(); } return; } if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (came) ready(); } });
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
-  came = true; if (up || (!right && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
+  came = true; if (up || (!right && !(own && inChat) && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
   const m = performance.mark('northstar-ready');   // everything is in; `northstar-open`, when it can be used, is about 1.6 s later by design (main.js, tests\measure.js)
   const inIs = () => { setTimeout(() => { usable = true; draw(); }, 1200); heard.dispatchEvent(new Event('open')); if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const o = performance.mark('northstar-open'); const s = `opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight} usable=${Math.round(o.startTime)}`; if (api) api.log(s); else queue.push(() => api.log(s)); })); };
   if (Way) Way.ready(anyway || live.up !== true).then(inIs); else { $('#splash').classList.add('done'); inIs(); }   // plain, without the flash, when something is wrong
@@ -213,14 +216,13 @@ begin();
   settings().then(() => {
     if (UI.installing) Way?.installs(UI.installing);
     if (fresh && (!asked || asked === 'chat' || !NAMES[asked]) && !UI.setup) {   // Chat first. The page inside follows once Chat stands there, so that another section opens at once.
-      inChat = true; document.body.classList.add('in-chat'); look.HINT.chat = 'Photos, files and web search are under the + beside your message.';
+      inChat = true; setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); document.body.classList.add('in-chat'); look.HINT.chat = 'Photos, files and web search are under the + beside your message.';
       if (UI.brand?.accent) window.NorthstarFrame.entrance?.color(UI.brand.accent);   // else the page inside says it
       first.then(m => { chat = m; Way?.start('Opening your chats'); return m.begin(forChat); }).catch(e => { console.error(e); inChat = false; document.body.classList.remove('in-chat'); inside(''); });
       heard.addEventListener('open', () => setTimeout(() => need(), 1200), { once: true });
     } else { inside(under); if (fresh) first.then(async m => { chat = m; await m.begin(forChat); m.visible(inChat); }).catch(e => console.error(e)); }
     clearTimeout(never); setTimeout(late, 10000);
   });
-  setTimeout(() => { right = true; if (came) ready(); }, 2500);   // a slow connection: open, and say it when there is a new one
 }
 function inside(at) {
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
