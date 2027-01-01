@@ -190,6 +190,7 @@ async function fakeGateway(route, mode) {
       check(AGENT.loop_reads === 5, `${name}: the loop breaker's limit can be changed`);
       await page.evaluate(() => document.querySelector('#agLoop').click());
       for (let i = 0; i < 30 && AGENT.loopguard !== false; i++) await page.waitForTimeout(100);
+      await page.waitForSelector('#agLoopLimits', { state: 'hidden', timeout: 3000 }).catch(() => {});   // the page hides them once the answer is there
       check(AGENT.loopguard === false && await page.isHidden('#agLoopLimits'), `${name}: the loop breaker can be turned off, its limits hide`);
       check(await page.isChecked('#agFresh'), `${name}: up-to-date summaries are on by default`);
       await page.evaluate(() => document.querySelector('#agFresh').click());
