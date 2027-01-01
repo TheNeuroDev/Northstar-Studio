@@ -1,7 +1,7 @@
 // Manage: This Northstar (which one it is, whether it is all right, how it looks, setting it up again, the way back to today's Manage) and
 // Advanced (the engines that do the work and where they are). Program: engine-room\src\manage\health.rs.
 import { el, icon, button } from 'kit';
-import { ask, row, list, words, dot, copy, come, leave, reveal, note, gap } from 'manage-kit';
+import { ask, post, row, list, words, dot, copy, come, leave, reveal, note, gap, toggle } from 'manage-kit';
 
 const I = { good: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', look: '<path d="M12 7v6M12 16.6v.1"/><circle cx="12" cy="12" r="9"/>', bad: '<path d="M12 9v5M12 17.1v.1M12 3.5L22 20H2z"/>' };
 const day = ms => new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
@@ -22,6 +22,11 @@ function here(body, m) {
     press('Look and comfort', 'Text size, motion, hints and how sections open', 'Open', () => window.NorthstarFrame.settings()),
     press('Set up again', 'The first steps once more. Nothing you have is changed by looking', 'Open', () => m.today(api => api.setup({}))),
     press('Today\'s Manage', 'The page of before, if something is missing here', 'Open', () => m.go('manage', { today: true })));
+  // This computer's own icons (gw\setup.ps1, /gw/shortcuts). Only the computer itself has a say in them, so elsewhere the switches aren't there.
+  const icons = el('div'), turns = {}, taken = note('A "Northstar" icon that opens something else stays as it is. This one is called "Northstar on this computer".'); icons.id = 'mg-icons'; icons.hidden = taken.hidden = true;
+  for (const [k, name, text] of [['desktop', 'Icon on the desktop', 'Opens Northstar on this computer'], ['start', 'Icon in the Start menu', 'So you can also find it by typing its name']]) icons.append(turns[k] = toggle(name, text, false, async on => shown(await post('/gw/shortcuts', { [k]: on }))));
+  const shown = s => { for (const k in turns) turns[k].setAttribute('aria-checked', !!s[k]); taken.hidden = !s.taken; if (s.here) reveal(icons); else icons.hidden = true; };
+  icons.append(taken); card.append(icons);
   body.append(card);
   function draw(o) {
     const n = o.lines.filter(l => l.is !== 'good'), is = n.some(l => l.is === 'bad') ? 'bad' : n.length ? 'look' : 'good';
@@ -36,7 +41,7 @@ function here(body, m) {
     try { const o = await ask('health'); if (me === asked) draw(o); }
     catch (e) { if (me !== asked) return; words(h.name, 'Your computer didn\'t say how it is'); h.say('note', 'It may be starting again just now.'); h.press(again); good = null; h.row.firstChild.replaceWith(icon(I.look)); }
   }
-  return { show: load };
+  return { show() { load(); ask('/gw/shortcuts').then(shown, () => {}); } };   // today's gateway is starting: no switches this time
 }
 
 function advanced(body) {
