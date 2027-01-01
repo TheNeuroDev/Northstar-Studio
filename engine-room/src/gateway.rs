@@ -11,7 +11,7 @@ pub async fn keep(door: Arc<Door>, port: u16, ready: tokio::sync::oneshot::Sende
         let begun = Instant::now();
         let script = door.settings.root.join("gateway.ps1");
         let mut c = tokio::process::Command::new(if cfg!(windows) { "powershell.exe" } else { "pwsh" });
-        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).env("NORTHSTAR_DOOR_KEY", &door.key).env("NORTHSTAR_DATA", if door.data.is_some() { "new" } else { "old" }).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).env("NORTHSTAR_BEHIND_DOOR", port.to_string()).env("NORTHSTAR_DOOR_KEY", &door.key).env("NORTHSTAR_DATA", if door.data.is_some() || (door.wanted && door.login.on()) { "new" } else { "old" }).stdin(std::process::Stdio::null()).kill_on_drop(true);
         if let Some(i) = &door.inside { c.env("NORTHSTAR_ENGINES", i.gateway()).env("NORTHSTAR_MODEL_URL", i.model()).env("NORTHSTAR_MODEL_KEY", &i.key); }
         platform::hide(&mut c);
         match c.spawn() {

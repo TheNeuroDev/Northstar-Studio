@@ -41,7 +41,7 @@ impl Way {
     }
 }
 /// `three`: how long three rounds took.
-fn rounds(three: Duration) -> u32 { (1500 / u32::try_from(three.as_millis()).unwrap_or(u32::MAX).max(1)).clamp(2, 12) }
+fn rounds(three: Duration) -> u32 { (1500 / u32::try_from(three.as_millis()).unwrap_or(u32::MAX).max(1)).clamp(3, 12) }
 
 /// The only rule. None: it will do.
 pub fn too_weak(p: &str) -> Option<&'static str> {
@@ -50,8 +50,9 @@ pub fn too_weak(p: &str) -> Option<&'static str> {
 /// Takes the same time wherever the two differ.
 pub fn same(a: &[u8], b: &[u8]) -> bool { a.len() == b.len() && openssl::memcmp::eq(a, b) }
 
-/// How long to wait after so many wrong tries in a row, in milliseconds. `free`: how many don't count.
-pub fn wait(wrong: u32, free: u32) -> i64 { match wrong.saturating_sub(free) { 0 => 0, 1 => 5_000, 2 => 30_000, _ => 300_000 } }
+/// How long to wait after so many wrong tries in a row, in milliseconds: twice as long each time, a quarter of an hour at most. `free`: how
+/// many don't count.
+pub fn wait(wrong: u32, free: u32) -> i64 { match wrong.saturating_sub(free) { 0 => 0, n => (5_000i64 << (n - 1).min(8)).min(900_000) } }
 /// How much of it is left. A clock that was turned back never makes it longer.
 pub fn left(wrong: u32, free: u32, last: i64, now: i64) -> i64 { let w = wait(wrong, free); (last.saturating_add(w) - now).clamp(0, w) }
 
@@ -80,8 +81,8 @@ mod tests {
     }
     #[test]
     fn how_long_it_waits() {
-        assert_eq!((0..9).map(|n| wait(n, 4)).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 5_000, 30_000, 300_000, 300_000]);
+        assert_eq!((0..15).map(|n| wait(n, 4) / 1000).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 5, 10, 20, 40, 80, 160, 320, 640, 900, 900]);
         assert_eq!((left(5, 4, 1000, 1000), left(5, 4, 1000, 5999), left(5, 4, 1000, 6000), left(5, 4, 1000, -90_000_000), left(4, 4, 1000, 1000)), (5000, 1, 0, 5000, 0));
-        assert_eq!([1u64, 200, 375, 1500, 9000].map(|m| rounds(Duration::from_millis(m))), [12, 7, 4, 2, 2]);
+        assert_eq!([1u64, 200, 375, 1500, 9000].map(|m| rounds(Duration::from_millis(m))), [12, 7, 4, 3, 3]);
     }
 }

@@ -267,8 +267,8 @@ async function preloadSizes(html, enc) {
 function upstreamHeaders(req) {
   const h = new Headers(req.headers);
   h.set('authorization', basic()); h.set('accept-encoding', encodings(req));
-  // Keep Northstar's cookie away from OpenCode.
-  const c = (h.get('cookie') || '').split(/;\s*/).filter(x => x && !x.startsWith(COOKIE + '=')).join('; ');
+  // Keep Northstar's cookies away from OpenCode: this gate's own, and the one of Northstar's sign-in (a browser sends a cookie to every port).
+  const c = (h.get('cookie') || '').split(/;\s*/).filter(x => x && !x.startsWith(COOKIE + '=') && !/^(__Host-)?northstar-login=/.test(x)).join('; ');
   c ? h.set('cookie', c) : h.delete('cookie');
   h.delete('host');
   return h;

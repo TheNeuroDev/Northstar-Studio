@@ -1,6 +1,6 @@
 //! The sign-in page: one answer with everything in it, so nothing else has to be open to a device that hasn't signed in. It stands under
 //! /login, and in the place of any page that is asked for without a sign-in: signing in loads that page again, and you are where you wanted
-//! to be. What else goes out without a sign-in: the icons, the few words a phone needs to install the page, and which version this is.
+//! to be. What else goes out without a sign-in: the icons, the few words a phone needs to install the page, and that Northstar runs.
 use crate::{files, page::picture_name, settings::Settings};
 use axum::{body::Body, http::{HeaderMap, HeaderValue, Method, Response, StatusCode, header}};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
@@ -21,7 +21,7 @@ pub async fn page(s: &Settings, m: &Method, code: StatusCode, h: &HeaderMap, sta
 async fn whole(s: &Settings) -> Option<(String, String)> {
     let web = s.root.join("web");
     let read = async |n: &str| tokio::fs::read_to_string(web.join(n)).await;
-    let (html, css, js) = (read("login.html").await.ok()?, read("login.css").await.ok()?, read("login.js").await.ok()?);
+    let (html, css, js) = (read("login.html").await.ok()?, read("login.css").await.ok()?, read("login.js").await.ok()?.replace("\r\n", "\n")); // the hash is of what a browser reads
     let look = read("look.css").await.unwrap_or_default(); // the colors and the star field that every page shares
     let mut html = html.replacen("<link rel=\"stylesheet\" href=\"/login.css\">", &format!("<style>{look}\n{css}</style>"), 1).replacen("<script src=\"/login.js\"></script>", &format!("<script>{js}</script>"), 1);
     let accent = s.config("northstar.json").pointer("/brand/accent").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -29,6 +29,7 @@ async fn whole(s: &Settings) -> Option<(String, String)> {
     let rule = format!("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{}'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'", B64.encode(openssl::sha::sha256(js.as_bytes())));
     Some((html, rule))
 }
+pub fn version() -> Response<Body> { files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], json!({ "version": crate::VERSION, "commit": crate::COMMIT, "locked": true }).to_string()) }
 /// For somebody who hasn't signed in.
 pub async fn instead(s: &Settings, m: &Method, path: &str, h: &HeaderMap, stale: bool) -> Response<Body> {
     if m == Method::GET || m == Method::HEAD {
@@ -45,7 +46,7 @@ async fn open(s: &Settings, m: &Method, path: &str, h: &HeaderMap) -> Option<Res
     if let Some(n) = picture_name(path) { return Some(files::send(&web.join(n), m, h, "public, max-age=86400").await); }
     let json = |v: &Value, kind: &str| files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], if m == Method::HEAD { String::new() } else { v.to_string() });
     match path {
-        "/api/v1/version" => Some(json(&json!({ "version": crate::VERSION, "commit": crate::COMMIT }), "application/json; charset=utf-8")),
+        "/api/v1/health" => Some(json(&json!({ "ok": true, "locked": true }), "application/json; charset=utf-8")), // that it runs, and no more
         // A browser asks for this one without its cookies.
         "/manifest.webmanifest" => {
             let mut v: Value = serde_json::from_str(tokio::fs::read_to_string(web.join("manifest.webmanifest")).await.ok()?.trim_start_matches('\u{feff}')).ok()?;

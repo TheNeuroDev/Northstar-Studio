@@ -8,13 +8,16 @@
 //!   POST add {passkey, proof?}              a new passkey for this address. Turns it on too, once there is a recovery code
 //!   POST remove {id, proof}    off {proof}
 //!   POST files {on, proof}                  "Password locks files too"
+//!   POST after {minutes}                    so long without use, then a device has to sign in again. 0: never, as at first
 //!   POST lock {all?}           device {id}  signs out this browser, everybody, or that device
 use super::{keep::{Keys, Passkey, Password}, *};
 use crate::data::key;
 
+/// Never, 5 minutes, 15 minutes, 1 hour, 4 hours.
+const AFTER: [i64; 5] = [0, 5, 15, 60, 240];
 pub struct Proof { root: Option<password::Root> }
 fn text<'a>(b: &'a Value, k: &str) -> &'a str { b.get(k).and_then(Value::as_str).unwrap_or_default() }
-fn blank_keys(user: Vec<u8>) -> Result<Keys, No> { Ok(Keys { id: hex(&random::<16>()?), user, password: None, passkeys: Vec::new() }) }
+fn blank_keys(user: Vec<u8>) -> Result<Keys, No> { Ok(Keys { id: hex(&random::<16>()?), after: 0, user, password: None, passkeys: Vec::new() }) }
 
 impl At<'_> { fn safe(&self, name: &str) -> bool { name == "localhost" || !here(self.who) } } // over the tailnet it is https
 impl Login {
@@ -49,6 +52,8 @@ impl Login {
                 if k.passkeys.len() == n { return Err(no(404, "That passkey is not here any more.")); }
                 if k.passkeys.is_empty() && k.password.is_none() { return Err(no(409, "That is your only way to sign in. Set a password first, or turn the sign-in off.")); }
                 self.keep(k).await?;
+                // Whoever came in with it is out. Not this browser: it just proved who it is.
+                self.sign_out(|d| d.by == text(b, "id") && !at.cookies.iter().any(|(_, h)| *h == d.hash)).await?;
                 Ok(self.stands(at).await?.into())
             }
             "off" => {
@@ -61,6 +66,16 @@ impl Login {
             }
             "device" => { let id = text(b, "id").to_string(); if self.sign_out(|d| !id.is_empty() && d.hash.starts_with(&id) && id.len() == 16).await? == 0 { return Err(no(404, "That device is signed out already.")); } Ok(self.stands(at).await?.into()) }
             "files" => self.files(at, b).await,
+            "after" => {
+                let Some(n) = b.get("minutes").and_then(Value::as_i64).filter(|n| AFTER.contains(n)) else { return Err(no(400, "Pick one of the times on the page.")) };
+                let _one = self.changing.lock().await;
+                let mut k = self.keys().ok_or_else(|| no(409, "The sign-in is off."))?;
+                k.after = n;
+                self.used(at.who, &at.cookies).await; // from now on, and not from when this page was opened
+                self.keep(k).await?;
+                log::line(&if n == 0 { "devices stay signed in until their 30 days are over".to_string() } else { format!("a device that isn't used for {n} minutes has to sign in again") });
+                Ok(self.stands(at).await?.into())
+            }
             _ => Err(no(404, "not found")),
         }
     }
@@ -73,15 +88,16 @@ impl Login {
             None => ("none", false, false),
         };
         let s = self.state();
+        let idle = s.idle();
         let password = s.keys.as_ref().is_some_and(|k| k.password.is_some());
         let why = if at.data.is_none() { "Your chats are not in Northstar's own store yet." } else if !can { "Your chats still lie beside the store as normal files, as a way back, until Northstar 1.0. Locking the store alone would keep nobody from reading them." } else if paper != "checked" { "Make a recovery code first, and type it in once. Without it a forgotten password would mean that your chats are gone." } else if !password { "It needs a password. A passkey can't do this." } else { "" };
-        let mut v = json!({ "on": self.on(), "own": at.own, "here": here(at.who), "password": password, "recovery": paper,
+        let mut v = json!({ "on": self.on(), "own": at.own, "here": here(at.who), "password": password, "recovery": paper, "after": s.keys.as_ref().map_or(0, |k| k.after),
             // Where a passkey can be made: this address, or the one that has to be opened for it.
             "address": { "name": name, "open": if name.is_none() && here(at.who) { format!("http://localhost{port}") } else { String::new() } },
             "files": { "on": closed, "can": closed || why.is_empty(), "why": if closed { "" } else { why } }, "passkeys": [], "devices": [] });
         if at.own && let Some(k) = &s.keys {
             put(&mut v, "passkeys", k.passkeys.iter().map(|p| json!({ "id": b64(&p.id), "name": p.name, "at": p.at, "here": Some(&p.at) == name.as_ref(), "made": p.made, "used": p.used })).collect::<Vec<_>>());
-            let mut l: Vec<_> = s.devices.iter().filter(|d| now() - d.used < KEPT).collect();
+            let mut l: Vec<_> = s.devices.iter().filter(|d| d.counts(now(), idle)).collect();
             l.sort_by_key(|d| std::cmp::Reverse(d.used));
             put(&mut v, "devices", l.iter().map(|d| json!({ "id": d.hash.get(..16), "name": d.name, "where": if d.who == "owner" || d.who == "unknown" { "At this computer" } else if d.who.starts_with("tailnet") { "Over Tailscale" } else { "Another account of this computer" }, "how": d.how, "made": d.made, "used": d.used, "this": at.cookies.iter().any(|(_, h)| *h == d.hash) })).collect::<Vec<_>>());
         }
@@ -116,11 +132,11 @@ impl Login {
         if let Some((d, p)) = closed { self.beside(move |_| key::only(&p, &d.key, &way)).await?.map_err(trouble)?; }
         self.sign_out(|_| true).await?;
         log::line("the sign-in has a new password");
-        self.back_in(at, "password").await
+        self.back_in(at, "password", "").await
     }
     /// You just proved it: this browser stays, with a sign-in of its own.
-    async fn back_in(self: &Arc<Self>, at: &At<'_>, how: &str) -> Result<Said, No> {
-        let mut said = self.let_in(at, how).await?;
+    async fn back_in(self: &Arc<Self>, at: &At<'_>, how: &str, by: &str) -> Result<Said, No> {
+        let mut said = self.let_in(at, how, by).await?;
         said.value = self.stands(at).await?;
         if let Some(l) = said.value.get_mut("devices").and_then(Value::as_array_mut) && let Some(d) = l.first_mut() { put(d, "this", true); } // its cookie is only on the way
         Ok(said)
@@ -135,10 +151,11 @@ impl Login {
         let mut k = match self.keys() { Some(k) => k, None => blank_keys(if let What::New { user } = &q.what { user.clone() } else { Vec::new() })? };
         if k.passkeys.iter().any(|p| p.id == n.id) { return Err(no(409, "This passkey is here already.")); }
         if k.passkeys.len() >= 50 { return Err(no(409, "There are 50 passkeys already. Remove one first.")); }
+        let by = b64(&n.id);
         k.passkeys.push(Passkey { id: n.id, key: n.key, at: q.name, count: n.count, name: device_name(&at.agent), made: now(), used: now() });
         self.keep(k).await?;
         log::line("the sign-in has a new passkey");
-        if was_on { Ok(self.stands(at).await?.into()) } else { self.back_in(at, "passkey").await }
+        if was_on { Ok(self.stands(at).await?.into()) } else { self.back_in(at, "passkey", &by).await }
     }
     async fn files(self: &Arc<Self>, at: &At<'_>, b: &Value) -> Result<Said, No> {
         let on = b.get("on") == Some(&Value::Bool(true));
