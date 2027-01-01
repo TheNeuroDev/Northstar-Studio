@@ -1,24 +1,27 @@
 # Runs the throwaway try of Northstar's own window (see src\main.rs) and writes down what a person would see:
-# the processes and their names, a picture of the screen, a picture of Task Manager, the addresses the engine
-# reached while the window sat idle, and what the engine left on the disk. Not part of Northstar.
+# the processes and their names, pictures of the screen and of Task Manager, every address outside this computer
+# that the engine asked for while the window sat idle, and what the engine left on the disk. Not part of Northstar.
+#
+# Three tries: A leaves everything to the window library, B sets Northstar's switches on a folder of its own,
+# C starts B's folder a second time (how fast a later start is, and what it still asks for outside).
 param(
     [Parameter(Mandatory)] [string]$Exe,
     [Parameter(Mandatory)] [string]$Out,
-    [int]$Seconds = 80
+    [int]$Idle = 150
 )
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $null = New-Item -ItemType Directory -Force $Out
 $Out = (Resolve-Path $Out).Path
 $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
-$data = Join-Path $temp 'NorthstarWindowTry'
-$report = Join-Path $Out 'report.txt'
 $program = Join-Path $temp 'northstar.exe'   # the name the real program has, so that lists show it as they would
 Copy-Item (Resolve-Path $Exe).Path $program -Force
-if (Test-Path $data) { throw "The try's data folder is already there: $data" }
+$icon = Join-Path $repo 'northstar-icon.ico'
+$failed = $false
 
 function Head($text) { ''; "== $text" }
 
+# A picture of the whole screen: kept as a file, and written into the log as text so that it can be read from there.
 function Shot($name) {
     try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -26,10 +29,17 @@ function Shot($name) {
         $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
         $g = [System.Drawing.Graphics]::FromImage($bmp)
         $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
-        $file = Join-Path $Out "$name.png"
-        $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Save((Join-Path $Out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+        $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+        $quality = New-Object System.Drawing.Imaging.EncoderParameters 1
+        $quality.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]62)
+        $jpg = Join-Path $Out "$name.jpg"
+        $bmp.Save($jpg, $codec, $quality)
         $g.Dispose(); $bmp.Dispose()
-        "picture: $name.png ($($b.Width) x $($b.Height))"
+        $text = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($jpg))
+        "-----BEGIN PICTURE $name-----"
+        for ($i = 0; $i -lt $text.Length; $i += 3000) { $text.Substring($i, [math]::Min(3000, $text.Length - $i)) }
+        "-----END PICTURE $name-----"
     } catch {
         "picture: $name could not be taken ($($_.Exception.Message))"
     }
@@ -49,108 +59,108 @@ function Family($root) {
     $found
 }
 
+function Left($data) { @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($data) }).Count }
+
+function Attempt($name, $mode, $data, $seconds, [switch]$Look) {
+    Head "TRY $name ($mode, $seconds seconds, data folder $(if (Test-Path $data) { 'from the try before' } else { 'new' }))"
+    $report = Join-Path $Out "report-$name.txt"
+    $line = "--mode $mode --seconds $seconds --data `"$data`" --report `"$report`" --icon `"$icon`""
+    $p = Start-Process -FilePath $program -ArgumentList $line -PassThru `
+        -RedirectStandardOutput (Join-Path $Out "stdout-$name.txt") -RedirectStandardError (Join-Path $Out "stderr-$name.txt")
+    $null = $p.Handle   # keeps the exit code readable later
+    Start-Sleep -Seconds 20
+
+    if ($Look) {
+        Head "${name}: the screen, 20 seconds in"
+        Shot "screen-$name"
+        Head "${name}: the processes of the window (name, what Windows calls it, maker, memory)"
+        $family = Family $p.Id
+        $total = 0
+        foreach ($f in $family) {
+            $q = $f.P
+            $info = if ($q.ExecutablePath) { (Get-Item $q.ExecutablePath -ErrorAction SilentlyContinue).VersionInfo } else { $null }
+            $mb = [math]::Round($q.WorkingSetSize / 1MB)
+            $total += $mb
+            $kind = if ($q.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } elseif ($q.Name -like 'msedgewebview2*') { 'the main one' } else { '' }
+            $sub = if ($q.CommandLine -match '--utility-sub-type=([A-Za-z_.]+)') { " ($($Matches[1]))" } else { '' }
+            "$('  ' * $f.Depth)$($q.Name) | pid $($q.ProcessId) | `"$($info.FileDescription)`" | $($info.CompanyName) | $mb MB | $kind$sub"
+        }
+        "Together: $($family.Count) processes, $total MB"
+        Head "${name}: how the engine was started (its main process)"
+        $main = $family | Where-Object { $_.P.Name -like 'msedgewebview2*' -and $_.P.CommandLine -notmatch '--type=' } | Select-Object -First 1
+        if ($main) { $main.P.CommandLine } else { 'No main process of the engine was found.' }
+        Head "${name}: programs with a window, as Windows lists them"
+        Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName) | pid $($_.Id) | `"$($_.MainWindowTitle)`" | `"$($_.Description)`"" }
+    }
+    if ($Look -and $mode -eq 'hard') {
+        Head "${name}: Task Manager"
+        $tm = Start-Process taskmgr -PassThru -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 9
+        Shot "task-manager-$name"
+        if ($tm) { Stop-Process -Id $tm.Id -Force -ErrorAction SilentlyContinue }
+    }
+
+    $p.WaitForExit()
+    Head "${name}: the end"
+    "The program ended with code $($p.ExitCode)."
+    $waited = 0
+    foreach ($at in 1, 5, 15) {
+        Start-Sleep -Seconds ($at - $waited); $waited = $at
+        "Processes of the engine still running $at seconds later: $(Left $data)"
+    }
+
+    Head "${name}: every address outside this computer that the engine asked for"
+    $asked = @(Select-String -Path $report -Pattern '^outside, (\d+) s: (\S+) (\S+)' -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ At = [int]$_.Matches[0].Groups[1].Value; What = $_.Matches[0].Groups[3].Value } })
+    if ($asked.Count -eq 0) { 'None.' }
+    $asked | Group-Object What | Sort-Object { ($_.Group | Measure-Object At -Minimum).Minimum } | ForEach-Object {
+        "$($_.Name) | $($_.Count) times | first at $(($_.Group | Measure-Object At -Minimum).Minimum) s, last at $(($_.Group | Measure-Object At -Maximum).Maximum) s"
+    }
+
+    Head "${name}: what the engine left on the disk"
+    if (Test-Path $data) {
+        $files = @(Get-ChildItem $data -Recurse -File -Force -ErrorAction SilentlyContinue)
+        "$($files.Count) files, $([math]::Round((($files | Measure-Object Length -Sum).Sum) / 1MB, 1)) MB"
+        "In EBWebView: $(@(Get-ChildItem (Join-Path $data 'EBWebView') -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')"
+        foreach ($word in 'try-key-0123456789', 'try-cookie-9876543210') {
+            $hits = @()
+            foreach ($file in $files) {
+                if ($file.Length -gt 40MB) { continue }
+                try {
+                    $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite,Delete')
+                    $bytes = New-Object byte[] $stream.Length
+                    $null = $stream.Read($bytes, 0, $bytes.Length)
+                    $stream.Dispose()
+                    if ([System.Text.Encoding]::GetEncoding(28591).GetString($bytes).Contains($word)) { $hits += $file.FullName.Substring($data.Length + 1) }
+                } catch { }
+            }
+            "Files that hold `"$word`" in plain text: $(if ($hits.Count) { $hits -join ', ' } else { 'none' })"
+        }
+    } else {
+        'The data folder was never made.'
+    }
+
+    Head "${name}: what the program wrote down (without the lines on outside addresses, which are counted above)"
+    if (Test-Path $report) { Get-Content $report | Where-Object { $_ -notmatch '^outside, ' } } else { 'It wrote nothing.' }
+    $errors = Get-Content (Join-Path $Out "stderr-$name.txt") -ErrorAction SilentlyContinue
+    if ($errors) { Head "${name}: its errors"; $errors }
+    if (-not (Test-Path $report) -or -not (Select-String -Path $report -Pattern 'the try is over' -SimpleMatch -Quiet)) {
+        "FAILED: try $name did not run to its end."
+        $script:failed = $true
+    }
+}
+
 Head 'The machine'
 $os = Get-CimInstance Win32_OperatingSystem
 "Windows: $($os.Caption), version $($os.Version)"
-foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-                 'HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') {
-    $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
-    "The engine (WebView2 Runtime) in $($key.Substring(0, 4)): $(if ($pv) { $pv } else { 'not listed' })"
-}
-"A desktop a person could see: $([Environment]::UserInteractive), session $((Get-Process -Id $PID).SessionId), Explorer running: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
+"A desktop a person could see: $([Environment]::UserInteractive), Explorer running: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
 "A policy key for the engine (HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2): $(Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2')"
 
-Clear-DnsClientCache
-$argsLine = "--seconds $Seconds --data `"$data`" --report `"$report`" --icon `"$(Join-Path $repo 'northstar-icon.ico')`""
-$p = Start-Process -FilePath $program -ArgumentList $argsLine -PassThru `
-    -RedirectStandardOutput (Join-Path $Out 'stdout.txt') -RedirectStandardError (Join-Path $Out 'stderr.txt')
-$null = $p.Handle   # keeps the exit code readable later
-Start-Sleep -Seconds 19
+$plain = Join-Path $temp 'NorthstarWindowTry-plain'
+$hard = Join-Path $temp 'NorthstarWindowTry-hard'
+foreach ($folder in $plain, $hard) { if (Test-Path $folder) { throw "A try's data folder is already there: $folder" } }
 
-Head 'What stands on the screen, 19 seconds in'
-Shot 'screen-window'
+Attempt 'A' 'plain' $plain $Idle -Look
+Attempt 'B' 'hard' $hard $Idle -Look
+Attempt 'C' 'hard' $hard 45
 
-Head 'The processes of the window (name, what Windows calls it, maker, memory)'
-$family = Family $p.Id
-$total = 0
-foreach ($f in $family) {
-    $q = $f.P
-    $info = if ($q.ExecutablePath) { (Get-Item $q.ExecutablePath -ErrorAction SilentlyContinue).VersionInfo } else { $null }
-    $mb = [math]::Round($q.WorkingSetSize / 1MB)
-    $total += $mb
-    $kind = if ($q.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } elseif ($q.Name -like 'msedgewebview2*') { 'the main one' } else { '' }
-    $sub = if ($q.CommandLine -match '--utility-sub-type=([A-Za-z_.]+)') { " ($($Matches[1]))" } else { '' }
-    "$('  ' * $f.Depth)$($q.Name) | pid $($q.ProcessId) | `"$($info.FileDescription)`" | $($info.CompanyName) | $mb MB | $kind$sub"
-}
-"Together: $($family.Count) processes, $total MB"
-Head 'How the engine was started (its main process)'
-$main = $family | Where-Object { $_.P.Name -like 'msedgewebview2*' -and $_.P.CommandLine -notmatch '--type=' } | Select-Object -First 1
-if ($main) { $main.P.CommandLine } else { 'No main process of the engine was found.' }
-Head 'Programs with a window, as Windows lists them'
-Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName) | pid $($_.Id) | `"$($_.MainWindowTitle)`" | `"$($_.Description)`"" }
-
-Head 'Task Manager'
-$tm = Start-Process taskmgr -PassThru -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 8
-Shot 'screen-task-manager'
-if ($tm) { Stop-Process -Id $tm.Id -Force -ErrorAction SilentlyContinue }
-
-Head 'Addresses the window''s processes were connected to, watched until it closed'
-$seen = @{}
-while (-not $p.HasExited) {
-    $names = @{}
-    foreach ($f in (Family $p.Id)) { $names[[int]$f.P.ProcessId] = $f.P.Name }
-    Get-NetTCPConnection -ErrorAction SilentlyContinue |
-        Where-Object { $names.ContainsKey([int]$_.OwningProcess) -and $_.RemoteAddress -notin '127.0.0.1', '::1', '0.0.0.0', '::' } |
-        ForEach-Object { $seen["$($_.RemoteAddress):$($_.RemotePort)"] = $names[[int]$_.OwningProcess] }
-    Start-Sleep -Milliseconds 500
-}
-$cache = @(Get-DnsClientCache -ErrorAction SilentlyContinue)
-if ($seen.Count -eq 0) { 'None but this computer itself.' }
-foreach ($k in ($seen.Keys | Sort-Object)) {
-    $ip = $k.Substring(0, $k.LastIndexOf(':'))
-    $name = @($cache | Where-Object { $_.Data -eq $ip } | ForEach-Object { $_.Entry } | Select-Object -Unique) -join ', '
-    "$k | $($seen[$k]) | $(if ($name) { $name } else { 'no name in the cache' })"
-}
-Head 'Names this whole machine looked up meanwhile (any program, not only the window)'
-$cache | ForEach-Object { $_.Entry } | Sort-Object -Unique
-
-Head 'The end'
-"The program ended with code $($p.ExitCode)."
-Start-Sleep -Seconds 4
-$left = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($data) })
-"Processes of the engine still running 4 seconds later: $($left.Count)$(if ($left.Count) { ' (' + (($left | ForEach-Object { $_.Name }) -join ', ') + ')' })"
-
-Head 'What the engine left on the disk'
-if (Test-Path $data) {
-    $files = @(Get-ChildItem $data -Recurse -File -Force -ErrorAction SilentlyContinue)
-    "$data : $($files.Count) files, $([math]::Round((($files | Measure-Object Length -Sum).Sum) / 1MB, 1)) MB"
-    Get-ChildItem $data -Force | ForEach-Object { "  $($_.Name)" }
-    Get-ChildItem (Join-Path $data 'EBWebView') -Force -ErrorAction SilentlyContinue | ForEach-Object { "    EBWebView\$($_.Name)" }
-    foreach ($word in 'try-key-0123456789', 'try-cookie-9876543210', 'nsw') {
-        $hits = @()
-        foreach ($file in $files) {
-            if ($file.Length -gt 40MB) { continue }
-            try {
-                $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite,Delete')
-                $bytes = New-Object byte[] $stream.Length
-                $null = $stream.Read($bytes, 0, $bytes.Length)
-                $stream.Dispose()
-                if ([System.Text.Encoding]::GetEncoding(28591).GetString($bytes).Contains($word)) { $hits += $file.FullName.Substring($data.Length + 1) }
-            } catch { }
-        }
-        "Files that hold `"$word`" in plain text: $(if ($hits.Count) { $hits -join ', ' } else { 'none' })"
-    }
-} else {
-    "The data folder was never made: $data"
-}
-
-Head 'What the program wrote down'
-if (Test-Path $report) { Get-Content $report } else { 'It wrote nothing.' }
-Head 'Its errors'
-Get-Content (Join-Path $Out 'stderr.txt') -ErrorAction SilentlyContinue
-
-if (-not (Test-Path $report) -or -not (Select-String -Path $report -Pattern 'the try is over' -SimpleMatch -Quiet)) {
-    Write-Error 'The try did not run to its end.'
-    exit 1
-}
+if ($failed) { Write-Error 'A try did not run to its end.'; exit 1 }
