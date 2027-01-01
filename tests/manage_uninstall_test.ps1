@@ -36,7 +36,7 @@ function Make([switch]$Agent) {
     Put-StandIns $root $StandIn; Put "$root\config\paths.json" (@{ code = "$dir\Code"; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
     foreach ($f in @($mine.Keys) + @($models.Keys) + $theirs) { Put $f "made up: $f $(Get-Random)" }
     Put "$dir\Chats\c_made0001.json" '{"id":"c_made0001","title":"One","updated":5,"messages":[{"id":"a","role":"user","text":"hello"}]}'; Put "$dir\Studio\gallery.jsonl" ''
-    Put "$root\secrets\github-token.txt" 'made-up'; Put "$root\northstar.old-20260101120000.exe" 'old'; Put "$root\llama.cpp.before\llama-server.exe" 'old'; Put "$root\config\mesh-models.json" '{"models":[]}'
+    Put "$root\secrets\github-token.txt" 'made-up'; Put "$root\northstar.old-20260101120000.exe" 'old'; Put "$root\llama.cpp.before\llama-server.exe" 'old'; Put "$root\before\gateway.ps1" '# the version before'; Put "$root\THIRD-PARTY-NOTICES.md" 'licenses'; Put "$root\sd-vulkan\sd-server.exe" 'old'; Put "$root\config\mesh-models.json" '{"models":[]}'
     # A link from inside to somebody else's folder: nothing behind it may go.
     & cmd.exe /d /c mklink /J "`"$root\tools\there`"" "`"$top\beside`"" | Out-Null
     Put "$oc\opencode.json" ('{"theme":"mine","provider":{"local":{"name":"My own"},"northstar":{"name":"Northstar"}},"model":"northstar/x"}'); Put "$oc\northstar-rules.md" 'old rules'; Put "$oc\plugins\northstar-loop.js" '// ours'

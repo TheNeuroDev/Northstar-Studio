@@ -19,9 +19,9 @@ const find = async (b, q) => { try { return b ? await b.match(q) : undefined; } 
 const forget = () => caches.delete(KEEP).catch(() => {});
 let keeps = true;   // false: the page may not be kept, so its files aren't either (the browser has them by their address)
 let trust = true;   // false: what is kept may be old and can't be replaced, so it is not used any more
-// Is what stands there still the right one? The frame asks as soon as the page inside it is there too.
+// Is what stands there still the right one? The frame asks as soon as the page inside it is there too, and for itself alone ('first') right away.
 const checks = {};   // per page: a promise of 'same', 'new' or 'away'
-addEventListener('message', e => e.waitUntil(Promise.all(Object.values(checks)).then(l => e.source.postMessage({ page: l.includes('new') ? 'new' : l.includes('away') ? 'away' : 'same', kept: trust }))));
+addEventListener('message', e => e.waitUntil(Promise.all(e.data === 'first' ? [checks['/']] : Object.values(checks)).then(l => e.source.postMessage({ first: e.data === 'first',  page: l.includes('new') ? 'new' : l.includes('away') ? 'away' : 'same', kept: trust }))));
 async function page(e, at) {
   const b = await box(), had = trust ? await find(b, at) : undefined, was = had ? await had.clone().text().catch(() => null) : null;
   const news = (async () => {
@@ -32,6 +32,7 @@ async function page(e, at) {
     if (!/<html[^>]* data-frame=/.test(t) || (at === '/' && !t.includes('id="sections"'))) { await forget(); return [r, 'new']; }   // the new look is off, or this device may not come in any more
     keeps = !/no-store/.test(r.headers.get('cache-control') || ''); if (!keeps) { if (had) await forget(); return [r, had ? 'new' : 'same']; }
     if (t === was) return [r, 'same'];
+    if (had && at === '/' && b) await b.delete(PAGES[1]).catch(() => {});   // another frame: the page inside is asked for, too, so the two are never of different versions
     try { await b.put(at, r.clone()); trust = true; } catch { trust = false; await forget(); }
     await tidy(b).catch(() => {});
     return [r, 'new'];
