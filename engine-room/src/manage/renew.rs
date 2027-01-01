@@ -8,7 +8,7 @@
 //! How far it is stands in manage\northstar.json before each step, so the next start finishes what a power cut left (`at_start`).
 //!   handed   -> copy    -> placing      -> trying     -> good    -> done | back | failed
 //!   (nothing changed)      (files mixed)  (is it well?) (tidying)
-use super::{projects::{self, Offer, Part}, signed, swap::{dir, point}, updates, zip};
+use super::{projects::{self, Offer, Part}, signed, swap::{dir, point}, unzip, updates};
 use crate::{Door, data::{self, chats::write_whole}, engines::Engines, fetch::net::Net, log, platform, settings::Settings};
 use serde_json::{Map, Value, json};
 use std::{path::{Path, PathBuf}, process::ExitCode, sync::Arc, time::{Duration, Instant}};
@@ -29,7 +29,7 @@ pub fn before(root: &Path) -> Option<String> { let a = read(&kept(root).join("ab
 /// What no update may touch, whoever signed it: your settings, and the folders that hold what is yours or was fetched.
 fn may(rel: &str) -> bool {
     let r = rel.to_ascii_lowercase();
-    zip::good(rel) && match r.split_once('/') { None => true, Some(("config", f)) => f.ends_with(".example.json"), Some((d, _)) => !matches!(d, "secrets" | "models" | "image-models" | "logs" | "manage" | "before" | REPLACED) }
+    unzip::good(rel) && match r.split_once('/') { None => true, Some(("config", f)) => f.ends_with(".example.json"), Some((d, _)) => !matches!(d, "secrets" | "models" | "image-models" | "logs" | "manage" | "before" | REPLACED) }
 }
 /// Where the program keeps your version of a file of Northstar's that you changed, and its list of what it placed: { files: { name: sha256 } }.
 const REPLACED: &str = "replaced";
@@ -122,7 +122,7 @@ async fn stage(root: &Path, exe: &Path) -> Told<[(&'static str, Vec<String>); 3]
         for (f, sum) in &list {
             if !may(f) { return Err(format!("it wants to change {f}")); }
             let b = std::fs::read(to.join(f)).map_err(|e| format!("{f}: {e}"))?;
-            if sum.as_str() != Some(&zip::hex(&<sha2::Sha256 as sha2::Digest>::digest(&b))) { return Err(format!("{f} is not what its own list says")); }
+            if sum.as_str() != Some(&crate::sha256_hex(&b)) { return Err(format!("{f} is not what its own list says")); }
         }
         for f in ["gateway.ps1", "web/index.html"] { if !list.contains_key(f) { return Err(format!("it has no {f}")); } }
         // It brings itself along.
