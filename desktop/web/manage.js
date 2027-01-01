@@ -1,9 +1,9 @@
 // Manage, as a section of the frame: what Northstar can do on this computer, your models, the room they take, and Northstar itself. One
 // page with large headings, nothing folded away. This file lays the sections out; each is a file of its own (manage-*.js), and one that
 // fails says so in its place and leaves the others alone. Program: engine-room\src\manage\. Map: AGENTS.md "Code map".
-import { $, el, button, wait } from 'kit';
+import { $, el, button, wait, come } from 'kit';
 import { live } from 'live';
-import { ask, leave, reveal } from 'manage-kit';
+import { ask, back, leave, reveal } from 'manage-kit';
 
 // In the order of the page. One line each.
 const ALL = [
@@ -30,7 +30,7 @@ export default async function make(box, { go, today }) {
   // A section comes and goes as a whole. Downloads keep their place in the way through, or it would move under the mouse when one starts.
   function show(p, is) {
     if (is === p.on) return; p.on = is; if (p.id === 'downloads') p.way.style.visibility = is ? '' : 'hidden'; else p.way.hidden = !is;
-    if (is) { p.sec.leaving = null; p.sec.inert = false; for (const a of p.sec.getAnimations()) a.cancel(); reveal(p.sec); } else leave(p.sec, () => { p.sec.hidden = true; });
+    if (is) { back(p.sec); reveal(p.sec); } else leave(p.sec, () => { p.sec.hidden = true; });
     mark();
   }
 
@@ -53,6 +53,8 @@ export default async function make(box, { go, today }) {
   // A mouse that rests gets a pointerover too, whenever something moves under it, and before the observer could move it back: that is no pointing.
   let px = -1, py = -1;
   page.addEventListener('pointerover', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.clientX === px && e.clientY === py && over && over.isConnected) return; px = e.clientX; py = e.clientY; over = mouse ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', () => hold());
+  // What a part puts out of sight and shows again fades in, wherever it is: nothing is suddenly there. What opens its own room (come in manage-kit.js) does so already.
+  new MutationObserver(l => { const seen = new Set(); for (const { target: n, oldValue } of l) { if (seen.has(n)) continue; seen.add(n); if (oldValue !== null && !n.hidden && n.isConnected && !n.getAnimations().length) come(n, { from: 'none' }); } }).observe(page, { subtree: true, attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
   const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
   function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(true); }, 900); to(p, now); $('h2', p.sec).focus({ preventScroll: true }); }
 
@@ -63,7 +65,7 @@ export default async function make(box, { go, today }) {
     async show(o = {}) {
       off = off || live.on(kind => each(n => n.live?.(kind))); const first = !here, got = Promise.all(each(n => n.show?.(o))); here = true;
       // The first time all of it comes together, unless your computer takes long to look: then the rest opens where it belongs.
-      if (first) { await Promise.race([got, wait(250)]); box.append(inner); mark(); hold(true); }
+      if (first) { await Promise.race([got, wait(250)]); box.append(inner); come(inner, { from: 'none' }); mark(); hold(true); }
       if (o.at) requestAnimationFrame(() => jump(o.at, first));
     },
     hide() { off?.(); off = null; each(n => n.hide?.()); },

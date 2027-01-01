@@ -135,7 +135,6 @@ if ($Layer -eq 'fast') {
             'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
             'small repairs: high contrast, sheets stay open, dead buttons, pings, arrow keys, no connection, GPU notice, desktop + phone|page_repairs_e2e.js',
             'the new frame: switch, sections, Back, news and fifty cut lines, Activity, messages, keyboard, sizes, 70% for the chat|frame_e2e.js',
-            'the new Manage as one page: opens within 300 ms, rests, Back, news never moves what you press, keyboard only, less motion, every size|manage_page_e2e.js',
             'the new Manage: what takes the room on your disks, is Northstar all right, which engines are here|manage_here_e2e.js',
             'Manage in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
             'Manage > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
@@ -170,8 +169,11 @@ if ($Layer -eq 'fast') {
             'Every error screen on a phone: says what is wrong, no script errors|error_shots.js'
         )
         if ($meshPy) { $pages += 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone|cad_mesh_e2e.js' }
-        if ($hasPw) { Pages $pages; Step 'The measuring kit measures what it says (measure_test.js)' { & node (Join-Path $PSScriptRoot 'measure_test.js') } }   # alone: it measures time
-        else { Skip "$($pages.Count + 1) page tests" 'playwright-core not found, see the top of this file' }
+        # These two measure time, so nothing else runs beside them.
+        if ($hasPw) {
+            Pages $pages; Pages @('the new Manage as one page: opens within 300 ms, rests, Back, news never moves what you press, keyboard only, less motion, every size|manage_page_e2e.js')
+            Step 'The measuring kit measures what it says (measure_test.js)' { & node (Join-Path $PSScriptRoot 'measure_test.js') }
+        } else { Skip "$($pages.Count + 2) page tests" 'playwright-core not found, see the top of this file' }
     } else { Skip 'every Node and page test' 'no Node, Bun or OpenCode program' }
 }
 if ($Layer -eq 'smoke') {

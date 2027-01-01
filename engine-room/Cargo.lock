@@ -888,6 +888,7 @@ dependencies = [
  "openssl",
  "regex-lite",
  "reqwest",
+ "ring",
  "rusqlite",
  "rustls",
  "serde_json",

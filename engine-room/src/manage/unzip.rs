@@ -4,6 +4,13 @@ use crate::platform;
 use flate2::{Crc, read::DeflateDecoder};
 use std::{fs::File, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
 
+/// A plain place inside a folder, on Windows too. The same rule as files::inside, before any folder is known.
+pub fn good(name: &str) -> bool {
+    // Windows takes the small raised numbers for numbers here.
+    let device = |p: &str| { let s = p.split('.').next().unwrap_or_default().trim().to_ascii_uppercase(); matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || s.strip_prefix("COM").or(s.strip_prefix("LPT")).is_some_and(|n| n.chars().count() == 1 && n.contains(|c: char| c.is_ascii_digit() || "\u{b9}\u{b2}\u{b3}".contains(c))) };
+    name.len() <= 2000 && !name.contains(|c: char| c.is_control() || "<>:\"|?*\\".contains(c)) && name.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.ends_with(['.', ' ']) && !device(p))
+}
+
 /// The most files and bytes that come out of one. llama.cpp's build with its CUDA files is 30 files and 1.5 GB.
 pub const FILES: usize = 20_000;
 pub const BYTES: u64 = 12 << 30;
