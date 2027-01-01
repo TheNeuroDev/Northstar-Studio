@@ -20,7 +20,7 @@ function gateway(S) {
     if (p === '/gw/shortcuts') { if (S.noIcon) return json({ error: 'The icon could not be changed: test' }, 409); if (m === 'POST') Object.assign(S.icons, body, { asked: true }); return json(S.icons); }
     if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
-      if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, shortcuts: S.icons, ...S.set,
+      if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, shortcuts: S.icons, sac: !!S.sac, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: !!S.chatIn, get: 0.8e9, removable: false, model: 'chat', model_ok: false },
                  { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, get: 0.15e9, removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, get: 1e9, removable: true, model: 'studio', model_ok: false },
@@ -155,6 +155,8 @@ function gateway(S) {
     await tick('llm');
     ok(/Nothing is ticked, so nothing is downloaded/.test(await page.textContent('#wcSum')) && await nextSays() === 'Next', `${sz}: Chat can be unticked too: then Next downloads nothing, and it says so`);
     await tick('llm'); await tick('voice');
+    ok(!(await page.locator('.wc-sac').count()), `${sz}: no word about Smart App Control where it is off`);
+    S.sac = true; await load(); ok(/Smart App Control is on in Windows/.test(await page.textContent('.wc-sac')) && !sent('/gw/install').length, `${sz}: where it is on, the features step says what it can block, before anything is downloaded`); await shot('2-pc-sac'); S.sac = false;
     // Closed before Next (the browser, the computer): nothing was downloaded, and setup opens there again.
     await load();
     ok(/Pick your features/.test(await page.textContent('#wcTitle')) && await ticks() === 'llm' && !sent('/gw/install').length, `${sz}: closed before Next: nothing was downloaded, and it starts there again`);

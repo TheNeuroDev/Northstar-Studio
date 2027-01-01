@@ -50,6 +50,11 @@ try {
     $script:admin = $true; Check 'with them the page can' ((Post 'code' 'add') -eq 200 -and $began[0] -eq 'code' -and (Install-Brief).parts[0].again -eq 'page')
     $script:began = @(); $InstallNow.started.Clear(); Tick; Check 'and goes on by itself after a restart' ($began[0] -eq 'code')
     Set-InstallPart 'code' 'ok'; Tick; Check 'Code in: its models are listed' ($ocm -eq 1)
+    # uv makes a small .exe for every command of a package, on this computer. Nobody else has that file, so Windows' Smart App Control
+    # blocks it. Only python.exe is run from an environment.
+    $runs = @(foreach ($f in Get-ChildItem $desk -Recurse -Include *.ps1, *.py) { $n = 0; foreach ($l in [IO.File]::ReadAllLines($f.FullName)) { $n++; if ($l -notmatch '^\s*#' -and $l -notmatch 'Test-Path' -and ($l -match '\.venv\\Scripts\\(?!pythonw?\.exe)[\w-]+\.exe' -or $l -match '(?i)\$uv\b.{0,12}\brun\b')) { "$($f.Name):$n" } } })
+    Check "nothing runs a program that was only made on this computer$(if ($runs) { ': ' + ($runs -join ', ') })" (-not $runs.Count)
+    Check 'whether Smart App Control is on is a plain yes or no' ((Test-SmartAppControl) -is [bool])
     Check 'unknown parts and actions are refused' ((Post 'x' 'add') -eq 400 -and (Post 'llm' 'x') -eq 400 -and (Post '..\..\a' 'add') -eq 400)
     # The sizes the page shows, and the room they need.
     Check 'every part has its measured sizes: download, kept, needed meanwhile' (-not @($InstallParts.Keys | Where-Object { $s = $InstallSizes[$_]; @($s).Count -ne 3 -or $s[0] -lt 1e8 -or $s[1] -lt $s[0] -or $s[2] -lt $s[1] }).Count)

@@ -3,7 +3,7 @@
 #   GET  /gw/setup   {first, gpu, vram_gb, ram_gb, free, checks:[{key, label, engine, about, ok, need, get, line, removable, uninstall_only, bytes, model, model_ok}], appName, accent, density, startView, ctx, cpu_moe}
 #                    get: bytes to download when it isn't here (tools\install-state.ps1). line: only the install line can set it up (Code, without administrator rights)
 #                    bytes only with ?sizes=1: adding up the folders takes many seconds, so the page asks for it afterwards
-#                    shortcuts: what GET /gw/shortcuts says
+#                    shortcuts: what GET /gw/shortcuts says. sac: Windows' Smart App Control is on, which can block an engine
 #   GET  /gw/shortcuts   {here, asked, desktop, start, taken}   this computer's own icons (tools\shortcuts.ps1). here: asked at this PC by its owner. taken: a "Northstar" that opens something else
 #   POST /gw/shortcuts   {desktop?, start?} true or false   makes or removes them -> the same answer. At this PC by its owner only
 #   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
@@ -175,7 +175,7 @@ function Handle-Setup($ctx, $m, $path) {
     if ($m -eq 'GET') {
         $c = Get-LlmCfg 'chat'; $own = Read-LlmFile 'chat'
         $out = [ordered]@{ first = [bool](Test-FirstStart); gpu = ''; vram_gb = 0; ram_gb = 0; free = [long](Get-FreeBytes $LlmModels); checks = (Setup-Checks)
-                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; density = [string]$Brand.density; startView = (Get-StartView); shortcuts = (Get-Icons $ctx.Request)
+                           appName = [string]$Brand.appName; accent = [string]$Brand.accent; density = [string]$Brand.density; startView = (Get-StartView); shortcuts = (Get-Icons $ctx.Request); sac = [bool](Test-SmartAppControl)
                            ctx = [int]$c.ctx; cpu_moe = $(if ($c.gguf -or ($own -and $own.ContainsKey('cpu_moe'))) { [int]$c.cpu_moe } else { -1 }) }
         Start-Work $SetupScript @($ctx, $out, $Smi, $(if ([string]$ctx.Request.Url.Query -match '[?&]sizes=1') { $SetupParts })) | Out-Null; return $true
     }

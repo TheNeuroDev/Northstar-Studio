@@ -180,6 +180,7 @@ const Setup = (() => {
   function pc(body) {
     title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. Tick what you want. Nothing is downloaded until you press Next, and then it is installed while you go on.'); if (!again) store.set('setupAtPc', true);
     body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
+    if (info.sac) body.append(el('p', 'wc-how wc-sac', 'Smart App Control is on in Windows. It blocks programs that Microsoft doesn\'t know yet, and many engines are made by small teams whose programs aren\'t signed. So a feature may not install or not start here, and Windows then shows a notice of its own. Northstar can\'t let a program through. The setting is in Windows Security > App & browser control.'));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
       const p = Install.part(c.key);
