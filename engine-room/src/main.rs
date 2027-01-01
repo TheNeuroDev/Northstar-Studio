@@ -12,6 +12,7 @@
 //!   northstar data recovery-code --root ...              makes the code for paper that opens the store, or a copy of it, when this computer can't any more
 //!   northstar data recover --root ...                    opens it with that code: on another computer, or after Windows was reset
 //!   northstar data take-out <file> <to> --root ...       a readable copy of a sealed file beside the database (unreadable\..., attachments\...)
+//!   northstar login off --root ...                       turns the sign-in off for whoever can't sign in any more, while Northstar is stopped
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
@@ -19,6 +20,7 @@ mod data;
 mod files;
 mod gateway;
 mod log;
+mod login;
 mod page;
 mod pass;
 mod platform;
@@ -36,7 +38,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: &str = env!("NORTHSTAR_COMMIT");
 
 pub struct Door {
-    settings: settings::Settings,
+    settings: Arc<settings::Settings>,
     page: page::Page,
     client: Client<HttpConnector, Body>,
     /// The gateway behind this door, as 127.0.0.1:1241.
@@ -46,18 +48,22 @@ pub struct Door {
     asked_owner: std::sync::Mutex<Instant>,
     /// The store, when chats, memory and the gallery's list come from it. None: the old gateway answers for them.
     data: Option<Arc<data::Data>>,
+    login: Arc<login::Login>,
 }
 pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
 
 /// One connection. Who opened it is found out once: it can't change hands.
 #[derive(Clone)]
-struct Conn { ends: platform::Ends, who: Arc<OnceCell<platform::Trace>> }
+pub struct Conn { ends: platform::Ends, who: Arc<OnceCell<platform::Trace>> }
+impl Conn { pub async fn trace(&self) -> platform::Trace { self.who.get_or_init(|| { let e = self.ends; async move { tokio::task::spawn_blocking(move || platform::trace(e)).await.unwrap_or(platform::Trace::NoOne) } }).await.clone() } }
 /// Sends every piece at once: a chat answer comes in small ones.
-struct AtOnce(TcpListener);
+pub struct AtOnce(pub Arc<TcpListener>);
 impl Listener for AtOnce {
     type Io = TcpStream;
     type Addr = SocketAddr;
-    async fn accept(&mut self) -> (TcpStream, SocketAddr) { let (s, a) = Listener::accept(&mut self.0).await; let _ = s.set_nodelay(true); (s, a) }
+    async fn accept(&mut self) -> (TcpStream, SocketAddr) { 
+        loop { match self.0.accept().await { Ok((s, a)) => { let _ = s.set_nodelay(true); return (s, a); } Err(e) => if !matches!(e.kind(), std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset) { tokio::time::sleep(Duration::from_secs(1)).await; } } } // as axum does it: with no handle left it waits for one
+    }
     fn local_addr(&self) -> std::io::Result<SocketAddr> { self.0.local_addr() }
 }
 impl Connected<IncomingStream<'_, AtOnce>> for Conn {
@@ -70,22 +76,32 @@ impl Connected<IncomingStream<'_, AtOnce>> for Conn {
 
 async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Conn>, mut req: Request) -> Response<Body> {
     req.extensions_mut().insert(data::chats::Turn::next());
-    let mut r = handle(&door, &conn, req).await;
+    let https = door.login.on() && login::https(req.headers());
+    let mut seat = login::Seat::default();
+    let mut r = handle(&door, &conn, req, &mut seat).await;
+    door.login.after(&mut r, seat, https);
+    framed(r)
+}
+pub fn framed(mut r: Response<Body>) -> Response<Body> {
     let h = r.headers_mut();
     // No other site may show these pages in a frame (a hidden Delete), and links out carry no address of this computer.
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     r
 }
-async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
-    let trace = conn.who.get_or_init(|| { let e = conn.ends; async move { tokio::task::spawn_blocking(move || platform::trace(e)).await.unwrap_or(platform::Trace::NoOne) } }).await.clone();
+/// Who is this, and may they come in at all? Before anything else, and before the sign-in.
+pub fn who(settings: &settings::Settings, trace: &platform::Trace, rules: &access::Rules, req: &Request) -> Result<Caller, access::Refused> {
+    let headers = req.headers();
+    let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
+    let ask = Ask { method: req.method().as_str(), path: req.uri().path(), host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest") };
+    access::decide(&ask, trace, rules, |ip| settings.is_here(ip))
+}
+async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut login::Seat) -> Response<Body> {
+    let trace = conn.trace().await;
     let rules = door.settings.rules();
     if trace == platform::Trace::Tailscale || req.headers().contains_key("tailscale-user-login") { door.owner_again(Duration::from_secs(600)); }
     let (method, path) = (req.method().clone(), req.uri().path().to_string());
-    let headers = req.headers();
-    let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
-    let ask = Ask { method: method.as_str(), path: &path, host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest") };
-    let who = match access::decide(&ask, &trace, &rules, |ip| door.settings.is_here(ip)) {
+    let who = match who(&door.settings, &trace, &rules, &req) {
         Ok(w) => w,
         Err(e) => {
             log::line(&format!("refused {method} {path}: {}", e.why));
@@ -93,6 +109,9 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
             return files::problem(e.code, &e.say);
         }
     };
+    // The sign-in, when it is on: behind the rules above, before everything below.
+    if login::mine(&path) { return login::serve(door, &who, &rules, req).await; }
+    if door.login.on() { match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(s) => *seat = s, Err(r) => return r } } else if path == "/api/v1/live" { *seat = door.login.unseated(); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
     if path == "/gw/whoami" { return whoami(&who, &rules); }
@@ -186,8 +205,15 @@ fn recover(p: &data::Places) -> data::Res<(String, bool)> {
     Ok((if ok { "The store opens on this computer from now on. The code still counts.".into() } else { "The store stays closed. Nothing was changed.".into() }, ok))
 }
 
+fn login_command() -> ExitCode {
+    match std::env::args().skip(2).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["off", "--root", root] if std::path::Path::new(root).is_dir() => match login::off_command(root.as_ref()) { Ok(t) => { println!("{t}"); ExitCode::SUCCESS } Err(t) => { println!("{t}"); ExitCode::from(1) } },
+        _ => { println!("usage: northstar login off --root <Northstar's Engine folder>"); ExitCode::from(2) }
+    }
+}
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("data") { return data_command(); }
+    if std::env::args().nth(1).as_deref() == Some("login") { return login_command(); }
     let a = match args() { Ok(a) => a, Err(m) => { println!("{m}"); return if m.starts_with("northstar ") { ExitCode::SUCCESS } else { ExitCode::from(2) }; } };
     log::start(&a.root);
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };
@@ -202,9 +228,16 @@ async fn port_behind(port: u16) -> Option<u16> {
 }
 /// The store, when it is in use: always in a test copy that has one, else when config\engine-room.json says so. If it can't be used the
 /// old gateway answers as before. Its files are current, so nothing is missing.
-fn store(a: &Args, s: &settings::Settings) -> Result<Option<Arc<data::Data>>, String> {
-    let open = |p: data::Places| data::Data::open(p).and_then(|d| { if a.data.is_none() { d.read_settings(true)?; if !data::import::done(&d)? { return Err(data::Fault("your data has not been moved into the store yet (northstar data import)".into())); } } d.begin()?; Ok(Arc::new(d)) });
-    let wanted = a.data.is_none() && a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new");
+fn wanted(a: &Args, s: &settings::Settings) -> bool { a.data.is_none() && a.beside.is_none() && s.config("engine-room.json").get("data").and_then(serde_json::Value::as_str) == Some("new") }
+/// The store, when only a password opens it.
+fn closed(a: &Args, s: &settings::Settings) -> Option<data::Places> {
+    let p = match &a.data { Some(to) if a.beside.is_some() => s.places().ok()?.copy(to), None if wanted(a, s) => s.places().ok()?, _ => return None };
+    data::key::closed(&p).ok()?.then_some(p)
+}
+/// `key`: from the password, when it was asked for.
+fn store(a: &Args, s: &settings::Settings, key: Option<data::key::Key>) -> Result<Option<Arc<data::Data>>, String> {
+    let open = |p: data::Places| data::Data::open_with(p, key).and_then(|d| { if a.data.is_none() { d.read_settings(true)?; if !data::import::done(&d)? { return Err(data::Fault("your data has not been moved into the store yet (northstar data import)".into())); } } d.begin()?; Ok(Arc::new(d)) });
+    let wanted = wanted(a, s);
     if !wanted && (a.data.is_none() || a.beside.is_none()) { return Ok(None); }
     let no = |e: &dyn std::fmt::Display| { let _ = data::OFF.set(e.to_string()); log::line(&format!("the store can't be used, so the old gateway answers for your data: {e}")); Ok(None) };
     let mended = if wanted { match s.mend_paths() { Ok(m) => m, Err(e) => return no(&e) } } else { None };
@@ -250,6 +283,7 @@ async fn look_after(d: Arc<data::Data>) {
         if let Ok(Err(e)) = tokio::task::spawn_blocking(move || { if day { d.daily() } else { d.write_old() }?; if day || first { d.upkeep(!cfg!(windows) || !platform::sign_ins().is_empty()) } else { Ok(()) } }).await { log::line(&format!("the store: {e}")); }
     }
 }
+async fn ends_with(parent: Option<u32>) { match parent { Some(p) => { let _ = tokio::task::spawn_blocking(move || platform::wait_for_end(p)).await; } None => std::future::pending().await } }
 async fn run(a: Args) -> Result<(), String> {
     if !a.root.join("web").join("index.html").is_file() { return Err(format!("{} is not Northstar's Engine folder", a.root.display())); }
     // Port 0: any free one (the tests).
@@ -269,10 +303,17 @@ async fn run(a: Args) -> Result<(), String> {
     let mut http = HttpConnector::new();
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
-    let settings = settings::Settings::new(a.root.clone());
-    let data = store(&a, &settings)?;
+    let settings = Arc::new(settings::Settings::new(a.root.clone()));
+    let login = login::Login::open(&a.root, a.beside.is_none());
+    let all: Vec<Arc<TcpListener>> = [Some(v4), v6].into_iter().flatten().map(Arc::new).collect();
+    let mut told = false;
+    let opened = match closed(&a, &settings) {
+        Some(p) => { println!("listening on {port}"); told = true; tokio::select! { k = login::wait::room(&all, &login, settings.clone(), p) => Some(k?), () = ends_with(a.parent) => return Ok(()) } }
+        None => None,
+    };
+    let data = store(&a, &settings, opened)?;
     let door = Arc::new(Door {
-        data, settings, page: page::Page::default(),
+        data, settings, login, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
@@ -286,13 +327,13 @@ async fn run(a: Args) -> Result<(), String> {
         tokio::spawn(gateway::keep(door, behind, tx));
         if !rx.await.unwrap_or(false) { return Err("the gateway did not come up behind the front door".into()); }
     }
-    for l in [Some(v4), v6].into_iter().flatten() {
+    for l in all {
         let app = app.clone();
         tokio::spawn(async move { let _ = axum::serve(AtOnce(l), app.into_make_service_with_connect_info::<Conn>()).await; });
     }
-    let gone = async { match a.parent { Some(p) => { let _ = tokio::task::spawn_blocking(move || platform::wait_for_end(p)).await; } None => std::future::pending().await } };
+    let gone = ends_with(a.parent);
     let stop = async { let _ = tokio::signal::ctrl_c().await; };
-    println!("listening on {port}");
+    if !told { println!("listening on {port}"); }
     tokio::select! { () = gone => log::line("what started it has ended: ending too"), () = stop => {} }
     Ok(())
 }

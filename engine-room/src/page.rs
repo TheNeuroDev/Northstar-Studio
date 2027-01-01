@@ -19,7 +19,7 @@ fn asset_name(path: &str) -> Option<&str> {
     let (stem, ext) = n.rsplit_once('.')?;
     (matches!(ext, "js" | "css") && !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')).then_some(n)
 }
-fn picture_name(path: &str) -> Option<&str> {
+pub fn picture_name(path: &str) -> Option<&str> {
     let n = path.strip_prefix('/')?;
     let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let sized = n.strip_suffix(".png").is_some_and(|s| s.strip_prefix("icon-").is_some_and(numbers) || s.strip_prefix("startup-").and_then(|s| s.split_once('x')).is_some_and(|(w, h)| numbers(w) && numbers(h)));

@@ -123,14 +123,14 @@ fn a_lock_of_a_kind_from_a_later_version_stays() {
     store(&h);
     let mut v = file(&h, FILES[0]);
     v["later"] = json!({ "a": 1 });
-    v["locks"].as_array_mut().unwrap().insert(0, json!({ "kind": "password", "salt": "x", "sealed": "AAAA" }));
+    v["locks"].as_array_mut().unwrap().insert(0, json!({ "kind": "of a later version", "salt": "x", "sealed": "AAAA" }));
     for f in FILES { h.write(f, v.to_string()); }
     let code = key::new_code(&h.places()).unwrap();
     assert!(key::confirm(&h.places(), &code).unwrap());
     elsewhere(&h);
     assert!(key::recover(&h.places(), &code).unwrap() && said(&h) == Some(json!(SAID)));
     let n = file(&h, FILES[0]);
-    assert!(n["later"] == v["later"] && n["locks"].as_array().unwrap().contains(&json!({ "kind": "password", "salt": "x", "sealed": "AAAA" })), "{n}");
+    assert!(n["later"] == v["later"] && n["locks"].as_array().unwrap().contains(&json!({ "kind": "of a later version", "salt": "x", "sealed": "AAAA" })), "{n}");
 }
 /// A database of another key is not damaged, only not ours. With no good copy at hand nothing is put in its place.
 #[test]
@@ -412,4 +412,93 @@ fn a_busy_chip_has_lost_nothing() {
     use crate::platform::keep::passing;
     for c in ["0x80280921", "0x80280922", "0x80280908", "0x80284008", "0x80090030", "0x800706BA"] { assert!(passing(&format!("finding the key: {c} words")), "{c}"); }
     for c in ["finding the key: 0x80090016 Keyset does not exist", "0x8009000B", "0x8028001F", "another account may use the key", "it gave something else back"] { assert!(!passing(c), "{c}"); }
+}
+
+/* ---------------- "Password locks files too" ---------------- */
+use crate::login::password::Way;
+const WORD: &str = "seven blue herons";
+fn with(word: &str) -> (Way, [u8; 32]) { let w = Way::new().unwrap(); let f = w.work(word).unwrap().files().unwrap(); (w, f) }
+fn paper(h: &Home) -> String { let c = key::new_code(&h.places()).unwrap(); assert!(key::confirm(&h.places(), &c).unwrap()); c }
+fn kinds(h: &Home, f: &str) -> Vec<String> { file(h, f)["locks"].as_array().unwrap().iter().map(|l| l["kind"].as_str().unwrap().into()).collect() }
+/// What a start does: by itself when it can, else with this password.
+fn starts(h: &Home, word: &str) -> Option<Data> {
+    if !key::closed(&h.places()).unwrap() { return Some(h.open()); }
+    let e = Data::open(h.places()).err().unwrap(); assert!(e.0.contains("locked with your password") && !key::is_locked(&e), "{e}");
+    key::by_password(&h.places(), word).unwrap().map(|(k, ..)| Data::open_with(h.places(), Some(k)).unwrap())
+}
+fn reads(d: &Data) -> bool { settings::get(&d.db().unwrap(), "x.json", "said").unwrap() == Some(json!(SAID)) }
+fn cut<T>(after: i32, f: impl FnOnce() -> T) -> T { key::CUT.with(|c| c.set(after)); let r = f(); key::CUT.with(|c| c.set(i32::MAX)); r }
+
+#[test]
+fn a_closed_store_opens_with_the_password_or_the_paper_and_nothing_else() {
+    let h = home();
+    store(&h);
+    let (way, k) = with(WORD);
+    { let d = h.open(); assert!(key::close(&h.places(), &d.key, &way, &k).err().unwrap().0.contains("recovery code first")); }
+    let none = key::new_code(&h.places()).unwrap(); // made, but nobody typed it back
+    { let d = h.open(); assert!(key::close(&h.places(), &d.key, &way, &k).is_err()); }
+    assert!(!key::closed(&h.places()).unwrap() && key::confirm(&h.places(), &none).unwrap());
+    { let d = h.open(); key::close(&h.places(), &d.key, &way, &k).unwrap(); assert!(reads(&d), "what is open stays open"); d.upkeep(true).unwrap(); }
+    for f in FILES { assert_eq!(kinds(&h, f), ["recovery", "password"]); }
+    assert!(key::closed(&h.places()).unwrap() && !h.read(FILES[0]).contains("heron"));
+    for bad in ["", "seven blue heron", "Seven blue herons", "seven blue herons "] { assert!(starts(&h, bad).is_none(), "{bad}"); }
+    { let d = starts(&h, WORD).unwrap(); assert!(reads(&d)); d.upkeep(true).unwrap(); d.daily().unwrap(); }
+    assert_eq!(kinds(&h, FILES[0]), ["recovery", "password"], "the daily look made no other way in");
+    // One key file is enough, and a key file that vanishes while it is open comes back as it was.
+    std::fs::remove_file(h.0.join(FILES[0])).unwrap();
+    { let d = starts(&h, WORD).unwrap(); assert!(reads(&d) && h.read(FILES[0]) == h.read(FILES[1])); for f in FILES { std::fs::remove_file(h.0.join(f)).unwrap(); } d.upkeep(true).unwrap(); }
+    assert_eq!(kinds(&h, FILES[1]), ["recovery", "password"]);
+    assert!(reads(&starts(&h, WORD).unwrap()));
+    // The paper opens it, and then the system does by itself again.
+    assert!(key::knows_code(&h.places(), &none).unwrap() && key::recover(&h.places(), &none).unwrap() && !key::closed(&h.places()).unwrap());
+    assert_eq!((said(&h), kinds(&h, FILES[0])), (Some(json!(SAID)), vec!["none".to_string(), "recovery".into()]));
+}
+#[test]
+fn the_password_is_changed_and_the_store_opened_up_again() {
+    let h = home();
+    store(&h);
+    paper(&h);
+    let ((w1, k1), (w2, k2)) = (with(WORD), with("another sentence"));
+    { let d = h.open(); key::close(&h.places(), &d.key, &w1, &k1).unwrap(); key::also(&h.places(), &d.key, &w2, &k2).unwrap(); }
+    for w in [WORD, "another sentence"] { let t = home(); std::fs::remove_dir_all(t.0.join("Data")).ok(); copy_all(&h.0.join("Data"), &t.0.join("Data")); assert!(reads(&starts(&t, w).unwrap()), "{w}"); assert_eq!(kinds(&t, FILES[1]), ["recovery", "password"], "the one that was typed counts"); }
+    { let d = starts(&h, WORD).unwrap(); assert!(key::only(&h.places(), &d.key, &w2).is_err(), "it was dropped"); key::also(&h.places(), &d.key, &w2, &k2).unwrap(); key::only(&h.places(), &d.key, &w2).unwrap(); }
+    assert!(starts(&h, WORD).is_none());
+    { let d = starts(&h, "another sentence").unwrap(); key::reopen(&h.places(), &d.key).unwrap(); d.upkeep(true).unwrap(); }
+    assert!(said(&h) == Some(json!(SAID)) && kinds(&h, FILES[0]) == ["none", "recovery"]);
+}
+/// The light goes out before any of the files is written: something that the person has always opens the store, and nothing in it is lost.
+#[test]
+fn cut_off_anywhere_it_still_opens() {
+    let mut states = Vec::new();
+    for n in 0..5 {
+        let h = home();
+        store(&h);
+        let code = paper(&h);
+        let ((w1, k1), (w2, k2)) = (with(WORD), with("another sentence"));
+        { let d = h.open(); assert_eq!(cut(n, || key::close(&h.places(), &d.key, &w1, &k1)).is_ok(), n == 4, "{n}"); }
+        states.push(key::closed(&h.places()).unwrap());
+        assert!(reads(&starts(&h, WORD).unwrap()), "closing, {n}");
+        assert_eq!(kinds(&h, FILES[0]).contains(&"password".to_string()), n == 4, "nothing half done is left, {n}");
+        { let d = starts(&h, WORD).unwrap(); if n < 4 { key::close(&h.places(), &d.key, &w1, &k1).unwrap(); } assert_eq!(cut(n, || key::also(&h.places(), &d.key, &w2, &k2)).is_ok(), n >= 2, "{n}"); }
+        assert!(key::closed(&h.places()).unwrap() && reads(&starts(&h, WORD).unwrap()), "another password, {n}");
+        { let d = starts(&h, WORD).unwrap(); key::also(&h.places(), &d.key, &w2, &k2).unwrap(); let _ = cut(n, || key::only(&h.places(), &d.key, &w2)); }
+        assert!(reads(&starts(&h, "another sentence").unwrap()), "only the new one, {n}");
+        { let d = starts(&h, "another sentence").unwrap(); let _ = cut(n, || key::reopen(&h.places(), &d.key)); }
+        assert_eq!(key::closed(&h.places()).unwrap(), n == 0);
+        assert!(reads(&starts(&h, "another sentence").unwrap()), "opened up, {n}");
+        assert!(key::knows_code(&h.places(), &code).unwrap(), "the paper counts all the time, {n}");
+    }
+    assert_eq!(states, [false, false, false, false, true]);
+}
+#[test]
+fn what_lies_readable_beside_it() {
+    let h = home();
+    std::fs::remove_dir_all(h.places().chats).ok(); std::fs::remove_dir_all(h.places().studio).ok();
+    let p = h.places();
+    assert!(!key::readable(&p));
+    for f in [p.chats.join("c_abc.json"), p.chats.join("memory.json"), p.studio.join("gallery.jsonl"), p.data.join("before/x")] {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(&f, "x").unwrap();
+        assert!(key::readable(&p), "{}", f.display());
+        std::fs::remove_file(&f).unwrap(); assert!(!key::readable(&p));
+    }
 }

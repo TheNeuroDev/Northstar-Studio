@@ -91,8 +91,8 @@ pub fn plain_path(path: &str) -> bool {
     !p.contains('\\') && !p.split('/').any(|s| s == "." || s == "..")
 }
 /// Voice Control's bridge and Freefall are programs with a key of their own: three exact addresses. The gateway checks the key.
-fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
-fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
+pub fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
+pub fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
 
 /// `here`: is this address one of this computer's own?
 pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool) -> Result<Caller, Refused> {

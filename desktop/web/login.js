@@ -1,0 +1,60 @@
+// Northstar's sign-in page (login.html). Afterwards you are where you wanted to go: the page that this one stands in for is loaded again,
+// or the one in ?to= (sign-in.js sends you here with it). What it asks: GET /api/v1/login/state, POST in, ask, recover.
+'use strict';
+(async () => {
+  const $ = id => document.getElementById(id), here = location.pathname === '/login';
+  if (window.top !== window) return void window.top.location.replace('/login?to=' + encodeURIComponent(window.top.location.pathname + window.top.location.search));   // a page inside a page
+  // Only a page of this very address.
+  const to = () => { try { const u = new URL(new URLSearchParams(location.search).get('to') || '/', location.origin); if (u.origin === location.origin && u.pathname !== '/login') return u.pathname + u.search + u.hash; } catch {} return '/'; };
+  const go = () => here ? location.replace(to()) : location.reload();
+  const says = (t, bad = true) => { clearInterval(clock); $('says').removeAttribute('aria-live'); $('says').textContent = t; $('says').classList.toggle('bad', bad); };
+  const lock = is => { for (const b of [$('in'), $('key'), $('use')]) b.disabled = is; };
+  let clock = 0, st = {};
+  async function ask(path, body) {
+    let r; try { r = await fetch('/api/v1/login/' + path, body ? { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' }); } catch { throw { text: 'Your computer didn\'t answer. Try again.' }; }
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw { text: d.error || 'That didn\'t work. Try again.', wait: d.wait }; return d;
+  }
+  const time = s => s < 91 ? `${s} second${s === 1 ? '' : 's'}` : `${Math.ceil(s / 60)} minutes`;
+  function wait(s, text) {
+    const end = Date.now() + s * 1000; lock(true);
+    const tick = () => { const n = Math.ceil((end - Date.now()) / 1000); if (n > 0) $('says').textContent = `${text} Try again in ${time(n)}.`.trim(); else { says('', false); lock(false); $('password').focus(); } };
+    says('', true); tick(); setTimeout(() => $('says').setAttribute('aria-live', 'off'), 500); clock = setInterval(tick, 1000);   // read out once, not every second
+  }
+  function failed(e) { lock(false); if (e.wait) wait(e.wait, e.text.replace(/ ?Try again in .*$/, '')); else says(e.text || String(e.message || e)); }
+  function opened(off) { says(st.files ? 'Opening Northstar. This can take a moment.' : off ? 'The sign-in is off.' : 'You are signed in.', false); go(); }
+
+  const from = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const text = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  $('form').onsubmit = async e => {
+    e.preventDefault(); if ($('in').disabled) return; lock(true); says('', false);
+    try { await ask('in', { password: $('password').value.normalize('NFC') }); opened(); } catch (x) { failed(x); if (!x.wait) $('password').select(); }
+  };
+  $('key').onclick = async () => {
+    lock(true); says('', false);
+    try {
+      const q = await ask('ask', {});
+      const c = await navigator.credentials.get({ publicKey: { ...q, challenge: from(q.challenge), allowCredentials: q.allowCredentials.map(c => ({ ...c, id: from(c.id) })) } });
+      await ask('in', { passkey: { id: text(c.rawId), client: text(c.response.clientDataJSON), device: text(c.response.authenticatorData), signature: text(c.response.signature) } }); opened();
+    } catch (x) { failed(x.text ? x : { text: st.password ? 'No passkey was used. Try again, or type your password.' : 'No passkey was used. Try again.' }); }
+  };
+  $('paper').onsubmit = async e => { e.preventDefault(); if ($('use').disabled) return; lock(true); says('', false); try { await ask('recover', { code: $('code').value }); opened(true); } catch (x) { failed(x); } };
+  $('show').onclick = () => { const on = $('password').type === 'password'; $('password').type = on ? 'text' : 'password'; $('show').textContent = on ? 'Hide' : 'Show'; $('show').setAttribute('aria-pressed', on); };
+  $('lost').onclick = () => { const is = $('help').hidden; $('help').hidden = !is; $('lost').setAttribute('aria-expanded', is); if (is && st.recover) $('code').focus(); };
+
+  try { st = await ask('state'); } catch (e) { says(e.text); setTimeout(() => location.reload(), 5000); return; }
+  if (!st.on || st.in) {   // signed in already, or it is off: go on. Not twice in a row, or two answers that don't agree would never end
+    let last = 0; try { last = +sessionStorage.northstarIn || 0; sessionStorage.northstarIn = Date.now(); } catch {}
+    if (Date.now() - last > 8000) return void location.replace(here ? to() : location.hash ? '/login?to=' + encodeURIComponent(location.pathname + location.search + location.hash) : location.pathname + location.search);
+  }
+  try { caches.delete('northstar-page'); } catch {}   // what sw.js kept of the page belongs to somebody who is signed in
+  const number = /^[\d.]+$|^\[/.test(location.hostname), name = `http://localhost${location.port ? ':' + location.port : ''}`;
+  $('form').hidden = !st.password; $('key').hidden = !st.passkey || !window.PublicKeyCredential; $('key').classList.toggle('second', st.password);
+  if (st.broken) $('about').textContent = 'Northstar can\'t read its sign-in file, so nobody can sign in right now.';
+  else if (st.files) $('about').textContent = 'Your files are locked. Your password opens them.';
+  else if (st.elsewhere) { $('about').textContent = number ? 'Your passkey works at ' : `Your passkey belongs to another address, so it can't be used here${st.password ? '. Use your password, and add one for this address in Manage.' : '.'}`; if (number) { const a = document.createElement('a'); a.href = name + '/'; a.textContent = name; $('about').append(a, '.'); } }
+  $('paper').hidden = !st.recover; if (st.files) $('use').textContent = 'Open my files and turn the sign-in off';
+  $('how').textContent = st.recover ? 'It is the code with 28 letters that you wrote on paper. After that anyone at this computer can open Northstar, until you turn the sign-in on again.' : 'At the computer that Northstar runs on, your recovery code turns the sign-in off. Without one: stop Northstar there, then run this in PowerShell, with the folder that Northstar is in:';
+  if (!st.recover) { const c = document.createElement('code'); c.textContent = 'C:\\Northstar\\Engine\\northstar.exe login off --root C:\\Northstar\\Engine'; $('how').append(c); }
+  $('main').classList.add('ready'); if (st.wait) wait(st.wait, ''); else if (st.password) $('password').focus({ preventScroll: true });
+})();
