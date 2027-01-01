@@ -67,7 +67,7 @@ function routes() {
       reset();
       const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
       await ctx.route('**/*', routes());
-      const page = await ctx.newPage(); const errs = [];
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
       page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#projGrid a.proj', { timeout: 10000 });
