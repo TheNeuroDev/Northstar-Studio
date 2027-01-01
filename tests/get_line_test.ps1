@@ -41,8 +41,8 @@ function Hashes($files) { @($files | ForEach-Object { (Get-FileHash -LiteralPath
 Check 'the README has the line' ($line -match '^irm ')
 if (Test-Path "$env:SystemRoot\System32\nvidia-smi.exe") { throw 'this computer has an NVIDIA driver' }
 Paste $line
-Check 'it says what it will do, and that the files match GitHub''s list' ($out -match 'Windows asks for permission' -and $out -match 'you are done here' -and $out -match 'All \d+ files match')
-Check 'the installer starts, shows its plan and stops without an NVIDIA card' ($out -match 'Northstar install: plan' -and $out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
+Check 'it says which version, that the files match GitHub''s list, and gives no instructions' ($out -match 'Northstar \S+ \([0-9a-f]{7}\), from github\.com/' -and $out -match 'All \d+ files match' -and $out -notmatch '(?i)click yes|you are done|press next')
+Check 'the installer starts, and stops without an NVIDIA card' ($out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
 Check 'nothing is installed: no folder, no task' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 $n = @(Get-ChildItem $setup -Recurse -File -Force).Count
 Check "none of the $n files is marked as downloaded from the internet" ($n -gt 300 -and -not (Marked $setup).Count)
@@ -61,15 +61,16 @@ $env:LOCALAPPDATA = $real
 "== a download that isn't what GitHub lists, and a version that isn't there"
 $was = Hashes "$setup\Install.cmd"
 $bad = @'
-function Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $OutFile)
-    Microsoft.PowerShell.Utility\Invoke-WebRequest -UseBasicParsing $Uri -OutFile $OutFile
+function Tamper($OutFile) {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $z = [IO.Compression.ZipFile]::Open($OutFile, 'Update'); $e = $z.Entries | Where-Object FullName -like '*/WHERE' | Select-Object -First 1
     if ('WHERE' -eq 'extra.txt') { $e = $z.CreateEntry(($z.Entries[0].FullName -replace '/.*', '') + '/extra.txt') }
     $s = $e.Open(); [void]$s.Seek(0, 'End'); $s.WriteByte(35); $s.Dispose(); $z.Dispose() }
 '@
+# The same line, with this done to the download between its arrival and the check.
+$spoilt = $more.Replace('/get.ps1))', '/get.ps1).Replace(''Add-Type -AssemblyName System.IO.Compression.FileSystem'', ''Tamper "$new\northstar.zip"; Add-Type -AssemblyName System.IO.Compression.FileSystem''))')
 foreach ($f in 'scripts/install.ps1', 'Install.cmd', 'extra.txt') {
-    Paste "$more -Version $Commit -Plan" 'powershell' $bad.Replace('WHERE', $f)
+    Paste "$spoilt -Version $Commit -Plan" 'powershell' $bad.Replace('WHERE', $f)
     Check "a changed or added file is refused: $f" ($out -match 'not what GitHub lists for this version' -and $out -notmatch 'Northstar install: plan')
 }
 Paste "$more -Version v99.0.0"
@@ -97,15 +98,15 @@ Check 'it answers, says it is the new version, and your files are still the same
 
 "== remove it with the Uninstall.cmd the line put there"
 Go "`"$setup\Uninstall.cmd`" -Yes"
+Check 'it says what it is doing where it takes long' ($out -match 'it is done when it says so here' -and $out -match 'deleting \S+Engine\.\.\.')
 Check 'Northstar, its task and the downloaded files are gone' ($out -match 'Northstar is removed' -and -not (Test-Path $eng) -and -not (Test-Path (Split-Path $setup)) -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 Check 'your files are still there' ((Test-Path $files[0]) -and (Test-Path $files[1]) -and (Test-Path $files[2]) -and (Test-Path "$ns\models-kept\m.gguf"))
 
 "== 'No' in Windows' permission window"
 # The files of a normal window: here every window has administrator rights already, so these are told that theirs hasn't.
 $no = "$env:RUNNER_TEMP\no"; New-Item -ItemType Directory $no | Out-Null; Copy-Item "$repo\*" $no -Recurse
-[IO.File]::WriteAllText("$no\Install.cmd", [IO.File]::ReadAllText("$repo\Install.cmd").Replace('fltmc >nul 2>&1', 'cmd /c exit 1'))
-$start = [IO.File]::ReadAllText("$repo\scripts\start-install.ps1")
-[IO.File]::WriteAllText("$no\scripts\start-install.ps1", $start.Replace('$p = Start-Process -Verb RunAs', "throw 'The operation was canceled by the user.'; `$p = Start-Process -Verb RunAs"))
+$start = [IO.File]::ReadAllText("$repo\scripts\start-install.ps1") -replace '(?m)^\$admin = .*$', '$admin = $false'
+[IO.File]::WriteAllText("$no\scripts\start-install.ps1", $start.Replace('try { $p = Start-Process @how }', "try { throw 'The operation was canceled by the user.' }"))
 Go "`"$no\Install.cmd`""
 Check 'it ends with a plain sentence, no red error, and nothing runs' ($code -eq 1 -and $out -match 'Windows gave no permission .* so nothing was installed\.' -and $out -notmatch 'canceled|At line|plan'); "    (exit $code)"
 
@@ -248,8 +249,9 @@ $null = Wait-For { (St 'code').state -in 'ok', 'failed' } 900; "    Code $((St '
 $codeLog = [string](Get-Content -Raw "$eng\logs\install-code.log")
 $g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue
 # The gateway answers only the account it belongs to, so that account asks.
-[IO.File]::WriteAllText("$box\ask.ps1", "Invoke-RestMethod http://127.0.0.1:1240/gw/health -TimeoutSec 60 | ConvertTo-Json -Depth 5 | Set-Content $box\health.json")
+[IO.File]::WriteAllText("$box\ask.ps1", "Invoke-RestMethod http://127.0.0.1:1240/gw/health -TimeoutSec 60 | ConvertTo-Json -Depth 5 | Set-Content $box\health.json; (Test-Path `"C:\Users\$jo\Desktop\Northstar.lnk`") | Set-Content $box\before.txt; Invoke-RestMethod http://127.0.0.1:1240/gw/shortcuts -Method Post -ContentType application/json -Headers @{ Origin = 'http://127.0.0.1:1240' } -Body '{`"desktop`":true,`"start`":true}' -TimeoutSec 60 | ConvertTo-Json | Set-Content $box\icons.json")
 $null = (Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $box\ask.ps1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru).WaitForExit(90000)
+$b4 = (Get-Content -Raw "$box\before.txt" -ErrorAction SilentlyContinue) -match 'True'; "    icons: $(Get-Content -Raw "$box\icons.json" -ErrorAction SilentlyContinue)"
 $a = Get-Content -Raw "$box\health.json" -ErrorAction SilentlyContinue | ConvertFrom-Json
 if (-not $a) { 'its log:'; Get-Content 'D:\Jo\Northstar\Engine\logs\gateway.log' -Tail 20 }
 $alien = try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/status' -TimeoutSec 20; 200 } catch { [int]$_.Exception.Response.StatusCode }
@@ -261,7 +263,7 @@ Check 'it answers that account, and not the administrator' ($a -and $alien -eq 4
 Check 'and without administrator rights' ($a.admin -eq $false -and $out -match 'ok gateway: \S+ without administrator rights')
 Check 'Code is set up for it, and its wall held' ((St 'code').state -eq 'ok' -and $codeLog -match 'RESULT PASS' -and $codeLog -notmatch "the gateway isn't running")
 Check 'no task with administrator rights is made for it' (-not (Get-ScheduledTask 'Northstar Setup' -ErrorAction SilentlyContinue))
-Check 'the shortcuts are on that account''s Desktop and Start menu, none on the administrator''s' ((Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
+Check 'asked for, the icons are on that account''s Desktop and Start menu, none on the administrator''s' ($b4 -eq $false -and (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
 Go "`"$joSetup\Uninstall.cmd`" -For $sid -Yes"
 Check 'removing it clears that account''s shortcuts and downloaded files' ($out -match 'Northstar is removed' -and -not (Test-Path $joSetup) -and -not (Test-Path 'D:\Jo\Northstar\Engine') -and -not (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk"))
 
