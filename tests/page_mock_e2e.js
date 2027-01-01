@@ -123,7 +123,7 @@ async function fakeGateway(route, mode) {
     for (const mode of ['up', 'down']) {
       const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
       await ctx.route('**/*', r => fakeGateway(r, mode));
-      const page = await ctx.newPage(); const errs = [];
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
       page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
       const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${name}-${mode}-${tag}.png`) }); };
       await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
@@ -146,6 +146,8 @@ async function fakeGateway(route, mode) {
       check(await page.isVisible('#notifySheet') && !(await page.isChecked('#ntOn')) && !(await page.isVisible('#ntSetup')), `${name}: phone pings open from the bell, off by default`);
       await page.evaluate(() => document.querySelector('#ntOn').click());
       check(await page.isVisible('#privSheet'), `${name}: turning pings on asks before leaving private mode`);
+      // The open sheet asks the gateway again every 5 seconds, also behind this question: a yes after that still counts.
+      await page.evaluate(() => Notify.load());
       await page.click('#privYes');
       await page.waitForFunction(() => !document.querySelector('#ntSetup').hidden, null, { timeout: 3000 }).catch(() => {});
       check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote'), `${name}: pings on, the topic shows`);
