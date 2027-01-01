@@ -3,7 +3,7 @@
 //!   GET  updates   what is here and what there is, as it was at the last look. Never goes online
 //!   POST updates   { do: "check" | "update" {key, version} | "all" | "back" {key} | "stop" {key} | "auto" {on} }
 //! Goes online only for "check", for what an update fetches, and once a day while "Check for updates by itself" is on.
-use super::{Ask, Said, no, projects::{self, Found, How, Offer, Project, Tested}, renew, swap::{self, Place, Swap, point}, unzip::Zip};
+use super::{Ask, Said, no, projects::{self, Found, How, Offer, Project, Tested}, renew, signed, swap::{self, Place, Swap, point}, unzip::Zip};
 use crate::{Door, data::{chats::write_whole, now}, engines::{Engines, Need, Stage, keeper::{By, FreeSay, Msg, UPDATE, UseSay}, run, spec}, fetch::net::Net, log, platform};
 use serde_json::{Map, Value, json};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant}};
@@ -43,7 +43,15 @@ impl Updates {
     fn run<T>(&self, f: impl FnOnce(&mut Run) -> T) -> T { f(&mut self.run.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) }
     fn found(&self, root: &Path, key: &str) -> Found { self.kept(root, |m| m.get("found").and_then(|f| f.get(key)).map(Found::read).unwrap_or_default()) }
     /// For the quiet dot: tested versions that are there to be had. An untested one of a project that brings out several a day would never let it go out.
-    pub fn news(&self, root: &Path) -> usize { self.kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(k, f)| Found::read(f).offers.iter().any(|o| o.tested && !was_bad(m, k, &o.version))).count()) }
+    /// Northstar's own counts while it is newer than this one, also when only the install line can put it in.
+    pub fn news(&self, root: &Path) -> usize {
+        let here = format!("v{}", crate::VERSION);
+        self.kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(k, f)| {
+            let (f, own) = (Found::read(f), *k == "northstar");
+            if own && signed::keys().is_empty() { return projects::newer(&f.newest, &here); }
+            f.offers.iter().any(|o| o.tested && !was_bad(m, k, &o.version) && (!own || projects::newer(&o.version, &here)))
+        }).count())
+    }
     /// For renew.rs.
     pub fn say(&self, door: &Door, key: &str, s: &'static str, text: &str) { state(door, key, s, text); }
     fn past(&self, root: &Path, key: &str, (from, to): (&str, &str), how: &str, (why, details): (&str, &str)) {
@@ -100,11 +108,15 @@ async fn list(door: &Arc<Door>, e: &Engines) -> Value {
     let (marks, kept) = (marks(root), u.kept(root, |m| m.clone()));
     let tested = Tested { ours: Tested::shipped(root), newest: kept.get("list").cloned().unwrap_or_default() };
     let items: Vec<Value> = l.into_iter().map(|(p, now)| {
-        let f = u.found(root, p.key);
+        let mut f = u.found(root, p.key);
+        let newer = !now.is_empty() && projects::newer(&f.newest, &now);
+        // Found by a Northstar that knew another way.
+        let line = p.how == How::Own && signed::keys().is_empty();
+        if line { f.offers.clear(); }
         // What is offered was worked out at the last look. Meanwhile it may be here.
         let offers: Vec<Value> = f.offers.iter().filter(|o| now.is_empty() || projects::newer(&o.version, &now)).map(|o| json!({ "version": o.version, "tested": o.tested, "page": o.page, "date": o.date, "bytes": o.bytes(), "bad": was_bad(&kept, p.key, &o.version) })).collect();
-        let hold = match p.how { How::Shown => "Its new versions come with an update of Northstar, because the wall around its agent is tested with one exact version.".into(), How::Own => String::new(), _ => tested.hold(p.key) };
-        json!({ "key": p.key, "name": p.name, "by": p.by, "page": format!("https://github.com/{}", p.repo), "now": now, "offers": offers, "newest": f.newest, "newer": !now.is_empty() && projects::newer(&f.newest, &now), "hold": hold, "trouble": f.trouble,
+        let hold = match p.how { How::Shown => "Its new versions come with an update of Northstar, because the wall around its agent is tested with one exact version.".into(), How::Own => if line && newer { signed::by_line(&f.newest) } else { String::new() }, _ => tested.hold(p.key) };
+        json!({ "key": p.key, "name": p.name, "by": p.by, "page": format!("https://github.com/{}", p.repo), "now": now, "offers": offers, "newest": f.newest, "newer": newer, "hold": hold, "trouble": f.trouble,
             "before": if before(root, &e.card, p) { if p.how == How::Own { renew::before(root).unwrap_or_default() } else { let b = word(&marks, p.key, "before"); if b.is_empty() { "?".into() } else { b } } } else { String::new() } })
     }).collect();
     let (on, checking) = u.run(|r| (r.on.iter().map(Item::write).collect::<Vec<_>>(), r.checking));
@@ -125,6 +137,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
         "auto" => { let on = a.yes("on"); u.keep(root, |m| m.insert("auto".into(), on.into())); }
         "update" => {
             let p = one()?;
+            if p.how == How::Own && signed::keys().is_empty() { return Err(no(409, signed::by_line(""))); }
             let l = u.found(root, p.key).offers;
             let o = match a.text("version") { "" => l.first(), v => l.iter().find(|o| o.version == v) }.cloned().ok_or_else(|| no(409, "That version isn't there any more. Press \"Check for updates\" first."))?;
             add(door, p, Do::Update(Box::new(o)))?;
@@ -205,7 +218,8 @@ async fn work(door: &Arc<Door>) {
         if i.p.how == How::Own && matches!(end, End::Done) { return; } // handed over: this program is ended in a moment, and the next one tells how it went
         let (s, why, details) = match end { End::Done => ("done", String::new(), String::new()), End::Back(w, d) => ("back", w, d), End::Failed(w, d) => ("failed", w, d), End::Stopped => ("stopped", String::new(), String::new()) };
         if let Ok(mut l) = u.said.lock() { l.remove(key); }
-        if s != "stopped" { u.past(root, key, (&from, &to), s, (&why, &details)); }
+        let proof = if s == "done" && i.what != Do::Back { proof(i.p) } else { &details };
+        if s != "stopped" { u.past(root, key, (&from, &to), s, (&why, proof)); }
         if s == "done" { u.keep(root, |m| if let Some(f) = m.get_mut("found").and_then(Value::as_object_mut) && let Some(v) = f.get(key) { let mut n = Found::read(v); if i.what == Do::Back { n.offers.retain(|o| projects::newer(&o.version, &to)); } else { n.offers.retain(|o| o.version != to && projects::newer(&o.version, &to)); } f.insert(key.into(), n.write()); }); }
         let of = root.join("manage").join("get");
         let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(of)).await;
@@ -214,8 +228,18 @@ async fn work(door: &Arc<Door>) {
     tell(door, true);
 }
 
+/// What it was checked with before it was tried. Only Northstar itself is signed by who made it (signed.rs); the rest says so in its details.
+fn proof(p: &Project) -> &'static str {
+    match p.how {
+        How::Program { .. } => "It was checked with the checksum that GitHub gives for it. That shows that it arrived whole, not who made it: it has no signature that Northstar can check.",
+        How::Python { dist: "", .. } => "Its source came from GitHub over a secure connection. Northstar has no checksum and no signature to check it with.",
+        How::Python { .. } => "It came from pypi.org over a secure connection. Northstar has no checksum and no signature to check it with.",
+        _ => "",
+    }
+}
+
 /* ---------------- fetching ---------------- */
-/// One file, with its checksum. Nothing without one is used.
+/// One file, with its checksum where there is one (see `proof`).
 pub async fn fetch(door: &Door, net: &Net, p: &Project, f: &projects::Part, to: &Path, stop: &CancellationToken, (before, total): (u64, u64)) -> Result<(), (String, String)> {
     let why = format!("Update of {}", p.name);
     let e = |x: std::io::Error| ("There is no room for the update, or its folder can't be written.".to_string(), format!("{}: {x}", to.display()));
