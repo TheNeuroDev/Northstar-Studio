@@ -20,7 +20,7 @@ const PARTS = {
       await until('a quiet dot on Manage', () => dot.count()); ok('that is said in words too', await p.locator('#sections [data-go="manage"]').getAttribute('aria-label') === 'Manage, updates are there'); ok('and no message', !(await p.locator('.say').count()));
     }, { set });
     await part('no way out', PHONE, async ({ p, G, ok, until }) => {
-      const u = G.m.updates; u.slow = true; await opened(p); await look(p).click(); await wait(100); u.checking = false; u.v.trouble = 'GitHub has answered too many questions from your network. Try again in an hour.'; u.say();
+      const u = G.m.updates; u.slow = true; await opened(p); await look(p).click(); await until('it looks', () => u.checking); u.checking = false; u.v.trouble = 'GitHub has answered too many questions from your network. Try again in an hour.'; u.say();
       await until('says why, in a sentence', () => p.locator('#mg-updates', { hasText: 'Try again in an hour' }).count()); ok('and it can be pressed again', await look(p).isEnabled());
     }, { set });
   },
