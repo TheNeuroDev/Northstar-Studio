@@ -9,13 +9,13 @@ export function say(text, { kind = 'ok', action = null, details = '', seconds = 
   const bad = kind === 'error';
   for (const s of box.children) if (s.dataset.text === text) s.remove();   // the same thing twice is one message
   const m = el('div', 'say ' + kind); m.dataset.text = text; m.setAttribute('role', bad ? 'alert' : 'status');
-  const line = el('p', null, text), row = el('div', 'say-row'), end = () => m.remove();
+  const line = el('p', null, text), row = el('div', 'say-row'), end = () => { if (m.dataset.goes) return; m.dataset.goes = 1; delete m.dataset.text; if (document.documentElement.dataset.motion === 'off' || document.hidden) return m.remove(); m.inert = true; const bye = () => m.remove(); m.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: document.documentElement.dataset.motion === 'full' ? 'translateY(-8px)' : 'none' }], { duration: 200, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }).finished.then(bye, bye); };
   if (action) row.append(button('small main', action.label, () => { end(); action.run(); }));
   if (bad && details) row.append(button('small', 'Show details', () => more(text, details)));
   const x = button('ib', '', end, '<path d="M6 6l12 12M18 6L6 18"/>'); x.setAttribute('aria-label', 'Close this message');
   m.append(el('i', 'dot'), line, x); if (row.children.length) m.append(row);
   place(); box.append(m);
-  while (box.children.length > 3) (box.querySelector('.say:not(.error)') || box.firstChild).remove();
+  while (box.querySelectorAll('.say:not([data-goes])').length > 3) (box.querySelector('.say:not(.error, [data-goes])') || box.querySelector('.say:not([data-goes])')).remove();
   // It waits while you are on it, or while nobody looks.
   if (!bad || !details) (async () => {
     let left = (seconds || (bad ? 9 : SECONDS)) * 1000, at = performance.now();

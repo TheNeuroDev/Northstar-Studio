@@ -33,7 +33,7 @@ export function sheet(name, title, cls = '') {
   d.addEventListener('pointerdown', e => { from = e.target; });
   d.addEventListener('click', e => { if (e.target === d && from === d) me.close(); });
   const out = () => { const i = over.indexOf(me); if (i >= 0) { over.splice(i, 1); tell(); } };
-  const me = { d, body, title: h, open() { if (d.open) return; d.showModal(); over.push(me); tell(); }, close() { out(); d.close(); } };
+  const me = { d, body, title: h, gone: out, open() { if (!d.open) d.showModal(); if (!over.includes(me)) { over.push(me); tell(); } }, close() { out(); d.close(); } };
   d.addEventListener('close', () => { if (!d.open) out(); });   // Esc
   // Closed with Esc, and what opened it is gone (it was in the page inside): the keyboard goes on at the section, not at the top again.
   d.addEventListener('cancel', () => setTimeout(() => { if (document.activeElement === document.body) $('#sections [aria-current]')?.focus(); }, 60));

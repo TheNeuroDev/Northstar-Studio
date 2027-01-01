@@ -135,6 +135,7 @@ if ($Layer -eq 'fast') {
             'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
             'small repairs: high contrast, sheets stay open, dead buttons, pings, arrow keys, no connection, GPU notice, desktop + phone|page_repairs_e2e.js',
             'the new frame: switch, sections, Back, news and fifty cut lines, Activity, messages, keyboard, sizes, 70% for the chat|frame_e2e.js',
+            'the new Chat: stream, branches, two devices, drafts, files, list, settings, a thousand messages, movement, keyboard, sizes|chats_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
             'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
             'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',

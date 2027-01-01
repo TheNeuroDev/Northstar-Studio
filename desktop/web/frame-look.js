@@ -54,7 +54,7 @@ function draw() {
 
 /* ---------------- hints ---------------- */
 // One per section, once, and never two at a time. One press closes it, one switch ends them all.
-const HINT = {
+export const HINT = {
   chat: 'Your earlier chats are at the top left.',
   studio: 'Follow what you make in Activity, at the top right.',
   code: 'A project stays open while you are in another section.',
