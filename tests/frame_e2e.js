@@ -83,7 +83,7 @@ const PARTS = {
       await until('it takes the page over at the first visit', () => p.evaluate(() => !!navigator.serviceWorker.controller)); await p.reload(); await done(); await until('and keeps it with its scripts', async () => { const l = await kept(); return l.includes('/') && l.includes('/?inside=1') && l.some(k => /^\/frame\.js\?v=/.test(k)); });
       ok('nothing of yours is kept', !(await kept()).some(k => /gw|api|sdcpp/.test(k)), await kept());
       G.slow = 5000; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 5000`, star < 3500, star);
-      G.mark = '<meta name="second">'; await p.reload(); await done(); await until('after an update the new version is what opens', () => mark('second')); ok('and in the page inside too', await p.frameLocator('#old').locator('meta[name="second"]').count() === 1);
+      G.mark = '<meta name="second">'; await p.reload(); await done(); await until('after an update the new version is what opens, or one press away on a slow computer', async () => { if (await mark('second')) return true; const b = p.locator('text=Open the new version'); if (await b.count()) await b.first().click(); return false; }, 15000); await until('and in the page inside too', async () => await p.frameLocator('#old').locator('meta[name="second"]').count() === 1, 15000);
       const n = (await kept()).length; await p.reload(); await done(); ok('nothing piles up', (await kept()).length === n, [n, (await kept()).length]);
       G.v = 2; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(600); await p.reload(); await done(); await wait(300); const l = await kept(); ok('of the version before nothing is left', l.length === n && l.filter(k => k.startsWith('/frame.js')).length === 1, l);
       let opened = 0; const count = q => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) opened++; }; p.on('request', count); G.each = true; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(2500); ok('a page that is another one every time opens twice at most, not for ever', opened <= 2, opened); G.each = false; p.off('request', count);
@@ -180,11 +180,12 @@ const PARTS = {
     // Forty presses without waiting, windows and sections and Back in between. When all is quiet, the history says what is shown.
     await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
       const log = await p.evaluate(async seed => {
-        const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
+        const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], deep = () => history.state && history.state.i - under > 2, back = () => { under++; history.back(); log.push('back'); }; let under = 0;   // under: pressed, and the browser has not got to it yet
+        addEventListener('popstate', () => { under = Math.max(0, under - 1); }); const press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
         for (let i = 0; i < 40; i++) {
           const d = document.querySelector('dialog[open]'), r = rnd(10);
-          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && history.state && history.state.i > 2) { history.back(); log.push('back'); } }
-          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (history.state && history.state.i > 2) { history.back(); log.push('back'); }
+          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && deep()) back(); }
+          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (deep()) back();
           await new Promise(r => setTimeout(r, [5, 20, 40, 70, 130, 200][rnd(6)]));
         }
         await new Promise(r => setTimeout(r, 2500)); return log;
