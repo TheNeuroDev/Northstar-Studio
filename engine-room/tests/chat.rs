@@ -165,7 +165,9 @@ async fn two_devices_at_the_same_moment_and_every_page_sees_the_same() {
     // It got its name by itself, and the list knows it.
     m.until("a name", |m| m.r.asks().len() > 2).await;
     for _ in 0..100 { if m.now("c_shared").await["title"] == "a title" { break; } tokio::time::sleep(Duration::from_millis(30)).await; }
-    let l = m.get("/api/v1/chat/list").await;
+    // An answer is in the store a moment before the list stops saying that it is being written. Pages are told of that too.
+    let mut l = m.get("/api/v1/chat/list").await;
+    for _ in 0..100 { if l["chats"][0]["writing"] == false { break; } tokio::time::sleep(Duration::from_millis(30)).await; l = m.get("/api/v1/chat/list").await; }
     assert_eq!((&l["chats"][0]["title"], &l["chats"][0]["count"], &l["chats"][0]["writing"]), (&json!("a title"), &json!(4), &json!(false)), "{l}");
 }
 #[tokio::test(flavor = "multi_thread")]
