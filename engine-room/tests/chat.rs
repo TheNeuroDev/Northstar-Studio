@@ -87,6 +87,20 @@ impl Room {
     fn asks(&self) -> Vec<Value> { self.r.asks().into_iter().filter(|a| a["stream"] == true).collect() }
     async fn until(&self, what: &str, f: impl Fn(&Room) -> bool) { let end = Instant::now() + Duration::from_secs(20); while !f(self) { assert!(Instant::now() < end, "never: {what}\n{:?}\n{}", self.r.log(), self.log()); tokio::time::sleep(Duration::from_millis(30)).await; } }
 }
+/// Not a test of its own: the real program with the real page, for tests\chats_real_e2e.js. A line that it is told is what the model does from
+/// now on; it ends with them.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "tests/chats_real_e2e.js starts it"]
+async fn for_a_browser() {
+    let m = room(json!({ "words": 40, "word_ms": 15 })).await;
+    let (from, to) = (std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop/web"), m.r.0.join("web"));
+    for f in std::fs::read_dir(from).unwrap().flatten().filter(|f| f.path().is_file()) { std::fs::copy(f.path(), to.join(f.file_name())).unwrap(); }
+    m.r.set("engine-room.json", &json!({ "frame": "new" }));
+    eprintln!("\nfor a browser: http://127.0.0.1:{}", m.port);
+    let (told, mut hears) = tokio::sync::mpsc::channel::<String>(8);
+    std::thread::spawn(move || { for l in std::io::stdin().lines().map_while(Result::ok) { if told.blocking_send(l).is_err() { return; } } });
+    while let Some(l) = hears.recv().await { match l.strip_prefix("asks") { Some(_) => eprintln!("asked: {}", m.asks().len()), None => m.r.do_this(&serde_json::from_str(&l).unwrap()) } }
+}
 struct Page { body: hyper::body::Incoming, had: String }
 impl Page {
     async fn until(&mut self, subject: &str, what: &str, f: impl Fn(&Value) -> bool) -> Value {

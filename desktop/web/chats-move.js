@@ -6,7 +6,7 @@ import { sheet, icon } from 'kit';
 const root = document.documentElement, still = () => root.dataset.motion === 'off', calm = () => root.dataset.motion === 'calm';
 const times = {};
 export const time = k => times[k] || (times[k] = parseFloat(getComputedStyle(root).getPropertyValue('--t-' + k)) || 200);
-const IN = 'cubic-bezier(.16,.84,.3,1)', going = new WeakMap();
+const IN = 'cubic-bezier(.16,.84,.3,1)', OUT = 'cubic-bezier(.3,.5,.7,1)', going = new WeakMap();
 // How each kind looks before it is there.
 const FAR = { menu: 'scale(.9)', window: 'scale(.94)', message: 'translateY(14px)', row: 'translateY(6px)', left: 'translateX(-28px)', up: 'translateY(28px)', fade: 'none' };
 
@@ -16,7 +16,7 @@ function play(e, kind, on, from) {
   if (!m || m.kind !== kind) {
     if (m) m.a.cancel();
     const far = calm() ? 'none' : from || FAR[kind] || 'none', t = calm() ? Math.min(320, time(kind)) : time(kind);
-    const a = e.animate([{ opacity: 0, transform: far }, { opacity: 1, transform: 'none' }], { duration: t, easing: IN, fill: 'both' });
+    const a = e.animate([{ opacity: 0, transform: far }, { opacity: 1, transform: 'none' }], { duration: t, easing: on ? IN : OUT, fill: 'both' });   // IN played backward would stay and then be gone within one picture
     m = { a, kind }; going.set(e, m); if (!on) a.finish();
   }
   m.on = on; const out = time(kind) / (time(kind + '-out') || time(kind) * .66);
