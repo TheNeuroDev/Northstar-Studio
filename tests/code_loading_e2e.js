@@ -150,7 +150,7 @@ const watch = () => new Promise(done => {
     for (const [sz, dev] of Object.entries({ desktop: { viewport: { width: 1366, height: 860 } }, phone: { ...devices['iPhone 13'] } })) {
       const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ignoreHTTPSErrors: true });
       await ctx.route('**/*', routes(gatePort));
-      const page = await ctx.newPage(); const errs = [];
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
       if (process.env.DBG) { page.on('console', m => console.log('console[' + m.type() + ']', m.text().slice(0, 300))); await ctx.addInitScript(() => addEventListener('error', e => console.log('ERR ' + location.href + ' ' + (e.error && e.error.stack || e.message)))); }
       page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });

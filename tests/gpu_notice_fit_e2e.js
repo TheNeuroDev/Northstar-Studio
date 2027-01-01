@@ -79,7 +79,7 @@ const measure = async () => {
     // Studio opens on its start page: with a picture, an upscale finishes on load and puts it on the canvas.
     const G = { running: pix ? [{ id: 'up1', kind: 'upscale', mode: '', title: 'test picture' }] : [] };
     await ctx.route('**/*', gateway(pix, G));
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(pix ? 4500 : 1800);   // with a picture, let its 'saved' toast go

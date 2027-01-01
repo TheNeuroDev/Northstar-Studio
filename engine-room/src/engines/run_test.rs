@@ -68,7 +68,9 @@ async fn what_is_missing_is_said_before_anything_starts() {
     assert!(why(&Need::Image("fine".into())).contains("still downloading"));
     assert_eq!(why(&Need::Image("fast".into())), "nothing", "a file that was copied in by hand needs no .done");
     std::fs::remove_dir_all(r.0.join("audio/voice")).unwrap();
-    assert!(why(&Need::Voice).contains("not installed") && why(&Need::Talk).contains("not installed"));
+    assert!(why(&Need::Voice).starts_with("Voice isn't added yet") && why(&Need::Talk).starts_with("Voice isn't added yet"));
+    std::fs::remove_dir_all(r.0.join("sd")).unwrap();
+    assert!(why(&Need::Image("fast".into())).starts_with("Image and video isn't added yet"));
     let amd = card::choose(&[], &[], "amd", "");
     assert!(spec::of(&r.0, &amd, &Need::Music).err().unwrap().contains("AMD"));
     assert!(spec::of(&r.0, &amd, &Need::Code).err().unwrap().contains("llama.cpp-vulkan"));
