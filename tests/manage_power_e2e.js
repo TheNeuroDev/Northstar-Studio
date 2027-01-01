@@ -11,6 +11,7 @@ const PARTS = {
     for (const [sz, dev] of SIZES) await at('power, ' + sz, dev, async ({ p, G, f, P, ok, until, fits, shot }) => {
       const tile = n => P.locator('.pw-spans button', { hasText: n }), posted = () => G.did.filter(d => d[0].endsWith('/power')).map(d => d[1]);
       await until('it shows', () => P.locator('.pw-spans').isVisible()); await P.scrollIntoViewIfNeeded(); await wait(400); await shot('power');
+      ok('the words on every choice stand in its middle', await P.locator('.choice-row button, .pw-spans button').evaluateAll(l => l.length > 7 && l.every(b => getComputedStyle(b).textAlign === 'center')));
       ok('each total is there once, with its energy (finding 305)', (await P.locator('.pw-spans b').allInnerTexts()).every(t => /^\$\d+\.\d\d$/.test(t)) && await tile('Today').locator('b').innerText() === '$0.04', await P.locator('.pw-spans').innerText());
       ok('what it was for has plain names, and not the time when nothing was made', /3D models/.test(await P.innerText()) && !/\bcad\b|nothing made/.test(await P.innerText()));
       ok('no guessing: it says so', /partly guessed, so it isn't shown/.test(await P.innerText()) && !/wall|estimat/i.test(await P.innerText()));
