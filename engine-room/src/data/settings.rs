@@ -16,7 +16,7 @@ const KNOWN: [(&str, &str); 14] = [
     ("models.json", "profiles preload ui"), ("mesh-models.json", "models"), ("talk.json", "fallback fallbackVoice cpuThreads idleMinutes"),
     ("code-settings.json", "websearch webfetch webfetch_ask bash explain fence admin folders habits bigjobs loopguard loop_reads loop_compactions mcp_share freshsummary aboutpc pastchats studio github mcp"),
     ("electricity.json", "enabled count price_c supply_c delivery_c edited updated cpu_idle_w cpu_max_w gpu_fallback_w psu_eff rest_w"),
-    ("notify.json", "on server topic details detailsSet quiet types"), ("search.json", "enabled route proxy preview fetch chatPages engines idleStopMin timeoutSec perMinute"),
+    ("notify.json", "on server topic details detailsSet quiet types"), ("search.json", "enabled route proxy proxyPages preview fetch chatPages engines idleStopMin timeoutSec perMinute"),
     ("voice.json", "variant language"), ("music.json", "dit lm"),
 ];
 fn known(file: &str, name: &str) -> bool { name.starts_with('_') || KNOWN.iter().any(|(f, n)| *f == file && n.split(' ').any(|k| k == name)) }

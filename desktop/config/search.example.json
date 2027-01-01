@@ -2,6 +2,7 @@
   "enabled": false,
   "route": "tor",
   "proxy": "",
+  "proxyPages": false,
   "preview": true,
   "fetch": true,
   "chatPages": 2,

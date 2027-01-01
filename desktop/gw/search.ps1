@@ -4,9 +4,11 @@
 # when idle. It runs SearXNG (127.0.0.1:8891) and, on the Tor route, Tor (127.0.0.1:9052). Installed by
 # tools\setup-search.ps1. Search words and page addresses are never logged here.
 #   GET  /gw/search               settings + installed + whether the helper runs + where Code searches now (answers at once)
-#   POST /gw/search               {enabled?, route?, proxy?, preview?, fetch?, chatPages?, engines?, idleStopMin?, timeoutSec?, perMinute?}
+#   POST /gw/search               {enabled?, route?, proxy?, proxyPages?, preview?, fetch?, chatPages?, engines?, idleStopMin?, timeoutSec?, perMinute?}
 #   GET  /gw/search/status        the helper's own state (starting, ready, error; Tor's progress); never starts it
-#   POST /gw/search/query         {q, n?}             one search; 503 {starting: true} while the helper starts: ask again
+#   POST /gw/search/query         {q, n?}             one search; 503 {starting: true} while it starts, with how far it is: ask again
+#                                 An answer without results has a sentence (error or note) and reason, one word: the list is
+#                                 at the top of tools\search_helper.py. From here come off, setup, starting, timeout, broken
 #   POST /gw/search/fetch         {url, max_chars?}   one page as plain text
 #   POST /gw/search/stop          stops the helper, SearXNG and Tor
 #   POST /gw/agent/search, /gw/agent/fetch   the same two for the Code agent's tools: its Windows user may make these
@@ -63,12 +65,12 @@ function Search-SettingsOut {
 # One request to the helper, answered when it completes. $obj $null = GET.
 function Search-Forward($ctx, $path, $obj, [switch]$NoStart, [switch]$Always) {
     $s = Get-SearchSettings
-    if ($null -ne $obj -and -not $Always -and -not $s.enabled) { Send-Json $ctx 409 @{ error = 'Private web search is off. Turn it on in Chat settings or Code > Settings.' }; return }
-    if (-not (Search-Installed)) { Send-Json $ctx 409 @{ error = 'Private web search is not installed on your computer yet.'; setup = $true }; return }
+    if ($null -ne $obj -and -not $Always -and -not $s.enabled) { Send-Json $ctx 409 @{ error = 'Private web search is off. Turn it on in Chat settings or Code > Settings.'; reason = 'off' }; return }
+    if (-not (Search-Installed)) { Send-Json $ctx 409 @{ error = 'Private web search is not installed on your computer yet.'; setup = $true; reason = 'setup' }; return }
     if (-not (Port-Listening $SearchHelper) -or -not (Test-Path -LiteralPath $SearchKeyFile)) {
         if ($NoStart) { Send-Json $ctx 200 @{ stage = 'off'; error = ''; route = $s.route }; return }
         Start-SearchHelper
-        Send-Json $ctx 503 @{ starting = $true; stage = 'starting'; error = 'Private search is starting.' }; return
+        Send-Json $ctx 503 @{ starting = $true; stage = 'starting'; error = 'Private search is starting.'; reason = 'starting' }; return
     }
     $method = if ($null -eq $obj) { [System.Net.Http.HttpMethod]::Get } else { [System.Net.Http.HttpMethod]::Post }
     $msg = New-Object System.Net.Http.HttpRequestMessage($method, "$SearchHelper$path")
@@ -78,11 +80,11 @@ function Search-Forward($ctx, $path, $obj, [switch]$NoStart, [switch]$Always) {
         [void]$msg.Headers.TryAddWithoutValidation('X-Northstar-Key', ([IO.File]::ReadAllText($SearchKeyFile)).Trim())
         $task = $SearchHttp.SendAsync($msg)
     } catch {}
-    if (-not $task) { Send-Json $ctx 503 @{ error = "Couldn't reach private search on your computer. Nothing was sent." }; return }
+    if (-not $task) { Send-Json $ctx 503 @{ error = "Couldn't reach private search on your computer. Nothing was sent."; reason = 'broken' }; return }
     Park $ctx $task ${function:Search-Done} $null 130
 }
 function Search-Done($ctx, $task, $st, $late) {
-    if ($late -or $task.Status -ne 'RanToCompletion' -or -not $task.Result) { Send-Json $ctx 504 @{ error = "Private search didn't answer in time. Nothing else was tried." }; return }
+    if ($late -or $task.Status -ne 'RanToCompletion' -or -not $task.Result) { Send-Json $ctx 504 @{ error = "Private search didn't answer in time. Nothing else was tried."; reason = 'timeout' }; return }
     $r = $task.Result
     Send $ctx ([int]$r.StatusCode) ($r.Content.ReadAsByteArrayAsync().Result) 'application/json; charset=utf-8'
 }

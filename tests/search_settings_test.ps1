@@ -12,6 +12,7 @@ function Check($name, $ok) { if ($ok) { Write-Host "  ok   $name" } else { Write
 try {
     $s = Get-SearchSettings
     Check 'no file: off, Tor, preview on' (-not $s.enabled -and $s.route -eq 'tor' -and $s.preview -and $s.fetch)
+    Check 'pages through a proxy at home: not by default' ($s.proxyPages -is [bool] -and -not $s.proxyPages)
     Check 'default engines' ((@($s.engines) -join ',') -eq 'duckduckgo,brave,bing')
 
     [IO.File]::WriteAllText($SearchSettingsFile, '{"enabled":"yes","route":"vpn","engines":["evil","brave","brave"],"perMinute":999,"chatPages":true,"proxy":"ftp://x:1"}')
@@ -33,12 +34,34 @@ try {
     foreach ($p in 'socks5h://127.0.0.1:1080', 'socks5://h.example:9050', 'http://10.64.0.1:1080', 'https://proxy.example:443') { Check "proxy accepted: $p" (Test-SearchProxy $p) }
     foreach ($p in 'socks5h://host', 'ftp://h:1', 'http://h:1/path', 'http://h:1/?q=1', 'javascript:alert(1)', '') { Check "proxy refused: '$p'" (-not (Test-SearchProxy $p)) }
 
-    $m = Merge-SearchSettings (Get-SearchSettings) ($LlmSer.DeserializeObject('{"enabled":true,"preview":false,"engines":["github","mdn"],"idleStopMin":30}'))
+    $m = Merge-SearchSettings (Get-SearchSettings) ($LlmSer.DeserializeObject('{"enabled":true,"proxyPages":true,"preview":false,"engines":["github","mdn"],"idleStopMin":30}'))
     Save-SearchSettings $m
     $s = Get-SearchSettings
-    Check 'save and read back' ($s.enabled -and -not $s.preview -and (@($s.engines) -join ',') -eq 'github,mdn' -and $s.idleStopMin -eq 30)
+    Check 'save and read back' ($s.enabled -and $s.proxyPages -and -not $s.preview -and (@($s.engines) -join ',') -eq 'github,mdn' -and $s.idleStopMin -eq 30)
     Check 'saved file has no BOM' ([IO.File]::ReadAllBytes($SearchSettingsFile)[0] -eq [byte][char]'{')
     Check 'engine list matches the helper' ((@($SearchEngines) -join ',') -eq 'duckduckgo,brave,bing,google,qwant,stackoverflow,github,mdn,pypi')
+
+    # setup-search.ps1's downloads: a file that is gone from the first address comes from the second (Tor's site keeps only
+    # the newest version, its archive all), and only the file with the pinned SHA-256 is ever taken.
+    $e = $null; $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop\tools\setup-search.ps1'), [ref]$null, [ref]$e)
+    $get = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-Checked' }, $true)
+    Check 'setup has one checked download' ([bool]$get)
+    if ($get) {
+        . ([scriptblock]::Create($get.Extent.Text))
+        [IO.File]::WriteAllText("$tmp\right.bin", 'the pinned file'); [IO.File]::WriteAllText("$tmp\wrong.bin", 'another file')
+        $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$tmp\right.bin").Hash
+        $right, $wrong, $gone = foreach ($n in 'right', 'wrong', 'gone') { ([Uri]"$tmp\$n.bin").AbsoluteUri }
+        Get-Checked 'X' @($gone, $right) $sha "$tmp\got.bin"
+        Check 'gone from the first address: taken from the second' ([IO.File]::ReadAllText("$tmp\got.bin") -eq 'the pinned file')
+        Get-Checked 'X' @($wrong, $right) $sha "$tmp\got.bin"
+        Check 'another file at the first address: taken from the second' ([IO.File]::ReadAllText("$tmp\got.bin") -eq 'the pinned file')
+        $said = ''; try { Get-Checked 'X' @($gone, $wrong) $sha "$tmp\got.bin" } catch { $said = $_.Exception.Message }
+        Check 'nowhere the right file: stops, and keeps none' ($said -match 'SHA-256' -and -not (Test-Path -LiteralPath "$tmp\got.bin"))
+    }
+    $runs = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.CommandElements[0].Extent.Text })
+    Check 'no download goes round that check' (@($runs | Where-Object { $_ -match 'curl|WebRequest|RestMethod' }).Count -eq 1)
+    Check 'Windows'' own tar by its full path, never another one' (@($runs | Where-Object { $_ -match 'tar\.exe' }).Count -eq 2 -and @($runs | Where-Object { $_ -eq 'tar.exe' }).Count -eq 0)
+    Check 'Tor also from its archive' (@($ast.FindAll({ param($n) $n -is [Management.Automation.Language.ExpandableStringExpressionAst] -and $n.Value -like 'https://archive.torproject.org/tor-package-archive/torbrowser/$TorVersion/*' }, $true)).Count -eq 1)
 
     # Where the running workspace searches (Search-SettingsOut in gw\search.ps1): a change reaches Code at its next start
     # only, so until then the page must hear that Code isn't private yet.
