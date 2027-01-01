@@ -225,7 +225,7 @@ const Entrance = (() => {
 
   // Every part starts smaller, along the line between its place and the star: that is what it looks like when it comes from
   // there. First the frame, then what is in it. Only what is on the screen moves.
-  const PARTS = '#sections, #bar, .siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
+  const PARTS = '#sections, #bar, .own > *, .siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
   const IN = 'cubic-bezier(.16, .84, .3, 1)';
   // This page and, in the frame, the one inside it, each with its place on the screen.
   function pages() { const f = document.getElementById('old'); let d = null; try { d = f && f.contentDocument; } catch {} if (!d || !d.body) return [[document, 0, 0]]; const r = f.getBoundingClientRect(); return [[document, 0, 0], [d, r.left, r.top]]; }
