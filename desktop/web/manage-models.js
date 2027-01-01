@@ -4,7 +4,7 @@ import { el, button } from 'kit';
 import { say } from 'say';
 import { D, list, row, twice, words, size, many, dot, wrong, trouble, note, ask } from 'manage-kit';
 import { groups, held, bare, leaf } from 'manage-group';
-import { lists, once } from 'manage-down';
+import { lists, once, coming } from 'manage-down';
 import { add } from 'manage-add';
 
 const RUNS = { well: ['Runs well', 'good'], slowly: ['Runs, but slowly', 'soso'], no: ['Not recommended', 'danger'] };
@@ -33,6 +33,9 @@ export default { id: 'models', title: 'Models', make(body, m) {
     return { row: n, set(g) { t.data = g.title; s.textContent = g.uses.length ? '' : `${many(g.items.length, 'model')}, ${size(g.bytes)}`; own.hidden = !g.items.every(m => m.kind === 'engine'); rows.set(g.items); } };
   }
 
+  // A model in parts is in the list with its first one: while the others come it says how far they are.
+  const due = it => it.whole ? '' : coming(d => it.main && d.name === bare(it.main.path));
+
   /* ---------------- one model ---------------- */
   function model(first) {
     const r = row({ cls: 'wide model' }), tags = el('span', 'tags'), why = el('small'); let it = first, sig = '', typing = false; r.t.append(tags, why); r.row.setAttribute('role', 'group');
@@ -49,8 +52,8 @@ export default { id: 'models', title: 'Models', make(body, m) {
       const f = it.main, state = f && f.runs && RUNS[f.runs]; r.name.textContent = it.name; r.row.setAttribute('aria-label', it.name); r.say('side', size(it.bytes));
       r.say('note', it.kind === 'engine' ? dot(it.by && `by ${it.by}`, it.shared && 'in the folder that other AI programs on this computer share') : it.lone ? 'It lets a chat model see images. No model here goes with it.'
         : dot(f ? leaf(f.path).replace(/-\d{5}-of-\d{5}(?=\.)/, '') : many(it.files.length, 'file'), f && f.parts > 1 && `${f.parts} parts`, it.stays && !it.sees && `${many(it.stays, 'file')} shared with another model`));
-      tags.replaceChildren(...[state, it.sees && ['Can see images', ''], it.now && ['In use', ''], !it.whole && ['Not complete', 'soso']].filter(Boolean).map(([t, c]) => el('span', 'tag ' + c, t))); tags.hidden = !tags.children.length;
-      why.textContent = state && f.runs !== 'well' ? f.why || '' : ''; why.hidden = !why.textContent; acts();
+      tags.replaceChildren(...[state, it.sees && ['Can see images', ''], it.now && ['In use', ''], !it.whole && !due(it) && ['Not complete', 'soso']].filter(Boolean).map(([t, c]) => el('span', 'tag ' + c, t))); tags.hidden = !tags.children.length;
+      const d = due(it); why.textContent = d || (state && f.runs !== 'well' ? f.why || '' : ''); why.hidden = !why.textContent; acts();
     }
     async function take(b, u) {
       b.disabled = true; try { const a = await send('use', { role: u.toLowerCase(), path: it.main.path }); say(`${u} uses ${a.name || it.name} from now on.`); await load(); } catch (e) { wrong(e); } b.disabled = false;
@@ -85,5 +88,5 @@ export default { id: 'models', title: 'Models', make(body, m) {
     }
     return { row: r.row, set };
   }
-  return { show(o) { const l = load(); if (o && o.add) add(o.add, m); return l; } };
+  return { show(o) { const l = load(); if (o && o.add) add(o.add, m); return l; }, live(kind) { if (kind === 'downloads' && data && data.llm.files.some(f => f.complete === false)) draw(); } };
 } };

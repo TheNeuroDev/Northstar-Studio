@@ -4,11 +4,13 @@ import { el, icon, button } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
 import { D, list, row, bar, twice, words, size, many, dot, wrong, trouble, ask, post } from 'manage-kit';
-import downloads, { lists, once } from 'manage-down';
+import downloads, { lists, once, coming } from 'manage-down';
 import { add as addModel } from 'manage-add';
 
 const RUNS = { well: ['Runs well', 'good'], slowly: ['Runs, but slowly', 'soso'], no: ['No model fits yet', 'danger'] };
 const MODEL = { llm: 'llm', code: 'llm', cad: 'llm', image: 'image', voice: 'voice', music: 'music' };   // which kind of model a feature needs
+// Is a model for this feature on its way? Then it says how far, in place of the button that would get one.
+const FOR = { image: ['image', 'edit', 'video'] }, due = p => p.in && !p.state && p.model === 'needs' ? coming(d => p.key === 'code' ? (d.use || []).includes('code') : (FOR[p.key] || [{ llm: 'chat', cad: 'chat' }[p.key] || p.key]).includes(d.feature)) : '';
 const CHECK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
 
 const features = { id: 'features', title: 'Features', make(body, m) {
@@ -65,11 +67,11 @@ const features = { id: 'features', title: 'Features', make(body, m) {
         r.name.textContent = p.name; r.say('note', p.about); t.hidden = p.in; is.hidden = !p.in; face(); r.row.classList.toggle('can', !p.in && !s && own);
         r.say('side', p.in ? p.keep == null ? 'Counting' : size(p.keep) : p.get == null ? '' : size(p.get));
         const runs = !p.in && !s && RUNS[p.runs]; how.hidden = !runs; if (runs) { tag.className = 'tag ' + runs[1]; tag.textContent = runs[0]; why.textContent = [p.why, p.runs === 'no' ? 'You can tick it and try anyway.' : ''].filter(Boolean).join(' '); }
-        line.hidden = !(s || p.in && p.stays); line.classList.toggle('bad', !!bad);
-        words(line, !s ? p.in ? p.stays || '' : '' : bad ? `${s.error || 'It couldn\'t be added.'}${s.line ? ' This one needs an administrator: on the computer itself, run the line that installed Northstar once more.' : ''}`
+        const way = due(p); line.hidden = !(s || way || p.in && p.stays); line.classList.toggle('bad', !!bad);
+        words(line, !s ? way ? 'Its model: ' + way : p.in ? p.stays || '' : '' : bad ? `${s.error || 'It couldn\'t be added.'}${s.line ? ' This one needs an administrator: on the computer itself, run the line that installed Northstar once more.' : ''}`
           : dot(s.text || (s.state === 'waiting' ? 'Waiting for its turn' : 'Adding it'), n ? `${size(s.done)} of ${size(n)}` : s.done ? size(s.done) + ' so far' : ''));
         m2.hidden = !s || s.state !== 'running'; if (!m2.hidden) m2.set(n ? s.done / n : null);
-        const now = [bad && s.again && !s.line && 'again', s && s.state !== 'running' && own && 'skip', p.in && !s && p.model === 'needs' && MODEL[p.key] && 'model', p.in && !s && p.removable && here && own && 'trash'].filter(Boolean), had = r.acts.contains(document.activeElement);
+        const now = [bad && s.again && !s.line && 'again', s && s.state !== 'running' && own && 'skip', p.in && !s && p.model === 'needs' && !way && MODEL[p.key] && 'model', p.in && !s && p.removable && here && own && 'trash'].filter(Boolean), had = r.acts.contains(document.activeElement);
         if (now.join() !== sig) {
           sig = now.join(); r.press(...now.map(k => k === 'again' ? act('Try again', 'add') : k === 'skip' ? act('Leave out', 'skip') : k === 'model' ? button('small', 'Add a model', () => addModel(MODEL[p.key], m)) : twice('Remove ' + p.name, D.trash, remove, { again: 'Press again to remove', busy: 'Removing' })));
           if (had) (r.acts.querySelector('button') || (t.hidden || t.disabled ? null : t))?.focus();
@@ -78,6 +80,6 @@ const features = { id: 'features', title: 'Features', make(body, m) {
       },
     };
   }
-  return { show: load, live(kind) { if (kind === 'manage') news(); } };
+  return { show: load, live(kind) { if (kind === 'manage') news(); else if (kind === 'downloads' && parts && parts.some(p => p.in && p.model === 'needs')) rows.set(parts); } };
 } };
 export default [downloads, features];

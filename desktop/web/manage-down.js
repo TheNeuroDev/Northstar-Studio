@@ -21,7 +21,7 @@ export function line(d) {
   switch (d.state) {
     case 'waiting': return dot('Waiting for its turn', of(d));
     case 'looking': return 'Checking its size and the free room';
-    case 'getting': return dot(of(d) || 'Starting', d.speed ? size(d.speed).replace(/\.\d(?= GB)/, '') + ' a second' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
+    case 'getting': return dot(['Downloading…', of(d)].filter(Boolean).join(' '), d.speed ? size(d.speed).replace(/\.\d(?= GB)/, '') + ' a second' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
     case 'checking': return 'Checking that all of it arrived whole';
     case 'finishing': return 'Setting it up';
     case 'done': return use ? `Ready for ${use}` : 'Ready';
@@ -31,6 +31,9 @@ export function line(d) {
     default: return '';
   }
 }
+
+// Something that is on its way, for the rows that wait for it: what the program says of the first one that f takes, or ''.
+export function coming(f) { const d = ((live.downloads && live.downloads.list) || []).find(d => (open(d) || d.state === 'paused') && f(d)); return d ? line(d) : ''; }
 
 /* ---------------- a file from this device ---------------- */
 const ups = []; let tell = () => {}, n = 0;
@@ -84,7 +87,7 @@ export default { id: 'downloads', title: 'Downloads', make(body, m, sec) {
   sec.show(false);
   function draw() {
     const l = [...ups, ...((live.downloads || asked || {}).list || [])], told = []; let came = false;
-    for (const d of l) { const s = was.get(d.id); if (s === d.state) continue; was.set(d.id, d.state); if (first) continue; if (d.state === 'done' && s) came = true; if (!['looking', 'finishing'].includes(d.state)) told.push(`${d.name}: ${d.state === 'getting' ? 'downloading' : line(d)}`); }
+    for (const d of l) { const s = was.get(d.id); if (s === d.state) continue; was.set(d.id, d.state); if (first) continue; if (d.state === 'done' && s) came = true; if (!['looking', 'finishing'].includes(d.state)) told.push(`${d.name}: ${d.state === 'getting' ? 'Downloading' : line(d)}`); }
     if (told.length) says.textContent = told.join('. '); first = false;
     acts.hidden = l.filter(d => ['done', 'stopped'].includes(d.state)).length < 2;
     rows.set(l); sec.show(l.length > 0);
