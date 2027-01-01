@@ -19,7 +19,7 @@ $walls = @(@($sb['denied']) + @(Get-AgentDrives | Where-Object { $_.FileSystem -
 $given = @(foreach ($g in @($sb['granted'])) { if ($g) { ([string]$g['path']).TrimEnd('\') } })
 $walls = @($walls | Where-Object { $given -notcontains $_.TrimEnd('\') })
 $open = @(Get-OpenPlaces $sb)
-$gwUp = try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/health' -TimeoutSec 10; $true } catch { [int]$_.Exception.Response.StatusCode -eq 403 }   # 403: it runs, for another account than this one
+$gwUp = try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/health' -TimeoutSec 10; $true } catch { [int]$_.Exception.Response.StatusCode -in 401, 403 }   # 401: its sign-in is on. 403: it runs, for another account than this one
 $probe = [ordered]@{
     ownerHome = "$env:SystemDrive\Users\$ownerName"; secrets = "$NorthstarRoot\secrets"; config = $LlmCfgDir; engine = $NorthstarRoot
     studio = $paths.studio; chats = $paths.chats; data = $paths.data; code = $paths.code; project = $(if ($proj) { $proj.FullName } else { '' })

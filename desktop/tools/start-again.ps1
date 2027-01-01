@@ -10,7 +10,8 @@ if (-not $Now) {
 $free = 0; $until = (Get-Date).AddHours(6)
 while ($free -lt 2) {
     if ((Get-Date) -gt $until) { exit 0 }   # it never came to rest, or doesn't answer: the next start opens the store
-    $s = try { (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:1240/gw/status' -TimeoutSec 10).Content | ConvertFrom-Json } catch { $null }
+    $own = @{}; try { $own['X-Northstar-Program'] = [IO.File]::ReadAllText("$PSScriptRoot\..\secrets\program-key.txt").Trim() } catch {}   # there while the sign-in is on
+    $s = try { (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:1240/gw/status' -TimeoutSec 10 -Headers $own).Content | ConvertFrom-Json } catch { $null }
     if ($s -and [int]$s.busy -eq 0 -and [int]$s.answering -eq 0 -and -not $s.clip -and -not ($s.switching -and $s.switching.stage -notin 'done', 'error')) { $free++ } else { $free = 0 }
     Start-Sleep -Seconds 2
 }

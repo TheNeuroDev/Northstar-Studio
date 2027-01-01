@@ -35,7 +35,7 @@ function Get-EngineRoom {
     try { $c = [IO.File]::ReadAllText("$root\config\engine-room.json") | ConvertFrom-Json } catch { return $null }
     if ($c.engines -ne 'new' -or $c.data -ne 'new' -or $c.door -ne 'new' -or -not (Get-Process northstar -ErrorAction SilentlyContinue)) { return $null }
     if (-not @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq 1240 }).Count) { return $null }
-    try { $q = [Net.HttpWebRequest]::Create('http://127.0.0.1:1240/api/v1/engines'); $q.Proxy = $null; $q.Timeout = 5000; $a = $q.GetResponse(); try { return ((New-Object IO.StreamReader($a.GetResponseStream())).ReadToEnd() | ConvertFrom-Json) } finally { $a.Dispose() } }
+    try { $q = [Net.HttpWebRequest]::Create('http://127.0.0.1:1240/api/v1/engines'); $q.Proxy = $null; $q.Timeout = 5000; $w = "$root\secrets\program-key.txt"; if (Test-Path -LiteralPath $w) { $q.Headers['X-Northstar-Program'] = [IO.File]::ReadAllText($w).Trim() }; $a = $q.GetResponse(); try { return ((New-Object IO.StreamReader($a.GetResponseStream())).ReadToEnd() | ConvertFrom-Json) } finally { $a.Dispose() } }
     catch { $e = $_.Exception; while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }; if ($e -and $e.Response) { $no = [int]$e.Response.StatusCode; $e.Response.Dispose(); if ($no -eq 404) { return $null } } }
     return @{ stage = 'unknown' }   # it is there and gave no answer: never two that load models
 }

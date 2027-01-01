@@ -44,8 +44,13 @@ if (-not $Root) { $Root = try { (. (Join-Path $PSScriptRoot 'northstar-config.ps
 if (-not (Test-Path -LiteralPath "$Root\gateway.ps1")) { throw "$Root is not Northstar's Engine folder (-Root <folder>)" }
 $Exe = "$Root\northstar.exe"; $Choice = "$Root\config\engine-room.json"; $Copy = "$Root\northstar-try.exe"
 
-function Ask($url, [int]$sec = 5) { try { return [string](Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec $sec).Content } catch { return $null } }
+# While the sign-in is on, Northstar leaves a key for its own scripts (new at each start): with it they may ask how it stands, and no more.
+function Own-Word { $f = "$Root\secrets\program-key.txt"; if (Test-Path -LiteralPath $f) { try { return @{ 'X-Northstar-Program' = [IO.File]::ReadAllText($f).Trim() } } catch {} }; return @{} }
+function Ask($url, [int]$sec = 5) { try { return [string](Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec $sec -Headers (Own-Word)).Content } catch { return $null } }
 function Running-Door($base = $Live) { $v = Ask "$base/api/v1/version"; if ($v) { try { return ($v | ConvertFrom-Json) } catch {} }; return $null }
+# The sign-in (Manage > Sign-in): the old gateway knows none, so there is no way back to it while that is on. The same look as in gw\door.ps1.
+function Test-LoginOn { return [bool]((Test-Path -LiteralPath "$Root\secrets\login-in-use") -or (Test-Path -LiteralPath "$Root\secrets\login.json")) }
+function Assert-NoLogin([string]$what) { if (Test-LoginOn) { throw "Northstar's sign-in is on, and $what. Nothing was changed. Turn the sign-in off first: Manage > Sign-in. If you can't sign in any more, stop Northstar and run: northstar.exe login off --root `"$Root`"" } }
 function Get-Choice($what) { try { return [string]([IO.File]::ReadAllText($Choice) | ConvertFrom-Json).$what } catch { return '' } }
 $Parts = 'door', 'data', 'engines', 'downloads', 'frame', 'manage'   # each stands on those before it, so 'old' for one of them is 'old' for Manage
 function Set-Choice($word, $what = 'door') { $c = [ordered]@{}; foreach ($k in $Parts) { $c[$k] = Get-Choice $k; if (-not $c[$k]) { $c[$k] = 'old' } }; $c[$what] = $word; if ($word -eq 'old') { $c['manage'] = 'old' }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
@@ -104,7 +109,7 @@ function Go-Old { return Restart-Northstar { (Ask "$Live/gw/whoami") -and -not (
 # What the old files may lack after a way back without the store.
 function Left-Behind { if ($script:owed) { " $(if ($why) { $why } else { 'Not every old file could be brought up to date (see above).' }) Nothing was written over. If the store has something that the old files lack, it stays there until the store is used again (new, or data-new)." } }
 function Say-Broken([string]$what) { if ($script:broke) { throw "$what did not work, so nothing was switched: $broke $(Who-Answers)" } }
-function Who-Answers { if (Store) { 'Northstar runs as before, with your data in the store.' } elseif (Ask "$Live/gw/chats") { 'Northstar runs, and the old gateway answers for your data from the old files.' } else { "Northstar does not answer: see $Root\logs\front-door.log and gateway.log." } }
+function Who-Answers { if ((Running-Door).locked) { 'Northstar runs, and waits for your password: open it and type it there.' } elseif (Store) { 'Northstar runs as before, with your data in the store.' } elseif (Ask "$Live/gw/chats") { 'Northstar runs, and the old gateway answers for your data from the old files.' } else { "Northstar does not answer: see $Root\logs\front-door.log and gateway.log." } }
 
 switch ($Do) {
     'status' {
@@ -120,6 +125,7 @@ switch ($Do) {
         if ($s -and $s.recovery -ne 'checked') { "  You have no recovery code that was checked. Make one with pen and paper: engine-room.ps1 data-code" }
         if ($on.store) { "  The store isn't used: $($on.store)" }
         if (Test-Path -LiteralPath $Exe) { & $Exe data locks --root $Root | ForEach-Object { "  $_" } }
+        "the sign-in: $(if (Test-LoginOn) { 'on. The ways back (old, data-old) and a test copy need it off' } else { 'off' })"
         "northstar.exe: $(if (Test-Path -LiteralPath $Exe) { & $Exe version } else { 'not here yet (engine-room.ps1 get)' })"
         if ($want -eq 'new' -and -not $on) { "why: $(Get-Content "$Root\logs\gateway.log" -Tail 300 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'front door failed' } | Select-Object -Last 1)" }
     }
@@ -150,6 +156,7 @@ switch ($Do) {
         } finally { if ($tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue } }
     }
     'try' {
+        Assert-NoLogin 'a test copy would be a second door without it'
         if (-not (Test-Path -LiteralPath $Exe)) { throw 'northstar.exe is not here yet: engine-room.ps1 get' }
         if (Running-Door) { throw 'the front door is already in use on port 1240, so there is nothing to try beside it' }
         if (Get-Process northstar-try -ErrorAction SilentlyContinue) { throw 'a test copy already runs: engine-room.ps1 try-stop' }
@@ -190,6 +197,7 @@ switch ($Do) {
         # The same few looks as after a deploy: the page, its settings, who is asking.
         $page = Ask "$Live/" 15; $who = Ask "$Live/gw/whoami"
         if ($s -and (Running-Door) -and $page -match 'window\.NORTHSTAR_UI = ' -and $who -match '"who":"owner"') { "The front door is in use, $s seconds after the restart began. The way back: engine-room.ps1 old"; break }
+        if (Test-LoginOn) { throw "the front door does not answer as it should. Your sign-in is on, so Northstar doesn't go back to the gateway alone: it would be open to everybody. $(Who-Answers) See $Root\logs\front-door.log and gateway.log." }
         $b = Go-Old
         throw "the front door did not work here, so Northstar went back to the gateway alone$(if ($b) { " ($b seconds)" } else { ', but that does not answer either' }).$(Left-Behind) See $Root\logs\front-door.log and gateway.log."
     }
@@ -278,6 +286,7 @@ switch ($Do) {
         }
     }
     'data-old' {
+        Assert-NoLogin 'the old files can be read without it'
         Test-Idle; $f = Test-Fetches; $script:owed = 1; $n = Count-Waiting
         $s = Restart-Northstar { (Ask "$Live/gw/chats") -and (($script:owed -and -not $Force) -or -not (Store)) } 150 { Finish-OldFiles; if (-not $script:owed -or $Force) { Set-Choice 'old' 'downloads'; Set-Choice 'old' 'engines'; Set-Choice 'old' 'data' } }
         Say-Broken 'The way back'
@@ -294,6 +303,7 @@ switch ($Do) {
         if ((Get-Choice 'data') -eq 'new' -and -not (Store)) { Test-Idle; $s = Restart-Northstar { Ask "$Live/gw/status" } 150; Who-Answers }
     }
     'old' {
+        Assert-NoLogin 'the gateway alone would let everybody in without it'
         # Without the store or the program this still works: it is what's left when nothing else does.
         Test-Idle; $f = Test-Fetches; $script:owed = 1
         $s = Restart-Northstar { (Ask "$Live/gw/whoami") -and (($script:owed -eq 1 -and -not $Force) -or -not (Running-Door)) } 120 { Finish-OldFiles; if ($script:owed -ne 1 -or $Force) { Set-Choice 'old' 'frame'; Set-Choice 'old' 'downloads'; Set-Choice 'old' 'engines'; Set-Choice 'old' } }

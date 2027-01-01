@@ -59,6 +59,7 @@ if ($Layer -eq 'fast') {
     Step 'Code starts only with a wall that held (agent_wall_state_test.ps1)' { & $ps 'agent_wall_state_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'only our own engines are counted or ended (own_program_test.ps1)' { & $ps 'own_program_test.ps1' }
+    Step 'the sign-in is on: nothing answers in the front door''s place, no way back to the gateway alone (login_door_test.ps1)' { & $ps 'login_door_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
