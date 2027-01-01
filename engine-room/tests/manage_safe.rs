@@ -20,6 +20,8 @@ fn files(d: &Path) -> BTreeMap<String, Vec<u8>> {
     l
 }
 fn names(d: &Path) -> Vec<String> { let mut l: Vec<_> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.file_name().into_string().unwrap()).collect(); l.sort(); l }
+/// On Windows a virus scanner may hold a folder for a moment.
+fn moved(a: &Path, b: &Path) { for _ in 0..100 { if std::fs::rename(a, b).is_ok() { return; } std::thread::sleep(Duration::from_millis(30)); } std::fs::rename(a, b).unwrap(); }
 fn mark(d: &Path) -> Value { serde_json::from_slice(&std::fs::read(d.join(MARK)).unwrap()).unwrap() }
 fn parts(j: &Value, key: &str) -> [u64; 4] { let p = j["parts"].as_array().unwrap().iter().find(|p| p["key"] == key).cloned().unwrap_or_default(); ["new", "here", "gone", "beside"].map(|k| p[k].as_u64().unwrap_or(0)) }
 
@@ -261,9 +263,9 @@ async fn cut_off_at_any_moment() {
         let _ = a.post("safe/copy", json!({ "to": a.stick })).await;
         tokio::time::sleep(Duration::from_millis(i * 7)).await;
         a.m.kill();
-        std::fs::rename(&a.stick, &away).unwrap();
+        moved(&a.stick, &away);
         a.again(&[]);
-        std::fs::rename(&away, &a.stick).unwrap();
+        moved(&away, &a.stick);
         for p in a.whole() { let v = mark(&p); assert!(v["made"].is_number() && v["chats"] == 10 && p.join("Data/northstar.key").is_file(), "{i}: {v}"); }
     }
     let last = a.good_copy().await;
@@ -428,14 +430,14 @@ async fn kept_fresh_by_itself() {
     assert_eq!(alone(&a), l);
     // The drive is pulled out: no error, only a line on the page, and it goes on when it is back.
     let away = a.stick.with_file_name("Away");
-    std::fs::rename(&a.stick, &away).unwrap();
+    moved(&a.stick, &away);
     a.old.say("GET /gw/status", 200, json!({}));
     let g = why("isn't there right now").await;
     assert!(g["job"].is_null() && g["auto"]["next"].as_i64().is_some(), "{g}");
     assert!(!a.stick.exists());
     // Its days can be changed meanwhile.
     assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "week", "to": a.stick })).await.1["auto"]["every"], "week");
-    std::fs::rename(&away, &a.stick).unwrap();
+    moved(&away, &a.stick);
     until("the next one", || alone(&a).iter().any(|p| !l.contains(p))).await;
     let g = a.until("safe", |v| v["job"].is_null() && v["auto"]["next"].as_i64() > v["last"]["at"].as_i64()).await;
     assert_eq!((g["auto"]["why"].as_str(), g["auto"]["next"].as_i64().unwrap() - g["last"]["at"].as_i64().unwrap()), (Some(""), 7 * 330));
