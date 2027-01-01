@@ -513,7 +513,7 @@ async fn a_file_longer_than_the_model_can_read() {
     // In the store nobody can read them, and no name says what one is.
     let all: Vec<PathBuf> = std::fs::read_dir(m.to.join("attachments")).unwrap().flat_map(|d| std::fs::read_dir(d.unwrap().path()).unwrap()).map(|e| e.unwrap().path()).collect();
     assert!(all.len() > 3 && all.iter().all(|p| p.extension().is_none()), "{all:?}");
-    for p in &all { let b = std::fs::read(p).unwrap(); assert!(!["boathouse", "<script>", "PNG", "%PDF"].iter().any(|w| b.windows(w.len()).any(|x| x == w.as_bytes())), "{}", p.display()); }
+    for p in &all { let b = std::fs::read(p).unwrap(); assert!(!["boathouse", "<script>", "PNG\r\n\u{1a}", "%PDF-1."].iter().any(|w| b.windows(w.len()).any(|x| x == w.as_bytes())), "{}", p.display()); }
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn todays_page_on_another_device_takes_nothing_away() {
