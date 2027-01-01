@@ -1,7 +1,7 @@
 //! Chat and Code models. llmfit (a small program, github.com/AlexsJones/llmfit) knows thousands by name and where their files are. What
 //! suits this computer is worked out here: llmfit's own guess called a 35B model fast on a 6 GB card, and nobody had measured it.
 use super::site::Repo;
-use crate::{data::json, models::{beside, config::write_whole, fit::{Room, Runs}}, platform};
+use crate::{data::json, models::{beside, config::write_whole, fit::{Room, Runs}, tags}, platform};
 use serde_json::{Value, json};
 use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -30,7 +30,7 @@ pub fn coarse(room: Room, m: &About) -> Suits {
     Suits { runs, why: why.into(), contexts: Vec::new() }
 }
 /// Bytes of a model of so many billion parameters, from how far it was made smaller.
-fn guess(params_b: f64, quant: &str) -> u64 {
+pub fn guess(params_b: f64, quant: &str) -> u64 {
     let q = quant.to_ascii_uppercase();
     let bits = [("F32", 32.0), ("F16", 16.0), ("Q8", 8.5), ("Q6", 6.6), ("Q5", 5.7), ("Q4", 4.85), ("Q3", 3.9), ("Q2", 3.0), ("Q1", 2.0)].iter().find(|(k, _)| q.contains(k)).map_or(4.85, |(_, b)| *b);
     (params_b.max(0.0) * 1e9 * bits / 8.0) as u64
@@ -132,10 +132,16 @@ pub fn read(b: &[u8], room: Room, rule: Rule, open: &super::open::Open) -> Resul
         let billions = json::number(m.get("params_b")).unwrap_or(0.0);
         // The name says it (35B-A3B). A mixture whose name doesn't: an eighth, as in most of them.
         let active = if json::yes(m.get("is_moe")) { t("name").split(['-', '_', ' ']).find_map(|w| w.strip_prefix(['A', 'a'])?.strip_suffix(['B', 'b'])?.parse::<f64>().ok()).unwrap_or(billions / 8.0) } else { 0.0 };
+        let mut shown = shown;
+        let takes = tags::takes("chat", &shown);
+        if let Some(o) = shown.as_object_mut() { o.insert("takes".into(), takes); }
         let mut m = Model { open: free, quant: t("best_quant").into(), params_b: billions, active, ctx: json::number(m.get("context_length")).map_or(0, |n| n.max(0.0) as u64), shown };
         m.suit(room, rule);
         l.push(m);
     }
+    let mut all: Vec<Value> = l.iter_mut().map(|m| m.shown.take()).collect();
+    tags::chat(&mut all);
+    for (m, v) in l.iter_mut().zip(all) { m.shown = v; }
     let system = json!({ "gpu": json::text(system.get("gpu_name")), "vram_gb": system.get("gpu_vram_gb"), "ram_gb": system.get("total_ram_gb"), "backend": json::text(system.get("backend")) });
     Ok((system, l))
 }

@@ -9,7 +9,7 @@ mod made_up;
 use made_up::{Made, Site, model};
 
 fn part(url: &str, rel: &str, body: Option<&[u8]>) -> Part { Part { url: url.into(), kind: "llm".into(), rel: rel.into(), bytes: body.map(|b| b.len() as u64), sha: body.map(sha256_hex).unwrap_or_default(), ..Part::default() } }
-fn order(name: &str, parts: Vec<Part>) -> Order { Order { name: name.into(), feature: "chat".into(), parts, then: json!({}) } }
+fn order(name: &str, parts: Vec<Part>) -> Order { Order { name: name.into(), feature: "chat".into(), parts, then: json!({}), open: None } }
 fn quick() -> Pace { Pace { again: [10, 10, 10, 10, 10].map(Duration::from_millis).to_vec(), stall: Duration::from_millis(300), safe: Duration::from_millis(20), rest: Duration::from_millis(300), later: Duration::from_secs(600), spare: 1000, least: 100 } }
 
 /// Northstar with a disk of its own size, which can be ended and started again on the same folder.

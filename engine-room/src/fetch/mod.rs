@@ -195,6 +195,7 @@ impl Fetch {
         let same = all.iter().find(|d| set.as_ref().is_some_and(|(name, _)| d.state != State::Finishing && d.then.get("set").and_then(Value::as_str) == Some(name)))
             .or_else(|| all.iter().find(|d| d.state != State::Finishing && o.parts.iter().all(|p| has(d, p))));
         let mut then = o.then.clone();
+        if let (Some(y), Some(t)) = (o.open, then.as_object_mut()) { t.insert("open".into(), y.into()); }
         if let (Some((name, count)), Some(t)) = (&set, then.as_object_mut()) { t.insert("set".into(), name.as_str().into()); t.insert("count".into(), (*count).into()); }
         if let Some(d) = same {
             let changed = self.data.change_download(&d.id, |d| {

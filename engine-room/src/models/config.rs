@@ -1,6 +1,6 @@
 //! Writes the settings files that say which model is used (config\*.json). A file is written whole beside the old one and then takes
 //! its place, so a power cut leaves the old one or the new one, never half of one or an empty one.
-use super::{fit::{self, Room, Runs}, folder, gguf, place};
+use super::{fit::{self, Room, Runs}, folder, gguf, notes, place};
 use crate::{data::{json, read_file}, engines::{card::Card, spec}, log, platform};
 use serde_json::{Map, Value};
 use std::{io::Write, path::{Path, PathBuf}, sync::Mutex};
@@ -90,6 +90,8 @@ pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Optio
     if is_eyes(&full) { return Err("That file only lets a model see pictures. It is no model itself.".into()); }
     let shown = |p: &Path| Value::String(p.display().to_string());
     let name = stem(&file);
+    // The length that the person set for this model (Manage) goes wherever the model goes.
+    let set_for = notes::Notes::read(root).of("llm", rel).ctx;
     for role in roles.iter().filter(|r| ROLES.contains(r)) {
         let other = if *role == "code" { "chat" } else { "code" };
         let other = spec::model(root, card, other).ok().filter(|o| same(&o.gguf, &full));
@@ -108,13 +110,20 @@ pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Optio
             }
             // Nobody chose a length: the one that is set stays, if the model runs with it here. Manage's label is about the longest that does.
             let set = c.get("ctx").and_then(Value::as_u64).filter(|n| *n > 0).unwrap_or(32_768);
-            let ctx = ctx.or_else(|| if other.is_some() { None } else { shorter(Room::of(card, platform::ram().map_or(0, |r| r.1), "chat")?, &full, set) });
+            let ctx = ctx.or_else(|| if other.is_some() { None } else { set_for }).or_else(|| if other.is_some() { None } else { shorter(Room::of(card, platform::ram().map_or(0, |r| r.1), "chat")?, &full, set) });
             if let Some(n) = ctx { c.insert("ctx".into(), n.into()); }
             Ok(())
         })?;
         log::line(&format!("{role} now has {file}"));
     }
     Ok(name)
+}
+/// How much Chat's or Code's model reads at once, wherever one of them is this file.
+pub fn set_length(root: &Path, card: &Card, model: &Path, ctx: u64) -> Result<(), String> {
+    for role in ["chat", "code"] {
+        if spec::model(root, card, role).is_ok_and(|m| same(&m.gguf, model)) { change(root, &format!("{role}-model.json"), |c| { c.insert("ctx".into(), ctx.into()); Ok(()) })?; log::line(&format!("{role} now reads {ctx} tokens at once")); }
+    }
+    Ok(())
 }
 /// Your own upscaler, or one from before: a file right in upscale_models. The engine takes only one with the mark of a whole file. One that you
 /// copied in yourself has none, so it gets it here, unless a half of it lies beside it.

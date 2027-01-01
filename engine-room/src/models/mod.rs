@@ -5,8 +5,11 @@ pub mod find;
 pub mod fit;
 pub mod gguf;
 pub mod launch;
+pub mod notes;
 pub mod routes;
 pub mod setup;
+pub mod tags;
+pub mod what;
 
 use crate::{data::{downloads::{Download, Part}, json}, engines::card::Card};
 use serde_json::Value;
@@ -22,6 +25,8 @@ pub struct Order {
     pub parts: Vec<Part>,
     /// What to do once all of it is here. An empty object: nothing.
     pub then: Value,
+    /// Uncensored or not, as far as its name and its maker say.
+    pub open: Option<bool>,
 }
 /// The folders that models live in. Settings and the store keep only the kind and the place inside it.
 pub fn folder(root: &Path, kind: &str) -> Option<PathBuf> {
@@ -47,6 +52,9 @@ pub fn beside(p: &Path, end: &str) -> PathBuf { let mut n = p.file_name().unwrap
 /// Does what an order said to do once all of it is here. Doing it twice changes nothing more.
 pub fn carry_out(root: &Path, card: &Card, d: &Download) -> Result<(), String> {
     let t = |k: &str| json::text(d.then.get(k)).to_string();
+    // The label in Manage is about the model itself, not about what comes along with it.
+    let main = Some(t("main")).filter(|m| !m.is_empty());
+    if let Some(p) = d.parts.iter().find(|p| main.as_ref().is_none_or(|m| *m == p.rel)).filter(|p| matches!(p.kind.as_str(), "llm" | "image")) { notes::came(root, &p.kind, &p.rel, d.then.get("open").and_then(Value::as_bool))?; }
     match t("do").as_str() {
         "" => return Ok(()),
         "use" => {
