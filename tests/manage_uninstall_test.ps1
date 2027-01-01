@@ -1,7 +1,8 @@
 # Uninstalling Northstar for real, and then a look at what is left. A made-up one on GitHub's throwaway machine: its task, shortcuts,
 # firewall rule, the agent's account and its rules, chats, creations, cloned voices, models, an OpenCode setup of your own, and
 # files of somebody else planted between them. What is yours has to be there byte for byte, what is Northstar's gone, and what is
-# somebody else's untouched. Four times: from the page with its window; with the models; with the engine folder gone; with a file in use.
+# somebody else's untouched. Five times: from the page with its window; with the models; with everything of yours; with the engine folder
+# gone; with a file in use.
 #   powershell -File tests\manage_uninstall_test.ps1 -Exe <northstar.exe>     (-Pictures <folder>: how the window looked)
 param([string]$Exe = $env:NORTHSTAR_TEST_DOOR, [string]$StandIn = $env:NORTHSTAR_TEST_STANDIN, [string]$Pictures = $env:NORTHSTAR_TEST_PICTURES)
 $ErrorActionPreference = 'Stop'
@@ -61,8 +62,9 @@ function Make-Agent {
 }
 function Ruled { @(foreach ($d in 'C:\', 'C:\Other stuff', "$env:SystemDrive\Users\Public", $dir, "$dir\Code", "$dir\Code\demo", "$dir\voices-kept") { if ((Test-Path -LiteralPath $d) -and @((Get-Acl -LiteralPath $d).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $agent }).Count) { $d } }) }
 # What is left, looked at with other eyes than the uninstaller's own.
-function Look($name, [switch]$Deleted, [string[]]$But = @()) {
-    $l = @(foreach ($f in $mine.Keys) { if ((Hash $mine[$f]) -ne $was[$f]) { "$($mine[$f]): $(Hash $mine[$f])" } }); Say (-not $l.Count) "$name what is yours is there, byte for byte" ($l -join '; ')
+function Look($name, [switch]$Deleted, [switch]$Gone, [string[]]$But = @()) {
+    if ($Gone) { $l = @(@($mine.Keys) + @($mine.Values) + @("$dir\Studio", "$dir\Chats", "$dir\Code", "$dir\Data") | Where-Object { Test-Path -LiteralPath $_ }) + @(Get-ChildItem $dir -Filter '*-kept*' | ForEach-Object { $_.FullName }); Say (-not $l.Count) "$name everything of yours is deleted, as asked" ($l -join '; ') }
+    else { $l = @(foreach ($f in $mine.Keys) { if ((Hash $mine[$f]) -ne $was[$f]) { "$($mine[$f]): $(Hash $mine[$f])" } }); Say (-not $l.Count) "$name what is yours is there, byte for byte" ($l -join '; ') }
     if ($Deleted) { $l = @(foreach ($f in $models.Keys) { if ((Test-Path -LiteralPath $f) -or (Test-Path -LiteralPath $models[$f])) { $f } }); Say (-not $l.Count -and -not (Test-Path "$dir\models-kept")) "$name the models are deleted, as asked" ($l -join '; ') }
     else { $l = @(foreach ($f in $models.Keys) { if ((Hash $models[$f]) -ne $was[$f]) { "$($models[$f]): $(Hash $models[$f])" } }); Say (-not $l.Count) "$name the models are there, byte for byte" ($l -join '; ') }
     $l = @(foreach ($f in $theirs) { if ((Hash $f) -ne $was[$f]) { $f } }) + @($theirLinks | Where-Object { -not (Test-Path -LiteralPath $_) }); Say (-not $l.Count) "$name what is somebody else's is where it was, untouched" ($l -join '; ')
@@ -121,6 +123,14 @@ try {
     Say (-not (Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue) -and -not @(Ruled).Count) 'the agent''s account and all its rules are gone' ((Ruled) -join ', ')
     Say (-not (Get-Acl $dir).AreAccessRulesProtected) 'the folder has normal rights again'
     Run-It @('-Yes'); Say ($code -eq 0 -and $end.end -eq 'good') 'once more changes nothing' $out; $l = @(foreach ($f in $mine.Keys) { if ((Hash $mine[$f]) -ne $was[$f]) { $f } }); Say (-not $l.Count) 'and what is yours is still there' ($l -join ', '); Clean
+
+    "`n== everything of yours too"
+    # Somebody else's folder with a link to it in your Studio, and one of yours that is only a link in the engine folder.
+    Make; & cmd.exe /d /c mklink /J "`"$dir\Studio\there`"" "`"$top\beside`"" | Out-Null; Put "$dir\Data\northstar.db" 'made up'
+    & cmd.exe /d /c rmdir /s /q "`"$root\image-models`""; Put "$top\big disk\own.gguf" 'on another disk'; & cmd.exe /d /c mklink /J "`"$root\image-models`"" "`"$top\big disk`"" | Out-Null
+    Run-It @('-Yes', '-DeleteMyFiles'); Say ($code -eq 0 -and $end.end -eq 'good') 'it ends well' $out
+    Look 'with everything:' -Deleted -Gone
+    Say ([IO.File]::ReadAllText("$top\big disk\own.gguf") -eq 'on another disk' -and @($end.kept | Where-Object { $_.path -eq "$top\big disk" }).Count -eq 1) 'a folder that Northstar only had a link to stays, and it says so' ($end.kept | ConvertTo-Json -Compress); Clean
 
     "`n== the engine folder is already gone"
     Make -Agent; foreach ($f in @($mine.Keys) + @($models.Keys)) { if ($f -like "$root\*") { $x = if ($mine.Contains($f)) { $mine[$f] } else { $models[$f] }; New-Item -ItemType Directory -Force (Split-Path $x) | Out-Null; [IO.File]::Move($f, $x) } }

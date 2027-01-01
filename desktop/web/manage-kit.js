@@ -15,20 +15,20 @@ const calm = () => document.documentElement.dataset.motion !== 'full';
 
 /* ---------------- coming and going ---------------- */
 const IN = 'cubic-bezier(.16,.84,.3,1)', OUT = 'cubic-bezier(.5,0,.8,.4)';
-// Opens the room for a row, then the row comes. Turned around halfway it goes back from where it is: the running one is cancelled at its place.
+// Opens the room for a row, then the row comes (in a part that is out of sight there is nothing to see). Turned around halfway it goes back from where it is: the running one is cancelled at its place.
 export function come(n, at = null) {
-  const t = ms(240); if (!t || !n.isConnected || !n.animate) return n;
-  const h = n.offsetHeight, g = getComputedStyle(n);
+  const t = ms(240), h = n.offsetHeight; if (!t || !h || !n.animate) return n;
+  const g = getComputedStyle(n);
   n.animate(calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }, { height: h + 'px', opacity: 0, marginTop: g.marginTop, marginBottom: g.marginBottom, paddingTop: g.paddingTop, paddingBottom: g.paddingBottom, overflow: 'hidden', offset: .55 }, { height: h + 'px', opacity: 1, overflow: 'hidden' }], { duration: t, easing: IN });
   return n;
 }
-// The row goes, then its room closes. Resolves when it is out of the page.
-export function leave(n) {
+// The row goes, then its room closes. Resolves when it is out of the page. end: what happens then, for one that is only put out of sight.
+export function leave(n, end = () => n.remove()) {
   if (n.leaving) return n.leaving; n.inert = true;
   const t = ms(180), h = n.offsetHeight;
-  if (!t || !h || !n.animate) { n.remove(); return Promise.resolve(); }
+  if (!t || !h || !n.animate) { end(); return Promise.resolve(); }
   const a = n.animate(calm() ? [{ opacity: 1 }, { opacity: 0 }] : [{ height: h + 'px', opacity: 1, overflow: 'hidden' }, { height: h + 'px', opacity: 0, overflow: 'hidden', offset: .45 }, { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }], { duration: t, easing: OUT, fill: 'forwards' });
-  const p = n.leaving = a.finished.catch(() => {}).then(() => { if (n.leaving === p) n.remove(); }); return p;
+  const p = n.leaving = a.finished.catch(() => {}).then(() => { if (n.leaving === p) { end(); a.cancel(); } }); return p;
 }
 // There or not, for something that is kept: put() gives it its place. Turned around halfway, it stays.
 export function there(n, is, put) {
@@ -80,7 +80,7 @@ export function toggle(name, note, on, turn) {
 // run(true). Nothing redraws it meanwhile, because its row stays (list above).
 export function twice(name, d, run, { again = 'Press again to delete', cls = 'ib', busy = '' } = {}) {
   let armed = 0, sure = false, words = null; const b = button(cls + ' twice', cls === 'ib' ? '' : name, press, d), t = b.querySelector('span') || b.appendChild(el('span', 'twice-t')), rest = t.textContent;
-  b.setAttribute('aria-label', name); b.title = name; const says = el('span', 'sr-only'); says.setAttribute('role', 'status'); b.after?.(says);
+  b.setAttribute('aria-label', name); b.title = name;
   function calmDown() { clearTimeout(armed); armed = 0; sure = false; words = null; b.classList.remove('armed'); t.textContent = rest; b.setAttribute('aria-label', name); }
   function arm(text, long) { clearTimeout(armed); b.classList.add('armed'); t.textContent = text; b.setAttribute('aria-label', `${name}: ${text}`); armed = setTimeout(calmDown, long); }
   async function press(e) {
@@ -112,6 +112,8 @@ export function trouble(what, e, again) {
   acts.append(button('btn', 'Try again', again)); if (!own || e.data.details) acts.append(more);
   n.append(el('p', null, `${what} couldn't be read. ${own || (e.status ? 'Your computer answered, but something went wrong there.' : 'Your computer didn\'t answer in time.')}`), acts, raw); return n;
 }
+// The same for a part that has nothing to show yet: it stands at its top until one try works. Later the last things that were read stay.
+export function gap(body, what) { let n = null; return { fail(e, again) { console.error(e); n?.remove(); body.prepend(n = trouble(what, e, again)); }, over() { n?.remove(); n = null; } }; }
 const BASE = '/api/v1/manage/';
 export const ask = (path, o) => get(path[0] === '/' ? path : BASE + path, { ms: 20000, ...o });
 export const post = (path, body = {}, o) => ask(path, { body, ...o });

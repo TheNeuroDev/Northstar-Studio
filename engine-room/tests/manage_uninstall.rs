@@ -99,7 +99,7 @@ async fn without_a_window_the_page_gets_the_way_by_hand() {
     for path in ["uninstall", "uninstall/open"] {
         let own = format!("http://127.0.0.1:{}", m.port);
         let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
-        let r = c.request(Request::builder().method("POST").uri(format!("{own}/api/v1/manage/{path}")).header("origin", &own).header("tailscale-user-login", "me@example.test").header("x-forwarded-for", "100.64.0.9").body(Body::from("{}")).unwrap()).await.unwrap();
+        let r = c.request(Request::builder().method("POST").uri(format!("{own}/api/v1/manage/{path}")).header("origin", &own).header("tailscale-user-login", "me@example.test").header("x-forwarded-for", "203.0.113.9").body(Body::from("{}")).unwrap()).await.unwrap();
         assert_eq!(r.status().as_u16(), 403, "{path}");
     }
     assert_eq!(m.asked().len(), n);

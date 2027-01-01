@@ -34,6 +34,7 @@ $Src = Join-Path $Repo 'desktop'
 
 $Local = [bool]$Northstar.desktopLocal   # running on the desktop itself: same steps, no SSH
 function Remote($script) {
+    $ErrorActionPreference = 'Continue'   # an error line of the other computer is only text here: with 'Stop' it would end this script half way
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
     if ($Local) { & powershell -NoProfile -EncodedCommand $enc 2>$null | Where-Object { $_ -notmatch '#< CLIXML|<Objs' }; return }
     & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |
@@ -61,9 +62,10 @@ if (-not $git) {   # a portable Git (MinGit) that isn't on PATH
 }
 $commit = 'unknown'; $branch = 'unknown'; $dirty = ''
 if ($git) {
-    $branch = (& git -C $Repo rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
-    $commit = (& git -C $Repo rev-parse --short HEAD 2>$null | Out-String).Trim()
-    $dirty = (& git -C $Repo status --porcelain -- desktop 2>$null | Out-String).Trim()
+    function Ask-Git { $ErrorActionPreference = 'Continue'; (& git -C $Repo @args 2>$null | Out-String).Trim() }   # '' in a folder that is no clone
+    $branch = Ask-Git rev-parse --abbrev-ref HEAD
+    $commit = Ask-Git rev-parse --short HEAD
+    $dirty = Ask-Git status --porcelain desktop
     if ($dirty) {
         Write-Host '  uncommitted files under desktop\:'; $dirty -split "`n" | ForEach-Object { Write-Host "    $_" }
         if (-not $Force) { throw 'commit (or stash) these first; nothing deployed. Another assistant may be working in this folder.' }

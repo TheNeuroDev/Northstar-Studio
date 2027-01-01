@@ -2,7 +2,7 @@
 // numbers change, so a button keeps the focus and its second press. Which buttons there are, the program says ("can"). Map: AGENTS.md.
 import { el, button } from 'kit';
 import { live } from 'live';
-import { list, row, bar, twice, words, size, dot, come, wrong, ask, post } from 'manage-kit';
+import { list, row, bar, twice, words, size, dot, wrong, ask, post } from 'manage-kit';
 
 // Something came, went or got another name: whoever shows what is on this computer reads it again (manage-features.js, manage-models.js).
 export const lists = { hear: new Set(), again() { for (const f of lists.hear) f(); } };
@@ -79,21 +79,19 @@ function make() {
 
 let pull = () => {};
 export default { id: 'downloads', title: 'Downloads', make(body, m, sec) {
-  const card = el('div', 'card'), says = el('div', 'sr-only'), rows = list(card, d => d.id, make), was = new Map(); let shown = false, first = true, going = 0, asked = null; says.setAttribute('role', 'status');
+  const card = el('div', 'card'), says = el('div', 'sr-only'), rows = list(card, d => d.id, make), was = new Map(); let first = true, asked = null; says.setAttribute('role', 'status');
   const clear = button('small', 'Clear all that ended', async () => { clear.disabled = true; try { await post('/api/v1/downloads/clear'); if (!live.downloads) await pull(); } catch (e) { wrong(e); } clear.disabled = false; }), acts = el('div', 'mg-acts'); acts.append(clear); body.append(card, acts, says);
   sec.show(false);
   function draw() {
-    const l = [...ups, ...((live.downloads || asked || {}).list || [])], told = []; let came = false; clearTimeout(going);
+    const l = [...ups, ...((live.downloads || asked || {}).list || [])], told = []; let came = false;
     for (const d of l) { const s = was.get(d.id); if (s === d.state) continue; was.set(d.id, d.state); if (first) continue; if (d.state === 'done' && s) came = true; if (!['looking', 'finishing'].includes(d.state)) told.push(`${d.name}: ${d.state === 'getting' ? 'downloading' : line(d)}`); }
     if (told.length) says.textContent = told.join('. '); first = false;
     acts.hidden = l.filter(d => ['done', 'stopped'].includes(d.state)).length < 2;
-    if (l.length && !shown) { shown = true; sec.show(true); come(body.parentNode); }
-    rows.set(l);
-    if (!l.length && shown) { shown = false; going = setTimeout(() => sec.show(false), 220); }   // after its last row has gone
+    rows.set(l); sec.show(l.length > 0);
     if (came) lists.again();
   }
   tell = draw;
   // Only while nothing is told (live.js then asks too).
   pull = async () => { try { asked = await ask('/api/v1/downloads'); draw(); } catch (e) { console.error(e); } };
-  return { show() { if (live.downloads) draw(); else pull(); }, live(kind) { if (kind === 'downloads') draw(); else if (kind === 'status' && !live.downloads) pull(); } };
+  return { show() { if (live.downloads) draw(); else return pull(); }, live(kind) { if (kind === 'downloads') draw(); else if (kind === 'status' && !live.downloads) pull(); } };
 } };
