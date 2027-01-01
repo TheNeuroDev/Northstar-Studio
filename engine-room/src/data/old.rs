@@ -70,7 +70,7 @@ fn add(to: &mut [usize; 4], chat: &Value) {
 
 impl Data {
     /// Keeps what can't be read, so that it is never lost with the old file.
-    pub fn set_aside(&self, name: &str, b: &[u8]) -> Res<()> { chats::write_whole(&self.places.data.join("unreadable").join(format!("{}-{name}", crate::sha256_hex(b).get(..12).unwrap_or_default())), b) }
+    pub fn set_aside(&self, name: &str, b: &[u8]) -> Res<()> { self.write_sealed(&format!("unreadable/{}-{name}", self.key.name(&crate::sha256_hex(b))?.get(3..15).unwrap_or_default()), b) }
 
     pub fn catch_up(&self) -> Res<Look> {
         let p = &self.places;

@@ -88,7 +88,7 @@ fn new_pictures_come_in_as_the_old_gateway_makes_them() {
     d.begin().unwrap();
     assert_eq!(ids(&d), "754321");
 }
-/// The same picture sent as PNG and as JPEG in one message is two files, and the clean-up knows both.
+/// The same picture sent as PNG and as JPEG in one message is one file, and each comes back as it was sent.
 #[test]
 fn the_same_bytes_under_two_types_survive_the_clean_up() {
     let h = home();
@@ -99,12 +99,12 @@ fn the_same_bytes_under_two_types_survive_the_clean_up() {
     d.save_chat(c.to_string().as_bytes()).unwrap();
     age(&h);
     d.prune().unwrap();
-    assert_eq!((pictures(&h).len(), d.chat("c_twotypes1", false).unwrap().unwrap()), (2, (c, vec![])));
-    assert_eq!(d.db().unwrap().query_row("SELECT count(*) FROM attachments", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    assert_eq!((pictures(&h).len(), d.chat("c_twotypes1", false).unwrap().unwrap()), (1, (c, vec![])));
+    assert_eq!(d.db().unwrap().query_row("SELECT count(*) FROM attachments", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     // A picture that only the text of a message still names is kept as well.
     d.db().unwrap().execute("DELETE FROM attachments", []).unwrap();
     d.prune().unwrap();
-    assert_eq!(pictures(&h).len(), 2);
+    assert_eq!(pictures(&h).len(), 1);
 }
 /// A line that can't be read is kept, and what you wrote isn't in the log.
 #[test]
@@ -119,7 +119,7 @@ fn a_broken_line_from_the_old_gateway_is_set_aside() {
     drop(d);
     let d = h.open();
     d.begin().unwrap();
-    let kept: Vec<String> = list(&h.0.join("Data/unreadable")).unwrap().iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
+    let kept: Vec<String> = list(&h.0.join("Data/unreadable")).unwrap().iter().map(|p| String::from_utf8(d.read_sealed(&format!("unreadable/{}", p.file_name().unwrap().to_str().unwrap())).unwrap().unwrap()).unwrap()).collect();
     assert!(kept.contains(&bad.to_string()) && kept.contains(&line(8).to_string()[..30].to_string()), "{kept:?}");
     assert!(!h.0.join("Studio/gallery-new.jsonl").exists() && ids(&d) == "754321");
 }

@@ -100,3 +100,21 @@ jobs:
       - name: Set up the wall and try to break out
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\agent_wall_test.ps1
+
+  # The install line in the README, pasted for real: download, install, update, back, remove. Its own job, because it
+  # installs Northstar and adds a Windows user.
+  install-line:
+    name: Install line (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install, update and remove Northstar with the line
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\get_line_test.ps1 -Commit $env:COMMIT
