@@ -41,7 +41,7 @@ def _child_pids() -> list[int]:
                     ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
                     ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_char * 260)]
 
-    k = ctypes.windll.kernel32
+    k = ctypes.WinDLL("kernel32")   # its own: a cancel asks from two threads at once, and ctypes.windll shares the argtypes set below
     k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
     k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     k.Process32First.argtypes = k.Process32Next.argtypes = [ctypes.c_void_p, ctypes.POINTER(Entry)]

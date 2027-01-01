@@ -12,9 +12,11 @@ import io
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import zipfile
@@ -159,9 +161,28 @@ def job(lib, top, end):
     s = json.loads(status.read_text(encoding="utf-8"))
     if end == "done" and s["status"] != "done":
         print(seen)
+    s["said"] = seen   # what the job printed
     status.unlink()   # the gateway's to read and remove
     return home, s
 
+
+if os.name == "nt":
+    # A cancel looks for the job's child processes from two threads at once. They got in each other's way, and the job died
+    # before it had cleaned up or said that it was cancelled.
+    look, wrong = runpy.run_path(str(RUN))["_child_pids"], []
+
+    def often():
+        for _ in range(150):
+            try:
+                look()
+            except Exception as e:  # noqa: BLE001
+                wrong.append(repr(e))
+    threads = [threading.Thread(target=often) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    check(f"two looks for child processes at once don't disturb each other{': ' + wrong[0] if wrong else ''}", not wrong)
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     top = Path(tmp).resolve()
@@ -176,6 +197,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     for end, want in (("fails", "failed"), ("waits", "cancelled")):
         home, s = job(lib, top, end)
         check(f"{end}: it says so", s["status"] == want)
+        if s["status"] != want:
+            print(s["said"])
         left = says(home)
         check(f"{end}: no word left{': ' + ', '.join(left) if left else ''}", not left)
     # Stuck inside Whisper when it is cancelled, or ended from outside: Windows deletes no file that is still open, so the gateway
