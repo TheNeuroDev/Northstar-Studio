@@ -1,9 +1,9 @@
 // The models of the made-up computer, and the finders of them. G.m.files, G.m.engines: a test may change them.
 const GB = 1e9;
 exports.start = (G, tell) => {
-  const f = (path, bytes, used = [], o = {}) => ({ path, name: path.split('/').pop(), bytes: bytes * GB, parts: 1, vision: false, complete: true, used, runs: null, why: null, ...o });
+  const f = (path, bytes, used = [], o = {}) => ({ path, name: path.split('/').pop(), bytes: bytes * GB, parts: 1, vision: false, complete: true, used, runs: null, why: null, open: null, ...o });
   G.m.files = {
-    llm: [f('Test-Model-35B-Q4_K_M-00001-of-00003.gguf', 21, ['Chat', 'Code'], { parts: 3, runs: 'slowly', why: 'Part of it runs from regular memory.' }), f('other-eyes-mmproj.gguf', .9, ['Chat (vision)', 'Code (vision)'], { vision: true }), f('Small-Model-4B-Q4_K_M.gguf', 2.6, [], { runs: 'well', why: 'All of it fits on your graphics card.' })],
+    llm: [f('Test-Model-35B-Q4_K_M-00001-of-00003.gguf', 21, ['Chat', 'Code'], { parts: 3, runs: 'slowly', why: 'Part of it runs from regular memory.', open: false }), f('other-eyes-mmproj.gguf', .9, ['Chat (vision)', 'Code (vision)'], { vision: true, images: true, sound: true }), f('Small-Model-4B-Q4_K_M.gguf', 2.6, [], { runs: 'well', why: 'All of it fits on your graphics card.', open: true })],
     image: [f('diffusion_models/pictures-Q8_0.gguf', 7, ['Image: Test Fast (Fast, Backup, Preloaded)']), f('text_encoders/encoder.safetensors', 4, ['Image: Test Fast (Fast, Backup, Preloaded)', 'Image: Test Edit (Edit)']), f('diffusion_models/edits-Q4_K_M.gguf', 9, ['Image: Test Edit (Edit)']), f('upscale_models/sharp_x4.pth', .07)] };
   G.m.engines = [{ key: 'voice', label: 'Voice models', path: 'C:\\E\\voice', bytes: 3 * GB, used: 'Voice', parts: [{ dir: 'models--maker--reader', name: 'maker/reader', bytes: 3 * GB, in_use: true }] }, { key: 'clip', label: 'Clip', path: 'C:\\E\\clip', bytes: 1.5 * GB, used: 'Clip', parts: [{ dir: 'models--maker--hears', name: 'maker/hears', bytes: 1.5 * GB, in_use: false }] }];
   const down = (name, o) => { const id = 'd_' + (G.down.length + 1) + G.did.length; G.down.unshift({ id, name, feature: 'chat', use: [], state: 'looking', bytes: null, have: 0, speed: null, left: null, files: 1, file: 1, trying: null, why: '', code: '', can: ['stop'], asked: 1, changed: 1, ...o }); tell('downloads'); return [202, { id, group: id, tasks: [id], label: name }]; };
@@ -11,7 +11,7 @@ exports.start = (G, tell) => {
   G.m.fit = { installed: true, open_first: false, weekly: false, listed: '2026-12-28', system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 }, models: [
     chat('maker/Fresh-9B', 9, { caps: ['vision'], contexts: [{ ctx: 16384, name: 'Short', pages: 25, runs: 'well', best: true }, { ctx: 65536, name: 'Long', pages: 100, runs: 'slowly' }] }), chat('maker/Fresh-4B', 4), chat('maker/Fresh-27B', 27, { runs: 'slowly', why: 'Part of it runs from regular memory.' }), chat('maker/Fresh-70B', 70, { runs: 'no', why: 'It needs more memory than there is.' }), chat('fan/Free-8B', 8, { open: true })] };
   const pick = (id, label, bytes, o) => ({ id, family: 'f', label, quant: 'Q8', bytes: bytes * GB, left: bytes * GB, need_gb: bytes, fit: 'fits', disk_ok: true, official: true, nc: false, gated: false, new: false, license: 'apache-2.0', downloads: 1000, updated: '2026-12-01', uploader: 'maker', link: 'https://huggingface.co/maker/' + id, parts: [], steps: [4, 20, 8], runs: 'well', why: 'It fits on your graphics card.', open: false, ...o });
-  G.m.picks = { image: [pick('quick', 'Quick Pictures', 6), pick('big', 'Big Pictures', 24, { runs: 'no', nc: true, license: 'example-non-commercial' }), pick('mid', 'Fine Pictures', 9, { runs: 'slowly', official: false })], upscale: [pick('up', 'Sharper x4', .07, { quant: '', open: null })] };
+  G.m.picks = { image: [pick('quick', 'Quick Pictures', 6), pick('big', 'Big Pictures', 24, { runs: 'no', nc: true, license: 'example-non-commercial' }), pick('mid', 'Fine Pictures', 9, { runs: 'slowly', official: false, open: null })], upscale: [pick('up', 'Sharper x4', .07, { quant: '', open: null })] };
   const all = { llm: () => G.m.files.llm, image: () => G.m.files.image }, fail = k => G.m.fails && G.m.fails[k];
   return {
     '/gw/models': () => fail('models') ? [500, { error: 'You cannot call a method on a null-valued expression.' }] : { llm: { dir: 'C:\\E\\models', files: G.m.files.llm }, image: { dir: 'C:\\E\\image-models', folders: ['diffusion_models', 'text_encoders', 'vae', 'upscale_models'], files: G.m.files.image }, free: G.m.free, storage: [], engines: G.m.engines, downloads: [], hf_token: false },
@@ -26,7 +26,7 @@ exports.start = (G, tell) => {
     '/gw/models/fit': () => fail('fit') ? [502, { error: 'Exception calling "Start" with "0" argument(s)' }] : { ...G.m.fit },
     '/gw/models/fit/install': () => { G.m.fit.installed = true; return { ok: true }; },
     '/gw/models/fit/catalog': () => ({ ok: true, models: 5 }),
-    '/gw/models/hf': (b, post, u) => { const n = u.searchParams.get('repo').split('/')[1].replace('-GGUF', ''); return { files: [{ path: `${n}-Q4_K_M.gguf`, bytes: 3 * GB }, { path: `${n}-Q8_0.gguf`, bytes: 5 * GB }, { path: 'mmproj-F16.gguf', bytes: GB / 2 }] }; },
+    '/gw/models/hf': (b, post, u) => { const n = u.searchParams.get('repo').split('/')[1].replace('-GGUF', ''); return { open: false, files: [{ path: `${n}-Q4_K_M.gguf`, bytes: 3 * GB }, { path: `${n}-Q8_0.gguf`, bytes: 5 * GB }, { path: 'mmproj-F16.gguf', bytes: GB / 2 }] }; },
     '/api/v1/downloads': () => ({ list: G.down, free: G.free }),
     '/api/v1/downloads/*': (b, post, u) => {
       const [id, what] = u.pathname.split('/').slice(4), as = { pause: ['paused', ['go-on', 'stop']], 'go-on': ['getting', ['pause', 'stop']], stop: ['stopped', ['clear']] }[what];

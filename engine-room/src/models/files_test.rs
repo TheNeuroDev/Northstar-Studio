@@ -97,3 +97,20 @@ fn the_voices_from_setup_are_listed_and_go_one_by_one() {
     #[cfg(unix)]
     { std::os::unix::fs::symlink(&h.0, h.0.join("audio/voice/models/turbo/away")).unwrap(); assert_eq!(del(json!({ "key": "voice", "dir": "turbo" }), false), 409); }
 }
+/// A small label beside each model: only on what answers or draws, and only where it is known.
+#[test]
+fn the_list_says_censored_or_not_and_what_a_model_takes() {
+    let h = Home::new();
+    for (f, from) in [("Plain.gguf", "Qwen/Plain somebody/Plain-GGUF"), ("Free-abliterated.gguf", ""), ("Nobody knows.gguf", "")] { h.model(f); h.put(&format!("models/{f}.done"), crate::models::mark("", from)); }
+    h.eyes("Plain-mmproj.gguf");
+    for f in ["diffusion_models/c-Q8_0.gguf", "diffusion_models/z-Q8_0.gguf", "text_encoders/t.safetensors", "vae/uncensored.safetensors"] { h.put(&format!("image-models/{f}"), "x"); h.put(&format!("image-models/{f}.done"), crate::models::mark("", "leejet/it")); }
+    h.set("models.json", json!({ "profiles": { "c": { "label": "C", "recipe": "chroma", "models": { "m": "diffusion_models/c-Q8_0.gguf", "t": "text_encoders/t.safetensors" } } } }));
+    let of = |k: &str| seen(&h, k).iter().map(|v| (v["path"].as_str().unwrap().to_string(), v["open"].clone())).collect::<Vec<_>>();
+    assert_eq!(of("llm"), [("Free-abliterated.gguf", json!(true)), ("Nobody knows.gguf", json!(null)), ("Plain-mmproj.gguf", json!(null)), ("Plain.gguf", json!(false))].map(|(a, b)| (a.to_string(), b)));
+    assert_eq!(of("image"), [("diffusion_models/c-Q8_0.gguf", json!(true)), ("diffusion_models/z-Q8_0.gguf", json!(false)), ("text_encoders/t.safetensors", json!(null)), ("vae/uncensored.safetensors", json!(null))].map(|(a, b)| (a.to_string(), b)));
+    // Somebody copied an image model into Chat's folder: it is no model for Chat, and the row says so.
+    h.put("models/Zed.gguf", crate::models::gguf::tests::Made::new("flux", &[]).head());
+    assert_eq!(seen(&h, "llm").iter().map(|v| v["odd"].clone()).collect::<Vec<_>>(), [json!(null), json!(null), json!(null), json!(null), json!("This is an image model.")]);
+    let e = seen(&h, "llm").into_iter().find(|v| v["vision"] == true).unwrap();
+    assert_eq!((&e["images"], &e["sound"]), (&json!(true), &json!(false)));
+}

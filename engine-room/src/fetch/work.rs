@@ -110,7 +110,7 @@ impl Fetch {
             let me = (self.root.clone(), d.clone());
             let then = self.then.clone();
             Self::blocking(move || {
-                for p in &me.1.parts { if let Some(to) = models::place(&me.0, &p.kind, &p.rel) && waits(&to, p) { named(&to, &p.sha)?; } }
+                for p in &me.1.parts { if let Some(to) = models::place(&me.0, &p.kind, &p.rel) && waits(&to, p) { named(&to, p)?; } }
                 then(&me.0, &me.1).map_err(|e| Out::No(Fail::new("settings", e)))
             }).await??;
             // From now on it needs these files, also when it is off the list: a paused one that brought some of them no longer takes them away.
@@ -309,10 +309,10 @@ impl Fetch {
         let to = self.file_of(p)?;
         let there = at(&to).is_some();
         if there && !replaces(p) { return Err(other(&to).into()); }
-        let sha = p.sha.clone();
+        let mine = p.clone();
         self.part(id, run, i, |p| p.whole = true).await?;
         // An engine's own file of an older version stays until all the new ones are here: half of each wouldn't load.
-        if !there { Self::blocking(move || named(&to, &sha)).await??; }
+        if !there { Self::blocking(move || named(&to, &mine)).await??; }
         Ok(())
     }
 }
@@ -374,12 +374,12 @@ pub fn sha256(f: &mut impl Read, end: &CancellationToken) -> std::io::Result<Opt
     }
 }
 /// Gives a checked file its name, then the mark that it is whole. The mark holds the file's checksum: which version it is.
-fn named(to: &Path, sha: &str) -> Step<()> {
+fn named(to: &Path, p: &Part) -> Step<()> {
     let part = models::beside(to, "part");
     let mut r = Ok(());
     // A virus scanner looks at a new file first, and holds it for a moment.
     for wait in [0, 50, 200, 500, 1000, 3000] { std::thread::sleep(Duration::from_millis(wait)); r = std::fs::rename(&part, to); if r.is_ok() { break; } }
-    r.and_then(|()| std::fs::write(models::done(to), sha)).map_err(|e| disk(to, &e).into())
+    r.and_then(|()| std::fs::write(models::done(to), models::mark(&p.sha, &p.from))).map_err(|e| disk(to, &e).into())
 }
 #[derive(Debug, PartialEq, Eq)]
 enum Seen { Here, Not }
@@ -393,12 +393,12 @@ fn other(to: &Path) -> Fail { Fail::new("disk", format!("You have another versio
 fn seen(to: &Path, p: &Part, end: &CancellationToken) -> Step<Seen> {
     let e = |e: std::io::Error| Out::No(disk(to, &e));
     let Some(n) = at(to) else {
-        if p.whole && p.bytes.is_some() && at(&models::beside(to, "part")) == p.bytes { named(to, &p.sha)?; return Ok(Seen::Here); }
+        if p.whole && p.bytes.is_some() && at(&models::beside(to, "part")) == p.bytes { named(to, p)?; return Ok(Seen::Here); }
         return Ok(Seen::Not);
     };
     if waits(to, p) { return Ok(Seen::Here); }
     let (done, want) = (models::done(to), p.sha.to_ascii_lowercase());
-    let mark = std::fs::read_to_string(&done).ok().map(|m| m.trim().to_ascii_lowercase());
+    let mark = std::fs::read_to_string(&done).ok().map(|m| m.lines().next().unwrap_or_default().trim().to_ascii_lowercase());
     // A small text file has no checksum, and two versions can be equally long. In an engine's own folder it is simply fetched again.
     if want.is_empty() && !p.whole && replaces(p) && n < 1 << 20 { return Ok(Seen::Not); }
     let same = p.bytes == Some(n) && (want.is_empty() || match &mark {
@@ -409,6 +409,6 @@ fn seen(to: &Path, p: &Part, end: &CancellationToken) -> Step<Seen> {
         _ => sha256(&mut File::open(to).map_err(e)?, end).map_err(e)?.ok_or(Out::End)? == want,
     });
     if !same { return if replaces(p) { Ok(Seen::Not) } else { Err(other(to).into()) }; }
-    if mark.is_none_or(|m| m.len() != 64 && !want.is_empty()) { std::fs::write(done, want).map_err(e)?; }
+    if mark.is_none_or(|m| m.len() != 64 && !want.is_empty()) { std::fs::write(done, models::mark(&want, &p.from)).map_err(e)?; }
     Ok(Seen::Here)
 }

@@ -27,6 +27,12 @@
 .tag.soso { background: color-mix(in srgb, var(--warn) 16%, transparent); color: color-mix(in srgb, var(--warn), #fff 30%); }
 .tag.danger { background: color-mix(in srgb, var(--bad) 18%, transparent); color: color-mix(in srgb, var(--bad), #fff 35%); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+/* what stands beside a model's name, on its line; everything else has a line of its own */
+.mrow-t.named { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.named > * { flex: 1 0 100%; min-width: 0; } .named > b, .named > a { flex: 0 1 auto; } .named > .marks { flex: none; }
+.marks { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.takes { display: grid; } .takes svg { width: 1.0625rem; height: 1.0625rem; }
+.lbl { padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; font-size: .75rem; line-height: 1.25rem; white-space: nowrap; }
 
 /* the second press */
 .twice { position: relative; transition: background .16s, color .16s; }

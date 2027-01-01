@@ -242,6 +242,7 @@ async fn a_pick_is_found_fetched_and_set_up() {
     assert_eq!((prof["models"].as_object().unwrap().len(), c["profiles"].get("fast").is_some()), (3, true), "the ones from before stay");
     assert_eq!(m.post("/gw/use", json!({ "engine": "image", "profile": key })).await.0 / 100, 2);
     let row = m.get("/gw/models").await["image"]["files"].as_array().unwrap().iter().find(|f| f["path"].as_str().unwrap().ends_with("z_image_turbo-Q4_K_M.gguf")).cloned().unwrap();
+    assert_eq!(row["open"], false, "the page it came from is known, so the label is");
     assert!(!row["used"].as_array().unwrap().is_empty(), "{row}");
     // Uncensored first is remembered, for every kind of model.
     assert_eq!(m.post("/api/v1/models/open", json!({ "open": true })).await.0, 200);

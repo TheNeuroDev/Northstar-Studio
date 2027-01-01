@@ -2,7 +2,7 @@
 // files are one model: manage-group.js. Program: engine-room\src\models\files.rs (/gw/models...). Map: AGENTS.md "Code map".
 import { el, button } from 'kit';
 import { say } from 'say';
-import { D, list, row, twice, words, size, many, dot, wrong, trouble, note, ask } from 'manage-kit';
+import { D, list, row, marks, twice, words, size, many, dot, wrong, trouble, note, ask } from 'manage-kit';
 import { groups, held, bare, leaf } from 'manage-group';
 import { lists, once, coming } from 'manage-down';
 import { add } from 'manage-add';
@@ -41,7 +41,7 @@ export default { id: 'models', title: 'Models', make(body, m) {
     const r = row({ cls: 'wide model' }), tags = el('span', 'tags'), why = el('small'); let it = first, sig = '', typing = false; r.t.append(tags, why); r.row.setAttribute('role', 'group');
     const pen = () => r.acts.querySelector('[data-act="rename"]');
     function acts() {
-      const f = it.main, roles = !f || !it.whole ? [] : it.kind === 'llm' ? ['Chat', 'Code'].filter(u => !it.uses.includes(u)) : /^upscale_models\/[^/]+\.(pth|safetensors)$/i.test(f.path) && !it.uses.includes('Upscale') ? ['Upscale'] : [];
+      const f = it.main, roles = !f || !it.whole || it.odd ? [] : it.kind === 'llm' ? ['Chat', 'Code'].filter(u => !it.uses.includes(u)) : /^upscale_models\/[^/]+\.(pth|safetensors)$/i.test(f.path) && !it.uses.includes('Upscale') ? ['Upscale'] : [];
       const now = JSON.stringify([it.id, it.name, roles, !!f]); if (now === sig) return; const had = sig && r.acts.contains(document.activeElement); sig = now;
       const l = roles.map(u => button('small', 'Use for ' + u, e => take(e.currentTarget, u)));
       if (f) { const p = button('ib', '', rename, D.pen); p.dataset.act = 'rename'; p.title = 'Rename'; p.setAttribute('aria-label', `Rename ${it.name}`); l.push(p); }
@@ -50,10 +50,10 @@ export default { id: 'models', title: 'Models', make(body, m) {
     function set(is) {
       it = is; r.row.dataset.key = it.id; if (typing) return;   // what you are typing in stays as it is; the rest comes when you are done
       const f = it.main, state = f && f.runs && RUNS[f.runs]; r.name.textContent = it.name; r.row.setAttribute('aria-label', it.name); r.say('side', size(it.bytes));
-      r.say('note', it.kind === 'engine' ? dot(it.by && `by ${it.by}`, it.shared && 'in the folder that other AI programs on this computer share') : it.lone ? 'It lets a chat model see images. No model here goes with it.'
+      r.say('note', it.kind === 'engine' ? dot(it.by && `by ${it.by}`, it.shared && 'in the folder that other AI programs on this computer share') : it.lone ? `It lets a chat model ${[it.takes.image && 'see images', it.takes.sound && 'hear sound'].filter(Boolean).join(' and ')}. No model here goes with it.`
         : dot(f ? leaf(f.path).replace(/-\d{5}-of-\d{5}(?=\.)/, '') : many(it.files.length, 'file'), f && f.parts > 1 && `${f.parts} parts`, it.stays && !it.sees && `${many(it.stays, 'file')} shared with another model`));
-      tags.replaceChildren(...[state, it.sees && ['Can see images', ''], it.now && ['In use', ''], !it.whole && !due(it) && ['Not complete', 'soso']].filter(Boolean).map(([t, c]) => el('span', 'tag ' + c, t))); tags.hidden = !tags.children.length;
-      const d = due(it); why.textContent = d || (state && f.runs !== 'well' ? f.why || '' : ''); why.hidden = !why.textContent; acts();
+      tags.replaceChildren(...[state, it.now && ['In use', ''], !it.whole && !due(it) && ['Not complete', 'soso']].filter(Boolean).map(([t, c]) => el('span', 'tag ' + c, t))); tags.hidden = !tags.children.length;
+      const d = due(it); why.textContent = d || (it.odd ? `${it.odd} Chat and Code can't use it.` : state && f.runs !== 'well' ? f.why || '' : ''); marks(r, it.lone ? {} : it.takes, it.open); why.hidden = !why.textContent; acts();
     }
     async function take(b, u) {
       b.disabled = true; try { const a = await send('use', { role: u.toLowerCase(), path: it.main.path }); say(`${u} uses ${a.name || it.name} from now on.`); await load(); } catch (e) { wrong(e); } b.disabled = false;
@@ -71,9 +71,9 @@ export default { id: 'models', title: 'Models', make(body, m) {
     function rename() {
       const was = bare(it.main.path), old = it, inp = el('input'), keep = button('small main', 'Save', save), no = button('small', 'Cancel', end); let busy = false;
       typing = true; inp.type = 'text'; inp.value = was; inp.maxLength = 120; inp.spellcheck = false; inp.autocomplete = 'off'; inp.enterKeyHint = 'done'; inp.setAttribute('aria-label', `New name for ${it.name}`);
-      r.name.hidden = true; r.t.prepend(inp); r.press(keep, no); sig = ''; inp.focus(); inp.select();
+      r.name.hidden = r.marks.hidden = true; r.t.prepend(inp); r.press(keep, no); sig = ''; inp.focus(); inp.select();
       inp.onkeydown = e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); } };
-      function end() { typing = false; inp.remove(); r.name.hidden = false; set(it); pen()?.focus({ preventScroll: true }); }
+      function end() { typing = false; inp.remove(); r.name.hidden = false; r.marks.hidden = !r.marks.children.length; set(it); pen()?.focus({ preventScroll: true }); }
       async function save() {
         const to = inp.value.trim(); if (busy) return; if (!to || to === was) return end();
         busy = keep.disabled = inp.readOnly = true;

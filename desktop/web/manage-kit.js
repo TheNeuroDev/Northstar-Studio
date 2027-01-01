@@ -70,6 +70,13 @@ export function row({ d, name = '', note = '', side = '', acts = [], cls = '' } 
   if (d) r.append(icon(d)); t.append(b, s); a.append(...acts); r.append(t, e, a); s.hidden = !note; e.hidden = !side; a.hidden = !acts.length;
   return { row: r, t, name: b, note: s, side: e, acts: a, say(k, text) { words(this[k], text || ''); this[k].hidden = !text; }, press(...l) { a.replaceChildren(...l); a.hidden = !l.length; } };
 }
+// Beside a model's name: small drawings for what it takes besides text, and a quiet label. What isn't known isn't there.
+const TAKES = { image: ['Sees images', '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.7" cy="10" r="1.4"/><path d="M4.5 17l4.7-4 3 2.4 3.6-3.6 4.2 4"/>'], video: ['Watches videos', '<rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.8L21 7.8v8.4l-5.5-3"/>'], sound: ['Hears sound', '<path d="M4.5 10v4M8.3 7.5v9M12 4.5v15M15.7 8v8M19.5 10.5v3"/>'] };
+export function marks(r, takes = {}, open = null) {
+  const l = Object.keys(TAKES).filter(k => takes[k]), sig = l.join() + open; if (r.sig === sig) return; r.sig = sig;
+  if (!r.marks) { r.name.after(r.marks = el('span', 'marks')); r.t.classList.add('named'); }
+  r.marks.replaceChildren(...l.map(k => { const s = el('span', 'takes'); s.append(icon(TAKES[k][1])); s.title = TAKES[k][0]; s.setAttribute('role', 'img'); s.setAttribute('aria-label', s.title); s.dataset.k = k; return s; }), ...(open == null ? [] : [el('span', 'lbl', open ? 'Uncensored' : 'Censored')])); r.marks.hidden = !r.marks.children.length;
+}
 export function toggle(name, note, on, turn) {
   const b = button('switch-row', '', async () => { const to = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', to); b.disabled = true; try { await turn(to); } catch (e) { b.setAttribute('aria-checked', !to); wrong(e); } b.disabled = false; b.focus(); });
   const t = el('span', 'switch-t'); t.append(el('b', null, name)); if (note) t.append(el('small', null, note)); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', !!on); b.replaceChildren(t, el('i', 'switch'));

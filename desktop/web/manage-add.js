@@ -83,7 +83,7 @@ function own(box, kind, roles, offline, win) {
       const fam = (await search(kind)).families || []; if (!fam.length) return [bad(`Northstar can't set up ${NOUN[kind]} models here.`)];
       const words = f => (f.label || '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 1), t = url.value.toLowerCase(), like = f => words(f).filter(x => t.includes(x)).length / (words(f).length || 1), s = choose('What it is made from', fam.map(f => [f.id, f.label]), fam.slice().sort((a, b) => like(b) - like(a))[0].id), res = el('div', 'offers'), repo = p.repo || p.page;
       const see = button('btn', 'Show its files', async () => {
-        see.disabled = true; try { const r = await ask(`/gw/picker?feature=${kind}&family=${encodeURIComponent(s.value)}&repo=${encodeURIComponent(repo)}`, { ms: 60000 }); if (!gone) put(res, ...((r && r.picks) || []).length ? r.picks.map(x => studio(x, { ...r, feature: kind }, '', '', true)) : [bad((r && r.error) || 'No file there is one that this kind of model can use.')]); } catch (e) { wrong(e); } see.disabled = false;
+        see.disabled = true; try { const r = await ask(`/gw/picker?feature=${kind}&family=${encodeURIComponent(s.value)}&repo=${encodeURIComponent(repo)}`, { ms: 60000 }); if (!gone) put(res, ...((r && r.picks) || []).length ? r.picks.map(x => studio(x, { ...r, feature: kind })) : [bad((r && r.error) || 'No file there is one that this kind of model can use.')]); } catch (e) { wrong(e); } see.disabled = false;
       });
       const row = el('div', 'add-link'); row.append(s, see); return [note(`What is it made from? ${many(fam.length, 'kind')} can be set up.`), row, res];
     }

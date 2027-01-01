@@ -1,6 +1,6 @@
 //! The model files on this computer, for Manage: which there are, what uses each, how much room everything takes; and rename, delete, use
 //! and bring your own. Answers the addresses of the page of before (/gw/models...). Folders are walked beside the requests, never in one.
-use super::{beside, config::{self, is_eyes, same, stem}, done, fit::{self, Room}, folder, gguf, place, what};
+use super::{about::{self, About}, beside, config::{self, is_eyes, same, stem}, done, find::{open::Open, studio_rules}, fit::{self, Room}, folder, gguf, place, what};
 use crate::{Door, data::{Data, json, list, ms}, engines::{card::Card, inside, routes::say, spec::{self, Models}}, fetch::{Fetch, routes::{ENDS, safe_name}, work::looks_right}, files, log, platform};
 use axum::{body::Body, http::{Method, Request, Response}};
 use http_body_util::{BodyExt, Limited};
@@ -16,7 +16,7 @@ type Stamp = (u64, Option<SystemTime>);
 
 /// What was read once and is still true.
 #[derive(Default)]
-pub struct Shelf { eyes: Mutex<HashMap<PathBuf, (Stamp, bool)>>, heads: gguf::Known, sizes: Mutex<Option<(Instant, Value, Value)>>, walking: tokio::sync::Mutex<()>, bringing: Mutex<HashSet<String>> }
+pub struct Shelf { about: Mutex<HashMap<PathBuf, (Stamp, About)>>, eyes: Mutex<HashMap<PathBuf, (Stamp, bool)>>, heads: gguf::Known, sizes: Mutex<Option<(Instant, Value, Value)>>, walking: tokio::sync::Mutex<()>, bringing: Mutex<HashSet<String>> }
 /// One file that is being brought in. Two at once would write into the same half.
 struct Bringing<'a>(&'a Shelf, String);
 impl<'a> Bringing<'a> { fn new(s: &'a Shelf, to: &Path) -> Option<Self> { let k = to.to_string_lossy().to_lowercase(); s.bringing.lock().is_ok_and(|mut l| l.insert(k.clone())).then_some(Bringing(s, k)) } }
@@ -27,6 +27,12 @@ impl Shelf {
         let y = is_eyes(p);
         if let Ok(mut k) = self.eyes.lock() { if k.len() > 5000 { k.clear(); } k.insert(p.into(), (s, y)); }
         y
+    }
+    fn about(&self, p: &Path, s: Stamp, read: impl Fn(&Path) -> About) -> About {
+        if let Ok(k) = self.about.lock() && let Some((was, a)) = k.get(p) && *was == s { return *a; }
+        let a = read(p);
+        if let Ok(mut k) = self.about.lock() { if k.len() > 5000 { k.clear(); } k.insert(p.into(), (s, a)); }
+        a
     }
     /// Something came or went: the sizes are worked out again.
     pub fn changed(&self) { if let Ok(mut s) = self.sizes.lock() { *s = None; } }
@@ -144,11 +150,20 @@ fn suits(room: Room, shelf: &Shelf, p: &Path) -> Option<(fit::Runs, String)> {
     let eyes = config::eyes_of(p).and_then(|e| std::fs::metadata(e).ok()).map_or(0, |m| m.len());
     fit::contexts(room, &h, eyes).into_iter().find(|c| c.best).map(|c| (c.fits.runs, c.fits.why))
 }
+/// The files of picture models of a family that was made without limits, as Northstar's own list of families says.
+fn without_limits(root: &Path, rules: &Value) -> HashSet<String> {
+    let recipes: Vec<&str> = rules.get("families").and_then(Value::as_array).into_iter().flatten().filter(|f| f.get("open") == Some(&Value::Bool(true))).map(|f| json::text(f.get("recipe"))).collect();
+    let c = spec::settings(root, "models.json").ok().flatten().unwrap_or_default();
+    c.get("profiles").and_then(Value::as_object).into_iter().flat_map(Map::values).filter(|p| recipes.contains(&json::text(p.get("recipe")))).filter_map(|p| p.get("models")?.as_object()).flat_map(Map::values).filter_map(Value::as_str).map(|f| f.replace('\\', "/")).collect()
+}
 fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf, room: Option<Room>) -> Vec<Value> {
     let Some(base) = folder(root, kind) else { return Vec::new() };
     let mut l = Vec::new();
     below(&base, &mut |p, m| if p.extension().is_some_and(|e| ENDS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str())) { l.push((p.to_path_buf(), (m.len(), m.modified().ok()))); });
     l.sort();
+    let rules = studio_rules(root);
+    let o = Open::new(&rules);
+    let free = without_limits(root, &rules);
     let mut out = Vec::new();
     for (p, s) in &l {
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -162,7 +177,9 @@ fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf, room: Option<Room>
         let whole = all.iter().all(|p| done(p).exists() || !beside(p, "part").exists()) && (nth.is_none() || all.len() == gguf::parts(&name).len());
         let eyes = kind == "llm" && shelf.eyes(p, *s);
         let suits = room.filter(|_| kind == "llm" && !eyes && whole).and_then(|r| suits(r, shelf, p));
-        out.push(json!({ "kind": kind, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": eyes, "runs": suits.as_ref().map(|s| s.0.word()), "why": suits.as_ref().map(|s| s.1.as_str()), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
+        // Censored or not is asked only of what answers or draws, not of the parts that come with it.
+        let a = if kind == "llm" { shelf.about(p, *s, |p| about::chat(&o, p)) } else if matches!(rel.split('/').next(), Some("text_encoders" | "vae" | "upscale_models")) { About::default() } else { About { open: if free.contains(&rel) { Some(true) } else { shelf.about(p, *s, |p| About { open: about::picture(&o, p), ..About::default() }).open }, ..About::default() } };
+        out.push(json!({ "kind": kind, "path": rel, "name": name, "bytes": bytes, "parts": all.len(), "vision": eyes, "images": eyes && a.images, "sound": eyes && a.sound, "video": !eyes && a.video, "open": a.open.filter(|_| !eyes), "odd": a.is.and_then(|i| what::wrong(i, "llm", "")).filter(|_| kind == "llm").map(|w| w.say), "runs": suits.as_ref().map(|s| s.0.word()), "why": suits.as_ref().map(|s| s.1.as_str()), "complete": whole, "modified": s.1.map_or(0, ms), "used": uses.of(kind, p, &rel) }));
     }
     out
 }
