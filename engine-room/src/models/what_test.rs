@@ -23,6 +23,7 @@ fn every_kind_is_told_by_its_parts() {
     for (names, w) in [
         (vec!["double_blocks.0.img_attn.qkv.weight", "single_blocks.0.linear1.weight"], What::Picture), (vec!["transformer_blocks.0.attn.add_k_proj.weight"], What::Picture), (vec!["cap_embedder.0.weight", "layers.0.attention.qkv.weight"], What::Picture),
         (vec!["model.diffusion_model.input_blocks.0.0.weight", "first_stage_model.decoder.conv_in.weight", "conditioner.embedders.0.transformer.text_model.encoder.layers.0.mlp.fc1.weight"], What::Checkpoint),
+        (vec!["model.diffusion_model.double_blocks.0.img_attn.proj.weight", "model.diffusion_model.img_in.weight"], What::Picture), (vec!["double_stream_blocks.0.block.attn1.to_k.weight"], What::Picture), (vec!["double_layers.3.modX.1.weight", "joint_transformer_blocks.3.ff_context.out_projection.weight"], What::Picture),
         (vec!["blocks.0.cross_attn.k.weight", "patch_embedding.weight"], What::Video), (vec!["model.diffusion_model.blocks.0.cross_attn.k.weight", "model.diffusion_model.patch_embedding.weight"], What::Video),
         (vec!["decoder.conv_in.weight", "encoder.down.0.block.0.conv1.weight"], What::Vae), (vec!["decoder.middle.0.residual.0.gamma", "encoder.conv1.weight"], What::Vae),
         (vec!["encoder.block.0.layer.0.SelfAttention.k.weight", "shared.weight"], What::Words), (vec!["text_model.encoder.layers.0.mlp.fc1.weight"], What::Words),
@@ -34,13 +35,16 @@ fn every_kind_is_told_by_its_parts() {
     assert_eq!(is("x.safetensors", &st(&["something.else"])), Said::Unknown, "what can't be told is not guessed");
     // The picture engine's own files have no name for what they are.
     assert_eq!(is("x.gguf", &bare("", &["double_blocks.0.img_attn.qkv.weight"])), Said::Is(What::Picture));
-    for (a, w) in [("flux", What::Picture), ("wan", What::Video), ("t5encoder", What::Words), ("clip", What::Eyes), ("nomic-bert", What::Compare), ("whisper", What::Hearing)] { assert_eq!(is("x.gguf", &bare(a, &["a.weight"])), Said::Is(w), "{a}"); }
+    for (a, w) in [("flux", What::Picture), ("wan", What::Video), ("t5encoder", What::Words), ("clip", What::Eyes), ("nomic-bert", What::Compare), ("gemma-embedding2", What::Compare), ("llama-embed", What::Compare), ("whisper", What::Hearing), ("kokoro", What::Speaking), ("dflash", What::Helper)] { assert_eq!(is("x.gguf", &bare(a, &["a.weight"])), Said::Is(w), "{a}"); }
     assert_eq!(is("x.gguf", &bare("tomorrows-thing", &["a.weight"])), Said::Unknown);
 }
 #[test]
 fn a_chat_model_is_known_though_its_family_is_not() {
     for (n, m) in made() { assert_eq!(is("x.gguf", &m.head()), Said::Is(What::Language), "{n}"); }
     assert_eq!(is("x.gguf", &Made::new("tomorrows-model", &[("block_count", V::N(1)), ("context_length", V::N(8192))]).head()), Said::Is(What::Language));
+    for a in ["pangu-embedded", "qwen35moe"] { assert_eq!(is("x.gguf", &Made::new(a, &[("context_length", V::N(8192))]).head()), Said::Is(What::Language), "{a}"); }
+    // A speech model says a length too.
+    assert_eq!(is("x.gguf", &Made::new("qwen3tts", &[("context_length", V::N(8192))]).head()), Said::Is(What::Speaking));
     // Its word list is long: it is known before all of that is there.
     let b = made()[0].1.head();
     assert!((64..b.len()).all(|n| matches!(of("x.gguf", &b[..n], Some(1 << 30)), Said::Is(What::Language) | Said::More(_))));
@@ -49,7 +53,7 @@ fn a_chat_model_is_known_though_its_family_is_not() {
 fn an_old_file_is_only_read_as_text() {
     let old = |t: &[&str]| [b"PK\x03\x04archive/data.pkl\x80\x02ccollections\nOrderedDict\n".as_slice(), t.join("\x00q\x01X\x19\x00\x00\x00").as_bytes(), &[0; 200]].concat();
     assert_eq!(is("up.pth", &old(&["params_ema", "conv_first.weight", "body.0.rdb1.conv1.weight"])), Said::Is(What::Upscaler));
-    assert_eq!(is("old.ckpt", &old(&["model.diffusion_model.input_blocks.0.0.weight"])), Said::Is(What::Checkpoint));
+    assert_eq!(is("old.ckpt", &old(&["model.diffusion_model.input_blocks.0.0.weight", "first_stage_model.decoder.conv_in.weight"])), Said::Is(What::Checkpoint));
     assert_eq!(is("x.pt", &old(&["lora_up.weight.thing"])), Said::Is(What::Addon));
     assert_eq!(is("ggml-base.bin", &[b"lmgg".as_slice(), &[1; 100]].concat()), Said::Is(What::Hearing));
     assert_eq!(is("x.onnx", &[8; 100]), Said::Unknown);

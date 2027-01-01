@@ -10,19 +10,19 @@ pub const MOST: usize = 32 << 20;
 const OLD: usize = 4 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum What { Language, LanguageParts, Eyes, Picture, Checkpoint, Video, Words, Vae, Upscaler, Music, Voice, Hearing, Compare, Addon }
+pub enum What { Language, LanguageParts, Eyes, Picture, Checkpoint, Video, Words, Vae, Upscaler, Music, Voice, Hearing, Speaking, Compare, Helper, Addon }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Said { Is(What), /// It is nothing that Northstar knows.
     Unknown, /// Its list goes on: so many bytes from the beginning say more.
     More(usize) }
 impl What {
-    pub fn word(self) -> &'static str { match self { What::Language => "language", What::LanguageParts => "language-parts", What::Eyes => "eyes", What::Picture => "picture", What::Checkpoint => "checkpoint", What::Video => "video", What::Words => "words", What::Vae => "vae", What::Upscaler => "upscaler", What::Music => "music", What::Voice => "voice", What::Hearing => "hearing", What::Compare => "compare", What::Addon => "addon" } }
+    pub fn word(self) -> &'static str { match self { What::Language => "language", What::LanguageParts => "language-parts", What::Eyes => "eyes", What::Picture => "picture", What::Checkpoint => "checkpoint", What::Video => "video", What::Words => "words", What::Vae => "vae", What::Upscaler => "upscaler", What::Music => "music", What::Voice => "voice", What::Hearing => "hearing", What::Speaking => "speaking", What::Compare => "compare", What::Helper => "helper", What::Addon => "addon" } }
     /// For a sentence that starts "This is".
     pub fn name(self) -> &'static str {
         match self {
             What::Language => "a chat model", What::LanguageParts => "a chat model in a format that Chat can't load (it needs the GGUF file of it)", What::Eyes => "the part that lets a chat model see or hear", What::Picture | What::Checkpoint => "a picture model", What::Video => "a video model",
             What::Words => "the part of a picture model that reads your words", What::Vae => "the part of a picture model that makes the finished picture", What::Upscaler => "an upscaler", What::Music => "a part of a music model", What::Voice => "a part of a voice model",
-            What::Hearing => "a model that turns speech into text", What::Compare => "a model that only compares texts, and can't talk", What::Addon => "a small add-on for another model (LoRA)",
+            What::Hearing => "a model that turns speech into text", What::Speaking => "a speech model in a format that Voice can't load", What::Helper => "a helper that only makes another chat model faster", What::Compare => "a model that only compares texts, and can't talk", What::Addon => "a small add-on for another model (LoRA)",
         }
     }
     /// The features that it is for.
@@ -94,8 +94,11 @@ fn by_gguf(g: &gguf::Names) -> Said {
         "wan" | "ltxv" | "hyvid" | "hunyuan_video" | "mochi" => What::Video,
         "t5" | "t5encoder" => What::Words,
         "vae" => What::Vae,
-        "whisper" => What::Hearing,
-        a if a.contains("bert") || a.ends_with("embedding") || a == "nomic-embed" => What::Compare,
+        // These have a length too, and can't chat.
+        "whisper" | "cohere_asr_v2" => What::Hearing,
+        "wavtokenizer-dec" | "qwen3tts" | "pockettts" | "moshi" | "zonos3" | "kokoro" | "tiny-voca" => What::Speaking,
+        "dflash" | "eagle3" | "gemma4-assistant" => What::Helper,
+        a if a.contains("bert") || a.contains("embedding") || a.ends_with("-embed") => What::Compare,
         // Every language model says how much it reads at once. One that says so is one, also when its family is newer than this program.
         a if !a.is_empty() && g.reads => What::Language,
         _ => return by_names(&g.parts),
@@ -111,9 +114,10 @@ fn by_names(l: &[String]) -> Said {
         if any(&["lora_up.", "lora_down.", ".lora_A.", ".lora_B.", "lora_unet_"]) { What::Addon }
         else if has("lyric") { What::Music }
         else if any(&["mel2wav.", "speech_emb.", "speech_head."]) { What::Voice }
-        else if any(&["individual_token_refiner", "patchify_proj."]) || (has("blocks.0.cross_attn.") && has("patch_embedding.")) { What::Video }
-        else if has("model.diffusion_model.") { What::Checkpoint }
-        else if any(&["double_blocks.", "single_blocks.", "joint_blocks.", "input_blocks.", "single_transformer_blocks.", "noise_refiner.", "cap_embedder."]) || starts("transformer_blocks.") || starts("down_blocks.") { What::Picture }
+        else if any(&["individual_token_refiner", "patchify_proj.", "video_patch_proj."]) || (has("blocks.0.cross_attn.") && has("patch_embedding.")) { What::Video }
+        // All of it in one file, or only the part that draws, under the name that it has in there.
+        else if has("model.diffusion_model.") { if ["first_stage_model.", "vae.", "cond_stage_model.", "conditioner.", "text_encoders."].iter().any(|t| starts(t)) { What::Checkpoint } else { What::Picture } }
+        else if any(&["double_stream_blocks.", "double_layers.", "llm_adapter.blocks.", "context_refiner.", "distilled_guidance_layer.", "double_blocks.", "single_blocks.", "joint_blocks.", "input_blocks.", "single_transformer_blocks.", "noise_refiner.", "cap_embedder."]) || starts("transformer_blocks.") || starts("down_blocks.") { What::Picture }
         else if any(&["RDB1.conv1", "rdb1.conv1", "residual_group."]) || starts("conv_first.") || (!l.is_empty() && l.iter().all(|n| n.starts_with("body."))) { What::Upscaler }
         else if any(&["text_model.encoder.layers.", ".SelfAttention.", "transformer.resblocks."]) { What::Words }
         else if starts("first_stage_model.") || starts("decoder.conv_in.") || starts("decoder.conv1.") || starts("decoder.middle.") { What::Vae }
