@@ -25,6 +25,10 @@ const f = (path, bytes = 1, used = [], o) => ({ path, bytes, used, complete: tru
   const ears = f('Ears-3B-mmproj.gguf', 1, [], { vision: true, images: false, sound: true }), watch = f('Ears-3B-Q4_K_M.gguf', 2, [], { open: false, video: true });
   ok(same(of(list([watch, ears]), 'Ears-3B').takes, { image: false, video: false, sound: true }) && of(list([watch, ears]), 'Ears-3B').open === false, 'what it takes comes from the files: sound alone, and no video without eyes');
   ok(same(of(d, 'Two-8B Q8_0').takes, { image: true, video: false, sound: false }) && !of(list([f('Plain-1B.gguf')]), 'Plain-1B').takes.image, 'an older program that says only "vision" means images');
+  // A label of your own: for the file that answers or draws, and only where the program doesn't know it itself.
+  const one = (o, more = {}) => of(list([f('Mine-7B.gguf', 4, [], { open: null, ...o })], [f('text_encoders/enc.safetensors', 4, ['Image: P (Fast)'], { label: '' }), f('diffusion_models/p.gguf', 9, ['Image: P (Fast)'], { open: null, label: 'none', ...more })]), more.set || 'Mine-7B');
+  ok(same([one({ label: 'none' }), one({ label: 'yours', open: true }), one({ label: 'known', open: false }), one({})].map(m => m.label.map(f => f.path)), [['Mine-7B.gguf'], ['Mine-7B.gguf'], [], []]), 'where nothing is known you can say it, and change it');
+  ok(same([one({}, { set: 'P' }), one({}, { set: 'P', label: 'known', open: true })].map(m => m.label.map(f => f.path)), [['diffusion_models/p.gguf'], []]), 'of a picture model the file that draws');
   const pic = (...l) => of(list([], [f('text_encoders/enc.safetensors', 4, ['Image: P (Fast)'], { open: null }), ...l.map((open, i) => f(`diffusion_models/${i}.gguf`, 9, ['Image: P (Fast)'], { open }))]), 'P').open;
   ok(pic(null) === null && pic(false, null) === false && pic(false, true) === true, 'an image model is censored or not by the files that draw; not known stays not known');
 

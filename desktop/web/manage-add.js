@@ -37,34 +37,42 @@ function build() {
 /* ---------------- bring your own ---------------- */
 // What a file is and whether it belongs there, by its first bytes: { ok, is, say, to } (engine-room\src\models\what.rs). No answer: null, and
 // the computer looks again while it arrives.
+const called = k => KINDS.find(([id]) => id === k)[1];
 const fits = (file, kind, folder) => fetch('/api/v1/models/what?' + new URLSearchParams({ name: file.name, for: kind, folder }), { method: 'POST', body: file.slice(0, 1 << 20), signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.json() : null).catch(() => null);
 async function send(file, kind, folder, to, win) {
-  win.close(); const llm = kind === 'llm', there = bring(file, llm ? 'llm' : 'image', folder, llm ? '' : kind); m.jump('downloads'); const r = await there; if (!r) return;
+  win.close(); const llm = kind === 'llm', there = bring(file, llm ? 'llm' : 'image', folder, llm ? '' : kind, called(kind)); m.jump('downloads'); const r = await there; if (!r) return;
   const n = bare(file.name);
   try { for (const role of to) await ask('/gw/models/use', { body: { role, path: r.path }, ms: 60000 }); } catch (e) { wrong(e, `${n} is on your computer, but it couldn't be set as the model in use.`); }
-  say(`${n} is on your computer.`, kind === 'upscale' ? { seconds: 20, action: { label: 'Use it for Upscale', run: () => ask('/gw/models/use', { body: { role: 'upscale', path: r.path }, ms: 60000 }).then(() => { say(`Upscale uses ${n} from now on.`); lists.again(); }, wrong) } } : {}); lists.again();
+  say(`${n} is on your computer, for ${called(kind)}.`, kind === 'upscale' ? { seconds: 20, action: { label: 'Use it for Upscale', run: () => ask('/gw/models/use', { body: { role: 'upscale', path: r.path }, ms: 60000 }).then(() => { say(`Upscale uses ${n} from now on.`); lists.again(); }, wrong) } } : {}); lists.again();
 }
 function own(box, kind, roles, offline, win) {
-  const name = KINDS.find(([k]) => k === kind)[1];
+  const name = called(kind);
   if (kind === 'voice' || kind === 'music') return put(box, note(`${name} runs only the models made for its own program, so there is nothing to bring here. Find one that fits this computer instead.`));
-  const llm = kind === 'llm', up = kind === 'upscale', f = el('input'), l = [], what = !llm && !up ? choose('What this file is', FOLDERS, FOLDERS[0][0]) : null, folder = () => up ? 'upscale_models' : what ? what.value : '';
+  const llm = kind === 'llm', up = kind === 'upscale', f = el('input'), l = [], folder = () => up ? 'upscale_models' : llm ? '' : FOLDERS[0][0];
   let gone = false; end = () => { gone = true; };
   f.type = 'file'; f.hidden = true; f.setAttribute('aria-label', 'Model file');
-  // Before anything is copied, the file itself says what it is.
+  // Before anything is copied, the file itself says what it is, and so where it goes. Only what nobody can tell from it is asked.
   const told = el('div', 'offers'), pick1 = button('btn', 'Choose a file', () => f.click());
+  const says = (t, ...acts) => { const n = el('p', acts.length ? '' : 'bad', t), d = el('div', 'mg-acts'); n.setAttribute('role', 'alert'); d.append(...acts); put(told, n, d); d.querySelector('button')?.focus(); };
   f.onchange = async () => {
-    const file = f.files[0]; f.value = ''; if (!file) return; told.replaceChildren(); pick1.disabled = true;
-    const r = ENDS.test(file.name) ? await fits(file, kind, folder()) : null; pick1.disabled = false; if (gone) return;
-    if (!ENDS.test(file.name) || llm && !/\.gguf$/i.test(file.name) && (!r || r.ok || r.is === 'text')) return void say(llm ? 'Chat and Code run files that end in .gguf. Choose one of those.' : 'That is no model file. Its name should end in .safetensors, .gguf, .ckpt, .pt, .pth, .bin or .onnx.', { kind: 'error' });
-    if (!r || r.ok) return send(file, kind, folder(), r && r.is === 'eyes' ? [] : roles(), win);
-    const n = el('p', 'bad', r.say + (r.to ? ` ${r.to.label} instead?` : '')); n.setAttribute('role', 'alert'); put(told, n, ...(r.to ? [button('btn main', r.to.label, () => {
-      // Voice and Music take no file of your own: there the list of what fits is the way.
-      const k = r.to.kind, list = k === 'voice' || k === 'music'; w.turn(k, list ? 'find' : 'own'); if (!list) send(file, k, r.to.folder, roles(), win);
-    })] : [])); told.querySelector('button')?.focus();
+    const file = f.files[0]; f.value = ''; if (!file) return; told.replaceChildren();
+    const gguf = /\.gguf$/i.test(file.name), go = (k, at, to) => { if (k !== kind) w.turn(k, 'own'); send(file, k, at, to || roles(), win); }; if (!ENDS.test(file.name)) return void say('That is no model file. Its name should end in .gguf, .safetensors, .ckpt, .pt, .pth, .bin or .onnx.', { kind: 'error' });
+    pick1.disabled = true; const r = await fits(file, kind, folder()); pick1.disabled = false; if (gone) return;
+    // A language model in another form looks like a text encoder.
+    if (llm && !gguf && r && (r.is === 'text' || r.ok && r.is)) return void say('Chat and Code run files that end in .gguf. Choose one of those.', { kind: 'error' });
+    if (r && r.ok && r.is) return go(kind, folder(), r.is === 'eyes' ? [] : null);
+    if (r && !r.ok) {
+      // Voice and Music take no file of your own: there the list of what fits is the way. A text encoder is often a whole chat model.
+      const t = r.to, list = t && (t.kind === 'voice' || t.kind === 'music'), part = !llm && !up && ['chat', 'eyes', 'finds'].includes(r.is);
+      return says(r.say + (t && !list ? ` For: ${called(t.kind)}.` : ''), ...(t ? [button('btn main', t.label, () => list ? w.turn(t.kind, 'find') : go(t.kind, t.folder, r.is === 'eyes' ? [] : null))] : []), ...(part ? [button('btn', `Add it as a text encoder for ${name}`, () => go(kind, 'text_encoders'))] : []));
+    }
+    const can = KINDS.filter(([k]) => k === 'llm' ? gguf : k === 'upscale' ? /\.(pth|safetensors)$/i.test(file.name) : ['image', 'edit', 'video'].includes(k)), at = choose('Which part of an image or video model it is', FOLDERS, FOLDERS[0][0]);
+    says('Northstar can\'t tell from this file what it is for. What is it for?', ...can.map(([k, t]) => button(k === kind ? 'btn main' : 'btn', t, () => go(k, k === 'llm' ? '' : k === 'upscale' ? 'upscale_models' : at.value)))); told.append(note('For Image, Edit and Video: which part of the model is it?'), at);
   };
   l.push(el('h3', null, 'A file on this device'));
-  if (what) l.push(note('A model for pictures or video is often several files. With the link to its page, below, Northstar gets all of them and sets it up. A single file is only put in its place.'), what);
-  l.push(note(llm ? 'It ends in .gguf. A copy goes to your computer; the file here stays as it is.' : 'A copy goes to your computer; the file here stays as it is.'), pick1, f, told);
+  l.push(note('Northstar reads the file and puts it where it belongs. A copy goes to your computer; the file here stays as it is.'));
+  if (!llm && !up) l.push(note('A model for pictures or video is often several files. With the link to its page, below, Northstar gets all of them and sets it up.'));
+  l.push(pick1, f, told);
   if (!offline) {
     const url = el('input'), out = el('div', 'offers'), go = button('btn', 'Look', check), line = el('div', 'add-link'); url.type = 'url'; url.placeholder = 'https://huggingface.co/...'; url.spellcheck = false; url.autocomplete = 'off'; url.setAttribute('aria-label', 'Link to the model'); url.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) check(); }; line.append(url, go);
     async function check() {
