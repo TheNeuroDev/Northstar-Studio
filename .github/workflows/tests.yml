@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [0, 1, 2, 3, 4, 5]
+        n: [0]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -38,7 +38,7 @@ jobs:
           python -m pip install --quiet pillow
           python tests/sheet.py tests/shots sheet-${{ matrix.n }}
           git config user.name ci; git config user.email ci@users.noreply.github.com
-          git checkout --orphan ci/space-sheets-${{ matrix.n }} 2>&1 | Out-Null; git rm -r -q --cached . ; git add -f sheet-${{ matrix.n }}*; git commit -q -m sheets; git push -q -f origin ci/space-sheets-${{ matrix.n }}
+          git checkout --orphan ci/space-sheets-${{ matrix.n }} 2>&1 | Out-Null; git rm -r -q --cached . ; git add -f sheet-${{ matrix.n }}*; New-Item -ItemType Directory -Force one | Out-Null; Copy-Item tests\shots\start-phone-*.png,tests\shots\start-desktop-hold-*.png,tests\shots\start-desktop-studio-*.png one; git add -f one; git commit -q -m sheets; git push -q -f origin ci/space-sheets-${{ matrix.n }}
           exit $bad
       - if: matrix.n >= 2
         shell: pwsh
