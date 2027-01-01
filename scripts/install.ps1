@@ -44,6 +44,8 @@ $Utf8 = New-Object Text.UTF8Encoding($false)
 
 # What the person reads: here, and in the window that asked for permission when this runs without one (-Say).
 function Tell($t) { Write-Output $t; if ($Say) { [IO.File]::AppendAllText($Say, "$t`r`n", $Utf8) } }
+# How far it is, for the window that asked for permission: real steps, done of all.
+function Stage([int]$n, $text) { if ($Say) { [IO.File]::AppendAllText($Say, "step $n/4 $text`r`n", $Utf8) } }
 function Leave([int]$code) { if ($Say) { [IO.File]::AppendAllText($Say, "end $code`r`n", $Utf8) }; exit $code }
 # Part names: "clip,code" arrives as one string from Install.cmd, several from PowerShell.
 $With = @($With | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ } | ForEach-Object { $_.ToLower() })
@@ -99,7 +101,7 @@ $haveCore = Test-Path -LiteralPath "$NsDir\gateway.ps1"
 $InstallRoot = $NsDir; $InstallDir = "$NsDir\install"   # the state of the Northstar that is updated, not of this repo folder
 # What to do with each part. 'skipped' (-With none), 'left out' (removed on the page), 'here' (kept), 'install', 'ask' (on the
 # page: a tick brings it), 'later' (from an older version, and setup was never finished here, so nobody has chosen anything
-# yet: used as it is, and brought up to date by the next update. Nothing is downloaded before Next in setup). The setup scripts of voice, music, Clip and 3D CAD run again when an update changed them; Code's
+# yet: a tick on the page like a new one. Nothing is downloaded before Next in setup). The setup scripts of voice, music, Clip and 3D CAD run again when an update changed them; Code's
 # always, because its wall is checked again.
 $done = try { [bool]([IO.File]::ReadAllText("$NsDir\config\northstar.json") | ConvertFrom-Json).setupDone } catch { $false }
 $do = [ordered]@{}
@@ -109,7 +111,7 @@ foreach ($k in $InstallParts.Keys) {
     $do[$k] = if ($With -contains 'none') { 'skipped' }
               elseif ($st -eq 'off' -and $With -notcontains $k) { 'left out' }
               elseif ($k -ne 'code' -and $here -and (($st -eq 'ok' -and [string]$was['by'] -eq (Get-InstallBy $k)) -or (-not $st -and $k -in 'llm', 'image', 'cad'))) { 'here' }
-              elseif ($here -and -not $st -and -not $done -and $k -ne 'code' -and $With -notcontains $k) { 'later' }   # Code: its wall is checked every time
+              elseif ($here -and ($st -eq 'old' -or (-not $st -and -not $done)) -and $k -ne 'code' -and $With -notcontains $k) { 'later' }   # Code: its wall is checked every time
               elseif ($here -or $With -contains $k -or $st -in 'waiting', 'running', 'failed') { 'install' }
               else { 'ask' }
 }
@@ -121,7 +123,7 @@ Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)
 Show 'core' "$(if ($haveCore) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
 foreach ($k in $do.Keys) {
     Show $k $(switch ($do[$k]) { 'skipped' { 'skipped' } 'left out' { 'removed on the page (a tick there brings it back)' } 'here' { 'already here: kept' }
-        'later' { 'already here: kept as it is until setup is finished' }
+        'later' { 'here from before: waits for a tick on the page' }
         'ask' { "waits for a tick on the page ($([math]::Round($InstallSizes[$k][0] / 1e9, 1)) GB)" }
         default { "$(if (Test-InstallPart $k) { 'checked again' } else { 'installed' }) while you use the page" } })
 }
@@ -154,7 +156,7 @@ Start-Transcript -LiteralPath $log | Out-Null
 $t0 = Get-Date
 
 # ---- 1. Core ----
-Step 'core'
+Step 'core'; Stage 0 "Copying its files to $NsDir"
 try {
     # A new Northstar folder is yours, the administrators' and Windows' from the start: at the top of a drive Windows lets
     # every account of this PC change a new folder. (An account without administrator rights needs its own entry anyway.)
@@ -178,12 +180,15 @@ try {
     # Made by an administrator for someone else: that account may change them.
     if (-not $gt -and -not $who.me) { foreach ($d in $NsDir, $p.studio, $p.chats, $p.code) { & icacls.exe $d /grant "*$($who.sid):(OI)(CI)M" /Q | Out-Null; if ($LASTEXITCODE) { throw "could not give $($who.name) the folder $d" } } }
     Copy-Item -LiteralPath "$Repo\northstar-icon.ico" -Destination "$NsDir\northstar.ico" -Force
+    Stage 1 'Looking at which features are here'
     # ---- 2. What is still to be installed. The page shows it from its first moment.
     foreach ($k in $do.Keys) {
         $was = Get-InstallPart $k
         if ($do[$k] -eq 'here') { Set-InstallPart $k 'ok' }
+        elseif ($do[$k] -eq 'later') { Set-InstallPart $k 'old' }
         elseif ($do[$k] -eq 'install' -and -not ($was -and $was['state'] -eq 'running' -and (Test-Installer $(if ($k -eq 'code') { 'code' } else { 'parts' })))) { Set-InstallPart $k 'waiting' }
     }
+    Tell "$(if ($haveCore) { 'Updated' } else { 'Installed' }) in $NsDir"
     Result 'core' 'ok' $(if ($Eng -ne $NsDir) { "$NsDir (= $Eng)" } else { $NsDir })
 } catch { Tell "Northstar could not be put in ${NsDir}: $($_.Exception.Message)"; Stop-Transcript | Out-Null; Tell "log: $log"; Leave 1 }
 
@@ -206,7 +211,7 @@ if ($tsHost -and $do['code'] -eq 'install') {
 }
 
 # ---- 4. Gateway, with its rights: started once ----
-Step 'gateway'
+Step 'gateway'; Stage 2 'Setting up its background task'
 $up = $false
 try {
     $task = 'Northstar Gateway'
@@ -219,6 +224,7 @@ try {
         $pr = if ($who.me) { New-ScheduledTaskPrincipal -UserId $who.name -LogonType S4U -RunLevel Highest } else { New-ScheduledTaskPrincipal -UserId $who.name -LogonType Interactive -RunLevel Limited }
         Register-ScheduledTask $task -Action $a -Trigger $tr -Principal $pr -Settings $set | Out-Null
     }
+    Stage 3 'Starting its server'
     $undo = @(if ($GatewayAsAdmin) { '-Undo' })
     switch (Run-Script "$NsDir\tools\setup-no-admin.ps1" $undo) {
         0 { $up = $true; Result 'gateway' 'ok' "http://127.0.0.1:$Port/, $(if ($GatewayAsAdmin) { 'as administrator (-GatewayAsAdmin)' } else { 'without administrator rights' })" }
@@ -226,6 +232,7 @@ try {
         default { throw "tools\setup-no-admin.ps1 stopped (see above). Read $NsDir\logs\gateway.log" }
     }
 } catch { Result 'gateway' 'FAILED' $_.Exception.Message }
+Stage 4 'Opening it'
 
 # ---- 5. The rest, without a window. The gateway has begun with the parts that need no administrator (gw\install.ps1). ----
 try {
@@ -236,14 +243,12 @@ try {
 } catch { Result 'code' 'FAILED' $_.Exception.Message }
 
 # ---- Summary ----
-$failed = @($Results | Where-Object { $_.state -eq 'FAILED' }); $rest = @($do.Keys | Where-Object { $do[$_] -eq 'install' })
+$failed = @($Results | Where-Object { $_.state -eq 'FAILED' })
 Write-Output ''
 $Results | ForEach-Object { Write-Output ("  {0,-7} {1}{2}" -f $_.state, $_.part, $(if ($_.note) { ": $($_.note)" })) }
 Stop-Transcript | Out-Null
 if ($up) {
     Tell "Northstar is ready after $([int]((Get-Date) - $t0).TotalSeconds) s: http://127.0.0.1:$Port/"
-    if ($rest) { Tell "Still to come, while you use it: $(@($rest | ForEach-Object { $InstallParts[$_] }) -join ', '). The page shows how far it is." }
-    if (@($do.Values) -contains 'ask') { Tell $(if ($haveCore) { 'More features: Manage > Add or remove features, on the page.' } else { 'Tick the features you want in setup, on the page, and press Next. Nothing of them is downloaded before that.' }) }
     if (-not $Yes -and -not $Say -and $who.me) { Start-Process explorer.exe "http://127.0.0.1:$Port/" }   # through Explorer, so the browser doesn't run as admin
 }
 foreach ($x in $failed) { Tell "  $($x.part) did not work: $($x.note)" }

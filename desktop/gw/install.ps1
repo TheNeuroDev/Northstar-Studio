@@ -23,6 +23,8 @@ function Read-Install {
 }
 # waiting | running | failed, or '' when the part is in, left out or was never asked for.
 function Install-Pending($key) { $p = $InstallNow.parts[$key]; if ($p -and $p['state'] -in 'waiting', 'running', 'failed') { return [string]$p['state'] }; return '' }
+# Files of an older Northstar that nobody has asked for since (scripts\install.ps1): the page offers it like one that isn't here.
+function Install-Old($key) { $p = $InstallNow.parts[$key]; return [bool]($p -and $p['state'] -eq 'old') }
 # Code makes a Windows account and locks folders, which only an administrator may. Windows gives this gateway those rights on
 # an administrator's own Northstar (docs\SECURITY.md, Gateway rights); without them only the install line can set Code up.
 function Install-CanRunCode { return [bool]$IsAdmin }

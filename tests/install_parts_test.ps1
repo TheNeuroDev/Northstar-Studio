@@ -54,6 +54,18 @@ try {
     # blocks it. Only python.exe is run from an environment.
     $runs = @(foreach ($f in Get-ChildItem $desk -Recurse -Include *.ps1, *.py) { $n = 0; foreach ($l in [IO.File]::ReadAllLines($f.FullName)) { $n++; if ($l -notmatch '^\s*#' -and $l -notmatch 'Test-Path' -and ($l -match '\.venv\\Scripts\\(?!pythonw?\.exe)[\w-]+\.exe' -or $l -match '(?i)\$uv\b.{0,12}\brun\b')) { "$($f.Name):$n" } } })
     Check "nothing runs a program that was only made on this computer$(if ($runs) { ': ' + ($runs -join ', ') })" (-not $runs.Count)
+    # uv takes any Python it finds on this computer, the Microsoft Store's too, which doesn't start from the task that installs.
+    $py = @(foreach ($f in Get-ChildItem "$desk\tools\setup-*.ps1") { $l = [IO.File]::ReadAllLines($f.FullName); $own = $false; for ($n = 0; $n -lt $l.Count; $n++) { if ($l[$n] -match '^\s*Use-OwnPython ') { $own = $true }; if ($l[$n] -match 'UV_PYTHON' -or (-not $own -and $l[$n] -match '(?i)\bvenv --python|@\(''sync''|\bpip install --python')) { "$($f.Name):$($n + 1)" } } })
+    Check "every feature asks for Northstar's own Python first$(if ($py) { ': ' + ($py -join ', ') })" (-not $py.Count)
+    $venv = "$InstallRoot\x\.venv"; $mine = "$InstallRoot\tools\python\cpython-3.11-windows-x86_64-none"; [void][IO.Directory]::CreateDirectory($mine); [IO.File]::WriteAllText("$mine\python.exe", '')
+    $built = { param($from) [void][IO.Directory]::CreateDirectory("$venv\Scripts"); [IO.File]::WriteAllText("$venv\Scripts\python.exe", ''); [IO.File]::WriteAllText("$venv\pyvenv.cfg", "home = $from`r`nuv = 0.9`r`n"); $env:UV_PYTHON = 'C:\other\python.exe'; Use-OwnPython $venv; Test-Path $venv }
+    Check 'an environment built on the Microsoft Store''s Python, or on one that is gone, is made again' (-not (& $built "$env:LOCALAPPDATA\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0") -and -not (& $built 'C:\Python311') -and -not (& $built "$InstallRoot\tools\python\cpython-3.9") -and -not (& $built 'Q:\old\Engine\tools\python\cpython-3.11-windows-x86_64-none'))
+    Check 'one built on Northstar''s own stays' (& $built $mine)
+    Check 'and uv may use no other' ($env:UV_PYTHON_PREFERENCE -eq 'only-managed' -and $env:UV_PYTHON_INSTALL_DIR -eq "$InstallRoot\tools\python" -and -not $env:UV_PYTHON)
+    Remove-Item "$InstallRoot\x", "$InstallRoot\tools\python" -Recurse -Force
+    $said = try { Invoke-SetupOk 'cmd.exe' '/c echo Traceback most recent call last 1>&2 & echo Unable to create process using C:\x\python.exe 1>&2 & exit 1' $env:TEMP 'the music engine' "$Root\y.log"; '' } catch { "$($_.Exception.Message)" }
+    Check 'a program that fails is told in plain words: which step, and where the details are' ($said -match '^It stopped at this step: the music engine\. ' -and $said -match 'y\.log$' -and $said -notmatch 'Traceback|Unable to create' -and (Get-Content -Raw "$Root\y.log") -match 'Unable to create process'); "    $said"
+    Check 'with the reason, where the program names one' ((Get-SetupWhy 'error: failed to write (os error 112)') -match 'drive is full' -and (Get-SetupWhy 'blocked. (os error 4551)') -match 'Windows blocked' -and (Get-SetupWhy 'Access is denied. (os error 5)') -match 'in use' -and (Get-SetupWhy 'error sending request for url') -match 'internet' -and (Get-SetupWhy 'KeyError: 3') -eq '')
     Check 'whether Smart App Control is on is a plain yes or no' ((Test-SmartAppControl) -is [bool])
     Check 'unknown parts and actions are refused' ((Post 'x' 'add') -eq 400 -and (Post 'llm' 'x') -eq 400 -and (Post '..\..\a' 'add') -eq 400)
     # The sizes the page shows, and the room they need.

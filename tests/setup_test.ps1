@@ -20,7 +20,7 @@ function Update-OcModels {}   # would start mode.ps1
 New-Item -ItemType Directory "$tmp\tools" | Out-Null; Copy-Item "$desk\tools\shortcuts.ps1" "$tmp\tools"; $Port = 1240
 . "$desk\gw\setup.ps1"; . "$desk\tools\install-state.ps1"
 function Get-LinkDirs { @{ desktop = "$tmp\Desktop"; start = "$tmp\Programs" } }; $script:owner = $true; function Test-OwnerHere($req) { $script:owner }
-function Install-Pending($k) { '' }; function Install-CanRunCode { $false }; function Set-InstallPart {}; function Read-Install {}   # gw\install.ps1: nothing is being installed
+$script:old = @(); function Install-Old($k) { $k -in $script:old }; function Install-Pending($k) { '' }; function Install-CanRunCode { $false }; function Set-InstallPart {}; function Read-Install {}   # gw\install.ps1: nothing is being installed
 # What the gateway gives the route: the request body in, the answer out.
 $script:body = @{}; $script:code = 0; $script:answer = $null; $script:work = $null
 function Read-Json($ctx) { return $script:body }
@@ -70,6 +70,7 @@ try {
     function Installed { return @{ voice = $false; music = $false; clip = $false; code = $false } }
     $all = Setup-Checks; $c = @($all | Where-Object { $_.key -eq 'code' })[0]; Check "a wall that didn't hold: setup doesn't call Code installed, and says why" (-not $c.ok -and $c.off -match 'wall failed its test')
     function Installed { return @{ voice = $false; music = $false; clip = $false; code = $true } }; $InstalledCache = @{ wall = '' }
+    $v = { @(Setup-Checks | Where-Object { $_.key -eq 'code' })[0].ok }; $b4 = & $v; $script:old = @('code'); $af = & $v; $script:old = @(); Check 'files of an older Northstar that nobody has asked for count as not added' ($b4 -eq $true -and $af -eq $false); "    $b4, $af"
 
     # northstar.json keeps what it had.
     New-Item -ItemType Directory -Force $cfgDir | Out-Null

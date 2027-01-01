@@ -3,6 +3,7 @@
 # scripts\install.ps1. A part without a file was never asked for.
 #   <key>.json  {state, text, done, total, error, by}
 #     state  waiting | running | ok | failed | off (you left it out, so an update doesn't bring it back)
+#            old (files of an older Northstar that nobody has asked for since: a tick brings it up to date)
 #     text   what is happening now;  done, total  real bytes, 0 = not known, and then the page shows no percentage
 #     by     fingerprint of the setup script that installed it: an update runs it again only when it has changed
 $InstallRoot = Split-Path -Parent $PSScriptRoot
@@ -104,13 +105,33 @@ function Invoke-Setup([string]$exe, [string]$arguments, [string]$cwd, [string]$t
     }
     $all = @(Get-Content -LiteralPath $o -ErrorAction SilentlyContinue) + @(Get-Content -LiteralPath $e -ErrorAction SilentlyContinue)
     Add-Content -LiteralPath $log -Value (@("> $exe $arguments") + @($all | Select-Object -Last 25) + "exit $($p.ExitCode)")
-    $script:SetupSaid = [string]($all | Where-Object { $_ -match '\S' } | Select-Object -Last 1)
+    $script:SetupSaid = [string]($all | Where-Object { $_ -match '\S' } | Select-Object -Last 1); $script:SetupAll = ($all | Select-Object -Last 25) -join "`n"
     Remove-Item -LiteralPath $o, $e -Force -ErrorAction SilentlyContinue
     return $p.ExitCode
 }
-# The same, and it stops with the program's own last words when it fails.
+# What a program's own words come to, for the page. '' = nothing it can name: its words are in the log.
+function Get-SetupWhy([string]$t) {
+    if ($t -match '(?i)os error 112\b|no space left|not enough space|disk is full') { return 'The drive is full. ' }
+    if ($t -match '(?i)os error 4551\b|application control policy') { return 'Windows blocked one of its programs. ' }
+    if ($t -match '(?i)os error (5|32)\b|access is denied|being used by another process') { return 'A file is in use: close what uses it, or restart the computer. ' }
+    if ($t -match '(?i)dns error|timed out|error sending request|connection (was )?(reset|refused|closed|aborted)|failed to (fetch|download)') { return 'The download was cut off: check the internet connection. ' }
+    return ''
+}
+# Every feature runs on a Python of Northstar's own (<Engine>\tools\python), never on one that happens to be on this computer.
+# uv takes the computer's when it finds one, such as the Microsoft Store's. That one is a link in your user folder which doesn't
+# start from the task that installs, and it goes when you remove it, and every feature built on it goes with it.
+# $venv: an environment built on another Python is thrown away here, so the setup script makes it again.
+function Use-OwnPython([string]$venv = '') {
+    $env:UV_PYTHON_INSTALL_DIR = "$InstallRoot\tools\python"; $env:UV_CACHE_DIR = "$InstallRoot\tools\uv-cache"; $env:UV_PYTHON_PREFERENCE = 'only-managed'
+    foreach ($n in 'UV_PYTHON', 'UV_SYSTEM_PYTHON', 'UV_PYTHON_DOWNLOADS', 'VIRTUAL_ENV', 'PYTHONHOME', 'PYTHONPATH') { Remove-Item "env:$n" -ErrorAction SilentlyContinue }
+    if (-not $venv -or -not [IO.File]::Exists("$venv\pyvenv.cfg")) { return }
+    $from = if ([IO.File]::ReadAllText("$venv\pyvenv.cfg") -match '(?m)^home\s*=\s*(.+?)\s*$') { $Matches[1] } else { '' }
+    if ($from -match '\\tools\\python\\([^\\]+)\\?$' -and [IO.File]::Exists("$InstallRoot\tools\python\$($Matches[1])\python.exe") -and [IO.File]::Exists("$from\python.exe")) { return }
+    try { Remove-Item -LiteralPath $venv -Recurse -Force -ErrorAction Stop } catch { throw "Its old files in $venv are in use. Restart the computer, then try again." }
+}
+# The same, and it stops in plain words when it fails.
 function Invoke-SetupOk([string]$exe, [string]$arguments, [string]$cwd, [string]$text, [string]$log, [string]$grow = '') {
-    if (Invoke-Setup $exe $arguments $cwd $text $log $grow) { throw "$text did not finish: $($script:SetupSaid.Trim()) More in $log" }
+    if (Invoke-Setup $exe $arguments $cwd $text $log $grow) { throw "It stopped at this step: $text. $(Get-SetupWhy $script:SetupAll)Try again goes on from there. The details are in $log" }
 }
 # uv keeps a second copy of everything it downloads (about 12 GB of disk with Voice and Music in). A part that is in doesn't need it, and the
 # next one shares next to nothing with it, so it goes. It stays when a part failed: trying again then goes on from there.
