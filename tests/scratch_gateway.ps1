@@ -6,7 +6,7 @@
 # With NORTHSTAR_TEST_DOOR set to a built northstar.exe the copy runs behind the front door, so the same test tests both.
 # With NORTHSTAR_TEST_ENGINES=new on top, the front door runs the engines (none is installed there). NORTHSTAR_TEST_DOWNLOADS=new: it fetches models too.
 # With NORTHSTAR_TEST_DATA=new as well, chats, memory and the gallery's list come from the front door's store.
-$PortsGiven = @{}   # Windows can give the same port twice: then a gateway finds itself at the address of its chat engine, and takes that for a loaded model
+$PortsGiven = @{}   # never the same one twice: a gateway would find itself at the address of one of its engines
 function Free-Port { do { $l = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0); $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop() } while ($PortsGiven[$p]); $PortsGiven[$p] = $true; $p }
 # $swap: more text to replace in gateway.ps1, @{ 'old' = 'new' }. $config: files for its config folder, @{ 'northstar.json' = '{...}' }.
 function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$port = (Free-Port)) {
