@@ -1,5 +1,6 @@
 # The music engine (ACE-Step) keeps a copy of every song and its words in files of its own, which nobody reads once the song is in
 # Studio, and which stay when the song is deleted there. So: a fetched song's copy goes at once, the rest when the engine stops.
+# Also what a Clip job that had to be ended leaves (the other endings: clip_private_test.py).
 #   powershell -File tests\music_leftovers_test.ps1
 # Runs the real functions out of the real scripts on made-up files. No engine is started or stopped.
 $ErrorActionPreference = 'Stop'
@@ -67,5 +68,15 @@ try {
     $other = "$Root/two.mp3"; [IO.File]::WriteAllText($other, 'not a song of the engine')
     Tick-Music (Song "/v1/audio?path=$([Uri]::EscapeDataString($other))")
     Check 'a file anywhere else is never touched' (Test-Path $other)
+
+    # Clip: a job that had to be ended leaves its database behind, still open until then. The gateway removes it once the job is over.
+    . ([scriptblock]::Create((Load 'gw/clip.ps1' 'Clip-DropLeftovers')))
+    function Log($m) { }
+    $ClipDir = "$Root/clip"; $db = "$ClipDir/home/work/records-1/autoclip.db"; $t = @{ id = 'clip_1'; started = Get-Date; proc = @{ HasExited = $false } }
+    New-Item -ItemType Directory -Force (Split-Path -Parent $db) | Out-Null; [IO.File]::WriteAllText($db, 'titles')
+    Clip-DropLeftovers $t
+    Check 'while a Clip job runs, its database stays' (Test-Path $db)
+    $t.proc.HasExited = $true; Clip-DropLeftovers $t
+    Check 'a Clip job that had to be ended keeps no database either' (-not (Test-Path (Split-Path -Parent $db)))
 } finally { Remove-Item -Recurse -Force $Root -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "music_leftovers_test: $fails failed"; exit 1 } else { Write-Host 'music_leftovers_test: all passed'; exit 0 }

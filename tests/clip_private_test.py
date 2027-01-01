@@ -60,7 +60,7 @@ def ingest_file(src, move=False, title=''):
     return Source(id=i, type='upload', path=str(d / src.name), title=title, filename=src.name, duration_s=60)
 """,
     "pipeline/runner.py": """
-import os, time
+import asyncio, os, time
 from .. import paths
 from ..db import store
 from ..db.models import Clip, Export, Transcript, new_id
@@ -77,7 +77,8 @@ class PipelineRunner:
         store.replace_clips(j, clips)
         print('half way', flush=True)
         if end == 'fails': raise RuntimeError('the model stopped')
-        while end == 'waits': time.sleep(0.05)
+        while end == 'waits': await asyncio.sleep(0.05)
+        while end == 'stuck': time.sleep(0.05)
         if end == 'killed': os._exit(9)
         d = paths.root() / 'exports' / j; d.mkdir(parents=True); p = d / export.output_filename(W['title'], '9:16'); p.write_bytes(b'mp4')
         store.create_export(Export(id=new_id(), clip_id=clips[0].id, path=str(p)))
@@ -145,7 +146,7 @@ def job(lib, top, end):
             break
         seen += line
     check(f"{end}: the job wrote its clips down", "half way" in seen)
-    if end == "waits":
+    if end in ("waits", "stuck"):
         check("while it runs the words are in the job's own work folder, not beside it",
               [f for f in says(home) if not f.startswith(("work/", "media/", "status-"))] == [])   # the status file is the gateway's
         Path(f"{status}.cancel").write_text("cancel", encoding="utf-8")
@@ -177,9 +178,12 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         check(f"{end}: it says so", s["status"] == want)
         left = says(home)
         check(f"{end}: no word left{': ' + ', '.join(left) if left else ''}", not left)
-    home, s = job(lib, top, "killed")   # a power cut, or the gateway ends it: the gateway clears these folders, then or at its next start
-    left = [f for f in says(home) if not f.startswith(("work/", "media/", "exports/"))]
-    check(f"killed: what is left lies only in the folders that the gateway clears{': ' + ', '.join(left) if left else ''}", not left)
+    # Stuck inside Whisper when it is cancelled, or ended from outside: Windows deletes no file that is still open, so the gateway
+    # clears these folders once the job is over (gw\clip.ps1 Clip-DropLeftovers, see music_leftovers_test.ps1) and at its start.
+    for end in ("stuck", "killed"):
+        home, s = job(lib, top, end)
+        left = [f for f in says(home) if not f.startswith(("work/", "media/", "exports/"))]
+        check(f"{end}: what is left lies only in the folders that the gateway clears{': ' + ', '.join(left) if left else ''}", not left)
     check("and the settings stay", (home / "config.json").exists())
 
 print(f"clip_private_test: {fails} failed" if fails else "clip_private_test: all passed")
