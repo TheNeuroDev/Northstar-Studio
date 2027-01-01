@@ -16,7 +16,7 @@ fn folder() -> PathBuf {
     let root = std::env::temp_dir().join(format!("ns-door-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
     for d in ["Engine/web", "Engine/config", "Studio/2026-12", "Studio/.trash"] { std::fs::create_dir_all(root.join(d)).unwrap(); }
     let w = root.join("Engine/web");
-    std::fs::write(w.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<link rel=\"stylesheet\" href=\"/base.css\"><a href=\"/files\"></a><script src=\"/gw/ui.js\"></script><script src=\"/core.js\"></script></html>").unwrap();
+    std::fs::write(w.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<link rel=\"stylesheet\" href=\"/base.css\"><a href=\"/files\"></a><script src=\"/gw/ui.js\"></script><script src=\"/core.js\"></script><p id=\"splashText\"></p></html>").unwrap();
     std::fs::write(w.join("base.css"), "body{}".repeat(500)).unwrap();
     std::fs::write(w.join("core.js"), "'use strict';\n").unwrap();
     std::fs::write(w.join("icon-192.png"), "png").unwrap();
@@ -94,6 +94,29 @@ impl Room {
 fn text(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
 fn unzip(b: &[u8]) -> Vec<u8> { let mut o = Vec::new(); flate2::read::GzDecoder::new(b).read_to_end(&mut o).unwrap(); o }
 
+/// A browser sends a small body a moment after the headers. A no must reach it all the same: a connection that is closed on a body nobody
+/// read takes the answer with it on Windows, and the page only hears that Northstar is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_no_arrives_when_the_body_comes_later() {
+    let r = room().await;
+    let mut c = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+    for _ in 0..2 { // the connection is still good for the next one
+        c.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: 2\r\n\r\n", r.port).as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        c.write_all(b"{}").await.unwrap();
+        let (mut got, mut b) = (String::new(), [0u8; 2048]);
+        while !got.ends_with('}') { let n = tokio::time::timeout(Duration::from_secs(5), c.read(&mut b)).await.unwrap().unwrap(); assert!(n > 0, "closed after: {got}"); got += &text(&b[..n]); }
+        assert!(got.starts_with("HTTP/1.1 403"), "{got}");
+    }
+    // One that never sends its body, or a large one, holds nobody up.
+    for n in [2, 5_000_000] {
+        let (t, mut c, mut b) = (Instant::now(), TcpStream::connect(("127.0.0.1", r.port)).await.unwrap(), [0u8; 12]);
+        c.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: {n}\r\n\r\n", r.port).as_bytes()).await.unwrap();
+        c.read_exact(&mut b).await.unwrap();
+        assert!(&b == b"HTTP/1.1 403" && t.elapsed() < Duration::from_secs(4), "{n}: {:?}", t.elapsed());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_page_and_its_files() {
     let mut r = room().await;
@@ -115,6 +138,13 @@ async fn the_page_and_its_files() {
     assert!(!page2.contains(&css) && text(&r.get("/base.css", &[]).await.2) == "a{}");
     assert!(text(&r.get("/manifest.webmanifest", &[]).await.2).contains("Nova Studio"));
     assert_eq!(text(&r.get("/icon-192.png", &[]).await.2), "png");
+    // What is being installed stands under the star from the first picture on, as text and nothing else.
+    assert!(page.contains("<p id=\"splashText\"></p>"));
+    let part = |k: &str, v: &str| { std::fs::create_dir_all(r.root.join("Engine/install")).unwrap(); std::fs::write(r.root.join(format!("Engine/install/{k}.json")), v).unwrap(); };
+    part("llm", r#"{"state":"ok","text":"old"}"#); part("voice", r#"{"state":"waiting"}"#); part("clip", r#"{"state":"running","text":"<b>PyTorch & co","done":1999,"total":4000}"#);
+    assert!(text(&r.get("/", &[]).await.2).contains("<p id=\"splashText\">Installing Clip: &lt;b&gt;PyTorch &amp; co, 49%</p>"));
+    part("clip", r#"{"state":"running","text":"","done":5,"total":0}"#); assert!(text(&r.get("/", &[]).await.2).contains(">Installing Clip</p>"));
+    part("clip", r#"{"state":"ok"}"#); assert!(text(&r.get("/", &[]).await.2).contains("<p id=\"splashText\"></p>"));
     // The settings are asked for once, and again after a change.
     let n = r.seen.load(SeqCst);
     r.get("/", &[]).await;

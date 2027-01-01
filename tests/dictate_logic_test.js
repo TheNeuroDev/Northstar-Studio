@@ -58,7 +58,7 @@ const tap = async (g, w = 5) => { g.btn.onclick(); await tick(w); };
   check(g.input.value === '' && /catch that/.test(g.toasts.join()), 'nothing heard: says so, the box stays as it was');
   g = page({ has: false });
   await tap(g);
-  check(g.btn.dataset.state === 'idle' && /setup-audio/.test(g.toasts.join()), 'no speech server installed: says how to add it');
+  check(g.btn.dataset.state === 'idle' && /Add it in Manage/.test(g.toasts.join()), 'no speech server installed: says how to add it');
   g = page({ speech: 'starting' }); let n = 0; g.P.onRefresh = () => { if (++n === 3) g.P.st = { speech: 'ready' }; };
   await tap(g); await tap(g, 40);
   check(g.input.value === 'hello there', 'a speech server still starting is waited for');

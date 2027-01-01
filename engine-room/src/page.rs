@@ -119,6 +119,9 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
         let accent = ui.pointer("/brand/accent").and_then(Value::as_str).unwrap_or_default();
         if accent.len() == 7 && accent.strip_prefix('#').is_some_and(|c| c.bytes().all(|b| b.is_ascii_hexdigit())) { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-accent style=\"--accent:{accent}\""), 1); } // as setAccent does (core.js)
     } // without them the page asks /gw/ui.js itself
+    if let Some(l) = crate::engines::parts::line(&door.settings.root) { // from the first picture on, before a script has run
+        out = out.replacen("<p id=\"splashText\"></p>", &format!("<p id=\"splashText\">{}</p>", l.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")), 1);
+    }
     let tag = sha256_hex(out.as_bytes());
     let packed = takes(h, &out);
     Some(files::text("text/html; charset=utf-8", Bytes::from(out), packed, tag.get(..16)?, files::ASK_AGAIN, h))

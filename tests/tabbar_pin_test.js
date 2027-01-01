@@ -4,7 +4,7 @@
 // Checks: a normal page leaves the bar alone; when the layout viewport is left short of the screen (iOS after the keyboard)
 // the bar moves down to the screen's bottom; while the page is pulled past its top or bottom (scrollY outside 0..max, where
 // the viewport numbers move with the pull) the bar keeps its place, and it is measured again once the page springs back;
-// a focused field and a zoomed page leave it at 0; the desktop layout is never moved.
+// a focused field and a zoomed page leave it at 0; while the bar itself comes in with the page (space.js) it isn't measured; the desktop layout is never moved.
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'views.js'), 'utf8');
@@ -21,7 +21,7 @@ function page() {
   const on = (t, e, f) => listeners.push([t, e, f]);
   const vv = { get offsetTop() { return W.vvTop; }, get height() { return W.vvH; }, get scale() { return W.scale; }, addEventListener: (e, f) => on('vv', e, f) };
   const shift = () => parseInt(props['--vv-b'] || '0', 10);
-  const rail = { getBoundingClientRect: () => ({ bottom: W.base + shift() }) };
+  const rail = { getBoundingClientRect: () => ({ bottom: W.flying ? W.base * .7 : W.base + shift() }), getAnimations: () => W.flying ? [W.flying] : [] };
   const root = { style: { setProperty: (k, v) => { props[k] = v; } } };
   const sb = {
     $: () => rail, PHONE: '(max-width: 640px)', matchMedia: () => ({ matches: W.phone }),
@@ -37,6 +37,9 @@ function page() {
   return { W, fire, shift };
 }
 
+{ const p = page(); let land; p.W.flying = { finished: { then: f => { land = f; } } }; p.fire('window', 'resize');
+  check(p.shift() === 0, `while the bar comes in with the page it isn't moved (${p.shift()} px)`);
+  p.W.flying = null; land(); p.fire('none', 'none'); check(p.shift() === 0, 'and once it stands it is where it belongs'); }
 { const p = page();
   check(p.shift() === 0, 'a normal page leaves the tab bar where it is');
   p.W.base = 544; p.fire('vv', 'resize');
