@@ -5,7 +5,7 @@
 #[path = "find_language.rs"]
 pub mod language;
 #[path = "find_open.rs"]
-mod open;
+pub mod open;
 #[path = "find_site.rs"]
 mod site;
 #[path = "find_sound.rs"]
@@ -89,6 +89,10 @@ fn no(code: u16, text: impl Into<String>) -> Said { (code, json!({ "error": text
 /// One field of an address' query.
 fn field(query: &str, name: &str) -> String { query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == name).and_then(|(_, v)| files::decode(&v.replace('+', " "))).unwrap_or_default() }
 
+/// A rules file as it lies in the Engine folder, else the one that this program was built with.
+fn rules(root: &Path, name: &str, built: &str) -> Value { read_file(&root.join("gw").join(name)).ok().flatten().and_then(|b| json::read(&b)).map(|v| v.0).filter(Value::is_object).or_else(|| serde_json::from_str(built).ok()).unwrap_or_default() }
+pub fn studio_rules(root: &Path) -> Value { rules(root, "picker-families.json", include_str!("../../../desktop/gw/picker-families.json")) }
+
 impl Finder {
     pub fn new(root: &Path, net: Arc<Net>, room: Room) -> Finder {
         let n = net.clone();
@@ -116,9 +120,8 @@ impl Finder {
     /// Uncensored (true) or Censored: the last choice counts for every kind of model.
     pub fn remember(&self, open: bool) -> Result<(), String> { config::change(&self.root, "northstar.json", |c| { c.insert("openModels".into(), open.into()); Ok(()) }) }
     fn skipped(&self) -> Vec<String> { match self.northstar().get("skipped") { Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).collect(), Some(Value::String(s)) if !s.is_empty() => vec![s.clone()], _ => Vec::new() } }
-    /// A rules file as it lies in the Engine folder, else the one that this program was built with.
-    fn rules(&self, name: &str, built: &str) -> Value { read_file(&self.root.join("gw").join(name)).ok().flatten().and_then(|b| json::read(&b)).map(|v| v.0).filter(Value::is_object).or_else(|| serde_json::from_str(built).ok()).unwrap_or_default() }
-    fn studio(&self) -> Value { self.rules("picker-families.json", include_str!("../../../desktop/gw/picker-families.json")) }
+    fn rules(&self, name: &str, built: &str) -> Value { rules(&self.root, name, built) }
+    fn studio(&self) -> Value { studio_rules(&self.root) }
     fn sound(&self) -> Value { self.rules("picker-audio.json", include_str!("../../../desktop/gw/picker-audio.json")) }
     fn turn(&self, what: &str) -> Turn { match self.busy.lock() { Ok(mut b) => b.entry(what.into()).or_default().clone(), Err(_) => Arc::default() } }
 
@@ -230,7 +233,7 @@ impl Finder {
         let mut parts = Vec::new();
         for f in &p.files {
             if place(&self.root, f.kind, &f.rel).is_none() { return Err((400, format!("This model has a file whose name can't be kept on this computer: {}", f.path.chars().take(120).collect::<String>()))); }
-            parts.push(Part { url: p.place.file(&f.repo, &f.rev, &f.path), kind: f.kind.into(), rel: f.rel.clone(), bytes: Some(f.bytes).filter(|b| *b > 0), sha: f.sha.clone(), ..Part::default() });
+            parts.push(Part { url: p.place.file(&f.repo, &f.rev, &f.path), kind: f.kind.into(), rel: f.rel.clone(), bytes: Some(f.bytes).filter(|b| *b > 0), sha: f.sha.clone(), from: f.repo.clone(), ..Part::default() });
         }
         // A pick brings a skipped feature back: its tab shows again.
         if self.skipped().contains(&p.feature) && let Err(e) = config::change(&self.root, "northstar.json", |c| { if let Some(Value::Array(a)) = c.get_mut("skipped") { a.retain(|s| s.as_str() != Some(&p.feature)); } else { c.shift_remove("skipped"); } Ok(()) }) { log::line(&format!("the skipped features: {e}")); }
@@ -241,7 +244,7 @@ impl Finder {
     fn chat_room(&self) -> Room { (self.rooms)("chat").unwrap_or(Room { card: 0, ram: 0 }) }
     async fn hf(&self, repo: &str) -> Said {
         if !site::is_repo(repo) { return no(400, "repo must look like owner/name."); }
-        match Site::new(Place::HuggingFace, self.get.clone(), tokio::time::Instant::now() + Duration::from_secs(45)).repo(repo).await { Ok(r) => (200, language::listing(repo, &r)), Err(f) => no(502, f.say) }
+        match Site::new(Place::HuggingFace, self.get.clone(), tokio::time::Instant::now() + Duration::from_secs(45)).repo(repo).await { Ok(r) => { let mut v = language::listing(repo, &r); if let Some(o) = v.as_object_mut() { o.insert("open".into(), json!(open::Open::new(&self.studio()).of([r.id.as_str()].into_iter().chain(r.tags.iter().map(String::as_str))))); } (200, v) } Err(f) => no(502, f.say) }
     }
     async fn fit(&self, query: &str) -> Said {
         let use_ = field(query, "use");

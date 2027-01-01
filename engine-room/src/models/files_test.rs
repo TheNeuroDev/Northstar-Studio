@@ -97,3 +97,41 @@ fn the_voices_from_setup_are_listed_and_go_one_by_one() {
     #[cfg(unix)]
     { std::os::unix::fs::symlink(&h.0, h.0.join("audio/voice/models/turbo/away")).unwrap(); assert_eq!(del(json!({ "key": "voice", "dir": "turbo" }), false), 409); }
 }
+/// A small label beside each model: only on what answers or draws, and only where it is known.
+#[test]
+fn the_list_says_censored_or_not_and_what_a_model_takes() {
+    let h = Home::new();
+    for (f, from) in [("Plain.gguf", "Qwen/Plain somebody/Plain-GGUF"), ("Free-abliterated.gguf", ""), ("Nobody knows.gguf", "")] { h.model(f); h.put(&format!("models/{f}.done"), crate::models::mark("", from)); }
+    h.eyes("Plain-mmproj.gguf");
+    for f in ["diffusion_models/c-Q8_0.gguf", "diffusion_models/z-Q8_0.gguf", "text_encoders/t.safetensors", "vae/uncensored.safetensors"] { h.put(&format!("image-models/{f}"), "x"); h.put(&format!("image-models/{f}.done"), crate::models::mark("", "leejet/it")); }
+    h.set("models.json", json!({ "profiles": { "c": { "label": "C", "recipe": "chroma", "models": { "m": "diffusion_models/c-Q8_0.gguf", "t": "text_encoders/t.safetensors" } } } }));
+    let of = |k: &str| seen(&h, k).iter().map(|v| (v["path"].as_str().unwrap().to_string(), v["open"].clone())).collect::<Vec<_>>();
+    assert_eq!(of("llm"), [("Free-abliterated.gguf", json!(true)), ("Nobody knows.gguf", json!(null)), ("Plain-mmproj.gguf", json!(null)), ("Plain.gguf", json!(false))].map(|(a, b)| (a.to_string(), b)));
+    assert_eq!(of("image"), [("diffusion_models/c-Q8_0.gguf", json!(true)), ("diffusion_models/z-Q8_0.gguf", json!(false)), ("text_encoders/t.safetensors", json!(null)), ("vae/uncensored.safetensors", json!(null))].map(|(a, b)| (a.to_string(), b)));
+    // Somebody copied an image model into Chat's folder: it is no model for Chat, and the row says so.
+    h.put("models/Zed.gguf", crate::models::gguf::tests::Made::new("flux", &[]).head());
+    assert_eq!(seen(&h, "llm").iter().map(|v| v["odd"].clone()).collect::<Vec<_>>(), [json!(null), json!(null), json!(null), json!(null), json!("This is an image model.")]);
+    let e = seen(&h, "llm").into_iter().find(|v| v["vision"] == true).unwrap();
+    assert_eq!((&e["images"], &e["sound"]), (&json!(true), &json!(false)));
+}
+#[test]
+fn a_model_in_use_says_its_length_and_what_else_there_is() {
+    let h = Home::new();
+    for f in ["A.gguf", "B.gguf"] { h.model(f); }
+    h.set("chat-model.json", json!({ "gguf": h.at("A.gguf"), "ctx": 65_536 }));
+    let of = |n: &str, card: u64| shown(&h.0, "llm", &Uses::read(&h.0, &crate::models::config::tests::card()), &Shelf::default(), Some(Room { card: card << 30, ram: 32 << 30 })).into_iter().find(|v| v["path"] == n).unwrap()["length"].clone();
+    assert!(of("B.gguf", 12).is_null(), "nobody uses it");
+    let l = of("A.gguf", 12);
+    assert_eq!((&l["now"], &l["chosen"], &l["auto"]), (&json!([{ "role": "Chat", "ctx": 65_536 }]), &json!(false), &json!(65_536)));
+    let runs = |l: &Value| l["choices"].as_array().unwrap().iter().map(|c| (c["ctx"].as_u64().unwrap(), c["runs"].as_str().unwrap().to_string())).collect::<Vec<_>>();
+    assert_eq!(runs(&l).iter().map(|c| c.0).collect::<Vec<_>>(), [8_192, 16_384, 32_768, 65_536, 131_072], "up to what it was made for");
+    assert!(runs(&l)[0].1 == "well" && runs(&l)[4].1 == "slowly", "the long ones don't fit a 12 GB card: {l}");
+    h.set("code-model.json", json!({ "gguf": h.at("A.gguf"), "ctx": 32_768 }));
+    let l = of("A.gguf", 12);
+    assert_eq!((l["now"].as_array().unwrap().len(), runs(&l)[0].0), (2, 16_384), "Code can't work with less");
+    assert_eq!(length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": 16_384 }))).0, 200);
+    let l = of("A.gguf", 12);
+    assert_eq!((&l["chosen"], &l["auto"], &l["now"][1]["ctx"]), (&json!(true), &json!(65_536), &json!(16_384)));
+    assert_eq!((length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": "x" }))).0, length(&h.0, &card(), &a(json!({ "path": "B.gguf", "ctx": 16_384 }))).0, length(&h.0, &card(), &a(json!({ "path": "A.gguf", "ctx": 0 }))).0), (400, 409, 200));
+    assert_eq!((h.get("chat-model.json")["ctx"].clone(), h.get("code-model.json")["ctx"].clone()), (json!(65_536), json!(32_768)));
+}

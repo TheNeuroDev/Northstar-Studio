@@ -8,6 +8,7 @@ export const D = {   // drawings
   trash: '<path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7M10.4 10.5v5.5M13.6 10.5v5.5"/>', pen: '<path d="M4 20l4.5-1 10-10a2.1 2.1 0 00-3-3l-10 10L4 20z"/>', more: '<path d="M9 6l6 6-6 6"/>', plus: '<path d="M12 5v14M5 12h14"/>', get: '<path d="M12 4v11M7.5 11L12 15.5 16.5 11M5 19.5h14"/>', copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 00-2-2h-7a2 2 0 00-2 2v7a2 2 0 002 2h2"/>',
 };
 export const size = b => b == null ? '' : b >= 995e6 ? (b / 1e9).toFixed(b >= 995e7 ? 0 : 1) + ' GB' : b >= 1e6 ? Math.round(b / 1e6) + ' MB' : b > 0 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : '0 KB';   // as Windows counts a download, and as the makers of models do
+export const kilo = n => n % 1024 ? Math.round(n / 1000) + 'K' : n % 1048576 ? n / 1024 + 'K' : n / 1048576 + 'M';   // a length in tokens, as everybody writes it: 32768 is 32K
 export const many = (n, one, more = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 export const dot = (...bits) => bits.filter(Boolean).join(' · ');
 const ms = n => document.documentElement.dataset.motion === 'full' ? n : document.documentElement.dataset.motion === 'calm' ? Math.min(n, 200) : 0;
@@ -69,6 +70,13 @@ export function row({ d, name = '', note = '', side = '', acts = [], cls = '' } 
   const r = el('div', 'mrow ' + cls), t = el('div', 'mrow-t'), b = el('b', null, name), s = el('small', null, note), e = el('span', 'mrow-s', side), a = el('div', 'mrow-a');
   if (d) r.append(icon(d)); t.append(b, s); a.append(...acts); r.append(t, e, a); s.hidden = !note; e.hidden = !side; a.hidden = !acts.length;
   return { row: r, t, name: b, note: s, side: e, acts: a, say(k, text) { words(this[k], text || ''); this[k].hidden = !text; }, press(...l) { a.replaceChildren(...l); a.hidden = !l.length; } };
+}
+// Beside a model's name: small drawings for what it takes besides text, and a quiet label. What isn't known isn't there.
+const TAKES = { image: ['Sees images', '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.7" cy="10" r="1.4"/><path d="M4.5 17l4.7-4 3 2.4 3.6-3.6 4.2 4"/>'], video: ['Watches videos', '<rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.8L21 7.8v8.4l-5.5-3"/>'], sound: ['Hears sound', '<path d="M4.5 10v4M8.3 7.5v9M12 4.5v15M15.7 8v8M19.5 10.5v3"/>'] };
+export function marks(r, takes = {}, open = null) {
+  const l = Object.keys(TAKES).filter(k => takes[k]), sig = l.join() + open; if (r.sig === sig) return; r.sig = sig;
+  if (!r.marks) { r.name.after(r.marks = el('span', 'marks')); r.t.classList.add('named'); }
+  r.marks.replaceChildren(...l.map(k => { const s = el('span', 'takes'); s.append(icon(TAKES[k][1])); s.title = TAKES[k][0]; s.setAttribute('role', 'img'); s.setAttribute('aria-label', s.title); s.dataset.k = k; return s; }), ...(open == null ? [] : [el('span', 'lbl', open ? 'Uncensored' : 'Censored')])); r.marks.hidden = !r.marks.children.length;
 }
 export function toggle(name, note, on, turn) {
   const b = button('switch-row', '', async () => { const to = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', to); b.disabled = true; try { await turn(to); } catch (e) { b.setAttribute('aria-checked', !to); wrong(e); } b.disabled = false; b.focus(); });

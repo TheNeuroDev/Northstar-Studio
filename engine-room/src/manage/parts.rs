@@ -21,7 +21,7 @@ pub struct Feature {
 const MB: u64 = 1_000_000;
 /// In the order of the page.
 pub const ALL: [Feature; 7] = [
-    Feature { key: "llm", name: "Chat", about: "Answers you with a model that runs on your computer. Code and 3D models need it too.", by: ("llama.cpp", "https://github.com/ggml-org/llama.cpp"), get: 795 * MB, keep: 1_500 * MB, dirs: &["llama.cpp", "llama.cpp-vulkan"], shows: "llama-server" },
+    Feature { key: "llm", name: "Chat", about: if MAKES_PARTS { "Answers you with a model that runs on your computer. Code and 3D models need it too." } else { "Answers you with a model that runs on your computer. Code needs it too." }, by: ("llama.cpp", "https://github.com/ggml-org/llama.cpp"), get: 795 * MB, keep: 1_500 * MB, dirs: &["llama.cpp", "llama.cpp-vulkan"], shows: "llama-server" },
     Feature { key: "code", name: "Code", about: "Lets your model write and run code in your projects.", by: ("OpenCode", "https://github.com/anomalyco/opencode"), get: 172 * MB, keep: 300 * MB, dirs: &["tools/opencode"], shows: "opencode" },
     Feature { key: "image", name: "Image and video", about: "Makes, changes and enlarges pictures, and makes short videos.", by: ("stable-diffusion.cpp", "https://github.com/leejet/stable-diffusion.cpp"), get: 983 * MB, keep: 1_300 * MB, dirs: &["sd", "sd-vulkan"], shows: "sd-server" },
     Feature { key: "voice", name: "Voice", about: "Reads text aloud in a voice you give it, and talks with you in Chat.", by: ("Chatterbox", "https://github.com/resemble-ai/chatterbox"), get: 3_708 * MB, keep: 6_700 * MB, dirs: &["audio/voice", "audio/speech", "audio/stt", "audio/tts"], shows: "" },
@@ -29,6 +29,12 @@ pub const ALL: [Feature; 7] = [
     Feature { key: "clip", name: "Clip", about: "Cuts short clips with captions out of a long video.", by: ("AutoClip", "https://github.com/artbyjazi/autoclip"), get: 3_395 * MB, keep: 4_800 * MB, dirs: &["clip"], shows: "" },
     Feature { key: "cad", name: "3D models", about: "Designs parts that you can print.", by: ("CadQuery", "https://github.com/CadQuery/cadquery"), get: 350 * MB, keep: 1_200 * MB, dirs: &["cad"], shows: "" },
 ];
+/// Is making 3D parts offered? Not in the public 1.0 (decided by the owner on 2026-12-31): a part is made by running a small program that the
+/// model writes, and nobody has walled that in well enough for a computer we don't know. Who has it already keeps it, can use it and can remove
+/// it; the 3D viewer, storage and uninstall don't ask here. Set it to true and the feature is back: list, add and words.
+const MAKES_PARTS: bool = false;
+const NO_PARTS: &str = "Making 3D parts is not in this version of Northstar. You can still open and look at 3D files.";
+fn offered(key: &str) -> bool { MAKES_PARTS || key != "cad" }
 fn feature(key: &str) -> Option<&'static Feature> { ALL.iter().find(|f| f.key == key) }
 const CODE_STAYS: &str = "Code made a Windows account for its agent, so it goes only when you uninstall Northstar.";
 const FROM_AFAR: &str = "A feature can only be removed at the computer that runs Northstar.";
@@ -109,7 +115,7 @@ async fn list(door: &Arc<Door>, at_home: bool) -> Value {
             let state = states.iter().find(|s| s.get("key").is_some_and(|k| k == f.key));
             let check = checks.iter().find(|c| c.get("key").is_some_and(|k| k == f.key));
             show(root, card.as_ref(), ram, f, check, state, at_home, d.manage.sizes.part(f.key))
-        }).collect();
+        }).filter(there).collect();
         let busy = states.iter().find(|s| s.get("state").is_some_and(|s| s == "running")).map_or("", |s| json::text(s.get("key")));
         json!({ "parts": parts, "free": platform::space(root).map_or(0, |s| s.1), "busy": busy })
     }).await.unwrap_or_default()
@@ -122,6 +128,8 @@ fn is_in(root: &Path, card: Option<&Card>, f: &Feature, check: Option<&Value>) -
     let exe = |d: &str| root.join(d).join(format!("{}{}", f.shows, std::env::consts::EXE_SUFFIX)).is_file();
     match f.key { "llm" | "image" => f.dirs.first().is_some_and(|d| exe(&format!("{d}{build}"))), "code" => f.dirs.iter().any(|d| exe(d)), "voice" => root.join("audio/voice/.venv").is_dir(), "music" => root.join("audio/ace-step/.venv").is_dir(), k => root.join(k).join(".venv").is_dir() }
 }
+/// One that isn't offered is in the list only as long as it is here, or something is still said about it.
+fn there(part: &Value) -> bool { offered(json::text(part.get("key"))) || json::yes(part.get("in")) || part.get("state").is_some_and(|s| !s.is_null()) }
 #[allow(clippy::too_many_arguments)] // all of it is looked up once for the whole list
 fn show(root: &Path, card: Option<&Card>, ram: u64, f: &Feature, check: Option<&Value>, state: Option<&Value>, at_home: bool, keeps: Option<u64>) -> Value {
     let is = is_in(root, card, f, check) && state.is_none();
@@ -134,7 +142,7 @@ fn show(root: &Path, card: Option<&Card>, ram: u64, f: &Feature, check: Option<&
     let ours = f.dirs.iter().any(|d| root.join(d).is_dir());
     let stays = if !is { "" } else if f.key == "code" { CODE_STAYS } else if !ours { "Its program is not in Northstar's folder, so Northstar leaves it alone." } else if !at_home { FROM_AFAR } else { "" };
     let mut state = state.and_then(Value::as_object).cloned();
-    if let Some(s) = &mut state { s.remove("key"); }
+    if let Some(s) = &mut state { s.remove("key"); if !offered(f.key) { s.insert("again".into(), false.into()); } }
     let line = json::yes(check.and_then(|c| c.get("line")));
     json!({
         "key": f.key, "name": f.name, "about": f.about, "by": { "name": f.by.0, "url": f.by.1 }, "in": is,
@@ -167,6 +175,7 @@ fn suits(card: &Card, ram: u64, key: &str) -> (&'static str, &'static str) {
 
 /* ---- adding ---- */
 async fn add(door: &Arc<Door>, f: &'static Feature, wanted: bool) -> Said {
+    if wanted && !offered(f.key) { return Err(no(409, NO_PARTS)); }
     if door.manage.parts.goes(f.key) { return Err(no(409, format!("{} is just being removed. Wait until that is done.", f.name))); }
     let had = door.manage.parts.going.lock().is_ok_and(|mut g| g.remove(f.key).is_some()); // words about a removal that went wrong: read
     if had { say(door); if !wanted { return Ok(json!({ "ok": true })); } }

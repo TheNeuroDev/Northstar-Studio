@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 /// Files that this computer's own set-up makes. They are no choices of yours.
 const NOT_SETTINGS: [&str; 2] = ["engine-room.json", "agent-sandbox.json"];
 /// The settings that today's Northstar reads, per file. A file that is not in here: all of it is "not known", and kept.
-const MODEL: &str = "name gguf mmproj ctx cpu_moe kv_type extra_args server";
+const MODEL: &str = "name gguf mmproj ctx ctx_auto cpu_moe cpu_moe_auto kv_type extra_args server";
 const KNOWN: [(&str, &str); 14] = [
     ("northstar.json", "openModels publicHost brand startView setupDone skipped engineNote voiceControl bodyMaxMb importMaxMb downloadStallSec downloadAllowLan allowedTailnetUsers allowOtherWindowsUsers allowTailnetFromThisPC ownerOnlySwitches gpu gpuCard tuneMixtures"),
     ("paths.json", "code studio chats data"), ("chat-model.json", MODEL), ("code-model.json", MODEL), ("freefall-model.json", MODEL),
