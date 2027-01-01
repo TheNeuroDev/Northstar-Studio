@@ -679,6 +679,7 @@ function Start-OpenCode {
     $plain = [ordered]@{}
     # Private by default: no model list, update check or free cloud models from opencode.ai.
     $plain['OPENCODE_DISABLE_MODELS_FETCH'] = '1'; $plain['OPENCODE_DISABLE_AUTOUPDATE'] = '1'; $plain['OPENCODE_DISABLE_FREE_MODELS'] = '1'
+    $plain['OPENCODE_LOG_LEVEL'] = 'ERROR'   # its own log: no list of your folders, and least of what a model or an add-on answered
     $plain['OPENCODE_DISABLE_CLAUDE_CODE_SKILLS'] = '1'   # only Northstar's and your skills (above), not ~\.claude's
     if ($OcDirs.data) { $plain['XDG_CONFIG_HOME'] = $OcDirs.config; $plain['XDG_DATA_HOME'] = $OcDirs.data; $plain['XDG_STATE_HOME'] = $OcDirs.state; $plain['XDG_CACHE_HOME'] = $OcDirs.cache }
     if ($how -eq 'direct') {

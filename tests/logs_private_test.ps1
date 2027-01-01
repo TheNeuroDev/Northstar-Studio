@@ -50,6 +50,7 @@ try {
     Prune-Logs; Check 'a job''s log goes after a week, the others stay' ((@(Get-ChildItem $LogDir -Name) | Sort-Object) -join ' ' -eq 'clip-new.log clip-setup.log gateway.log llama-server.log')
     # What the engines are started with, and every place that hands an engine's words on.
     $mode = [IO.File]::ReadAllText((Join-Path $desk 'mode.ps1')); Check 'Music is started without its prompts and lyrics in the log' ($mode -match 'LOGURU_LEVEL=WARNING&& set LOGURU_DIAGNOSE=NO&& `"\$Uv`" run --no-sync acestep-api')
+    Check 'Code''s own log takes errors only' ($mode -match "\`$plain\['OPENCODE_LOG_LEVEL'\] = 'ERROR'")
     $bad = @(Select-String -Path (Join-Path $desk 'gw\*.ps1'), (Join-Path $desk 'gateway.ps1') -Pattern 'Fail-Task \$t .*(Http-Error|\$item\[|\$s\[.error|\$d\[.error|\$tail)' | Where-Object { $_.Line -notmatch 'Error-Kind' }); Check 'no place hands an engine''s words to the log' (-not $bad.Count); $bad | ForEach-Object { "       $($_.Filename):$($_.LineNumber)" }
     $bad = @(Select-String -Path (Join-Path $desk 'gw\*.ps1'), (Join-Path $desk 'gateway.ps1') -Pattern '\bLog ".*PathAndQuery'); Check 'no address with what stands behind its question mark' (-not $bad.Count)
 } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
