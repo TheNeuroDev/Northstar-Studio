@@ -61,6 +61,8 @@ fn remember(door: &Door) {
 fn walk(root: &Path, spots: &[Spot], mut tell: impl FnMut(&Tally)) -> Tally {
     let real: Vec<(PathBuf, &str)> = { let mut l: Vec<(PathBuf, &str)> = Vec::new(); for s in spots { if let Ok(d) = std::fs::canonicalize(&s.dir) && !l.iter().any(|(x, _)| *x == d) { l.push((d, s.kind)); } } l };
     let mut parts: Vec<(PathBuf, &str)> = super::parts::ALL.iter().flat_map(|f| f.dirs.iter().filter_map(|d| Some((std::fs::canonicalize(root.join(d)).ok()?, f.key)))).collect();
+    // What lies in a feature's folder but stays when it goes: the models you picked for it.
+    parts.extend(["audio/voice/models", "audio/ace-step/checkpoints"].iter().filter_map(|d| Some((std::fs::canonicalize(root.join(d)).ok()?, ""))));
     parts.sort_by_key(|p| std::cmp::Reverse(p.0.components().count()));
     let mut t = Tally { at: now(), kinds: KINDS.iter().map(|k| (k.0.to_string(), (0, 0))).collect(), parts: super::parts::ALL.iter().map(|f| (f.key.to_string(), 0)).collect(), ..Tally::default() };
     let mut told = Instant::now();
@@ -76,7 +78,7 @@ fn walk(root: &Path, spots: &[Spot], mut tell: impl FnMut(&Tally)) -> Tally {
             e.0 += b;
             e.1 += 1;
             *t.ours.entry(disk.clone()).or_default() += b;
-            if let Some(k) = here.2 { *t.parts.entry(k.into()).or_default() += b; }
+            if let Some(k) = here.2.filter(|k| !k.is_empty()) { *t.parts.entry(k.into()).or_default() += b; }
             if told.elapsed() > Duration::from_millis(700) { told = Instant::now(); tell(&t); }
         });
     }
@@ -192,7 +194,7 @@ mod tests {
         let of = |k: &str| t.kinds[k].0;
         assert_eq!(["studio", "chats", "code", "models", "image-models", "sound-models", "features", "deleted", "copies", "logs", "northstar"].map(of), [1011, 800, 43, 90_000, 8_000, 3_570, 5_330, 305, 673, 12, 13]);
         assert_eq!(t.kinds["code"].1, 2);
-        assert_eq!((t.parts["voice"], t.parts["clip"], t.parts["llm"], t.parts["music"]), (5_070, 900, 1_500, 0), "a feature with the models in its folders, as they go with it");
+        assert_eq!((t.parts["voice"], t.parts["clip"], t.parts["llm"], t.parts["music"]), (2_070, 900, 1_500, 0), "a feature without the models you picked for it: they stay");
         assert_eq!(t.ours.values().sum::<u64>(), t.kinds.values().map(|k| k.0).sum::<u64>(), "the bar and the list say the same");
         assert_eq!(Tally::read(&json::read(json::write(&t.write()).as_bytes()).unwrap().0).unwrap(), t);
         assert!(Tally::read(&json!({})).is_none() && Tally::read(&json!([])).is_none());
