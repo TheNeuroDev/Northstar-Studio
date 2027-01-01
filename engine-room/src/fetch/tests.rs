@@ -479,7 +479,9 @@ async fn it_tries_again_by_itself_long_after_it_gave_up() {
     r.state(&id, "failed").await;
     w.site.put(PA, Made::of(&body));
     r.until(&id, |d| { r.f.look.notify_one(); d["state"] == "done" }).await;
-    let said: Vec<bool> = std::iter::from_fn(|| r.heard.try_recv().ok()).map(|n| matches!(n, News::Done(_))).collect();
+    // Word of it comes just after the list shows it, so wait for the good news instead of looking once.
+    let mut said = Vec::new();
+    while said.last() != Some(&true) { said.push(matches!(tokio::time::timeout(Duration::from_secs(10), r.heard.recv()).await.unwrap(), Some(News::Done(_)))); }
     assert_eq!(said, [false, true], "the person hears of it once, not every ten minutes");
 }
 /// The page asks for a model in parts file by file, and was closed after the first.
