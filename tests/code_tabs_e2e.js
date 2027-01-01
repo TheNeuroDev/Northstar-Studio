@@ -22,7 +22,7 @@ async function waitBoot(page, label, timeout = 240000) {
 }
 async function run(browser, name, opts) {
   const ctx = await browser.newContext({ ...opts, colorScheme: 'dark', httpCredentials: { username: 'opencode', password: process.env.OCPW || '', origin: WS } });
-  const page = await ctx.newPage(); const errs = [];
+  const page = await require('./arrive')(ctx.newPage()); const errs = [];
   page.on('pageerror', e => errs.push(`pageerror: ${e}`));
   page.on('console', m => { if (m.type() === 'error' && !/favicon|401|ERR_ABORTED|status of 499|CORS policy|ERR_FAILED/.test(m.text())) errs.push(`console: ${m.text()}`); });
   const shot = s => page.screenshot({ path: path.join(OUT, `codetabs-${name}-${s}.png`) });

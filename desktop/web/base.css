@@ -14,34 +14,21 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 img { display: block; max-width: 100%; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
-/* ---------- ambient background: the star field ---------- */
-/* One shared, reusable background: <div class="starfield"></div> in any box (the page's .ambient, the welcome screen).
-   Still stars in two tiled layers, tinted by your color (--rose), with a soft glow of it.
-   Themes can restyle it here; nothing else draws the background. */
-.ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-.starfield { position: absolute; inset: 0; pointer-events: none; overflow: hidden;
-  background: radial-gradient(90% 60% at 80% 0%, color-mix(in srgb, var(--rose) 16%, transparent), transparent 70%),
-    radial-gradient(70% 50% at 0% 100%, color-mix(in srgb, var(--violet) 12%, transparent), transparent 70%), var(--bg); }
-.starfield::before, .starfield::after { content: ''; position: absolute; inset: 0; }
-.starfield::before { background-image: radial-gradient(1px 1px at 231px 238px, rgba(255,255,255,0.53), transparent), radial-gradient(1.2px 1.2px at 97px 94px, rgba(255,255,255,0.52), transparent), radial-gradient(1px 1px at 95px 48px, rgba(255,255,255,0.46), transparent), radial-gradient(1.2px 1.2px at 46px 21px, rgba(255,255,255,0.69), transparent), radial-gradient(1.2px 1.2px at 231px 80px, rgba(255,255,255,0.36), transparent), radial-gradient(1px 1px at 32px 30px, rgba(255,255,255,0.42), transparent), radial-gradient(1px 1px at 123px 15px, rgba(255,255,255,0.46), transparent), radial-gradient(1.2px 1.2px at 100px 119px, rgba(255,255,255,0.45), transparent), radial-gradient(1px 1px at 2px 43px, rgba(255,255,255,0.58), transparent), radial-gradient(1.2px 1.2px at 208px 42px, rgba(255,255,255,0.44), transparent), radial-gradient(1px 1px at 117px 147px, rgba(255,255,255,0.37), transparent), radial-gradient(1px 1px at 55px 205px, rgba(255,255,255,0.65), transparent), radial-gradient(1px 1px at 197px 34px, rgba(255,255,255,0.65), transparent), radial-gradient(1px 1px at 0px 109px, rgba(255,255,255,0.67), transparent); background-size: 260px 260px; opacity: .8; }
-.starfield::after { background-image: radial-gradient(1.8px 1.8px at 26px 240px, rgba(255,255,255,0.94), transparent), radial-gradient(1.4px 1.4px at 203px 214px, rgba(255,255,255,0.8), transparent), radial-gradient(2.2px 2.2px at 101px 398px, rgba(255,255,255,0.69), transparent), radial-gradient(1.8px 1.8px at 44px 159px, rgba(255,255,255,0.61), transparent), radial-gradient(1.4px 1.4px at 209px 388px, rgba(255,255,255,0.65), transparent), radial-gradient(1.4px 1.4px at 361px 51px, rgba(255,255,255,0.62), transparent), radial-gradient(1.4px 1.4px at 408px 249px, rgba(255,255,255,0.84), transparent); background-size: 420px 420px; opacity: .8; }
-/* A slight hue of your color over the stars. */
-.starfield > i { position: absolute; inset: 0; background: color-mix(in srgb, var(--rose) 22%, transparent); mix-blend-mode: soft-light; }
-/* The stars stay still. Now and then a shooting star crosses one spot (sky.js adds it; none with reduced motion). */
-.starfield .shoot { position: absolute; width: 150px; height: 2px; border-radius: 2px; transform-origin: 100% 50%; opacity: 0;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rose) 55%, #fff) 70%, #fff);
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--rose) 80%, #fff)); animation: shoot 1.2s cubic-bezier(.3,.6,.4,1) forwards; }
-@keyframes shoot { 0% { opacity: 0; transform: rotate(var(--a)) translateX(0) scaleX(.3); } 15% { opacity: 1; }
-  70% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(380px) scaleX(1); } }
+/* ---------- background: the space (space.js draws it, index.html places it) ---------- */
+/* Now and then a shooting star crosses one spot (sky.js adds it; none with reduced motion). */
+.shoot { position: absolute; width: 150px; height: 2px; border-radius: 2px; transform-origin: 100% 50%; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rose) 55%, #fff) 70%, #fff); animation: shoot 1.4s cubic-bezier(.3,.6,.4,1) forwards; }
+@keyframes shoot { 0% { opacity: 0; transform: rotate(var(--a)) translateX(0) scaleX(.3); } 15% { opacity: .9; }
+  65% { opacity: .9; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(360px) scaleX(1); } }
+.sky-moves :is(.siderail, .top, .composer, .chat-rail, .wc-card) { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* blurring a moving sky costs more than all the rest (space.js) */
 html.away *, html.away *::before, html.away *::after { animation-play-state: paused !important; }   /* page hidden (archive.js) */
 
-/* The loading screen (#splash). Its look is inside index.html, so it is there before this file is; here is how it ends.
-   main.js ends it once the page shows your data; without it (a script that failed) it ends by itself after 15 seconds. */
-.splash { animation: splash-out .3s 15s forwards; }
-.splash:not(.done) ~ * { animation: splash-show 1ms 15s forwards; }
-.splash.done ~ .shell { animation: fade .3s var(--ease); }
+/* The loading screen (#splash). Its look is inside index.html, so it is there before this file is. main.js and space.js
+   end it once the page has your data. Only where space.js itself didn't come, it ends by itself after 15 seconds. */
+.splash:not(.drawn, .failed) { animation: splash-out .3s 15s forwards; }
+.splash:not(.done, .drawn, .failed) ~ * { animation: splash-show 1ms 15s forwards; }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
-@keyframes splash-show { to { visibility: visible; } }
+@keyframes splash-show { to { visibility: visible; opacity: 1; } }
 
 /* ---------- header ---------- */
 .top.scrolled { border-bottom-color: var(--line); }

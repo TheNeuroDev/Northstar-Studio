@@ -12,6 +12,8 @@ const llmUp = () => !!(S.st && S.reachable && S.st.engine === 'llm' && S.st.read
 const codeUp = () => !!(S.st && S.reachable && S.st.engine === 'code' && S.st.ready && S.st.code && S.st.code_loaded !== false && !switching());
 // OpenCode itself needs no GPU: it can be open (chats, files) while its model isn't loaded.
 const wsUp = () => !!(S.st && S.reachable && (S.st.ws || S.st.code));
+// Chat's engine was left out in setup: Chat and Code offer to add it instead of loading a model.
+const noChatEngine = () => !!(S.st && S.st.installed && S.st.installed.llm === false) && !Install.part('llm');
 const onLlm = st => !!st && (st.engine === 'llm' || st.engine === 'code');
 function viewNeed(v) { return v === 'studio' ? needFor(cfg.mode) : VIEW_NEED[v]; }
 function viewReady(v) {
@@ -24,8 +26,9 @@ function viewReady(v) {
 // name, cost pill, phone pings button, display scale). Phones (PHONE, 640 px and under) always stack, in CSS.
 function fitTop() {
   const top = $('#top'), modes = $('#modes');
-  top.classList.remove('stacked');
+  top.classList.remove('stacked'); top.classList.add('measuring');
   if (modes.offsetParent && !matchMedia(PHONE).matches && modes.scrollWidth > modes.clientWidth + 1) top.classList.add('stacked');
+  top.classList.remove('measuring');
 }
 function setTopH() { fitTop(); document.documentElement.style.setProperty('--top-h', $('#top').offsetHeight + 'px'); }
 { let q = 0; const ro = new ResizeObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; setTopH(); }); }); for (const e of [$('#top'), $('#modes'), $('#top .top-right')]) ro.observe(e); }
@@ -43,6 +46,8 @@ if (window.visualViewport) {
     q = 0;
     const se = document.scrollingElement || root, max = Math.max(0, se.scrollHeight - innerHeight);
     if (scrollY < 0 || scrollY > max + 1) return;
+    const flying = rail.getAnimations ? rail.getAnimations()[0] : null;   // coming in from the star (space.js): measured once it stands
+    if (flying) { flying.finished.then(later, later); return; }
     const typing = document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable="true"]');
     let gap = 0;
     if (matchMedia(PHONE).matches && !typing && vv.scale < 1.01) gap = Math.round(vv.offsetTop + vv.height - (rail.getBoundingClientRect().bottom - shift));
@@ -61,6 +66,7 @@ function applyView(v) {
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
   requestAnimationFrame(setTopH);
+  if (typeof Entrance !== 'undefined') Entrance.look(VIEWS.indexOf(v));   // the sections lie beside each other in the space: you move sideways
   if (v === 'chat') V.data = Chat.show();   // V.data: the view's own list is in (main.js waits for it before the loading screen goes)
   if (v === 'code') { V.data = Code.load(); VoiceControl.tick(); }
   if (v === 'studio') { layoutStage(); window.scrollTo({ top: 0 }); }
@@ -74,7 +80,7 @@ function goView(v, opts = {}) {
   if (V.load && V.load.view !== v) V.load = null;   // the load goes on; the bar follows the open view
   showOffline(v !== 'studio' && !S.reachable && S.downN >= 2);
   renderLoad();
-  if (!S.st || !S.reachable || v === 'studio' || opts.passive || viewReady(v) || switching()) return;
+  if (!S.st || !S.reachable || v === 'studio' || opts.passive || noChatEngine() || viewReady(v) || switching()) return;
   const st = S.st, handoff = onLlm(st) && st.ready && st.same_model && (v === 'chat' || st.code_loaded !== false);
   // By itself only when that stops nothing: Chat <-> Code on the same model (a quick hand-off), or an idle GPU that wasn't
   // freed on purpose. Wait a moment first: quick taps back and forth (seen 2026-12-05: 10 hand-offs in 8 s from one phone) send only the last one.
@@ -95,6 +101,7 @@ function stops(v) {
 // Loads the model Chat or Code needs. Nothing is stopped for it unless force: with the waiting list it takes its turn there, and with
 // today's gateway the page asks first. again: this page still waits for the same press.
 async function startLoad(v, force, again) {
+  if (noChatEngine()) { V.load = null; renderLoad(); return; }
   const n = VIEW_NEED[v], was = again && V.load;
   const L = V.load = { view: v, force, state: (was && was.state) || 'loading', t0: (was && was.t0) || Date.now(), asked: 0, error: null, retryAt: 0, sawSwitch: !!(was && was.sawSwitch) };
   clearInterval(V.loadTimer); V.loadTimer = setInterval(renderLoad, 1000);
@@ -108,7 +115,7 @@ async function startLoad(v, force, again) {
     if (r && r.ready) await refreshStatus();
   } catch (e) {
     const busy = e.status === 409 && ['media-busy', 'mesh-job', 'agent-job'].includes(e.data && e.data.error);
-    if (e.status === 409 && /switching/i.test(e.message)) L.retryAt = Date.now() + 2500;
+    if (e.status === 409 && (/switching/i.test(e.message) || e.data && e.data.error === 'installing')) L.retryAt = Date.now() + 2500;
     else if (busy && lineOn()) { L.state = 'wait'; L.retryAt = Date.now() + 2500; }
     else if (busy) L.state = 'ask';
     else { L.state = 'error'; L.error = e.message; }
@@ -150,7 +157,8 @@ function renderLoad() {
     state = L ? L.state : isSwitchingTo(v) || inLine ? 'loading' : failed ? 'error' : 'idle';
     if (inLine && !switching()) text = `Your question is in line. ${waitsFor(st)}`;
     else if (state === 'loading') {
-      text = `Loading ${model}…` + (queued ? ' Your message goes out when it is ready.' : '');
+      const inst = !switching() && (Install.wait('llm') || (v === 'code' ? Install.wait('code') : ''));   // its engine isn't there yet
+      text = (inst || `Loading ${model}…`) + (queued ? ' Your message goes out when it is ready.' : '');
       const s = switching() ? sw.elapsed : L ? Math.round((Date.now() - L.t0) / 1000) : 0; if (s > 1) secs = s + ' s';
       if (queued) no = ["Don't send", cancelLoad];
     } else if (state === 'wait') {
@@ -162,9 +170,14 @@ function renderLoad() {
     } else if (state === 'error') {
       text = `Couldn't load ${model}. ` + (plainError((L ? L.error : sw.error) || '') || 'The model did not load.');
       go = ['Try again', () => startLoad(v, false)]; if (queued) no = ["Don't send", cancelLoad];
+    } else if (noChatEngine()) {
+      text = v === 'code' ? 'Code needs Chat\'s engine, and it isn\'t added yet.' : 'Chat isn\'t added yet. It runs your model on your computer.';
+      go = ['Add it' + Install.size('llm'), () => Install.act('llm', 'add').then(renderLoad)];
+      if (queued) { Chat.unqueue(); Code.unqueue(); }   // the message stays in its box
     } else {
       const other = st.engine && st.engine !== 'off' && runName(st) !== VIEW_COPY[v].name && !(onLlm(st) && st.same_model) ? ` and stops ${runName(st)}` : '';
-      text = `${model} isn't loaded. Sending a message loads it first${other}.`;
+      const inst = Install.wait('llm') || (v === 'code' ? Install.wait('code') : '');
+      text = inst ? `${inst} A message you send waits for it.` : `${model} isn't loaded. Sending a message loads it first${other}.`;
       go = ['Load now', () => startLoad(v, false)];
       if (queued) { Chat.unqueue(); Code.unqueue(); }   // nothing loads any more: the message stays in its box
     }
