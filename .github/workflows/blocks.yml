@@ -1,0 +1,25 @@
+# Throwaway. Never merged.
+name: What Windows blocks
+on:
+  push:
+    branches: ['ci/what-windows-blocks']
+permissions:
+  contents: read
+jobs:
+  look:
+    name: ${{ matrix.part }} ${{ matrix.mode }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [clip, voice, music, cad, llm, image]
+        mode: [audit]
+        include:
+          - { part: clip, mode: enforce }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File probe.ps1 -Part ${{ matrix.part }} -Mode ${{ matrix.mode }}
