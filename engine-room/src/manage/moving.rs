@@ -67,7 +67,8 @@ impl Choice {
         fn short(s: &str) -> bool { s.chars().count() <= 100 && !s.contains(['\\', '/']) && !s.contains("..") && !s.chars().any(char::is_control) }
         match (v, &self.start) {
             (Value::Bool(_), Value::Bool(_)) => true,
-            (Value::Number(n), Value::Number(_)) => n.as_f64().is_some_and(|n| (0.0..=1e6).contains(&n)),
+            // How much one request may send into the memory (64 MB) is no place for a million.
+            (Value::Number(n), Value::Number(_)) => n.as_f64().is_some_and(|n| (0.0..=if self.name == "bodyMaxMb" { 1024.0 } else { 1e6 }).contains(&n)),
             (Value::String(s), Value::String(_)) => short(s),
             (Value::Array(l), Value::Array(_)) => l.len() <= 50 && l.iter().all(|s| s.as_str().is_some_and(short)),
             (Value::Object(o), Value::Object(s)) => o.iter().all(|(k, v)| s.get(k).is_some_and(|w| match (v, w) { (Value::String(s), Value::String(_)) => short(s), (Value::Bool(_), Value::Bool(_)) => true, _ => false })),

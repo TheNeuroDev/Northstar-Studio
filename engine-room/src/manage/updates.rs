@@ -381,7 +381,7 @@ async fn get_program(door: &Arc<Door>, net: &Net, p: &'static Project, o: &Offer
     let (mut had, mut zips) = (0, Vec::new());
     for (i, f) in o.files.iter().enumerate() { let to = get.join(format!("{}-{i}.zip", p.key)); fetch(door, net, p, f, &to, stop, (had, total)).await?; had += f.bytes; zips.push(to); }
     state(door, p.key, "checking", "Checking it");
-    let new = root.join(l.first().and_then(|x| x.new.clone()).unwrap_or_default());
+    let Some(new) = l.first().and_then(|x| x.new.as_ref()).map(|n| root.join(n)) else { return Err((String::new(), String::new())) }; // it is emptied first: never the Engine folder itself
     let (n, name) = (new.clone(), projects::program(exe));
     blocking(move || {
         let _ = std::fs::remove_dir_all(&n);
@@ -393,7 +393,7 @@ async fn get_program(door: &Arc<Door>, net: &Net, p: &'static Project, o: &Offer
         }
         Ok(())
     }).await.map_err(|t| ("The update can't be unpacked, so nothing was changed.".to_string(), t))?;
-    if let Err(t) = quick(p, &new.join(projects::program(exe))).await { let _ = tokio::fs::remove_dir_all(&new).await; return Err(("This version doesn't start on this computer, so nothing was changed.".into(), t)); }
+    if let Err(t) = quick(p, &new.join(projects::program(exe))).await { let _ = blocking(move || swap::clear(&new).map_err(|e| e.to_string())).await; return Err(("This version doesn't start on this computer, so nothing was changed.".into(), t)); }
     Ok(())
 }
 

@@ -19,12 +19,13 @@ fn a_value_is_what_it_should_be_or_stays_out() {
     no("northstar.json", "startView", json!("x".repeat(101)));
     no("northstar.json", "bodyMaxMb", json!(-1));
     no("northstar.json", "bodyMaxMb", json!("64"));
+    no("northstar.json", "bodyMaxMb", json!(1_000_000));
     no("northstar.json", "brand", json!({ "appName": "A", "script": "x" }));
     no("search.json", "engines", json!(["http://x.test"]));
     no("notify.json", "quiet", json!({ "on": "yes" }));
     no("code-settings.json", "websearch", Value::Null);
     // The switches that open something are not in the list at all.
-    for (f, n) in [("code-settings.json", "bash"), ("code-settings.json", "fence"), ("code-settings.json", "admin"), ("code-settings.json", "webfetch_ask"), ("code-settings.json", "mcp"), ("code-settings.json", "folders"), ("northstar.json", "publicHost"), ("northstar.json", "allowOtherWindowsUsers"), ("northstar.json", "ownerOnlySwitches"), ("northstar.json", "downloadAllowLan"), ("notify.json", "topic"), ("notify.json", "server"), ("search.json", "proxy"), ("search.json", "route")] { assert!(portable().all(|c| c.file != f || c.name != n), "{f} {n}"); }
+    for (f, n) in [("code-settings.json", "bash"), ("code-settings.json", "fence"), ("code-settings.json", "admin"), ("code-settings.json", "webfetch_ask"), ("code-settings.json", "mcp"), ("code-settings.json", "folders"), ("northstar.json", "publicHost"), ("northstar.json", "allowedTailnetUsers"), ("northstar.json", "allowTailnetFromThisPC"), ("paths.json", "data"), ("engine-room.json", "door"), ("login.json", "password"), ("northstar.json", "allowOtherWindowsUsers"), ("northstar.json", "ownerOnlySwitches"), ("northstar.json", "downloadAllowLan"), ("notify.json", "topic"), ("notify.json", "server"), ("search.json", "proxy"), ("search.json", "route")] { assert!(portable().all(|c| c.file != f || c.name != n), "{f} {n}"); }
 }
 #[test]
 fn pictures_go_out_and_come_back() {
