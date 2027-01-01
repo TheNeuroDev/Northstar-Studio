@@ -56,6 +56,8 @@ async fn gateway(l: TcpListener, key: Arc<PathBuf>, seen: Arc<AtomicUsize>, stre
                 let turn = one.lock().await;
                 let send = |kind: &str, b: Vec<u8>| { let mut o = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nETag: \"t\"\r\nContent-Length: {}\r\n\r\n", b.len()).into_bytes(); o.extend(b); o };
                 if path == "/gw/ui.js" { w.write_all(&send("text/javascript", br##"window.NORTHSTAR_UI = {"brand":{"accent":"#a1b2c3","appName":"Nova","shortName":"Nv"},"model":"</script><b>"};"##.to_vec())).await.unwrap(); }
+                else if path == "/gw/page" { w.write_all(&send("text/html", b"<script>1</script>".to_vec())).await.unwrap(); }
+                else if path.starts_with("/gw/code/raw/") { w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: sandbox allow-scripts\r\nContent-Length: 1\r\n\r\nx").await.unwrap(); }
                 else if path == "/gw/big" { if w.write_all(&send("application/json", vec![b' '; BIG])).await.is_err() { return; } }
                 else if path == "/gw/video" { if w.write_all(&send("video/mp4", vec![7; BIG])).await.is_err() { return; } }
                 else if path == "/gw/stream" {
@@ -236,6 +238,39 @@ async fn pictures_and_videos_come_from_the_disk() {
     s.read_exact(&mut b).await.unwrap();
     assert_eq!(&b, b"HTTP/1.1 400");
     assert_eq!(r.seen.load(SeqCst), n);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_runs_only_its_own_scripts_and_a_file_is_never_a_page() {
+    let r = room().await;
+    let rule = |h: &HeaderMap| h.get("content-security-policy").map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+    // The page (A4): its own files and what stands in it, here the settings. Kept by the browser it has the same rule again.
+    let (_, h, b) = r.get("/", &[]).await;
+    let (page, csp) = (text(&b), rule(&h));
+    let hash = |t: &str| { use base64::Engine; use sha2::Digest; format!("'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(t.as_bytes()))) };
+    let inside = page.split("<script>").nth(1).unwrap().split("</script>").next().unwrap();
+    assert!(inside.starts_with("window.NORTHSTAR_UI") && csp.contains(&format!("script-src 'self' {};", hash(inside))) && csp.contains("frame-src 'self' http://127.0.0.1:4097;") && csp.contains("frame-ancestors 'self'") && csp.contains("base-uri 'none'"), "{csp}");
+    let (s, h, _) = r.get("/", &[("if-none-match", h["etag"].to_str().unwrap())]).await;
+    assert_eq!((s.as_u16(), rule(&h)), (304, csp));
+    // With Windows' line endings a browser works the hash out from what it reads, not from what was sent.
+    std::fs::write(r.root.join("Engine/web/index.html"), "<html lang=\"en\">\r\n<script>\r\nlet a;\r\n</script>").unwrap();
+    assert!(rule(&r.get("/", &[]).await.1).contains(&hash("\nlet a;\n")));
+    assert_eq!(rule(&r.get("/gw/status", &[]).await.1), "");
+    assert!(rule(&r.get("/gw/page", &[]).await.1).starts_with("sandbox; default-src 'none'"), "a page of the gateway's or an engine's");
+    assert_eq!(rule(&r.get("/gw/code/raw/demo/index.html", &[]).await.1), "sandbox allow-scripts", "a preview keeps the rule of its own");
+    // Files (A3).
+    let d = r.root.join("Studio/2026-12");
+    for (n, b) in [("page.html", "<script>1</script>"), ("x.xhtml", "<html/>"), ("m.svg", "<svg/>"), ("part.stl", "solid"), ("m.json", "{}"), ("K\u{fc}che.png", "png"), ("s.mp3", "mp3")] { std::fs::write(d.join(n), b).unwrap(); }
+    let link: [(&str, &str); 3] = [("sec-fetch-site", "cross-site"), ("sec-fetch-mode", "navigate"), ("sec-fetch-dest", "document")];
+    for base in ["/gw/file/", "/GW/File/"] { for more in [&[][..], &link[..]] {
+        if base != "/gw/file/" && !more.is_empty() { continue; } // another site may only link to the address as it is
+        for (n, shown) in [("page.html", false), ("x.xhtml", false), ("part.stl", false), ("m.json", false), ("m.svg", true), ("K%C3%BCche.png", true), ("s.mp3", true), ("a%20b.mp4", true)] {
+            let (s, h, _) = r.get(&format!("{base}2026-12/{n}"), more).await;
+            let (kind, csp) = (h["content-type"].to_str().unwrap(), rule(&h));
+            assert!(s == 200 && csp.starts_with("sandbox") && !csp.contains("allow-scripts") && csp.contains("default-src 'none'") && h["x-content-type-options"] == "nosniff", "{n}: {csp}");
+            assert_eq!((kind != "application/octet-stream", h.get("content-disposition").is_none()), (shown, shown), "{n}: {kind}");
+        }
+    } }
 }
 
 #[test]

@@ -173,15 +173,15 @@ function renderEngine() {
   else if (st) {
     const sw = st.switching;
     if (switching() && sw.engine === 'stop') { state = 'switching'; a = 'Unloading'; b = ' model…'; }
-    else if (switching()) { state = 'switching'; a = 'Loading'; b = ' ' + needLabel(sw) + '…'; }
+    else if (switching()) { state = 'switching'; a = 'Loading'; b = ' ' + esc(needLabel(sw)) + '…'; }
     else if (st.engine === 'off') { state = st.llm ? 'llm' : 'idle'; a = st.llm ? 'GPU on Chat' : 'GPU idle'; b = ''; }
     else if ((st.engine === 'llm' || st.engine === 'code') && !st.ready) { state = 'starting'; a = 'Starting'; b = st.engine === 'code' ? ' Code…' : ' Chat…'; }
     else if (st.engine === 'llm' || st.engine === 'code') { state = 'llm'; a = '<b>' + (st.engine === 'code' ? 'Code' : 'Chat') + '</b>'; b = st.engine === 'llm' && st.talk ? ' + voice · ready' : ' · ready'; }
-    else if (!st.ready) { state = 'starting'; a = 'Starting'; b = ' ' + (st.engine === 'image' ? 'images' : ENGINE_LABEL[st.engine]) + '…'; }
+    else if (!st.ready) { state = 'starting'; a = 'Starting'; b = ' ' + esc(st.engine === 'image' ? 'images' : ENGINE_LABEL[st.engine]) + '…'; }
     else {
       state = 'ready';
       const lbl = st.engine === 'image' ? (PROFILE_LABEL[st.profile] || 'Images') : audioName(st.engine);
-      a = '<b>' + lbl + '</b>'; b = ' · ready';
+      a = '<b>' + esc(lbl) + '</b>'; b = ' · ready';
     }
   }
   e.dataset.state = state;
