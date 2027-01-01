@@ -39,7 +39,9 @@ async fn the_features_with_what_the_gateway_knows() {
     // Adding goes on through the gateway's installer, and every open page sees it move.
     m.old.say("POST /gw/install", 200, json!({ "ok": true, "install": { "ready": 2, "parts": [{ "key": "clip", "state": "waiting", "text": "", "done": 0, "total": 0, "again": "page" }] } }));
     let (r, l) = m.hear(async {
+        m.old.say("GET /gw/status", 200, json!({ "install": { "parts": [{ "key": "clip", "state": "waiting", "text": "", "done": 0, "total": 0, "again": "page" }] } })); // the gateway tells both the same
         let r = m.post("parts", json!({ "key": "clip", "do": "add" })).await;
+        tokio::time::sleep(Duration::from_millis(300)).await; // news that changes at once goes out as one
         m.old.say("GET /gw/status", 200, json!({ "install": { "parts": [{ "key": "clip", "state": "failed", "error": "Exception calling \"x\" with \"1\" argument(s)", "again": "page" }] } }));
         tokio::time::sleep(Duration::from_millis(9000)).await; // nobody asks: it is told (told.rs)
         m.old.say("GET /gw/status", 200, json!({ "install": null }));
