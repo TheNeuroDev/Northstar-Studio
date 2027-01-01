@@ -289,14 +289,15 @@ impl Data {
     }
 }
 /// Which step the store is at, without opening it for use. None: there is none, or it can't be read now.
-pub fn store_version(p: &Places) -> Option<usize> { if !p.db().is_file() { return None; } Connection::open_with_flags(p.db(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok().and_then(|c| version(&c).ok()) }
+pub fn store_version(p: &Places) -> Option<usize> { if !p.db().is_file() { return None; } step_of(&p.db(), &key::get(p).ok()?) }
+fn step_of(f: &Path, k: &key::Key) -> Option<usize> { let c = Connection::open_with_flags(f, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?; c.execute_batch(&k.pragma()).ok()?; version(&c).ok() }
 /// After an update that didn't work, while nothing runs: a store that the newer Northstar has changed can't be read by the one before. The copy
 /// that was made right before that change takes its place, and the changed one stays beside it. True: that was needed.
 pub fn put_version_back(p: &Places, v: usize) -> Res<bool> {
     if store_version(p).is_none_or(|now| now <= v) { return Ok(false); }
-    let is = |f: &Path| Connection::open_with_flags(f, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok().and_then(|c| version(&c).ok()) == Some(v);
-    let copy = copies(p)?.into_iter().rev().find(|f| is(f)).ok_or_else(|| Fault("there is no copy of the store from before the update".into()))?;
-    { let c = connect(&p.db())?; c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?; }
+    let k = key::get(p)?;
+    let copy = copies(p)?.into_iter().rev().find(|f| step_of(f, &k) == Some(v)).ok_or_else(|| Fault("there is no copy of the store from before the update".into()))?;
+    { let c = connect(&p.db(), &k)?; c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?; }
     let aside = p.data.join(format!("northstar-newer-{}.db", now()));
     at(&aside, std::fs::rename(p.db(), &aside))?;
     for e in ["db-wal", "db-shm"] { let _ = std::fs::remove_file(p.db().with_extension(e)); }
