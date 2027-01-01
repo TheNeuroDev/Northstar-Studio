@@ -69,7 +69,7 @@ const PARTS = {
   async motion() {
     for (const motion of ['calm', 'off']) await part('motion ' + motion, PHONE, async t => {
       const { p, G, f, ok, until } = t; await ready(t); await wait(500);
-      await p.evaluate(() => { window.moved = new Set(); const box = document.querySelector('#own-manage'), end = performance.now() + 2600, look = () => { for (const a of box.getAnimations({ subtree: true })) { if (a.playState !== 'running' || a.effect.target.closest('.meter') || a.effect.getComputedTiming().duration < 5) continue; for (const k of a.effect.getKeyframes()) for (const n in k) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(n)) moved.add(n); } if (performance.now() < end) requestAnimationFrame(look); }; look(); });
+      await p.evaluate(() => { window.moved = new Set(); const box = document.querySelector('#own-manage'), end = performance.now() + 2600, look = () => { for (const a of box.getAnimations({ subtree: true })) { if (a.playState !== 'running' || a.effect.target.closest('.meter') || a.effect.getComputedTiming().duration < 5) continue; for (const k of a.effect.getKeyframes()) for (const n in k) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(n) && k[n] !== 'none') moved.add(n); } if (performance.now() < end) requestAnimationFrame(look); }; look(); });
       G.down = [D('d_1', 'A made-up model', 'getting', { can: ['stop'] })]; f.say('downloads'); await wait(400); G.m.part('voice', { state: 'failed', error: 'The connection dropped.' }); G.m.updates.found(); await p.locator('#mg-health button').click(); await wait(400); G.down = []; f.say('downloads'); await wait(400); await go(p, 'chat'); await go(p, 'manage'); await wait(1600);
       const l = await p.evaluate(() => [...moved]), wrong = l.filter(n => motion === 'off' || !/^(opacity|color|backgroundColor|borderColor|border\w+Color|outline\w*)$/.test(n)); ok(motion === 'off' ? 'nothing moves' : 'only light and color change', !wrong.length, l); await until('and all of it came', async () => await p.locator('.mg-lines').isVisible() && !(await p.locator('#mg-downloads').isVisible()));
     }, on({ look: { ...HINT, motion } }));
@@ -84,7 +84,7 @@ const PARTS = {
     const BUSY = G => {
       G.m.updates.found(); G.m.updates.set('llm', { state: 'getting', text: 'Fetching it', done: 4e8, total: 795e6 }); G.m.updates.end('code', 'back', { to: '2.6.0', why: 'It didn\'t work here, so the version from before is back.', details: 'made up' }); G.m.updates.v.history.push({ key: 'image', how: 'done', to: 'master-1117', at: Date.now() - 2e8, why: '', details: '' });
       G.down = [D('d_1', 'A model with a rather long name that goes on and on', 'getting', { speed: 3e7, left: 100, files: 3, file: 2, can: ['pause', 'stop'] }), D('d_2', 'Second', 'failed', { why: 'There is not enough free room.', can: ['go-on', 'stop'] }), D('d_3', 'Third', 'done', { have: 4 * GB, use: ['chat'], can: ['clear'] }), D('d_4', 'Fourth', 'stopped', { can: ['clear'] })];
-      G.m.files.llm.push({ path: 'A-model-with-an-extraordinarily-long-name-that-somebody-made-Instruct-v2-Q4_K_M.gguf', bytes: 9 * GB, used: ['Chat'], parts: 1, complete: false, vision: false, runs: 'no', why: 'It needs more memory than there is.' });
+      G.m.files.llm.push({ path: 'A-model-with-an-extraordinarily-long-name-that-somebody-made-Instruct-v2-Q4_K_M.gguf', bytes: 9 * GB, used: ['Chat'], parts: 1, complete: false, vision: false, runs: 'no', why: 'It needs more memory than there is.', label: '', takes: ['pictures', 'audio'] });
       G.m.part('image', { state: 'running', text: 'Picture engine', done: 4e8, total: 16e8 }); G.m.part('voice', { state: 'failed', error: 'The connection dropped three times.' }); G.m.part('music', { state: 'waiting' });
       G.m.storage.counting = true; G.m.health = { ...G.m.health, good: false, lines: [{ is: 'look', text: 'D: has only 12 GB left. A model can take more than that.', more: '' }, { is: 'bad', text: 'The picture engine doesn\'t start.', more: '2026-12-31 image failed: os error 5' }, ...G.m.health.lines.slice(1)] };
       G.remoteGoes('shared'); G.m.move.run('out', 'Adding your gallery', 3 * GB, 14 * GB); G.power.count = 'all';
@@ -98,6 +98,7 @@ const PARTS = {
     }));
   },
 };
+// A label beside a name can be pressed all around it (.lbl::after in manage.css), so that is its size here.
 // (A small button has 2 px more at each side that only a finger meets: .small::after in frame.css. They count as its width.)
 // Nothing sticks out, nothing is cut, no two things to press lie over each other, no list has a stray dot.
 async function tidy({ p, ok }) {
@@ -105,7 +106,8 @@ async function tidy({ p, ok }) {
     const own = document.querySelector('#own-manage'), w = own.getBoundingClientRect(), l = [], see = [...own.querySelectorAll('*')].filter(e => e.checkVisibility({ visibilityProperty: true }) && !e.closest('svg, .sr-only, .rm-qr')), name = e => (e.innerText || e.getAttribute('aria-label') || e.className || e.tagName).slice(0, 40);
     if (own.scrollWidth > own.clientWidth) l.push('scrolls sideways');
     for (const e of see) { const r = e.getBoundingClientRect(); if (r.width && (r.right > w.right + 1 || r.left < w.left - 1)) l.push('sticks out: ' + name(e)); if (e.scrollWidth > e.clientWidth + (e.matches('.small') ? 3 : 1) && e.clientWidth && getComputedStyle(e).display !== 'inline' && !e.matches('input, select, .raw, .meter')) l.push('cut: ' + name(e)); if (!e.children.length && e.matches('b, small, span, p') && /^\s*·|·\s*$|·\s*·/.test(e.textContent)) l.push('stray dot: ' + e.textContent); }
-    const b = see.filter(e => e.matches('button, a, input, select') && !e.matches('.pw-plot input')).map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width); for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) { const [e, a] = b[i], [f, c] = b[j]; if (!e.contains(f) && !f.contains(e) && a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) l.push(`over each other: ${name(e)} / ${name(f)}`); }
+    const all = e => { const r = e.getBoundingClientRect(); if (!e.matches('.lbl')) return r; const a = getComputedStyle(e, '::after'), x = parseFloat(a.left), y = parseFloat(a.top); return new DOMRect(r.x + x, r.y + y, r.width - 2 * x, r.height - 2 * y); };
+    const b = see.filter(e => e.matches('button, a, input, select') && !e.matches('.pw-plot input')).map(e => [e, all(e)]).filter(([, r]) => r.width); for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) { const [e, a] = b[i], [f, c] = b[j]; if (!e.contains(f) && !f.contains(e) && a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) l.push(`over each other: ${name(e)} / ${name(f)}`); }
     if (innerWidth < 641) for (const [e, r] of b) if (!e.matches('.note a, small a') && (r.height < 43.5 || r.width < 43.5)) l.push(`small for a thumb: ${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`);
     return [...new Set(l)];
   }); ok('nothing sticks out, is cut off, too small or over something else', !bad.length, bad);
