@@ -26,7 +26,7 @@ const PARTS = {
       await p.click(`${S} >> text=Open my files`); await until('Open my files asks the computer', () => G.un.opened === 1); ok('nothing was started by any of it', !G.un.asked.length); await shot('uninstall'); await fits(p, ok);
     }, { set: NEW() });
     await part('uninstall, still counting', WIDE, async t => {
-      const { p, G, ok, until } = t; await open(t); ok('the lists are there without sizes', (await items(p, 0)).length === 5 && !/GB|MB/.test((await items(p, 0)).join()), await items(p, 0));
+      const { p, G, ok, until } = t; await open(t); ok('the lists are there without sizes', (await items(p, 0)).length === 6 && !/GB|MB/.test((await items(p, 0)).join()), await items(p, 0));
       G.un.sizes = true; await until('and get them when they are counted', async () => /18 GB/.test((await items(p, 0)).join()));
     }, { set: NEW((G, un) => { un.sizes = false; }) });
   },
@@ -64,7 +64,7 @@ const PARTS = {
   },
   async phone() {
     await part('uninstall, iPhone', PHONE, async t => {
-      const { p, G, ok, shot } = t; await open(t); ok('both lists are there', (await items(p, 0)).length === 5 && (await items(p, 1)).length === 5);
+      const { p, G, ok, shot } = t; await open(t); ok('both lists are there', (await items(p, 0)).length === 6 && (await items(p, 1)).length === 5);
       ok('it says that it only works at the computer', /only do this at the computer/.test(await p.locator(`${S} .un-act`).innerText())); ok('and offers no button, no box and no command', !(await p.locator(`${S} .twice, ${S} [role="checkbox"]`).count()) && !/powershell/i.test(await p.locator(S).innerText()) && !/Open my files/.test(await p.locator(S).innerText()));
       await wait(200); await shot('uninstall-phone'); await fits(p, ok); ok('nothing was asked of the computer', !G.un.asked.length && !G.un.opened);
     }, { set: G => { NEW()(G); G.m.here = false; } });
