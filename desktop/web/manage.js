@@ -26,6 +26,7 @@ export default async function make(box, { go, today }) {
   css.media = 'all'; if (!css.sheet) await Promise.race([new Promise(ok => { css.onload = ok; }), wait(2000)]);
   const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Parts of Manage'); inner.append(index, page);
   const m = { go, today, info: await ask('/api/v1/manage'), parts: [], jump };
+  const shown = () => m.parts.filter(p => p.on && p.title), top = n => n.getBoundingClientRect().top;   // before the sections: one that hides itself while it is made asks for them already
   for (const get of all) for (const s of await get || [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A part of this page didn\'t open. Reload the page to try again.')) }]) {
     const sec = el('section', 'mg-sec'), h = el('h2', null, s.title), body = el('div', 'mg-body'), way = button('', s.title, () => jump(s.id)); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body); way.dataset.k = s.id;
     const p = { ...s, sec, way, on: true, now: null }, end = m.parts.find(p => p.id === 'advanced'); page.insertBefore(sec, end ? end.sec : null); index.insertBefore(way, end ? end.way : null); m.parts.splice(end ? m.parts.indexOf(end) : m.parts.length, 0, p); way.hidden = !s.title;
@@ -39,7 +40,6 @@ export default async function make(box, { go, today }) {
   }
 
   /* ---------------- where you are ---------------- */
-  const shown = () => m.parts.filter(p => p.on && p.title), top = n => n.getBoundingClientRect().top;
   function mark() {
     const l = shown(), y = top(box) + 96, end = box.scrollTop && box.scrollTop + box.clientHeight >= box.scrollHeight - 4, k = ((end ? l.at(-1) : l.filter(p => top(p.sec) <= y).at(-1)) || l[0] || {}).id;
     for (const p of m.parts) if (p.id === k) p.way.setAttribute('aria-current', 'true'); else p.way.removeAttribute('aria-current');
