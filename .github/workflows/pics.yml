@@ -16,10 +16,17 @@ jobs:
       - run: |
           mkdir -p /tmp/k "$PWD/shots"; (cd /tmp/k; npm init -y >/dev/null; npm i playwright playwright-core; npx playwright install --with-deps chromium 2>&1 | tail -3)
           NODE_PATH=/tmp/k/node_modules SHOTS=shots node tests/setup_e2e.js > out.txt 2>&1 || true; grep -v '^ok' out.txt; tail -3 out.txt; ls shots | wc -l
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shots
-          path: shots
+      - run: |
+          pip install -q pillow
+          python3 - <<'P'
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob('shots/*.png')):
+              n = os.path.basename(f)
+              if not any(k in n for k in ('icons', 'activity', 'sac', 'skip', 'pc')): continue
+              i = Image.open(f).convert('RGB'); i.thumbnail((1000, 1400)); b = io.BytesIO(); i.save(b, 'JPEG', quality=70); t = base64.b64encode(b.getvalue()).decode()
+              for k in range(0, len(t), 8000): print('IMG', n, t[k:k + 8000])
+          P
   terminal:
     runs-on: windows-2025
     timeout-minutes: 10
@@ -41,7 +48,7 @@ jobs:
             Start-Sleep -Milliseconds 300
           }
           "closed after $($t.Elapsed.TotalSeconds) s, $n pictures"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: terminal
-          path: shots
+      - shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing; $last = ''
+          Get-ChildItem shots\*.png | ForEach-Object { $i = [Drawing.Image]::FromFile($_.FullName); $m = New-Object IO.MemoryStream; $i.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); $t = [Convert]::ToBase64String($m.ToArray()); if ($t -ne $last) { for ($k = 0; $k -lt $t.Length; $k += 8000) { "IMG $($_.Name) " + $t.Substring($k, [Math]::Min(8000, $t.Length - $k)) } }; $last = $t }
