@@ -33,7 +33,7 @@ const PARTS = {
   },
   async here() {
     for (const [name, dev] of SETS) await part('this Northstar, ' + name, dev, async ({ p, G, ok, until, shot, text }) => {
-      const H = '#mg-here ', health = () => text(H + '#mg-health'); await until('all is well, in one line', async () => /Everything is fine/.test(await health())); ok('which one it is', /1\.0\.0-test/.test(await text(H)) && /TEST-PC/.test(await text(H)) && /abc1234/.test(await text(H)));
+      const H = '#mg-here ', health = () => text(H + '#mg-health'); await until('all is well, in one line', async () => /^Good$/m.test(await health())); ok('which one it is', /1\.0\.0-test/.test(await text(H)) && /TEST-PC/.test(await text(H)) && /abc1234/.test(await text(H)));
       const more = p.locator(H + '#mg-health button'); await more.click(); await until('what was looked at is behind a press', async () => /enough room/.test(await text(H + '.mg-lines')) && await more.getAttribute('aria-expanded') === 'true'); await shot(`here-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
       await more.click(); await more.click(); await wait(500); ok('three quick presses end open', await p.locator(H + '.mg-lines').isVisible() && await p.locator(H + '.mg-lines').evaluate(l => l.offsetHeight > 80)); await more.click(); await until('and it closes', async () => !(await p.locator(H + '.mg-lines').count()));
       // Something is wrong: said in one line, the raw words only in the details.
