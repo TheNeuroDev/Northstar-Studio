@@ -90,7 +90,7 @@ try {
     Start-Switch 'llm' $null; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' })
     $mine = { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Root) }) }
     T 'an engine runs' ((& $mine).Count -gt 0)
-    Stop-Process -Id $p.Id -Force; T 'and ends with the program, however that ends' (Until { -not (& $mine).Count } 10) ((& $mine).Path -join ', ')
+    Stop-Process -Id $p.Id -Force; T 'and ends with the program, however that ends' (Until { -not (& $mine).Count -and -not (Get-StandIns $dir).Count } 10) ((Get-StandIns $dir) -join '; ')
 } finally {
     if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
     if ($bad) { Get-Content "$Root\logs\front-door.log" -Tail 40 -ErrorAction SilentlyContinue }
