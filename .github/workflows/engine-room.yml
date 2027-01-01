@@ -52,6 +52,7 @@ jobs:
         run: cargo test --locked --no-fail-fast -- --show-output   # one failed test hides no other
 
       - name: Build
+        if: ${{ !cancelled() }}   # the tests below need it, also when one above has failed
         shell: bash
         run: |
           cargo build --locked --release
@@ -69,7 +70,7 @@ jobs:
 
       # Real accounts and a real Windows service: what a pretend caller can't show.
       - name: Who may come in
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
 
