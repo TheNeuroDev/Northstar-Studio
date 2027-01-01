@@ -22,7 +22,7 @@ function page(S) {
   S.delay = 0;
   w.fetch = async (url, o = {}) => {
     const held = S.delay; if (!held) asked++; try { await wait(held); } finally { if (!held) asked--; }
-    const u = new URL(url, 'http://x'), a = S.answer(o.method || 'GET', u.pathname, u.searchParams, o.body ? JSON.parse(o.body) : null) || [404, null];
+    const u = new URL(url, 'http://x'), a = S.answer(o.method || 'GET', u.pathname, u.searchParams, typeof o.body === 'string' ? JSON.parse(o.body) : o.body || null) || [404, null];
     const text = JSON.stringify(a[1]);
     return { ok: a[0] < 300, status: a[0], json: async () => JSON.parse(text) };
   };
@@ -35,7 +35,7 @@ function page(S) {
     close() { this.readyState = 2; }
   };
   S.tell = (k, v) => { for (const s of S.streams) s.say(k, v); };
-  w.eval(read('core.js').replace(/^'use strict';/m, '') + '\nvar Setup = { open() {} }, goView = () => {};\n' + ['rank.js', 'fit.js', 'picker.js'].map(read).join('\n').replaceAll('8000', '300').replaceAll('8100', '350')
+  w.eval(read('core.js').replace(/^'use strict';/m, '') + '\nvar Setup = { open() {} }, goView = () => {};\n' + ['install.js', 'rank.js', 'fit.js', 'picker.js'].map(read).join('\n').replaceAll('8000', '300').replaceAll('8100', '350')
     + '\n' + read('models.js').replace('QUIET = 45000', 'QUIET = 400').replace('4000)', '250)').replace('3000);', '60);') + '\nObject.assign(window, { Fit, Picker, Models, Suggest, Rank, UI });');
   const $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
   const mount = kind => { const d = w.document.createElement('div'); w.document.body.append(d); (kind === 'chat' ? w.Fit.mount(d, { use: 'chat,code', simple: true }) : w.Picker.mount(d, { feature: kind })); return d; };
@@ -106,6 +106,37 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   // nothing is recommended for Chat
   S.models = S.models.map(m => ({ ...m, runs: 'no', contexts: undefined })); const none = P.mount('chat'); await tick(40);
   ok(names(none) === 'Closest fit · Example-4B' && t(none.querySelector('.fit-tag')) === 'Not recommended' && P.btn(none, 'Try anyway'), `Chat: nothing recommended: the one that asks the least, labelled as it is (${names(none)})`);
+
+  /* ---- a tag for each of three, and icons for what a model takes in ---- */
+  S = make(); P = page(S);
+  const mark = (m, tag, tag_text, tag_why) => Object.assign(m, { tag, tag_text, tag_why });
+  for (const m of S.models) m.takes = m.caps.includes('vision') ? ['pictures', 'audio', 'constructor'] : [];
+  mark(S.models[0], 'large', 'Large, but slow', 'Better at hard questions, but its answers come slower.'); mark(S.models[1], 'recommended', 'Recommended', 'The best answers that still come quickly on this computer.'); mark(S.models[2], 'small', 'Small, but fast', 'Answers sooner.');
+  mark(S.models[4], 'recommended', 'Recommended', '<i>x</i>');
+  mark(S.picks.image[1], 'recommended', 'Recommended', 'The best mix of detail and speed on this computer.'); S.picks.edit[0].takes = ['pictures'];
+  const tb = P.mount('chat'), ti = P.mount('image'), te = P.mount('edit'); await tick(60);
+  ok(names(tb) === 'Recommended · Example-9B|Small, but fast · Example-4B|Large, but slow · Example-27B', `Chat: each of the three has a tag of its own, the recommended one first (${names(tb)})`);
+  ok(/^The best answers that still come quickly on this computer\. \S/.test(t(tb.querySelector('.fit-reason'))), 'with a line why, and what it is for');
+  const ic = all(tb, '.fit-takes i');
+  ok(ic.length === 2 && ic.map(i => i.getAttribute('aria-label')).join('|') === 'Can look at pictures|Can listen' && ic.every(i => i.getAttribute('role') === 'img' && i.title && i.querySelector('svg')) && !/can see images/.test(t(tb)), 'what a model takes in is an icon beside the name that says what it means, not words in the name');
+  ok(all(ti, '.pk-row > .md-t > b').map(t)[0] === 'Recommended · Example Turbo Q4_K_M' && /^The best mix/.test(t(ti.querySelector('.fit-reason'))) && !ti.querySelector('.fit-takes') && te.querySelectorAll('.fit-takes i').length === 1, 'Studio the same');
+  sw(tb)[1].click(); await tick(20);
+  ok(names(tb) === 'Recommended · Example-9B Uncensored' && !tb.querySelector('.fit-reason i'), 'the uncensored half has its own; what the server says is text');
+
+  /* ---- your own file goes where it belongs ---- */
+  const posts = []; P.w.XMLHttpRequest = class { constructor() { this.upload = {}; } open(m, u) { this.u = new URL(u, 'http://x'); } send(f) { posts.push([Object.fromEntries(this.u.searchParams), f.name]); this.status = 200; this.responseText = JSON.stringify({ ok: true, name: 'a picture model' }); this.onloadend(); } };
+  const bring = async (name, said) => {
+    const f = new P.w.File(['x'.repeat(3000000)], name), looks = []; posts.length = 0; P.$('#toasts').replaceChildren();
+    const was = S.answer; S.answer = (m, p, q, b) => p === '/gw/models/look' ? (looks.push([q.get('name'), q.get('size'), b.size]), said[looks.length - 1]) : was(m, p, q, b);
+    Object.defineProperty(P.$('#mdFile'), 'files', { value: [f], configurable: true }); P.$('#mdFile').onchange(); await tick(60); S.answer = was; return looks;
+  };
+  let lk = await bring('p.safetensors', [[200, { more: 2000000 }], [200, { ok: true, what: 'picture', name: 'a picture model', kind: 'image', folder: 'diffusion_models' }]]);
+  ok(lk.length === 2 && lk[0][2] === 1 << 20 && lk[1][2] === 2000000 && lk[0][1] === '3000000', `only its beginning is looked at first, and as much more as is asked for (${JSON.stringify(lk)})`);
+  ok(posts.length === 1 && posts[0][0].kind === 'image' && posts[0][0].folder === 'diffusion_models' && /p\.safetensors added\. It is a picture model\./.test(t(P.$('#toasts'))), 'it goes where it belongs, whatever was chosen above, and says what it is');
+  await bring('lora.safetensors', [[200, { ok: false, what: 'addon', error: 'This is a small add-on. Northstar can\'t use it.' }]]);
+  ok(!posts.length && /can't use it/.test(t(P.$('#toasts'))), 'one that Northstar can\'t use is not sent at all, and it says why');
+  await bring('odd.pth', [[200, { ok: false, ask: true, error: 'x' }]]); ok(posts.length === 1 && posts[0][0].kind === 'llm', 'when nobody can tell, the choice above counts');
+  await bring('old.gguf', [[404, null]]); ok(posts.length === 1 && posts[0][0].kind === 'llm', 'with an older server too');
 
   /* ---- the downloads, live ---- */
   S = make(); S.downloads = DOWNLOADS(); P = page(S); P.w.Models.open(); await tick(60);

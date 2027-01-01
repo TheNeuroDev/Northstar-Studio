@@ -58,6 +58,11 @@ fn a_thousand_chats_and_everything_else_come_over_and_are_the_same() {
     let (text, ok) = import::run(h.places(), true).unwrap();
     assert!(ok, "{text}");
     assert!(!h.0.join("Data").exists() && old(&h) == before && std::fs::read_dir(&h.0).unwrap().count() == 3, "a trial leaves nothing behind");
+    // One that was ended in the middle left its folder. The next trial clears it, but no newer one and nothing of anybody else.
+    let left = ["Northstar-trial-1700000000000".to_string(), format!("Northstar-trial-{}", now() - 60_000), "Northstar-trial-mine".to_string(), "Northstar-trial-2".to_string(), "Northstar-trial-1600000000000".to_string()];
+    for f in &left { std::fs::create_dir_all(h.0.join(f).join("backups")).unwrap(); if !f.ends_with("1600000000000") { h.write(&format!("{f}/in-use"), ""); } }
+    import::run(h.places(), true).unwrap();
+    assert_eq!(left.each_ref().map(|f| h.0.join(f).exists()), [false, true, true, true, true]);
     // The move.
     let t = std::time::Instant::now();
     let (text, ok) = import::run(h.places(), false).unwrap();
@@ -224,17 +229,24 @@ fn the_comparison_sees_every_kind_of_difference() {
     sees("UPDATE settings SET value = 'false' WHERE name = 'myOwn'", "UPDATE settings SET value = 'true' WHERE name = 'myOwn'", "the setting myOwn in northstar.json");
     sees("UPDATE settings SET value = 'true' WHERE file = 'memory' AND name = 'auto'", "UPDATE settings SET value = 'false' WHERE file = 'memory' AND name = 'auto'", "the setting auto in memory.json");
     sees("UPDATE settings SET value = '{}' WHERE file = 'memory' AND name = 'later'", "UPDATE settings SET value = '{\"x\":1}' WHERE file = 'memory' AND name = 'later'", "the setting later in memory.json");
-    // One letter of a picture in the store.
+    // One letter of a picture in the store: the disk changed it, and the old file still has it as it was. It comes back from there.
     let p = pictures(&h).remove(0);
     let was = std::fs::read(&p).unwrap();
     let mut b = was.clone();
     b[100] ^= 1;
     std::fs::write(&p, &b).unwrap();
+    assert!(d.compare().unwrap().1.is_empty() && std::fs::read(p.with_extension("damaged")).unwrap() == b && std::fs::read(&p).unwrap().len() == b.len());
+    // Another picture in its place, sealed as it should be.
+    let name = p.strip_prefix(h.0.join("Data")).unwrap().to_str().unwrap().replace('\\', "/");
+    let content = d.read_sealed(&name).unwrap().unwrap();
+    let mut b = content.clone();
+    b[100] ^= 1;
+    d.write_sealed(&name, &b).unwrap();
     assert!(d.compare().unwrap().1.iter().any(|l| l.starts_with("chat c_made")));
     std::fs::write(&p, &was).unwrap();
     // A picture that is gone from the store comes back from the old file. If that can't be written, nothing is called the same.
     std::fs::remove_file(&p).unwrap();
-    assert!(d.compare().unwrap().1.is_empty() && std::fs::read(&p).unwrap() == was);
+    assert!(d.compare().unwrap().1.is_empty() && d.read_sealed(&name).unwrap().unwrap() == content);
     std::fs::remove_file(&p).unwrap();
     std::fs::create_dir_all(p.join("in the way")).unwrap();
     assert!(d.compare().is_err());

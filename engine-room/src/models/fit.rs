@@ -170,14 +170,6 @@ pub fn contexts(room: Room, h: &Head, eyes: u64) -> Vec<Context> {
     if let Some(c) = l.get_mut(best) { c.best = true; }
     l
 }
-/// Every length that a person can choose for a model that is here, from `least` to what it was made for, each with how it runs. The short names
-/// above are for a suggestion; who chooses himself may also take one that is too long for this computer, and is told so.
-pub fn lengths(room: Room, h: &Head, eyes: u64, kept: Kept, least: u64) -> Vec<(u64, Fits)> {
-    let most = if h.ctx == 0 { 131_072 } else { h.ctx };
-    let mut l: Vec<u64> = (13..=20).map(|n| 1 << n).filter(|n| (least..=most).contains(n)).collect();
-    if l.last() != Some(&most) { l.push(most); }
-    l.into_iter().map(|n| (n, chat(room, h, eyes, Way { kept, ..Way::usual(n) }))).collect()
-}
 /// The label of a language model with this context.
 pub fn chat(room: Room, h: &Head, eyes: u64, w: Way) -> Fits {
     let look = if eyes > 0 { eyes + EYES } else { 0 };

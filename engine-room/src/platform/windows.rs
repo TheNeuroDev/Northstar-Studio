@@ -8,7 +8,7 @@ use windows::{
         Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
-        Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser},
+        Security::{Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::ConvertSidToStringSidW, PSID, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser},
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumePathNameW},
         System::{
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
@@ -70,6 +70,15 @@ fn pid_of(e: Ends) -> Result<Option<u32>, ()> {
     }
 }
 /// The account a process runs as, as Windows writes it (S-1-5-...). None: this program may not read it.
+unsafe fn sid_text(sid: PSID) -> Option<String> {
+    unsafe {
+        let mut text = PWSTR::null();
+        ConvertSidToStringSidW(sid, &mut text).ok()?;
+        let s = text.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+        s
+    }
+}
 fn user_of(process: HANDLE) -> Option<String> {
     unsafe {
         let mut token = HANDLE::default();
@@ -79,11 +88,7 @@ fn user_of(process: HANDLE) -> Option<String> {
         let mut len = 0;
         GetTokenInformation(token.0, TokenUser, Some(buf.as_mut_ptr().cast()), size_of_val(&buf) as u32, &mut len).ok()?;
         let user = &*buf.as_ptr().cast::<TOKEN_USER>();
-        let mut text = PWSTR::null();
-        ConvertSidToStringSidW(user.User.Sid, &mut text).ok()?;
-        let s = text.to_string().ok();
-        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
-        s
+        sid_text(user.User.Sid)
     }
 }
 /// The process of a Windows service. Any account may ask.
@@ -160,6 +165,24 @@ pub fn trace(e: Ends) -> Trace {
     // A tunnel that the SSH service itself carries. (Mostly its part for the signed-in user does, and that has the user's account.)
     if id.as_deref() == Some("S-1-5-18") && belongs_to(pid, w!("sshd"), &all) { return Trace::Ssh; }
     match id { Some(id) => Trace::User { id, program }, None => Trace::Unreadable { program } }
+}
+/// The times that this account signed in to Windows and is still signed in, each with a number of its own. A task that starts without a
+/// sign-in is not among them.
+pub fn sign_ins() -> Vec<i64> {
+    let Some(me) = own_user() else { return Vec::new() };
+    let (mut n, mut l, mut out) = (0u32, std::ptr::null_mut(), Vec::new());
+    unsafe {
+        if LsaEnumerateLogonSessions(&mut n, &mut l).is_err() { return out; }
+        for i in 0..n as usize {
+            let mut d = std::ptr::null_mut();
+            if LsaGetLogonSessionData(l.add(i), &mut d).is_err() || d.is_null() { continue; }
+            let at_the_computer = [Kind::Interactive, Kind::RemoteInteractive, Kind::CachedInteractive, Kind::CachedRemoteInteractive, Kind::Unlock, Kind::CachedUnlock].iter().any(|k| k.0 as u32 == (*d).LogonType);
+            if at_the_computer && !(*d).Sid.is_invalid() && sid_text((*d).Sid).as_deref() == Some(&me) { out.push(i64::from((*d).LogonId.HighPart) << 32 | i64::from((*d).LogonId.LowPart)); }
+            let _ = LsaFreeReturnBuffer(d.cast());
+        }
+        let _ = LsaFreeReturnBuffer(l.cast());
+    }
+    out
 }
 pub fn own_user() -> Option<String> { user_of(unsafe { GetCurrentProcess() }) }
 /// Has this program an administrator's rights?

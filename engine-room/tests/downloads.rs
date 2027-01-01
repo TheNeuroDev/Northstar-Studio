@@ -149,13 +149,6 @@ async fn a_model_in_parts_becomes_chats_once_all_of_it_is_here() {
     let row = l["llm"]["files"].as_array().unwrap().iter().find(|f| f["path"] == "Big-00001-of-00002.gguf").cloned().unwrap();
     assert_eq!((&row["used"], &row["parts"], &row["complete"]), (&json!(["Chat"]), &json!(2), &json!(true)));
     assert_eq!((&l["downloads"][0]["status"], &l["downloads"][0]["progress"], &l["hf_token"]), (&json!("done"), &json!(100.0), &json!(false)));
-    // Another length for it, and the way back. The gateway hears of it: it writes the length into Code's own settings.
-    let ctx = || serde_json::from_slice::<Value>(&m.file("config/chat-model.json").unwrap()).unwrap()["ctx"].clone();
-    let told = || m.heard.lock().unwrap().iter().filter(|h| h.starts_with("/gw/inside/models")).count();
-    let before = told();
-    assert_eq!((m.post("/api/v1/models/length", json!({ "path": "Big-00001-of-00002.gguf", "ctx": 16384 })).await.0, ctx(), told()), (200, json!(16384), before + 1));
-    assert_eq!((m.post("/api/v1/models/length", json!({ "path": "Big-00001-of-00002.gguf", "ctx": 0 })).await.0, ctx()), (200, json!(65536)));
-    assert_eq!(m.post("/api/v1/models/length", json!({ "path": "../config/chat-model.json", "ctx": 16384 })).await.0, 409);
     assert!(l["free"].as_u64() > Some(0) && l["storage"].as_array().unwrap().len() == 5 && l["storage"][3]["files"].as_u64() > Some(5), "{}", l["storage"]);
 }
 #[tokio::test(flavor = "multi_thread")]
@@ -181,46 +174,66 @@ async fn bring_your_own_model() {
     let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("upload") || n.contains("short") || n.contains("page")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
-/// An image model for Chat, a chat model for Image: the file's own first bytes say so, before most of it is here, and nothing is set.
+/// A file goes where it belongs by itself. One for another feature is refused, before all of it was sent and with the reason.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_for_something_else_is_caught() {
+async fn a_file_that_is_brought_is_looked_at_first() {
     let m = room().await;
-    let of = |arch: &str| [b"GGUF".as_slice(), &3u32.to_le_bytes(), &0u64.to_le_bytes(), &3u64.to_le_bytes(), &20u64.to_le_bytes(), b"general.architecture", &8u32.to_le_bytes(), &(arch.len() as u64).to_le_bytes(), arch.as_bytes(),
-        &((arch.len() + 12) as u64).to_le_bytes(), format!("{arch}.block_count").as_bytes(), &4u32.to_le_bytes(), &9u32.to_le_bytes(), &((arch.len() + 15) as u64).to_le_bytes(), format!("{arch}.context_length").as_bytes(), &4u32.to_le_bytes(), &9u32.to_le_bytes()].concat();
-    let (picture, long) = (of("flux"), |b: &[u8]| [b, &vec![7; 6_000_000]].concat());
-    let send = async |path: &str, b: Vec<u8>| {
+    let st = |names: &[&str], more: usize| { let t = format!("{{{}}}", names.iter().map(|n| format!("\"{n}\":{{\"dtype\":\"F16\",\"shape\":[1],\"data_offsets\":[0,2]}}")).collect::<Vec<_>>().join(",")); [(t.len() as u64).to_le_bytes().as_slice(), t.as_bytes(), &vec![7; more]].concat() };
+    let text = |s: &str| [(s.len() as u64).to_le_bytes().as_slice(), s.as_bytes()].concat();
+    let chat = [b"GGUF".as_slice(), &3u32.to_le_bytes(), &0u64.to_le_bytes(), &2u64.to_le_bytes(), &text("general.architecture"), &8u32.to_le_bytes(), &text("llama"), &text("llama.context_length"), &4u32.to_le_bytes(), &8192u32.to_le_bytes(), &[0; 500]].concat();
+    let send = async |path: &str, b: Vec<u8>| -> (u16, Value) {
         let own = format!("http://127.0.0.1:{}", m.port);
         let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
-        let r = c.request(Request::builder().method("POST").uri(format!("{own}{path}")).header("origin", &own).body(Body::from(b)).unwrap()).await.unwrap();
-        let code = r.status().as_u16();
-        (code, serde_json::from_slice::<Value>(&r.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default())
+        let r = c.request(Request::builder().method("POST").uri(format!("{own}/gw/models/{path}")).header("origin", &own).body(Body::from(b)).unwrap()).await.unwrap();
+        (r.status().as_u16(), serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap())
     };
-    // The page asks with the beginning of the file, and hears where it belongs.
-    let (c, v) = send("/api/v1/models/what?name=x.gguf&for=llm", picture.clone()).await;
-    assert_eq!((c, &v["ok"], &v["say"], &v["to"]["kind"], &v["to"]["folder"]), (200, &json!(false), &json!("This is an image model."), &json!("image"), &json!("diffusion_models")), "{v}");
-    assert_eq!((send("/api/v1/models/what?name=x.gguf&for=edit&folder=diffusion_models", picture.clone()).await.1["ok"].clone(), send("/api/v1/models/what?name=x.gguf&for=llm", vec![0; 1 << 21]).await.0), (json!(true), 413));
-    // One that doesn't ask is stopped all the same, short or long, and leaves nothing.
-    for b in [[picture.as_slice(), &[0; 200]].concat(), long(&picture)] {
-        let (c, v) = send("/gw/models/upload?kind=llm&name=Wrong.gguf", b).await;
-        assert!(c == 400 && v["error"] == "This is an image model. Add it under Image instead.", "{c} {v}");
-    }
-    assert!(["models/Wrong.gguf", "models/Wrong.gguf.upload", "models/Wrong.gguf.done"].iter().all(|f| m.file(f).is_none()));
-    assert_eq!(send("/gw/models/upload?kind=image&folder=diffusion_models&for=image&name=Right.gguf", long(&picture)).await.0, 200);
-    // By its link: it ends with the first bytes, and Chat keeps what it had.
-    let chat = m.file("config/chat-model.json");
-    for (n, b) in [("short", [picture.as_slice(), &[0; 200]].concat()), ("long", [long(&picture), vec![7; 20_000_000]].concat())] {
-        m.site.put(&format!("/models.example/{n}.gguf"), Made { slow: Duration::from_millis(5), ..Made::of(&b) });
-        let (_, a) = m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://models.example/{n}.gguf"), "use": ["chat", "code"] })).await;
+    let picture = st(&["double_blocks.0.img_attn.qkv.weight", "single_blocks.0.linear1.weight"], 3_000_000);
+    // Only its beginning, and the page knows.
+    let (c, v) = send("look?name=p.safetensors&size=3000100&for=music", picture[..40].to_vec()).await;
+    assert_eq!((c, &v["more"]), (200, &json!(64)), "{v}");
+    let (_, v) = send("look?name=p.safetensors&size=3000100&for=music", picture[..1000].to_vec()).await;
+    assert!(v["ok"] == false && v["what"] == "picture" && v["fits"] == json!(["image", "edit"]) && v["error"] == "This is a picture model, so it can't be used for Music. It fits Images and Edit.", "{v}");
+    for bad in ["look?name=p.exe", "look?name=p.gguf&for=nothing", "look?name=p.gguf&kind=other"] { assert_eq!(send(bad, picture[..1000].to_vec()).await.0, 400, "{bad}"); }
+    let (c, v) = send("upload?name=p.safetensors&for=chat", picture.clone()).await;
+    assert!(c == 409 && v["what"] == "picture" && v["error"].as_str().unwrap().contains("It fits Images and Edit"), "{v}");
+    let (c, v) = send("upload?name=p.safetensors&kind=llm", picture.clone()).await;
+    assert!(c == 409 && v["what"] == "picture", "{v}");
+    // By itself.
+    let (c, v) = send("upload?name=p.safetensors", picture.clone()).await;
+    assert_eq!((c, &v["path"], &v["kind"], m.file("image-models/diffusion_models/p.safetensors").unwrap() == picture), (200, &json!("diffusion_models/p.safetensors"), &json!("image"), true), "{v}");
+    let (c, v) = send("upload?name=ae.safetensors&kind=image&folder=diffusion_models", st(&["decoder.conv_in.weight"], 10)).await;
+    assert_eq!((c, &v["path"]), (200, &json!("vae/ae.safetensors")), "{v}");
+    assert_eq!(send("upload?name=c.gguf&for=code", chat.clone()).await.1["path"], "c.gguf");
+    // Nobody can tell: the person says it.
+    let (c, v) = send("upload?name=odd.safetensors", st(&["something.else"], 10)).await;
+    assert!(c == 409 && v["ask"] == true, "{v}");
+    assert_eq!(send("upload?name=odd.safetensors&kind=image&folder=vae", st(&["something.else"], 10)).await.0, 200);
+    for bad in ["upload?name=x.gguf&for=nothing", "upload?name=x.gguf&kind=voice"] { assert_eq!(send(bad, chat.clone()).await.0, 400, "{bad}"); }
+    let l = m.get("/gw/models").await;
+    let row = |k: &str, n: &str| l[k]["files"].as_array().unwrap().iter().find(|f| f["path"] == n).cloned().unwrap_or_else(|| panic!("{n}: {l}"));
+    assert!(row("llm", "c.gguf")["own"] == true && row("llm", "c.gguf")["label"] == "" && row("image", "vae/ae.safetensors")["label"].is_null());
+    assert_eq!(m.post("/gw/models/label", json!({ "kind": "llm", "path": "c.gguf", "label": "uncensored" })).await, (200, json!({ "ok": true, "label": "uncensored" })));
+    // A link that leads to another kind of model than the person thinks.
+    for (n, more) in [("small", 300), ("big", 9_000_000)] {
+        m.site.put(&format!("/models.example/{n}.safetensors"), Made::of(&st(&["double_blocks.0.img_attn.qkv.weight"], more)));
+        let (_, a) = m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://models.example/{n}.safetensors"), "use": ["chat"] })).await;
         let d = m.state(a["id"].as_str().unwrap(), "failed").await;
-        assert_eq!((&d["why"], &d["can"], m.file(&format!("models/{n}.gguf"))), (&json!("This is an image model. Add it under Image instead."), &json!(["stop"]), None));
-        assert!(n == "short" || d["have"].as_u64() < Some(10_000_000), "{d}");
-        assert_eq!((m.post(&format!("/api/v1/downloads/{}/stop", a["id"].as_str().unwrap()), Value::Null).await.0, m.file(&format!("models/{n}.gguf.part"))), (200, None));
+        assert!(d["why"].as_str().unwrap().contains("This is a picture model") && m.file(&format!("models/{n}.safetensors")).is_none(), "{d}");
     }
-    assert_eq!(m.file("config/chat-model.json"), chat);
-    m.site.put("/models.example/talks.gguf", Made::of(&[of("made-up").as_slice(), &[0; 200]].concat()));
-    let (_, a) = m.post("/gw/models/download", json!({ "kind": "image", "for": "video", "folder": "diffusion_models", "url": "https://models.example/talks.gguf" })).await;
-    let d = m.state(a["id"].as_str().unwrap(), "failed").await;
-    assert_eq!(d["why"], "This is a chat model. Add it under Chat and Code instead.");
+    // What the page of its maker says of a model stays with the file.
+    for (repo, l) in [("somebody/Thing-9B-Uncensored-GGUF", "uncensored"), ("unsloth/Thing-9B-GGUF", "censored"), ("somebody/Thing-9B-GGUF", "")] {
+        let n = repo.replace('/', "-");
+        m.site.put(&format!("/huggingface.co/{repo}/resolve/main/{n}.gguf"), Made::of(&chat));
+        let (_, a) = m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://huggingface.co/{repo}/resolve/main/{n}.gguf") })).await;
+        m.state(a["id"].as_str().unwrap(), "done").await;
+        let all = m.get("/gw/models").await;
+        let row = all["llm"]["files"].as_array().unwrap().iter().find(|f| f["path"] == format!("{n}.gguf")).cloned().unwrap();
+        assert!(row["label"] == l && row["own"] == false && row["own_word"] == false, "{repo}: {row}");
+    }
+    // How Chat and Code run here, with nobody asked.
+    let asked = m.heard.lock().unwrap().len();
+    let v = m.get("/gw/models/fit/here").await;
+    assert!(["chat", "code"].iter().all(|k| ["well", "slowly", "no"].contains(&v[k]["runs"].as_str().unwrap()) && !v[k]["why"].as_str().unwrap().is_empty()) && m.heard.lock().unwrap().len() == asked, "{v}");
 }
 /// From "which model?" to "Studio uses it", with a made-up Hugging Face.
 #[tokio::test(flavor = "multi_thread")]
@@ -249,8 +262,8 @@ async fn a_pick_is_found_fetched_and_set_up() {
     assert_eq!((prof["models"].as_object().unwrap().len(), c["profiles"].get("fast").is_some()), (3, true), "the ones from before stay");
     assert_eq!(m.post("/gw/use", json!({ "engine": "image", "profile": key })).await.0 / 100, 2);
     let row = m.get("/gw/models").await["image"]["files"].as_array().unwrap().iter().find(|f| f["path"].as_str().unwrap().ends_with("z_image_turbo-Q4_K_M.gguf")).cloned().unwrap();
-    assert_eq!(row["open"], false, "the page it came from is known, so the label is");
-    assert!(!row["used"].as_array().unwrap().is_empty(), "{row}");
+    assert!(!row["used"].as_array().unwrap().is_empty() && row["label"] == "censored", "{row}");
+    assert!(p["tag"] == "recommended" && p["takes"] == json!([]), "{p:#}");
     // Uncensored first is remembered, for every kind of model.
     assert_eq!(m.post("/api/v1/models/open", json!({ "open": true })).await.0, 200);
     assert_eq!(m.get("/gw/picker?feature=image").await["open_first"], true);

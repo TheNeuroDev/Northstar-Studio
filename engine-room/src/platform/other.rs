@@ -5,6 +5,8 @@ use std::path::PathBuf;
 pub fn trace(_: Ends) -> Trace { Trace::NotHere }
 pub fn own_user() -> Option<String> { None }
 pub fn elevated() -> bool { false }
+/// Only asked where Northstar can start before its user has signed in.
+pub fn sign_ins() -> Vec<i64> { Vec::new() }
 /// The tailscale command, if it is installed.
 pub fn tailscale() -> Option<PathBuf> {
     ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/usr/bin/tailscale"].iter().map(PathBuf::from).find(|p| p.is_file())
