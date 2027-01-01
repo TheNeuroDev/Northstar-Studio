@@ -34,11 +34,12 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
   .go-wrap, html[data-density] .go-wrap { margin: 0 calc(-1 * var(--g3)) calc(-1 * var(--g3)); padding: var(--g2) var(--g3) calc(var(--g2) + var(--page-b)); }
 }
 
-.welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; background: var(--bg);
+.welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px;
   padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + var(--safe-b)); }
-/* The app's star field fills the whole screen behind the card (base.css .starfield). */
-.welcome > .starfield { position: fixed; }
-.welcome > .wc-card { position: relative; }
+/* It stands in the same space as the page (space.js): the page steps out of the way while it is open. */
+.shell:has(~ .welcome:not([hidden])) { opacity: 0; visibility: hidden; transition: opacity .24s, visibility 0s .24s; }
+.come, .wc-wait { animation: come .38s cubic-bezier(.16,.84,.3,1) backwards; }
+@keyframes come { from { opacity: 0; transform: translateY(14px) scale(.97); } }
 .welcome[hidden] { display: none; }
 .welcome .btn.primary { grid-column: auto; }
 .wc-wait { margin: auto 0 0; color: var(--muted); }
@@ -256,7 +257,8 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .top.stacked #instBar { --inst-gap: 10px; }
 .top.measuring { flex-wrap: nowrap; }   /* fitTop (views.js): do the tabs fit beside the rest? */
 .top.measuring #instBar { position: absolute; }
-.inst-star { width: 24px; height: 24px; flex: none; fill: var(--rose); transform-origin: 50% 45.83%; animation: splash-star 3.6s ease-in-out infinite; }
+.inst-star { width: 24px; height: 24px; flex: none; fill: var(--rose); animation: inst-glow 2.4s ease-in-out infinite alternate; }
+@keyframes inst-glow { from { opacity: .5; } }
 #instBar[data-bad="true"] .inst-star { animation: none; fill: var(--bad); }
 .inst-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .inst-t b { font-size: 13.5px; font-weight: 600; }
