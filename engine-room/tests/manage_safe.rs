@@ -407,6 +407,7 @@ async fn kept_fresh_by_itself() {
     a.m.kill();
     let f = a.r.0.join("manage/safe.json");
     let mut note: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+    if note["alone"].is_null() { note["alone"] = json!([]); } // ended between the copy's name and this list: the next start writes it in
     note["alone"].as_array_mut().unwrap().push(json!({ "path": begun, "made": 6 }));
     std::fs::write(&f, note.to_string()).unwrap();
     a.again(&day);
