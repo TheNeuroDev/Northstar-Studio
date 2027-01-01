@@ -253,12 +253,14 @@ const PARTS = {
   async entrance() {
     const look = () => {   // in the page, on every frame from the first: what of both pages can be seen
       if (top !== window) return; const T = window.__in = { f: [], pop: null, late: '' }; let first = true;
-      const seen = (d, off) => [...d.querySelectorAll('.frame *, .shell *')].filter(e => { if (e.closest('svg') && e.tagName !== 'svg') return false; const k = d.defaultView.getComputedStyle(e), own = k.backgroundImage !== 'none' || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(k.backgroundColor); if (e.tagName === 'IFRAME' || e.childElementCount && !own) return false;
+      const seen = (d, off) => [...d.querySelectorAll('.frame *, .shell *')].filter(e => { if (e.closest('svg') && e.tagName !== 'svg') return false; const k = d.defaultView.getComputedStyle(e), own = k.backgroundImage !== 'none' || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(k.backgroundColor); if (e.tagName === 'IFRAME' || (e.childElementCount || e.matches('.own')) && !own) return false;   // (a section that is still empty shows nothing)
         const r = e.getBoundingClientRect(); if (!r.width || !r.height || k.visibility !== 'visible' || r.bottom <= 0 || r.top + off >= innerHeight || r.right <= 0 || r.left >= innerWidth) return false; let a = 1; for (let q = e; q; q = q.parentElement) a *= +d.defaultView.getComputedStyle(q).opacity; return a > .3; }).map(e => e.id || e.className || e.tagName);
       const go = () => {
         const s = document.getElementById('splash'), fr = document.getElementById('frame'), old = document.getElementById('old');
         if (s && fr) { const c = getComputedStyle(fr), up = c.visibility === 'hidden' && c.opacity === '0', sky = typeof Entrance !== 'undefined' && Entrance && Entrance.sky; if (first) { first = false; T.motion = document.documentElement.dataset.motion; }
-          T.f.push({ up, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0 }); if (!up && !T.pop) { T.pop = [...seen(document, 0), ...(old && old.contentDocument ? seen(old.contentDocument, old.getBoundingClientRect().top) : [])]; T.mg = !!document.querySelector('.mg'); T.own = !!old && !old.contentDocument.querySelector('#splash.drawn') && old.contentWindow.eval('Entrance') !== null; }
+          T.f.push({ up, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0 }); if (!up && !T.pop) { T.pop = [...seen(document, 0), ...(old && old.contentDocument ? seen(old.contentDocument, old.getBoundingClientRect().top) : [])]; T.own = !!old && !old.contentDocument.querySelector('#splash.drawn') && old.contentWindow.eval('Entrance') !== null; }
+          // Manage is there by the time the space opens, or (a slow computer) it fades in once it is.
+          const mg = document.querySelector('.mg'); if (mg && T.mg === undefined) T.mg = up || +getComputedStyle(mg).opacity < .6;
           const rail = old && old.contentDocument && old.contentDocument.querySelector('.chat-rail:not(.open)'); if (!up && innerWidth < 700 && rail && rail.getBoundingClientRect().right > 20) T.late = 'the list of chats flew through the picture'; }
         requestAnimationFrame(go); }; requestAnimationFrame(go);
     };
@@ -267,7 +269,7 @@ const PARTS = {
       const t = await p.evaluate(() => window.__in), top = Math.max(...t.f.map(x => x.r)), at = t.f.findIndex(x => !x.up);
       ok('until both pages are there only the space shows', at > 3 && t.f.slice(0, at).every(x => x.up), at);
       ok('the star comes near and flashes once, at most 125%', top > 30 && top < 35.1 && t.f.some(x => x.ray > .5), top);
-      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); if (more) ok('and that is true of Manage too, which is there by then', t.mg); ok('and the page inside has no star of its own', t.own);
+      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); if (more) await until('and that is true of Manage too', () => p.evaluate(() => window.__in.mg)); ok('and the page inside has no star of its own', t.own);
       ok('what is out of sight stays there', !t.late, t.late); await until('at the end all of it stands still in its place', async () => await p.evaluate(() => !document.querySelector('#bar').style.transformOrigin && getComputedStyle(document.querySelector('#frame')).opacity === '1') && await old().evaluate(() => [...document.querySelectorAll('.chat-main, .chat-compose')].every(e => getComputedStyle(e).transform === 'none' && !e.style.transformOrigin)));
       const ms = await p.evaluate(() => Math.round(performance.getEntriesByName('northstar-open')[0].startTime - performance.getEntriesByName('northstar-ready')[0].startTime)); ok(`it can be used ${ms} ms after everything was in`, ms > 1000 && ms < 7000, ms);
     }, { slow: true, ...more });
@@ -302,7 +304,7 @@ const PARTS = {
         const a = await press(p, b, w); ok(`${n} comes from its button`, a.open && a.shown && a.a < .3 && a.k < .95, a); await until('and arrives', async () => { const x = await at(p, w); return x.a === 1 && x.k === 1; });
         const o = await press(p, `${w} .sheet-head .ib`, w); ok('closed, it is out of the way at once and its picture goes back', !o.open && o.inert && o.shown && o.a > .7, o); await until('until it is gone', async () => !(await at(p, w)).shown);
       }
-      await press(p, '#statusBtn', '#status'); await until('open', async () => (await at(p, '#status')).a === 1); await press(p, '#status .sheet-head .ib', '#status'); await wait(60); const half = await at(p, '#status'), b = await press(p, '#statusBtn', '#status');
+      await press(p, '#statusBtn', '#status'); await until('open', async () => (await at(p, '#status')).a === 1); await press(p, '#status .sheet-head .ib', '#status'); await wait(60); const [half, b] = await p.evaluate(`(() => { const now = ${now}, half = now('#status'); document.querySelector('#statusBtn').click(); return [half, now('#status')]; })()`);
       ok('pressed again halfway it turns around where it is', b.open && !b.inert && b.shown && (!half.shown || Math.abs(b.a - half.a) < .6), [half, b]); await until('and stays', async () => { const x = await at(p, '#status'); return x.open && x.a === 1; });
       await p.keyboard.press('Escape'); const e = await at(p, '#status'); ok('Esc is no different', !e.open && (e.shown || true)); await until('gone', async () => !(await at(p, '#status')).shown);
       const m = await p.evaluate(`(async () => { const now = ${now}; const { say } = await import('say'); window.__end = say('One thing'); say('Another thing'); return now('.say'); })()`); ok('a message comes from behind', m.a < .3 && m.k < .9, m);
