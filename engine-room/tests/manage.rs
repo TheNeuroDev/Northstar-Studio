@@ -112,7 +112,7 @@ async fn three_d_parts_only_where_they_are_already() {
     let v = m.get("parts").await.1;
     assert!(asked(&v).contains(&"cad") && part(&v, "cad")["in"] == true);
     m.old.say("POST /gw/setup/remove", 200, json!({ "ok": true }));
-    assert_eq!((m.post("parts", json!({ "key": "cad", "do": "remove" })).await.0, m.old.told("POST /gw/setup/remove")), (200, vec![r#"POST /gw/setup/remove {"key":"cad"}"#.to_string()]));
+    assert_eq!((m.post("parts", json!({ "key": "cad", "do": "remove" })).await.0, m.old.told("POST /gw/setup/remove")), (200, vec![r#"POST /gw/setup/remove {"key":"cad","models":"stay"}"#.to_string()]));
     checks(&m, vec![check("cad", false, json!(null))]);
     assert!(!asked(&m.get("parts").await.1).contains(&"cad"));
 }
@@ -121,7 +121,7 @@ async fn the_other_features_go_through_the_gateway() {
     let m = room().await;
     m.old.say("POST /gw/setup/remove", 200, json!({ "ok": true }));
     assert_eq!(m.post("parts", json!({ "key": "music", "do": "remove" })).await.0, 200);
-    assert_eq!(m.old.told("POST /gw/setup/remove"), [r#"POST /gw/setup/remove {"key":"music"}"#]);
+    assert_eq!(m.old.told("POST /gw/setup/remove"), [r#"POST /gw/setup/remove {"key":"music","models":"stay"}"#]);
     m.old.say("POST /gw/setup/remove", 409, json!({ "error": "Clip is running right now." }));
     assert_eq!(m.post("parts", json!({ "key": "clip", "do": "remove" })).await, (409, json!({ "error": "Clip is running right now." })));
     // Not while it is being installed, and not while something waits for it.

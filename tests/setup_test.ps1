@@ -142,6 +142,11 @@ try {
     & $PartRemoveScript $null $moved 'Music'
     Check 'remove: and the background step deletes it' (-not (Test-Path -LiteralPath $moved[0]))
     Check 'remove: what is installed is read again' ($InstalledCache.at -eq [DateTime]::MinValue)
+    # The new Manage asks for the program alone: the models that lie in its folder stay where they are.
+    New-Item -ItemType Directory -Force "$music\.venv", "$music\checkpoints\mine" | Out-Null; [IO.File]::WriteAllText("$music\checkpoints\mine\m.bin", 'model')
+    [void](RmPost @{ key = 'music'; models = 'stay' }); $moved = @($script:work[1]); & $PartRemoveScript $null $moved 'Music'
+    Check 'remove: and keeps its models when it is asked to' ((Get-ChildItem $music -Name) -eq 'checkpoints' -and [IO.File]::ReadAllText("$music\checkpoints\mine\m.bin") -eq 'model' -and -not (Test-Path -LiteralPath $moved[0]))
+    Remove-Item -Recurse -Force $music
     $o = (Setup-Checks) | ForEach-Object { $_ } | Where-Object { $_.key -eq 'music' }
     Check 'remove: removable only when installed' (-not $o.removable)
     Check 'remove: a part that is already gone is fine' ((RmPost @{ key = 'clip' }) -eq 200 -and -not $script:work)
