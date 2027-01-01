@@ -16,7 +16,7 @@ fn folder() -> PathBuf {
     let root = std::env::temp_dir().join(format!("ns-door-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
     for d in ["Engine/web", "Engine/config", "Studio/2026-12", "Studio/.trash"] { std::fs::create_dir_all(root.join(d)).unwrap(); }
     let w = root.join("Engine/web");
-    std::fs::write(w.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<link rel=\"stylesheet\" href=\"/base.css\"><a href=\"/files\"></a><script src=\"/gw/ui.js\"></script><script src=\"/core.js\"></script></html>").unwrap();
+    std::fs::write(w.join("index.html"), "<!doctype html>\n<html lang=\"en\">\n<link rel=\"stylesheet\" href=\"/base.css\"><a href=\"/files\"></a><script src=\"/gw/ui.js\"></script><script src=\"/core.js\"></script><p id=\"splashText\"></p></html>").unwrap();
     std::fs::write(w.join("base.css"), "body{}".repeat(500)).unwrap();
     std::fs::write(w.join("core.js"), "'use strict';\n").unwrap();
     std::fs::write(w.join("icon-192.png"), "png").unwrap();
@@ -96,6 +96,29 @@ impl Room {
 fn text(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
 fn unzip(b: &[u8]) -> Vec<u8> { let mut o = Vec::new(); flate2::read::GzDecoder::new(b).read_to_end(&mut o).unwrap(); o }
 
+/// A browser sends a small body a moment after the headers. A no must reach it all the same: a connection that is closed on a body nobody
+/// read takes the answer with it on Windows, and the page only hears that Northstar is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_no_arrives_when_the_body_comes_later() {
+    let r = room().await;
+    let mut c = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+    for _ in 0..2 { // the connection is still good for the next one
+        c.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: 2\r\n\r\n", r.port).as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        c.write_all(b"{}").await.unwrap();
+        let (mut got, mut b) = (String::new(), [0u8; 2048]);
+        while !got.ends_with('}') { let n = tokio::time::timeout(Duration::from_secs(5), c.read(&mut b)).await.unwrap().unwrap(); assert!(n > 0, "closed after: {got}"); got += &text(&b[..n]); }
+        assert!(got.starts_with("HTTP/1.1 403"), "{got}");
+    }
+    // One that never sends its body, or a large one, holds nobody up.
+    for n in [2, 5_000_000] {
+        let (t, mut c, mut b) = (Instant::now(), TcpStream::connect(("127.0.0.1", r.port)).await.unwrap(), [0u8; 12]);
+        c.write_all(format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: {n}\r\n\r\n", r.port).as_bytes()).await.unwrap();
+        c.read_exact(&mut b).await.unwrap();
+        assert!(&b == b"HTTP/1.1 403" && t.elapsed() < Duration::from_secs(4), "{n}: {:?}", t.elapsed());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_page_and_its_files() {
     let mut r = room().await;
@@ -117,6 +140,13 @@ async fn the_page_and_its_files() {
     assert!(!page2.contains(&css) && text(&r.get("/base.css", &[]).await.2) == "a{}");
     assert!(text(&r.get("/manifest.webmanifest", &[]).await.2).contains("Nova Studio"));
     assert_eq!(text(&r.get("/icon-192.png", &[]).await.2), "png");
+    // What is being installed stands under the star from the first picture on, as text and nothing else.
+    assert!(page.contains("<p id=\"splashText\"></p>"));
+    let part = |k: &str, v: &str| { std::fs::create_dir_all(r.root.join("Engine/install")).unwrap(); std::fs::write(r.root.join(format!("Engine/install/{k}.json")), v).unwrap(); };
+    part("llm", r#"{"state":"ok","text":"old"}"#); part("voice", r#"{"state":"waiting"}"#); part("clip", r#"{"state":"running","text":"<b>PyTorch & co","done":1999,"total":4000}"#);
+    assert!(text(&r.get("/", &[]).await.2).contains("<p id=\"splashText\">Installing Clip: &lt;b&gt;PyTorch &amp; co, 49%</p>"));
+    part("clip", r#"{"state":"running","text":"","done":5,"total":0}"#); assert!(text(&r.get("/", &[]).await.2).contains(">Installing Clip</p>"));
+    part("clip", r#"{"state":"ok"}"#); assert!(text(&r.get("/", &[]).await.2).contains("<p id=\"splashText\"></p>"));
     // The settings are asked for once, and again after a change.
     let n = r.seen.load(SeqCst);
     r.get("/", &[]).await;
@@ -155,9 +185,15 @@ async fn the_new_frame_is_there_only_when_it_is_switched_on() {
     let cookie = h["set-cookie"].to_str().unwrap().to_string();
     assert!(s == 200 && cookie.starts_with("northstar-frame=new; ") && cookie.contains("Max-Age=31536000") && cookie.contains("HttpOnly"), "{cookie}");
     let t = page("/", "a=b; northstar-frame=new").await;
-    assert!(t.contains("the frame") && t.contains("<title>today</title>") && t.contains("\"kit\": \"/core.js?v=") && t.contains("window.NORTHSTAR_UI = {") && t.contains("--accent:#a1b2c3"), "{t}");
+    assert!(t.contains("the frame") && t.contains("<title>today</title>") && t.contains("\"kit\": \"/core.js?v=") && t.contains("--accent:#a1b2c3"), "{t}");
     // Today's page inside it, and as the way out.
-    for q in ["/?inside=1", "/?full=1"] { assert!(page(q, "northstar-frame=new").await.contains("todays page"), "{q}"); }
+    let (inside, full) = (page("/?inside=1", "northstar-frame=new").await, page("/?full=1", "northstar-frame=new").await);
+    assert!(inside.contains("todays page") && full.contains("todays page"));
+    // The frame and the page inside it are kept on the device: no settings in them. They are asked for, and come as data that no other site can load as a script.
+    assert!(!t.contains("Nova") && t.contains("fetch('/gw/ui.js'") && !inside.contains("Nova") && inside.contains("parent.NorthstarFrame") && full.contains("\"appName\":\"Nova\""), "{t}{inside}");
+    let (s, h, b) = r.get("/gw/ui.js", &[]).await;
+    assert!(s == 200 && h["content-type"].to_str().unwrap().starts_with("application/json") && h["x-content-type-options"] == "nosniff" && h["cache-control"] == "no-store");
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&b).unwrap()["brand"]["appName"], "Nova");
     assert_eq!(use_it(r#"{"use":"else"}"#).await.0, 400);
     // "new": everybody, but for who chose the old one.
     set("new");

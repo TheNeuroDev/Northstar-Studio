@@ -4,6 +4,7 @@
 //   node tests\frame_fake.js 1260     keeps it running, to look at by hand
 const http = require('http'), crypto = require('crypto'), fs = require('fs'), path = require('path');
 const WEB = path.join(__dirname, '..', 'desktop', 'web');
+const RS = fs.readFileSync(path.join(__dirname, '..', 'engine-room', 'src', 'page.rs'), 'utf8');
 const GB = 1024 ** 3, MODEL = 'Test Model 35B Instruct';
 const UI = { labels: { fast: 'Test Fast', edit: 'Test Edit', video: 'Test Video' }, picker: [['fast', 'Fast', 'test model'], ['slow', 'Slow', 'test model']], steps: { fast: [4, 12, 8, ''], slow: [10, 40, 20, ''] },
   engines: { voice: 'Test Voice', music: 'Test Music' }, defaultModel: 'fast', editProfile: 'slow', fallbackProfile: 'fast', preloadProfile: 'fast', brand: {} };
@@ -32,12 +33,13 @@ exports.start = async (port = 0) => {
   const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said)) write(r, x); };
   // G.v: another version of every script. G.late: so long the next frame.js takes. G.swFirst: runs before sw.js, to play a device whose store is full or broken.
   const web = f => (f === 'sw.js' && G.swFirst || '') + fs.readFileSync(path.join(WEB, f), 'utf8') + (G.v && /^(?!sw).*\.js$/.test(f) ? `\n/* version ${G.v} */` : ''), hash = f => crypto.createHash('sha256').update(web(f)).digest('hex').slice(0, 12);
-  const page = (name, choice) => {   // page.rs
+  const page = (name, choice, how) => {   // page.rs
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
     if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.manage ? ` data-manage="${G.manage}"` : ''}`);
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
-    return (t + (G.mark || '') + (G.each ? `<!-- ${Math.random()} -->` : '')).replace('<script src="/gw/ui.js"></script>', `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
+    const word = k => new RegExp(`const ${k}: &str = "(.+)";`).exec(RS)[1].replace(/\\"/g, '"');   // as page.rs writes it
+    return (t + (G.mark || '') + (G.each ? `<!-- ${Math.random()} -->` : '')).replace(word('TAG'), () => how ? word(how) : `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
   };
   const server = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x'), p = u.pathname, post = q.method === 'POST';
@@ -47,6 +49,7 @@ exports.start = async (port = 0) => {
     if (G.code) return send(G.code, 'text/plain', '');       // something in between answers, because Northstar itself is off
     if (G.away && p !== "/" && !/^\/[\w-]+\.(js|css)$/.test(p)) return q.socket.destroy();
     const file = /^\/[\w-]+\.(js|css|webmanifest|svg|png)$/.test(p) && path.join(WEB, p);
+    if (p === G.no) return send(404, 'text/plain', '');
     if (p === '/frame.js' && G.broken) return send(200, TYPES.js, 'import "nowhere";');   // never kept: a repaired one has another name
     if (p === '/frame.js' && G.late) { const ms = G.late; G.late = 0; return setTimeout(() => server.emit('request', q, r), ms); }
     if (file && fs.existsSync(file)) return /\.(js|css)$/.test(p) ? send(200, TYPES[p.split('.').pop()], web(p.slice(1)), u.searchParams.get('v') === hash(p.slice(1)) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) : send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
@@ -54,7 +57,7 @@ exports.start = async (port = 0) => {
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
       if (G.noInside && u.searchParams.has('inside')) return send(200, TYPES.html, '<!doctype html><html lang="en" data-frame="new"><title>nothing</title></html>');
-      const html = page(on && !u.searchParams.has('inside') && !u.searchParams.has('full') ? 'frame.html' : 'index.html', G.frame);
+      const framed = on && !u.searchParams.has('inside') && !u.searchParams.has('full'), html = page(framed ? 'frame.html' : 'index.html', G.frame, framed ? 'ASKS' : G.frame !== 'old' && u.search === '?inside=1' ? 'HANDED' : G.waits ? 'WAITS' : '');
       return send(200, TYPES.html, html, { 'content-security-policy': require('./csp').rule(html, q.headers.host) });
     }
     if (p === '/api/v1/live') {
@@ -64,6 +67,7 @@ exports.start = async (port = 0) => {
     }
     let body = ''; q.on('data', d => { body += d; }); q.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
+      if (p === '/gw/ui.js') return G.noUi ? json({ error: 'starting' }, 503) : json({ ...UI, ...G.ui });
       if (p.startsWith('/api/v1/manage') && G.manage) { if (post) G.did.push([p, b]); return void Promise.resolve(manage.answer(p.slice(15), b, post, u)).then(([code, o]) => json(o, code)); }
       if (G.manage && manage.has(p)) { if (post) G.did.push([p, b]); return void manage.other(p, b, post, u).then(([code, o]) => json(o, code)); }
       if (p === '/gw/debug') { G.debug.push(...(b.lines || [])); return json({ ok: true }); }

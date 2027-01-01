@@ -30,8 +30,9 @@ const PARTS = [
     const js = [...r.text.matchAll(/(?:src|href)="\/?([a-z0-9-]+\.(?:js|css))(\?[^"]*)?"/g)].map(m => '/' + m[1] + (m[2] || ''));
     const got = await Promise.all(js.map(get)); ok(js.length > 20 && got.every(x => x.code === 200), `every script and style it names is there (${js.length})`, js.filter((_, i) => got[i].code !== 200));
     ok(got.every((x, i) => (js[i].includes('.js') ? /javascript/ : /text\/css/).test(x.h.get('content-type'))), 'each with its own content type');
-    r = await get('/gw/ui.js'); const m = /^window\.NORTHSTAR_UI = (\{.*\});$/s.exec(r.text.trim()); const ui = m && JSON.parse(m[1]);
-    ok(/javascript/.test(r.h.get('content-type')) && ui && ui.brand && ui.brand.appName === 'Northstar' && ui.setup === true && ui.startView === 'studio', '/gw/ui.js: name, start page, and the welcome screen on an empty install', ui && { brand: ui.brand, setup: ui.setup, startView: ui.startView });
+    r = await get('/gw/ui.js'); const m = /^(?:window\.NORTHSTAR_UI = )?(\{.*\});?$/s.exec(r.text.trim());   // behind the front door plain data, from the gateway alone a script
+    const ui = m && JSON.parse(m[1]);
+    ok(/javascript|json/.test(r.h.get('content-type')) && ui && ui.brand && ui.brand.appName === 'Northstar' && ui.setup === true && ui.startView === 'studio', '/gw/ui.js: name, start page, and the welcome screen on an empty install', ui && { brand: ui.brand, setup: ui.setup, startView: ui.startView });
     r = await get('/manifest.webmanifest'); ok(r.code === 200 && r.json && r.json.name === 'Northstar Studio', 'the install manifest carries the name');
     ok((await get('/icon.svg')).code === 200, 'the icon is there');
     for (const p of ['/nope', '/gateway.ps1', '/..%2fconfig%2fnorthstar.json', '/web/core.js', '/config/northstar.json']) { r = await get(p); ok(r.code >= 400 && r.code < 500, `${p} is not served`, r.code); }
@@ -121,7 +122,7 @@ const PARTS = [
   part('Setup and settings', async () => {
     let r = (await get('/gw/setup')).json; has(r, { first: 'boolean', gpu: 'string', vram_gb: 'number', ram_gb: 'number', free: 'number', checks: 'array', appName: 'string', startView: 'string', ctx: 'number', cpu_moe: 'number' }, '/gw/setup');
     ok(r.first === true && r.ram_gb > 0 && r.free > 0, 'a first start, and it knows this computer\'s memory and free disk', { first: r.first, ram: r.ram_gb, free: r.free });
-    ok(['llm', 'image', 'voice', 'music', 'clip', 'cad', 'code'].every(k => r.checks.some(c => c.key === k && typeof c.ok === 'boolean' && c.label && c.how)), 'every feature is listed with how to add it');
+    ok(['llm', 'image', 'voice', 'music', 'clip', 'cad', 'code'].every(k => r.checks.some(c => c.key === k && typeof c.ok === 'boolean' && c.label && c.get > 0)), 'every feature is listed with what it downloads');
     ok((await post('/gw/setup', { startView: 'chat', accent: '#3b9dff', ctx: 16384 })).code === 200, 'settings are saved'); r = (await get('/gw/setup')).json; ok(r.startView === 'chat' && r.accent === '#3b9dff' && r.ctx === 16384, 'and read back at once', r);
     for (const bad of [{ accent: 'red;}' }, { startView: 'x' }, { ctx: 5 }, { appName: '<b>' }]) ok((await post('/gw/setup', bad)).code === 400, `refused: ${JSON.stringify(bad)}`);
     ok((await post('/gw/setup/remove', { key: 'llm' })).code === 400 && (await post('/gw/setup/remove', { key: '../x' })).code === 400, 'the needed engine can\'t be removed');

@@ -13,7 +13,7 @@ const b64 = s => Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').r
 const log = m => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 async function run(browser, name, opts, insets) {
   const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
-  const page = await ctx.newPage();
+  const page = await require('./arrive')(ctx.newPage());
   if (insets) await (await ctx.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets });
   await page.goto(URL, { waitUntil: 'load', timeout: 60000 }); await page.waitForTimeout(1500);
   const { projects } = await page.evaluate(() => fetch('/gw/code/projects').then(r => r.json()));

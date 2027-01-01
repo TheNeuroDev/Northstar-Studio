@@ -40,7 +40,7 @@ const look = ([sel, touch]) => {
   let fails = 0, runs = 0; const ok = (yes, what) => { runs++; if (!yes) fails++; console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}`); };
   for (const [w, h, touch] of [[390, 844, true], [800, 1000, true], [1440, 900, false]]) {
     const S = make(); let srv = await serve(S); const at = srv.port, errs = [];
-    const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: w < 641, deviceScaleFactor: w < 641 ? 2 : 1 }), page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: w < 641, deviceScaleFactor: w < 641 ? 2 : 1 }), page = await require('./arrive')(ctx.newPage()); page.on('pageerror', e => errs.push(e.message));
     const shot = async (name, sel) => { if (SHOTS) await (sel ? page.locator(sel).first() : page).screenshot({ path: path.join(SHOTS, `${name}-${w}.png`) }); };
     await page.goto(`http://127.0.0.1:${at}/`); await page.waitForTimeout(900);
     // Setup: Chat's picks, then Studio's.

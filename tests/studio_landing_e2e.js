@@ -64,7 +64,7 @@ const state = () => {
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.addInitScript(() => { window.confirm = () => true; });
     await ctx.route('**/*', gateway());
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('.grid .tile, .grid [data-id]'), null, { timeout: 8000 }).catch(() => {});

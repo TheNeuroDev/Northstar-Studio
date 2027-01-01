@@ -128,7 +128,9 @@ pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bo
     if !reads && !voice_control(ask.method, ask.path) && !match ask.origin { Some(o) => own_origin(o, ask.host), None => agent_path(ask.method, ask.path) } { return Err(no("cross-origin request refused", "a change from another page or program")); }
     // Reading can be work too (GET /gw/uninstall starts a program). A browser says when another page asks: that page may open
     // Northstar or one of your pictures as a page of its own, a preview in its sandbox may load its own files, and that is all.
-    if reads && matches!(ask.site, Some("cross-site" | "same-site")) {
+    // An older one (Safari before 16.4) only sends the other page's address along, and only with what that page could read.
+    let other = match ask.site { Some(s) => matches!(s, "cross-site" | "same-site"), None => ask.origin.is_some_and(|o| !own_origin(o, ask.host)) };
+    if reads && other {
         let opens = ask.mode == Some("navigate") && ask.dest == Some("document") && (matches!(ask.path, "/" | "/index.html") || ask.path.starts_with("/gw/file/"));
         let preview = ask.path.starts_with("/gw/code/raw/");
         if !opens && !preview { return Err(no("cross-origin request refused", "a read from another page")); }

@@ -76,7 +76,7 @@ const measure = () => {
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     const G = { running: [{ id: kind + '-t1', kind, mode: '', title }], line: LINES[0] };
     await ctx.route('**/*', gateway(G));
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(400);

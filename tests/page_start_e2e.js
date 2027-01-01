@@ -2,11 +2,13 @@
 // No desktop, no GPU: a local server with delays sends the page the way the gateway does (Send-Page in gw\http.ps1 puts
 // the settings and the color inside it; tests\audit_guards_test.ps1 checks that part), desktop and phone size.
 //   node tests\page_start_e2e.js [--shots]   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
-// Checks, on every frame from the first one: your color is on, and the star loading screen stands in for the page until the
-// status, the gallery (Studio), the chats (Chat) or the projects (Code) are in; the star is there before any stylesheet is,
-// and the page never shows without its styles, also when one stylesheet doesn't arrive at first; a gateway that answers 503, or never answers
-// a list, doesn't keep the loading screen up; the star turns 45 degrees right, back, 45 left, back, on the spot (still with
-// reduced motion); no script errors.
+// Checks, on every frame from the first one: your color is on, and only the space shows (space.js: the stars, the star ahead,
+// one line) until the status, the gallery (Studio), the chats (Chat) or the projects (Code) are in: nothing of the page, not
+// one element. It is there before any stylesheet is, and the page never shows without its styles, also when one stylesheet
+// doesn't arrive at first. Then the star comes near, flashes once at 125% and goes, and nothing on the page is suddenly there:
+// every part starts out of sight. With reduced motion nothing flies or flashes. After a
+// press, or with a gateway that answers 503: no flash, at once. A list that never answers doesn't keep the loading screen up. A page that isn't complete never
+// shows: it says so and Try again gets it. Without space.js the page still opens. No script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path'), http = require('http');
@@ -19,7 +21,7 @@ const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test mode
 const STATUS = { engine: 'image', ready: true, profile: null, image: 'ready', llm: false, code: false, ws: true, chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0,
   saved: 3, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: true, running: [], installed: { edit: true, upscale: true, video: true, voice: true, music: true, fast: true, code: true, clip: true } };
 const ITEMS = [3, 2, 1].map(i => ({ id: `job${i}-0`, job: `job${i}`, kind: 'image', mode: 'generate', file: `x${i}.png`, thumb: `t${i}.jpg`, prompt: `picture ${i}`, width: 512, height: 512, created: 1765000000000 + i }));
-let mode = 'slow';   // slow | down (503) | stuck (the gallery never answers) | css (stylesheets take 1.5 s) | drop (code.css fails twice) | gone (code.css never comes) | nojs (no main.js)
+let mode = 'slow';   // slow | down (503) | stuck (the gallery never answers) | css (stylesheets take 1.5 s) | drop (code.css fails twice) | gone (code.css never comes) | nojs (no main.js) | bare (no space.js) | none (neither)
 let drops = 0; const HELD = 1500;
 const server = http.createServer((q, r) => {
   const p = q.url.split('?')[0];
@@ -30,7 +32,7 @@ const server = http.createServer((q, r) => {
     return send(100, 200, 'text/html', h); }
   const f = path.join(WEB, p.slice(1));
   if (p === '/code.css' && (mode === 'gone' || mode === 'drop' && drops++ < 2)) return setTimeout(() => q.socket.destroy(), 60);
-  if (p === '/main.js' && mode === 'nojs') return send(50, 404, 'text/plain', '');
+  if (p === '/main.js' && /^(nojs|none)$/.test(mode) || p === '/space.js' && /^(bare|none)$/.test(mode)) return send(50, 404, 'text/plain', '');
   if (/^\/[\w-]+\.(js|css|webmanifest)$/.test(p) && fs.existsSync(f)) return send(p.endsWith('.css') ? (mode === 'css' ? HELD : 60) : 120, 200, p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : 'application/json', fs.readFileSync(f));
   if (p === '/gw/ui.js') return send(400, 200, 'text/javascript', 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';');
   if (!p.startsWith('/gw/') && !p.startsWith('/llm/')) return send(50, 404, 'text/plain', '');
@@ -42,10 +44,15 @@ const server = http.createServer((q, r) => {
   return json({});
 });
 // In the page, from before its first paint: what each frame shows.
-const WATCH = () => { window.__f = []; const t0 = performance.now();
-  const look = () => { const b = document.body, s = document.getElementById('splash'); if (b && s) { const c = getComputedStyle(s), sh = document.querySelector('.shell'), hid = !sh || getComputedStyle(sh).visibility === 'hidden', star = c.display !== 'none' && c.visibility === 'visible' && c.position === 'fixed';
-      const want = [...document.querySelectorAll('link[rel=stylesheet]')], html = getComputedStyle(document.documentElement);
-      window.__f.push({ t: Math.round(performance.now() - t0), up: star && hid, bg: html.backgroundColor, color: html.getPropertyValue('--rose').trim(), mark: getComputedStyle(s.querySelector('svg')).fill,
+const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performance.now();
+  // What can be seen at once in the first picture of the page: only what is on the screen and not see-through, counted up through its parents.
+  const popped = () => [...document.querySelectorAll('.shell *, .welcome *')].filter(e => { if (e.closest('svg') && e.tagName !== 'svg') return false; const k = getComputedStyle(e), own = k.backgroundImage !== 'none' || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(k.backgroundColor) || parseFloat(k.borderTopWidth) > 0 && !/, 0\)$/.test(k.borderTopColor); if (e.childElementCount && !own) return false; const r = e.getBoundingClientRect(); if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth || getComputedStyle(e).visibility !== 'visible') return false;
+    let a = 1; for (let q = e; q; q = q.parentElement) a *= +getComputedStyle(q).opacity; return a > .3; }).map(e => e.id || e.className || e.tagName + ' ' + e.textContent.slice(0, 20));
+  const look = () => { const b = document.body, s = document.getElementById('splash'); if (b && s) { const c = getComputedStyle(s), rest = [...document.querySelectorAll('#splash ~ *')].filter(e => !/^(SCRIPT|LINK)$/.test(e.tagName)), hid = rest.every(e => { const k = getComputedStyle(e); return k.visibility === 'hidden' && k.opacity === '0'; }), on = c.display !== 'none' && c.visibility === 'visible' && c.position === 'fixed';
+      const want = [...document.querySelectorAll('link[rel=stylesheet]')], html = getComputedStyle(document.documentElement), sky = typeof Entrance === 'undefined' ? null : Entrance.sky;
+      if (!(on && hid) && !window.__pop) window.__pop = popped();
+      const rail = !(on && hid) && innerWidth < 700 && document.querySelector('.chat-rail:not(.open)'); if (rail && rail.getBoundingClientRect().right > 20 && !window.__pop.includes('the closed list of chats')) window.__pop.push('the closed list of chats');   // what lies beside the screen stays there
+      window.__f.push({ t: Math.round(performance.now() - t0), up: on && hid, bg: html.backgroundColor, color: html.getPropertyValue('--rose').trim(), mark: getComputedStyle(s.querySelector('svg')).filter, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0, phase: sky ? sky.phase : '',
         css: want.length >= 15 && want.every(l => { try { return l.sheet && l.sheet.cssRules.length; } catch { return false; } }),
         data: { studio: +(document.querySelector('#navCount') || {}).textContent > 0, chat: /My own chat/.test(b.textContent), code: /my-project/.test((document.querySelector('#projGrid') || {}).textContent || '') } }); }
     requestAnimationFrame(look); }; requestAnimationFrame(look); };
@@ -61,56 +68,71 @@ const WATCH = () => { window.__f = []; const t0 = performance.now();
     const starts = [...html.matchAll(/<link rel="apple-touch-startup-image" href="(\/[^"]+)" media="([^"]+)">/g)].map(m => { const n = k => +(m[2].match(new RegExp(k + ': (\\d+)')) || [])[1], f = path.join(WEB, m[1].slice(1)), b = fs.existsSync(f) ? fs.readFileSync(f) : Buffer.alloc(24);
       const w = n('device-width') * n('pixel-ratio'), h = n('device-height') * n('pixel-ratio'), land = /landscape/.test(m[2]); return { url: m[1], ok: served.test(m[1]) && b.readUInt32BE(16) === (land ? h : w) && b.readUInt32BE(20) === (land ? w : h), size: b.length }; });
     check(starts.length >= 30 && starts.every(x => x.ok), `opening pictures: one per iPhone and iPad screen, each exactly its size and served (${starts.length}; wrong: ${starts.filter(x => !x.ok).map(x => x.url).join(', ') || 'none'})`);
+    const files = (html.match(/<link rel="stylesheet" href="\/|<script src="\/(?!gw\/)/g) || []).length, said = +(html.match(/data-files="(\d+)"/) || [])[1];
+    { const fr = fs.readFileSync(path.join(WEB, 'frame.html'), 'utf8'), n = files + (fr.match(/<link rel="stylesheet" href="\/|<script (?:type="module" )?src="\/(?!gw\/)/g) || []).length, s = +(fr.match(/data-files="(\d+)"/) || [])[1]; check(n === s, `and the frame counts its own and those of the page inside (${s} of ${n}; frame.html)`); }
+    check(files === said, `the loading screen counts every file of the page (${said} of ${files}; data-files in index.html)`);
     check(starts.length && starts.every(x => x.size < 20000), `opening pictures: small (${Math.round(starts.reduce((a, x) => a + x.size, 0) / 1024)} KB together)`);
     try { browser = await chromium.launch({ channel: 'msedge' }); } catch { browser = await chromium.launch(); }
     for (const [sz, dev] of Object.entries({ desktop: { viewport: { width: 1366, height: 860 } }, phone: { ...devices['iPhone 13'] } })) {
-      const visit = async (m, view, tag, shotAt = []) => {
+      const visit = async (m, view, tag, shotAt = [], more = {}) => {
         mode = m; drops = 0;
-        const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.addInitScript(WATCH);
+        const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: more.motion || 'no-preference' }); await ctx.addInitScript(WATCH);
         const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
         const t0 = Date.now(); await page.goto(URL_ + (view === 'studio' ? '' : '#' + view), { waitUntil: 'commit' });
+        if (more.press) { await page.waitForFunction(() => typeof Entrance !== 'undefined' && window.__f && window.__f.length > 5); await page.keyboard.press('a'); }
         if (SHOTS) for (const ms of shotAt) { await page.waitForTimeout(Math.max(0, t0 + ms - Date.now())); await page.screenshot({ path: path.join(SHOTS, `start-${sz}-${tag}-${ms}.png`) }); }
         await page.waitForFunction(() => { const s = document.getElementById('splash'); return window.__f && window.__f.length > 3 && (!s || s.classList.contains('done')) && performance.now() > 1000; }, null, { timeout: 14000 }).catch(() => {});
-        await page.waitForTimeout(300);
-        const f = await page.evaluate(() => window.__f), paint = await page.evaluate(() => Math.round((performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime || 0)), told = await page.evaluate(() => { const e = performance.getEntriesByType('resource').find(x => x.name.endsWith('/gw/status')); return e ? Math.round(e.responseEnd) : 0; }); await ctx.close();
-        return { f, errs, told, paint, gone: (f.find(x => !x.up) || {}).t };
+        await page.waitForTimeout(300); if (more.reload) { await page.reload({ waitUntil: 'commit' }); await page.waitForFunction(() => window.__f && window.__f.length > 3 && document.querySelector('#splash.done'), null, { timeout: 14000 }).catch(() => {}); await page.waitForTimeout(300); }
+        const f = await page.evaluate(() => window.__f), pop = await page.evaluate(() => window.__pop), ready = await page.evaluate(() => Math.round((performance.getEntriesByName('northstar-ready')[0] || {}).startTime || 0)), paint = await page.evaluate(() => Math.round((performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime || 0)), told = await page.evaluate(() => { const e = performance.getEntriesByType('resource').find(x => x.name.endsWith('/gw/status')); return e ? Math.round(e.responseEnd) : 0; }); await ctx.close();
+        const top = Math.max(...f.map(x => x.r)), bright = f.filter(x => x.r > 34.9), held = bright.length ? bright[bright.length - 1].t - bright[0].t : 0, flash = f.filter(x => x.ray > .5).length;
+        return { f, errs, told, paint, pop, ready, top, flash, held, gone: (f.find(x => !x.up) || {}).t };
       };
       for (const view of ['studio', 'chat', 'code']) {
-        const { f, errs, gone, told } = await visit('slow', view, view, view === 'studio' ? [400, 1100, 3000] : []);
-        const plain = f.filter(x => x.mark !== RGB || (x.css || !x.up) && x.color.toLowerCase() !== ACCENT), empty = f.filter(x => !x.up && !x.data[view]);
+        const last = await visit('slow', view, view, view === 'studio' ? [400, 1100, 1500, 1900, 2300, 2700, 3100, 3600, 5500] : [1900, 2700, 3300, 5500]), { f, errs, gone, told, pop, ready, top, held } = last;
+        const plain = f.filter(x => !x.mark.includes(RGB) || (x.css || !x.up) && x.color.toLowerCase() !== ACCENT), empty = f.filter(x => !x.up && !x.data[view]);
         check(f.length > 10 && !plain.length, `${sz} ${view}: your color from the first frame (${plain.length} of ${f.length} frames in other colors)`);
-        check(f[0].up && f[0].mark === RGB && !empty.length && gone, `${sz} ${view}: the star stands in for the page until your own things are in, at ${gone} ms (status ${told} ms, list ${(f.find(x => x.data[view]) || {}).t} ms; ${empty.length} empty frames)`);
+        check(f[0].up && f[0].mark.includes(RGB) && !empty.length && gone, `${sz} ${view}: only the space shows, nothing of the page, until your own things are in, at ${gone} ms (status ${told} ms, list ${(f.find(x => x.data[view]) || {}).t} ms; ${empty.length} empty frames)`);
+        check(top > 34 && top < 35.1 && held > 400 && held < 900, `${sz} ${view}: the star comes near and flashes once at 125% (28 px arms to ${top.toFixed(1)}, held for ${held} ms), page usable ${gone - ready} ms after everything was in`);
+        check(pop && !pop.length, `${sz} ${view}: nothing on the page is suddenly there (${pop ? pop.slice(0, 8).join(', ') || 'every part starts out of sight' : 'not looked'})`);
         check(!errs.length, `${sz} ${view}: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
       }
-      {   // The star's turn, read at fixed moments of its animation. Its own middle must not move: a wrong turning point makes it wobble.
-        const turn = async motion => { mode = 'stuck'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: motion }), page = await ctx.newPage(); await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForSelector('.splash svg path', { state: 'attached' });
-          const r = await page.evaluate(() => { const svg = document.querySelector('.splash svg'), a = svg.getAnimations()[0]; if (!a) return []; a.pause(); const D = a.effect.getComputedTiming().duration;
-            return [0, .125, .25, .5, .75, .875, .9999].map(k => { a.currentTime = D * k; const s = getComputedStyle(svg), m = new DOMMatrix(s.transform), b = svg.querySelector('path').getBoundingClientRect(); return { k, deg: Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI), x: b.x + b.width / 2, y: b.y + b.height / 2, D }; }); });
-          await ctx.close(); return r; };
-        const t = await turn('no-preference'), deg = t.map(x => x.deg), off = Math.max(...t.map(x => Math.hypot(x.x - t[0].x, x.y - t[0].y)));
-        check(deg[0] === 0 && deg[1] > 0 && deg[2] === 45 && deg[3] === 0 && deg[4] === -45 && deg[5] < 0 && deg[6] === 0, `${sz}: the star turns right, center, left, center (${deg.join(', ')} degrees, ${t[0].D / 1000} s)`);
-        check(off < 0.5, `${sz}: and stays on the spot (moves ${off.toFixed(2)} px)`);
-        const still = await turn('reduce'); check(!still.length || still.every(x => x.deg === 0) || still[0].D < 1, `${sz}: still with reduced motion`);
+      const calm = await visit('slow', 'studio', 'calm', [1500], { motion: 'reduce' }), again = await visit('slow', 'studio', 'again', [], { reload: true }), press = await visit('slow', 'studio', 'press', [], { press: true });
+      check(calm.gone && calm.top <= 28 && !calm.flash && !calm.errs.length && calm.f.every(x => !/reach|flash|away/.test(x.phase)), `${sz}: with reduced motion nothing flies and nothing flashes (star at most ${calm.top.toFixed(1)}, usable ${calm.gone - calm.ready} ms after loading)`);
+      check(again.gone && again.top > 34 && again.flash > 0 && again.gone - again.ready < 3500, `${sz}: loaded again in the same tab: the same entrance (${again.gone - again.ready} ms after loading)`);
+      check(press.gone && !press.flash && press.gone - press.ready < 500, `${sz}: a key while it loads: no flash, the page at once (${press.gone - press.ready} ms after loading)`);
+      {   // The first picture's star stands where space.js draws it, so the one can take over from the other.
+        mode = 'stuck'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForFunction(() => typeof Entrance !== 'undefined' && Entrance.sky);
+        const at = await page.evaluate(() => { const r = document.querySelector('.splash svg').getBoundingClientRect(), [x, y] = Entrance.sky.center; return { dx: r.x + r.width / 2 - x, dy: r.y + r.height * 11 / 24 - y }; }); await ctx.close();
+        check(Math.abs(at.dx) < 1 && Math.abs(at.dy) < 1, `${sz}: the first picture's star is where the space draws it (${at.dx.toFixed(2)}, ${at.dy.toFixed(2)} px off)`);
       }
       if (sz === 'phone') {
         const ctx = await browser.newContext({ ...dev, screen: { width: 393, height: 852 }, viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 }), page = await ctx.newPage(); mode = 'slow'; await page.goto(URL_);
         const hit = await page.evaluate(() => [...document.querySelectorAll('link[rel=apple-touch-startup-image]')].filter(l => matchMedia(l.media).matches).map(l => l.getAttribute('href'))); await ctx.close();
         check(hit.length === 1 && hit[0] === '/startup-1179x2556.png', `phone: a 393 by 852 screen gets one opening picture, its own (${hit.join(', ') || 'none'})`);
       }
-      const css = await visit('css', 'studio', 'css'), bare = css.f.filter(x => !x.up && !x.css);
-      check(css.paint > 0 && css.paint < HELD && css.f[0].up && css.f[0].mark === RGB && css.f[0].bg === 'rgb(7, 7, 10)', `${sz}: the star is there before any stylesheet is (first picture at ${css.paint} ms, the styles come after ${HELD} ms)`);
-      check(css.gone > HELD && !bare.length, `${sz}: and the page waits for its styles (shown at ${css.gone} ms, ${bare.length} frames without them)`);
+      const css = await visit('css', 'studio', 'css'), plain = css.f.filter(x => !x.up && !x.css);
+      check(css.paint > 0 && css.paint < HELD && css.f[0].up && css.f[0].mark.includes(RGB) && css.f[0].bg === 'rgb(7, 7, 10)', `${sz}: the first star is there before any stylesheet is (first picture at ${css.paint} ms, the styles come after ${HELD} ms)`);
+      check(css.gone > HELD && !plain.length, `${sz}: and the page waits for its styles (shown at ${css.gone} ms, ${plain.length} frames without them)`);
       const drop = await visit('drop', 'studio', 'drop');
       check(drops > 2 && drop.gone && drop.f.filter(x => !x.up).every(x => x.css), `${sz}: a stylesheet that fails twice is asked for again before the page shows (asked ${drops} times, shown at ${drop.gone} ms)`);
       const lost = await visit('gone', 'studio', 'gone');
-      check(lost.gone && lost.gone < 10500, `${sz}: one that never comes doesn't keep the star up (${lost.gone} ms)`);
-      const nojs = await (async () => { mode = 'nojs'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_);
-        const r = await page.evaluate(() => { const vis = () => getComputedStyle(document.querySelector('.shell')).visibility, before = vis(); document.getAnimations().filter(a => /splash-(out|show)/.test(a.animationName)).forEach(a => a.finish()); return { before, after: vis(), star: getComputedStyle(document.getElementById('splash')).visibility }; }); await ctx.close(); return r; })();
-      check(nojs.before === 'hidden' && nojs.after === 'visible' && nojs.star === 'hidden', `${sz}: with a script missing, the star still goes by itself (${JSON.stringify(nojs)})`);
+      check(lost.gone && lost.ready < 10500, `${sz}: one that never comes doesn't keep the loading screen up (${lost.ready} ms, usable at ${lost.gone})`);
+      {   // A page that isn't complete.
+        mode = 'nojs'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.addInitScript(WATCH); const page = await ctx.newPage(); await page.goto(URL_); await page.waitForSelector('#splashAgain', { state: 'visible', timeout: 5000 }).catch(() => {}); await page.waitForTimeout(1200);
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `start-${sz}-failed.png`) });
+        const said = await page.evaluate(() => ({ text: document.querySelector('#splash').innerText.replace(/\s+/g, ' ').trim(), shown: window.__f.some(x => !x.up) })); mode = 'slow'; await page.click('#splashAgain').catch(() => {}); await page.waitForFunction(() => document.querySelector('#splash.done'), null, { timeout: 12000 }).catch(() => {});
+        const back = await page.evaluate(() => getComputedStyle(document.querySelector('.shell')).visibility); await ctx.close();
+        check(/didn't load completely.*Try again/.test(said.text) && !said.shown && back === 'visible', `${sz}: with a script missing the page doesn't show half: "${said.text}", and Try again opens it (${back})`);
+      }
+      const bare = await visit('bare', 'studio', 'bare');
+      check(bare.gone && bare.f.filter(x => !x.up).every(x => x.data.studio), `${sz}: without space.js the page still opens, with your things in it (${bare.gone} ms)`);
+      const none = await (async () => { mode = 'none'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_);
+        const r = await page.evaluate(() => { const vis = () => { const c = getComputedStyle(document.querySelector('.shell')); return c.visibility + c.opacity; }, before = vis(); document.getAnimations().filter(a => /splash-(out|show)/.test(a.animationName)).forEach(a => a.finish()); return { before, after: vis(), star: getComputedStyle(document.getElementById('splash')).visibility }; }); await ctx.close(); return r; })();
+      check(none.before === 'hidden0' && none.after === 'visible1' && none.star === 'hidden', `${sz}: with both missing it still goes by itself (${JSON.stringify(none)})`);
       const down = await visit('down', 'studio', 'down');
       check(down.told && down.gone - down.told < 1500, `${sz}: gateway answers 503: the page shows at once instead of loading on (${down.gone - down.told} ms after the answer)`);
       const stuck = await visit('stuck', 'studio', 'stuck');
-      check(stuck.gone > stuck.told && stuck.gone < 10500, `${sz}: a gallery that never answers: the page shows after 8 s at most (${stuck.gone} ms)`);
+      check(stuck.gone > stuck.told && stuck.ready < 10500, `${sz}: a gallery that never answers: waited for 8 s at most (${stuck.ready} ms, usable at ${stuck.gone})`);
     }
   } catch (e) { fails++; console.error(e); }
   finally { if (browser) await browser.close(); server.close(); server.closeAllConnections && server.closeAllConnections(); }
