@@ -389,7 +389,8 @@ async fn killed_in_the_middle_of_both() {
     let mut cut = 0;
     for i in 1..8u64 {
         assert_eq!(a.post("/api/v1/manage/move/out", all.clone()).await.0, 200);
-        tokio::time::sleep(Duration::from_millis(took * i / 9)).await;
+        // By how far it is, not by the clock: the next one can be twice as fast as the first.
+        loop { let j = a.job().await; if j["state"] != "running" || j["total"].as_u64() > Some(0) && j["done"].as_u64().unwrap() * 9 >= j["total"].as_u64().unwrap() * i { break; } }
         a.again(&[]);
         a.tidy();
         let j = a.job().await;

@@ -219,6 +219,8 @@ windows_link::link!("ntdll.dll" "system" fn NtResumeProcess(process: *mut c_void
 
 /// One engine with everything it starts. All of it ends with this value, and with this program, however that ends: the engine is put
 /// in here before its first instruction runs, and nothing it starts can leave.
+/// One moment is left: this program ended between the two (seen in the tests). That engine stays paused, without memory or graphics card,
+/// until the next start ends it (engines\old.rs) or the old gateway's next switch does (mode.ps1).
 pub struct Group(Owned);
 impl Group {
     pub fn new() -> std::io::Result<Group> { Ok(Group(job_object(JOB_OBJECT_LIMIT(0))?)) }

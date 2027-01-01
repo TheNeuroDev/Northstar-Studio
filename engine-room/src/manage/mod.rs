@@ -4,22 +4,25 @@
 //! Two rules: nobody waits while a folder is counted (that goes on beside, and the last numbers are kept), and what changes this
 //! computer is only for its owner, here or on a device of their own account.
 pub mod health;
+#[cfg(test)]
+mod keys;
 pub mod lockbox;
 pub mod move_in;
 pub mod move_out;
 pub mod moving;
 pub mod parts;
-pub mod projects;
-pub mod renew;
 pub mod power;
+pub mod projects;
 pub mod remote;
+pub mod renew;
 pub mod safe;
+pub mod signed;
 pub mod storage;
 pub mod swap;
+pub mod uninstall;
 pub mod unzip;
 pub mod updates;
 pub mod zip;
-pub mod uninstall;
 
 use crate::{Caller, Door, engines::routes::say, files, page};
 use axum::{body::Body, http::{Method, Request, Response}};

@@ -59,6 +59,7 @@ function gateway(S) {
       return json({ ok: true }, 202);
     }
     if (p === '/gw/code/settings/apply') { S.applied = (S.applied || 0) + 1; return json({ ok: true, applying: true }, 202); }
+    if (p === '/gw/models/look') return json({ error: 'unknown' }, 404);   // today's gateway can't look into a file: the choices on the page count then
     if (p.startsWith('/gw/models')) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
       if (m === 'POST') S.sent.push({ p, body, q: Object.fromEntries(u.searchParams) });

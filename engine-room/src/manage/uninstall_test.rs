@@ -22,6 +22,8 @@ fn the_list_is_the_one_of_the_uninstaller() {
     for n in ["mesh", "my notes.txt", "audio-books", "config.txt", "models.before", "image-models.was", "sd.badly", "clip.new-", "northstar.old-.exe", "northstar.old-mine.exe", "northstar.exe.txt", "northstar-notes.exe", ""] { assert!(!ours(n), "{n}"); }
     // Everything that comes with Northstar is on it.
     for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop")).unwrap() { let n = e.unwrap().file_name().into_string().unwrap(); assert!(ours(&n), "{n}"); }
+    // And what comes later: a program folder of each feature, the version before an update, and the licenses that an update brings along.
+    for n in super::super::parts::ALL.iter().flat_map(|f| f.dirs).filter_map(|d| d.split('/').next()).chain(["before", "THIRD-PARTY-NOTICES.md", "sd-vulkan"]) { assert!(ours(n), "{n}"); }
 }
 #[test]
 fn a_fresh_one_names_only_what_is_there() {

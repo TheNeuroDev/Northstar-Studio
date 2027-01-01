@@ -1,6 +1,7 @@
 //! A plain ZIP file (ZIP64), written in one go and read with care: what "Export to another PC" makes and "Import from another PC" opens.
 //! The writer never goes back, so what it writes can be encrypted on the way (lockbox.rs). The reader trusts nothing that the file says
 //! of itself: a name that leads out of a folder, a link, the same name twice, a size that isn't true, a file that was cut off.
+pub use super::unzip::good;
 use crate::data::json;
 use flate2::{Compression, Crc, read::DeflateDecoder, write::DeflateEncoder};
 use sha2::{Digest, Sha256};
@@ -24,13 +25,6 @@ const LIST: u64 = 256 << 20;
 
 fn bad<T>(t: impl Into<String>) -> io::Result<T> { Err(io::Error::new(io::ErrorKind::InvalidData, t.into())) }
 pub fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
-
-/// A plain place inside a folder, on Windows too. The same rule as files::inside, before any folder is known.
-pub fn good(name: &str) -> bool {
-    // Windows takes the small raised numbers for numbers here.
-    let device = |p: &str| { let s = p.split('.').next().unwrap_or_default().trim().to_ascii_uppercase(); matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || s.strip_prefix("COM").or(s.strip_prefix("LPT")).is_some_and(|n| n.chars().count() == 1 && n.contains(|c: char| c.is_ascii_digit() || "\u{b9}\u{b2}\u{b3}".contains(c))) };
-    name.len() <= 2000 && !name.contains(|c: char| c.is_control() || "<>:\"|?*\\".contains(c)) && name.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.ends_with(['.', ' ']) && !device(p))
-}
 
 struct Count<W> { w: W, n: u64 }
 impl<W: Write> Write for Count<W> {
