@@ -87,7 +87,7 @@ const known = new Map();
 async function notes() {
   if (!list) return; try { all = (await get('/gw/memory')).items || []; } catch { return; } const want = []; let g = '';
   for (const k of Object.keys(TOPIC)) for (const n of all.filter(x => (TOPIC[x.topic] ? x.topic : 'other') === k).reverse()) { if (g !== k) { g = k; let h = known.get(k); if (!h) known.set(k, h = el('h4', null, TOPIC[k])); want.push(h); } want.push(noteRow(n)); }
-  if (!all.length) { let e = known.get('none'); if (!e) known.set('none', e = el('p', 'note', 'Nothing yet.')); want.push(e); } rows(list, want, !list.childElementCount);
+  if (!all.length) { let e = known.get('none'); if (!e) known.set('none', e = el('p', 'note', 'Nothing yet.')); want.push(e); } const first = !list.childElementCount; rows(list, want, first); if (first) arrive(list, 'fade');
 }
 function noteRow(n) {
   let r = known.get(n.id); if (!r) { r = el('div', 'note-row'); known.set(n.id, r); } if (r.is === n.text + n.topic) return r; r.is = n.text + n.topic;

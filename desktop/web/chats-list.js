@@ -39,7 +39,7 @@ function draw() {
     want.push(row(c));
   }
   for (const id of [...nodes.keys()]) if (!all.some(c => c.id === id)) nodes.delete(id);
-  rows(body, want, !drawn || !node.offsetParent); drawn = true; mark();
+  const first = !drawn; rows(body, want, first || !node.offsetParent); if (first) arrive(body, 'fade'); drawn = true; mark();
 }
 function row(c) {
   let r = nodes.get(c.id);
