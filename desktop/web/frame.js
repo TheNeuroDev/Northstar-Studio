@@ -177,7 +177,7 @@ function renew() {
   if (!up) location.reload(); else say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
 }
 if (keep) {
-  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
+  keep.addEventListener('message', e => { if (e.data && NAMES[e.data.go]) return go(e.data.go); const is = e.data && e.data.page; if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
@@ -185,6 +185,9 @@ function ready(anyway) {
   if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const m = performance.mark('northstar-ready'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight}`); }));   // tests\measure.js
 }
 if (OWN.manage) live.on(kind => { if (kind === 'manage' && live.manage?.updates) dot(live.manage.updates.news > 0); });
+// A notification is due (engine-room\src\manage\push.rs asks). This device shows Northstar right now, and what is ready with it: then it needs none.
+let due = 0; live.on(kind => { const n = kind === 'manage' && live.manage?.pings?.ask || 0; if (!n || n === due) return; due = n;
+  if (!document.hidden) keep?.ready.then(r => r.pushManager?.getSubscription()).then(s => s && !document.hidden && fetch('/api/v1/manage/pings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'front', endpoint: s.endpoint }) })).catch(() => {}); });
 look.start(() => api);
 activity.start({ go, act: k => { if (k === 'cost' && OWN.manage) return go('manage', { at: 'power' }); leave(); api?.act(k); }, inside: () => api });
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });

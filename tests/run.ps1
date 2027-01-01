@@ -130,6 +130,7 @@ if ($Layer -eq 'fast') {
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         Step 'Chat attachments: what goes to which model, text from files and PDFs (chat_attach_test.js)' { & node (Join-Path $PSScriptRoot 'chat_attach_test.js') }
         Step 'Chat microphone types what you say (dictate_logic_test.js)' { & node (Join-Path $PSScriptRoot 'dictate_logic_test.js') }
+        Step 'Notifications on this device: shown, counted also later, a press opens the right section (push_worker_test.js)' { & node (Join-Path $PSScriptRoot 'push_worker_test.js') }
         Step 'Phone tab bar stays put while iOS rubber-bands the page (tabbar_pin_test.js)' { & node (Join-Path $PSScriptRoot 'tabbar_pin_test.js') }
         $pages = @(
             'page with a fake gateway, desktop + phone|page_mock_e2e.js',
@@ -147,6 +148,7 @@ if ($Layer -eq 'fast') {
             'Manage: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
             'Manage, Safety copy and recovery code: the code written down and typed back, a copy, kept fresh by itself, bringing back, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
             'Manage > Sign-in: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
+            'Manage: Notifications on your phone: signing up, a test, what you hear about, the three-day trial and its result, desktop + phone|manage_pings_e2e.js',
             'Manage, Move to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
             'Manage: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',

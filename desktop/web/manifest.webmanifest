@@ -2,6 +2,7 @@
   "name": "Northstar Studio",
   "short_name": "Northstar",
   "description": "Chat, create and code with AI on your own computer.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

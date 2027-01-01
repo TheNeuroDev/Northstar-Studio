@@ -13,6 +13,7 @@ const ALL = [
   () => import('manage-updates'),
   () => import('manage-power'),
   () => import('manage-remote'),
+  () => import('manage-pings'),      // Notifications on your phone: needs the remote connection
   () => import('manage-safe'),
   () => import('manage-login'),
   () => import('manage-move'),
