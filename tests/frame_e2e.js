@@ -14,7 +14,7 @@ const say = (name, c, got) => { runs++; if (!c) fails++; console.log(`${c ? 'ok 
 async function part(name, dev, fn, { at = '#chat', set, look, was, broken, ...ctxo } = {}) {
   const f = await fake.start(); if (set) set(f.G);
   const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ...ctxo }), p = await ctx.newPage(), errors = []; p.setDefaultTimeout(15000); p.setDefaultNavigationTimeout(40000);
-  p.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300)));
+  p.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300))); require('./csp').watch(p, errors);
   if (look) await ctx.addInitScript(l => { if (!localStorage.getItem('northstar.look')) localStorage.setItem('northstar.look', JSON.stringify(l)); }, look);
   if (was) await ctx.addInitScript(w => { for (const k in w) if (localStorage.getItem(k) === null) localStorage.setItem(k, w[k]); }, was);
   if (dev.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }

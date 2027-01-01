@@ -68,7 +68,7 @@ function showProgress(w) {
     pct = t.kind === 'clip' || t.kind === 'cad' ? 3 + 95 * Math.max(0, Math.min(1, +t.pct || 0)) : Math.min(92, 6 + 86 * (est ? secs / est : 0.5));
     if (t.kind === 'cad') { label = `<strong>Modeling</strong> · ${esc(t.progress || 'Starting')}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; return; }
     if (t.kind === 'clip') { const pc = Math.round((+t.pct || 0) * 100); label = `<strong>Clipping</strong> · ${esc(plainProgress(t.progress) || 'Starting')}${pc > 0 ? ' · ' + pc + '%' : ''}`; $('#bar').classList.add('on'); $('#bar').style.width = pct + '%'; $('#hud').classList.add('on'); $('#hudText').innerHTML = label; renderClipJob(t); return; }
-    label = `<strong>${t.label}</strong>`;
+    label = `<strong>${esc(t.label)}</strong>`;
     if (['waiting', 'loading'].includes(t.stage)) { label = waitWord(t.queue, t.stage); pct = 4; }
     const say = plainProgress(t.progress);
     if (say) { if (say.toLowerCase() !== String(t.label).toLowerCase()) label += ' · ' + esc(say); }
