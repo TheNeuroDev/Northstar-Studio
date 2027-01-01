@@ -15,7 +15,7 @@ export const open = d => OPEN.includes(d.state);
 const of = d => d.bytes ? (d.have ? size(d.have) + ' of ' : '') + size(d.bytes) : d.have ? size(d.have) + ' so far' : '';
 const left = s => s < 60 ? 'less than a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} hours left`;
 export function line(d) {
-  if (d.up) return d.state === 'checking' ? 'All of it is there. Your computer puts it away' : dot('Copying to your computer', of(d));
+  if (d.up) return d.state === 'checking' ? 'All of it is there. Your computer puts it away' : dot(d.for && `For: ${d.for}`, 'Copying to your computer', of(d));
   if (d.trying && open(d)) return dot(`${d.trying.why || 'The connection dropped.'} It tries again by itself.`, of(d));
   const use = (d.use || []).map(u => NAMES[u]).filter(Boolean).join(' and ');
   switch (d.state) {
@@ -39,10 +39,10 @@ export function coming(f) { const d = ((live.downloads && live.downloads.list) |
 const ups = []; let tell = () => {}, n = 0;
 addEventListener('beforeunload', e => { if (ups.length) e.preventDefault(); });   // the copy ends with the page
 // Resolves with { path } once it is there, or with null.
-// wants: what it is meant for (image, edit, video, upscale); the computer looks whether the file is that.
-export function bring(file, kind, folder = '', wants = '') {
+// wants: what it is meant for (image, edit, video, upscale); the computer looks whether the file is that. as: the same in words, for its row.
+export function bring(file, kind, folder = '', wants = '', as = '') {
   return new Promise(done => {
-    const x = new XMLHttpRequest(), u = { id: 'up' + ++n, up: true, name: file.name, state: 'getting', bytes: file.size, have: 0, can: ['stop'] }; let ended = false;
+    const x = new XMLHttpRequest(), u = { id: 'up' + ++n, up: true, for: as, name: file.name, state: 'getting', bytes: file.size, have: 0, can: ['stop'] }; let ended = false;
     u.stop = () => { ended = true; x.abort(); }; ups.unshift(u); tell();
     x.upload.onprogress = e => { u.have = e.loaded; if (e.loaded === e.total) { u.state = 'checking'; u.can = []; } tell(); };
     x.onloadend = () => {

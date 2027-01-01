@@ -29,6 +29,15 @@ function context(it, load) {
   row.classList.add('wrap'); put(w.body, note(`How much of a chat ${it.name} has in view at once, in tokens. Longer takes more memory.${l.now.length > 1 ? ' Chat and Code both use it, so this is for both.' : ''}`), row, hint, acts); w.open();
 }
 
+/* ---------------- censored or not, where nothing says it ---------------- */
+let tell = null;
+function label(it, load) {
+  const w = tell = tell || sheet('label', 'Censored or uncensored?', 'small-sheet side mg-add'), row = pick(`Label of ${it.name}`, [[false, 'Censored'], [true, 'Uncensored'], [null, 'Not labeled']], it.open, async v => {
+    try { await ask('/api/v1/models/label', { body: { kind: it.kind, paths: it.label.map(f => f.path), open: v }, ms: 60000 }); w.close(); await load(); document.querySelector(`.model[data-key="${CSS.escape(it.id)}"] .lbl`)?.focus({ preventScroll: true }); } catch (e) { row.set(it.open); wrong(e); }
+  });
+  row.classList.add('wrap'); put(w.body, note(`Nothing in ${it.name} says it, so you can. It is only a label: the model stays as it is.`), row); w.open();
+}
+
 export default { id: 'models', title: 'Models', make(body, m) {
   const top = el('div', 'mg-foot'), room = note('Reading your models'), box = el('div', 'mg-uses'), called = new Map(); let data = null;
   top.append(room, button('btn main', 'Add a model', () => add('', m), D.plus)); body.append(top, box);
@@ -73,7 +82,7 @@ export default { id: 'models', title: 'Models', make(body, m) {
         : dot(f ? leaf(f.path).replace(/-\d{5}-of-\d{5}(?=\.)/, '') : many(it.files.length, 'file'), f && f.parts > 1 && `${f.parts} parts`, it.length && !it.length.choices.length && inView(it.length), it.stays && !it.sees && `${many(it.stays, 'file')} shared with another model`));
       tags.replaceChildren(...[state, it.now && ['In use', ''], !it.whole && !due(it) && ['Not complete', 'soso']].filter(Boolean).map(([t, c]) => el('span', 'tag ' + c, t))); tags.hidden = !tags.children.length;
       view.hidden = !(it.length && it.length.choices.length); if (!view.hidden) { words(view.lastChild, inView(it.length)); view.setAttribute('aria-label', `${inView(it.length)}. Change it for ${it.name}`); }
-      const d = due(it); why.textContent = d || (it.odd ? `${it.odd} Chat and Code can't use it.` : state && f.runs !== 'well' ? f.why || '' : ''); marks(r, it.lone ? {} : it.takes, it.open); why.hidden = !why.textContent; acts();
+      const d = due(it); why.textContent = d || (it.odd ? `${it.odd} Chat and Code can't use it.` : state && f.runs !== 'well' ? f.why || '' : ''); marks(r, it.lone ? {} : it.takes, it.open, it.label && it.label.length && it.whole ? () => label(it, load) : null); why.hidden = !why.textContent; acts();
     }
     async function take(b, u) {
       b.disabled = true; try { const a = await send('use', { role: u.toLowerCase(), path: it.main.path }); say(`${u} uses ${a.name || it.name} from now on.`); await load(); } catch (e) { wrong(e); } b.disabled = false;
