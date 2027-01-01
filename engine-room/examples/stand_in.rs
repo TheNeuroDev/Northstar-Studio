@@ -12,7 +12,8 @@ struct Me { what: &'static str, key: String, home: PathBuf, born: Instant, jobs:
 impl Me {
     fn set(&self, name: &str) -> Value { std::fs::read(self.home.join("stand-in.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| v.get(self.what).and_then(|w| w.get(name)).or(v.get(name)).cloned().unwrap_or_default()).unwrap_or_default() }
     fn ms(&self, name: &str, usual: u64) -> u64 { self.set(name).as_u64().unwrap_or(usual) }
-    fn note(&self, t: &str) { let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.home.join("stand-in.log")).unwrap(); writeln!(f, "{} {} {t}", self.what, std::process::id()).unwrap(); }
+    /// The whole line at once: two that write at the same moment would tear each other's apart, and a test would miss one.
+    fn note(&self, t: &str) { let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.home.join("stand-in.log")).unwrap(); f.write_all(format!("{} {} {t}\n", self.what, std::process::id()).as_bytes()).unwrap(); }
     fn dies(&self, when: &str) { if self.set("die") == when { self.note("dies"); eprintln!("error: made up trouble during {when}"); std::process::exit(9); } }
 }
 fn wav(seconds: u32) -> Vec<u8> { let n = 8000 * seconds; let mut b = b"RIFF".to_vec(); b.extend((36 + n).to_le_bytes()); b.extend(b"WAVEfmt "); b.extend(16u32.to_le_bytes()); b.extend([1, 0, 1, 0]); b.extend(8000u32.to_le_bytes()); b.extend(8000u32.to_le_bytes()); b.extend([1, 0, 8, 0]); b.extend(b"data"); b.extend(n.to_le_bytes()); b.resize(44 + n as usize, 128); b }

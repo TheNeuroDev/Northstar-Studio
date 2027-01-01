@@ -18,6 +18,11 @@ impl Room {
         let r = tokio::time::timeout(Duration::from_secs(20), w.wait_for(|s| f(s))).await;
         match r { Ok(r) => r.unwrap().clone(), Err(_) => { let s = self.e.now(); panic!("never: {what}. {:?} {:?} working {:?} trouble {:?} line {:?}\n{}", s.stage, s.loaded, s.working, s.trouble, s.line.iter().map(|j| (&j.id, j.state)).collect::<Vec<_>>(), self.r.log().join("\n")) } }
     }
+    /// Asks until it is there.
+    async fn gets(&self, need: Need) {
+        for _ in 0..400 { if self.e.want(need.clone(), false, None).await == UseSay::Ready { return; } tokio::time::sleep(Duration::from_millis(50)).await; }
+        panic!("never: {need:?}\n{}", self.r.log().join("\n"))
+    }
     fn job(&self, n: u32) -> Job { self.e.data.job(&id(n)).unwrap().unwrap() }
     async fn ends(&self, n: u32) -> Job {
         for _ in 0..400 { let j = self.job(n); if !j.state.open() { return j; } tokio::time::sleep(Duration::from_millis(50)).await; }
@@ -244,8 +249,9 @@ async fn chat_and_the_line_take_turns() {
     m.ask(3, "fast").await;
     m.runs(3).await;
     assert_eq!(m.e.want(Need::Chat, true, None).await, UseSay::Coming);
-    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
-    assert_eq!(m.ends(3).await.state, State::Done);
+    // Asked again like the page does: an idle Chat gives way to the picture so soon that a busy computer could miss it.
+    m.gets(Need::Chat).await;
+    assert_eq!((m.ends(3).await.state, m.did("makes \"made up 3\"")), (State::Done, 2));
     // And the other way round: Run now stops an answer.
     m.e.want(Need::Chat, false, None).await;
     m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
@@ -486,19 +492,24 @@ async fn energy(m: &Room, path: &str, range: &str, set: Option<Value>) -> (u16, 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_cost_counts_work_and_whose_it_is() {
     let (h, r) = (home(), root());
-    r.do_this(&json!({ "job_ms": 400 }));
+    // Long enough to be seen by a computer that stands still for a moment.
+    r.do_this(&json!({ "job_ms": 1500, "load_ms": 1500 }));
     let m = with_watts(h, r, hungry());
     m.ask(1, "fast").await;
     m.ends(1).await;
     m.quiet().await;
     let t = std::time::Instant::now();
-    { let _a = m.e.talking("chat:c_x000001", CancellationToken::new()); let _b = m.e.talking("code", CancellationToken::new()); tokio::time::sleep(Duration::from_millis(400)).await; }
+    let both = || { let k = m.e.data.power("").unwrap().kinds; ["chat", "code"].iter().filter_map(|n| k.get(*n)).sum::<f64>() };
+    {
+        let (_a, _b) = (m.e.talking("chat:c_x000001", CancellationToken::new()), m.e.talking("code", CancellationToken::new()));
+        // A second, or longer on a computer that is too busy to look at its card.
+        for i in 0..200 { if i >= 20 && both() > 0.3 { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    }
+    // What was used is written down a moment later, and then it stays as it is.
+    let (mut before, mut still) = (m.e.data.power("").unwrap(), false);
+    for _ in 0..20 { tokio::time::sleep(Duration::from_millis(300)).await; let l = m.e.data.power("").unwrap(); still = l.kinds == before.kinds; before = l; if still { break; } }
+    assert!(still, "nothing is counted while nothing works");
     let most = t.elapsed().as_secs_f64();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let before = m.e.data.power("").unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let after = m.e.data.power("").unwrap();
-    assert_eq!(before.kinds, after.kinds, "nothing is counted while nothing works");
     assert_eq!((before.idle, kinds(&m)), (0.0, ["chat", "code", "image", "load"].map(String::from).to_vec()));
     // Two at once share it.
     let (chat, code) = (before.kinds["chat"], before.kinds["code"]);
@@ -677,6 +688,8 @@ async fn what_waits_for_an_install_keeps_its_place_and_the_others_go_on() {
     assert_eq!(m.ends(1).await.state, State::Done);
     let j = m.ends(2).await;
     assert_eq!((j.state, j.text("why")), (State::Failed, "Music could not be installed: The download was cut off."));
+    // Here from an older Northstar, and nobody has asked for it since.
+    part("music", "old"); assert_eq!(no(&Need::Music), "Music isn't added yet. Add it in Manage > Add or remove features."); part("music", "failed");
     // A file that is cut off this moment is one that somebody writes: no reason to start its engine.
     m.r.write("install/voice.json", "{\"state\":");
     assert!(parts::coming(&m.r.0, &Need::Voice) && !parts::coming(&m.r.0, &Need::Music) && !parts::coming(&m.r.0, &Need::Chat));
