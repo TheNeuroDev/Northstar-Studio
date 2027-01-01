@@ -42,7 +42,7 @@ const PARTS = {
     for (const [sz, dev] of SIZES) await at('devices, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted }) => {
       Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { name: 'Windows, Edge', this: true }), DEVICE('bbbb000011112222'), DEVICE('cccc000011112222', { name: 'iPad, Safari' })] }); await p.reload(); await until('all three', () => S.locator('text=iPad, Safari').isVisible()); await fits('devices');
       await S.locator('[aria-label="Sign out iPad, Safari"]').click(); await until('one is signed out, the others stay', async () => !(await S.locator('text=iPad, Safari').count()) && await S.locator('text=iPhone, Safari').isVisible()); ok('that one', posted('device')[0].id === 'cccc000011112222'); ok('how the phone gets its own passkey', /sign in once with your password/.test(await S.innerText()));
-      await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' })); await S.locator('text=Lock now').click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23manage') && L.locked === 'this');
+      await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' })); await S.getByRole('button', { name: 'Lock now' }).click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23manage') && L.locked === 'this');
     });
   },
   async after() {
