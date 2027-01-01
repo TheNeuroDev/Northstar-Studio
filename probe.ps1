@@ -9,7 +9,8 @@ Copy-Item $src "$w\p.xml"; attrib -r "$w\p.xml"
 "options: " + ((([xml](Get-Content "$w\p.xml" -Raw)).SiPolicy.Rules.Rule.Option) -join ' | ')
 Set-CIPolicyIdInfo -FilePath "$w\p.xml" -PolicyName 'LikeSmartAppControl' -ResetPolicyID
 if ($Mode -eq 'audit') { Set-RuleOption -FilePath "$w\p.xml" -Option 3 }
-Set-RuleOption -FilePath "$w\p.xml" -Option 20 -Delete -ErrorAction SilentlyContinue
+$x = [xml](Get-Content "$w\p.xml" -Raw); foreach ($n in @($x.SiPolicy.Rules.Rule | Where-Object { $_.Option -like '*Conditional Windows Lockdown*' })) { [void]$n.ParentNode.RemoveChild($n) }; $x.Save("$w\p.xml")
+"options now: " + (($x.SiPolicy.Rules.Rule.Option) -join ' | ')
 $id = ([xml](Get-Content "$w\p.xml" -Raw)).SiPolicy.PolicyID
 ConvertFrom-CIPolicy -XmlFilePath "$w\p.xml" -BinaryFilePath "$w\$id.cip" | Out-Null
 appidtel.exe start; Start-Sleep 3
@@ -19,12 +20,22 @@ New-Item -ItemType Directory -Force C:\Northstar | Out-Null; Copy-Item desktop C
 "deploy: " + (CiTool.exe --update-policy "$w\$id.cip" -json | Out-String).Trim()
 "active: " + (((CiTool.exe -lp -json | Out-String | ConvertFrom-Json).Policies | Where-Object { $_.IsEnforced -or $_.FriendlyName -like 'Like*' } | ForEach-Object { "$($_.FriendlyName) enforced=$($_.IsEnforced) authorized=$($_.IsAuthorized)" }) -join '; ')
 $from = Get-Date
+# Does it catch anything? A program nobody has ever seen, made here.
+Add-Type -TypeDefinition "public class P { public static void Main() { System.Console.WriteLine(\"own program ran $([guid]::NewGuid())\"); } }" -OutputAssembly "$w\control.exe" -OutputType ConsoleApplication
+try { & "$w\control.exe" } catch { "control: $($_.Exception.Message)" }
 . C:\Northstar\Engine\tools\install-state.ps1
+if ($Part -eq 'gateway') {
+    $p = Start-Process powershell.exe '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Northstar\Engine\gateway.ps1' -PassThru -WindowStyle Hidden; Start-Sleep 40
+    foreach ($u in 'whoami', 'status', 'setup', 'health') { try { "$u " + [int](Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:1240/gw/$u" -TimeoutSec 30).StatusCode } catch { "$u $($_.Exception.Message)" } }
+    Get-Content C:\Northstar\Engine\logs\gateway.log -Tail 12
+} else {
 Set-InstallPart $Part 'waiting'
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\install-parts.ps1 -Kind parts 2>&1 | Out-Null
+}
 "PART: " + (Get-Content "C:\Northstar\Engine\install\$Part.json" -Raw)
 if (Test-Path C:\Northstar\Engine\logs\clip-setup.log) { '--- clip-setup.log'; Get-Content C:\Northstar\Engine\logs\clip-setup.log | Where-Object { $_ -match '^>|^exit|block|polic' } }
 if ($Part -eq 'clip') {
+    $base = (Get-ChildItem C:\Northstar\Engine\tools\python -Recurse -Filter python.exe | Select-Object -First 1).FullName; "base python: $base $((Get-AuthenticodeSignature $base).Status)"
     $py = 'C:\Northstar\Engine\clip\.venv\Scripts\python.exe'
     '--- python, everything a job loads'; & $py -I -c "import autoclip.cli, faster_whisper, mediapipe, cv2, scenedetect, ctranslate2, onnxruntime; from autoclip.pipeline import export, ingest, runner; print('loads')" 2>&1 | Select-Object -Last 5
     '--- launchers'; Get-ChildItem C:\Northstar\Engine\clip\.venv\Scripts\*.exe | ForEach-Object { "$($_.Name) $($_.Length) $((Get-AuthenticodeSignature $_.FullName).Status) $((Get-FileHash $_.FullName).Hash.Substring(0,16))" }
