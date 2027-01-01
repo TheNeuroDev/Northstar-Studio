@@ -23,7 +23,7 @@ function play(e, kind, on, from) {
   m.a.updatePlaybackRate(on ? 1 : -out); m.a.play();
   // A page in the background draws nothing, and its movements would never end.
   const end = Promise.race([m.a.finished.catch(() => {}), new Promise(r => setTimeout(r, time(kind) + 150))]);
-  return end.then(() => { if (m.on === on && going.get(e) === m && (m.a.playState === 'finished' || document.hidden)) { going.delete(e); if (on) m.a.cancel(); return true; } return false; });
+  return end.then(() => { if (!document.hidden && m.on === on && m.a.playState === 'running') return m.a.finished.catch(() => {}); }).then(() => { if (m.on === on && going.get(e) === m && (m.a.playState === 'finished' || document.hidden)) { going.delete(e); if (on) m.a.cancel(); return true; } return false; });
 }
 // Where something was called from, as the far end of its way: it grows out of that button.
 function out(e, from) {

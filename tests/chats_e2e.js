@@ -15,8 +15,8 @@ const WATCH = () => {
   const kinds = '.menu-pop, dialog.moves, .msg, .chip, .noted, .cut, .sources, .did, .editing, .pic-card, .file-card, .standing, .chat-row, .note-row, .jump, .say, .step-line, .unsent-row', seen = new Map(), had = new WeakSet(), bad = window.__bad = [], shown = e => { if (!e.checkVisibility()) return false; const r = e.getBoundingClientRect(), t = e.closest('.thread'), b = t ? t.getBoundingClientRect() : { top: 0, bottom: innerHeight }; return r.width > 0 && r.bottom > b.top && r.top < b.bottom; };   // on the screen, and not only in the page
   const deep = e => { let o = 1; for (; e && e !== document; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; }, high = e => e.getBoundingClientRect().height; let on = false, at = 0;
   window.__watch = v => { on = v; if (v) { bad.length = 0; seen.clear(); for (const e of document.querySelectorAll(kinds)) if (shown(e)) seen.set(e, [deep(e), high(e)]); else if (e.checkVisibility()) had.add(e); } };
-  const look = () => { const slow = performance.now() - at > 90;   // a computer that is busy with other tests draws too seldom to show what was in between
-    at = performance.now(); if (on) {
+  const look = now_ => { const slow = now_ - at > 90;   // a computer that is busy with other tests draws too seldom to show what was in between
+    at = now_; if (on) {
     const now = new Set([...document.querySelectorAll(kinds)].filter(shown));
     for (const e of document.querySelectorAll(kinds)) if (!now.has(e) && e.checkVisibility()) had.add(e);   // scrolled in later
     for (const e of now) { const o = deep(e), h = high(e); if (!seen.has(e) && !had.has(e) && o > .75 && h > 6 && !e.closest('[data-quiet]')) bad.push('came at once: ' + (e.className || e.id) + ' ' + o.toFixed(2)); seen.set(e, [o, h]); }
