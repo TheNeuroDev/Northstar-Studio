@@ -179,6 +179,8 @@ impl Data {
             if !files.is_empty() { o.insert("files".into(), files.into()); } }
         let n = self.add(&t, chat, parent, None, &b)?;
         let answer = self.answer_to(&t, chat, n, &s.ask, &s.how, at)?;
+        // It was what stood in the box. A changed message of before is not.
+        if s.beside.is_none() { if h.is_some() { t.execute("UPDATE chats SET more = json_remove(more, '$.draft') WHERE n = ?1", [chat])?; } else if !self.is_private() { super::settings::set(&t, "chat", "draft", &Value::Null)?; } }
         if h.as_ref().is_some_and(|h| h.gone) { self.undelete(&t, &s.chat)?; } // still open on another device, and written in there
         self.shows(&t, &s.chat, answer, Some(at))?;
         t.commit()?;
@@ -340,6 +342,23 @@ impl Data {
         drop(c);
         self.write_changed(&[format!("chats/{id}")])?;
         Ok(Ok(()))
+    }
+    /// What stands in the box of this chat and was not sent yet ("": the one that has not begun). It is no change of the chat: nobody else
+    /// hears of it, and the old files don't get it. A private chat's stays in its page.
+    pub fn set_draft(&self, id: &str, a: &Map<String, Value>) -> Told<()> {
+        let text: String = json::text(a.get("text")).chars().take(1_000_000).collect();
+        let files: Vec<Value> = a.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).filter(|f| json::text(f.get("id")).starts_with("f_")).take(50).map(|f| f.iter().filter(|(k, _)| matches!(k.as_str(), "kind" | "name" | "id" | "pages" | "parts")).map(|(k, v)| (k.clone(), v.clone())).collect::<Map<_, _>>().into()).collect();
+        let d = if text.is_empty() && files.is_empty() { Value::Null } else { json!({ "text": text, "files": files }) };
+        let c = self.db()?;
+        if id.is_empty() { super::settings::set(&c, "chat", "draft", &d)?; return Ok(Ok(())); }
+        let Some(mut h) = here(&c, id)? else { return Ok(Err(NO_CHAT)) };
+        if d.is_null() { h.more.shift_remove("draft"); } else { h.more.insert("draft".into(), d); }
+        c.execute("UPDATE chats SET more = ?2 WHERE n = ?1", (h.n, json::write(&h.more.into())))?;
+        Ok(Ok(()))
+    }
+    pub fn draft(&self, id: &str) -> Res<Option<Value>> {
+        let c = self.db()?;
+        Ok(if id.is_empty() { super::settings::get(&c, "chat", "draft")? } else { here(&c, id)?.and_then(|h| h.more.get("draft").cloned()) }.filter(|d| !d.is_null()))
     }
     /// (its head, what else is known of it)
     #[allow(clippy::type_complexity)]

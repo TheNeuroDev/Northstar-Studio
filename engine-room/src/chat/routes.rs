@@ -56,7 +56,7 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
     let id = json::text(a.get("chat")).to_string();
     let n = a.get("n").and_then(Value::as_i64);
     let ask = json::text(a.get("ask")).to_string();
-    if !matches!(path.as_str(), "settings" | "file" | "longer") && !good_id(&id) { return no(400, "bad", "That is no chat."); }
+    if !(matches!(path.as_str(), "settings" | "file" | "longer") || path == "draft" && id.is_empty()) && !good_id(&id) { return no(400, "bad", "That is no chat."); }
     if matches!(path.as_str(), "send" | "edit" | "again") && !good_ask(&ask) { return no(400, "bad", "That request can't be read."); }
     let how: Map<String, Value> = ["web", "think"].iter().filter_map(|k| Some(((*k).to_string(), Value::Bool(json::yes(Some(a.get(*k)?)))))).collect();
     let ok = |()| json!({ "ok": true });
@@ -83,6 +83,7 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
         "stop" => match c.stop(&id, n).await { Ok(()) => say(200, &ok(())), Err(e) => trouble(&e) },
         "show" => { let (Some(n), i) = (n, id.clone()) else { return no(400, "bad", "Which message?") }; let step = a.get("step").and_then(Value::as_i64).unwrap_or(0); let r = c.of(&id, move |d| d.show_branch(&i, n, step)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
         "set" => { let i = id.clone(); let r = c.of(&id, move |d| d.set_talk(&i, &a, true)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
+        "draft" => if private_id(&id) { say(200, &ok(())) } else { yes(c.store(move |d| d.set_draft(&id, &a)).await, ok) },
         "delete" => {
             let _ = c.stop(&id, None).await;
             let i = id.clone();
@@ -164,12 +165,14 @@ async fn file(c: &Arc<Chats>, a: Map<String, Value>) -> Response<Body> {
 async fn settings(door: &Arc<Door>, c: &Arc<Chats>) -> Response<Body> {
     let me = c.clone();
     let e = c.engines.clone();
-    let (s, m, voice) = match tokio::task::spawn_blocking(move || -> Res<_> { Ok((me.settings()?, spec::model(&e.root, &e.card, "chat").ok(), spec::speech(&e.root).is_ok())) }).await { Ok(Ok(x)) => x, Ok(Err(e)) => return trouble(&e), Err(_) => return no(500, "store", "That did not work. Try again.") };
+    let (s, m, voice, draft) = match tokio::task::spawn_blocking(move || -> Res<_> { Ok((me.settings()?, spec::model(&e.root, &e.card, "chat").ok(), spec::speech(&e.root).is_ok(), me.data.draft("")?)) }).await { Ok(Ok(x)) => x, Ok(Err(e)) => return trouble(&e), Err(_) => return no(500, "store", "That did not work. Try again.") };
     let at = answers::model_now(&c.engines).filter(|_| c.engines.now().loaded == Some(Need::Chat));
     let (p, web) = tokio::join!(async { match &at { Some(at) => ask::props(at).await, None => ask::Props::default() } }, tools::web(door));
     let sees = p.sees.or_else(|| m.as_ref().map(|m| m.mmproj.is_some()));
     let ctx = if p.ctx > 0 { p.ctx as i64 } else { m.as_ref().map_or(0, |m| m.ctx) };
-    say(200, &json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "web_show": s.web_show, "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "hold": s.hold, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice }))
+    let mut v = json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "web_show": s.web_show, "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "hold": s.hold, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
+    if let (Some(o), Some(d)) = (v.as_object_mut(), draft) { o.insert("draft".into(), d); }
+    say(200, &v)
 }
 /// The branch that shows, as a text that any program can read.
 async fn export(c: &Chats, id: String) -> Response<Body> {

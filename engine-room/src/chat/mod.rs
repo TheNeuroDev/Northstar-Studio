@@ -235,7 +235,8 @@ impl Reader {
         let sync = self.room.sync.load(Relaxed);
         if sync != self.sync {
             let id = self.id.clone();
-            match self.chats.of(&self.id, move |d| d.window(&id, None, crate::data::tree::WINDOW)).await {
+            let first = self.sync == 0; // only then: what is being typed on another device never comes over what you type here
+            match self.chats.of(&self.id, move |d| { let mut w = d.window(&id, None, crate::data::tree::WINDOW)?; if first && let (Some(Value::Object(o)), Some(x)) = (&mut w, d.draft(&id)?) { o.insert("draft".into(), x); } Ok(w) }).await {
                 Ok(Some(mut w)) => { self.sync = sync; self.gone = false; self.only_new(&mut w, sync); out.push_str(&event("chat", &w)); }
                 Ok(None) => { self.sync = sync; if !self.gone { self.gone = true; self.had.clear(); out.push_str(&event("chat", &json!({ "id": self.id, "gone": true }))); } }
                 Err(e) => log::line(&format!("a chat can't be read: {e}")), // again at the next news

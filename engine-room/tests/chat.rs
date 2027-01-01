@@ -622,3 +622,33 @@ async fn a_private_chat_that_nobody_shows_goes_by_itself() {
     m.crash_and_start();
     assert_eq!(m.now("p_alone02").await["gone"], true);
 }
+#[tokio::test(flavor = "multi_thread")]
+async fn what_you_had_half_typed_waits_in_its_chat() {
+    let m = room(json!({ "words": 2 })).await;
+    m.does("draft", json!({ "chat": "", "text": "not begun" })).await;
+    assert_eq!(m.get("/api/v1/chat/settings").await["draft"], json!({ "text": "not begun", "files": [] }));
+    m.send("c_draft00", "a_draft0001", "begun").await;
+    m.done("c_draft00").await;
+    assert_eq!(m.get("/api/v1/chat/settings").await.get("draft"), None, "it was sent");
+    m.until("a name", |m| m.r.asks().len() > 1).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let (l, old) = (m.get("/api/v1/chat/list").await, std::fs::read(m.to.join("Chats/c_draft00.json")).unwrap());
+    let mut p = m.page("c_draft00").await;
+    assert_eq!(p.until("chat", "it", |_| true).await.get("draft"), None);
+    let f = json!({ "kind": "text", "name": "a.txt", "id": "f_12345678", "pages": 2 });
+    m.does("draft", json!({ "chat": "c_draft00", "text": "half a", "files": [f.clone()] })).await;
+    let want = json!({ "text": "half a", "files": [f] });
+    assert_eq!(m.now("c_draft00").await["draft"], want, "a page that opens it now");
+    assert_eq!((m.get("/api/v1/chat/list").await, std::fs::read(m.to.join("Chats/c_draft00.json")).unwrap()), (l, old), "it is no change of the chat");
+    m.does("set", json!({ "chat": "c_draft00", "pinned": true })).await;
+    assert_eq!(p.until("chat", "pinned", |v| v["pinned"] == true).await.get("draft"), None, "never over what is typed on an open page");
+    let v = m.now("c_draft00").await;
+    assert_eq!(v["draft"], want);
+    m.does("edit", json!({ "chat": "c_draft00", "ask": "a_draft0002", "n": v["messages"][0]["n"], "text": "begun anew" })).await;
+    assert_eq!(m.done("c_draft00").await["draft"], want, "another message was changed meanwhile");
+    m.send("c_draft00", "a_draft0003", "half a whole").await;
+    assert_eq!(m.done("c_draft00").await.get("draft"), None);
+    assert_eq!(m.ask("POST", "/api/v1/chat/draft", json!({ "chat": "c_nothere0", "text": "x" })).await.0, 404);
+    m.does("draft", json!({ "chat": "p_secret1", "text": "zanzibar" })).await;
+    assert!(on_the_disk(&m).iter().all(|(_, b)| !b.windows(8).any(|w| w == b"zanzibar")));
+}
