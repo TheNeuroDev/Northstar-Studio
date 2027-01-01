@@ -14,7 +14,7 @@ const CHECK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
 const features = { id: 'features', title: 'Features', make(body, m) {
   const card = el('div', 'card'), foot = el('div', 'mg-foot'), room = el('p', 'note'), go = button('btn main', 'Add features', add), who = el('p', 'note'), says = el('div', 'sr-only'), ticked = new Set(), told = new Set(), { own, here } = m.info;
   let parts = null, free = null, busy = '', adding = false; room.setAttribute('role', 'status'); foot.hidden = who.hidden = true; foot.append(room, go); says.setAttribute('role', 'status'); body.append(card, foot, who, says);
-  who.textContent = !own ? 'Only the owner of this computer can add or remove features, here or on a device with the same Tailscale account.' : here ? 'Removing a feature takes its program off this computer, and what that program downloaded for itself. What you made with it and your own model files stay.'
+  who.textContent = !own ? 'Only the owner of this computer can add or remove features, here or on a device with the same Tailscale account.' : here ? 'When you remove a feature, what you made with it and your own model files stay.'
     : 'You can add features from this device. To remove one, open Northstar on the computer itself.';
 
   const load = once(async () => {
@@ -39,7 +39,7 @@ const features = { id: 'features', title: 'Features', make(body, m) {
   function sum() {
     const l = parts.filter(p => !p.in && !p.state && ticked.has(p.key)), get = l.reduce((a, p) => a + (p.get || 0), 0), some = l.some(p => p.get == null), short = free != null && get > free;
     foot.hidden = !own || !parts.some(p => !p.in && !p.state); room.classList.toggle('bad', short);
-    words(room, short ? `There isn't enough room: ${size(get - free)} more is needed. Free some, or untick something.` : free != null ? `${size(free)} of room is free on this computer. Nothing downloads before you press Add.` : 'Nothing downloads before you press Add.');
+    words(room, short ? `There isn't enough room: ${size(get - free)} more is needed. Make room, or untick something.` : free != null ? `${size(free)} is free on this computer. Nothing downloads before you press Add.` : 'Nothing downloads before you press Add.');
     words(go.lastChild, adding ? 'Adding' : l.length ? `Add ${many(l.length, 'feature')}${get ? `, ${some ? 'at least ' : ''}${size(get)}` : ''}` : 'Add features'); go.disabled = adding || !l.length || short;
     return l;
   }
