@@ -185,12 +185,6 @@ function Log-Text($msg) {
     $t = ([string]$msg) -replace '(?s)\((\d+)\): .*$', '($1)' -replace '(?s)JSON primitive: .*$', 'JSON primitive' -replace '(?s)"[^"]{60,}"', '"..."' -replace '(?s)convert value ".*?" to', 'convert a value to' -replace '[\x00-\x1f\x7f]+', ' '
     return $t.Substring(0, [Math]::Min(400, $t.Length))
 }
-# An engine's own words can repeat what it was asked for. The page shows them; the log gets only the kind of error.
-function Error-Kind($said) {
-    $k = [regex]::Matches([string]$said, '\bHTTP \d{3}\b|\b[A-Z][A-Za-z]{2,40}(?:Error|Exception)\b|(?i:out of memory)')
-    if ($k.Count) { return $k[$k.Count - 1].Value }
-    return 'the page showed the reason'
-}
 function Log($msg) {
     try { [IO.File]::AppendAllText("$LogDir\gateway.log", "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $(Log-Text $msg)`r`n", $Utf8) } catch {}
     if ((++$script:LogLines % 500) -eq 0 -and (Get-Command Rotate-Log -ErrorAction SilentlyContinue)) { Rotate-Log "$LogDir\gateway.log" }   # gw\health.ps1

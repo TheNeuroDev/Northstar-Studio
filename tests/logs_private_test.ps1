@@ -13,8 +13,8 @@ function Take($file, [string[]]$names) {
 $tmp = Join-Path $env:TEMP "ns-logs-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; $LogDir = "$tmp\logs"; $Root = $tmp
 New-Item -ItemType Directory -Force $LogDir, "$tmp\search" | Out-Null
 $Utf8 = New-Object Text.UTF8Encoding($false); $Json = New-Object Web.Script.Serialization.JavaScriptSerializer
-. ([scriptblock]::Create((Take 'gateway.ps1' 'Log', 'Log-Text', 'Error-Kind')))
-. ([scriptblock]::Create((Take 'gw\tasks.ps1' 'Fail-Task', 'Http-Error', 'Fail-Http')))
+. ([scriptblock]::Create((Take 'gateway.ps1' 'Log', 'Log-Text')))
+. ([scriptblock]::Create((Take 'gw\tasks.ps1' 'Error-Kind', 'Fail-Task', 'Http-Error', 'Fail-Http')))
 . ([scriptblock]::Create((Take 'gw\http.ps1' 'Read-Json')))
 . ([scriptblock]::Create((Take 'gw\health.ps1' 'Prune-Logs')))
 . ([scriptblock]::Create((Take 'gw\llmstream.ps1' 'Chat-Log', 'Handle-Debug')))

@@ -43,6 +43,12 @@ function Cancel-Task($t) {
     try { $t.cts.Cancel() } catch {}
     Log "task $($t.id) cancelled ($($t.kind), stage $($t.stage))"; Energy-Close "task:$($t.id)" 'cancelled' $null
 }
+# An engine's own words can repeat what it was asked for. The page shows them; the log gets only the kind of error.
+function Error-Kind($said) {
+    $k = [regex]::Matches([string]$said, '\bHTTP \d{3}\b|\b[A-Z][A-Za-z]{2,40}(?:Error|Exception)\b|(?i:out of memory)')
+    if ($k.Count) { return $k[$k.Count - 1].Value }
+    return 'the page showed the reason'
+}
 # $log: what the log says instead, when $msg holds an engine's own words (Error-Kind).
 function Fail-Task($t, $msg, $log = $msg) {
     $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) ($($t.kind)) failed: $log"; Energy-Close "task:$($t.id)" 'failed' $null
