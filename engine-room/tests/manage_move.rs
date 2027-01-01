@@ -337,6 +337,33 @@ async fn with_a_password_and_from_another_device() {
     b.post("/api/v1/manage/move/close", json!({})).await;
     assert_eq!(b.job().await, Value::Null);
 }
+/// Folders deeper than the 260 letters that Windows once knew, a file nobody may write to (git makes such ones), and a clash with something
+/// that somebody has open right now.
+#[tokio::test(flavor = "multi_thread")]
+async fn deep_folders_and_files_that_are_open_or_locked() {
+    let deep = format!("{}/{}/{}/deep.txt", "a".repeat(90), "b".repeat(90), "c".repeat(90));
+    let a = pc(|r, home| {
+        put(home.join("Code/far").join(&deep), "deep");
+        put(home.join("Code/far/.git/objects/ab/cdef"), noise(3, 900));
+        let p = home.join("Code/far/.git/objects/ab/cdef");
+        let mut m = std::fs::metadata(&p).unwrap().permissions();
+        m.set_readonly(true);
+        std::fs::set_permissions(&p, m).unwrap();
+        put(r.0.join("audio/voices/My voice.wav"), noise(1, 900));
+    });
+    let p = a.export(json!({ "code": true })).await;
+    let b = pc(|r, home| { put(home.join("Code/far/x.txt"), "of B"); put(r.0.join("audio/voices/My voice.wav"), noise(2, 900)); });
+    let open: Vec<_> = ["Code/far/x.txt", "Engine/audio/voices/My voice.wav"].iter().map(|f| std::fs::File::open(b.home.join(f)).unwrap()).collect();
+    let j = b.import(&p, None).await;
+    assert_eq!((numbers(&j, "code"), numbers(&j, "voices"), part(&j, "code")["left"].clone()), ([1, 0, 0, 0, 1], [1, 0, 0, 0, 1], json!([])), "{j}");
+    drop(open);
+    let has = |f: String| std::fs::read(b.home.join(f)).unwrap();
+    assert!(has(format!("Code/far-from-another-PC/{deep}")) == b"deep" && has("Code/far-from-another-PC/.git/objects/ab/cdef".into()) == noise(3, 900));
+    assert!(has("Code/far/x.txt".into()) == b"of B" && files(&b.home.join("Code/far")).len() == 1 && has("Engine/audio/voices/My voice.wav".into()) == noise(2, 900));
+    b.tidy();
+    let j = b.import(&p, None).await;
+    assert_eq!((numbers(&j, "code"), numbers(&j, "voices")), ([1, 0, 1, 0, 0], [1, 0, 1, 0, 0]), "{j}");
+}
 /// A home with much in it, so that a stop can hit every kind.
 fn big() -> Pc {
     pc(|r, home| {

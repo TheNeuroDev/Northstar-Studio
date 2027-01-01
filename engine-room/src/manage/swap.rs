@@ -62,7 +62,12 @@ impl Swap {
     }
     /// The one in use steps aside, the new one takes its place. Whatever fails, the old one is back when this comes back.
     pub fn go(&mut self, root: &Path) -> Told<()> {
-        for p in &self.places { drop_it(root, &beside(root, &p.at, "was"), &p.at)?; } // nothing of an update that is over may be taken for this one's
+        for p in &self.places {
+            let (at, was) = (root.join(&p.at), beside(root, &p.at, "was"));
+            // The only one that is left (its journal was lost): that is the one in use, with the models in it.
+            if was.exists() && !at.exists() { mv(&was, &at)?; }
+            drop_it(root, &was, &p.at)?; // nothing of an update that is over may be taken for this one's
+        }
         self.write(root)?;
         point("written");
         let r = self.move_in(root);
@@ -203,6 +208,16 @@ mod tests {
             assert_eq!((is(&r, "music"), r.join("music/models/big").is_file()), (if good { "new" } else { "old" }.into(), true));
             let _ = std::fs::remove_dir_all(r);
         }
+    }
+    #[test]
+    fn the_only_one_that_is_left_is_never_thrown_away() {
+        let r = root("lost");
+        std::fs::rename(r.join("music"), r.join("music.was")).unwrap(); // cut off right here, and the journal is gone
+        let mut s = Swap::new("music", "1", "2", vec![Place { at: "music".into(), new: None, carry: vec!["models".into()] }]);
+        s.go(&r).unwrap();
+        s.back(&r).unwrap(); // the new one didn't work
+        assert_eq!((is(&r, "music"), r.join("music/models/big").is_file(), r.join("music.was").exists()), ("old".into(), true, false));
+        let _ = std::fs::remove_dir_all(r);
     }
     #[test]
     fn a_journal_that_cannot_be_read_touches_nothing() {
