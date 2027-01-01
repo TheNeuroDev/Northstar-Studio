@@ -55,15 +55,17 @@ html { background: #07070a; }
 .splash { position: fixed; inset: 0; z-index: 120; font: 13px/1.45 system-ui, sans-serif; color: #928d9d; text-align: center; }
 .splash svg { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; translate: -50% -45.83%; fill: #fff; filter: drop-shadow(0 0 4px var(--accent, #ff5d8f)); transition: opacity .7s; }   /* the star far ahead, until space.js has drawn it there. Its middle is at 12,11 of its 24 by 24 box */
 .splash.drawn svg { opacity: 0; }
-.load { position: absolute; left: 24px; right: 24px; bottom: calc(30px + env(safe-area-inset-bottom, 0px)); opacity: 0; transition: opacity .26s; }
+.load { position: absolute; left: 24px; right: 24px; bottom: calc(11px + env(safe-area-inset-bottom, 0px)); opacity: 0; transition: opacity .26s; }
 .splash:is(.drawn, .failed):not(.ready) .load { opacity: 1; transition: opacity .9s .5s; }
-.load p { margin: 0; font-variant-numeric: tabular-nums; transition: opacity .15s; }   /* what is read, or what is being installed (gw\install.ps1 Install-Line) */
-.load p.turn { opacity: 0; }
+.load p { margin: 0; min-height: 1.45em; font-variant-numeric: tabular-nums; }   /* what is waited for and how much is in, or what is being installed (gw\install.ps1 Install-Line); under it, when nothing comes any more */
+.load p, .load span { transition: opacity .15s; }
+.load .turn { opacity: 0; }
 .load > i { display: none; width: 120px; height: 2px; margin: 0 auto 12px; border-radius: 2px; background: linear-gradient(var(--accent, #ff5d8f) 0 0) 0 0 / calc(var(--p, 0) * 100%) 100% no-repeat rgba(255,255,255,.13); }
 .splash:is(.calm, .off) .load > i { display: block; }
 .failed .load p { font-size: 15px; color: #d6d2de; }
 .failed .load #splashMore { margin-top: 4px; color: #a19daa; }
-.load button { min-height: 44px; margin-top: 16px; padding: 0 16px; border: 0; border-radius: 12px; background: #ece8f2; color: #17131d; font: 600 15px system-ui, sans-serif; }
+.load button { min-height: 44px; margin-top: 16px; padding: 0 16px; border: 0; border-radius: 12px; background: #ece8f2; color: #17131d; font: 600 15px system-ui, sans-serif; animation: load-in .3s; }
+@keyframes load-in { from { opacity: 0; } }
 /* Until the page comes, only the space shows. opacity as well: a part of the page with visibility: visible would show through a hidden one. */
 .splash:not(.done) ~ * { visibility: hidden; opacity: 0; }
 .splash.done { display: none; }
@@ -82,10 +84,10 @@ addEventListener('error', function (e) {
 <body data-view="studio">
 <div class="ambient" aria-hidden="true"><canvas id="haze"></canvas><canvas id="sky"></canvas></div>
 <!-- Shown first, until your own things are in (main.js). space.js draws it and brings the page in; without it, it goes by itself (base.css). -->
-<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><div class="load"><i></i><p id="splashText"></p><p id="splashMore"></p><button type="button" id="splashAgain" hidden>Try again</button></div></div>
+<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><div class="load"><i></i><p id="splashText"></p><p id="splashMore" aria-live="off"></p><button type="button" id="splashAgain" hidden>Try again</button></div></div>
 <script src="/space.js" data-files="43"></script>
 <!-- After the space on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
-<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/fonts.css" data-step="Loading the design">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/views.css">
@@ -1203,25 +1205,25 @@ addEventListener('error', function (e) {
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script src="/gw/ui.js"></script>
-<script src="/core.js"></script>
+<script src="/core.js" data-step="Loading the basics"></script>
 <script src="/sky.js"></script>
 <script src="/qr.js"></script>
 <script src="/status.js"></script>
 <script src="/install.js"></script>
-<script src="/studio.js"></script>
+<script src="/studio.js" data-step="Loading Studio"></script>
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>
 <script src="/cad-open.js"></script>
 <script src="/modelstates.js"></script>
 <script src="/views.js"></script>
-<script src="/chat-attach.js"></script>
+<script src="/chat-attach.js" data-step="Loading Chat"></script>
 <script src="/search.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>
 <script src="/dictate.js"></script>
-<script src="/code.js"></script>
+<script src="/code.js" data-step="Loading Code"></script>
 <script src="/voice-control.js"></script>
-<script src="/notify.js"></script>
+<script src="/notify.js" data-step="Loading Manage"></script>
 <script src="/cost.js"></script>
 <script src="/rank.js"></script>
 <script src="/fit.js"></script>
