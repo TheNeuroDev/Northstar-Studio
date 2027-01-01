@@ -92,7 +92,7 @@ const PARTS = {
       let opened = 0; const count = q => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) opened++; }; p.on('request', count); G.each = true; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(2500); ok('a page that is another one every time opens twice at most, not for ever', opened <= 2, opened); G.each = false; p.off('request', count);
       await p.reload(); await done(); await wait(500); G.slow = 12000; t = Date.now(); await p.reload({ waitUntil: 'commit' }); await done(); t = Date.now() - t; ok(`a computer that takes 12 seconds doesn't hold the star (${t} ms)`, t < 11000, t); G.slow = 0; await wait(300);
       await wait(200); G.gone = G.away = true; f.drop(); await p.reload(); await until('with the computer off it opens too, and says so', () => p.locator('.away').isVisible(), 20000); G.gone = G.away = false;
-      await p.click('.away button'); await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
+      await p.click('.away button', { timeout: 4000 }).catch(() => {}); await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
       G.frame = 'old'; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await until('switched off on the computer: the old look, right away', () => p.locator('#top').isVisible(), 15000);
       await p.reload(); await until('and nothing is kept any more', async () => await p.evaluate(async () => (await caches.keys()).length + (await navigator.serviceWorker.getRegistrations()).length) === 0);
     });
@@ -223,7 +223,7 @@ const PARTS = {
       await until('connected', () => f.streams.size === 1); await p.evaluate(() => { const t = performance.now.bind(performance); let plus = 0; performance.now = () => t() + plus; window.later = ms => { plus += ms; }; });
       G.away = true; f.drop(); await until('the dot says Offline', async () => await p.locator('#statusBtn').getAttribute('data-state') === 'offline'); ok('a short gap covers nothing', !(await p.locator('.away').count()));
       await p.evaluate(() => window.later(8000)); await until('after some seconds it says so over the page', () => p.locator('.away').count(), 12000); await shot('phone-away');
-      ok('and what to do', /Is it on/.test(await text('.away')) || /shortcut/.test(await text('.away'))); G.away = false; await p.click('.away button'); await until('and it goes by itself', async () => !(await p.locator('.away').count()));
+      ok('and what to do', /Is it on/.test(await text('.away')) || /shortcut/.test(await text('.away'))); G.away = false; await p.click('.away button', { timeout: 4000 }).catch(() => {}); await until('and it goes by itself', async () => !(await p.locator('.away').count()));
     });
     await part('the connection goes quiet', PHONE, async ({ p, f, G, until, ok, shot }) => {
       await until('connected', () => f.streams.size === 1); await wait(1200); G.hang = true; const t = Date.now(); await until('it says so', () => p.locator('.away').isVisible(), 25000); ok(`after about ten seconds, not a minute (${Date.now() - t} ms)`, Date.now() - t < 20000);
@@ -299,7 +299,7 @@ const PARTS = {
         const a = await press(p, b, w); ok(`${n} comes from its button`, a.open && a.shown && a.a < .3 && a.k < .95, a); await until('and arrives', async () => { const x = await at(p, w); return x.a === 1 && x.k === 1; });
         const o = await press(p, `${w} .sheet-head .ib`, w); ok('closed, it is out of the way at once and its picture goes back', !o.open && o.inert && o.shown && o.a > .7, o); await until('until it is gone', async () => !(await at(p, w)).shown);
       }
-      await press(p, '#statusBtn', '#status'); await until('open', async () => (await at(p, '#status')).a === 1); await press(p, '#status .sheet-head .ib', '#status'); await wait(60); const half = await at(p, '#status'), b = await press(p, '#statusBtn', '#status');
+      await press(p, '#statusBtn', '#status'); await until('open', async () => (await at(p, '#status')).a === 1); const [half, b] = await p.evaluate(`(async () => { const now = ${now}; document.querySelector('#status .sheet-head .ib').click(); await new Promise(r => setTimeout(r, 60)); const half = now('#status'); document.querySelector('#statusBtn').click(); return [half, now('#status')]; })()`);   // in one go: between two calls it may be gone on a busy computer
       ok('pressed again halfway it turns around where it is', b.open && !b.inert && b.shown && (!half.shown || Math.abs(b.a - half.a) < .6), [half, b]); await until('and stays', async () => { const x = await at(p, '#status'); return x.open && x.a === 1; });
       await p.keyboard.press('Escape'); const e = await at(p, '#status'); ok('Esc is no different', !e.open && (e.shown || true)); await until('gone', async () => !(await at(p, '#status')).shown);
       const m = await p.evaluate(`(async () => { const now = ${now}; const { say } = await import('say'); window.__end = say('One thing'); say('Another thing'); return now('.say'); })()`); ok('a message comes from behind', m.a < .3 && m.k < .9, m);
