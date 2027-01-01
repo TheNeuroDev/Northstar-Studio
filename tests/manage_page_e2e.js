@@ -4,8 +4,8 @@
 const { part, go, wait, run, PHONE, WIDE, HALF } = require('./frame_e2e'), fs = require('fs'), path = require('path');
 const GB = 1e9, SHOTS = process.argv.includes('--shots') && path.join(__dirname, 'shots'), HINT = { hints: false }, NEW = G => { G.manage = 'new'; }, on = (o = {}) => ({ at: '#manage', look: HINT, ...o, set: G => { NEW(G); o.set?.(G); } });
 // Each step of Part 7 brings sections of its own (manage-<name>.js): what isn't there yet is not asked for.
-const has = id => fs.existsSync(path.join(__dirname, '..', 'desktop', 'web', `manage-${id}.js`)), LATER = { updates: '.upd', power: '.pw-spans', remote: '.rm-steps, .rm-pair', pings: '', safe: '', login: '', move: '.mv-stage .card', uninstall: '.un-list li' };
-const ORDER = 'features models storage updates power remote pings safe login move here uninstall advanced'.split(' ').filter(id => !(id in LATER) || has(id)), THERE = ['.feat', '.model', '.disk', '#mg-health', '.eng', ...Object.keys(LATER).filter(id => LATER[id] && has(id)).map(id => LATER[id])];
+const has = id => fs.existsSync(path.join(__dirname, '..', 'desktop', 'web', `manage-${id}.js`)), LATER = { updates: '.upd', power: '.pw-spans', remote: '.rm-steps, .rm-pair', pings: '', safe: '', login: '', move: '.mv-stage .card', logs: '#mg-logs .card', uninstall: '.un-list li' };
+const ORDER = 'features models storage updates power remote pings safe login move here logs uninstall advanced'.split(' ').filter(id => !(id in LATER) || has(id)), THERE = ['.feat', '.model', '.disk', '#mg-health', '.eng', ...Object.keys(LATER).filter(id => LATER[id] && has(id)).map(id => LATER[id])];
 const ready = async t => { const is = await t.until('all of it is there', () => t.p.evaluate(l => l.every(s => document.querySelector('.mg ' + s)), THERE), 10000); await t.in(); return is; };
 const own = p => p.locator('#own-manage').isVisible(), D = (id, name, state, o) => ({ id, name, feature: 'chat', use: [], state, bytes: 4 * GB, have: GB, speed: null, left: null, files: 1, file: 1, trying: null, why: '', code: '', can: [], asked: 1, changed: 1, ...o });
 
