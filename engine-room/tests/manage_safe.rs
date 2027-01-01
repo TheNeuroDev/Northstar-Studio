@@ -363,7 +363,7 @@ async fn from_afar_only_once_more_to_the_same_place() {
     std::fs::set_permissions(&ts, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     a.again(&[("NORTHSTAR_TEST_TAILSCALE", ts.to_str().unwrap())]);
     a.code().await;
-    let own = [("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "100.64.0.9")];
+    let own = [("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "100.64.0.0")];
     let (c, v) = a.ask_as(&own, "GET", "/api/v1/manage/safe", Value::Null).await;
     assert!(c == 200 && v["here"] == false, "{c} {v}");
     for s in ["code", "confirm", "place", "auto", "look", "back", "drop"] { assert_eq!(a.ask_as(&own, "POST", &format!("/api/v1/manage/safe/{s}"), json!({ "path": a.stick, "to": a.stick })).await.0, 403, "{s}"); }
