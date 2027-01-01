@@ -95,6 +95,6 @@ const type = async (p, t) => { p.els.password.value = t; await p.els.form.onsubm
   let s = worker(pages); await s.get('/', 'navigate'); await s.get('/frame.js?v=abc'); ok('the page and its scripts are kept', s.store.has('/') && s.store.size === 2, [...s.store.keys()]);
   pages['/'] = [SHELL + ' mine', 'no-store']; await s.get('/', 'navigate'); ok('with the sign-in on nothing of it stays', s.store.size === 0, [...s.store.keys()]); ok('nor comes back', await s.get('/', 'navigate') === SHELL + ' mine' && await s.get('/frame.js?v=abc') === 'x' && s.store.size === 0);
   pages['/'] = ['<html lang="en">sign in', 'no-store', 401]; ok('signed out: the sign-in page', /sign in/.test(await s.get('/', 'navigate')) && s.store.size === 0); pages['/'] = [SHELL, 'no-cache']; await s.get('/', 'navigate'); ok('and off again it is kept as before', s.store.has('/'));
-  const index = read('index.html'); ok('it is in the head of the page, before every other script', index.indexOf('src="/sign-in.js"') > 0 && index.indexOf('src="/sign-in.js"') < index.search(/<script(?! src="\/sign-in)/));
+  for (const f of ['index.html', 'frame.html']) { const index = read(f); const at = index.indexOf('src="/sign-in.js"'); ok(f + ': the first of its scripts, and behind the star, which waits for nothing', at > index.indexOf('id="splash"') && at < index.indexOf('src="/gw/ui.js"') && index.slice(0, at).search(/<script src="\/(?!sign-in)/) < 0); }
   console.log(`${n} checks passed`); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

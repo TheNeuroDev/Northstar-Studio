@@ -1,5 +1,6 @@
-// What every page does while the sign-in is on (Manage > Sign-in); while it is off this file does nothing. In the head of index.html, so
-// today's page, the frame and what is inside it all have it. The program says that it is on: <html data-login> (engine-room\src\page.rs).
+// What every page does while the sign-in is on (Manage > Sign-in); while it is off this file does nothing. The first script of
+// index.html and frame.html, after the star (which waits for nothing), so today's page, the frame and what is inside it all have it. The
+// program says that it is on: <html data-login> (engine-room\src\page.rs).
 //   - "Sign in first" as the answer to any question: the screen is cleared and the sign-in page opens, which leads back here. Whoever asked
 //     hears nothing more, so no page needs an error of its own for it.
 //   - "Locked" on the line of news: the same, at once, because this device was signed out (Lock now, a new password, the time without use).
