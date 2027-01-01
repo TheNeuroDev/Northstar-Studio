@@ -32,7 +32,7 @@ async function page(e, at) {
     if (!/<html[^>]* data-frame=/.test(t) || (at === '/' && !t.includes('id="sections"'))) { await forget(); return [r, 'new']; }   // the new look is off, or this device may not come in any more
     keeps = !/no-store/.test(r.headers.get('cache-control') || ''); if (!keeps) { if (had) await forget(); return [r, had ? 'new' : 'same']; }
     if (t === was) return [r, 'same'];
-    if (had && at === '/' && b) await b.delete(PAGES[1]).catch(() => {});   // another frame: the page inside is asked for, too, so the two are never of different versions
+    if (had && b) await b.delete(PAGES[at === '/' ? 1 : 0]).catch(() => {});   // the other of the two is asked for, too, so they are never of different versions, also when the update came between the two questions
     try { await b.put(at, r.clone()); trust = true; } catch { trust = false; await forget(); }
     await tidy(b).catch(() => {});
     return [r, 'new'];
