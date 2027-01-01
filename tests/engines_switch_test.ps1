@@ -27,15 +27,17 @@ function Ours { @(Get-Process | Where-Object { $p = $_.Path; $p -and @('llama.cp
 function Ask-Picture($say) { $script:n++; $id = "j_picture{0:d4}" -f $script:n; $r = Post-It '/sdcpp/v1/img_gen' ('{"prompt":"' + $say + '","width":64,"height":48,"seed":' + $script:n + ',"batch_count":1,"sample_params":{"sample_steps":4}}') @{ 'X-Northstar-Ask' = $id; 'X-Northstar-Meta' = '{"profile":"fast","mode":"create"}' }; if ($r -notmatch $id) { throw "the picture was refused: $r" }; return $id }
 function In-Gallery($id) { @(([regex]"`"id`":`"$id-0`"").Matches((Get-It '/gw/gallery'))).Count }
 function Finished($id) { try { return (Get-It "/sdcpp/v1/jobs/$id" | ConvertFrom-Json).status -eq 'completed' } catch { return $false } }
+function Voice-Gone($when) { $v = { @(Get-StandIns "$dir\") -match 'voice_server' }; Say (Until { -not (& $v).Count } 10) "the voice engine is gone $when" ((& $v) -join '; ') }
 function Make-Sure($name) {
     $st = Get-It '/gw/status'; $s = try { $st | ConvertFrom-Json } catch { $null }
-    Say ($s -and -not $s.queue -and $s.engine -eq 'off') "$name today's gateway answers" $st
+    Say ($s -and -not $s.queue -and $s.engine -eq 'off') "$name today's gateway answers" "$((Get-StandIns '') -join '; ') $st"
     Say (Until { -not (Ours).Count } 10) "$name no engine of ours is left" ((Ours).Path -join ', ')
     Say (-not $other.HasExited) "$name somebody else's llama-server still runs"
     Say ((Get-It '/gw/chats') -match 'c_made0001') "$name the chats are there"
 }
 Copy-Item $StandIn "$dir\other\llama-server.exe"; $other = Start-Process "$dir\other\llama-server.exe" -ArgumentList '-m', 'x', '--port', '18099' -WindowStyle Hidden -PassThru
 try {
+    Say (-not (Get-StandIns 'voice_server').Count) 'no test before this one left a voice engine behind' ((Get-StandIns 'voice_server') -join '; ')
     $o = Room new; Say ($o -match 'The front door is in use') 'the front door runs' $o
     $o = Room engines-new; Say ($o -match 'your data has to be in the store first') 'the engines need the store' $o
     $o = Room data-new; Say ($o -match 'Your data is in the store') 'the data moves' $o
@@ -60,6 +62,7 @@ try {
     $o = Room frame-old; Say ($o -match 'back for every device' -and (Get-It '/api/v1/chat/list') -match '^error' -and (Get-It '/') -notmatch 'data-chat') 'the way back of the new look takes the new Chat with it' $o
     [void](Room frame-new); [void](Room chat-new); $o = Room chat-old; Say ($o -match 'Chat is back' -and (Get-It '/gw/chats/c_made0009') -match 'word4' -and (Get-It '/') -notmatch 'data-chat') 'chat-old: today''s Chat, with what was said' $o
     [void](Room chat-new)
+    Voice-Gone 'after that'
     $set = [IO.File]::ReadAllText("$root\config\northstar.json"); Say ((Get-It '/gw/status' | ConvertFrom-Json).note -match 'no longer part of Northstar.*Made up' -and $set -notmatch 'llmEngine') 'an old engine setting has moved to llama.cpp by itself, and the page says so' $set
     Say ((Post-It '/gw/models/note' '{}') -match '"ok":true' -and -not (Get-It '/gw/status' | ConvertFrom-Json).note) 'until its OK'
 
@@ -80,6 +83,7 @@ try {
             Say $ok "${name}: $($e[0]) works all the same" "$r $(Get-It '/gw/status')"
         }
         Start-Again $broken[$name].back; Say ([bool](State)) "${name}: mended, and the next start is the new way again" (Get-Content "$root\logs\front-door.log" -Tail 5 | Out-String)
+        Voice-Gone "($name)"
     }
 
     # ---- the way back from every state ----
