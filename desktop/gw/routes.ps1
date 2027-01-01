@@ -34,6 +34,7 @@ function Handle($ctx) {
     if (($path -like '/gw/search*' -or $path -in '/gw/agent/search', '/gw/agent/fetch') -and (Handle-Search $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if (($path -in @('/gw/setup', '/gw/setup/remove')) -and (Handle-Setup $ctx $m $path)) { return }
+    if ($path -eq '/gw/install' -and (Handle-Install $ctx $m $path)) { return }
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/remote*' -and (Handle-Remote $ctx $m $path)) { return }
     if ($path -like '/gw/models*' -and ((Handle-Models $ctx $m $path) -or (Handle-Fit $ctx $m $path))) { return }
@@ -158,6 +159,7 @@ function Handle($ctx) {
         }
         $script:Parked = $false
         if ($engine -ne 'image') { $profile = $null } elseif (-not $profile -and $Profiles.Contains('turbo')) { $profile = 'turbo' }   # no profile asked for (Upscale): setup's models have other names
+        if (Send-InstallWait $ctx $engine) { return }   # its engine is still being installed (gw\install.ps1)
         if ($profile -and -not $Profiles.Contains($profile)) { Send-Json $ctx 400 @{ error = 'unknown profile' }; return }
         $st = Status
         $busySwitch = $script:Switch -and $script:Switch.stage -notin 'done', 'error'
@@ -241,7 +243,7 @@ function Handle($ctx) {
     }
     # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
     if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
-        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk is not installed yet: run tools\setup-audio.ps1 on your computer.' }; return }
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk needs Voice: add it in Manage > Add or remove features.' }; return }
         Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {

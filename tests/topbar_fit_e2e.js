@@ -43,7 +43,7 @@ const gateway = engine => async route => {
     runs++;
     const ctx = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: 'dark' });
     await ctx.route('**/*', gateway(engine));
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
