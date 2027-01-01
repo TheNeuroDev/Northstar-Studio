@@ -54,6 +54,7 @@ exports.start = async (port = 0) => {
     if (p === '/frame.js' && G.late) { const ms = G.late; G.late = 0; return setTimeout(() => server.emit('request', q, r), ms); }
     if (file && fs.existsSync(file)) return /\.(js|css)$/.test(p) ? send(200, TYPES[p.split('.').pop()], web(p.slice(1)), u.searchParams.get('v') === hash(p.slice(1)) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) : send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
     if (p === '/') {
+      if (G.insideLate && q.url === '/?inside=1') { const ms = G.insideLate; G.insideLate = 0; return setTimeout(() => server.emit('request', q, r), ms); }   // the page inside is asked for, and this is how long its answer takes
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
       if (G.noInside && u.searchParams.has('inside')) return send(200, TYPES.html, '<!doctype html><html lang="en" data-frame="new"><title>nothing</title></html>');
