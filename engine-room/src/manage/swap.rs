@@ -34,6 +34,13 @@ fn mv(a: &Path, b: &Path) -> Told<()> {
     }
     Err(format!("{} could not be moved: {last}", a.display()))
 }
+/// The same with deleting. A link in it goes as a link.
+pub fn clear(d: &Path) -> std::io::Result<()> {
+    for wait in [50u64, 100, 250, 500, 1000] {
+        match std::fs::remove_dir_all(d) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(Duration::from_millis(wait)), _ => return Ok(()) }
+    }
+    std::fs::remove_dir_all(d)
+}
 /// Out of the way first, in one step: a folder that is half deleted must not look like a whole one.
 fn drop_it(root: &Path, p: &Path, at: &str) -> Told<()> {
     if !p.exists() { return Ok(()); }
@@ -41,7 +48,7 @@ fn drop_it(root: &Path, p: &Path, at: &str) -> Told<()> {
     for b in &all { let _ = std::fs::remove_dir_all(b); }
     let bad = all.into_iter().find(|b| !b.exists()).ok_or_else(|| format!("{} is in use", p.display()))?;
     mv(p, &bad)?;
-    if let Err(e) = std::fs::remove_dir_all(&bad) { log::line(&format!("{} could not be deleted yet: {e}", bad.display())); } // the next update tries again
+    if let Err(e) = clear(&bad) { log::line(&format!("{} could not be deleted yet: {e}", bad.display())); } // the next update tries again
     Ok(())
 }
 
@@ -191,6 +198,21 @@ mod tests {
         // The new one isn't there: the old one is back at once.
         assert!(swap().go(&r).is_err());
         assert_eq!((is(&r, "llama.cpp"), mend(&r)), ("old".into(), Ok(None)));
+        let _ = std::fs::remove_dir_all(r);
+    }
+    /// Windows doesn't delete a program that has ended only just now, nor what a virus scanner looks at.
+    #[cfg(windows)]
+    #[test]
+    fn what_is_held_for_a_moment_goes_too() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let r = root("held");
+        let f = std::fs::File::options().read(true).share_mode(1).open(r.join("llama.cpp/is")).unwrap();
+        let _ = std::fs::remove_dir_all(r.join("llama.cpp"));
+        assert!(r.join("llama.cpp/is").exists(), "it is held");
+        let t = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); drop(f); });
+        clear(&r.join("llama.cpp")).unwrap();
+        t.join().unwrap();
+        assert!(!r.join("llama.cpp").exists() && clear(&r.join("llama.cpp")).is_ok());
         let _ = std::fs::remove_dir_all(r);
     }
     #[test]

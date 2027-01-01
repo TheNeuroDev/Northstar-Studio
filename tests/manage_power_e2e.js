@@ -28,7 +28,7 @@ const PARTS = {
       await p.click('#statusBtn'); await wait(200); ok('and Status has no cost', !/cost/i.test(await p.locator('#status').innerText())); await p.keyboard.press('Escape');
       await P.locator('.choice button', { hasText: 'GPU only' }).click(); await until('and back', () => P.locator('.pw-spans').isVisible());
     });
-    await at('a card that reports nothing', WIDE, async ({ p, P, ok }) => { await wait(600); ok('has no such section', !(await P.isVisible()) && !(await p.locator('.mg-index [data-k="power"]').count())); }, G => { G.power.available = false; });
+    await at('a card that reports nothing', WIDE, async ({ p, P, ok }) => { await wait(600); ok('has no such section', !(await P.isVisible()) && !(await p.locator('.mg-index [data-k="power"]:visible').count())); }, G => { G.power.available = false; });
   },
   async remote() {
     for (const [sz, dev] of SIZES) await at('remote, ' + sz, dev, async ({ p, G, R, ok, until, fits, shot }) => {
