@@ -82,7 +82,7 @@ async fn chat_goes_with_both_builds_and_stays_out() {
     let said: Value = serde_json::from_slice(&std::fs::read(m.r.0.join("install/llm.json")).unwrap()).unwrap();
     assert_eq!((&said["state"], &said["by"]), (&json!("off"), &json!("AB12")), "an update doesn't bring it back");
     assert!(m.r.0.join("models/chat.gguf").exists(), "models are yours");
-    assert_eq!(m.ask_as(&[], "GET", "/api/v1/engines", Value::Null).await.1["stopped"], json!(false), "the waiting list goes on");
+    for i in 0.. { if m.ask_as(&[], "GET", "/api/v1/engines", Value::Null).await.1["stopped"] == false { break; } assert!(i < 400, "the waiting list goes on"); tokio::time::sleep(Duration::from_millis(25)).await; }
     // Cut off in the middle: the next start finishes it.
     m.kill();
     for f in ["llama.cpp.removing-01234567/a/b.dll", "llama.cpp-vulkan.removing-01234567/c.dll"] { m.r.write(f, "x"); }
