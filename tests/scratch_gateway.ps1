@@ -1,6 +1,6 @@
 # Dot-sourced by the tests that need the real gateway.ps1 running: a copy of it on a free port, with empty folders of its own.
 #   . (Join-Path $PSScriptRoot 'scratch_gateway.ps1'); $g = Start-ScratchGateway 'contract'; ... ; Stop-ScratchGateway $g
-# Safe next to a running Northstar: own port, own folders, no leftover-process clean-up (Get-CimInstance is replaced), no
+# Safe next to a running Northstar: own port, own folders, a Code port where nothing answers (not the real Code), no leftover-process clean-up (Get-CimInstance is replaced), no
 # power sampler. ProgramData and the user's home are scratch folders too, because a change to the models makes the gateway
 # rewrite Code's settings, and those live in ProgramData, outside Northstar's own folder.
 # With NORTHSTAR_TEST_DOOR set to a built northstar.exe the copy runs behind the front door, so the same test tests both.
@@ -16,7 +16,7 @@ function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$po
     if ($env:NORTHSTAR_TEST_DOOR) { Copy-Item -LiteralPath $env:NORTHSTAR_TEST_DOOR "$root\northstar.exe"; if (-not $config['engine-room.json']) { $config = $config.Clone(); $config['engine-room.json'] = if ($env:NORTHSTAR_TEST_DATA -eq 'new') { '{ "door": "new", "data": "new" }' } else { '{ "door": "new" }' } } }
     foreach ($k in $config.Keys) { [IO.File]::WriteAllText("$root\config\$k", $config[$k], $u8) }
     $src = [IO.File]::ReadAllText("$root\gateway.ps1"); $first = "`$ErrorActionPreference = 'Stop'"
-    $all = [ordered]@{ '$Port   = 1240' = "`$Port   = $port"; '"http://+:$Port/"' = '"http://127.0.0.1:$Port/"' }; foreach ($k in $swap.Keys) { $all[$k] = $swap[$k] }
+    $all = [ordered]@{ '$Port   = 1240' = "`$Port   = $port"; '"http://+:$Port/"' = '"http://127.0.0.1:$Port/"'; '$Code   = ''http://127.0.0.1:4096''' = "`$Code   = 'http://127.0.0.1:$(Free-Port)'" }; foreach ($k in $swap.Keys) { $all[$k] = $swap[$k] }
     foreach ($k in $all.Keys) { if (-not $src.Contains($k)) { throw "gateway.ps1 no longer has: $k" }; $src = $src.Replace($k, $all[$k]) }
     [IO.File]::WriteAllText("$root\gateway.ps1", $src.Insert($src.IndexOf($first), "function Get-CimInstance { }`r`n"), $u8)
     $en = [IO.File]::ReadAllText("$root\gw\energy.ps1"); $go = '$EnergyHandle = $EnergyPs.BeginInvoke()'
