@@ -584,8 +584,10 @@ go();
             } else if step == 3 && t >= seconds {
                 step = 4;
                 say("step: closing the engine in order, then the program");
+                say(&format!("step: {} more window(s) to close first", more.len()));
                 for (_, v) in more.drain(..) {
-                    let _ = unsafe { v.controller().Close() };
+                    let closed = unsafe { v.controller().Close() };
+                    say(&format!("step: a second window's engine was told to close: {}", if closed.is_ok() { "accepted" } else { "refused" }));
                 }
                 if let Some(v) = view.take() {
                     let closed = unsafe { v.controller().Close() };

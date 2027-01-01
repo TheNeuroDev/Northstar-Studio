@@ -2,15 +2,18 @@
 # pictures of the screen and of Task Manager, the names the taskbar and Task Manager give, every address outside this
 # computer that the engine asked for while the window sat idle, and what stays behind. Not part of Northstar.
 #
-# Third round. The program now carries the star and the name "Northstar" as the real one does.
-#   D  Northstar's switches, a long idle watch, the pictures and the names
-#   E  the same without the program naming itself to the taskbar (which of the two shows the star?)
-#   F  the same, killed by force (does the engine go away, can its folder be removed?)
+# Fourth round. The third showed the star on the taskbar only when the program does not name itself to the taskbar,
+# and its try E never ended (the run was stopped by its time limit), so this one asks what the third did not get to:
+#   F  Northstar's switches, killed by force (does the engine go away, can its folder be removed?)
 #   G  all left to the window library, windows of the engine's own refused (does a page's message reach the program?)
+#   E  Northstar's switches without naming itself to the taskbar, looked at as before (does it end this time?)
+#   H  the same, not looked at
+#   I  naming itself to the taskbar, looked at
+# A try that does not end by itself is stopped after 45 more seconds, and what it wrote down is shown.
 param(
     [Parameter(Mandatory)] [string]$Exe,
     [Parameter(Mandatory)] [string]$Out,
-    [int]$Idle = 600
+    [int]$Idle = 40
 )
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -161,7 +164,16 @@ function Attempt($name, $mode, $data, $seconds, $more = '', [switch]$Look, [swit
         "Processes of the engine before the kill: $(Left $data)"
         Stop-Process -Id $p.Id -Force
     }
-    $p.WaitForExit()
+    if (-not $p.WaitForExit(($seconds + 45) * 1000)) {
+        Head "${name}: THE PROGRAM DID NOT END BY ITSELF, 45 seconds after it should have"
+        "Answering Windows: $($p.Responding). Threads: $($p.Threads.Count). Processes of the engine: $(Left $data)."
+        'What it wrote down so far:'
+        if (Test-Path $report) { Get-Content $report | Where-Object { $_ -notmatch '^outside, ' } | Select-Object -Last 25 | ForEach-Object { "    $_" } }
+        Shot "stuck-$name"
+        Stop-Process -Id $p.Id -Force
+        $p.WaitForExit()
+        $script:failed = $true
+    }
     Head "${name}: the end"
     "The program ended with code $($p.ExitCode)."
     $waited = 0
@@ -212,12 +224,13 @@ $words = (Get-Item $program).VersionInfo
 Head 'What the taskbar says before anything is started'
 Taskbar
 
-$folders = 'D', 'E', 'F', 'G' | ForEach-Object { Join-Path $temp "NorthstarWindowTry-$_" }
+$folders = 'F', 'G', 'E', 'H', 'I' | ForEach-Object { Join-Path $temp "NorthstarWindowTry-$_" }
 foreach ($folder in $folders) { if (Test-Path $folder) { throw "A try's data folder is already there: $folder" } }
 
-Attempt 'D' 'hard' $folders[0] $Idle -Look -Manager
-Attempt 'E' 'hard' $folders[1] 40 '--no-app-id' -Look
-Attempt 'F' 'hard' $folders[2] 60 -KillAt 25
-Attempt 'G' 'plain' $folders[3] 40 '--no-windows'
+Attempt 'F' 'hard' $folders[0] 60 -KillAt 25
+Attempt 'G' 'plain' $folders[1] $Idle '--no-windows'
+Attempt 'E' 'hard' $folders[2] $Idle '--no-app-id' -Look
+Attempt 'H' 'hard' $folders[3] $Idle '--no-app-id'
+Attempt 'I' 'hard' $folders[4] $Idle -Look
 
 if ($failed) { Write-Error 'A try did not run to its end.'; exit 1 }
