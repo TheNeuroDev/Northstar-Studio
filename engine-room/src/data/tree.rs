@@ -22,11 +22,14 @@ const NO_MESSAGE: No = No(404, "gone", "This message is not there any more.");
 
 /// What a page sends: a new message at the end, or in place of an older one of yours (a branch beside it).
 pub struct Say { pub chat: String, pub ask: String, pub text: String, pub images: Vec<String>, pub files: Vec<String>, /// Of the message that is edited: which of its pictures and files stay (by their place).
-    pub keep: (Vec<String>, Vec<usize>), pub beside: Option<i64>, /// What the answer has to know: web, think, parts.
+    pub keep: (Vec<String>, Vec<usize>), pub beside: Option<i64>, /// The last message that the page shows, when it says so: the new one goes below that version.
+    pub after: Option<i64>, /// What the answer has to know: web, think, parts.
     pub how: Map<String, Value> }
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub struct Said { pub n: i64, pub answer: i64 }
+pub struct Said { pub n: i64, pub answer: i64, /// It was there already: the same ask came again.
+    pub again: bool }
 
+fn due(c: &Connection) -> Res<Vec<String>> { Ok(c.prepare_cached("SELECT DISTINCT c.id FROM messages m JOIN chats c ON c.n = m.chat WHERE m.state = 'waiting' AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n)")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?) }
 fn object(t: &str) -> Map<String, Value> { json::read(t.as_bytes()).and_then(|(v, _)| if let Value::Object(o) = v { Some(o) } else { None }).unwrap_or_default() }
 pub fn head(c: &Connection, id: &str) -> Res<Option<Head>> {
     Ok(c.prepare_cached("SELECT n, head, more, shown, EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = n) FROM chats WHERE owner = ?1 AND id = ?2")?.query_row((ME, id), |r| Ok(Head { n: r.get(0)?, head: object(&r.get::<_, String>(1)?), more: object(&r.get::<_, String>(2)?), shown: r.get(3)?, gone: r.get(4)? })).optional()?)
@@ -44,11 +47,12 @@ pub fn path(c: &Connection, last: Option<i64>) -> Res<Vec<i64>> {
     l.reverse();
     Ok(l)
 }
-/// The branches at this message: itself and those beside it, the oldest first.
+/// The branches at this message: itself and those beside it, the oldest first. Whoever wrote them: an answer can stand beside a message of
+/// yours (another try of one that never got an answer), and each has to be reached by the arrows.
 fn beside(c: &Connection, chat: i64, r: &Row) -> Res<Vec<i64>> {
     Ok(match r.parent {
-        Some(p) => c.prepare_cached("SELECT n FROM messages WHERE parent = ?1 AND role = ?2 ORDER BY n")?.query_map((p, &r.role), |r| r.get(0))?.collect::<Result<_, _>>()?,
-        None => c.prepare_cached("SELECT n FROM messages WHERE chat = ?1 AND parent IS NULL AND role = ?2 ORDER BY n")?.query_map((chat, &r.role), |r| r.get(0))?.collect::<Result<_, _>>()?,
+        Some(p) => c.prepare_cached("SELECT n FROM messages WHERE parent = ?1 ORDER BY n")?.query_map([p], |r| r.get(0))?.collect::<Result<_, _>>()?,
+        None => c.prepare_cached("SELECT n FROM messages WHERE chat = ?1 AND parent IS NULL ORDER BY n")?.query_map([chat], |r| r.get(0))?.collect::<Result<_, _>>()?,
     })
 }
 /// The newest message that follows from this one.
@@ -150,20 +154,25 @@ impl Data {
     pub fn say(&self, s: Say) -> Told<Said> {
         if !(if self.is_private() { chats::private_id(&s.chat) } else { chats::good_id(&s.chat) }) { return no(400, "bad", "That is no chat."); }
         // Its pictures are on the disk before anything is written down.
-        let m = self.prepare(json!({ "messages": [{ "text": s.text, "images": s.images }] }))?;
+        let m = self.prepare(json!({ "messages": [{ "images": s.images }] }))?;
         let Some(m) = m.messages.first().map(|m| object(&m.body)) else { return no(400, "bad", "That can't be read.") };
         let mut c = self.db()?;
         let t = c.transaction()?;
         let h = head(&t, &s.chat)?;
-        if let Some(h) = &h && let Some(n) = t.prepare_cached("SELECT n FROM messages WHERE chat = ?1 AND id = ?2")?.query_row((h.n, &s.ask), |r| r.get::<_, i64>(0)).optional()? {
+        if let Some(h) = &h && let Some(n) = t.prepare_cached("SELECT n FROM messages WHERE chat = ?1 AND id = ?2 AND role = 'user'")?.query_row((h.n, &s.ask), |r| r.get::<_, i64>(0)).optional()? {
             let answer = t.query_row("SELECT min(n) FROM messages WHERE parent = ?1", [n], |r| r.get::<_, Option<i64>>(0))?.unwrap_or(n);
-            return Ok(Ok(Said { n, answer }));
+            return Ok(Ok(Said { n, answer, again: true }));
         }
         let at = now();
         let chat = match &h { Some(h) => h.n, None => t.query_row("INSERT INTO chats(owner, id, device, head, listed, updated, count, preview) VALUES(?1, ?2, ?3, ?4, 1, ?5, 0, '') RETURNING n", (ME, &s.chat, HERE, json::write(&json!({ "id": s.chat, "title": if self.is_private() { "Private chat" } else { "" }, "created": at, "updated": at })), at as f64), |r| r.get(0))? };
         let (mut images, mut files) = (m.get("images").and_then(Value::as_array).cloned().unwrap_or_default(), Vec::new());
         let parent = match s.beside {
-            None => h.as_ref().and_then(|h| h.shown),
+            // Another device may have turned to another version meanwhile: it goes below the one that its own page shows. Below the same one it
+            // goes to the end, so two that send at the same moment are answered one after the other.
+            None => match (h.as_ref(), s.after) {
+                (Some(h), Some(a)) if !path(&t, h.shown)?.contains(&a) && row_of(&t, chat, a)?.is_some() => Some(tip(&t, a)?),
+                (h, _) => h.and_then(|h| h.shown),
+            },
             Some(b) => {
                 let Some(old) = row_of(&t, chat, b)?.filter(|r| r.role == "user") else { return Ok(Err(NO_MESSAGE)) };
                 let kept = |k: &str| old.body.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
@@ -175,7 +184,7 @@ impl Data {
             }
         };
         for f in &s.files { match t.query_row("SELECT body FROM files WHERE owner = ?1 AND id = ?2", (ME, f), |r| r.get::<_, String>(0)).optional()? { Some(b) => files.push(object(&b).into()), None => return no(410, "file", "One of the files is not here any more. Add it again.") } }
-        let text = json::text(m.get("text")).to_string();
+        let text = escaped(&s.text).unwrap_or(s.text); // as it was typed, also when it looks like a picture's address
         if text.trim().is_empty() && images.is_empty() && files.is_empty() { return no(400, "empty", "There is nothing to send."); }
         let mut b = json!({ "id": s.ask, "role": "user", "text": text, "at": at, "v": 1 });
         if let Some(o) = b.as_object_mut() { if !images.is_empty() { o.insert("images".into(), images.into()); }
@@ -189,7 +198,7 @@ impl Data {
         t.commit()?;
         drop(c);
         self.write_changed(&[format!("chats/{}", s.chat)])?;
-        Ok(Ok(Said { n, answer }))
+        Ok(Ok(Said { n, answer, again: false }))
     }
     fn add(&self, t: &Connection, chat: i64, parent: Option<i64>, state: Option<&str>, body: &Value) -> Res<i64> {
         t.execute("INSERT INTO messages(owner, chat, parent, id, role, body, state) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)", (ME, chat, parent, json::text(body.get("id")), json::text(body.get("role")), json::write(body), state))?;
@@ -224,7 +233,7 @@ impl Data {
         let t = c.transaction()?;
         let Some(h) = here(&t, id)? else { return Ok(Err(NO_CHAT)) };
         let again = format!("{ask}r");
-        if let Some(a) = t.query_row("SELECT n, parent FROM messages WHERE chat = ?1 AND id = ?2", (h.n, &again), |r| Ok(Said { answer: r.get(0)?, n: r.get::<_, Option<i64>>(1)?.unwrap_or_default() })).optional()? { return Ok(Ok(a)); }
+        if let Some(a) = t.query_row("SELECT n, parent FROM messages WHERE chat = ?1 AND id = ?2 AND role = 'assistant'", (h.n, &again), |r| Ok(Said { answer: r.get(0)?, n: r.get::<_, Option<i64>>(1)?.unwrap_or_default(), again: true })).optional()? { return Ok(Ok(a)); }
         // Of a message of yours that never got an answer, too.
         let Some(r) = row_of(&t, h.n, n)? else { return Ok(Err(NO_MESSAGE)) };
         let Some(to) = (if r.role == "user" { Some(r.n) } else { r.parent }) else { return Ok(Err(NO_MESSAGE)) };
@@ -234,7 +243,12 @@ impl Data {
         t.commit()?;
         drop(c);
         self.write_changed(&[format!("chats/{id}")])?;
-        Ok(Ok(Said { n: to, answer }))
+        Ok(Ok(Said { n: to, answer, again: false }))
+    }
+    /// The answers that are still due at this message and below it, without `but`: what nobody waits for once another version took its place.
+    pub fn due_below(&self, id: &str, n: i64, but: i64) -> Res<Vec<i64>> {
+        let c = self.db()?;
+        Ok(c.prepare_cached("WITH RECURSIVE b(n) AS (SELECT m.n FROM messages m JOIN chats c ON c.n = m.chat WHERE m.n = ?1 AND c.owner = ?2 AND c.id = ?3 UNION ALL SELECT m.n FROM messages m JOIN b ON m.parent = b.n WHERE m.n <> ?4) SELECT m.n FROM b JOIN messages m ON m.n = b.n WHERE m.state IS NOT NULL ORDER BY m.n DESC")?.query_map((n, ME, id, but), |r| r.get(0))?.collect::<Result<_, _>>()?)
     }
     /// An answer that was cut off goes on where it stopped.
     pub fn go_on(&self, id: &str, n: i64) -> Told<()> {
@@ -242,7 +256,7 @@ impl Data {
         let t = c.transaction()?;
         let Some(h) = here(&t, id)? else { return Ok(Err(NO_CHAT)) };
         let Some(mut r) = row_of(&t, h.n, n)?.filter(|r| r.role == "assistant") else { return Ok(Err(NO_MESSAGE)) };
-        if !r.state.is_empty() { return Ok(Ok(())); } // pressed twice
+        if !r.state.is_empty() || !["cut", "error", "pending"].iter().any(|k| r.body.contains_key(*k)) { return Ok(Ok(())); } // pressed twice, or on a device that still shows it cut
         r.body.shift_remove("cut");
         r.body.shift_remove("error");
         r.body.shift_remove("pending");
@@ -268,10 +282,13 @@ impl Data {
         let up = row(&c, n)?.and_then(|r| r.parent);
         path(&c, up)?.into_iter().filter_map(|n| row(&c, n).transpose()).collect()
     }
+    /// A test can say that the disk is full: a real one that is can't be made on every computer that tests this. Not in what people get.
+    fn made_up_full(&self) -> Res<()> { if cfg!(debug_assertions) && self.places.data.join("made-up-full").exists() { Err(Fault("database or disk is full (made up)".into())) } else { Ok(()) } }
     /// How far the answer is. `over`: this is all of it. False: somebody ended it meanwhile, or its chat is gone.
     pub fn write_answer(&self, id: &str, n: i64, body: &Map<String, Value>, over: bool) -> Res<bool> {
         let mut b = body.clone();
         for k in ["text", "reasoning"] { if let Some(t) = b.get(k).and_then(Value::as_str).and_then(escaped) { b.insert(k.into(), t.into()); } }
+        self.made_up_full()?;
         let mut c = self.db()?;
         let t = c.transaction()?;
         let n = t.execute("UPDATE messages SET body = ?2, state = CASE WHEN ?3 THEN NULL ELSE state END WHERE n = ?1 AND state = 'writing'", (n, json::write(&b.into()), over))?;
@@ -288,7 +305,8 @@ impl Data {
     pub fn stop_waiting(&self, id: &str, n: i64, cut: &Value) -> Res<bool> {
         let mut c = self.db()?;
         let t = c.transaction()?;
-        let Some(mut r) = row(&t, n)?.filter(|r| r.state == "waiting") else { return Ok(false) };
+        let Some(h) = here(&t, id)? else { return Ok(false) };
+        let Some(mut r) = row_of(&t, h.n, n)?.filter(|r| r.state == "waiting") else { return Ok(false) };
         r.body.insert("cut".into(), cut.clone());
         t.execute("UPDATE messages SET body = ?2, state = NULL WHERE n = ?1", (n, json::write(&r.body.into())))?;
         self.behind(&t, &format!("chats/{id}"))?;
@@ -334,7 +352,9 @@ impl Data {
             if !own && h.head.get("title") != h.more.get("rough") { return Ok(Ok(())); }
             let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
             if name.is_empty() { return no(400, "empty", "A chat needs a name."); }
-            h.head.insert("title".into(), name.into());
+            // A device that still has an older name must not bring it back (chats.rs: `put`).
+            let was = h.head.insert("title".into(), name.as_str().into()).unwrap_or_default();
+            if let Some(l) = h.more.entry("was").or_insert_with(|| json!([])).as_array_mut() { l.retain(|t| *t != was && *t != name); l.push(was); if l.len() > 20 { l.remove(0); } }
             if own { h.more.shift_remove("rough"); h.more.insert("named".into(), true.into()); }
         }
         for k in ["pinned", "web", "think"] { if let Some(v) = a.get(k) { h.more.insert(k.into(), json::yes(Some(v)).into()); } }
@@ -380,10 +400,12 @@ impl Data {
             t.execute("UPDATE messages SET state = ?2, body = ?3 WHERE n = ?1", (n, (!began).then_some("waiting"), json::write(&r.body.into())))?;
             self.behind(&t, &format!("chats/{id}"))?;
         }
-        let due = t.prepare("SELECT DISTINCT c.id FROM messages m JOIN chats c ON c.n = m.chat WHERE m.state = 'waiting' AND NOT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n)")?.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+        let due = due(&t)?;
         t.commit()?;
         Ok(due)
     }
+    /// The chats in which an answer waits.
+    pub fn due(&self) -> Res<Vec<String>> { due(&*self.db()?) }
 
     /// Words that stand in a chat's messages or its title, the best first. « and » mark them.
     pub fn find(&self, asked: &str) -> Res<Vec<Value>> {
