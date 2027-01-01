@@ -17,7 +17,7 @@ $Root = Split-Path -Parent $PSScriptRoot; $Dir = "$Root\cad"; $Log = "$Root\logs
 $Uv = "$Root\tools\uv\uv.exe"
 if (-not (Test-Path $Uv)) { throw "uv not found at $Uv (setup-audio.ps1 installs it)" }
 if ($Version -notmatch '^\d+\.\d+(\.\d+)?$') { throw "-Version takes a CadQuery version number, like 2.8.0" }
-$env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"; $env:UV_CACHE_DIR = "$Root\tools\uv-cache"
+Use-OwnPython "$Dir\.venv"
 New-Item -ItemType Directory -Force $Dir, "$Dir\jobs" | Out-Null
 
 Write-Host '1/3 Python 3.11 environment'
