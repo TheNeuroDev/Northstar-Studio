@@ -24,12 +24,17 @@ export function openChat(id, to = 0) {
   if (id === S.id && !to) return;
   box.keep(); talk.stop();
   const same = id === S.id; S.id = id; store.set('chats.open', id); list.mark();
-  if (!same) { S.win = null; S.loaded = false; S.want = to; live.chat(id); box.take(); if (!id) { S.loaded = true; clear(); drawStart(); frame.ready(); } else { S.slow = setTimeout(() => { if (!S.loaded) scroll.classList.add('waits'); }, 400); } }
+  if (!same) { S.win = null; S.loaded = false; S.want = to; live.chat(id); box.take(); clear(); if (!id) { S.loaded = true; drawStart(); frame.ready(); } else { clearTimeout(S.slow); S.slow = setTimeout(() => { if (!S.loaded) scroll.classList.add('waits'); }, 400); } }
   else goTo(to);
   tellFrame();
 }
 export const newChat = () => { openChat(''); if (matchMedia('(hover: hover)').matches) box.focus(); };
-function clear() { clearTimeout(S.slow); scroll.classList.remove('waits'); S.at = 0; S.all = []; S.of.clear(); nodes.clear(); msgs.replaceChildren(); S.sending = S.sending.filter(p => p.chat === S.id); for (const p of S.sending) msgs.append(p.node); }
+// The conversation that was open fades where it stands while the next one comes.
+function fade() {
+  if (!msgs.firstChild || page.hidden || root.dataset.motion === 'off') return; const g = scroll.cloneNode(false), l = el('div', 'msgs'), at = scroll.scrollTop; g.classList.add('ghost'); g.removeAttribute('tabindex'); g.setAttribute('aria-hidden', 'true');
+  if (!more.hidden) g.append(more.cloneNode(true)); l.append(...msgs.children); g.append(l); scroll.after(g); g.scrollTop = at; leave(g, 'fade');
+}
+function clear() { fade(); clearTimeout(S.slow); scroll.classList.remove('waits'); S.at = 0; S.all = []; S.of.clear(); nodes.clear(); msgs.replaceChildren(); S.sending = S.sending.filter(p => p.chat === S.id); for (const p of S.sending) msgs.append(p.node); }
 
 /* ---------------- the news ---------------- */
 function heardChat(o) {
@@ -68,6 +73,7 @@ function due(n) { waits.add(n); if (!timer) timer = setTimeout(() => { timer = 0
 const drawn = new WeakMap();   // row -> what it shows, so that nothing is drawn twice
 function draw(fresh, changed, fits) {
   const want = new Set(S.all.map(String));
+  if (!fresh && !fits) { fade(); nodes.clear(); }
   for (const c of [...msgs.children]) if (c.dataset.n && !want.has(c.dataset.n) && !c.dataset.goes) { nodes.delete(+c.dataset.n); if (fresh || !fits) c.remove(); else { c.dataset.goes = 1; shut(c, 'message'); } }
   let after = null; const come = [];
   for (const n of S.all) {
@@ -79,7 +85,7 @@ function draw(fresh, changed, fits) {
   }
   for (const p of S.sending) if (p.chat === S.id && msgs.lastChild !== p.node) msgs.append(p.node);
   for (const r of msgs.children) r.classList.toggle('last', r === msgs.lastElementChild);
-  if (!fresh && !fits) arrive(msgs, 'fade');   // another branch shows
+  if (fresh || !fits) arrive(msgs, 'fade');   // another chat, another branch
   for (const r of come) open(r, 'message');
   more.hidden = S.at === 0; skim(come);
 }
@@ -133,7 +139,7 @@ function its(r, m, first) {
     p.body.addEventListener('click', e => { codeCopy(e); const c = e.target.closest('.cite'), s = c && p.end.querySelector(`[data-i="${c.dataset.i}"]`); if (s) { s.scrollIntoView({ block: 'nearest', inline: 'center', behavior: root.dataset.motion === 'full' ? 'smooth' : 'auto' }); s.focus({ preventScroll: true }); } });
   }
   const writing = !!m.state, was = r.dataset.state || ''; r.dataset.state = m.state || ''; r.setAttribute('aria-busy', writing);
-  if (writing) { const f = soFar.get(m.n) || { text: '', think: '', step: '' }; if (m.step && !f.step) f.step = m.step; soFar.set(m.n, f); grow(r, m); }
+  if (writing) { const f = soFar.get(m.n) || { text: p.full || '', think: '', step: '' };   /* Continue: what is there stays until the rest comes */ if (m.step && !f.step) f.step = m.step; soFar.set(m.n, f); grow(r, m); }
   else {
     const f = soFar.get(m.n); soFar.delete(m.n); word2(p.line, '');
     thoughts(p, m.think || '', false, m);
@@ -149,7 +155,7 @@ function grow(r, m) {
   thoughts(p, f.think, !f.text, m);
   if (f.text !== p.full) {   // finished blocks stay as they are, the last one grows in place
     p.full = f.text; p.src = '';
-    try { if (!p.grows) { p.grows = new Growing(p.body); } p.grows.set(f.text); } catch (e) { console.error(e); p.grows = null; p.body.textContent = f.text; }
+    try { const go = !p.grows, had = p.body.firstChild; if (go) p.grows = new Growing(p.body); p.grows.set(f.text); if (go && had) p.grows.end(); } catch (e) { console.error(e); p.grows = null; p.body.textContent = f.text; }
   }
   word2(p.line, m.asks || f.text && !f.step ? '' : f.step || (m.state === 'waiting' ? 'Waiting for its turn' : f.think ? '' : 'Reading your message'));
 }

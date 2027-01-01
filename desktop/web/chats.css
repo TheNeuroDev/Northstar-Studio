@@ -53,6 +53,7 @@ mark { background: color-mix(in srgb, var(--rose) 34%, transparent); color: var(
 /* ---------- the conversation ---------- */
 .talk { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 .thread { grid-area: 1 / 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 12px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; outline: none; }
+.ghost { z-index: 1; pointer-events: none; scrollbar-color: transparent transparent; }
 .msgs { max-width: 46rem; margin: 0 auto; }
 .more { display: flex; justify-content: center; align-items: center; gap: 8px; max-width: 46rem; margin: 0 auto; padding: 8px; color: var(--muted); font-size: .8125rem; } .more .dot { width: .75rem; height: .75rem; border-color: var(--line-2); border-top-color: var(--muted); animation: turn .9s linear infinite; }
 .msg { position: relative; padding: 6px 0; } .msg.skim { content-visibility: auto; }
