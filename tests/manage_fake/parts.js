@@ -10,12 +10,12 @@ exports.start = (G, tell) => {
     part('voice', 'Voice', 'Reads text aloud, in a voice you choose.', { get: 2.9 * GB, runs: 'slowly', why: 'Part of it runs on the processor.', model: 'needs' }),
     part('music', 'Music', 'Makes songs from a description.', { get: 90 * GB, runs: 'no', why: 'It needs more memory than there is.', model: 'needs' }),
     part('clip', 'Clip', 'Finds the best moments of a long video.', { in: true, keep: 3.1 * GB }),
-    part('cad', '3D models', 'Makes 3D models from a description.', { get: null })];
+    part('cad', '3D models', 'Makes 3D models from a description.')];
   const works = () => { const l = G.m.parts.filter(p => p.state).map(p => ({ key: p.key, ...p.state })); if (l.length) G.m.works.parts = l; else delete G.m.works.parts; tell('manage'); };
   // state: null = it is in now, 'out' = left out, or { state, text, done, total, error, again, line }.
   G.m.part = (key, state) => { const p = G.m.parts.find(p => p.key === key); if (state === null) Object.assign(p, { in: true, keep: p.get, state }); else p.state = state === 'out' ? null : { text: '', done: 0, total: 0, error: '', again: true, line: false, ...state }; works(); };
   return { parts: (b, post) => {
-    if (!post) return G.m.partsFail ? [500, { error: 'You cannot call a method on a null-valued expression.' }] : { parts: G.m.parts, free: G.m.free, busy: G.m.busy };
+    if (!post) return G.m.partsFail ? [500, { error: 'You cannot call a method on a null-valued expression.' }] : { parts: G.m.parts.filter(p => p.key !== 'cad' || p.in), free: G.m.free, busy: G.m.busy }   /* as the program: 3D parts only where they are already */;
     const p = G.m.parts.find(p => p.key === b.key); if (!p) return [404, { error: 'There is no such feature.' }];
     if (b.do === 'remove') { if (!G.m.here) return [403, { error: 'Features can be removed only on the computer itself.' }]; if (G.m.held === p.key) return [409, { error: `${p.name} is working right now. Wait until it is done, then try again.` }]; Object.assign(p, { in: false, keep: null, get: 1.2 * GB }); works(); } else G.m.part(p.key, b.do === 'skip' ? 'out' : { state: 'waiting', text: '' });
     return { ok: true };

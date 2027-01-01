@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Clone)]
-pub enum V { N(u32), F(f32), T(&'static str), L(Vec<u32>), Yes(Vec<bool>), Words(usize) }
+pub enum V { N(u32), F(f32), T(&'static str), L(Vec<u32>), Yes(Vec<bool>), Yes1, Tags(&'static [&'static str]), Words(usize) }
 #[derive(Clone)]
 pub struct Made { pub arch: &'static str, pub kv: Vec<(String, V)>, pub t: Vec<(String, Vec<u64>, u32)> }
 pub const Q4: u32 = 12;
@@ -36,6 +36,8 @@ impl Made {
                 V::T(t) => { o.extend(8u32.to_le_bytes()); text(&mut o, t); }
                 V::L(l) => { o.extend(9u32.to_le_bytes()); o.extend(4u32.to_le_bytes()); o.extend((l.len() as u64).to_le_bytes()); for n in l { o.extend(n.to_le_bytes()); } }
                 V::Yes(l) => { o.extend(9u32.to_le_bytes()); o.extend(7u32.to_le_bytes()); o.extend((l.len() as u64).to_le_bytes()); for n in l { o.push((*n).into()); } }
+                V::Yes1 => { o.extend(7u32.to_le_bytes()); o.push(1); }
+                V::Tags(l) => { o.extend(9u32.to_le_bytes()); o.extend(8u32.to_le_bytes()); o.extend((l.len() as u64).to_le_bytes()); for t in *l { text(&mut o, t); } }
                 V::Words(n) => { o.extend(9u32.to_le_bytes()); o.extend(8u32.to_le_bytes()); o.extend((*n as u64).to_le_bytes()); for i in 0..*n { text(&mut o, &format!("word{i}")); } }
             }
         }

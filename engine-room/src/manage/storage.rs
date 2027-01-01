@@ -11,7 +11,7 @@ const OLD: i64 = 10 * 60_000;
 
 /// Key, name, the section of the page where you can do something about it. In the order of the page.
 const KINDS: [(&str, &str, &str); 11] = [
-    ("studio", "Studio creations", "gallery"), ("chats", "Chats and memory", "chat"), ("code", "Code projects", "code"), ("models", "Chat and Code models", "models"), ("image-models", "Image and video models", "models"),
+    ("studio", "Pictures, videos and music", "gallery"), ("chats", "Chats and memory", "chat"), ("code", "Code projects", "code"), ("models", "Chat and Code models", "models"), ("image-models", "Image and video models", "models"),
     ("sound-models", "Voice, Music and Clip models", "models"), ("features", "Features", ""), ("deleted", "Recently deleted", ""), ("copies", "Copies and backups", ""), ("logs", "Logs", ""), ("northstar", "Northstar itself", ""),
 ];
 /// A folder that belongs to one kind, with all below it that no other line here names.
