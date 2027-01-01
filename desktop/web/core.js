@@ -86,7 +86,7 @@ document.addEventListener('keydown', e => {
 const UI = window.NORTHSTAR_UI || {};
 // The app's name, from the brand block in the desktop config (C:\Northstar\Engine\config\northstar.json).
 // Your accent color (welcome screen; brand.accent in northstar.json). '' = the built-in colors. Styles: setup.css.
-function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } }
+function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } if (typeof Entrance !== 'undefined') Entrance.color(hex); }
 const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
 if (/^#[0-9a-f]{6}$/i.test(BRAND.accent || '')) setAccent(BRAND.accent);
 // How roomy the controls are (welcome screen > Your way; brand.density in northstar.json): '' = spacious (the original
