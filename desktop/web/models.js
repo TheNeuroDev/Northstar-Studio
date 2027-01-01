@@ -324,15 +324,28 @@ const Models = (() => {
     b.textContent = 'Download'; syncAdd();
   };
   $('#mdUpload').onclick = () => $('#mdFile').click();
-  $('#mdFile').onchange = () => {
+  // What a file is, from its first part, before all of it is sent (engine-room\src\models\what.rs). null: an older server, which can't tell.
+  async function look(f) {
+    for (let n = 1 << 20, i = 0; i < 4; i++) {
+      const r = await fetch('/gw/models/look?' + new URLSearchParams({ name: f.name, size: f.size }), { method: 'POST', body: f.slice(0, n) });
+      if (!r.ok) return null;
+      const d = await r.json(); if (!d.more) return d;
+      n = d.more;
+    }
+    return null;
+  }
+  $('#mdFile').onchange = async () => {
     const f = $('#mdFile').files[0]; $('#mdFile').value = ''; if (!f) return;
-    const q = new URLSearchParams({ kind, name: f.name, folder: kind === 'image' ? $('#mdFolder').value : '' });
+    let d = null; try { d = await look(f); } catch { }
+    if (d && !d.ok && !d.ask) { toast(d.error, 'error', 9000); return; }
+    // It goes where it belongs. Only when nobody can tell what it is, the choices above count.
+    const q = new URLSearchParams(d && d.ok ? { name: f.name, kind: d.kind, folder: d.folder } : { kind, name: f.name, folder: kind === 'image' ? $('#mdFolder').value : '' });
     const x = new XMLHttpRequest(), bar = $('#mdUpBar'), info = $('#mdUpInfo');
     $('#mdUpRow').hidden = false; info.textContent = `Uploading ${f.name}…`; bar.style.width = '1%';
     x.upload.onprogress = e => { if (e.lengthComputable) { bar.style.width = (100 * e.loaded / e.total).toFixed(1) + '%'; info.textContent = `Uploading ${f.name}: ${size(e.loaded)} of ${size(e.total)}`; } };
     x.onloadend = () => {
       $('#mdUpRow').hidden = true; let d = {}; try { d = JSON.parse(x.responseText); } catch { }
-      if (x.status === 200) toast(`${f.name} added.`, 'ok', 2800); else toast(d.error || 'The upload failed.', 'error', 5200);
+      if (x.status === 200) toast(d.name ? `${f.name} added. It is ${d.name}.` : `${f.name} added.`, 'ok', 4200); else toast(d.error || 'The upload failed.', 'error', 5200);
       load();
     };
     $('#mdUpCancel').onclick = () => x.abort();

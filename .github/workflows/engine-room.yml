@@ -75,9 +75,8 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
 
-      # A test program that ends in the very instant in which it starts a made-up engine leaves that one paused, for good: it is not in the
-      # program's group yet. The gateways below would take it for an engine that runs (they know one without a readable path, and one that
-      # runs voice_server.py). On a real computer the next switch ends such a one (mode.ps1).
+      # The gateways below would take a made-up engine that an earlier test left behind for one that runs: they know one without a readable
+      # path, and one that runs voice_server.py. So what the program's own tests left is named here, and ended.
       - name: Made-up engines that the tests before left behind
         if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
         shell: powershell

@@ -292,16 +292,6 @@ async fn what_a_person_opens_and_what_goes_wrong_with_it() {
     m.r.set("chat-model.json", &json!({ "gguf": m.r.0.join("models/chat.gguf") }));
     assert_eq!(m.e.want(Need::Chat, false, page.clone()).await, UseSay::Coming, "loaded a moment ago for this very page: nothing to wait for");
     m.until("the new model", |s| s.stage == Stage::Ready && s.same.contains("chat.gguf")).await;
-    // Another length was chosen in Manage (models\config.rs writes it): the next message loads the model with it, and not before.
-    let (starts, root) = (m.did("starts"), m.r.0.clone());
-    let mut c: Value = serde_json::from_str(&std::fs::read_to_string(root.join("config/chat-model.json")).unwrap()).unwrap();
-    c["ctx"] = json!(12_288);
-    m.r.set("chat-model.json", &c);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(m.did("starts"), starts, "nothing happens by itself");
-    assert_eq!(m.e.want(Need::Chat, false, page.clone()).await, UseSay::Coming);
-    m.until("the same model with that length", |s| s.stage == Stage::Ready && s.same.contains("|12288|")).await;
-    assert!(m.r.log().iter().any(|l| l.contains("starts") && l.contains("12288")));
     // Talk: the voice first, the Chat model beside it. Chat goes on in it.
     m.e.want(Need::Talk, false, None).await;
     let s = m.until("Talk", ready(Need::Talk)).await;

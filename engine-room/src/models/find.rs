@@ -5,7 +5,7 @@
 #[path = "find_language.rs"]
 pub mod language;
 #[path = "find_open.rs"]
-pub mod open;
+mod open;
 #[path = "find_site.rs"]
 mod site;
 #[path = "find_sound.rs"]
@@ -16,7 +16,7 @@ mod studio;
 #[path = "find_test.rs"]
 mod tests;
 
-use super::{Order, config, fit::{self, Fits, Room, Runs, Stages}, is_here, place};
+use super::{Order, config, fit::{self, Fits, Room, Runs, Stages}, is_here, place, tags};
 use crate::{data::{downloads::Part, json, read_file}, engines::parts, fetch::net::{Fail, Net}, files, log, platform};
 use serde_json::{Map, Value, json};
 use site::{Get, Place, Repo, Site};
@@ -89,10 +89,6 @@ fn no(code: u16, text: impl Into<String>) -> Said { (code, json!({ "error": text
 /// One field of an address' query.
 fn field(query: &str, name: &str) -> String { query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == name).and_then(|(_, v)| files::decode(&v.replace('+', " "))).unwrap_or_default() }
 
-/// A rules file as it lies in the Engine folder, else the one that this program was built with.
-fn rules(root: &Path, name: &str, built: &str) -> Value { read_file(&root.join("gw").join(name)).ok().flatten().and_then(|b| json::read(&b)).map(|v| v.0).filter(Value::is_object).or_else(|| serde_json::from_str(built).ok()).unwrap_or_default() }
-pub fn studio_rules(root: &Path) -> Value { rules(root, "picker-families.json", include_str!("../../../desktop/gw/picker-families.json")) }
-
 impl Finder {
     pub fn new(root: &Path, net: Arc<Net>, room: Room) -> Finder {
         let n = net.clone();
@@ -111,6 +107,7 @@ impl Finder {
         match path {
             "/gw/picker" => self.picker(query).await,
             "/gw/models/fit" => self.fit(query).await,
+            "/gw/models/fit/here" => (200, self.sizes()),
             "/gw/models/hf" => self.hf(&field(query, "repo")).await,
             _ => no(404, "not found"),
         }
@@ -119,9 +116,18 @@ impl Finder {
     fn open_first(&self) -> bool { self.northstar().get("openModels") == Some(&Value::Bool(true)) }
     /// Uncensored (true) or Censored: the last choice counts for every kind of model.
     pub fn remember(&self, open: bool) -> Result<(), String> { config::change(&self.root, "northstar.json", |c| { c.insert("openModels".into(), open.into()); Ok(()) }) }
+    /// What the address of a file says of it: Hugging Face's has the maker and the model in it.
+    pub fn open_of(&self, url: &str) -> Option<bool> {
+        let mut p = url.strip_prefix("https://huggingface.co/")?.split(['/', '?', '#']);
+        let repo = format!("{}/{}", p.next()?, p.next()?);
+        if !site::is_repo(&repo) { return None; }
+        let file = url.split(['?', '#']).next().and_then(|u| u.rsplit('/').next()).unwrap_or_default();
+        open::Open::new(&self.studio()).of([repo.as_str(), file])
+    }
     fn skipped(&self) -> Vec<String> { match self.northstar().get("skipped") { Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).collect(), Some(Value::String(s)) if !s.is_empty() => vec![s.clone()], _ => Vec::new() } }
-    fn rules(&self, name: &str, built: &str) -> Value { rules(&self.root, name, built) }
-    fn studio(&self) -> Value { studio_rules(&self.root) }
+    /// A rules file as it lies in the Engine folder, else the one that this program was built with.
+    fn rules(&self, name: &str, built: &str) -> Value { read_file(&self.root.join("gw").join(name)).ok().flatten().and_then(|b| json::read(&b)).map(|v| v.0).filter(Value::is_object).or_else(|| serde_json::from_str(built).ok()).unwrap_or_default() }
+    fn studio(&self) -> Value { self.rules("picker-families.json", include_str!("../../../desktop/gw/picker-families.json")) }
     fn sound(&self) -> Value { self.rules("picker-audio.json", include_str!("../../../desktop/gw/picker-audio.json")) }
     fn turn(&self, what: &str) -> Turn { match self.busy.lock() { Ok(mut b) => b.entry(what.into()).or_default().clone(), Err(_) => Arc::default() } }
 
@@ -140,17 +146,17 @@ impl Finder {
             if !families().any(|f| json::text(f.get("id")) == family) { return no(400, "Choose which kind of model it is."); }
             let k = self.search(&feature, &rules, Some((&family, &repo))).await;
             if let Ok(mut own) = self.own.lock() { own.retain(|_, (t, _)| t.elapsed() < DAY); if own.len() < 2000 { own.extend(k.picks.iter().map(|p| (json::text(p.shown.get("id")).to_string(), (k.at, p.clone())))); } }
-            return self.show(&feature, &k, false);
+            return self.show(&feature, &k, false, false);
         }
         let turn = self.turn(&feature);
         let ended = turn.1.load(Relaxed);
         let again = !field(query, "refresh").is_empty();
         let _mine = turn.0.lock().await;
         // Somebody else's search ended while this one waited: its answer is new enough, also for "Search again".
-        if (!again || turn.1.load(Relaxed) != ended) && let Ok(k) = self.kept.lock() && let Some(k) = k.get(&feature).filter(|k| k.fresh()) { return self.show(&feature, k, true); }
+        if (!again || turn.1.load(Relaxed) != ended) && let Ok(k) = self.kept.lock() && let Some(k) = k.get(&feature).filter(|k| k.fresh()) { return self.show(&feature, k, true, true); }
         let k = self.search(&feature, &rules, None).await;
         turn.1.fetch_add(1, Relaxed);
-        let r = self.show(&feature, &k, false);
+        let r = self.show(&feature, &k, false, true);
         // No site answered: the picks of the last search can still be installed, and the next ask looks again.
         if k.place.is_some() && let Ok(mut all) = self.kept.lock() { all.insert(feature, k); }
         r
@@ -181,14 +187,15 @@ impl Finder {
         let families = if matches!(feature, "music" | "voice") { sound::names(rules, feature) } else { rules.get("families").and_then(Value::as_array).into_iter().flatten().filter(|f| json::text(f.get("feature")) == feature).map(|f| studio::about(f, Some(""))).collect() };
         Kept { at: Instant::now(), place: None, families, picks: Vec::new(), error, whole: false }
     }
-    fn show(&self, feature: &str, k: &Kept, cached: bool) -> Said {
+    /// `mark`: this is the whole search, so three of them get a tag (tags.rs). A model that the person named needs none.
+    fn show(&self, feature: &str, k: &Kept, cached: bool, mark: bool) -> Said {
         let want = self.open_first();
         let kind = match feature { "music" => "music", "voice" => "voice", _ => "image" };
         let free = super::folder(&self.root, kind).and_then(|f| (self.free)(&f)).unwrap_or(0);
         let mut seen = HashMap::new();
         let mut picks: Vec<&Pick> = k.picks.iter().collect();
         picks.sort_by_key(|p| open::first(p.open, want));
-        let picks: Vec<Value> = picks.into_iter().map(|p| {
+        let mut picks: Vec<Value> = picks.into_iter().map(|p| {
             let left: u64 = p.files.iter().filter(|f| !*seen.entry(f.rel.as_str()).or_insert_with(|| self.here(f))).map(|f| f.bytes).sum();
             let mut o = p.shown.clone();
             o.insert("bytes".into(), if p.left_only { left } else { p.files.iter().map(|f| f.bytes).sum() }.into());
@@ -196,8 +203,11 @@ impl Finder {
             o.insert("disk_ok".into(), (free == 0 || left + p.spare <= free).into());
             o.insert("source".into(), p.place.word().into());
             o.insert("link".into(), p.place.page(json::text(o.get("repo"))).into());
+            let takes = tags::takes(feature, &Value::Object(o.clone()));
+            o.insert("takes".into(), takes);
             Value::Object(o)
         }).collect();
+        if mark { tags::studio(feature, &mut picks); }
         let mut o = json!({ "source": k.place.map_or("none", Place::word), "vram_gb": tenth((self.rooms)(feature).map_or(0, |r| r.card)), "free": free, "families": k.families, "picks": picks, "skipped": self.skipped(), "open_first": want });
         let mut put = |n: &str, v: Value| { if let Some(o) = o.as_object_mut() { o.insert(n.into(), v); } };
         if cached { put("cached", true.into()); }
@@ -237,18 +247,18 @@ impl Finder {
         let mut parts = Vec::new();
         for f in &p.files {
             if place(&self.root, f.kind, &f.rel).is_none() { return Err((400, format!("This model has a file whose name can't be kept on this computer: {}", f.path.chars().take(120).collect::<String>()))); }
-            parts.push(Part { url: p.place.file(&f.repo, &f.rev, &f.path), kind: f.kind.into(), rel: f.rel.clone(), bytes: Some(f.bytes).filter(|b| *b > 0), sha: f.sha.clone(), from: f.repo.clone(), ..Part::default() });
+            parts.push(Part { url: p.place.file(&f.repo, &f.rev, &f.path), kind: f.kind.into(), rel: f.rel.clone(), bytes: Some(f.bytes).filter(|b| *b > 0), sha: f.sha.clone(), ..Part::default() });
         }
         // A pick brings a skipped feature back: its tab shows again.
         if self.skipped().contains(&p.feature) && let Err(e) = config::change(&self.root, "northstar.json", |c| { if let Some(Value::Array(a)) = c.get_mut("skipped") { a.retain(|s| s.as_str() != Some(&p.feature)); } else { c.shift_remove("skipped"); } Ok(()) }) { log::line(&format!("the skipped features: {e}")); }
-        Ok(Order { name: p.name, feature: p.feature, parts, then })
+        Ok(Order { name: p.name, feature: p.feature, parts, then, open: p.open })
     }
 
     // ---- Chat and Code ----
     fn chat_room(&self) -> Room { (self.rooms)("chat").unwrap_or(Room { card: 0, ram: 0 }) }
     async fn hf(&self, repo: &str) -> Said {
         if !site::is_repo(repo) { return no(400, "repo must look like owner/name."); }
-        match Site::new(Place::HuggingFace, self.get.clone(), tokio::time::Instant::now() + Duration::from_secs(45)).repo(repo).await { Ok(r) => { let mut v = language::listing(repo, &r); if let Some(o) = v.as_object_mut() { o.insert("open".into(), json!(open::Open::new(&self.studio()).of([r.id.as_str()].into_iter().chain(r.tags.iter().map(String::as_str))))); } (200, v) } Err(f) => no(502, f.say) }
+        match Site::new(Place::HuggingFace, self.get.clone(), tokio::time::Instant::now() + Duration::from_secs(45)).repo(repo).await { Ok(r) => (200, language::listing(repo, &r)), Err(f) => no(502, f.say) }
     }
     async fn fit(&self, query: &str) -> Said {
         let use_ = field(query, "use");
@@ -277,6 +287,22 @@ impl Finder {
         l.sort_by_key(|m| open::first(m.open, want)); // within each: llmfit's own order, the best first
         (200, json!({ "installed": true, "listed": listed, "weekly": language::weekly(&self.root), "system": r.system, "models": l.into_iter().map(|m| &m.shown).collect::<Vec<_>>(), "open_first": want }))
     }
+    /// GET /gw/models/fit/here: how well Chat and Code can run on this computer, worked out from sizes alone. Nobody is asked and no model is
+    /// named, so it works without internet and for somebody who wants to stay offline. Code needs a longer context than Chat.
+    fn sizes(&self) -> Value {
+        // Billions of parameters, as the usual Q4 file.
+        const SIZES: [f64; 9] = [1.0, 2.0, 4.0, 8.0, 14.0, 24.0, 32.0, 70.0, 120.0];
+        let of = |feature: &str, ctx: u64| {
+            let room = (self.rooms)(feature).unwrap_or(Room { card: 0, ram: 0 });
+            let l: Vec<(f64, Runs)> = SIZES.iter().map(|b| (*b, fit::chat(room, &fit::guess(language::guess(*b, "Q4"), *b, 0.0, 0), 0, fit::Way::usual(ctx)).runs)).collect();
+            let most = |r: Runs| l.iter().filter(|x| x.1 == r).map(|x| x.0).fold(0.0, f64::max);
+            let (well, slowly) = (most(Runs::Well), most(Runs::Slowly));
+            let runs = if well > 0.0 { Runs::Well } else if slowly > 0.0 { Runs::Slowly } else { Runs::No };
+            let why = match runs { Runs::Well if slowly > well => format!("Models of up to about {well}B run well here. Bigger ones, up to about {slowly}B, run slowly."), Runs::Well => format!("Models of up to about {well}B run well here."), Runs::Slowly => format!("Models of up to about {slowly}B run here, but slowly."), Runs::No => "This computer has too little memory even for a small model.".into() };
+            json!({ "runs": runs.word(), "why": why, "well": well, "slowly": slowly })
+        };
+        json!({ "chat": of("chat", 32_768), "code": of("code", 65_536) })
+    }
     /// POST /gw/models/fit/catalog: llmfit's newest list of models (its releases lag behind it). How many are in it.
     pub async fn get_list(&self) -> Result<usize, (u16, String)> {
         if language::own_list() { return Err((409, "You keep a model list of your own for llmfit, so that one is used.".into())); }
@@ -299,7 +325,7 @@ impl Finder {
             let sum = net.bytes(&format!("{url}.sha256"), None, 4096, WHY).await.map_err(e)?;
             let sha = String::from_utf8_lossy(&sum).split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
             if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { return Err((502, "llmfit's page has no checksum for its newest version, so it isn't fetched.".into())); }
-            return Ok(Order { name: format!("llmfit {}", v.trim_start_matches('v')), feature: "tool".into(), parts: vec![Part { url, kind: "tool".into(), rel: format!("llmfit/llmfit-{v}.zip"), bytes, sha, ..Part::default() }], then: json!({ "do": "tool", "name": "llmfit" }) });
+            return Ok(Order { name: format!("llmfit {}", v.trim_start_matches('v')), feature: "tool".into(), parts: vec![Part { url, kind: "tool".into(), rel: format!("llmfit/llmfit-{v}.zip"), bytes, sha, ..Part::default() }], then: json!({ "do": "tool", "name": "llmfit" }), open: None });
         }
         Err((502, "No Windows build of llmfit was found in its last releases. Install it yourself (winget install AlexsJones.llmfit) and try again.".into()))
     }

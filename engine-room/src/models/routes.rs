@@ -22,11 +22,11 @@ fn suits(room: Room, m: &About) -> Suits {
 
 pub fn mine(door: &Door, path: &str) -> Option<(Arc<Finder>, Arc<Fetch>)> {
     let p = path.to_ascii_lowercase();
-    door.finder.clone().zip(door.fetch.clone()).filter(|_| matches!(p.as_str(), "/gw/picker" | "/gw/picker/install" | "/gw/picker/install-audio" | "/gw/models/fit" | "/gw/models/hf" | "/gw/models/fit/install" | "/gw/models/fit/catalog" | "/gw/models/fit/weekly" | "/api/v1/models/open"))
+    door.finder.clone().zip(door.fetch.clone()).filter(|_| matches!(p.as_str(), "/gw/picker" | "/gw/picker/install" | "/gw/picker/install-audio" | "/gw/models/fit" | "/gw/models/hf" | "/gw/models/fit/install" | "/gw/models/fit/catalog" | "/gw/models/fit/weekly" | "/gw/models/fit/here" | "/api/v1/models/open"))
 }
 pub async fn serve(f: Arc<Finder>, get: Arc<Fetch>, req: Request<Body>) -> Response<Body> {
     let low = req.uri().path().to_ascii_lowercase();
-    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/hf");
+    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/fit/here" | "/gw/models/hf");
     match *req.method() {
         Method::GET if looks => {
             let q = req.uri().query().unwrap_or_default().to_string();
