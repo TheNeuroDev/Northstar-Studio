@@ -20,7 +20,7 @@ export function go(where, { back = false, today = false, ...o } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
   for (const o of [...over].reverse()) o.close();
   if (OWN[where] && !today) { const was = mine; enter(where, o); if (!back && was !== where) note(where); return; }
-  leave();
+  leave(!api);   // the page inside says in a moment where it is, and only that comes in: from the side of what you leave
   if (!api) return void missing();
   const again = steps && steps.at === where;
   api.show(where);
@@ -38,12 +38,12 @@ function enter(where, o = {}) {
   if (!s) {
     s = made[where] = { box: el('section', 'own'), now: null, o }; s.box.id = 'own-' + where; s.box.tabIndex = -1; s.box.setAttribute('aria-label', NAMES[where]); page.append(s.box);
     OWN[where]().then(async m => { s.now = await m.default(s.box, { go, today: f => { leave(); if (api) f(api); } }); if (mine === where) s.now.show?.(s.o); }).catch(e => {
-      console.error(e); s.box.replaceChildren(cover(`${NAMES[where]} didn't open`, 'Try it once more. Everything else still works.', button('btn main', 'Try again', () => { s.box.remove(); delete made[where]; if (mine === where) enter(where, s.o); }))); });
+      console.error(e); covers(cover(`${NAMES[where]} didn't open`, 'Try it once more. Everything else still works.', button('btn main', 'Try again', () => { s.box.remove(); delete made[where]; if (mine === where) enter(where, s.o); })), c => s.box.replaceChildren(c)); });
   } else if (s.now) s.now.show?.(o); else s.o = o;
   for (const k in made) made[k].box.hidden = k !== where;
   page.classList.add('has-own'); draw(); settle();
 }
-function leave() { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); draw(); }
+function leave(draws = true) { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); if (draws) draw(); }
 
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);
@@ -86,12 +86,13 @@ function draw() {
   frame.classList.toggle('whole', !!s.full);
   if (at && usable) look.hint(at);
 }
-// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Manage is a window over a section and comes by itself.
-let was = '';
+// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Today's Manage is a window over a section and comes by itself.
+let was = '', lay = false;
 function move(at) {
-  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was; was = at; Way?.look(n(at));
-  if (flat || !up || motion() === 'off' || !old?.animate) return;
-  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
+  if (!at) return; const over = at === 'manage' && !mine, by = Math.sign(nav.findIndex(b => b.dataset.go === at) - nav.findIndex(b => b.dataset.go === was)), flat = !was || over || lay, box = mine ? made[mine].box : old;
+  lay = over; if (at === was) return; was = at; Way?.look(nav.findIndex(b => b.dataset.go === at));
+  if (flat || !up || motion() === 'off' || !box?.animate) return;
+  box.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
 }
 // Tabs of the page inside (Studio's modes, a Code project's views), here so that they take no row of their own.
 let tabsAre = '';

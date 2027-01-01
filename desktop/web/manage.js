@@ -50,6 +50,8 @@ export default async function make(box, { go, today }) {
   // A mouse that rests gets a pointerover too, whenever something moves under it, and before the observer could move it back: that is no pointing.
   let px = -1, py = -1;
   page.addEventListener('pointerover', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.clientX === px && e.clientY === py && over && over.isConnected) return; px = e.clientX; py = e.clientY; over = mouse ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', () => hold());
+  // What a part puts out of sight and shows again fades in, wherever it is: nothing is suddenly there. What opens its own room (come in manage-kit.js) does so already.
+  new MutationObserver(l => { const seen = new Set(); for (const { target: n, oldValue } of l) { if (seen.has(n)) continue; seen.add(n); if (oldValue !== null && !n.hidden && n.isConnected && !n.getAnimations().length) come(n, { from: 'none' }); } }).observe(page, { subtree: true, attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
   const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
   function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(true); }, 900); to(p, now); $('h2', p.sec).focus({ preventScroll: true }); }
 
