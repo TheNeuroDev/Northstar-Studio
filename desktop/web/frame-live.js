@@ -10,14 +10,17 @@ export const live = {
   downFor: () => live.up === false ? performance.now() - live.since : 0,
   on(f) { hear.add(f); return () => hear.delete(f); },
   soon,                 // something was pressed: look now, if it is asked for and not told
+  // Which chat is open (chats.js): the same line tells it too. f(kind, news): 'chat' and 'piece' are news of it, not a state to be kept.
+  chat(id) { if (id === talk) return; talk = id; if (live.up !== null || from) { tries = asks = 0; open(ANSWER); } },
 };
-const SUBJECTS = ['status', 'jobs', 'downloads'];
+const SUBJECTS = ['status', 'jobs', 'downloads', 'chats', 'chat', 'piece'];
+let talk = '';
 // The computer says "here" every three seconds. A connection that dies without a word is noticed by the silence: after QUIET a new line is
 // tried, and has ANSWER to say something. Only then is your computer away, since it was heard last.
 const hear = new Set(), QUIET = 7000, ANSWER = 3000, ONCE_MORE = 60000;
 let from = null, dog = 0, again = 0, tries = 0, asks = 0, heard = performance.now();   // asks: since when it is asked for instead, or 0
 
-function news(kind) { for (const f of hear) { try { f(kind); } catch (e) { console.error(e); } } }
+function news(kind, o) { for (const f of hear) { try { f(kind, o); } catch (e) { console.error(e); } } }
 // "Away" is told again at every try, and once more as soon as it has lasted long enough to be shown (LONG).
 export const LONG = 7000;
 function set(up) {
@@ -25,12 +28,12 @@ function set(up) {
   if (live.up !== up) { live.since = up || live.up == null ? performance.now() : heard; live.up = up; if (!up) setTimeout(() => { if (live.up === false) news('up'); }, Math.max(0, LONG + 50 - live.downFor())); }
   news('up');
 }
-function take(kind, o) { live[kind] = o; news(kind); }
+function take(kind, o) { if (kind !== 'chat' && kind !== 'piece') live[kind] = o; news(kind, o); }   // live.chat is the way to choose one
 
 function stop() { if (from) from.close(); from = null; clearTimeout(dog); clearTimeout(again); }
 function open(ms = 10000) {   // away from your network a phone gets no answer at all, not even a no
   stop(); if (document.hidden) return;
-  const me = from = new EventSource('/api/v1/live');
+  const me = from = new EventSource('/api/v1/live' + (talk ? '?chat=' + encodeURIComponent(talk) : ''));
   const alive = () => { if (me !== from) return; clearTimeout(dog); dog = setTimeout(open, QUIET, ANSWER); tries = asks = 0; set(true); };
   me.onopen = alive;
   for (const k of SUBJECTS) me.addEventListener(k, e => { alive(); take(k, JSON.parse(e.data)); });
