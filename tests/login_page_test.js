@@ -84,6 +84,17 @@ const type = async (p, t) => { p.els.password.value = t; await p.els.form.onsubm
   q.answers.state = { on: true, in: false }; await away(q, 120000); ok('signed out meanwhile: the sign-in page', q.went.join() === LED); q = page({ on: true, Date: Clock }); await tick(); q.answers.away = true; await away(q, 360000); ok('longer than it may rest: also when the computer doesn\'t answer', q.went.join() === LED);
   q = page({ on: true, Date: Clock }); await tick(); q.answers.state = { on: true, in: false }; q.fire('pageshow', { persisted: true }); ok('out of the browser\'s memory: hidden first', q.root.style.visibility === 'hidden'); await tick(); ok('then asked', q.went.join() === LED);
   q = page(); q.w.NorthstarSignIn(true, 5); await tick(); ok('turned on in this page: it counts from now on', count(q) === 1);
+  // sw.js: a page that the program marks (the sign-in is on) is kept nowhere, and what was kept before is gone.
+  const worker = pages => {
+    const store = new Map(), on = {}, headers = c => ({ get: k => k === 'cache-control' ? c : null }), answer = (b, c, status = 200) => ({ ok: status < 400, status, headers: headers(c), text: async () => b, clone() { return answer(b, c, status); } });
+    const box = { match: async k => store.get(k.url || k), put: async (k, r) => { store.set(k.url || k, r); }, keys: async () => [], delete: async () => {} };
+    const w = { URL, Map, Promise, Object, caches: { open: async () => box, delete: async () => { store.clear(); return true; } }, addEventListener: (k, f) => { on[k] = f; }, location: { origin: 'http://x' }, fetch: async q => { const [b, c, s] = pages[new URL(q.url).pathname]; return answer(b, c, s); } };
+    w.self = w; vm.runInNewContext(read('sw.js'), w);
+    return { store, get: async (p, mode) => { let r; const all = []; on.fetch({ request: { method: 'GET', url: 'http://x' + p, mode }, respondWith: x => { r = x; }, waitUntil: x => all.push(x) }); const b = r && await (await r).text(); await Promise.all(all); return b; } };
+  }, SHELL = '<html lang="en" data-frame="new"><nav id="sections">', JS = ['x', 'public, max-age=31536000, immutable'], pages = { '/': [SHELL, 'no-cache'], '/frame.js': JS };
+  let s = worker(pages); await s.get('/', 'navigate'); await s.get('/frame.js?v=abc'); ok('the page and its scripts are kept', s.store.has('/') && s.store.size === 2, [...s.store.keys()]);
+  pages['/'] = [SHELL + ' mine', 'no-store']; await s.get('/', 'navigate'); ok('with the sign-in on nothing of it stays', s.store.size === 0, [...s.store.keys()]); ok('nor comes back', await s.get('/', 'navigate') === SHELL + ' mine' && await s.get('/frame.js?v=abc') === 'x' && s.store.size === 0);
+  pages['/'] = ['<html lang="en">sign in', 'no-store', 401]; ok('signed out: the sign-in page', /sign in/.test(await s.get('/', 'navigate')) && s.store.size === 0); pages['/'] = [SHELL, 'no-cache']; await s.get('/', 'navigate'); ok('and off again it is kept as before', s.store.has('/'));
   const index = read('index.html'); ok('it is in the head of the page, before every other script', index.indexOf('src="/sign-in.js"') > 0 && index.indexOf('src="/sign-in.js"') < index.search(/<script(?! src="\/sign-in)/));
   console.log(`${n} checks passed`); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

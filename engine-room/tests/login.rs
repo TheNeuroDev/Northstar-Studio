@@ -401,3 +401,38 @@ async fn locked_files_wait_for_the_password() {
     m.again();
     assert_eq!(m.get(DESK, "/gw/chats/c_made0001", "").await.code, 200, "and by itself from then on");
 }
+
+/// A store that can't be opened: without the sign-in the old gateway answers from the old files, as ever. With it nobody does. The program runs
+/// here without a made-up gateway before it, so a small program in Python plays PowerShell.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_that_cannot_be_opened_is_no_way_round() {
+    use std::os::unix::fs::PermissionsExt;
+    if Command::new("python3").arg("--version").output().is_err() { println!("skipped: no python3"); return; }
+    let mut m = room().await;
+    let c = m.signed(DESK).await;
+    m.kill();
+    let up = m.r.0.parent().unwrap().to_path_buf();
+    for f in ["northstar.key", "backups/northstar.key"] { std::fs::write(up.join("Copy").join(f), "{ broken").unwrap(); }
+    m.r.set("engine-room.json", &json!({ "door": "new", "data": "new" }));
+    std::fs::create_dir_all(up.join("bin")).unwrap();
+    std::fs::write(up.join("bin/old.py"), "import http.server as h, os, threading, time\nmine = os.getppid()\ndef look():\n    while os.getppid() == mine: time.sleep(.2)\n    os._exit(0)\nthreading.Thread(target=look, daemon=True).start()\nclass H(h.BaseHTTPRequestHandler):\n    def do_GET(s):\n        b = ('{\"old\":\"%s\"}' % os.environ['NORTHSTAR_DATA']).encode(); s.send_response(200); s.send_header('Content-Type', 'application/json'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)\n    do_POST = do_GET\n    def log_message(s, *a): pass\nh.ThreadingHTTPServer(('127.0.0.1', int(os.environ['NORTHSTAR_BEHIND_DOOR'])), H).serve_forever()\n").unwrap();
+    std::fs::write(up.join("bin/pwsh"), format!("#!/bin/sh\nexec python3 -I {}\n", up.join("bin/old.py").display())).unwrap();
+    std::fs::set_permissions(up.join("bin/pwsh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let root = m.r.0.clone();
+    let real = || Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&root).args(["--port", "0"]).env("PATH", format!("{}:{}", up.join("bin").display(), std::env::var("PATH").unwrap())).env("NORTHSTAR_TEST_TAILSCALE", "/none").stdout(Stdio::piped()).spawn().unwrap();
+    m.door = real();
+    m.up();
+    for p in ["/gw/chats", "/gw/chats/c_made0001", "/GW/Memory", "/gw/gallery", "/api/v1/data"] {
+        assert_eq!(m.get(DESK, p, "").await.code, 401);
+        let a = m.get(DESK, p, &c).await;
+        assert!(a.code == 423 && a.v()["error"].as_str().unwrap().contains("Nothing is lost") && !a.text.contains("old\""), "{p}: {} {}", a.code, a.text);
+    }
+    assert_eq!(m.post(DESK, "/gw/chats/save", &c, json!({ "id": "c_made0002" })).await.code, 423, "nor is anything written there");
+    assert_eq!(m.get(DESK, "/gw/status", &c).await.v(), json!({ "old": "new" }), "the gateway still does the rest, and keeps its hands off the old files");
+    m.kill();
+    assert_eq!(m.run(&["login", "off"]).0, 0);
+    m.door = real();
+    m.up();
+    assert_eq!(m.get(DESK, "/gw/chats", "").await.v(), json!({ "old": "old" }), "as before without a sign-in");
+}
