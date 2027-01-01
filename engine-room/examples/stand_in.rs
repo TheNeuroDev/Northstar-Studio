@@ -79,7 +79,7 @@ fn talk(me: &Me, w: &mut TcpStream, ask: &Value) -> std::io::Result<()> {
     me.note("answers");
     let (n, each) = (me.ms("words", 5), me.ms("word_ms", 20));
     std::fs::OpenOptions::new().create(true).append(true).open(me.home.join("asks.jsonl"))?.write_all(format!("{ask}\n").as_bytes())?;
-    if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": me.set("title").as_str().unwrap_or("a title") } }] })); }
+    if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": if ask["messages"][0]["content"].as_str().is_some_and(|t| t.starts_with("Write search words")) { me.set("search").as_str().unwrap_or("own words").to_string() } else { me.set("title").as_str().unwrap_or("a title").to_string() } } }] })); }
     if me.set("no_tools") == true && ask.get("tools").is_some() { return send(w, 400, &json!({ "error": { "code": 400, "message": "this template knows no tools" } })); }
     if me.set("no_more") == true && ask["messages"].as_array().and_then(|l| l.last()).is_some_and(|m| m["role"] == "assistant") { return send(w, 400, &json!({ "error": { "code": 400, "message": "the last one is the assistant" } })); }
     let step = { let s = me.set("script"); let mut at = me.script.lock().unwrap(); let t = s.to_string(); if at.0 != t { *at = (t, 0); } at.1 += 1; s.get(at.1 - 1).cloned() };

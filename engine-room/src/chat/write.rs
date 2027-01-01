@@ -18,7 +18,8 @@ const TURN: Duration = Duration::from_secs(3600);
 /// An answer that is being made, and what belongs to it.
 pub struct Job { pub chats: Arc<Chats>, pub n: i64, body: Map<String, Value>, pub steps: Vec<Value>, pub sources: Vec<Value>, pub notes: Vec<Value>, pub web: Option<Web>, pub web_show: bool, pub memory: &'static str, /// Something from the web or a file is in this chat.
     pub foreign: Option<&'static str>, /// Pages that may be opened.
-    pub known: Vec<String>, pub read_already: Vec<String>, /// Stands around everything from the web in this answer.
+    pub known: Vec<String>, /// What you asked, in your own words only.
+    pub asked: String, pub read_already: Vec<String>, /// Stands around everything from the web in this answer.
     pub mark: String }
 /// How one go of the model ended.
 enum End { /// Its own word for it: stop, length, tool_calls.
@@ -41,7 +42,7 @@ impl Chats {
         let mut mark = [0u8; 8];
         let _ = getrandom::fill(&mut mark);
         let old = |k: &str| r.body.get(k).and_then(Value::as_array).filter(|_| on).cloned().unwrap_or_default();
-        let mut j = Job { chats: self.clone(), n: r.n, steps: old("steps"), sources: old("sources"), notes: old("notes"), body: r.body.clone(), web: None, web_show: false, memory: "off", foreign: None, known: Vec::new(), read_already: Vec::new(), mark: mark.iter().map(|b| format!("{b:02x}")).collect() };
+        let mut j = Job { chats: self.clone(), n: r.n, steps: old("steps"), sources: old("sources"), notes: old("notes"), body: r.body.clone(), web: None, web_show: false, memory: "off", foreign: None, known: Vec::new(), asked: String::new(), read_already: Vec::new(), mark: mark.iter().map(|b| format!("{b:02x}")).collect() };
         let whole = self.write(&mut j, room, &stop, on).await;
         if let Err(c) = whole { j.body.insert("cut".into(), c); }
         let (text, think) = room.now(|n| (n.text.trim().to_string(), n.think.clone())).unwrap_or_default();
@@ -89,6 +90,7 @@ impl Chats {
         let a: Asked = ask::make(self, rows, Want { chat: &room.id, at: Some(&at), props, settings: &s, web: j.web.is_some(), tools: cost, think }).await.map_err(trouble)?;
         j.foreign = a.foreign;
         j.known.extend(a.known);
+        j.asked = a.asked;
         for (k, v) in [("used", (!a.used.is_empty()).then(|| Value::Array(a.used))), ("left", (a.left > 0).then(|| a.left.into())), ("from", (a.from > 0).then(|| a.from.into()))] { match v { Some(v) => { j.body.insert(k.into(), v); } None => { j.body.shift_remove(k); } } }
         let name = self.engines.now().models.get("llm").cloned().unwrap_or_default();
         if !name.is_empty() { j.body.insert("model".into(), name.into()); }

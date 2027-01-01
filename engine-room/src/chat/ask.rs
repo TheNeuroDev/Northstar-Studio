@@ -33,7 +33,8 @@ pub struct Asked { pub messages: Vec<Value>, /// The parts of files that went al
     pub used: Vec<Value>, /// So many of the oldest messages stayed out, and which is the first that didn't.
     pub left: usize, pub from: i64, /// Something in here was not written by the person or the model: web, file.
     pub foreign: Option<&'static str>, /// Pages that this chat has met, or that the person named.
-    pub known: Vec<String> }
+    pub known: Vec<String>, /// What the person asked, in the person's own words only.
+    pub asked: String }
 /// One file as the model gets it.
 struct Doc { name: String, text: String, pages: usize, scans: Map<String, Value>, frames: Vec<Value>, times: Vec<String>, sound: Option<String>, whole: usize }
 struct Item { n: i64, mine: bool, text: String, pictures: Vec<String>, docs: Vec<Doc>, size: usize }
@@ -89,8 +90,9 @@ fn system(d: &Data, s: &Settings, web: bool, foreign: bool) -> Res<String> {
     Ok(l.join("\n\n"))
 }
 /// The question that a file is searched for. A short one ("And the second?") is read together with the one before it.
-fn question(l: &[Item]) -> String {
-    let mut mine = l.iter().rev().filter(|i| i.mine).map(|i| i.text.as_str());
+fn question(l: &[Item]) -> String { short_with_before(l.iter().rev().filter(|i| i.mine).map(|i| i.text.as_str())) }
+/// Your messages, the newest first.
+fn short_with_before<'a>(mut mine: impl Iterator<Item = &'a str>) -> String {
     let now = mine.next().unwrap_or_default();
     if now.split_whitespace().count() < 5 { format!("{} {now}", mine.next().unwrap_or_default()) } else { now.into() }
 }
@@ -103,6 +105,7 @@ pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
     let sees = w.props.sees != Some(false);
     let known = rows.iter().flat_map(|r| { let mut l: Vec<String> = r.body.get("sources").and_then(Value::as_array).into_iter().flatten().map(|s| json::text(s.get("url")).to_string()).collect(); if r.role == "user" { l.extend(addresses(json::text(r.body.get("text")))); } l }).collect();
     let foreign = rows.iter().rev().find_map(|r| { let b = &r.body; if b.contains_key("sources") || b.contains_key("steps") || b.contains_key("searchText") { Some("web") } else if b.contains_key("files") || b.contains_key("images") { Some("file") } else { None } });
+    let asked = short_with_before(rows.iter().rev().filter(|r| r.role == "user").map(|r| unescaped(json::text(r.body.get("text")))));
     // Where the last answer began, if it couldn't take all: from there again, or the model would have to read everything anew each time.
     let from = rows.iter().rev().find_map(|r| r.body.get("from").and_then(Value::as_i64)).unwrap_or(0);
     let all: Vec<i64> = rows.iter().map(|r| r.n).collect();
@@ -186,7 +189,7 @@ pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
         add(&mut messages, "user", text.trim().to_string(), parts);
     }
     if lost { crate::log::line("a picture of a chat is missing in the store's folder"); }
-    Ok(Asked { messages, used, left, from: if left > 0 { first } else { 0 }, foreign, known })
+    Ok(Asked { messages, used, left, from: if left > 0 { first } else { 0 }, foreign, known, asked })
 }
 /// Two of the same after each other become one: many models know only one after the other.
 fn add(l: &mut Vec<Value>, role: &str, text: String, mut parts: Vec<Value>) {
