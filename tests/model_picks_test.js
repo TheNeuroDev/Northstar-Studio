@@ -51,7 +51,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   ok(rows.length === 3 && rows.every(r => /^(Runs well|Runs, but slowly|Not recommended)$/.test(t(r.querySelector('.fit-tag')))), `Chat: every suggestion has its label (${all(box, '.fit-tag').map(t)})`);
   ok(/Example-9B/.test(t(rows[0].querySelector('b'))) && t(rows[0].querySelector('.fit-runs small')) === S.models[1].why, 'Chat: the best one runs well, with the server\'s own sentence');
   ok(!/\bFast\b|quickly|tok\/s|Speed/.test(t(box)), 'Chat: no speed that nobody measured');
-  ok(/^about 5\.1 GB · can see images/.test(t(rows[0].querySelector('.fit-size'))), `Chat: about how big it is stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
+  ok(/^about 5\.1 GB · Censored · can see images/.test(t(rows[0].querySelector('.fit-size'))), `Chat: about how big it is stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
   const slow = rows.find(r => /27B/.test(t(r))), small = rows.find(r => /4B/.test(t(r)));
   ok(t(slow.querySelector('.fit-tag')) === 'Runs, but slowly' && t(slow.querySelector(':scope > .btn')) === 'Try anyway' && !slow.querySelector(':scope > .btn.primary') && t(rows[0].querySelector(':scope > .btn')) === 'Download', 'Chat: one that runs slowly has Try anyway, a good one Download');
   ok(/^about 2\.3 GB · Not known if censored/.test(t(small.querySelector('.fit-size'))) && !S.asked.some(x => x.p === '/gw/models/hf'), `Chat: no site is asked for anything before a press (${t(small.querySelector('.fit-size'))})`);

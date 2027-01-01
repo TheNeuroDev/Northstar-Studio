@@ -60,9 +60,9 @@ const Suggest = (() => {
       node.set(open);
     } };
   }
-  // The half that is chosen. One that nobody knows about stands with the censored ones and says so (openTag).
+  // The half that is chosen. One that nobody knows about stands with the censored ones. Each one says which it is (openTag).
   const half = (list, sw) => sw.node.hidden ? list : list.filter(m => (m.open === true) === open);
-  const openTag = m => m.open === null ? 'Not known if censored' : '';
+  const openTag = m => m.open === true ? 'Uncensored' : m.open === false ? 'Censored' : m.open === null ? 'Not known if censored' : '';
   // Nothing in this half: one line, and the way to the other one.
   function noneHere(what, sw) {
     const box = el('div', 'fit-none'), b = el('button', 'btn', open ? 'Show the censored ones' : 'Show the uncensored ones');

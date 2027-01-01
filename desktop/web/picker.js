@@ -35,12 +35,11 @@ const Picker = (() => {
   const come = p => typeof p.left === 'number' ? p.left : p.bytes;
   function tags(p, picture, own) {
     const t = [];
-    if (own && p.open === true) t.push(['Uncensored', '']);
     if (p.new) t.push(['New', 'pk-new']);
     if (p.nc) t.push(['Non-commercial', 'pk-warn']);
     if (p.gated) t.push(['Needs a Hugging Face token', 'pk-warn']);
     if (!p.official) t.push(['Community', '']);
-    if (picture && Suggest.openTag(p)) t.push([Suggest.openTag(p), '']);
+    if ((picture || own) && Suggest.openTag(p)) t.push([Suggest.openTag(p), '']);
     return t.map(([s, c]) => el('span', 'pk-tag ' + c, s));
   }
   function mount(box, opts = {}) {
