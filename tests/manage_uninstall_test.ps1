@@ -50,17 +50,18 @@ function Make([switch]$Agent) {
     $script:was = @{}; foreach ($f in @($mine.Keys) + @($models.Keys) + $theirs) { $script:was[$f] = Hash $f }
 }
 # The agent's account and some of its rules, as tools\setup-agent-user.ps1 makes them (the whole wall: agent_wall_test.ps1).
+# (Its number is not in $agent: Make has a switch of that name, and here that one would be read.)
 function Make-Agent {
-    $pw = ConvertTo-SecureString "Aa1!$([guid]::NewGuid())" -AsPlainText -Force; New-LocalUser NorthstarAgent -Password $pw | Out-Null; $script:agent = (Get-LocalUser NorthstarAgent).SID.Value
+    $pw = ConvertTo-SecureString "Aa1!$([guid]::NewGuid())" -AsPlainText -Force; New-LocalUser NorthstarAgent -Password $pw | Out-Null; $script:agentSid = (Get-LocalUser NorthstarAgent).SID.Value
     New-Item -ItemType Directory -Force 'C:\Other stuff\deep' | Out-Null
     & icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*${who}:(OI)(CI)F" /Q | Out-Null
-    & icacls.exe "$dir\Code" /grant "*${agent}:(OI)(CI)(IO)M" "*${agent}:RX" /Q | Out-Null
-    foreach ($d in 'C:\Other stuff', "$env:SystemDrive\Users\Public") { & icacls.exe $d /deny "*${agent}:(OI)(CI)F" /Q | Out-Null }
+    & icacls.exe "$dir\Code" /grant "*${agentSid}:(OI)(CI)(IO)M" "*${agentSid}:RX" /Q | Out-Null
+    foreach ($d in 'C:\Other stuff', "$env:SystemDrive\Users\Public") { & icacls.exe $d /deny "*${agentSid}:(OI)(CI)F" /Q | Out-Null }
     $x = Get-Acl 'C:\'; if (@($x.Access | Where-Object { $_.IsInherited }).Count) { $x.SetAccessRuleProtection($true, $true) }   # see the set-up: icacls would drop entries that call themselves inherited
-    $x.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($agent)), 'WriteData, AppendData', 'None', 'None', 'Deny'))); [IO.Directory]::SetAccessControl('C:\', $x)
-    Put "$root\config\agent-sandbox.json" (@{ user = 'NorthstarAgent'; sid = $agent; ownerSid = $who; denied = @('C:\', 'C:\Other stuff', "$env:SystemDrive\Users\Public"); granted = @(); refused = @(); seen = @() } | ConvertTo-Json)
+    $x.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($agentSid)), 'WriteData, AppendData', 'None', 'None', 'Deny'))); [IO.Directory]::SetAccessControl('C:\', $x)
+    Put "$root\config\agent-sandbox.json" (@{ user = 'NorthstarAgent'; sid = $agentSid; ownerSid = $who; denied = @('C:\', 'C:\Other stuff', "$env:SystemDrive\Users\Public"); granted = @(); refused = @(); seen = @() } | ConvertTo-Json)
 }
-function Ruled { @(foreach ($d in 'C:\', 'C:\Other stuff', "$env:SystemDrive\Users\Public", $dir, "$dir\Code", "$dir\Code\demo", "$dir\voices-kept") { if ((Test-Path -LiteralPath $d) -and @((Get-Acl -LiteralPath $d).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $agent }).Count) { $d } }) }
+function Ruled { @(foreach ($d in 'C:\', 'C:\Other stuff', "$env:SystemDrive\Users\Public", $dir, "$dir\Code", "$dir\Code\demo", "$dir\voices-kept") { if ((Test-Path -LiteralPath $d) -and @((Get-Acl -LiteralPath $d).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $agentSid }).Count) { $d } }) }
 # What is left, looked at with other eyes than the uninstaller's own.
 function Look($name, [switch]$Deleted, [switch]$Gone, [string[]]$But = @()) {
     if ($Gone) { $l = @(@($mine.Keys) + @($mine.Values) + @("$dir\Studio", "$dir\Chats", "$dir\Code", "$dir\Data") | Where-Object { Test-Path -LiteralPath $_ }) + @(Get-ChildItem $dir -Filter '*-kept*' | ForEach-Object { $_.FullName }); Say (-not $l.Count) "$name everything of yours is deleted, as asked" ($l -join '; ') }

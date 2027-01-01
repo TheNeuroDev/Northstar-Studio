@@ -16,8 +16,13 @@ use tokio::io::AsyncWriteExt;
 const NEWER: &str = "This file comes from a newer Northstar. Update Northstar on this PC first, then import it.";
 const NOT_OURS: &str = "This is no file that Northstar made, or it is damaged or not all here. Copy it from the other PC once more.";
 const WRONG: &str = "That password doesn't open this file.";
-/// One chat, or one list. Everything bigger than that is no text.
-const TEXT: u64 = 1 << 30;
+/// What is read into the memory whole: a list of everything or of the gallery, one chat without its pictures, and the small ones. A file can
+/// pack a thousand times as much as it is big, so more than that is not even unpacked.
+const LIST: u64 = 256 << 20;
+const CHAT: u64 = 128 << 20;
+const SMALL: u64 = 16 << 20;
+/// One chat with its pictures. The same picture can stand in it a thousand times. (The tests: less.)
+const WHOLE: u64 = if cfg!(debug_assertions) { 64 << 20 } else { 512 << 20 };
 
 pub trait Both: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Both for T {}
@@ -53,7 +58,7 @@ pub fn check(p: &Path, password: Option<&str>) -> Res<Value> {
 struct There { at: usize, bytes: u64, sha256: String }
 /// Every file that was whole when it was put in, by its name.
 fn list(z: &mut Zip) -> Res<HashMap<String, There>> {
-    let v = z.find("manifest.json").map(|i| z.json(i, TEXT)).transpose()?.unwrap_or_default();
+    let v = z.find("manifest.json").map(|i| z.json(i, LIST)).transpose()?.unwrap_or_default();
     let at: HashMap<String, usize> = z.entries.iter().enumerate().map(|(i, e)| (e.name.clone(), i)).collect();
     let l = v.get("files").and_then(Value::as_array).ok_or_else(|| Fault("its list of files is missing".into()))?;
     // One that the list names and that isn't there is found out where it is wanted.
@@ -82,12 +87,12 @@ const DAMAGED: &str = "is damaged in this file";
 impl In<'_> {
     fn under(&self, dir: &str) -> Vec<String> { self.names.iter().filter(|n| n.starts_with(dir)).cloned().collect() }
     /// Damaged, or not there: Ok(None). Only somebody's Stop is an error.
-    fn text(&mut self, name: &str) -> Option<Vec<u8>> {
+    fn text(&mut self, name: &str, most: u64) -> Option<Vec<u8>> {
         let t = self.list.get(name)?;
-        let b = self.zip.whole(t.at, TEXT).ok()?;
+        let b = self.zip.whole(t.at, most).ok()?;
         (crate::sha256_hex(&b) == t.sha256).then_some(b)
     }
-    fn json(&mut self, name: &str) -> Option<Value> { text::read(&self.text(name)?).filter(|v| !v.1).map(|v| v.0) }
+    fn json(&mut self, name: &str, most: u64) -> Option<Value> { text::read(&self.text(name, most)?).filter(|v| !v.1).map(|v| v.0) }
     /// Writes one file beside its place, holds it against the list, and gives it its name. False: it is damaged, and nothing was left behind.
     fn file(&mut self, name: &str, beside: &Path, to: &Path) -> Res<bool> {
         let Some(t) = self.list.get(name) else { return Ok(false) };
@@ -119,7 +124,7 @@ impl In<'_> {
 
     fn settings(&mut self, p: &mut Part) -> Res<()> {
         if !self.list.contains_key("settings.json") { return Ok(()); }
-        let Some(all) = self.json("settings.json") else { p.not(format!("The list of settings {DAMAGED}.")); return Ok(()) };
+        let Some(all) = self.json("settings.json", SMALL) else { p.not(format!("The list of settings {DAMAGED}.")); return Ok(()) };
         for c in portable() {
             let Some(v) = all.get(c.file).and_then(|f| f.get(c.name)) else { continue };
             if !c.fits(v) { p.not(format!("{}: not a value that Northstar knows.", c.label)); continue; }
@@ -131,7 +136,7 @@ impl In<'_> {
     }
     fn memory(&mut self, p: &mut Part) -> Res<()> {
         if !self.list.contains_key("memory.json") { return Ok(()); }
-        let Some(l) = self.json("memory.json").and_then(|mut v| v.get_mut("items").map(Value::take)).and_then(|v| match v { Value::Array(l) => Some(l), _ => None }) else { p.not(format!("The list of memory notes {DAMAGED}.")); return Ok(()) };
+        let Some(l) = self.json("memory.json", SMALL).and_then(|mut v| v.get_mut("items").map(Value::take)).and_then(|v| match v { Value::Array(l) => Some(l), _ => None }) else { p.not(format!("The list of memory notes {DAMAGED}.")); return Ok(()) };
         let (came, full) = self.d.bring_notes(&l, self.really)?;
         for (c, v) in came.iter().zip(&l) { p.one(*c, text::write(v).len() as u64); }
         if full > 0 { p.not(format!("{full} had no room: Memory holds 200 notes. Delete some and import the file again.")); p.n += full as u64 - 1; }
@@ -144,9 +149,15 @@ impl In<'_> {
             self.w.step(if self.really { bytes } else { 0 })?;
             // The look only opens those that could be here already: by their number, or because they were a second chat there (bring_chat).
             if !self.really && id.len() != 26 && !self.d.has_chat(id)? { p.one(Came::New, bytes); continue; }
-            let c = self.json(&name).and_then(Whole::read).filter(|w| w.id() == id);
+            let c = self.json(&name, CHAT).and_then(Whole::read).filter(|w| w.id() == id);
             let Some(mut c) = c else { p.not(format!("A chat {DAMAGED}.")); continue };
-            let mut get = |n: &str| { let b = self.text(n).ok_or_else(|| Fault(DAMAGED.into()))?; self.w.step(if self.really { b.len() as u64 } else { 0 })?; Ok(b) };
+            let mut left = WHOLE.saturating_sub(bytes);
+            let mut get = |n: &str| {
+                left = self.list.get(n).map_or(Some(left), |t| left.checked_sub(t.bytes / 3 * 4)).ok_or_else(|| Fault("makes it bigger than a chat can be".into()))?;
+                let b = self.text(n, WHOLE).ok_or_else(|| Fault(DAMAGED.into()))?;
+                self.w.step(if self.really { b.len() as u64 } else { 0 })?;
+                Ok(b)
+            };
             let r = put_back(&mut c.chat, &mut get).and_then(|()| c.branches.iter_mut().flat_map(|b| &mut b.1).try_for_each(|m| put_back(m, &mut get)));
             if let Err(e) = r { if e.0 == STOPPED { return Err(e); } p.not(format!("A picture in the chat \"{}\" {e}, so the chat stays out.", short(text::text(c.chat.get("title"))))); continue; }
             moving::wrote(if self.really { bytes as usize } else { 0 })?;
@@ -179,7 +190,7 @@ impl In<'_> {
     }
     fn entries(&mut self, p: &mut Part, ready: &mut Vec<Value>) -> Res<()> {
         if !self.list.contains_key("gallery/gallery.jsonl") { return Ok(()); }
-        let Some(b) = self.text("gallery/gallery.jsonl") else { p.not(format!("The list of the gallery {DAMAGED}.")); return Ok(()) };
+        let Some(b) = self.text("gallery/gallery.jsonl", LIST) else { p.not(format!("The list of the gallery {DAMAGED}.")); return Ok(()) };
         let (known, mut used) = self.d.gallery_known()?;
         // An entry got another number here when its own was taken: what was made from it follows.
         let mut other: HashMap<String, String> = HashMap::new();
@@ -294,7 +305,7 @@ impl In<'_> {
     }
     /// How Studio uses its picture models: only where nothing is set up yet, and only when every file it names is here.
     fn pictures_setup(&mut self) -> Res<()> {
-        let Some(Value::Object(m)) = self.json("models/image-settings.json") else { return Ok(()) };
+        let Some(Value::Object(m)) = self.json("models/image-settings.json", SMALL) else { return Ok(()) };
         if spec::settings(&self.root, "models.json").is_ok_and(|n| n.is_some_and(|n| ["profiles", "preload"].iter().any(|k| n.get(*k).and_then(Value::as_object).is_some_and(|o| !o.is_empty())))) { return Ok(()); }
         let named = |v: Option<&Value>| v.and_then(Value::as_object).is_some_and(|o| o.values().filter_map(Value::as_str).all(|f| place(&self.root, "image", f).is_some_and(|p| p.is_file())));
         let mut o = Map::new();
