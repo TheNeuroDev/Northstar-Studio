@@ -29,7 +29,7 @@ async function waitBoot(page, label, timeout = 240000) {
 
 async function run(browser, name, opts) {
   const ctx = await browser.newContext({ ...opts, colorScheme: 'dark', httpCredentials: { username: 'opencode', password: process.env.OCPW || '', origin: WS } });
-  const page = await ctx.newPage();
+  const page = await require('./arrive')(ctx.newPage());
   const errs = [];
   page.on('pageerror', e => errs.push(`pageerror: ${e}`));
   page.on('console', m => { if (m.type() === 'error') errs.push(`console: ${m.text()}`); });

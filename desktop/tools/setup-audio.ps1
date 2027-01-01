@@ -1,4 +1,5 @@
-# One-time setup of the audio engines on the desktop. Re-runnable. Log: C:\Northstar\Engine\logs\audio-setup.log
+# One-time setup of the audio engines on the desktop. Re-runnable: it goes on where it stopped. Log: C:\Northstar\Engine\logs\audio-setup.log
+#   -Only music | voice   one of the two (voice brings Talk's speech server along); without it both
 #   uv (Python manager)  -> C:\Northstar\Engine\tools\uv\uv.exe
 #   ACE-Step 1.5 (music) -> C:\Northstar\Engine\audio\ace-step   (its own .venv, REST API on 127.0.0.1:8001; its model: setup's Your Studio)
 #   Chatterbox           -> C:\Northstar\Engine\audio\voice\.venv (served by C:\Northstar\Engine\audio\voice_server.py on 127.0.0.1:8002;
@@ -8,12 +9,13 @@
 #     speech-to-text       -> C:\Northstar\Engine\audio\stt\parakeet (Parakeet TDT 0.6B v3 INT8, about 490 MB download)
 #     Kokoro voice         -> C:\Northstar\Engine\audio\tts\kokoro   (Kokoro-82M v1.0, about 335 MB download; Talk's CPU voice and
 #                             its fallback when Chatterbox is not loaded or is busy)
+param([ValidateSet('music', 'voice')][string[]]$Only = @('music', 'voice'))
 $Root = Split-Path -Parent $PSScriptRoot   # the Northstar folder (this script lives in its tools folder)
-$ErrorActionPreference = 'Continue'
+. "$PSScriptRoot\install-state.ps1"   # Get-File, Invoke-SetupOk: they tell the page how far it is
+$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Log = "$Root\logs\audio-setup.log"
-$UvDir = "$Root\tools\uv"
-$Uv = "$UvDir\uv.exe"
+$Uv = "$Root\tools\uv\uv.exe"
 $Ace = "$Root\audio\ace-step"
 $VoiceVenv = "$Root\audio\voice\.venv"
 $env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"   # keep everything in the Northstar folder
@@ -21,32 +23,20 @@ $env:UV_CACHE_DIR = "$Root\tools\uv-cache"
 $env:UV_LINK_MODE = 'copy'
 
 function Log($m) { Add-Content -Path $Log -Value "$(Get-Date -Format 'HH:mm:ss') $m" }
-function Run($exe, [string[]]$a, $cwd) {
-    Log "> $exe $($a -join ' ')"
-    $p = Start-Process -FilePath $exe -ArgumentList $a -WorkingDirectory $cwd -NoNewWindow -Wait -PassThru `
-        -RedirectStandardOutput "$Log.out" -RedirectStandardError "$Log.err"
-    Get-Content "$Log.out", "$Log.err" -ErrorAction SilentlyContinue | Select-Object -Last 15 | ForEach-Object { Log "  $_" }
-    if ($p.ExitCode) { Log "  exit $($p.ExitCode)" }
-    return $p.ExitCode
-}
-New-Item -ItemType Directory -Force -Path (Split-Path $Log), $UvDir, "$Root\audio\voice", "$Root\audio\voices" | Out-Null
+function Run([string[]]$a, $cwd, $text) { Invoke-SetupOk $Uv ($a -join ' ') $cwd $text $Log }
+New-Item -ItemType Directory -Force -Path (Split-Path $Log), "$Root\audio\voice", "$Root\audio\voices" | Out-Null
 Log '=== audio setup started ==='
 
 # 1. uv
-if (-not (Test-Path $Uv)) {
-    Log 'downloading uv'
-    $zip = "$env:TEMP\uv.zip"
-    & curl.exe -L --fail -s -S -o $zip 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
-    Expand-Archive -Force $zip $UvDir
-    Remove-Item $zip -Force
-}
+& "$PSScriptRoot\setup-uv.ps1"
 Log ("uv: " + (& $Uv --version))
 
 # 2. ACE-Step 1.5
+if ('music' -in $Only) {
 if (-not (Test-Path "$Ace\pyproject.toml")) {
     Log 'downloading ACE-Step 1.5 source'
-    $zip = "$env:TEMP\acestep.zip"
-    & curl.exe -L --fail -s -S -o $zip 'https://codeload.github.com/ace-step/ACE-Step-1.5/zip/refs/heads/main'
+    $zip = "$InstallDir\download\acestep.zip"; Remove-Item "$Root\audio\_ace_tmp" -Recurse -Force -ErrorAction SilentlyContinue
+    Get-File 'https://codeload.github.com/ace-step/ACE-Step-1.5/zip/refs/heads/main' $zip 'ACE-Step'
     Expand-Archive -Force $zip "$Root\audio\_ace_tmp"
     Move-Item (Get-ChildItem "$Root\audio\_ace_tmp" -Directory | Select-Object -First 1).FullName $Ace
     Remove-Item "$Root\audio\_ace_tmp", $zip -Recurse -Force -ErrorAction SilentlyContinue
@@ -64,14 +54,16 @@ if ($pick -and "$($pick.dit)" -match '^[\w.-]{1,80}$' -and "$($pick.lm)" -match 
     @($keep) + @(foreach ($k in $want.Keys) { "$k=$($want[$k])" }) | Set-Content -Encoding ascii "$Ace\.env"
     Log "music model: $($pick.dit) $($pick.lm) (config\music.json)"
 }
-Run $Uv @('sync') $Ace | Out-Null
+Run @('sync') $Ace 'ACE-Step''s programs'
+}
 
 # 3. Chatterbox (Python 3.11, torch 2.6 + CUDA 12.4). setuptools<81: resemble-perth (watermarker)
 #    imports pkg_resources; without it the model fails to load with "NoneType is not callable".
-if (-not (Test-Path "$VoiceVenv\Scripts\python.exe")) { Run $Uv @('venv', $VoiceVenv, '--python', '3.11') "$Root\audio\voice" | Out-Null }
+if ('voice' -notin $Only) { Log '=== audio setup finished ==='; return }
+if (-not (Test-Path "$VoiceVenv\Scripts\python.exe")) { Run @('venv', "`"$VoiceVenv`"", '--python', '3.11') "$Root\audio\voice" 'Python' }
 $py = "$VoiceVenv\Scripts\python.exe"
-Run $Uv @('pip', 'install', '--python', $py, 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cu124') "$Root\audio\voice" | Out-Null
-Run $Uv @('pip', 'install', '--python', $py, 'chatterbox-tts', 'soundfile', '"setuptools<81"') "$Root\audio\voice" | Out-Null
+Run @('pip', 'install', '--python', "`"$py`"", 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cu124') "$Root\audio\voice" 'what the voice runs on'
+Run @('pip', 'install', '--python', "`"$py`"", 'chatterbox-tts', 'soundfile', '"setuptools<81"') "$Root\audio\voice" 'Chatterbox'
 
 # 4. No voice model is fetched here: you pick one (Chatterbox Turbo, the original or Multilingual) in setup's Your Studio
 #    step, which downloads it into audio\voice\models and writes config\voice.json (gw\picker-audio.ps1).
@@ -79,30 +71,26 @@ Run $Uv @('pip', 'install', '--python', $py, 'chatterbox-tts', 'soundfile', '"se
 # 5. Talk's speech server: its own small venv (no torch, nothing on the GPU), so it runs whatever the GPU is doing.
 $SpeechVenv = "$Root\audio\speech\.venv"
 New-Item -ItemType Directory -Force -Path "$Root\audio\speech" | Out-Null
-if (-not (Test-Path "$SpeechVenv\Scripts\python.exe")) { Run $Uv @('venv', $SpeechVenv, '--python', '3.11') "$Root\audio\speech" | Out-Null }
-Run $Uv @('pip', 'install', '--python', "$SpeechVenv\Scripts\python.exe", 'sherpa-onnx', 'numpy', 'soundfile') "$Root\audio\speech" | Out-Null
+if (-not (Test-Path "$SpeechVenv\Scripts\python.exe")) { Run @('venv', "`"$SpeechVenv`"", '--python', '3.11') "$Root\audio\speech" 'Python' }
+Run @('pip', 'install', '--python', "`"$SpeechVenv\Scripts\python.exe`"", 'sherpa-onnx', 'numpy', 'soundfile') "$Root\audio\speech" 'Talk''s speech server'
 
 # Download a sherpa-onnx model archive and unpack its one folder to $dest (resumes a broken download on a re-run).
 function Get-Model($what, $url, $dest, $check) {
     if (Test-Path "$dest\$check") { Log "$what model: ok"; return }
     Log "downloading the $what model"
-    $tmp = "$Root\audio\_model_tmp"; $arc = "$env:TEMP\$(Split-Path $url -Leaf)"
+    $tmp = "$Root\audio\_model_tmp"; $arc = "$InstallDir\download\$(Split-Path $url -Leaf)"
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $tmp, (Split-Path $dest) | Out-Null
-    & curl.exe -L --fail -s -S -C - --retry 5 -o $arc $url
-    if ($LASTEXITCODE) { Log "  download failed (exit $LASTEXITCODE): run this script again to resume" }
-    else {
-        & "$env:SystemRoot\System32\tar.exe" -xjf $arc -C $tmp
-        $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
-        if ($LASTEXITCODE -or -not $src -or -not (Test-Path "$($src.FullName)\$check")) { Log '  could not unpack the model' }
-        else {
-            Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
-            Move-Item $src.FullName $dest
-            Remove-Item $arc -Force -ErrorAction SilentlyContinue
-        }
-    }
+    Get-File $url $arc "the $what model"
+    Say-Install "unpacking the $what model"
+    & "$env:SystemRoot\System32\tar.exe" -xjf $arc -C $tmp
+    $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
+    if ($LASTEXITCODE -or -not $src -or -not (Test-Path "$($src.FullName)\$check")) { Remove-Item $arc -Force; throw "The $what model could not be unpacked. Try again: it is downloaded anew." }
+    Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
+    Move-Item $src.FullName $dest
+    Remove-Item $arc -Force -ErrorAction SilentlyContinue
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    Log ("$what model: " + $(if (Test-Path "$dest\$check") { 'ok' } else { 'MISSING' }))
+    Log "$what model: ok"
 }
 # Speech-to-text: NVIDIA Parakeet TDT 0.6B v3, INT8 (CC-BY-4.0: huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
 Get-Model 'speech-to-text' 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2' "$Root\audio\stt\parakeet" 'encoder.int8.onnx'

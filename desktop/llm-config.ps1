@@ -4,7 +4,7 @@
 # 'gguf' is required: Northstar ships no model and prefers none. Missing fields fall back to neutral values below):
 #   name        label shown in Northstar and OpenCode
 #   gguf        model file;  mmproj  vision projector ("" = none; defaults to none when gguf is set)
-#   ctx         context tokens (ctx_auto, cpu_moe_auto: what ctx and cpu_moe were before you chose a length in Manage);  cpu_moe  MoE expert layers kept on the CPU (-1 = llama.cpp fits the model to the free VRAM itself);  kv_type  KV-cache type (q8_0, f16, ...)
+#   ctx         context tokens;  cpu_moe  MoE expert layers kept on the CPU (-1 = llama.cpp fits the model to the free VRAM itself);  kv_type  KV-cache type (q8_0, f16, ...)
 #   extra_args  appended to llama-server's command line (e.g. speculative-decoding flags)
 #   server      llama-server.exe to use (e.g. a newer llama.cpp build)
 # Chat and Code share one llama-server process (aliases northstar-chat,northstar-code) when all of these match, so switching
@@ -539,7 +539,7 @@ function Get-WallProblem($cs) {
     $w = Get-AgentWall
     if (-not $w -or $w['state'] -eq 'ok' -or -not $cs.fence) { return '' }
     $t = if ($w['state'] -eq 'failed') { "the agent's wall failed its test" } else { "the agent's wall was never finished" }
-    return "Code is off because $t$(if ($w['why']) { " ($($w['why']))" }). Run Install.cmd in the Northstar repo again on your computer."
+    return "Code is off because $t$(if ($w['why']) { " ($($w['why']))" }). Paste the install line from the Northstar GitHub page again on your computer."
 }
 # What the wall can't cover, as text ("E:\ (exFAT)"). Only NTFS and ReFS keep permissions: on a memory card or stick with
 # another file system every Windows user can read and change everything. A drive plugged in after setup has no rule yet,

@@ -1,7 +1,7 @@
 //! The work on one download, from "waiting" to its end. What it knows is in the store; it writes there only as long as the download is
 //! still under way, so a Pause or a Stop always counts.
 use super::{*, net::About};
-use crate::data::json;
+use crate::models::what;
 use std::{fs::File, io::{Read, Seek, SeekFrom, Write}};
 
 const WHY: &str = "Downloading a model";
@@ -24,11 +24,6 @@ pub fn disk(what: &Path, e: &std::io::Error) -> Fail {
 }
 fn full() -> Fail { Fail::new("space", "The disk is full. What has arrived is kept: make room, then press Go on.") }
 fn size(b: u64) -> String { if b < GB { format!("{} MB", (b >> 20).max(1)) } else { format!("{:.1} GB", b as f64 / GB as f64) } }
-/// A model for something else than it was asked for. Going on would bring the same.
-pub(super) const KIND: &str = "kind";
-/// Is this what it was asked for (then.for, routes.rs)? Only for a file that a person found: what Northstar suggests has its place.
-fn meant(d: &Download) -> Option<(String, String)> { Some((json::text(d.then.get("for")).to_string(), json::text(d.then.get("folder")).to_string())).filter(|w| !w.0.is_empty()) }
-fn belongs(rel: &str, head: &[u8], want: Option<&(String, String)>) -> Result<(), Fail> { want.map_or(Ok(()), |(k, f)| models::what::check(rel, head, k, f).map(|_| ()).map_err(|w| Fail::new(KIND, w.whole()))) }
 /// What the first bytes say. A site that wants a sign-in or is broken sends a page, and calls it a file all the same.
 pub fn looks_right(name: &str, head: &[u8]) -> Result<(), &'static str> {
     let start = String::from_utf8_lossy(head.get(..head.len().min(200)).unwrap_or_default()).trim_start_matches('\u{feff}').trim_start().to_ascii_lowercase();
@@ -110,7 +105,7 @@ impl Fetch {
             let me = (self.root.clone(), d.clone());
             let then = self.then.clone();
             Self::blocking(move || {
-                for p in &me.1.parts { if let Some(to) = models::place(&me.0, &p.kind, &p.rel) && waits(&to, p) { named(&to, p)?; } }
+                for p in &me.1.parts { if let Some(to) = models::place(&me.0, &p.kind, &p.rel) && waits(&to, p) { named(&to, &p.sha)?; } }
                 then(&me.0, &me.1).map_err(|e| Out::No(Fail::new("settings", e)))
             }).await??;
             // From now on it needs these files, also when it is off the list: a paused one that brought some of them no longer takes them away.
@@ -198,11 +193,10 @@ impl Fetch {
                 match r { Ok(()) => break, Err(Out::No(f)) => self.wait(run, f, &mut tries).await?, Err(e) => return Err(e) }
             }
             let d = self.to(id, run, State::Checking).await?;
-            let want = meant(&d);
             let p = d.parts.into_iter().nth(i).ok_or(Out::End)?;
             let part = models::beside(&self.file_of(&p)?, "part");
             let (q, end) = (p.clone(), run.end.clone());
-            match Self::blocking(move || check(&part, &q, want.as_ref(), &end)).await? {
+            match Self::blocking(move || check(&part, &q, &end)).await? {
                 Err(Out::No(f)) if f.code == "checksum" => { self.start_over(id, run, i, f, About::default()).await?; tries = 0; }
                 r => { r?; return self.finish(id, run, i, &p).await; }
             }
@@ -224,7 +218,6 @@ impl Fetch {
     /// One connection's worth. Ok: all of it is here and safe on the disk.
     async fn pull(&self, id: &str, run: &Arc<Run>, i: usize) -> Step<()> {
         let d = self.save(id, run, |_| {}).await?;
-        let want = meant(&d);
         let p = d.parts.into_iter().nth(i).ok_or(Out::End)?;
         let part = models::beside(&self.file_of(&p)?, "part");
         // Without a checksum, a version or a date nobody could tell whether the rest belongs to this half.
@@ -250,15 +243,15 @@ impl Fetch {
             if o.code == 416 || from.is_some_and(|f| f != 0) { return Err(Fail::passing("The site lost its place, so this file starts over.").into()); }
         }
         if p.bytes.is_none() || p.tag != tag { self.part(id, run, i, move |p| { p.bytes = p.bytes.or(whole); p.tag = tag; }).await?; }
-        let r = self.take(id, run, i, &p, want.as_ref(), p.bytes.or(whole), o, &mut to).await;
+        let r = self.take(id, run, i, &p, p.bytes.or(whole), o, &mut to).await;
         // Paused, at whatever moment: what has arrived counts.
         if matches!(r, Err(Out::End)) { let _ = self.keep(id, i, &mut to).await; }
         r
     }
     /// Takes what the site sends, to its end or until something is in the way.
     #[allow(clippy::too_many_arguments)]
-    async fn take(&self, id: &str, run: &Run, i: usize, p: &Part, want: Option<&(String, String)>, bytes: Option<u64>, mut o: net::Opened, to: &mut Writer) -> Step<()> {
-        let (mut looked, mut known) = (to.have > 0, to.have > 0);
+    async fn take(&self, id: &str, run: &Run, i: usize, p: &Part, bytes: Option<u64>, mut o: net::Opened, to: &mut Writer) -> Step<()> {
+        let mut looked = to.have > 0;
         let mut safe = Instant::now();
         loop {
             let next = tokio::select! {
@@ -272,8 +265,7 @@ impl Fetch {
                     to.buf.extend_from_slice(&b);
                     run.now().more(b.len() as u64);
                     if !looked && to.buf.len() >= 64 { looked = true; looks_right(&p.rel, &to.buf).map_err(|e| Fail::new("wrong", e))?; }
-                    if !known && to.buf.len() >= models::gguf::START { known = true; belongs(&p.rel, &to.buf, want)?; }
-                    if to.buf.len() >= PIECE { to.write(false).await?; }
+                    if to.buf.len() >= PIECE { if to.have == 0 { fits(p, what::of(&p.rel, &to.buf, bytes)).map_err(|e| Fail::new("wrong", e))?; } to.write(false).await?; }
                     if safe.elapsed() >= self.pace.safe {
                         self.safe(id, run, i, to, false).await?;
                         if models::folder(&self.root, &p.kind).and_then(|f| (self.space)(&f)).is_some_and(|(_, free)| free < self.pace.least) { return Err(full().into()); }
@@ -309,10 +301,10 @@ impl Fetch {
         let to = self.file_of(p)?;
         let there = at(&to).is_some();
         if there && !replaces(p) { return Err(other(&to).into()); }
-        let mine = p.clone();
+        let sha = p.sha.clone();
         self.part(id, run, i, |p| p.whole = true).await?;
         // An engine's own file of an older version stays until all the new ones are here: half of each wouldn't load.
-        if !there { Self::blocking(move || named(&to, &mine)).await??; }
+        if !there { Self::blocking(move || named(&to, &sha)).await??; }
         Ok(())
     }
 }
@@ -352,14 +344,20 @@ fn open(part: &Path, have: u64) -> std::io::Result<(File, u64)> {
     f.seek(SeekFrom::Start(have))?;
     Ok((f, have))
 }
+/// A link that a person pasted can lead to another kind of model than they think. In which folder a picture model lies is their word here.
+fn fits(p: &Part, said: what::Said) -> Result<(), String> {
+    if !matches!(p.kind.as_str(), "llm" | "image") { return Ok(()); }
+    what::goes(said, "", &p.kind, p.rel.split_once('/').map_or("", |(d, _)| d)).map(|_| ()).map_err(|n| n.say)
+}
 /// Reads the file as it lies on the disk: a resumed download, a bad cable and a bad disk are all found this way.
-fn check(part: &Path, p: &Part, want: Option<&(String, String)>, end: &CancellationToken) -> Step<()> {
+fn check(part: &Path, p: &Part, end: &CancellationToken) -> Step<()> {
     let e = |e: std::io::Error| Out::No(disk(part, &e));
     let mut f = File::open(part).map_err(e)?;
-    let mut head = Vec::new();
-    (&mut f).take(models::gguf::START as u64).read_to_end(&mut head).map_err(e)?;
-    looks_right(&p.rel, &head).map_err(|t| Out::No(Fail::new("wrong", t)))?;
-    belongs(&p.rel, &head, want).map_err(Out::No)?;
+    let mut head = [0u8; 256];
+    let mut n = 0;
+    while let Some(b) = head.get_mut(n..).filter(|b| !b.is_empty()) { match f.read(b).map_err(e)? { 0 => break, k => n += k } }
+    looks_right(&p.rel, head.get(..n).unwrap_or_default()).map_err(|t| Out::No(Fail::new("wrong", t)))?;
+    fits(p, what::read(part)).map_err(|t| Out::No(Fail::new("wrong", t)))?;
     if p.sha.is_empty() { return Ok(()); }
     f.rewind().map_err(e)?;
     if sha256(&mut f, end).map_err(e)?.ok_or(Out::End)? == p.sha.to_ascii_lowercase() { Ok(()) } else { Err(Out::No(Fail::new("checksum", "The file arrived damaged twice (its checksum doesn't match), so it was deleted. Try again later."))) }
@@ -374,12 +372,12 @@ pub fn sha256(f: &mut impl Read, end: &CancellationToken) -> std::io::Result<Opt
     }
 }
 /// Gives a checked file its name, then the mark that it is whole. The mark holds the file's checksum: which version it is.
-fn named(to: &Path, p: &Part) -> Step<()> {
+fn named(to: &Path, sha: &str) -> Step<()> {
     let part = models::beside(to, "part");
     let mut r = Ok(());
     // A virus scanner looks at a new file first, and holds it for a moment.
     for wait in [0, 50, 200, 500, 1000, 3000] { std::thread::sleep(Duration::from_millis(wait)); r = std::fs::rename(&part, to); if r.is_ok() { break; } }
-    r.and_then(|()| std::fs::write(models::done(to), models::mark(&p.sha, &p.from))).map_err(|e| disk(to, &e).into())
+    r.and_then(|()| std::fs::write(models::done(to), sha)).map_err(|e| disk(to, &e).into())
 }
 #[derive(Debug, PartialEq, Eq)]
 enum Seen { Here, Not }
@@ -393,12 +391,12 @@ fn other(to: &Path) -> Fail { Fail::new("disk", format!("You have another versio
 fn seen(to: &Path, p: &Part, end: &CancellationToken) -> Step<Seen> {
     let e = |e: std::io::Error| Out::No(disk(to, &e));
     let Some(n) = at(to) else {
-        if p.whole && p.bytes.is_some() && at(&models::beside(to, "part")) == p.bytes { named(to, p)?; return Ok(Seen::Here); }
+        if p.whole && p.bytes.is_some() && at(&models::beside(to, "part")) == p.bytes { named(to, &p.sha)?; return Ok(Seen::Here); }
         return Ok(Seen::Not);
     };
     if waits(to, p) { return Ok(Seen::Here); }
     let (done, want) = (models::done(to), p.sha.to_ascii_lowercase());
-    let mark = std::fs::read_to_string(&done).ok().map(|m| m.lines().next().unwrap_or_default().trim().to_ascii_lowercase());
+    let mark = std::fs::read_to_string(&done).ok().map(|m| m.trim().to_ascii_lowercase());
     // A small text file has no checksum, and two versions can be equally long. In an engine's own folder it is simply fetched again.
     if want.is_empty() && !p.whole && replaces(p) && n < 1 << 20 { return Ok(Seen::Not); }
     let same = p.bytes == Some(n) && (want.is_empty() || match &mark {
@@ -409,6 +407,6 @@ fn seen(to: &Path, p: &Part, end: &CancellationToken) -> Step<Seen> {
         _ => sha256(&mut File::open(to).map_err(e)?, end).map_err(e)?.ok_or(Out::End)? == want,
     });
     if !same { return if replaces(p) { Ok(Seen::Not) } else { Err(other(to).into()) }; }
-    if mark.is_none_or(|m| m.len() != 64 && !want.is_empty()) { std::fs::write(done, models::mark(&want, &p.from)).map_err(e)?; }
+    if mark.is_none_or(|m| m.len() != 64 && !want.is_empty()) { std::fs::write(done, want).map_err(e)?; }
     Ok(Seen::Here)
 }
