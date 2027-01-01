@@ -115,6 +115,8 @@ if ($Layer -eq 'fast') {
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
+        Step 'The new Chat''s text: links, emphasis, lists, tables, code, formulas, sources, growing answers, each fault of today''s renderer (chats_md_test.js)' { & node (Join-Path $PSScriptRoot 'chats_md_test.js') }
+        Step 'The new Chat''s text on random and damaged input: always ends, loses nothing, only allowed elements and addresses (chats_md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'chats_md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
         Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
