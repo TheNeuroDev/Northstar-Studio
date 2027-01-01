@@ -33,9 +33,9 @@ async function page(e, at) {
     if (!/<html[^>]* data-frame=/.test(t) || (at === '/' && !t.includes('id="sections"'))) { await forget(); return [r, 'new']; }   // the new look is off, or this device may not come in any more
     keeps = !/no-store/.test(r.headers.get('cache-control') || ''); if (!keeps) { if (had) await forget(); return [r, had ? 'new' : 'same']; }
     if (t === was) return [r, 'same'];
-    // The two are never of different versions. Another frame: the page inside is asked for, too. Another page inside, and the frame is not a
+    // The two are never of different versions. Another frame, or one that wasn't kept: the page inside is asked for, too. Another page inside, and the frame is not a
     // new one that came just before it: then the update came between the two questions, and the frame is asked for the next time.
-    if (had && b && (at === '/' || !fresh)) await b.delete(PAGES[at === '/' ? 1 : 0]).catch(() => {});
+    if (b && (at === '/' || had && !fresh)) await b.delete(PAGES[at === '/' ? 1 : 0]).catch(() => {});
     fresh = at === '/';
     try { await b.put(at, r.clone()); trust = true; } catch { trust = false; await forget(); }
     await tidy(b).catch(() => {});
