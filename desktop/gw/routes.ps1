@@ -34,6 +34,7 @@ function Handle($ctx) {
     if (($path -like '/gw/search*' -or $path -in '/gw/agent/search', '/gw/agent/fetch') -and (Handle-Search $ctx $m $path)) { return }
     if ($path -like '/gw/agent/*' -and (Handle-AgentJob $ctx $m $path)) { return }
     if (($path -in @('/gw/setup', '/gw/setup/remove')) -and (Handle-Setup $ctx $m $path)) { return }
+    if ($path -eq '/gw/shortcuts' -and (Handle-Shortcuts $ctx $m)) { return }
     if ($path -eq '/gw/install' -and (Handle-Install $ctx $m $path)) { return }
     if ($path -eq '/gw/uninstall' -and (Handle-Uninstall $ctx $m $path)) { return }
     if ($path -like '/gw/remote*' -and (Handle-Remote $ctx $m $path)) { return }
