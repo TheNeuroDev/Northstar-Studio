@@ -1,0 +1,120 @@
+// The new Manage as one page (desktop\web\manage.js): how fast it opens, that it rests, Back and reload, its scroll place, that news never
+// moves what you press, the keyboard alone, less motion, and how all of it looks at every size (--shots: one long picture and one a section).
+//   node tests\manage_page_e2e.js [part ...] [--shots]     parts: open rest back still keys motion look states
+const { part, go, wait, run, PHONE, WIDE, HALF } = require('./frame_e2e'), fs = require('fs'), path = require('path');
+const GB = 1e9, SHOTS = process.argv.includes('--shots') && path.join(__dirname, 'shots'), HINT = { hints: false }, NEW = G => { G.manage = 'new'; }, on = (o = {}) => ({ at: '#manage', look: HINT, ...o, set: G => { NEW(G); o.set?.(G); } });
+const ORDER = 'features models storage updates power remote move here uninstall advanced'.split(' ');
+const ready = t => t.until('all of it is there', () => t.p.evaluate(() => ['.feat', '.model', '.disk', '.upd', '.pw-spans', '.rm-steps, .rm-pair', '.mv-stage .card', '#mg-health', '.un-list li', '.eng'].every(s => document.querySelector('.mg ' + s))), 10000);
+const own = p => p.locator('#own-manage').isVisible(), D = (id, name, state, o) => ({ id, name, feature: 'chat', use: [], state, bytes: 4 * GB, have: GB, speed: null, left: null, files: 1, file: 1, trying: null, why: '', code: '', can: [], asked: 1, changed: 1, ...o });
+
+const PARTS = {
+  async open() {
+    // The best of three: the computer that tests does other things meanwhile.
+    const took = []; let early = [], last; for (let i = 0; i < 3 && !(Math.min(...took) < 300); i++) await part('opening', WIDE, async ({ p, G, ok, until }) => {
+      const asked = []; p.on('request', r => asked.push(new URL(r.url()).pathname)); await wait(1200); early = [...asked, ...await p.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname))].filter(u => /\/manage[\w-]*\.js|\/api\/v1\/manage/.test(u));
+      took.push(await p.evaluate(() => new Promise(done => { const t = performance.now(), look = () => document.querySelectorAll('.mg-sec').length > 10 && document.querySelector('.feat') && document.querySelector('.model') && document.querySelector('.disk') ? done(Math.round(performance.now() - t)) : requestAnimationFrame(look); document.querySelector('#sections [data-go="manage"]').click(); look(); })));
+      last = await p.locator('.mg-sec:visible').evaluateAll(l => l.map(s => s.id.slice(3)));
+      await until('each part has its heading, and the way through names the same ones', async () => (await p.locator('.mg-sec:visible > h2').allInnerTexts()).join() === (await p.locator('.mg-index button:visible').allInnerTexts()).join()); ok('nothing is folded away', !(await p.locator('.mg details').count()));
+      await p.locator('.mg-index [data-k="updates"]').click(); await until('a press there leads to it', () => p.evaluate(() => document.activeElement.id === 'mg-updates-h' && Math.abs(document.querySelector('#mg-updates').getBoundingClientRect().top - document.querySelector('#own-manage').getBoundingClientRect().top) < 3 && document.querySelector('.mg-index [aria-current]').dataset.k === 'updates'));
+    }, { look: HINT, set: NEW });
+    const { say } = require('./frame_e2e'); say('opening: within 300 ms after the press', Math.min(...took) < 300, took); say('opening: nothing of it is fetched before that', !early.length, early); say('opening: in the order that was decided', last.join() === ORDER.join(), last);
+  },
+  // At rest it costs nothing: no question, no timer, nothing that moves.
+  async rest() {
+    await part('at rest', WIDE, async t => {
+      const { p, ok, open } = t; await t.ctx.addInitScript(() => { window.woke = []; for (const k of ['setTimeout', 'setInterval', 'requestAnimationFrame']) { const f = window[k]; window[k] = (...a) => { woke.push([k, new Error().stack]); return f.apply(window, a); }; } });
+      await p.goto('about:blank'); await open(); await ready(t); await wait(2500); const asked = []; p.on('request', r => { if (/manage|\/gw\/models|downloads/.test(r.url())) asked.push(r.url()); }); await p.evaluate(() => { woke.length = 0; }); await wait(4000);
+      const w = await p.evaluate(() => woke.filter(([, s]) => /\/manage/.test(s)).map(([k, s]) => k + s.split('\n').slice(2, 4).join())); ok('no timer runs', !w.length, w); ok('nothing is asked', !asked.length, asked);
+      const a = await p.evaluate(() => document.querySelector('#own-manage').getAnimations({ subtree: true }).filter(a => a.playState === 'running').map(a => a.animationName || a.transitionProperty || JSON.stringify(a.effect.getKeyframes()[0]))); ok('nothing moves', !a.length, a);
+    }, on());
+  },
+  async back() {
+    for (const [name, dev] of [['wide', WIDE], ['phone', PHONE]]) await part('back, ' + name, dev, async t => {
+      const { p, ok, until, at, old } = t; await go(p, 'manage'); await ready(t); await p.goBack(); await until('Back leads to where you were', async () => await at() === 'chat' && !(await own(p))); await p.goForward(); await until('Forward to Manage again', () => own(p)); ok('its address says so', /#manage$/.test(p.url()), p.url());
+      await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload stays in it', () => own(p)); await ready(t);
+      // The place on the page is still the same after a look at another section.
+      await p.locator('#mg-storage').evaluate(e => e.scrollIntoView()); await wait(300); const place = () => p.locator('#own-manage').evaluate(e => Math.round(e.scrollTop)), was = await place(); await go(p, 'chat'); await until('Chat', async () => await at() === 'chat'); await go(p, 'manage'); await wait(700); ok('the place is kept', was > 300 && Math.abs(await place() - was) <= 2, [was, await place()]);
+      await p.click('[aria-label="Open: Today\'s Manage"]'); const sheet = () => old().evaluate(() => document.querySelector('#modelsSheet').open); await until('today\'s Manage is one press away', async () => await sheet() && !(await own(p))); await wait(200); await p.goBack(); await until('and Back leads from it to the new one', async () => await own(p) && !(await sheet())); await wait(200); await p.goBack(); await until('and from there to Chat', async () => await at() === 'chat' && !(await own(p)));
+    }, { look: HINT, set: NEW });
+  },
+  // News comes while you are about to press: a download starts, a feature gets a line. What is under your finger stays there.
+  async still() {
+    for (const [name, dev] of [['mouse', WIDE], ['finger', PHONE]]) await part('news, ' + name, dev, async t => {
+      const { p, G, f, ok, until } = t; await ready(t); await wait(400);
+      // After each picture is drawn: how far it is from where it was.
+      const watch = (sel, ms) => p.evaluate(([sel, ms]) => new Promise(done => { const e = document.querySelector(sel), y = e.getBoundingClientRect().top, t = performance.now(); let far = 0; const look = () => requestAnimationFrame(() => setTimeout(() => { far = Math.max(far, Math.abs(e.getBoundingClientRect().top - y)); performance.now() - t < ms ? look() : done(Math.round(far)); })); look(); }), [sel, ms]);
+      const B = '.model[data-key="llm:Small-Model-4B-Q4_K_M.gguf"] .twice', T = '.feat[data-key="voice"] .feat-tick', near = async s => { if (name === 'mouse') await p.hover(s); else await p.locator(s).focus(); await wait(100); };
+      await near(T); ok('at the very top at first', await p.locator('#own-manage').evaluate(e => e.scrollTop) === 0); let far = watch(T, 1000); await wait(60); G.down = [D('d_1', 'A made-up model', 'getting', { can: ['pause', 'stop'] })]; f.say('downloads'); await wait(300); G.m.part('image', { state: 'running', text: 'Picture engine', done: 4e8, total: 16e8 }); ok('at the top of the page', await far <= 1, await far); await until('though the download is there', () => p.locator('.dl').isVisible());
+      await p.locator(B).evaluate(e => e.scrollIntoView({ block: 'center' })); await near(B); far = watch(B, 1400); await wait(60); G.down = []; f.say('downloads'); await wait(300); G.m.part('image', { state: 'failed', error: 'The connection dropped three times, and this is a sentence that takes more than one line on a phone.' }); await wait(300); G.down = [D('d_2', 'Another one', 'getting', { can: ['stop'] })]; f.say(); ok('and further down', await far <= 1, await far);
+      const focus = await p.evaluate(() => document.activeElement.className); await p.locator(B).click(); ok('so the press meets what it was meant for', /Press again to delete/.test(await p.locator(B).innerText()), focus);
+    }, on());
+  },
+  // Every button, link and field, with nothing but Tab: each can be seen when it has the focus, and each has a name.
+  async keys() {
+    await part('keyboard only', WIDE, async t => {
+      const { p, G, f, ok, shot } = t; G.m.updates.found(); G.down = [D('d_1', 'A made-up model', 'getting', { can: ['pause', 'stop'] })]; f.say(); await ready(t); await wait(500); await p.focus('#sections [data-go="manage"]'); const been = [], bad = [];
+      for (let i = 0; i < 400; i++) {
+        await p.keyboard.press('Tab'); const s = await p.evaluate(() => {
+          const e = document.activeElement; if (!e.closest('.mg')) return null; if (e.been) return 'again'; e.been = true;
+          const show = e.matches('.pw-plot input') ? e.parentNode : e, r = show.getBoundingClientRect(), b = document.querySelector('#own-manage').getBoundingClientRect(), n = e.getAttribute('aria-label') || e.innerText || (e.labels && e.labels[0] && e.labels[0].innerText) || (e.getAttribute('aria-labelledby') || '').split(' ').map(i => document.getElementById(i)?.innerText).join(' ');
+          return [n.trim().slice(0, 40), [!n.trim() && 'no name ' + e.outerHTML.slice(0, 90), getComputedStyle(show).outlineStyle === 'none' && 'no ring', (r.bottom < b.top + 4 || r.top > b.bottom - 4) && 'out of sight'].filter(Boolean)];
+        }); if (!s) break; if (s === 'again') { bad.push('goes round in a circle'); break; } been.push(s[0]); if (s[1].length) bad.push(s);
+      }
+      ok(`${been.length} stops, each named and to be seen`, been.length > 60 && !bad.length, bad.length ? bad : been.length); const left = await p.evaluate(() => [...document.querySelectorAll('.mg :is(button, a, input, select)')].filter(e => e.checkVisibility({ visibilityProperty: true }) && !e.disabled && !e.been && e.tabIndex >= 0).map(e => e.getAttribute('aria-label') || e.innerText || e.outerHTML.slice(0, 80))); ok('and nothing is left out', !left.length, left);
+      await p.focus('.mg-index [data-k="uninstall"]'); await p.keyboard.press('Enter'); await wait(1200); await p.keyboard.press('Tab'); ok('the way through leads the keyboard along', await p.evaluate(() => !!document.activeElement.closest('#mg-uninstall')), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 80))); await shot('manage-keys');
+    }, on());
+  },
+  // Calm: things fade and nothing flies or grows. Off: they are simply there.
+  async motion() {
+    for (const motion of ['calm', 'off']) await part('motion ' + motion, PHONE, async t => {
+      const { p, G, f, ok, until } = t; await ready(t); await wait(500);
+      await p.evaluate(() => { window.moved = new Set(); const box = document.querySelector('#own-manage'), end = performance.now() + 2600, look = () => { for (const a of box.getAnimations({ subtree: true })) { if (a.playState !== 'running' || a.effect.target.closest('.meter') || a.effect.getComputedTiming().duration < 5) continue; for (const k of a.effect.getKeyframes()) for (const n in k) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(n)) moved.add(n); } if (performance.now() < end) requestAnimationFrame(look); }; look(); });
+      G.down = [D('d_1', 'A made-up model', 'getting', { can: ['stop'] })]; f.say('downloads'); await wait(400); G.m.part('voice', { state: 'failed', error: 'The connection dropped.' }); G.m.updates.found(); await p.locator('#mg-health button').click(); await wait(400); G.down = []; f.say('downloads'); await wait(400); await go(p, 'chat'); await go(p, 'manage'); await wait(1600);
+      const l = await p.evaluate(() => [...moved]), wrong = l.filter(n => motion === 'off' || !/^(opacity|color|backgroundColor|borderColor|border\w+Color|outline\w*)$/.test(n)); ok(motion === 'off' ? 'nothing moves' : 'only light and color change', !wrong.length, l); await until('and all of it came', async () => await p.locator('.mg-lines').isVisible() && !(await p.locator('#mg-downloads').isVisible()));
+    }, on({ look: { ...HINT, motion } }));
+  },
+
+  /* ---------------- how it looks ---------------- */
+  async look() {
+    const all = [['wide', WIDE], ['half', HALF], ['phone', PHONE], ['phone-large', PHONE, { text: 'large' }], ['phone-small', { ...PHONE, viewport: { width: 320, height: 568 } }], ['wide-large', WIDE, { text: 'large' }], ['wide-small', WIDE, { text: 'small' }], ['wide-contrast', WIDE, {}, { forcedColors: 'active' }]];
+    await Promise.all([0, 1].map(async half => { for (const [name, dev, look, more] of all.filter((_, i) => i % 2 === half)) await part('look, ' + name, dev, async t => { t.G.m.updates.found(); await ready(t); await tidy(t); await pictures(t, name, ['wide', 'half', 'phone'].includes(name)); }, on({ ...more, look: { ...HINT, motion: 'off', ...look } })); }));
+  },
+  async states() {
+    const BUSY = G => {
+      G.m.updates.found(); G.m.updates.set('llm', { state: 'getting', text: 'Fetching it', done: 4e8, total: 795e6 }); G.m.updates.end('code', 'back', { to: '2.6.0', why: 'It didn\'t work here, so the version from before is back.', details: 'made up' }); G.m.updates.v.history.push({ key: 'image', how: 'done', to: 'master-1117', at: Date.now() - 2e8, why: '', details: '' });
+      G.down = [D('d_1', 'A model with a rather long name that goes on and on', 'getting', { speed: 3e7, left: 100, files: 3, file: 2, can: ['pause', 'stop'] }), D('d_2', 'Second', 'failed', { why: 'There is not enough free room.', can: ['go-on', 'stop'] }), D('d_3', 'Third', 'done', { have: 4 * GB, use: ['chat'], can: ['clear'] }), D('d_4', 'Fourth', 'stopped', { can: ['clear'] })];
+      G.m.files.llm.push({ path: 'A-model-with-an-extraordinarily-long-name-that-somebody-made-Instruct-v2-Q4_K_M.gguf', bytes: 9 * GB, used: ['Chat'], parts: 1, complete: false, vision: false, runs: 'no', why: 'It needs more memory than there is.' });
+      G.m.part('image', { state: 'running', text: 'Picture engine', done: 4e8, total: 16e8 }); G.m.part('voice', { state: 'failed', error: 'The connection dropped three times.' }); G.m.part('music', { state: 'waiting' });
+      G.m.storage.counting = true; G.m.health = { ...G.m.health, good: false, lines: [{ is: 'look', text: 'D: has only 12 GB left. A model can take more than that.', more: '' }, { is: 'bad', text: 'The picture engine doesn\'t start.', more: '2026-12-31 image failed: os error 5' }, ...G.m.health.lines.slice(1)] };
+      G.remoteGoes('shared'); G.m.move.run('out', 'Adding your gallery', 3 * GB, 14 * GB); G.power.count = 'all';
+    }, EMPTY = G => { G.m.files = { llm: [], image: [] }; G.m.engines = []; G.m.programs = []; for (const x of G.m.parts) Object.assign(x, { in: false, get: x.get || GB, keep: null }); G.power.on = false; G.m.storage.counted = null; G.m.countMs = 1e6; G.m.move.counting = true; }, BROKEN = G => { G.m.fails = { models: true }; G.m.down = ['parts', 'storage', 'updates', 'remote', 'health', 'health/engines', 'uninstall']; };
+    const armed = { models: ({ p }) => p.locator('.model .twice').first().click(), uninstall: ({ p }) => p.locator('#mg-uninstall .twice').click(), here: async ({ p }) => { if (!(await p.locator('.mg-lines').count())) await p.locator('#mg-health button').click(); } };
+    await Promise.all([['wide', WIDE], ['phone', PHONE]].map(async ([name, dev]) => {
+      const o = set => on({ set, look: { ...HINT, motion: 'off' } });
+      await part('busy, ' + name, dev, async t => { await t.until('all of it goes on', async () => await t.p.locator('.dl').count() === 4 && await t.p.locator('.rm-qr svg').count()); await wait(500); await tidy(t); await pictures(t, 'busy-' + name, true, armed); }, o(BUSY));
+      await part('empty, ' + name, dev, async t => { await t.until('it says so', async () => /No models yet/.test(await t.text('#mg-models'))); await wait(500); await tidy(t); await pictures(t, 'empty-' + name); }, o(EMPTY));
+      await part('trouble, ' + name, dev, async t => { const say = t.p.locator('.trouble:visible'); await t.until('each part says so by itself', () => say.count().then(n => n === 7)); await wait(500); await tidy(t); await pictures(t, 'trouble-' + name); t.G.m.fails = {}; t.G.m.down = []; await t.p.locator('#mg-health button').click(); while (await say.count()) { const n = await say.count(); await say.first().locator('text=Try again').click(); if (!await t.until('Try again brings it', async () => await say.count() < n)) break; } await ready(t); }, o(BROKEN));
+    }));
+  },
+};
+// Nothing sticks out, nothing is cut, no two things to press lie over each other, no list has a stray dot.
+async function tidy({ p, ok }) {
+  const bad = await p.evaluate(() => {
+    const own = document.querySelector('#own-manage'), w = own.getBoundingClientRect(), l = [], see = [...own.querySelectorAll('*')].filter(e => e.checkVisibility({ visibilityProperty: true }) && !e.closest('svg, .sr-only, .rm-qr')), name = e => (e.innerText || e.getAttribute('aria-label') || e.className || e.tagName).slice(0, 40);
+    if (own.scrollWidth > own.clientWidth) l.push('scrolls sideways');
+    for (const e of see) { const r = e.getBoundingClientRect(); if (r.width && (r.right > w.right + 1 || r.left < w.left - 1)) l.push('sticks out: ' + name(e)); if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).display !== 'inline' && !e.matches('input, select, .raw, .meter')) l.push('cut: ' + name(e)); if (!e.children.length && e.matches('b, small, span, p') && /^\s*·|·\s*$|·\s*·/.test(e.textContent)) l.push('stray dot: ' + e.textContent); }
+    const b = see.filter(e => e.matches('button, a, input, select') && !e.matches('.pw-plot input')).map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width); for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) { const [e, a] = b[i], [f, c] = b[j]; if (!e.contains(f) && !f.contains(e) && a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) l.push(`over each other: ${name(e)} / ${name(f)}`); }
+    if (innerWidth < 641) for (const [e, r] of b) if (!e.matches('.note a, small a') && (r.height < 43.5 || r.width < 43.5)) l.push(`small for a thumb: ${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+    return [...new Set(l)];
+  }); ok('nothing sticks out, is cut off, too small or over something else', !bad.length, bad);
+}
+// One long picture, and each section by itself. The window is made as high as what is taken: the page scrolls inside the frame.
+async function pictures({ p, ok }, name, each, before = {}) {
+  if (!SHOTS) return; const { width } = p.viewportSize(), shot = (n, o) => p.screenshot({ path: path.join(SHOTS, `page-${n}.png`), ...o }).catch(e => console.log('no picture', n, String(e).slice(0, 90)));
+  if (each) for (const s of await p.locator('.mg-sec:visible').evaluateAll(l => l.map(s => s.id.slice(3)))) {
+    const h = await p.locator('#mg-' + s).evaluate(e => { e.scrollIntoView(); return e.offsetHeight; }); await p.setViewportSize({ width, height: Math.max(400, Math.min(4000, h + 150)) }); await before[s]?.({ p }); await wait(120); await p.locator('#mg-' + s).evaluate(e => e.scrollIntoView()); await wait(60);
+    const b = await p.locator('#mg-' + s).boundingBox(), low = await p.locator('#sections').boundingBox(), end = width < 641 ? low.y : p.viewportSize().height; await shot(`${name}-${s}`, { clip: { x: Math.max(0, b.x - 12), y: b.y, width: Math.min(width - Math.max(0, b.x - 12), b.width + 24), height: Math.min(b.height, end - b.y) } });
+  }
+  const high = await p.evaluate(() => document.querySelector('.mg').offsetHeight + innerHeight - document.querySelector('#own-manage').clientHeight); await p.setViewportSize({ width, height: high }); await wait(200); await p.locator('#own-manage').evaluate(e => { e.scrollTop = 0; }); await shot(`${name}-whole`, { scale: 'css' }); ok('a picture of all of it', high > 1000, high);
+}
+run(PARTS, ['open', 'states']);

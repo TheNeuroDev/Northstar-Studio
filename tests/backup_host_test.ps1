@@ -11,7 +11,7 @@ $tmp = Join-Path $env:TEMP "ns-copy-$([guid]::NewGuid().ToString('N').Substring(
 function Put($rel, $text = 'x', $at = $src) { $f = Join-Path $at $rel; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, $text, $u8) }
 function Look {   # runs the listing as the other computer would, with a made-up user folder
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($listing.Replace('__SRC__', $src)))
-    $was = $env:USERPROFILE; $env:USERPROFILE = $me
+    $was = $env:USERPROFILE; $env:USERPROFILE = $me; $ErrorActionPreference = 'Continue'   # as the script itself
     try { $o = (& powershell -NoProfile -EncodedCommand $enc 2>$null) -join '' } finally { $env:USERPROFILE = $was }
     return (Read-List ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($o))))
 }
