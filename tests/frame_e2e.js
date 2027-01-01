@@ -474,7 +474,14 @@ async function run(PARTS, first = [], alone = []) {
   for (const k of ['click', 'tap']) { const press = L[k]; L[k] = async function (...a) {
     await this.waitFor({ state: 'attached', timeout: a[0]?.timeout }).catch(() => {});
     await this.page().evaluate(() => { const on = () => document.getAnimations().filter(a => a.playState === 'running' && !(a instanceof CSSTransition) && a.effect && isFinite(a.effect.getComputedTiming().endTime)); return Promise.race([new Promise(r => setTimeout(r, 1500)), (async () => { for (let l; (l = on()).length;) await Promise.all(l.map(a => a.finished.catch(() => {}))); await new Promise(r => requestAnimationFrame(() => r())); })()]); }).catch(() => {});
-    return press.apply(this, a); }; }
+    // What a press starts can open or close room a moment later, and then the next button slides away between the finger's down and up: no click, as for a person, who presses it again.
+    const e = await this.elementHandle({ timeout: 500 }).catch(() => null);
+    for (let n = 0; ; n++) {
+      await e?.evaluate(e => { const s = e.__said = { down: false, click: false }, o = { capture: true, once: true }; e.addEventListener('pointerdown', () => { s.down = true; }, o); e.addEventListener('click', () => { s.click = true; }, o); }).catch(() => {});
+      const r = await press.apply(this, a);
+      if (!e || n === 2 || a[0]?.trial || !(await e.evaluate(async e => { const s = e.__said; for (let i = 0; i < 10 && !s.click; i++) await new Promise(r => setTimeout(r, 25)); return s.down && !s.click && e.isConnected && e.checkVisibility(); }).catch(() => false))) return r;
+      console.log('note: it slid away under the press, so it is pressed again:', String(this).slice(0, 120));
+    } }; }
   const todo = only.length ? only.filter(k => PARTS[k]) : [...first, ...Object.keys(PARTS).filter(k => !first.includes(k))];
   for (const k of alone.filter(k => todo.includes(k))) { todo.splice(todo.indexOf(k), 1); await PARTS[k](); }
   await Promise.all([0, 1].map(async () => { while (todo.length) await PARTS[todo.shift()](); }));
