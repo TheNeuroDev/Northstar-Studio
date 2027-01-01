@@ -1,8 +1,8 @@
 // Northstar's frame: keeps the page on this device, so it opens at once, without the black moment while your computer is asked for it.
 // The kept copy is only what stands there during the star. The page is asked for in the same moment, and when it is another one by now,
 // it is kept instead and opened before the star goes (frame.js), so nobody works in an old version. Only the frame, the page inside it
-// and their scripts and styles are kept; what you make and write never is. With the sign-in on the program marks the page as one that nobody
-// keeps (no-store): your settings stand in it, and a locked device must not show them. A device that can't keep anything (full, or its store is
+// and their scripts and styles are kept; what you make and write never is, nor your settings or the names of your models (page.rs leaves them out, frame-kit.js asks for them).
+// With the sign-in on the program marks the page as one that nobody keeps (no-store). A device that can't keep anything (full, or its store is
 // broken) gets the page from your computer every time, as without this file. Map: AGENTS.md "Code map".
 'use strict';
 const KEEP = 'northstar-page', PAGES = ['/', '/?inside=1'];

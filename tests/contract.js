@@ -30,8 +30,9 @@ const PARTS = [
     const js = [...r.text.matchAll(/(?:src|href)="\/?([a-z0-9-]+\.(?:js|css))(\?[^"]*)?"/g)].map(m => '/' + m[1] + (m[2] || ''));
     const got = await Promise.all(js.map(get)); ok(js.length > 20 && got.every(x => x.code === 200), `every script and style it names is there (${js.length})`, js.filter((_, i) => got[i].code !== 200));
     ok(got.every((x, i) => (js[i].includes('.js') ? /javascript/ : /text\/css/).test(x.h.get('content-type'))), 'each with its own content type');
-    r = await get('/gw/ui.js'); const m = /^window\.NORTHSTAR_UI = (\{.*\});$/s.exec(r.text.trim()); const ui = m && JSON.parse(m[1]);
-    ok(/javascript/.test(r.h.get('content-type')) && ui && ui.brand && ui.brand.appName === 'Northstar' && ui.setup === true && ui.startView === 'studio', '/gw/ui.js: name, start page, and the welcome screen on an empty install', ui && { brand: ui.brand, setup: ui.setup, startView: ui.startView });
+    r = await get('/gw/ui.js'); const m = /^(?:window\.NORTHSTAR_UI = )?(\{.*\});?$/s.exec(r.text.trim());   // behind the front door plain data, from the gateway alone a script
+    const ui = m && JSON.parse(m[1]);
+    ok(/javascript|json/.test(r.h.get('content-type')) && ui && ui.brand && ui.brand.appName === 'Northstar' && ui.setup === true && ui.startView === 'studio', '/gw/ui.js: name, start page, and the welcome screen on an empty install', ui && { brand: ui.brand, setup: ui.setup, startView: ui.startView });
     r = await get('/manifest.webmanifest'); ok(r.code === 200 && r.json && r.json.name === 'Northstar Studio', 'the install manifest carries the name');
     ok((await get('/icon.svg')).code === 200, 'the icon is there');
     for (const p of ['/nope', '/gateway.ps1', '/..%2fconfig%2fnorthstar.json', '/web/core.js', '/config/northstar.json']) { r = await get(p); ok(r.code >= 400 && r.code < 500, `${p} is not served`, r.code); }

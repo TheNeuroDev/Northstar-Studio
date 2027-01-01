@@ -86,7 +86,7 @@ function gateway() {
     G = { running: [], tasks: {}, posts: [], calls: [], gallery: [IMG], models: [], svgLoads: 0 };
     let ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.route('**/*', gateway());
-    let page = await ctx.newPage();
+    let page = await require('./arrive')(ctx.newPage());
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1000);
     await page.click('#modes [data-mode="cad"]'); await page.click('#cadKind [data-key="mesh"]'); await page.waitForTimeout(500);
     let s = await page.evaluate(() => ({ note: document.querySelector('#cadNote').textContent, dis: document.querySelector('#goBtn').disabled }));
@@ -98,7 +98,7 @@ function gateway() {
     ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.addInitScript(() => { window.__confirms = []; window.confirm = m => { window.__confirms.push(m); return true; }; });
     await ctx.route('**/*', gateway());
-    page = await ctx.newPage(); const errs = [];
+    page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1000);
     await page.click('#modes [data-mode="cad"]'); await page.waitForTimeout(200);

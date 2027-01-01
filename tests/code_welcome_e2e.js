@@ -66,7 +66,7 @@ const state = () => {
   for (const [sz, dev] of Object.entries(sizes)) {
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     await ctx.route('**/*', gateway());
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#projGrid a, #projGrid .proj'), null, { timeout: 8000 }).catch(() => {});
@@ -87,7 +87,7 @@ const state = () => {
   }
   for (const [sz, dev] of Object.entries({ phone: sizes.phone, 'half-width window': { viewport: { width: 760, height: 900 } }, desktop: sizes.desktop })) for (const projects of [PROJECTS, []]) {
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.route('**/*', gateway(projects));
-    const page = await ctx.newPage(); await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
+    const page = await require('./arrive')(ctx.newPage()); await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `code-welcome-${sz.split(' ')[0]}-${projects.length}-projects.png`) });
     const s = await page.evaluate(state), buttons = await page.evaluate(() => [...document.querySelectorAll('#codeView button, #codeView a')].filter(b => b.offsetParent && /^New project/.test(b.textContent.trim())).map(b => b.id)), list = await page.innerText('#projGrid');
     check(s.goOnScreen && buttons.join() === 'codeNew', `${sz}, ${projects.length} projects: one New project button, on the first screen (${buttons.join() || 'none'}; bottom ${s.goBottom} of ${s.vh})`);
@@ -99,7 +99,7 @@ const state = () => {
   for (const sz of ['phone', 'desktop']) {
     const asked = [], ctx = await browser.newContext({ ...sizes[sz], colorScheme: 'dark' });
     await ctx.route('**/*', gateway(PROJECTS, { ...STATUS, engine: 'off', ready: false, llm: false, code: false, ws: false, code_wall: WHY, installed: { ...STATUS.installed, code: false } }, asked));
-    const page = await ctx.newPage(); await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
+    const page = await require('./arrive')(ctx.newPage()); await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => /wall/.test(document.querySelector('#codeNote').textContent), null, { timeout: 8000 }).catch(() => {});
     check(await page.isVisible('#codeNote') && (await page.innerText('#codeNote')).trim() === WHY, `${sz}: a wall that isn't complete: the page says why Code is off`);
     await page.click('#projGrid .proj'); await page.waitForTimeout(800);

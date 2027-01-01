@@ -86,6 +86,11 @@ fn reads_from_other_pages() { // finding 40
         assert_eq!(code(go(&a("/gw/code/raw/My%20App/app.js", site, "no-cors", "script"), &user(OWN), &rules())), 200);
     }
     for site in ["same-origin", "none"] { assert_eq!(code(go(&a("/gw/uninstall", site, "cors", "empty"), &user(OWN), &rules())), 200); }
+    // An old browser says only the address of the page that asks.
+    for (o, c) in [("https://evil.example", 403), ("null", 403), ("http://127.0.0.1:4097", 403), ("http://127.0.0.1:1240", 200)] {
+        for p in ["/gw/uninstall", "/gw/ui.js", "/gw/models/hf"] { assert_eq!(code(go(&Ask { origin: Some(o), ..get(p) }, &user(OWN), &rules())), c, "{o} {p}"); }
+        assert_eq!(code(go(&Ask { origin: Some(o), ..get("/gw/code/raw/My%20App/app.js") }, &user(OWN), &rules())), 200, "{o}"); // a preview has no address of its own
+    }
     assert_eq!(code(go(&get("/gw/uninstall"), &user(OWN), &rules())), 200); // an old browser or a program of the owner's says nothing
 }
 #[test]

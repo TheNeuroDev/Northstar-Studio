@@ -6,7 +6,7 @@
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
   const STEPS = [['Welcome', hello], ['Your computer', pc], ['Chat model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
-  let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
+  let step = 0, drawn = -1, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
   // Features ticked on Your computer. Nothing of them is downloaded until Next there. Chat is ticked at first, the others aren't.
   const ticked = new Set(), PC = 1; let offered = false, passed = false;   // passed: gone on from there since the page opened
   const picks = () => info.checks.filter(c => ticked.has(c.key) && !c.ok && !Install.part(c.key));
@@ -17,7 +17,7 @@ const Setup = (() => {
 
   async function open(opts = {}) {
     again = !!opts.again; feature = opts.feature || ''; step = Math.max(!again && store.get('setupAtPc') ? PC : 0, STEPS.findIndex(x => x[1].name === opts.step));   // closed there before Next: there again
-    name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+    name0 = BRAND.appName; drawn = -1; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this computer…'));
     try { info = await req('/gw/setup'); models = await req('/gw/models'); if (!offered) { offered = true; if (noChat()) ticked.add('llm'); } draw(); sizes(); }
     catch (e) {
@@ -32,7 +32,7 @@ const Setup = (() => {
     } catch { return; }
     if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed', box)) draw();
   }
-  function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; }
+  function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; if (typeof Entrance !== 'undefined') Entrance.come(true); }
   // Finished or skipped: it won't open by itself again. A new app name is in the page's text, so that needs a reload.
   async function close(view) {
     try { await post('/gw/setup', { done: true }); } catch (e) { say(e); return; }
@@ -52,13 +52,13 @@ const Setup = (() => {
 
   function draw() {
     clearTimeout(poll);
-    const card = el('div', 'wc-card'), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body'), foot = el('div', 'wc-foot');
+    const card = el('div', 'wc-card' + (drawn < 0 ? ' come' : '')), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body' + (drawn < 0 || step === drawn ? '' : ' come')), foot = el('div', 'wc-foot');   // .come: comes in, not on a redraw of the same step
+    drawn = step;
     STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => go(i), ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); b.dataset.step = i; if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
     head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
-    const sky = el('div', 'starfield'); sky.append(el('i'));
     const inst = el('div', 'inst wc-inst'), s = Install.strip(true); inst.hidden = !s; if (s) inst.append(s);   // what is still being installed
-    card.append(head, body, inst, foot); box.replaceChildren(sky, card);
+    card.append(head, body, inst, foot); box.replaceChildren(card);
     STEPS[step][1](body, foot);
     if (step < STEPS.length - 1) { const next = btn(step ? 'Next' : 'Get started', () => go(step + 1), 'btn primary'); next.id = 'wcNext'; foot.append(next); }
     if (step === PC) sum();

@@ -1,4 +1,4 @@
-// Northstar page: what is still being installed (gw\install.ps1, in /gw/status install). A strip with the turning star says
+// Northstar page: what is still being installed (gw\install.ps1, in /gw/status install). A strip with a glowing star says
 // what is downloaded and how far it is, on every view and in setup; the features step (setup.js) shows every part.
 // Only real numbers: where a download gives no size, the bar moves without a percentage.
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".

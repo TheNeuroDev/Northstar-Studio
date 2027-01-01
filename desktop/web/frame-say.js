@@ -1,21 +1,21 @@
 // Northstar's frame: what it says to you. A plain sentence; one button when the way out is known; what went wrong stays until you
 // close it, with its details to copy and a report that you send yourself. Also questions, and the screen for "can't reach your computer".
-import { $, el, icon, button, sheet, wait } from 'kit';
+import { $, el, icon, button, sheet, wait, come, leave, room, word, heard } from 'kit';
 
 const box = el('div', 'says'); box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Messages'); document.body.append(box);
 const SECONDS = 5;
 // kind: ok, info or error. action: { label, run }. details: the computer's own words; with them it stays until you close it.
 export function say(text, { kind = 'ok', action = null, details = '', seconds = 0 } = {}) {
   const bad = kind === 'error';
-  for (const s of box.children) if (s.dataset.text === text) s.remove();   // the same thing twice is one message
   const m = el('div', 'say ' + kind); m.dataset.text = text; m.setAttribute('role', bad ? 'alert' : 'status');
-  const line = el('p', null, text), row = el('div', 'say-row'), end = () => m.remove();
+  const line = el('p', null, text), row = el('div', 'say-row'), end = () => away(m);
   if (action) row.append(button('small main', action.label, () => { end(); action.run(); }));
   if (bad && details) row.append(button('small', 'Show details', () => more(text, details)));
   const x = button('ib', '', end, '<path d="M6 6l12 12M18 6L6 18"/>'); x.setAttribute('aria-label', 'Close this message');
   m.append(el('i', 'dot'), line, x); if (row.children.length) m.append(row);
-  place(); box.append(m);
-  while (box.children.length > 3) (box.querySelector('.say:not(.error)') || box.firstChild).remove();
+  place(); const same = [...box.children].find(s => s.dataset.text === text && !s.inert);   // the same thing twice is one message
+  if (same) same.replaceWith(m); else { box.append(m); come(m, FROM); }
+  for (let l; (l = [...box.children].filter(s => !s.inert)).length > 3;) away(l.find(s => !s.classList.contains('error')) || l[0]);
   // It waits while you are on it, or while nobody looks.
   if (!bad || !details) (async () => {
     let left = (seconds || (bad ? 9 : SECONDS)) * 1000, at = performance.now();
@@ -24,15 +24,22 @@ export function say(text, { kind = 'ok', action = null, details = '', seconds = 
   })();
   return end;
 }
-// An open window lies over everything else in the page, so messages stand inside it as long as it is open.
-function place() { const d = [...document.querySelectorAll('dialog[open]')].pop() || document.body; if (box.parentNode !== d) d.append(box); }
-document.addEventListener('close', () => { const d = box.parentNode; if (d && d.tagName === 'DIALOG' && !d.open) document.body.append(box); }, true);
+// From behind, at the top, and back there.
+const FROM = { from: 'translateY(-10px) scale(.7)', ms: 460, out: 240 };
+const away = m => { if (m.inert) return; m.inert = true; leave(m, () => room(box, () => m.remove()), FROM); };
+// An open window lies over everything else in the page, so messages stand inside it as long as it is open. Not while it still moves: it would take them along.
+function place() {
+  const d = [...document.querySelectorAll('dialog[open]')].pop() || document.body; if (box.parentNode === d) return;
+  const moves = d !== document.body && d.getAnimations ? d.getAnimations().filter(a => a.playState === 'running') : [];
+  if (moves.length) Promise.allSettled(moves.map(a => a.finished)).then(place); else d.append(box);
+}
+heard.addEventListener('over', () => { const d = box.parentNode; if (d.tagName === 'DIALOG' && !d.open) document.body.append(box); });
 
 // Copies what `from` says. Where the browser doesn't allow it, the text is marked, ready to copy by hand.
 function copyOf(from) {
   const b = button('btn', 'Copy', async () => {
     let ok = true; try { await navigator.clipboard.writeText(from.value ?? from.textContent); } catch { ok = false; if (from.select) { from.focus(); from.select(); } else getSelection().selectAllChildren(from); }
-    b.lastChild.textContent = ok ? 'Copied' : 'Marked: copy it now'; setTimeout(() => { b.lastChild.textContent = 'Copy'; }, 2500);
+    word(b.lastChild, ok ? 'Copied' : 'Marked: copy it now'); setTimeout(() => word(b.lastChild, 'Copy'), 2500);
   });
   return b;
 }
@@ -84,15 +91,19 @@ export function cover(title, text, ...buttons) {
   return c;
 }
 // Nothing works without your computer, so this says it in one place, and goes by itself.
-let away = null;
+// It comes from a little further behind and covers what it is about.
+const COVER = { from: 'scale(.96)', ms: 320, out: 240 };
+export function uncover(c) { c.inert = true; leave(c, () => c.remove(), COVER); }
+export function covers(c, put) { put(c); come(c, COVER); }
+let gone = null;
 export function offline(is) {
-  if (is === !!away) return;
-  if (!is) { away.remove(); away = null; return; }
+  if (is === !!gone) return;
+  if (!is) { uncover(gone); gone = null; return; }
   // Being uninstalled (manage-uninstall.js): then this is how it should be.
-  if (document.documentElement.dataset.removing) { away = cover('Northstar no longer answers here', 'That is right: it is being removed. The window on this computer shows how it goes, and says when it is done. You can close this page.'); return void $('#page').append(away); }
+  if (document.documentElement.dataset.removing) { gone = cover('Northstar no longer answers here', 'That is right: it is being removed. The window on this computer shows how it goes, and says when it is done. You can close this page.'); return void covers(gone, c => $('#page').append(c)); }
   const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  const b = button('btn main', 'Try again', () => { b.lastChild.textContent = 'Looking...'; dispatchEvent(new Event('online')); setTimeout(() => { b.lastChild.textContent = 'Try again'; }, 4000); });
-  away = cover(here ? 'Northstar isn\'t running' : 'Can\'t reach your computer',
+  const b = button('btn main', 'Try again', () => { word(b.lastChild, 'Looking...'); dispatchEvent(new Event('online')); setTimeout(() => word(b.lastChild, 'Try again'), 4000); });
+  gone = cover(here ? 'Northstar isn\'t running' : 'Can\'t reach your computer',
     here ? 'Start it again with its shortcut on this computer. This page goes on by itself once it is there.' : 'Is it on, and is this device connected to it (Tailscale)? This page goes on by itself once it answers.', b);
-  $('#page').append(away);
+  covers(gone, c => $('#page').append(c));
 }

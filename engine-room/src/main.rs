@@ -118,7 +118,7 @@ pub fn framed(mut r: Response<Body>) -> Response<Body> {
 /// whoever asked never sees the answer. A long one, or one that doesn't come, isn't waited for.
 async fn hear_out(b: Body) {
     use http_body_util::{BodyExt, Limited};
-    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(1), Limited::new(b, 1 << 16).collect()).await; }
+    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(2), Limited::new(b, 1 << 16).collect()).await; }
 }
 /// Who is this, and may they come in at all? Before anything else, and before the sign-in.
 pub fn who(settings: &settings::Settings, trace: &platform::Trace, rules: &access::Rules, req: &Request) -> Result<Caller, access::Refused> {
