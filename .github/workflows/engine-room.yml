@@ -74,6 +74,19 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
 
+      # A test program that ends in the very instant in which it starts a made-up engine leaves that one paused, for good: it is not in the
+      # program's group yet. The gateways below would take it for an engine that runs (they know one without a readable path, and one that
+      # runs voice_server.py). On a real computer the next switch ends such a one (mode.ps1).
+      - name: Made-up engines that the tests before left behind
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: |
+          foreach ($p in @(Get-Process python, uv, llama-server, sd-server -ErrorAction SilentlyContinue)) {
+            $w = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)"; $mine = "$($w.ExecutablePath) $($w.CommandLine)" -like '*\ns-room-*'
+            "$(if ($mine) { 'ended' } else { 'not ours' }): $($p.Name) $($p.Id), $(@($p.Threads | ForEach-Object { "$($_.ThreadState) $($_.WaitReason)" }) -join ', '), path '$($p.Path)', $($w.CommandLine)"
+            if ($mine) { Stop-Process -Id $p.Id -Force }
+          }
+
       # Today's gateway with the program in front of it: everything the page may count on, Voice Control's key, a slow
       # device, and what happens when either of the two stops.
       - name: In front of today's gateway
