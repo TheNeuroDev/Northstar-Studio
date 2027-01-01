@@ -11,8 +11,9 @@ Way?.here(); $('#splash').classList.remove('failed');   // slow, but there
 const root = document.documentElement, frame = $('#frame'), page = $('#page');
 // The new Chat (chats.js) is a part of the frame itself: the page inside is out of sight then, and comes only when something else is asked for.
 const fresh = root.dataset.chat === 'new'; let chat = null, inChat = false, below = false, saw = false;   // below: Manage was opened over Chat, and Chat comes back after it
+let stands = false, standing = null; const there = new Promise(r => { standing = () => { stands = true; r(); }; });   // Chat is there, or isn't coming
 const FULL = ['studio', 'gallery', 'code'];                     // the plan's way out: these open as pages of their own
-let old = null, api = null;                                     // the page inside, and what it answers to
+let old = null, api = null, began = false;                                     // the page inside, and what it answers to
 const queue = [];                                               // what waits for the page inside
 let inner = {}, shows = { view: '', part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false };
 
@@ -22,10 +23,11 @@ const nav = [...$('#sections').querySelectorAll('button')];
 export function go(where, { back = false } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
   for (const o of [...over].reverse()) o.close();
+  if (fresh && !stands && (!api || where === 'chat')) return void there.then(() => go(where, { back }));   // pressed before Chat itself was there: it counts all the same
   if (fresh && chat) {
     const step = () => { if (!back && where !== 'manage' && !(steps && steps.at === where)) note(where); };
     if (where === 'chat') { below = false; const over = inner.part === 'manage'; front(true); if (over) api?.back(); return step(); }
-    if (!api) {   // it comes in a moment. The section answers the press at once
+    if (!api || !began) {   // it comes in a moment. The section answers the press at once
       const over = where === 'manage'; if (inChat) { below = over; inner = { ...inner, view: over ? 'studio' : where, part: over ? 'manage' : '' }; front(false); }
       return void need(a => { a.show(where); step(); });
     }
@@ -51,7 +53,7 @@ function missing(is = true) {
 /* ---------------- what the page inside tells ---------------- */
 // Named here before the page inside opens: it looks for this at its start.
 window.NorthstarFrame = {
-  hello(a) { api = a; missing(false); for (const f of queue.splice(0)) setTimeout(f); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
+  hello(a) { api = a; missing(false); flush(); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
   ready() { if (!inChat) ready(); },
   tell(o) {
     const manage = saw; inner = { ...inner, ...o }; saw = inner.part === 'manage'; if (below && manage && !saw) { below = false; return front(true); }
@@ -91,7 +93,9 @@ function front(is) {
   if (!is) { shows = { ...shows, sub: '', ...inner }; draw(); settle(); }
 }
 // The page inside, now. What needs it waits for it.
-function need(f) { if (api) return f && f(api); if (f) queue.push(() => f(api)); if (!old) { inside('studio'); setTimeout(() => { if (!api) missing(); }, 10000); } }
+// began: its scripts have all run. Before that it would still go to the section it starts with.
+const flush = () => { if (api && began) for (const f of queue.splice(0)) setTimeout(f); };
+function need(f) { if (api && began) return f && f(api); if (f) queue.push(() => f(api)); if (!old) { inside('studio'); setTimeout(() => { if (!api) missing(); }, 10000); } }
 const forChat = {
   opened: new Promise(r => heard.addEventListener('open', r, { once: true })),
   tell(o) { if (!inChat) return; shows = { ...shows, ...o }; draw(); settle(); }, ready() { if (inChat) ready(); }, go: where => go(where),
@@ -218,15 +222,15 @@ begin();
     if (fresh && (!asked || asked === 'chat' || !NAMES[asked]) && !UI.setup) {   // Chat first. The page inside follows once Chat stands there, so that another section opens at once.
       inChat = true; setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); document.body.classList.add('in-chat'); look.HINT.chat = 'Photos, files and web search are under the + beside your message.';
       if (UI.brand?.accent) window.NorthstarFrame.entrance?.color(UI.brand.accent);   // else the page inside says it
-      first.then(m => { chat = m; Way?.start('Opening your chats'); return m.begin(forChat); }).catch(e => { console.error(e); inChat = false; document.body.classList.remove('in-chat'); inside(''); });
+      first.then(m => { chat = m; Way?.start('Opening your chats'); return m.begin(forChat); }).catch(e => { console.error(e); chat = null; inChat = false; document.body.classList.remove('in-chat'); inside(''); }).then(standing);
       heard.addEventListener('open', () => setTimeout(() => need(), 1200), { once: true });
-    } else { inside(under); if (fresh) first.then(async m => { chat = m; await m.begin(forChat); m.visible(inChat); }).catch(e => console.error(e)); }
+    } else { inside(under); if (fresh) first.then(async m => { chat = m; await m.begin(forChat); m.visible(inChat); }).catch(e => { console.error(e); chat = null; }).then(standing); }
     clearTimeout(never); setTimeout(late, 10000);
   });
 }
 function inside(at) {
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
-  if (inChat) { old.inert = true; old.classList.add('behind'); }
+  old.addEventListener('load', () => { began = true; flush(); }); if (inChat) { old.inert = true; old.classList.add('behind'); }
   old.src = '/?inside=1#' + (at || (UI.setup ? '' : store.get('at', ''))); page.append(old);
 }
 phone.addEventListener('change', () => settle());
