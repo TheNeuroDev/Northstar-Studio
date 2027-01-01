@@ -72,7 +72,8 @@ try {
     '== the agent''s rules on the drives without the list of them (review problem 210)'
     $l = @(Get-AgentPlaces $null @("$tmp\Northstar", '', $null, "$tmp\nowhere")); $top = @(Get-ChildItem "$env:SystemDrive\" -Directory -Force | Where-Object { -not $_.LinkType })[0].FullName
     Check ($l -contains "$env:SystemDrive\" -and $l -contains $top -and $l -contains "$env:SystemDrive\Users\Public" -and $l -contains "$tmp\Northstar" -and $l -notcontains "$tmp\nowhere") 'every drive, the folders at its top and Public are looked at' ($l -join ', ')
-    $sid = 'S-1-5-21-1111111111-2222222222-3333333333-1099'; $d = "$tmp\ruled"; New-Item -ItemType Directory $d | Out-Null; & icacls.exe $d /deny "*${sid}:(OI)(CI)F" /Q | Out-Null
+    $sid = 'S-1-5-21-1111111111-2222222222-3333333333-1099'; $d = "$tmp\ruled"; New-Item -ItemType Directory $d | Out-Null; $x = Get-Acl $d   # the account is gone, so icacls would not take its number
+    $x.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Deny'))); [IO.Directory]::SetAccessControl($d, $x)
     $was = (Get-Acl $d).Access.Count; Check (Test-AgentEntry $d $sid) 'a rule is found'; Again; Clear-Agent $d $sid; Check (-not (Test-AgentEntry $d $sid) -and (Get-Acl $d).Access.Count -eq $was - 1 -and -not $Left.Count) 'and taken away, the others stay' ($Left | ConvertTo-Json -Compress)
 
     '== the window'

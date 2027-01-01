@@ -24,7 +24,7 @@ const PARTS = {
       s().is({ do: 'out', state: 'done', path: 'C:\\Users\\You\\Downloads\\Northstar 2026-12-31.northstar', name: 'Northstar 2026-12-31.northstar', bytes: 13.8 * GB, locked: true, left: ['1 chat could not be read.'] });
       await until('it is ready, with the whole path', async () => await has(t, 'The file is ready.') && await p.locator(`${S} .copy code`).innerText() === 'C:\\Users\\You\\Downloads\\Northstar 2026-12-31.northstar'); ok('and what is not in it', await has(t, '1 chat could not be read.')); ok('no download at the computer itself', !(await p.locator(`${S} a.btn`).isVisible())); await shot('move-ready');
       await btn(t, 'Show in folder').click(); await until('the folder opens', () => s().shown); await btn(t, 'Done').click(); await until('and it begins anew', () => btn(t, 'Export').isVisible());
-      await btn(t, 'Export').click(); await until('again', () => btn(t, 'Stop').isVisible()); await btn(t, 'Stop').click(); await until('stopped, and it says so', () => has(t, 'Stopped. Nothing of yours was changed.')); await btn(t, 'Close').click();
+      await btn(t, 'Export').click(); await until('again', () => btn(t, 'Stop').isVisible()); await btn(t, 'Stop').click(); await until('stopped, and it says so', () => has(t, 'Stopped. Nothing of yours was changed.')); await btn(t, 'Close').click(); await until('closed', () => !s().job);
       s().is({ do: 'out', state: 'failed', error: 'There is not enough room for this file. It needs about 14 GB, and 3.0 GB are free in C:\\. Make room, or leave out the models.', details: '' }); await until('no room: a plain sentence', () => has(t, 'There is not enough room for this file.'));
     }, manage());
     await part('still counting', WIDE, async t => {
