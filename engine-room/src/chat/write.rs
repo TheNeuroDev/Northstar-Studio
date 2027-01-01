@@ -73,6 +73,9 @@ impl Chats {
         let Some((chat, more)) = talk else { return Err(cut("stopped")) }; // deleted meanwhile
         let mut s = self.settings().map_err(trouble)?;
         if private_id(&room.id) { s.memory = "off"; } // it takes no notes and is given none
+        let (persona, creativity) = crate::data::tree::own(&chat, &more);
+        if let Some(p) = persona { s.persona = p; }
+        if let Some(t) = creativity { s.creativity = t; }
         let how = j.body.get("how").and_then(Value::as_object).cloned().unwrap_or_default();
         let is = |k: &str, usual: bool| how.get(k).or_else(|| more.get(k)).map_or(usual, |v| json::yes(Some(v)));
         let think = is("think", s.think) && !on; // what goes on is text, not thoughts
@@ -83,7 +86,7 @@ impl Chats {
             if j.web.is_none() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "Web search is on, but it is not ready on this computer." })); } }
         let mut offered = if on { Vec::new() } else { tools::offered(j.web.as_ref(), s.memory) };
         let cost = if offered.is_empty() { 0 } else { ask::about(&json::write(&Value::Array(offered.clone()))) };
-        let a: Asked = ask::make(self, rows, Want { chat: &room.id, at: Some(&at), props, settings: &s, head: &chat, web: j.web.is_some(), tools: cost, think }).await.map_err(trouble)?;
+        let a: Asked = ask::make(self, rows, Want { chat: &room.id, at: Some(&at), props, settings: &s, web: j.web.is_some(), tools: cost, think }).await.map_err(trouble)?;
         j.foreign = a.foreign;
         j.known.extend(a.known);
         for (k, v) in [("used", (!a.used.is_empty()).then(|| Value::Array(a.used))), ("left", (a.left > 0).then(|| a.left.into())), ("from", (a.from > 0).then(|| a.from.into()))] { match v { Some(v) => { j.body.insert(k.into(), v); } None => { j.body.shift_remove(k); } } }

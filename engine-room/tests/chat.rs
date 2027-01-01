@@ -437,6 +437,22 @@ async fn who_it_is_and_how_free_it_answers() {
     assert_eq!(a["max_tokens"].as_i64(), Some(300));
     let v = m.get("/gw/chats/c_own000").await;
     assert_eq!((&v["preset"], &v["system"], v["messages"].as_array().unwrap().len()), (&json!("custom"), &json!("You are a gardener."), 4), "and today's page still reads it: {v}");
+    // This chat's own words win, here and in every other chat; null goes back to Chat's settings, also where today's page had set some.
+    let how = |m: &Room| { let a = m.asks().pop().unwrap(); (a["messages"][0]["content"].as_str().unwrap().split('.').next().unwrap().to_string(), a["temperature"].as_f64().unwrap()) };
+    let v = m.now("c_own000").await;
+    assert_eq!((&v["persona"], v.get("creativity")), (&json!("You are a gardener."), None), "{v}");
+    for (i, (set, says, shows)) in [(json!({ "persona": "You are a cook.", "creativity": 1.2 }), ("You are a cook", 1.2), (json!("You are a cook."), json!(1.2))), (json!({ "persona": null }), ("You are a pirate", 1.2), (Value::Null, json!(1.2))), (json!({ "creativity": null }), ("You are a pirate", 0.0), (Value::Null, Value::Null))].into_iter().enumerate() {
+        let mut a = set;
+        a["chat"] = json!("c_own000");
+        m.does("set", a).await;
+        m.send("c_own000", &format!("a_own00010{i}"), "d").await;
+        let v = m.done("c_own000").await;
+        assert_eq!((how(&m), (v["persona"].clone(), v["creativity"].clone())), ((says.0.to_string(), says.1), shows), "{v}");
+    }
+    m.ask("POST", "/gw/chats/save", json!({ "id": "c_own001", "title": "Free", "preset": "general", "system": "x", "temp": 1.1, "created": 1, "updated": 2, "messages": [{ "role": "user", "text": "a" }] })).await;
+    let v = m.now("c_own001").await;
+    assert_eq!((v.get("persona"), &v["creativity"]), (None, &json!(1.1)), "{v}");
+    assert_eq!(m.ask("POST", "/api/v1/chat/set", json!({ "chat": "c_own001", "creativity": "wild" })).await.0, 400);
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_longer_than_the_model_can_read() {

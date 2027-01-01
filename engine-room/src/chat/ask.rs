@@ -80,10 +80,8 @@ fn today() -> String {
     let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
     format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
 }
-/// `system`: a chat of today's page can have instructions of its own.
-fn system(d: &Data, head: &Map<String, Value>, s: &Settings, web: bool, foreign: bool) -> Res<String> {
-    let own = if json::text(head.get("preset")) == "custom" { json::text(head.get("system")).trim() } else { "" };
-    let persona = [own, s.persona.trim()].into_iter().find(|t| !t.is_empty()).unwrap_or(USUAL);
+fn system(d: &Data, s: &Settings, web: bool, foreign: bool) -> Res<String> {
+    let persona = Some(s.persona.trim()).filter(|t| !t.is_empty()).unwrap_or(USUAL);
     let mut l = vec![persona.to_string(), format!("Today is {}.", today())];
     if s.memory != "off" { let n = notes(d)?; if !n.is_empty() { l.push(n); } }
     if web { l.push("You can search the web with web_search. Do it when the answer needs something recent or something you are not sure of, not for what you know. Put only what is needed into the search words: no names or private details of the user. After a search, put the number of the source behind each fact that comes from it, like [1].".into()); }
@@ -98,7 +96,7 @@ fn question(l: &[Item]) -> String {
 }
 
 /// `at`: None: nobody can count, so it is guessed. `kept`: room for the answer.
-pub struct Want<'a> { pub chat: &'a str, pub at: Option<&'a At>, pub props: Props, pub settings: &'a Settings, pub head: &'a Map<String, Value>, pub web: bool, pub tools: usize, pub think: bool }
+pub struct Want<'a> { pub chat: &'a str, pub at: Option<&'a At>, pub props: Props, pub settings: &'a Settings, pub web: bool, pub tools: usize, pub think: bool }
 pub fn kept(ctx: usize, s: &Settings, think: bool) -> usize { let usual = if think { (ctx / 3).clamp(256, 8192) } else { (ctx / 4).clamp(256, 4096) }; if s.longest > 0 { (s.longest as usize).min(ctx / 2) } else { usual } }
 
 pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
@@ -109,8 +107,8 @@ pub async fn make(c: &Chats, rows: Vec<Row>, w: Want<'_>) -> Res<Asked> {
     let from = rows.iter().rev().find_map(|r| r.body.get("from").and_then(Value::as_i64)).unwrap_or(0);
     let all: Vec<i64> = rows.iter().map(|r| r.n).collect();
     let (mut items, sys) = {
-        let (head, set, web) = (w.head.clone(), w.settings.clone(), w.web);
-        c.of(w.chat, move |d| Ok((rows.iter().filter(|r| r.n >= from).filter_map(|r| item(d, r).transpose()).collect::<Res<Vec<_>>>()?, system(d, &head, &set, web, foreign.is_some())?))).await?
+        let (set, web) = (w.settings.clone(), w.web);
+        c.of(w.chat, move |d| Ok((rows.iter().filter(|r| r.n >= from).filter_map(|r| item(d, r).transpose()).collect::<Res<Vec<_>>>()?, system(d, &set, web, foreign.is_some())?))).await?
     };
     let ctx = if w.props.ctx > 0 { w.props.ctx } else { 8192 };
     let room = ctx.saturating_sub(kept(ctx, w.settings, w.think) + about(&sys) + w.tools + 64);

@@ -100,6 +100,13 @@ fn page(r: &Row, of: &[i64]) -> Value {
     if !files.is_empty() { o.insert("files".into(), files.into()); }
     o.into()
 }
+/// How a chat of its own answers: its instructions, and how free it is. None: as Chat's settings say. Today's page kept both with every chat;
+/// what it calls usual (0.7) is no choice of this one. `more` has the newer word: an empty one goes back to the settings.
+pub fn own(head: &Map<String, Value>, more: &Map<String, Value>) -> (Option<String>, Option<f64>) {
+    let persona = more.get("persona").or_else(|| head.get("system").filter(|_| json::text(head.get("preset")) == "custom"));
+    let creativity = match more.get("creativity") { Some(v) => json::number(Some(v)), None => json::number(head.get("temp")).filter(|t| (*t - 0.7).abs() > 0.001) };
+    (persona.map(|v| json::text(Some(v)).trim().to_string()).filter(|t| !t.is_empty()), creativity.map(|t| t.clamp(0.0, 2.0)))
+}
 fn first_words(t: &str) -> String {
     let l: Vec<&str> = t.split_whitespace().take(7).collect();
     let s: String = l.join(" ").chars().take(60).collect();
@@ -122,7 +129,12 @@ impl Data {
         // How full the model's memory was at the last answer that says it.
         let mut used = None;
         for n in all.iter().rev().take(6) { if let Some(r) = row(&c, *n)? && let (Some(t), Some(a)) = (json::number(r.body.get("tokens")), json::number(r.body.get("ctx"))) { used = Some(json!({ "used": t as i64, "all": a as i64 })); break; } }
-        Ok(Some(json!({ "id": id, "title": json::text(h.head.get("title")), "named": json::yes(h.more.get("named")), "pinned": json::yes(h.more.get("pinned")), "web": is("web")?, "think": is("think")?, "private": self.is_private(), "total": all.len(), "first": first, "messages": l, "ctx": used })))
+        let mut w = json!({ "id": id, "title": json::text(h.head.get("title")), "named": json::yes(h.more.get("named")), "pinned": json::yes(h.more.get("pinned")), "web": is("web")?, "think": is("think")?, "private": self.is_private(), "total": all.len(), "first": first, "messages": l, "ctx": used });
+        if let (Some(o), (p, t)) = (w.as_object_mut(), own(&h.head, &h.more)) {
+            if let Some(p) = p { o.insert("persona".into(), p.into()); }
+            if let Some(t) = t { o.insert("creativity".into(), t.into()); }
+        }
+        Ok(Some(w))
     }
     /// Pinned ones first, then the newest.
     pub fn talks(&self) -> Res<Vec<Value>> {
@@ -307,7 +319,7 @@ impl Data {
         self.write_changed(&[format!("chats/{id}")])?;
         Ok(Ok(()))
     }
-    /// Its name, its pin, and what is on in it. A name of yours stays: Northstar only names a chat that still has its first words (`rough`).
+    /// Its name, its pin, what is on in it, and how it answers (null: as Chat's settings say). A name of yours stays: Northstar only names a chat that still has its first words (`rough`).
     pub fn set_talk(&self, id: &str, a: &Map<String, Value>, own: bool) -> Told<()> {
         let mut c = self.db()?;
         let t = c.transaction()?;
@@ -320,6 +332,8 @@ impl Data {
             if own { h.more.shift_remove("rough"); h.more.insert("named".into(), true.into()); }
         }
         for k in ["pinned", "web", "think"] { if let Some(v) = a.get(k) { h.more.insert(k.into(), json::yes(Some(v)).into()); } }
+        if let Some(v) = a.get("persona") { h.more.insert("persona".into(), json::text(Some(v)).trim().chars().take(8000).collect::<String>().into()); }
+        if let Some(v) = a.get("creativity") { h.more.insert("creativity".into(), match json::number(Some(v)) { Some(n) => n.clamp(0.0, 2.0).into(), None if v.is_null() => Value::Null, None => return no(400, "bad", "Creativity has to be a number.") }); }
         t.execute("UPDATE chats SET head = ?2, more = ?3 WHERE n = ?1", (h.n, json::write(&h.head.into()), json::write(&h.more.into())))?;
         self.behind(&t, &format!("chats/{id}"))?;
         t.commit()?;
