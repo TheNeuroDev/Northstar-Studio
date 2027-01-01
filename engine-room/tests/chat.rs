@@ -19,6 +19,7 @@ async fn old(State(o): State<Old>, r: Request) -> Response<Body> {
     let (path, by, post) = (r.uri().path().to_string(), r.headers().contains_key("x-northstar-door"), r.method() == "POST");
     let ask: Value = serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default();
     if post { o.heard.lock().unwrap().push((path.clone(), ask.clone(), by)); }
+    if path.ends_with(".js") { return Response::builder().header("content-type", "text/javascript").body(Body::empty()).unwrap(); } // today's page asks for its settings this way
     let own = o.says.lock().unwrap().get(&path).cloned();
     let (code, v) = match (own, path.as_str()) {
         (Some(v), _) if v.get("code").is_some() => (v["code"].as_u64().unwrap() as u16, v["body"].clone()),
