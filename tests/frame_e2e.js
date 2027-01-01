@@ -18,12 +18,13 @@ async function part(name, dev, fn, { at = '#chat', set, look, was, broken, slow,
   if (!slow) await ctx.addInitScript(() => { const t = top === window && setInterval(() => { if (typeof Entrance !== 'undefined') { clearInterval(t); Entrance.sky?.skip(); } }, 30); });   // the way in, pressed away as a person can. `entrance` looks at it
   if (look) await ctx.addInitScript(l => { if (!localStorage.getItem('northstar.look')) localStorage.setItem('northstar.look', JSON.stringify(l)); }, look);
   if (was) await ctx.addInitScript(w => { for (const k in w) if (localStorage.getItem(k) === null) localStorage.setItem(k, w[k]); }, was);
+  if (process.env.SLOW) await (await ctx.newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW });   // SLOW=5: as on a computer that is five times slower. It finds the test, or the page, that only works when nothing takes time
   if (dev.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }
   const ok = (n, c, got) => say(`${name}: ${n}`, c, got), t = {
     f, G: f.G, p, ctx, ok, old: () => p.frame({ name: 'northstar-inside' }),
     open: async (hash = at) => { await p.goto(f.url + '/' + hash); await t.in(); },
     in: async () => { await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await t.stands('.own > *'); },   // it is open, and a section of the frame's own has come in
-    until: async (n, c, ms = process.env.GITHUB_ACTIONS ? 20000 : 6000) =>   // (GitHub's machines draw without a graphics card, two pages at once)
+    until: async (n, c, ms = process.env.GITHUB_ACTIONS || process.env.SLOW ? 20000 : 6000) =>   // (GitHub's machines draw without a graphics card, two pages at once)
       { let v; for (const end = Date.now() + ms; ;) { try { v = await c(); } catch (e) { v = null; } if (v) return ok(n, true); if (Date.now() > end) return ok(n, false, await t.where()); await wait(60); } },
     where: () => p.evaluate(() => ({ hash: location.hash, state: history.state, at: document.body.dataset.at, open: [...document.querySelectorAll('dialog[open]')].map(d => d.id), len: history.length })).catch(e => String(e)),
     stands: s => p.evaluate(s => Promise.all([...document.querySelectorAll(s)].flatMap(e => e.getAnimations()).map(a => a.finished.catch(() => {}))).then(() => {}), s),   // a window comes from its button: only then can it be measured
