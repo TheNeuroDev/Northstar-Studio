@@ -182,12 +182,14 @@ const PARTS = {
     });
     // Forty presses without waiting, windows and sections and Back in between. When all is quiet, the history says what is shown.
     await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
+      // (out: steps back that are asked for and not taken yet. On a busy machine the history still shows the old step then, and four at once left the page.)
       const log = await p.evaluate(async seed => {
+        let out = 0; addEventListener('popstate', () => { out = Math.max(0, out - 1); }); const may = () => history.state && history.state.i - out > 2, back = () => { out++; history.back(); log.push('back'); };
         const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
         for (let i = 0; i < 40; i++) {
           const d = document.querySelector('dialog[open]'), r = rnd(10);
-          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && history.state && history.state.i > 2) { history.back(); log.push('back'); } }
-          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (history.state && history.state.i > 2) { history.back(); log.push('back'); }
+          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && may()) back(); }
+          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (may()) back();
           await new Promise(r => setTimeout(r, [5, 20, 40, 70, 130, 200][rnd(6)]));
         }
         await new Promise(r => setTimeout(r, 2500)); return log;
