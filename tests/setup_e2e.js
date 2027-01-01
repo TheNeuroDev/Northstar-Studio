@@ -17,9 +17,10 @@ function gateway(S) {
     if (m === 'POST' && p !== '/gw/debug') S.sent.push({ p, body });
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, install: S.install || null, installed: {} });
     if (p === '/gw/install') { const q = S.install.parts.find(x => x.key === body.key); if (body.do === 'skip') S.install.parts = S.install.parts.filter(x => x !== q); else if (q) Object.assign(q, { state: 'waiting', error: '' }); else S.install.parts.push({ key: body.key, label: 'Voice', state: 'waiting', text: '', done: 0, total: 0, error: '', again: 'page' }); return json({ ok: true, install: S.install }); }
+    if (p === '/gw/shortcuts') { if (S.noIcon) return json({ error: 'The icon could not be changed: test' }, 409); if (m === 'POST') Object.assign(S.icons, body, { asked: true }); return json(S.icons); }
     if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
-      if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
+      if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, shortcuts: S.icons, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: !!S.chatIn, get: 0.8e9, removable: false, model: 'chat', model_ok: false },
                  { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, get: 0.15e9, removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, get: 1e9, removable: true, model: 'studio', model_ok: false },
@@ -93,7 +94,7 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, fitTries: 0, noVoiceEngine: sz === 'phone', sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
+    const S = { first: true, fitTries: 0, noVoiceEngine: sz === 'phone', sent: [], icons: Object.assign(require('./mock.js').shortcuts(), { here: sz === 'desktop' }), downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
       ts: { here: true, admin: false, state: 'none', name: 'DESKTOP-TEST', host: 'desktop-test.example-tailnet.ts.net', shared: false, funnel: false, address: '', devices: [], busy: '', authUrl: '', consentUrl: '', error: '' },
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
@@ -162,7 +163,15 @@ function gateway(S) {
     ok(/3 ticked: 4\.[89] GB/.test(await page.textContent('#wcSum')) && /^Next · 4\.[89] GB$/.test(await nextSays()) && !sent('/gw/install').length, `${sz}: ticks add up before anything is downloaded, also on the button (${await page.textContent('#wcNext')})`);
     if (process.env.SHOTS) { await page.locator('#wcSum').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-ticked.png`) }); }
     await page.locator('[data-part="cad"] .wc-tick').click(); ok(await nextSays() === 'Next · 4.5 GB', `${sz}: a tick can be taken back`);
+    // How to open it next time: asked at the computer itself, both on, and made on Next. A phone isn't asked.
+    const icon = l => page.locator('.wc-icons .toggle', { hasText: l }), on = l => icon(l).locator('input').isChecked();
+    if (sz === 'phone') ok(!(await page.locator('.wc-icons').count()), `${sz}: a phone isn't asked about icons on that computer`);
+    else {
+      ok(/How do you want to open Northstar next time\?/.test(await page.textContent('.wc-body')) && await on('Desktop') && await on('Start menu') && !sent('/gw/shortcuts').length, `${sz}: setup asks about an icon on the Desktop and in the Start menu, and makes none before Next`);
+      await icon('Start menu').click(); await shot('2-pc-icons'); ok(!(await on('Start menu')) && !sent('/gw/shortcuts').length, `${sz}: each can be turned off`);
+    }
     S.install = { ready: 2, parts: [] }; await page.click('#wcNext'); await page.waitForFunction(() => /Chat and Code model/.test(document.querySelector('#wcTitle').textContent));
+    ok(JSON.stringify(sent('/gw/shortcuts')) === (sz === 'phone' ? '[]' : '[{"desktop":true,"start":false}]'), `${sz}: Next makes the icons that are on`);
     ok(sent('/gw/install').length === 2, `${sz}: Next starts them, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")'); S.fitTries = 0;   // the model step's own test comes later
     await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
     ok(sent('/gw/install').map(b => b.do + ' ' + b.key).join() === 'add llm,add voice', `${sz}: only what was ticked is installed`);
@@ -419,6 +428,19 @@ function gateway(S) {
     await page.click('.wc-steps button:has-text("Ready")'); await page.waitForTimeout(300); await page.click('.wc-go'); await page.waitForTimeout(600);
     ok(!(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'code', `${sz}: run again, Get started leaves you where you were`);
     await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
+    if (sz === 'desktop') {   // never asked (set up before this question existed): it is asked on its own, before setup goes
+      await page.click('.wc-skip'); await page.waitForTimeout(300); ok(!(await page.isVisible('#welcome')), `${sz}: asked before, Skip setup asks nothing`);
+      await page.click('#railManage'); await page.waitForSelector('#mdIcons .toggle'); const sw = page.locator('#mdIcons .toggle');
+      ok(await sw.nth(0).locator('input').isChecked() && !(await sw.nth(1).locator('input').isChecked()), `${sz}: Manage says which icons are there`);
+      await sw.nth(1).click(); await page.waitForTimeout(200); ok(JSON.stringify(sent('/gw/shortcuts').pop()) === '{"start":true}' && S.icons.desktop, `${sz}: and changes one at once`);
+      S.noIcon = true; await sw.nth(0).click(); await page.waitForTimeout(300); ok(await sw.nth(0).locator('input').isChecked() && /could not be changed/.test(await page.textContent('.toasts')), `${sz}: one that can't be changed says why and stays on`); S.noIcon = false;
+      if (process.env.SHOTS) { await sw.nth(0).scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-manage-icons.png`) }); }
+      Object.assign(S.icons, { asked: false, desktop: false, start: false, taken: true }); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle'); const was = sent('/gw/shortcuts').length;
+      await page.click('.wc-skip'); await page.waitForSelector('#wcOpen');
+      ok(/How do you want to open/.test(await page.textContent('#wcTitle')) && /Northstar on this computer/.test(await page.textContent('#welcome')) && sent('/gw/shortcuts').length === was, `${sz}: skipped before the question, it is asked on its own, and says when the name is taken`);
+      await page.waitForTimeout(400); await shot('6-skip'); await page.click('#wcOpen'); await page.waitForTimeout(500); ok(!(await page.isVisible('#welcome')) && S.icons.desktop && S.icons.start, `${sz}: then Northstar opens, with both icons made`);
+      await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
+    } else { await page.click('.wc-skip'); await page.waitForTimeout(300); await page.click('#railManage'); await page.waitForTimeout(300); ok(!(await page.isVisible('#mdIcons')), `${sz}: and Manage shows no icon switches on a phone`); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle'); }
     await page.click('.wc-skip'); await page.waitForTimeout(300); ok(!(await page.isVisible('#welcome')) && !(await page.$eval('.shell', n => n.inert)), `${sz}: Skip setup closes it`);
     S.broken = true; await page.evaluate(() => Setup.open()); await page.waitForTimeout(300);
     ok(/could not start: test failure/.test(await page.textContent('#welcome')), `${sz}: a failed check says so`);

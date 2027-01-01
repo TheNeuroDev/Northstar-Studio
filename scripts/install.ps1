@@ -6,7 +6,6 @@
 #   ... -With none                                                                  no part at all: an update leaves what is here alone
 #   ... -Plan                                                                       only shows what it would do (no admin needed)
 #   ... -Yes                                                                        doesn't open the page (for scripts)
-#   ... -NoShortcuts                                                               no Desktop / Start menu shortcuts
 #   ... -Folder D:\Northstar                                                       where Northstar goes (default: where it is, else C:\Northstar)
 #   ... -GatewayAsAdmin                                                             keep the gateway running as administrator
 #   ... -For PC\name                                                                whose Northstar it is (default: whoever is signed in here; Install.cmd passes it)
@@ -29,12 +28,12 @@
 #                 house rules folder; Windows can give the gateway those rights anyway, and then this says so).
 #                 -GatewayAsAdmin keeps it as administrator. An account without administrator rights gets a gateway that
 #                 starts when it signs in. It is started once, so nothing you begin on the page is cut off by the install.
-#   5. shortcuts  Desktop and Start menu
-#   6. the rest   the gateway installs the parts of 2 by itself, also after a restart of this PC. Code needs administrator
+#   5. the rest   the gateway installs the parts of 2 by itself, also after a restart of this PC. Code needs administrator
 #                 rights (a Windows user for its agent, folder permissions), which not every gateway has, so this starts it.
+# It puts no icon anywhere: setup on the page asks whether you want one on the Desktop and in the Start menu.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
-param([string[]]$With = @(), [switch]$Plan, [switch]$Yes, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts, [switch]$GatewayAsAdmin, [string]$For, [string]$Say)
+param([string[]]$With = @(), [switch]$Plan, [switch]$Yes, [string]$Folder = 'C:\Northstar', [switch]$GatewayAsAdmin, [string]$For, [string]$Say)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -66,23 +65,6 @@ function Run-Script($file, [string[]]$a = @()) {
     Native { & powershell -NoProfile -ExecutionPolicy Bypass -File $file @a 2>&1 | ForEach-Object { Write-Host "    $_" } }
     return $LASTEXITCODE
 }
-# $null = none there, $true = opens this PC's page, $false = someone else's of the same name (one that opens another
-# computer's Northstar, the launcher's, your own to a folder): kept as it is, so this PC's Northstar has no shortcut there.
-function Test-OurLink($l) { if (Test-Path -LiteralPath $l) { [string](New-Object -ComObject WScript.Shell).CreateShortcut($l).Arguments -like "*127.0.0.1:$Port*" } }
-# Makes the shortcuts that aren't someone else's. @{ state; note } for the summary: 'kept' when it made none.
-function Add-Shortcuts([string[]]$links, $icon) {
-    $sh = New-Object -ComObject WScript.Shell
-    $other = @($links | Where-Object { (Test-OurLink $_) -eq $false }); $ours = @($links | Where-Object { $other -notcontains $_ })
-    foreach ($l in $ours) {
-        $x = $sh.CreateShortcut($l)
-        $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
-        $x.IconLocation = "$icon,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
-    }
-    $kept = if ($other.Count -gt 1) { "$($other -join ' and ') open something else and are kept" } elseif ($other) { "$other opens something else and is kept" } else { '' }
-    if (-not $ours) { return @{ state = 'kept'; note = "none made: $kept. This computer's Northstar opens at http://127.0.0.1:$Port/" } }
-    return @{ state = 'ok'; note = "$($ours -join ' and ')$(if ($kept) { "; $kept" })" }
-}
-
 # The folder Northstar runs from, out of its task's arguments ('' when they name none): <Folder>\Engine\gateway.ps1.
 function Get-TaskFolder([string]$arguments) { if ($arguments -match '-File\s+"?([A-Za-z]:\\[^"]*?)\\Engine\\gateway\.ps1') { return $Matches[1] }; return '' }
 
@@ -129,10 +111,6 @@ foreach ($k in $InstallParts.Keys) {
               else { 'ask' }
 }
 
-# Desktop and Start menu shortcuts that open the page in your browser (through Explorer, like the end of the install).
-$Links = @((Join-Path $who.desktop 'Northstar.lnk'), "$($who.roaming)\Microsoft\Windows\Start Menu\Programs\Northstar.lnk")
-$haveLinks = @($Links | Where-Object { Test-OurLink $_ }).Count -eq $Links.Count
-$otherLinks = @($Links | Where-Object { (Test-OurLink $_) -eq $false })
 Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $drive $([math]::Round($free / 1GB)) GB"
@@ -148,7 +126,7 @@ if ($do['code'] -eq 'install') {
     Write-Output "            Code folder: Northstar's folders are locked to you, and every drive gets a rule that keeps it out. Minutes on a full drive)"
 }
 Show 'gateway' $(if ($gt) { 'task exists: restarted once' } else { 'register the "Northstar Gateway" task and start it' })
-Show 'shortcuts' $(if ($NoShortcuts) { 'skipped' } elseif ($haveLinks) { 'Desktop and Start menu "Northstar": already there, kept' } elseif ($otherLinks.Count -eq $Links.Count) { 'none made: the "Northstar" shortcuts you have open something else, and are kept' } else { "Desktop and Start menu `"Northstar`", which opens the page$(if ($otherLinks) { "; $($otherLinks -join ', ') opens something else and is kept" })" })
+Show 'shortcuts' 'asked in setup, on the page (later: Manage). What is there is kept'
 Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway''s task asks for normal rights, and what Windows gives it is checked (tools\setup-no-admin.ps1)' })
 Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; Leave 0 }
@@ -243,18 +221,7 @@ try {
     }
 } catch { Result 'gateway' 'FAILED' $_.Exception.Message }
 
-# ---- 5. Shortcuts ----
-if ($NoShortcuts) { Result 'shortcuts' 'skipped' '' }
-else {
-    try {
-        $r = Add-Shortcuts $Links "$NsDir\northstar.ico"
-        # Windows keeps shortcut icons in a cache: ask it to redraw them, so a new icon shows without a sign-out.
-        try { & "$env:WINDIR\System32\ie4uinit.exe" -show 2>$null } catch {}
-        Result 'shortcuts' $r.state $r.note
-    } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
-}
-
-# ---- 6. The rest, without a window. The gateway has begun with the parts that need no administrator (gw\install.ps1). ----
+# ---- 5. The rest, without a window. The gateway has begun with the parts that need no administrator (gw\install.ps1). ----
 try {
     if ($do['code'] -eq 'install') { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$NsDir\tools\install-parts.ps1`" -Kind code" }
     # What older versions left behind (about 12 GB): the second copy of everything uv downloaded. Each part clears its own now.

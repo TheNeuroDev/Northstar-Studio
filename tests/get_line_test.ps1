@@ -248,8 +248,9 @@ $null = Wait-For { (St 'code').state -in 'ok', 'failed' } 900; "    Code $((St '
 $codeLog = [string](Get-Content -Raw "$eng\logs\install-code.log")
 $g = Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue
 # The gateway answers only the account it belongs to, so that account asks.
-[IO.File]::WriteAllText("$box\ask.ps1", "Invoke-RestMethod http://127.0.0.1:1240/gw/health -TimeoutSec 60 | ConvertTo-Json -Depth 5 | Set-Content $box\health.json")
+[IO.File]::WriteAllText("$box\ask.ps1", "Invoke-RestMethod http://127.0.0.1:1240/gw/health -TimeoutSec 60 | ConvertTo-Json -Depth 5 | Set-Content $box\health.json; (Test-Path `"C:\Users\$jo\Desktop\Northstar.lnk`") | Set-Content $box\before.txt; Invoke-RestMethod http://127.0.0.1:1240/gw/shortcuts -Method Post -ContentType application/json -Headers @{ Origin = 'http://127.0.0.1:1240' } -Body '{`"desktop`":true,`"start`":true}' -TimeoutSec 60 | ConvertTo-Json | Set-Content $box\icons.json")
 $null = (Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $box\ask.ps1" -Credential $cred -LoadUserProfile -WorkingDirectory $box -PassThru).WaitForExit(90000)
+$b4 = (Get-Content -Raw "$box\before.txt" -ErrorAction SilentlyContinue) -match 'True'; "    icons: $(Get-Content -Raw "$box\icons.json" -ErrorAction SilentlyContinue)"
 $a = Get-Content -Raw "$box\health.json" -ErrorAction SilentlyContinue | ConvertFrom-Json
 if (-not $a) { 'its log:'; Get-Content 'D:\Jo\Northstar\Engine\logs\gateway.log' -Tail 20 }
 $alien = try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/gw/status' -TimeoutSec 20; 200 } catch { [int]$_.Exception.Response.StatusCode }
@@ -261,7 +262,7 @@ Check 'it answers that account, and not the administrator' ($a -and $alien -eq 4
 Check 'and without administrator rights' ($a.admin -eq $false -and $out -match 'ok gateway: \S+ without administrator rights')
 Check 'Code is set up for it, and its wall held' ((St 'code').state -eq 'ok' -and $codeLog -match 'RESULT PASS' -and $codeLog -notmatch "the gateway isn't running")
 Check 'no task with administrator rights is made for it' (-not (Get-ScheduledTask 'Northstar Setup' -ErrorAction SilentlyContinue))
-Check 'the shortcuts are on that account''s Desktop and Start menu, none on the administrator''s' ((Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
+Check 'asked for, the icons are on that account''s Desktop and Start menu, none on the administrator''s' ($b4 -eq $false -and (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk") -and (Test-Path "C:\Users\$jo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Northstar.lnk") -and -not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Northstar.lnk"))
 Go "`"$joSetup\Uninstall.cmd`" -For $sid -Yes"
 Check 'removing it clears that account''s shortcuts and downloaded files' ($out -match 'Northstar is removed' -and -not (Test-Path $joSetup) -and -not (Test-Path 'D:\Jo\Northstar\Engine') -and -not (Test-Path "C:\Users\$jo\Desktop\Northstar.lnk"))
 

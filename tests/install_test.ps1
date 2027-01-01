@@ -63,19 +63,6 @@ Check 'README, INSTALL.md and get.ps1 give the same install line' ($readme.Conta
 Check 'the README offers no ZIP and nothing to unblock' ($readme -notmatch '(?i)download zip|unblock|run anyway')
 
 if ($env:OS -eq 'Windows_NT') {
-    # Shortcuts of the same name that open something else are kept, and the summary says so instead of "ok".
-    $d = Join-Path $env:TEMP "ns-links-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $d | Out-Null
-    try {
-        $two = "$d\a.lnk", "$d\b.lnk"; $sh = New-Object -ComObject WScript.Shell
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'two new shortcuts open this computer''s page' ($r.state -eq 'ok' -and (Test-OurLink $two[0]) -and (Test-OurLink $two[1]) -and $sh.CreateShortcut($two[1]).TargetPath -like '*\explorer.exe')
-        $x = $sh.CreateShortcut($two[0]); $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = 'https://other.example.ts.net/'; $x.Save()
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'one that opens another computer''s Northstar is kept and named' ($r.state -eq 'ok' -and $r.note -match 'a\.lnk opens something else and is kept' -and $sh.CreateShortcut($two[0]).Arguments -eq 'https://other.example.ts.net/')
-        $x = $sh.CreateShortcut($two[1]); $x.Arguments = 'https://other.example.ts.net/'; $x.Save()
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'both of them: it says none was made' ($r.state -eq 'kept' -and $r.note -match '^none made: .*a\.lnk and .*b\.lnk open something else')
-    } finally { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
     $ps = { param([string[]]$x) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File @x 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } }
     $new = "C:\ns-none-$PID"   # a folder that isn't there: a fresh install
     # On a computer with an older Northstar in C:\AI the installer updates that one, whatever -Folder says: these plans ask a copy that looks for it elsewhere.
@@ -91,13 +78,11 @@ if ($env:OS -eq 'Windows_NT') {
     $r = & $ps @($fresh, '-Plan', '-Folder', $new, '-With', 'chat,clip,code')
     Check 'plan mode lists every part, the ones asked for too, and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'llm\s+installed while' -and $r.out -match 'clip\s+installed while' -and $r.out -match 'code\s+installed while' -and $r.out -match 'music\s+waits' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
-    Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+(Desktop and Start menu|none made)')
+    Check 'plan mode says that setup asks about shortcuts' ($r.out -match 'shortcuts\s+asked in setup')
     Check 'plan mode promises only what the task asks for' ($r.out -match "rights\s+the gateway's task asks for normal rights, and what Windows gives it is checked")
     Remove-Item -LiteralPath $bare -Recurse -Force -ErrorAction SilentlyContinue
     $r = & $ps @($inst, '-Plan', '-GatewayAsAdmin')
     Check '-GatewayAsAdmin: the plan says it stays administrator' ($r.code -eq 0 -and $r.out -match 'rights\s+the gateway runs as administrator')
-    $r = & $ps @($inst, '-Plan', '-NoShortcuts')
-    Check '-NoShortcuts skips them' ($r.code -eq 0 -and $r.out -match 'shortcuts\s+skipped')
     # The uninstaller run from a copy (what Manage > Uninstall Northstar does) still finds Northstar through -Root.
     $tmp = Join-Path $env:TEMP "ns-uninst-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force $tmp | Out-Null

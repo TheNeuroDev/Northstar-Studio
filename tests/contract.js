@@ -125,6 +125,8 @@ const PARTS = [
     for (const bad of [{ accent: 'red;}' }, { startView: 'x' }, { ctx: 5 }, { appName: '<b>' }]) ok((await post('/gw/setup', bad)).code === 400, `refused: ${JSON.stringify(bad)}`);
     ok((await post('/gw/setup/remove', { key: 'llm' })).code === 400 && (await post('/gw/setup/remove', { key: '../x' })).code === 400, 'the needed engine can\'t be removed');
     await post('/gw/setup', { startView: 'studio', accent: '' });
+    r = (await get('/gw/shortcuts')).json; asTested(r, mock.shortcuts(), '/gw/shortcuts'); ok(r.here && !r.asked && !r.desktop && !r.start, 'no icon was put anywhere unasked', r);
+    r = (await post('/gw/shortcuts', { desktop: true, start: true })).json; ok(r.desktop && r.start && r.asked, 'asked for, both icons are there', r); r = (await post('/gw/shortcuts', { desktop: false, start: false })).json; ok(!r.desktop && !r.start && (await post('/gw/shortcuts', { desktop: 1 })).code === 400, 'and gone again', r);
     r = (await get('/gw/energy')).json; has(r, { rate: 'object', power: 'object', today: 'object', month: 'object', all: 'object' }, '/gw/energy');
     r = (await post('/gw/energy/rate', { price_c: 17.5, count: 'all' })).json; ok(r.rate.price_c === 17.5 && r.rate.count === 'all' && (await post('/gw/energy/rate', { price_c: 'x' })).code === 400 && (await post('/gw/energy/rate', {})).code === 400, 'the electricity price is saved, a wrong one refused');
     r = (await get('/gw/energy/details?range=week')).json; has(r, { range: 'string', studio: 'array', chats: 'array', other: 'array' }, '/gw/energy/details'); asTested(r, mock.energyDetails(), 'it'); asTested((await get('/gw/energy')).json, mock.energy(), '/gw/energy');
