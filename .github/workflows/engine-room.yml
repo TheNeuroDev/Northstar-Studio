@@ -4,7 +4,7 @@ name: Engine room
 
 on:
   pull_request:
-    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'scripts/install.ps1', 'scripts/release-list.ps1', 'get.ps1', 'Install.cmd', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
+    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'scripts/install.ps1', 'scripts/release-list.ps1', 'get.ps1', 'Install.cmd', 'northstar-icon.ico', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
   push:
     branches: [main, 'ci/**']
   workflow_dispatch:
@@ -66,6 +66,12 @@ jobs:
           PY=$(command -v python || command -v python3)
           "$PY" ../scripts/rust-notices.py --out ../built/THIRD-PARTY-NOTICES.md
           "$PY" ../tests/rust_notices_test.py ../built/THIRD-PARTY-NOTICES.md
+
+      # The star is inside the program: Windows itself is asked for it.
+      - name: The program's icon
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\icon_test.ps1 -Exe ..\built\northstar.exe
 
       # Real accounts and a real Windows service: what a pretend caller can't show.
       - name: Who may come in

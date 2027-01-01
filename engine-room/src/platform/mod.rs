@@ -2,6 +2,9 @@
 //! A piece that a system does not have yet answers "not available here" (`None`, `Trace::NotHere`) and never stops the program.
 use std::net::SocketAddr;
 
+#[cfg(test)]
+mod res; // build.rs's own: the program's icon. Here only for its tests.
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
