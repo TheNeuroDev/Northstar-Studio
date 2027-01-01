@@ -28,10 +28,11 @@ async fn answer(State(o): State<Old>, r: Request) -> Response<Body> {
     let (code, v) = o.says.lock().unwrap().get(&what).cloned().unwrap_or((200, json!({})));
     Response::builder().status(code).header("content-type", "application/json").body(Body::from(v.to_string())).unwrap()
 }
-pub struct Room { pub r: Root, pub to: PathBuf, pub door: Child, pub port: u16, pub old: Old, pub site: Site, old_port: u16 }
+pub struct Room { pub r: Root, pub to: PathBuf, pub door: Child, pub port: u16, pub old: Old, pub site: Site, old_port: u16, /// What the program is told when it starts again: kill(), set this, start().
+    pub env: Vec<(&'static str, String)> }
 impl Drop for Room { fn drop(&mut self) { self.kill(); } }
-fn start(r: &Root, to: &std::path::Path, old: u16, site: &str) -> (Child, u16) {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).stdout(Stdio::piped()).spawn().unwrap();
+fn start(r: &Root, to: &std::path::Path, old: u16, site: &str, env: &[(&'static str, String)]) -> (Child, u16) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).envs(env.iter().map(|(k, v)| (k, v))).stdout(Stdio::piped()).spawn().unwrap();
     let (mut out, mut b) = (String::new(), [0u8; 1]);
     while !out.ends_with('\n') { if c.stdout.as_mut().unwrap().read(&mut b).unwrap() == 0 { break; } out.push(b[0] as char); }
     let port = out.trim().strip_prefix("listening on ").unwrap_or_else(|| panic!("{out}")).parse().unwrap();
@@ -53,13 +54,13 @@ pub async fn room_with(manage: &str, before: impl FnOnce(&Root)) -> Room {
     let app = Router::new().fallback(answer).with_state(old.clone());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap(); });
     let site = Site::new().await;
-    let (door, port) = start(&r, &to, old_port, &site.at);
-    Room { r, to, door, port, old, site, old_port }
+    let (door, port) = start(&r, &to, old_port, &site.at, &[]);
+    Room { r, to, door, port, old, site, old_port, env: Vec::new() }
 }
 pub async fn room() -> Room { room_with("new", |_| {}).await }
 impl Room {
     pub fn kill(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); }
-    pub fn start(&mut self) { (self.door, self.port) = start(&self.r, &self.to, self.old_port, &self.site.at); }
+    pub fn start(&mut self) { (self.door, self.port) = start(&self.r, &self.to, self.old_port, &self.site.at, &self.env); }
     /// `more`: headers, to play another caller.
     pub async fn ask_as(&self, more: &[(&str, &str)], method: &str, path: &str, v: Value) -> (u16, Value) {
         let own = format!("http://127.0.0.1:{}", self.port);

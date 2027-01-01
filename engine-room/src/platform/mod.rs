@@ -2,6 +2,8 @@
 //! A piece that a system does not have yet answers "not available here" (`None`, `Trace::NotHere`) and never stops the program.
 use std::{net::SocketAddr, path::PathBuf};
 
+pub mod keep;
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -13,6 +15,10 @@ pub use self::other::*;
 
 /// Which disk a folder is on (or will be), and how much of it is free for this user.
 pub fn space(folder: &std::path::Path) -> Option<(String, u64)> { disk(folder).map(|d| (d.0, d.1)) }
+
+/// A drive that something can be copied to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drive { pub path: PathBuf, pub name: String, pub free: u64, pub total: u64 }
 
 /// Who opened a connection to this computer's own address, as far as the system tells.
 #[derive(Clone, Debug, PartialEq, Eq)]

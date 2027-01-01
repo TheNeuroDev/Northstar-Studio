@@ -5,6 +5,8 @@ use std::path::PathBuf;
 pub fn trace(_: Ends) -> Trace { Trace::NotHere }
 pub fn own_user() -> Option<String> { None }
 pub fn elevated() -> bool { false }
+/// Only asked where Northstar can start before its user has signed in.
+pub fn sign_ins() -> Vec<i64> { Vec::new() }
 /// The tailscale command, if it is installed.
 pub fn tailscale() -> Option<PathBuf> {
     ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/usr/bin/tailscale"].iter().map(PathBuf::from).find(|p| p.is_file())
@@ -77,6 +79,15 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     #[allow(clippy::useless_conversion, clippy::unnecessary_cast)] // they are of another size on a Mac
     let (free, all) = (u64::from(s.f_bavail) * (s.f_frsize as u64), u64::from(s.f_blocks) * (s.f_frsize as u64));
     Some((std::fs::metadata(at).ok()?.dev().to_string(), free, all))
+}
+/// The disk itself that a folder is on. Two of them here can still be two parts of one disk: a Mac doesn't say.
+pub fn pieces(folder: &std::path::Path) -> Vec<String> { if cfg!(target_os = "macos") { Vec::new() } else { disk(folder).map(|d| d.0).into_iter().collect() } }
+/// Only Windows asks for a disk.
+pub fn no_windows() {}
+/// What is plugged in: a Mac shows each in a folder of its own.
+pub fn drives() -> Vec<super::Drive> {
+    let own = disk(std::path::Path::new("/")).map(|d| d.0);
+    std::fs::read_dir("/Volumes").into_iter().flatten().flatten().filter_map(|e| { let (id, free, total) = disk(&e.path())?; (Some(id) != own).then(|| super::Drive { path: e.path(), name: e.file_name().to_string_lossy().into_owned(), free, total }) }).collect()
 }
 /// A file that was unpacked may be run.
 pub fn runnable(p: &std::path::Path) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)); }

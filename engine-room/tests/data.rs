@@ -1,8 +1,11 @@
 //! The store behind the program's own addresses, started as it is started for real. No gateway stands behind it here: every
 //! answer has to come from the store.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+mod open;
 use axum::body::{Body, Bytes};
 use http_body_util::BodyExt;
+#[allow(unused_imports)]
+use open::seal;
 use hyper_util::{client::legacy::Client, rt::TokioExecutor};
 use serde_json::{Value, json};
 use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::atomic::{AtomicUsize, Ordering::SeqCst}};
@@ -267,7 +270,7 @@ fn a_slip_in_paths_json_stops_every_command() {
     // One that can't be written: it says so, and is no success.
     std::fs::remove_file(root.join("Mine/Chats/c_mychat001.json")).unwrap();
     std::fs::create_dir_all(root.join("Mine/Chats/c_mychat001.json/x")).unwrap();
-    let db = rusqlite::Connection::open(root.join("Mine/Data/northstar.db")).unwrap();
+    let db = open::open(&root.join("Mine/Data"));
     db.execute("UPDATE old_files SET stale = 1", []).unwrap();
     drop(db);
     let (ok, t) = run(&["old-files"]);

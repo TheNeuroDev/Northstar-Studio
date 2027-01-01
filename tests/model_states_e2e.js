@@ -28,6 +28,7 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
       var useEditModel = k => { const m = EDIT_MODELS.find(x => x[0] === k); if (!m) return false; EDIT_PROFILE = k; PROFILE_LABEL.edit = m[1]; return true; };
       var stepRange = k => ({ kontext: [10, 40, 24], klein: [2, 12, 4] })[k] || [4, 60, 20];
       var MODES = ${JSON.stringify(MODES.map(k => ({ key: k })))}; var BRAND = { appName: 'Northstar' };
+      var Install = { part: k => (S.st.install || []).find(p => p.key === k) || null, size: k => k === 'code' ? '' : ' · 3.7 GB', act: (k, d) => calls.push('install ' + k + ' ' + d) };   // web/install.js
       var engProfile = m => m; var $ = s => document.querySelector(s); var $$ = s => [...document.querySelectorAll(s)];
       function el(t, c, x) { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
       var post = async (u, b) => { calls.push(u + ' ' + JSON.stringify(b)); return { skipped: [b.feature] }; };
@@ -95,6 +96,21 @@ let fails = 0; const check = (ok, n) => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
   await page.selectOption('#editModel', 'kontext');
   check(await page.evaluate('EDIT_PROFILE + cfg.edit.model + cfg.edit.steps + PROFILE_LABEL.edit') === 'kontextkontext24FLUX.1 Kontext Q4_K_M', 'switching edit model: Edit runs it, with its own step default');
   check(!errs.length, 'no script errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
+  // Still being installed (web/install.js): says so, offers nothing to install; a failure leads to setup.
+  await open([['qwen', 'Qwen']], { ...all, voice: false, voice_model: false }, { st: { install: [{ key: 'voice', label: 'Voice', state: 'running' }] } });
+  check(/Voice is being installed/.test(await q(card('voice'), 'e.textContent')) && !(await q(card('voice'), 'e.querySelectorAll("button").length')), 'a part that is being installed says so, with no button');
+  await open([['qwen', 'Qwen']], { ...all, voice: false, voice_model: false }, { st: { install: [{ key: 'voice', label: 'Voice', state: 'failed' }] } });
+  check(/Voice could not be installed/.test(await q(card('voice'), 'e.textContent')) && /Open setup/.test(await q(card('voice'), 'e.textContent')), 'one that failed leads to setup');
+  // Not added: one press adds it, and the button says what it downloads. Pictures, Edit and Video share an engine.
+  await open([], { ...parts, voice: false, voice_model: false, image_engine: false, edit: false, video: false });
+  await page.click(card('voice') + ' button.primary');
+  check(/^Add it · 3\.7 GB$/.test(await q(card('voice') + ' button.primary', 'e.textContent')) && (await page.evaluate('calls')).includes('install voice add'), 'a part that isn\'t added: a button that adds it, with its size');
+  check((await Promise.all(['image', 'edit', 'video'].map(m => q(card(m), 'e.textContent')))).every(t => /aren't added yet/.test(t) && /Add it/.test(t)), 'pictures, Edit and Video: their one engine first');
+  await page.click(card('video') + ' button.primary'); check((await page.evaluate('calls')).includes('install image add'), 'and that adds the engine they share');
+  // Chat left out: Clip and 3D Models offer Chat first, with its size, not a model for it.
+  await open([], { ...parts, llm: false, clip: true, cad: true });
+  check((await Promise.all(['clip', 'cad'].map(m => q(card(m), 'e.textContent')))).every(t => /Add Chat · 3\.7 GB/.test(t) && !/Pick a Chat model/.test(t)), 'Chat left out: Clip and 3D Models offer to add it');
+  await page.click(card('clip') + ' button.primary'); check((await page.evaluate('calls')).includes('install llm add'), 'and one press adds it');
   await browser.close();
   console.log(fails ? `${fails} check(s) failed` : 'all ok'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

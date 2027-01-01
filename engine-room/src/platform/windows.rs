@@ -8,7 +8,7 @@ use windows::{
         Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
-        Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser},
+        Security::{Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::ConvertSidToStringSidW, PSID, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser},
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumePathNameW},
         System::{
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
@@ -70,6 +70,15 @@ fn pid_of(e: Ends) -> Result<Option<u32>, ()> {
     }
 }
 /// The account a process runs as, as Windows writes it (S-1-5-...). None: this program may not read it.
+unsafe fn sid_text(sid: PSID) -> Option<String> {
+    unsafe {
+        let mut text = PWSTR::null();
+        ConvertSidToStringSidW(sid, &mut text).ok()?;
+        let s = text.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+        s
+    }
+}
 fn user_of(process: HANDLE) -> Option<String> {
     unsafe {
         let mut token = HANDLE::default();
@@ -79,11 +88,7 @@ fn user_of(process: HANDLE) -> Option<String> {
         let mut len = 0;
         GetTokenInformation(token.0, TokenUser, Some(buf.as_mut_ptr().cast()), size_of_val(&buf) as u32, &mut len).ok()?;
         let user = &*buf.as_ptr().cast::<TOKEN_USER>();
-        let mut text = PWSTR::null();
-        ConvertSidToStringSidW(user.User.Sid, &mut text).ok()?;
-        let s = text.to_string().ok();
-        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
-        s
+        sid_text(user.User.Sid)
     }
 }
 /// The process of a Windows service. Any account may ask.
@@ -160,6 +165,24 @@ pub fn trace(e: Ends) -> Trace {
     // A tunnel that the SSH service itself carries. (Mostly its part for the signed-in user does, and that has the user's account.)
     if id.as_deref() == Some("S-1-5-18") && belongs_to(pid, w!("sshd"), &all) { return Trace::Ssh; }
     match id { Some(id) => Trace::User { id, program }, None => Trace::Unreadable { program } }
+}
+/// The times that this account signed in to Windows and is still signed in, each with a number of its own. A task that starts without a
+/// sign-in is not among them.
+pub fn sign_ins() -> Vec<i64> {
+    let Some(me) = own_user() else { return Vec::new() };
+    let (mut n, mut l, mut out) = (0u32, std::ptr::null_mut(), Vec::new());
+    unsafe {
+        if LsaEnumerateLogonSessions(&mut n, &mut l).is_err() { return out; }
+        for i in 0..n as usize {
+            let mut d = std::ptr::null_mut();
+            if LsaGetLogonSessionData(l.add(i), &mut d).is_err() || d.is_null() { continue; }
+            let at_the_computer = [Kind::Interactive, Kind::RemoteInteractive, Kind::CachedInteractive, Kind::CachedRemoteInteractive, Kind::Unlock, Kind::CachedUnlock].iter().any(|k| k.0 as u32 == (*d).LogonType);
+            if at_the_computer && !(*d).Sid.is_invalid() && sid_text((*d).Sid).as_deref() == Some(&me) { out.push(i64::from((*d).LogonId.HighPart) << 32 | i64::from((*d).LogonId.LowPart)); }
+            let _ = LsaFreeReturnBuffer(d.cast());
+        }
+        let _ = LsaFreeReturnBuffer(l.cast());
+    }
+    out
 }
 pub fn own_user() -> Option<String> { user_of(unsafe { GetCurrentProcess() }) }
 /// Has this program an administrator's rights?
@@ -363,6 +386,56 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     }
     Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free, all))
 }
+windows_link::link!("kernel32.dll" "system" fn GetLogicalDrives() -> u32);
+windows_link::link!("kernel32.dll" "system" fn GetDriveTypeW(root: *const u16) -> u32);
+windows_link::link!("kernel32.dll" "system" fn SetThreadErrorMode(mode: u32, was: *mut u32) -> i32);
+windows_link::link!("kernel32.dll" "system" fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_len: u32, serial: *mut u32, longest: *mut u32, flags: *mut u32, system: *mut u16, system_len: u32) -> i32);
+windows_link::link!("kernel32.dll" "system" fn GetVolumeNameForVolumeMountPointW(at: *const u16, volume: *mut u16, len: u32) -> i32);
+windows_link::link!("kernel32.dll" "system" fn DeviceIoControl(device: *mut c_void, what: u32, from: *const c_void, from_len: u32, to: *mut c_void, to_len: u32, got: *mut u32, later: *mut c_void) -> i32);
+fn up_to_zero(b: &[u16]) -> String { String::from_utf16_lossy(b.split(|c| *c == 0).next().unwrap_or_default()) }
+/// The numbers of the disks that a folder's drive lies on: C: and D: can be two parts of one. Empty: another computer's, or Windows doesn't
+/// say. It takes no special rights.
+pub fn pieces(folder: &std::path::Path) -> Vec<String> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    let of = || -> Option<Vec<String>> {
+        let at: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+        let mut volume = [0u16; 64];
+        if unsafe { GetVolumeNameForVolumeMountPointW(at.as_ptr(), volume.as_mut_ptr(), 64) } == 0 { return None; }
+        let volume = up_to_zero(&volume);
+        // Without the last \ it is the drive itself, not its topmost folder. Nothing is read from it.
+        let f = std::fs::File::options().access_mode(0).share_mode(7).open(volume.trim_end_matches('\\')).ok()?;
+        // IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: how many, then 24 bytes for each, which begin with the disk's number.
+        let (mut b, mut got) = ([0u64; 97], 0u32);
+        if unsafe { DeviceIoControl(f.as_raw_handle(), 0x0056_0000, std::ptr::null(), 0, b.as_mut_ptr().cast(), size_of_val(&b) as u32, &mut got, std::ptr::null_mut()) } == 0 { return None; }
+        let n = (*b.first()? as u32) as usize;
+        b.get(1..)?.chunks(3).take(n).map(|c| c.first().map(|c| (*c as u32).to_string())).collect()
+    };
+    of().unwrap_or_default()
+}
+/// From now on this thread gets an error for a drive without a disk in it, and the screen no window that asks for one.
+pub fn no_windows() { unsafe { SetThreadErrorMode(1, std::ptr::null_mut()); } }
+/// Every drive with a letter that something can be copied to: disks, USB drives and shares. A reader without a card in it is none.
+pub fn drives() -> Vec<super::Drive> {
+    let mut was = 0;
+    unsafe { SetThreadErrorMode(1, &mut was); } // no window that asks for a disk
+    let all = unsafe { GetLogicalDrives() };
+    let l = (0..26u8).filter(|i| all >> i & 1 == 1).filter_map(|i| {
+        let letter = format!("{}:", char::from(b'A' + i));
+        let root: Vec<u16> = format!("{letter}\\").encode_utf16().chain([0]).collect();
+        // 2 can be pulled out, 3 is built in, 4 is another computer's.
+        if !(2..=4).contains(&unsafe { GetDriveTypeW(root.as_ptr()) }) { return None; }
+        let mut name = [0u16; 261];
+        let none = std::ptr::null_mut;
+        if unsafe { GetVolumeInformationW(root.as_ptr(), name.as_mut_ptr(), 261, none(), none(), none(), std::ptr::null_mut(), 0) } == 0 { return None; }
+        let path = PathBuf::from(format!("{letter}\\"));
+        let (_, free, total) = disk(&path)?;
+        let name = up_to_zero(&name);
+        Some(super::Drive { path, name: if name.is_empty() { letter } else { format!("{name} ({letter})") }, free, total })
+    }).collect();
+    unsafe { SetThreadErrorMode(was, std::ptr::null_mut()); }
+    l
+}
+/// What this computer calls itself.
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
 /// The folder that browsers save into. It can have been moved, and then only the registry knows where.
 pub fn downloads() -> Option<PathBuf> {

@@ -10,7 +10,7 @@ export const power = wh => wh >= 1000 ? (wh / 1000).toLocaleString(undefined, { 
 const dated = (d, long) => new Date(d + 'T12:00').toLocaleDateString(undefined, long ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' });
 
 // Two or more words, one of which counts. The arrow keys move, and a press that the computer refuses goes back.
-function choice(name, all, pick) {
+export function choice(name, all, pick) {
   const f = el('fieldset', 'choice'), r = el('div', 'choice-row'); f.append(el('legend', null, name), r);
   const set = v => { for (const b of r.children) b.setAttribute('aria-pressed', b.dataset.k === v); }; let is = '';
   for (const [k, l] of all) { const b = el('button', null, l); b.type = 'button'; b.dataset.k = k; b.onclick = async () => { if (k === is) return; const was = is; f.set(k); try { await pick(k); } catch (e) { f.set(was); wrong(e); } }; r.append(b); }

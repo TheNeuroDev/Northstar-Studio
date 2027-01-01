@@ -100,7 +100,9 @@ impl Data {
     }
     /// A chat from another computer. The same number with something else in it comes in as a second chat: its number is made from its content,
     /// so the next time it is known again.
-    pub fn bring_chat(&self, w: &Whole, really: bool) -> Res<Came> {
+    pub fn bring_chat(&self, w: &Whole, really: bool) -> Res<Came> { self.bring_chat_from(w, really, "from another PC") }
+    /// `whence`: what the title of a second chat says.
+    pub fn bring_chat_from(&self, w: &Whole, really: bool, whence: &str) -> Res<Came> {
         let id = w.id().to_string();
         let state = |id: &str| -> Res<Option<bool>> { Ok(self.db()?.query_row("SELECT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n) FROM chats c WHERE owner = ?1 AND id = ?2", (ME, id), |r| r.get(0)).optional()?) };
         let Some(gone) = state(&id)? else {
@@ -115,7 +117,7 @@ impl Data {
         if let Some(gone) = state(&second)? { return Ok(if gone { Came::Gone } else { Came::Here }); }
         if really {
             let mut w = w.clone();
-            if let Some(o) = w.chat.as_object_mut() { let t = json::text(o.get("title")).to_string(); o.insert("id".into(), second.as_str().into()); o.insert(FROM.into(), id.as_str().into()); o.insert("title".into(), format!("{}{}(from another PC)", t, if t.is_empty() { "" } else { " " }).into()); }
+            if let Some(o) = w.chat.as_object_mut() { let t = json::text(o.get("title")).to_string(); o.insert("id".into(), second.as_str().into()); o.insert(FROM.into(), id.as_str().into()); o.insert("title".into(), format!("{}{}({whence})", t, if t.is_empty() { "" } else { " " }).into()); }
             self.add_whole(&second, &w)?;
         }
         Ok(Came::Beside)

@@ -13,6 +13,7 @@ pub mod projects;
 pub mod renew;
 pub mod power;
 pub mod remote;
+pub mod safe;
 pub mod storage;
 pub mod swap;
 pub mod unzip;
@@ -43,6 +44,7 @@ pub struct Manage {
     pub port: std::sync::OnceLock<u16>,
     pub remote: remote::Remote,
     pub moving: moving::Moving,
+    pub safe: safe::Safe,
     pub end: uninstall::End,
 }
 impl Manage {
@@ -107,6 +109,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "move" => moving::answer(door, &ask).await,
         "health" => health::answer(door, &ask).await,
         "power" => power::answer(door, &ask).await,
+        "safe" => safe::answer(door, &ask).await,
         "remote" => remote::answer(door, &ask).await,
         "uninstall" => uninstall::answer(door, &ask).await,
         _ => Err(no(404, "not found")),

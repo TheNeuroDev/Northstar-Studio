@@ -6,12 +6,51 @@ Moved out of `AGENTS.md` (16. Fresh install runbook (Windows)) so assistants onl
 Status: written from a real working setup and checked against its file layout, but **not yet run on a clean machine**. If a step fails, trust the machine, say what you saw, and fix this section afterwards (section 17).
 Do the steps in order. Each ends with a **Check**: don't move on until it passes. Anything needing admin rights or network changes is **[STOP]** until the user says go.
 
-**The one-step way.** `Install.cmd` in the repo (double-click; it asks for admin) runs steps 2, 4, 6, 6b, 7, 8 and 9 below for the user: `scripts\install.ps1`. It shows its plan first, keeps what is already installed, checks each part and ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%\northstar-install-*.log`. Options: `-Skip engines,audio,clip,code`, `-Plan` (changes nothing), `-Yes` (no question). It downloads no Chat, Code or image model (step 5 is the welcome screen's, or the user's), and it sets up Code at the host PC always; with Tailscale installed and signed in it also sets `publicHost` and publishes ports 443 and 8443 for phones and laptops. For an AI helping: run `-Plan` first and show it, and run the real install only with the user's OK (**[STOP]**). The steps below stay the reference for what it does and for fixing a part that failed.
+**The one-step way** is the install line below. It ends in `Install.cmd` (it asks for admin), which runs steps 2, 4, 6, 6b, 7, 8 and 9 below for the user: `scripts\install.ps1`. It puts in the page and its gateway, which takes seconds, opens the page and ends (log: `%TEMP%\northstar-install-*.log`). No engine is downloaded by it: Chat, pictures, voice, music, Clip, 3D CAD and Code wait until they are ticked on the page and **Next** is pressed, and are then installed without a window while the page is used: `desktop\tools\install-parts.ps1`, shown by `gw\install.ps1` (state in `<engine>\install`, logs `<engine>\logs\install-parts.log` and `install-code.log`). It keeps what is already installed, and an update adds or removes no part. Options: `-With chat,image,voice,music,clip,cad,code` (or `all`: these parts without a tick on the page; `none`: an update leaves every part alone), `-Plan` (changes nothing), `-Yes` (doesn't open the page). It downloads no Chat, Code or image model (step 5 is the welcome screen's, or the user's), and Code works at the host PC without anything else; with Tailscale installed and signed in, `-With code` also sets `publicHost` and publishes ports 443 and 8443 for phones and laptops (without it: setup's *Your way* step, or Manage). For an AI helping: run `-Plan` first and show it, and run the real install only with the user's OK (**[STOP]**). The steps below stay the reference for what it does and for fixing a part that failed.
 
-### If Windows warns
-- **"Open File - Security Warning" / "Windows protected your PC", "Unknown publisher":** shown for a downloaded ZIP that wasn't unblocked. `Install.cmd` is a plain script, and scripts can't carry a publisher's signature. Click **Run** (or **More info**, then **Run anyway**). Unblocking the ZIP before extracting (right-click > Properties > Unblock) prevents it; a `git clone` never gets it. `Install.cmd` and `scripts\install.ps1` are the whole installer: read them first if you like. They download the engines from their official GitHub releases.
-- **"Do you want to allow this app to make changes to your device?":** the installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**.
-- The installer then shows its plan; press Enter to go on, then answer whether to add a Northstar shortcut to your Desktop and Start menu (it opens the page in your browser; `-NoShortcuts` skips the question). When it's done it opens Northstar in your browser. It ends with one line per part (ok, skipped, FAILED) and a log in `%TEMP%`. Options: `-Plan` (only show the plan), `-NoShortcuts`, `-Folder D:\Northstar` (another place than `C:\Northstar`), `-Skip clip,code` (leave parts out). For phone and laptop access, install Tailscale and sign in before running it.
+### The install line
+In PowerShell, in a normal window (Windows key, type PowerShell, Enter):
+```powershell
+irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex
+```
+With options, for the script (`-Version`) or for the installer (all the others):
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1))) -Folder D:\Northstar -With clip
+```
+- **What it does:** it downloads this repo (about 3 MB) into `%LOCALAPPDATA%\Northstar\Setup`, checks it and starts `Install.cmd` from there. It needs no Git and changes no Windows setting. `Uninstall.cmd` is in that folder too, and removes the folder with the rest.
+- **Which version:** the newest [release](https://github.com/TheNeuroDev/Northstar-Studio/releases), or `main` as long as there is none. `-Version v0.1.0` takes that one.
+- **What the check is worth:** every file is compared with the list GitHub keeps for that exact version, so a broken, mixed-up or changed download is thrown away before anything runs. The list comes from GitHub as well, so the check can't help if this repo or GitHub itself were taken over. Then the line would bring what the attacker put there. Nothing is signed.
+- **Northstar is already here:** it is updated in the folder it is in. Its program files are replaced. `config`, `secrets`, models, chats, creations and Code projects stay. A job that is running stops, because Northstar restarts.
+- **Going back:** the same line with `-Version` and the release you had before. Your files stay here as well. (Deployed with `scripts\deploy.ps1`? Then `scripts\rollback.ps1` still does it.)
+- **No warning about the file:** Windows puts a "downloaded from the internet" mark on what a browser saves, and warns about programs with that mark. Files that PowerShell fetches don't get it. Smart App Control, when it is on, also checks programs without the mark, so it can still block an engine that nobody signed.
+- **Your own copy of the repo** (to change the code): run `Install.cmd` in it. It does the same from there.
+
+### What Windows asks
+- **"Do you want to allow this app to make changes to your device?":** once. The installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**. After **No** it says so and nothing is installed; only the download stays in its folder.
+- **An account without administrator rights** is asked for an administrator's password. Northstar is still installed for the account that pasted the line: it runs as that account, and the shortcuts are on its Desktop. The plan's first lines name both. It then starts when that account signs in, not with the computer, because Windows lets nobody set up the other kind for someone else.
+- There are no other questions. Options: `-Plan` (only show what it would do), `-NoShortcuts` (otherwise a Northstar shortcut goes on your Desktop and in the Start menu), `-Folder D:\Northstar` (another place than `C:\Northstar`), `-With clip,code` (install these too, without ticking them on the page).
+
+### What is downloaded
+The install itself downloads only Northstar's own files (about 3 MB). Every feature has a tick in setup's *Your computer* step (later: Manage > **Add or remove features**) that says what it downloads; Chat's is on at first. **Next** starts the ticked ones, and nothing of them is fetched before. Close setup earlier and nothing was downloaded: it opens there again. Models come on top: you pick those yourself. Measured on 2026-12-31, each part alone:
+
+| Part | Download | On the disk | The largest files in it |
+| --- | --- | --- | --- |
+| Chat (llama.cpp) | 0.8 GB | 1.5 GB | the engine 0.39 GB, NVIDIA's CUDA files 0.39 GB |
+| Image and video (stable-diffusion.cpp) | 1.0 GB | 1.3 GB | NVIDIA's CUDA files 0.56 GB, the engine 0.41 GB |
+| Voice (Chatterbox, and Talk's speech server) | 3.7 GB | 6.7 GB | PyTorch 2.6 GB, speech to text 0.49 GB, the Kokoro voice 0.35 GB |
+| Music (ACE-Step) | 4.2 GB | 7.0 GB | PyTorch 3.2 GB, FFmpeg 0.12 GB |
+| Clip (autoclip) | 3.4 GB | 4.8 GB | Whisper 1.6 GB, NVIDIA's cuDNN 0.70 GB and cuBLAS 0.55 GB |
+| 3D CAD (CadQuery) | 0.35 GB | 1.2 GB | VTK 0.08 GB |
+| Code (OpenCode) | 0.17 GB | 0.3 GB | OpenCode 0.14 GB |
+
+PyTorch is large because it brings NVIDIA's libraries for the graphics card with it. Voice and Music each need another version of it. While Voice or Music is installed it needs about twice its room for a few minutes.
+
+### While something is installed
+- **You can use the page.** The strip with the star says what is being downloaded and how far it is. Setup's *Your computer* step lists every part: **Leave out** what still waits.
+- **Using something that isn't there yet** (a chat message, a picture) waits and starts by itself when its engine is in, as long as the page stays open. Models can be picked and downloaded meanwhile.
+- **Closing the terminal or the page, or restarting the computer** stops nothing for good: it goes on by itself, and a download goes on where it stopped. One exception: for an account without administrator rights, Code's part doesn't go on after a restart.
+- **Code needs an administrator** (it makes a Windows account for its agent). On an administrator's own Northstar a tick is enough. Otherwise tick it and paste the line again: it does what you ticked. The page says which of the two it is.
+- **Something failed** (no internet, a full drive)? The part says why, with **Try again**.
 
 ### Step 0. Ask the user first
 1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)
@@ -85,7 +124,7 @@ Register-ScheduledTask 'Northstar Gateway' -Action $a -Trigger (New-ScheduledTas
 Start-ScheduledTask 'Northstar Gateway'
 ```
 (The task starts as admin only because the gateway can't listen on its port without the reservation the next command makes; the restart/battery settings are the same ones this repo's other tasks use.)
-Then take its admin rights away (admin PowerShell, once; `Install.cmd` does this as its last step): `C:\Northstar\Engine\tools\setup-no-admin.ps1`. It gives your account only the two things the gateway used admin for (its port and Code's house rules folder), sets the task to normal rights and restarts it, so restarts and deploys need no admin prompt. Windows can give the gateway administrator rights all the same; the script asks it and says so ([SECURITY.md](SECURITY.md), Gateway rights). Run it after `tools\setup-agent-user.ps1` (or add `-WithAgent`), so your account may start the agent's tasks too: without the agent user, Code's agent runs as you and can change Northstar's own files. `-Undo` (or `Install.cmd -GatewayAsAdmin`) goes back to admin. Without admin, Manage > Uninstall Northstar can't remove Northstar from the page (use `Uninstall.cmd`), and Code's "administrator rights" switch gives the agent none.
+Then take its admin rights away (admin PowerShell, once; `Install.cmd` does this when it starts the gateway): `C:\Northstar\Engine\tools\setup-no-admin.ps1`. It gives your account only the two things the gateway used admin for (its port and Code's house rules folder), sets the task to normal rights and restarts it, so restarts and deploys need no admin prompt. Windows can give the gateway administrator rights all the same; the script asks it and says so ([SECURITY.md](SECURITY.md), Gateway rights). Run it after `tools\setup-agent-user.ps1` (or add `-WithAgent`), so your account may start the agent's tasks too: without the agent user, Code's agent runs as you and can change Northstar's own files. `-Undo` (or `Install.cmd -GatewayAsAdmin`) goes back to admin. Without admin, Manage > Uninstall Northstar can't remove Northstar from the page (use `Uninstall.cmd`), and Code's "administrator rights" switch gives the agent none.
 Check: `Get-NetTCPConnection -LocalPort 1240 -State Listen` returns a row, `Invoke-RestMethod http://127.0.0.1:1240/gw/status` returns JSON, and **`http://127.0.0.1:1240/` opens Northstar in a browser on this PC**. If not, read `C:\Northstar\Engine\logs\gateway.log`. For a single-PC user, the core install is now done.
 
 With no model configured yet, the page opens the **welcome screen**: name and color, what is installed, a model suggested for this PC (it downloads and is switched to by itself), everyday settings. So step 5's Chat/Code part can also be done there, by the user. It can be skipped, and opened again from Manage > Run setup again.

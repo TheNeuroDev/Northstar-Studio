@@ -9,7 +9,10 @@ use std::{collections::BTreeMap, io::{Read, Write}, path::{Path, PathBuf}, proce
 
 #[path = "../src/engines/made_up.rs"]
 mod made_up;
+mod open;
 use made_up::{Root, root};
+#[allow(unused_imports)]
+use open::seal;
 
 struct Pc { r: Root, home: PathBuf, door: Child, port: u16 }
 impl Drop for Pc { fn drop(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); } }
@@ -203,7 +206,7 @@ async fn talk(a: &mut Pc) {
     a.post("/gw/memory/delete", json!({ "ids": [id] })).await;
     a.post("/gw/delete", json!({ "ids": ["j_3-0"] })).await;
     a.kill();
-    let db = rusqlite::Connection::open(a.home.join("Copy/northstar.db")).unwrap();
+    let db = open::open(&a.home.join("Copy"));
     let (c, m): (i64, i64) = db.query_row("SELECT c.n, m.n FROM chats c JOIN messages m ON m.chat = c.n AND m.id = 'u1' WHERE c.id = 'c_chat0003'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     for (id, up) in [("b1", m), ("b2", 0)] {
         let up = if up == 0 { db.last_insert_rowid() } else { up };
@@ -276,10 +279,10 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
     let second = l.as_array().unwrap().iter().find(|c| c["title"] == "About 2 \u{1f469}\u{200d}\u{1f467} (from another PC)").unwrap()["id"].as_str().unwrap().to_string();
     assert_eq!(b.get(&format!("/gw/chats/{second}")).await["messages"], chat("x", 2)["messages"]);
     assert_eq!(b.get("/gw/chats/c_chat0003").await, chat("c_chat0003", 3));
-    let db = rusqlite::Connection::open_with_flags(b.home.join("Copy/northstar.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let db = open::open(&b.home.join("Copy"));
     assert_eq!(db.query_row("SELECT group_concat(m.id || '<' || coalesce(p.id, ''), ' ') FROM messages m LEFT JOIN messages p ON p.n = m.parent WHERE m.chat = (SELECT n FROM chats WHERE id = 'c_chat0003') ORDER BY m.n", [], |r| r.get::<_, String>(0)).unwrap().split(' ').collect::<std::collections::BTreeSet<_>>(), ["u1<", "a1<u1", "b1<u1", "b2<b1"].into(), "the branches");
     drop(db);
-    assert_eq!(files(&b.home.join("Copy/backups")).len(), 2, "a copy of before, beside the one of the day");
+    assert_eq!(files(&b.home.join("Copy/backups")).iter().filter(|f| f.0.ends_with(".db")).count(), 2, "a copy of before, beside the one of the day");
     b.tidy();
     // The same again, twice, also after a restart: nothing changes, not even the copies.
     let mut b = b;
@@ -287,7 +290,7 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
         let j = b.import(&p, None).await;
         for k in ["chats", "memory", "settings", "voices", "gallery", "code", "models"] { let n = numbers(&j, k); assert_eq!((n[1], n[4]), (0, 0), "{k}, once more: {j}"); }
         assert_eq!(b.state().await, after);
-        assert_eq!(files(&b.home.join("Copy/backups")).len(), 2);
+        assert_eq!(files(&b.home.join("Copy/backups")).iter().filter(|f| f.0.ends_with(".db")).count(), 2);
         if i == 0 { b.again(&[]); assert_eq!(b.job().await, Value::Null); }
     }
     // And back to A: only what B had of its own is new there.
