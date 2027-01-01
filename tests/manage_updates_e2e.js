@@ -12,7 +12,7 @@ const PARTS = {
       const u = G.m.updates, dot = p.locator('#sections [data-go="manage"] .news'); ok('no dot while nothing is known', !(await dot.count()));
       await opened(p); ok('Updates stands after Storage, with everything that Northstar uses', await p.locator('#mg-updates h2').innerText() === 'Updates' && await p.locator('#mg-updates .upd').count() === 5);
       ok('opening it looks for nothing', !G.did.some(([k]) => /updates/.test(k)) && u.v.checked === null); ok('a version that can\'t be told says so', /Version unknown/.test(await row(p, 'Voice').innerText()));
-      u.slow = true; await look(p).click(); await until('it says that it looks', async () => await look(p).innerText() === 'Looking'); ok('and can\'t be pressed twice', await look(p).isDisabled()); u.found();
+      u.slow = true; await look(p).click(); await until('it says that it looks', async () => await look(p).innerText() === 'Looking'); ok('and can\'t be pressed twice', await look(p).isDisabled()); await until('the computer has heard it', () => u.checking); u.found();
       await until('what is there', () => row(p, 'Chat').locator('.upd-offer').count()); const chat = await row(p, 'Chat').innerText();
       ok('both labels, in words', /200[^]*Tested with Northstar/.test(chat) && /230[^]*New, not tested on Northstar yet/.test(chat) && /795 MB/.test(chat), chat); ok('Northstar itself is on top', /^Northstar/.test(await p.locator('#mg-updates .upd').first().innerText()));
       ok('one that is held back has a reason and no button', /leave out something/.test(await row(p, 'Image and video').innerText()) && !(await row(p, 'Image and video').locator('.upd-offer').count()));
