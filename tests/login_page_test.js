@@ -66,7 +66,7 @@ const type = async (p, t) => { p.els.password.value = t; await p.els.form.onsubm
 
   // sign-in.js, in the head of every page.
   const page = (o = {}) => {
-    const went = [], sent = [], on = {}, root = { style: {}, hasAttribute: () => !!o.on }, answers = { code: 200, state: { on: true, in: true }, here: [200, { on: true, after: 5 }], ...o };
+    const went = [], sent = [], on = {}, root = { style: {}, hasAttribute: () => !!o.on, getAttribute: () => o.on === true ? '' : o.on }, answers = { code: 200, state: { on: true, in: true }, here: [200, { on: true, after: 5 }], ...o };
     const hear = (k, f) => (on[k] = on[k] || []).push(f), r = (code, v) => ({ status: code, headers: { get: k => k === 'x-northstar-login' && code === 401 ? '1' : null }, json: async () => v });
     const w = { encodeURIComponent, Promise, Date: o.Date || Date, caches: { delete: async k => { sent.push('forget ' + k); } }, document: { documentElement: root, hidden: false, addEventListener: hear }, addEventListener: hear,
       EventSource: class { constructor(u) { this.u = u; w.news = this; this.l = {}; } addEventListener(k, f) { this.l[k] = f; } },
@@ -83,6 +83,7 @@ const type = async (p, t) => { p.els.password.value = t; await p.els.form.onsubm
   q = page({ on: true, Date: Clock }); await tick(); ok('back after a moment: nothing happens', await away(q, 5000) !== 'hidden' && !q.sent.includes('/api/v1/login')); ok('back after two minutes: it shows nothing until it was asked', await away(q, 120000) === 'hidden' && q.root.style.visibility === '' && !q.went.length);
   q.answers.state = { on: true, in: false }; await away(q, 120000); ok('signed out meanwhile: the sign-in page', q.went.join() === LED); q = page({ on: true, Date: Clock }); await tick(); q.answers.away = true; await away(q, 360000); ok('longer than it may rest: also when the computer doesn\'t answer', q.went.join() === LED);
   q = page({ on: true, Date: Clock }); await tick(); q.answers.state = { on: true, in: false }; q.fire('pageshow', { persisted: true }); ok('out of the browser\'s memory: hidden first', q.root.style.visibility === 'hidden'); await tick(); ok('then asked', q.went.join() === LED);
+  q = page({ on: 'abc123' }); ok('a preview gets this device\'s word', q.w.NorthstarSignIn.raw() === 'abc123/' && page().w.NorthstarSignIn.raw() === '');
   q = page(); q.w.NorthstarSignIn(true, 5); await tick(); ok('turned on in this page: it counts from now on', count(q) === 1);
   // sw.js: a page that the program marks (the sign-in is on) is kept nowhere, and what was kept before is gone.
   const worker = pages => {

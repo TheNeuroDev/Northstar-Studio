@@ -86,7 +86,8 @@ pub struct Login {
 pub struct At<'a> { pub who: &'a Caller, from: String, pub host: String, pub origin: String, pub agent: String, cookies: Vec<(String, String)>, pub own: bool, pub data: Option<&'a Arc<Data>>, pub places: Option<Places> }
 /// What the check found, for the answer: what ends it when the sign-in does.
 #[derive(Default)]
-pub struct Seat { end: Option<CancellationToken>, on: bool }
+pub struct Seat { end: Option<CancellationToken>, on: bool, /// The address that is meant, when it came with a device's word in it.
+    pub path: Option<String> }
 
 /// A cookie counts only for the kind of caller that got it, and on the tailnet only for that account.
 fn who_key(w: &Caller) -> String { if let Caller::Tailnet { login } = w { format!("tailnet {login}") } else { w.word().into() } }
@@ -108,6 +109,8 @@ fn strip(h: &mut HeaderMap) {
     if let Ok(v) = HeaderValue::from_str(&kept.join("; ")) && !kept.is_empty() { h.insert(header::COOKIE, v); }
 }
 fn cookie(value: &str, https: bool, age: i64) -> String { format!("{}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{}", if https { SAFE_COOKIE } else { COOKIE }, if https { "; Secure" } else { "" }) }
+const RAW: &str = "/gw/code/raw/";
+fn raw_word(hash: &str) -> String { crate::sha256_hex(format!("preview {hash}").as_bytes()).chars().take(32).collect() }
 fn random<const N: usize>() -> Result<[u8; N], No> { let mut b = [0u8; N]; getrandom::fill(&mut b).map_err(|e| broke(e.to_string()))?; Ok(b) }
 pub fn put(v: &mut Value, k: &str, x: impl Into<Value>) { if let Some(o) = v.as_object_mut() { o.insert(k.into(), x.into()); } }
 fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
@@ -171,6 +174,7 @@ impl Login {
     /// May this go on? `Err`: what it gets instead.
     pub async fn gate(self: &Arc<Self>, settings: &Settings, who: &Caller, rules: &access::Rules, m: &Method, path: &str, h: &mut HeaderMap) -> Result<Seat, Response<Body>> {
         if self.no_person(who, rules, m, path, h) { strip(h); return Ok(Seat { on: true, ..Seat::default() }); }
+        if let Some(s) = self.preview(who, m, path) { strip(h); return Ok(s); } // first: the page's own frame has the cookie as well, and the word has to go
         let brought = cookies(h);
         if let Some(s) = self.seat(who, &brought) { strip(h); return Ok(s); }
         Err(page::instead(settings, m, path, h, !brought.is_empty()).await)
@@ -201,8 +205,19 @@ impl Login {
         let s = self.state();
         let idle = s.idle();
         let d = s.devices.iter().find(|d| d.who == who && d.counts(t, idle) && brought.iter().any(|(_, h)| *h == d.hash))?;
-        Some(Seat { end: Some(d.end.clone()), on: true })
+        Some(Seat { end: Some(d.end.clone()), on: true, path: None })
     }
+    /// A page in Code's preview runs in a sandbox, so what it loads comes without the cookie. The page puts this word of its device into the
+    /// address instead, and it opens files of Code's projects, as long as that device is signed in: /gw/code/raw/<word>/<project>/...
+    fn preview(&self, who: &Caller, m: &Method, path: &str) -> Option<Seat> {
+        let (word, rest) = path.strip_prefix(RAW)?.split_once('/').filter(|(w, _)| w.len() == 32 && matches!(*m, Method::GET | Method::HEAD))?;
+        let (who, t, s) = (who_key(who), now(), self.state());
+        let d = s.devices.iter().find(|d| d.who == who && d.counts(t, s.idle()) && password::same(raw_word(&d.hash).as_bytes(), word.as_bytes()))?;
+        Some(Seat { end: Some(d.end.clone()), on: true, path: Some(format!("{RAW}{rest}")) })
+    }
+    /// That word, for the page of this browser (page.rs, and the answer to "here").
+    pub fn raw_of(&self, h: &HeaderMap) -> String { let c = cookies(h); self.raw(&c) }
+    fn raw(&self, brought: &[(String, String)]) -> String { self.state().devices.iter().find(|d| brought.iter().any(|(_, h)| *h == d.hash)).map(|d| raw_word(&d.hash)).unwrap_or_default() }
     /// Somebody touched this device (sign-in.js says so): the time without use begins anew. What a page asks by itself doesn't count.
     async fn used(self: &Arc<Self>, who: &Caller, brought: &[(String, String)]) -> bool {
         let (who, t) = (who_key(who), now());
@@ -234,7 +249,7 @@ impl Login {
     }
 
     /// While it is off: what ends /api/v1/live, the one answer that never ends by itself, when it is turned on.
-    pub fn unseated(&self) -> Seat { Seat { end: self.before.lock().ok().map(|b| b.clone()), on: false } }
+    pub fn unseated(&self) -> Seat { Seat { end: self.before.lock().ok().map(|b| b.clone()), ..Seat::default() } }
 
     /* ---------------- keeping it ---------------- */
     async fn beside<T: Send + 'static>(self: &Arc<Self>, f: impl FnOnce(&Arc<Login>) -> T + Send + 'static) -> Result<T, No> { let l = self.clone(); tokio::task::spawn_blocking(move || f(&l)).await.map_err(|e| broke(e.to_string())) }
@@ -383,7 +398,7 @@ impl Login {
     fn is_in(&self, at: &At) -> bool { let (who, t) = (who_key(at.who), now()); let s = self.state(); let idle = s.idle(); s.devices.iter().any(|d| d.who == who && d.counts(t, idle) && at.cookies.iter().any(|(_, h)| *h == d.hash)) }
     async fn public(self: &Arc<Self>, at: &At<'_>, post: bool, path: &str, b: &Value) -> Result<Said, No> {
         if !post { if self.state().broken { let _ = self.beside(|l| l.look()).await; } let mut v = self.looks(at, false); put(&mut v, "wait", (self.left(&whose(at)) + 999) / 1000); return if path.is_empty() || path == "state" { Ok(v.into()) } else { Err(no(404, "not found")) }; }
-        if path == "here" { return if !self.on() { Ok(json!({ "on": false }).into()) } else if self.used(at.who, &at.cookies).await { Ok(json!({ "on": true, "after": self.state().idle() / MINUTE }).into()) } else { Err(No { code: 401, say: FIRST.into(), more: Value::Null }) }; }
+        if path == "here" { return if !self.on() { Ok(json!({ "on": false }).into()) } else if self.used(at.who, &at.cookies).await { Ok(json!({ "on": true, "after": self.state().idle() / MINUTE, "raw": self.raw(&at.cookies) }).into()) } else { Err(No { code: 401, say: FIRST.into(), more: Value::Null }) }; }
         if path == "out" { let n = self.sign_out(|d| at.cookies.iter().any(|(_, h)| *h == d.hash)).await?; return Ok(Said { value: json!({ "ok": true, "out": n }), cookie: Some(cookie("", at.https(), 0)), forget: true }); }
         if !self.on() { return Err(no(409, "The sign-in is off. Open Northstar.")); }
         match path {

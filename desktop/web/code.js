@@ -614,7 +614,7 @@ const Code = (() => {
     text: ['txt', 'log', 'csv', 'tsv', 'json', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'css', 'py', 'ps1', 'sh', 'bat', 'c', 'h', 'cpp', 'cs', 'java', 'go', 'rs', 'rb', 'php', 'sql', 'xml', 'yml', 'yaml', 'toml', 'ini', 'env', 'gitignore']
   };
   const kindOf = p => { const e = ext(p) || p.split('/').pop().toLowerCase(); for (const k in KINDS) if (KINDS[k].includes(e)) return k; return null; };
-  const rawUrl = (proj, p, dl) => `/gw/code/raw/${encodeURIComponent(proj)}/${p.split('/').map(encodeURIComponent).join('/')}${dl ? '?download=1' : ''}`;
+  const rawUrl = (proj, p, dl) => `/gw/code/raw/${window.NorthstarSignIn ? NorthstarSignIn.raw() : ''}${encodeURIComponent(proj)}/${p.split('/').map(encodeURIComponent).join('/')}${dl ? '?download=1' : ''}`;
   const zipUrl = names => '/gw/code/zip?projects=' + encodeURIComponent(names.join('|'));
   const ago = ms => { const s = (Date.now() - ms) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : fmtDate(ms); };
 

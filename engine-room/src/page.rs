@@ -87,6 +87,8 @@ pub fn choose(door: &Door, body: &[u8]) -> Response<Body> {
     if frame_word(door) == "old" { return files::problem(409, "The new look is switched off on this computer.") }
     files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::SET_COOKIE, &format!("{CHOICE}={to}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly"))], "{\"ok\":true}")
 }
+/// Between the sign-in and here only: the word for this device's previews (login\mod.rs).
+pub const RAW_WORD: &str = "x-northstar-raw";
 /// What a page of Northstar may load and run: its own files, and the scripts that stand in it as it goes out. Each of those is named by what
 /// it says (its hash), not by a word that is new each time: the page is kept by the browser and by sw.js, and its rule has to fit it then
 /// too. So a name or a sentence that slips into the page as HTML runs nothing. tests\csp.js reads this line: the page tests have it as well.
@@ -142,7 +144,7 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
     if word != "old" { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-frame=\"{word}\""), 1); }
     if word != "old" && crate::manage::on(door) { out = out.replacen("<html lang=\"en\"", "<html lang=\"en\" data-manage=\"new\"", 1); } // both pages: the one inside leaves Manage to the frame
     let locked = door.login.on();
-    if locked { out = out.replacen("<html lang=\"en\"", "<html lang=\"en\" data-login", 1); } // sign-in.js
+    if locked { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-login=\"{}\"", h.get(RAW_WORD).and_then(|v| v.to_str().ok()).unwrap_or_default()), 1); } // sign-in.js. Letters and digits only
     if let Some(ui) = look(door).await {
         out = out.replacen("<script src=\"/gw/ui.js\"></script>", &format!("<script>window.NORTHSTAR_UI = {};</script>", ui.to_string().replace('<', "\\u003c")), 1); // no "</script>" from a model's name
         let accent = ui.pointer("/brand/accent").and_then(Value::as_str).unwrap_or_default();

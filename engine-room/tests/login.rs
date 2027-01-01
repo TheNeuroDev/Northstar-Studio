@@ -57,7 +57,7 @@ async fn room() -> Room {
     m
 }
 /// Who asks: at the computer under this name, or a device on the tailnet with this account and address.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Who { Here(&'static str), Far(&'static str, &'static str) }
 use Who::{Far, Here};
 const DESK: Who = Here("localhost");
@@ -165,7 +165,7 @@ async fn without_a_sign_in_no_address_says_anything() {
     for p in ["/gw/status", "/gw/anything", "/gw/file/2026-12/a.png", "/api/v1/version", "/api/v1/manage/login"] { assert_eq!(m.get(DESK, p, &format!("a=1; {cookie}; b=2")).await.code, 200, "{p}"); }
     assert!(m.heard.lock().unwrap().iter().all(|h| !h.contains("northstar-login")) && m.heard.lock().unwrap().iter().any(|h| h == "GET /gw/anything [a=1; b=2]"));
     let p = m.get(DESK, "/", &cookie).await;
-    assert!(p.code == 200 && p.text.contains("<html lang=\"en\" data-login") && p.of("cache-control") == "no-store" && p.of("etag").is_empty());
+    assert!(p.code == 200 && p.text.contains("<html lang=\"en\" data-login=\"") && p.of("cache-control") == "no-store" && p.of("etag").is_empty());
     assert_eq!(m.get(DESK, "/gw/anything", &cookie).await.of("cache-control"), "no-store", "what says nothing about it is kept nowhere");
 }
 
@@ -303,6 +303,29 @@ async fn passkeys_here_and_on_the_phone() {
     // Removed: who came in with it is out, this browser stays.
     let a = m.post(DESK, "/api/v1/manage/login/remove", &c, json!({ "id": id, "proof": proof })).await;
     assert!(a.code == 200 && m.get(DESK, "/gw/status", &with_key).await.code == 401 && m.get(DESK, "/gw/status", &c).await.code == 200, "{}", a.text);
+}
+
+/// What a page in Code's preview loads comes without the cookie, from "another site": the word of the device that shows it opens it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preview_loads_its_own_files() {
+    let m = room().await;
+    let c = m.signed(DESK).await;
+    let page = m.get(DESK, "/", &c).await.text;
+    let word = page.split("data-login=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    assert!(word.len() == 32 && m.post(DESK, "/api/v1/login/here", &c, json!({})).await.v()["raw"] == word && !c.contains(&word));
+    let (head, raw) = ([("sec-fetch-site", "cross-site"), ("sec-fetch-mode", "no-cors"), ("sec-fetch-dest", "script")], "/gw/code/raw");
+    m.heard.lock().unwrap().clear();
+    assert_eq!(m.with(DESK, "GET", &format!("{raw}/{word}/My%20App/app.js?t=1"), &head, Value::Null).await.code, 200);
+    assert_eq!(*m.heard.lock().unwrap(), ["GET /gw/code/raw/My%20App/app.js []"], "the gateway knows no word");
+    m.heard.lock().unwrap().clear();
+    assert_eq!(m.get(DESK, &format!("{raw}/{word}/My%20App/index.html"), &c).await.code, 200);
+    assert_eq!(*m.heard.lock().unwrap(), ["GET /gw/code/raw/My%20App/index.html []"], "the same with the cookie");
+    let bad = format!("{raw}/{}/My%20App/app.js", "0".repeat(32));
+    for (w, p) in [(DESK, bad.as_str()), (DESK, "/gw/code/raw/My%20App/app.js"), (PHONE, &format!("{raw}/{word}/My%20App/app.js"))] { if AFAR || w == DESK { assert_eq!(m.with(w, "GET", p, &head, Value::Null).await.code, 401, "{p}"); } }
+    assert_eq!(m.post(DESK, &format!("{raw}/{word}/x"), "", json!({})).await.code, 401);
+    assert_eq!(m.with(DESK, "GET", &format!("{raw}/{word}/../../chats"), &head, Value::Null).await.code, 400);
+    m.post(DESK, "/api/v1/login/out", &c, json!({})).await;
+    assert_eq!(m.with(DESK, "GET", &format!("{raw}/{word}/My%20App/app.js"), &head, Value::Null).await.code, 401, "signed out: nor the preview");
 }
 
 /// Programs that need no sign-in, and how far each gets.

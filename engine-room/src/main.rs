@@ -144,7 +144,19 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
     // The sign-in, when it is on: behind the rules above, before everything below.
     if door.copy && login::is_on(&door.settings.root) { return files::problem(423, login::NO_COPY); } // turned on meanwhile
     if login::mine(&path) { return login::serve(door, &who, &rules, req).await; }
-    if door.login.on() { match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(s) => *seat = s, Err(r) => { hear_out(req.into_body()).await; return r } } } else if path == "/api/v1/live" { *seat = door.login.unseated(); }
+    let mut path = path;
+    if door.login.on() {
+        // With the cookie: the page's word is worked out from it, before it is cut out of the request.
+        let raw = if matches!(path.as_str(), "/" | "/index.html") { door.login.raw_of(req.headers()) } else { String::new() };
+        match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(s) => *seat = s, Err(r) => { hear_out(req.into_body()).await; return r } }
+        if let Ok(v) = HeaderValue::from_str(&raw) { req.headers_mut().insert(page::RAW_WORD, v); }
+        if let Some(p) = seat.path.take() {
+            let to = match req.uri().query() { Some(q) => format!("{p}?{q}"), None => p.clone() };
+            let Ok(u) = to.parse() else { return files::problem(400, "not an address") };
+            *req.uri_mut() = u;
+            path = p;
+        }
+    } else if path == "/api/v1/live" { *seat = door.login.unseated(); }
     if let Caller::Tailnet { .. } = who { manage::remote::came(door, req.headers()); }
     if door.data.is_none() && door.wanted && door.login.on() && data::routes::named(&path) {
         hear_out(req.into_body()).await;

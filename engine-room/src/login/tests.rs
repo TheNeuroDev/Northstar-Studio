@@ -48,7 +48,7 @@ async fn it_locks_by_itself_when_you_say_so() {
     // One is used and one is not: each device counts for itself. Its streams end without anybody asking anything.
     let end = l.seat(&me, &from(&me, DESK, &b).cookies).unwrap().end.unwrap();
     for c in [&a, &b] { later(&l, &hash(c), 10 * MINUTE, 0); }
-    assert_eq!(said(l.public(&from(&me, DESK, &a), true, "here", &json!({})).await).value, json!({ "on": true, "after": 15 }));
+    assert_eq!(said(l.public(&from(&me, DESK, &a), true, "here", &json!({})).await).value["after"], 15);
     for c in [&a, &b] { later(&l, &hash(c), 6 * MINUTE, 0); }
     assert!(is_in(&l, &me, &a) && !is_in(&l, &me, &b) && !end.is_cancelled());
     assert_eq!(code(l.public(&from(&me, DESK, &b), true, "here", &json!({})).await), 401, "too late to say so");

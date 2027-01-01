@@ -9,7 +9,7 @@
 'use strict';
 (() => {
   const ask = window.fetch.bind(window), root = document.documentElement, top = window.top, HERE = 20000;
-  let gone = false, on = root.hasAttribute('data-login'), after = 0, told = 0, left = 0;
+  let gone = false, on = root.hasAttribute('data-login'), after = 0, told = 0, left = 0, raw = root.getAttribute('data-login') || '';
   const cover = is => { for (const d of [root, top.document.documentElement]) d.style.visibility = is ? 'hidden' : ''; };
   function out() {
     if (gone) return; gone = true; cover(true); try { caches.delete('northstar-page').catch(() => {}); } catch {}
@@ -21,7 +21,7 @@
 
   function here() {
     if (!on || gone || document.hidden || Date.now() - told < HERE) return; told = Date.now();
-    ask('/api/v1/login/here', { method: 'POST', cache: 'no-store' }).then(async r => { if (first(r)) return out(); const s = await r.json(); on = s.on; after = s.after || 0; }).catch(() => {});
+    ask('/api/v1/login/here', { method: 'POST', cache: 'no-store' }).then(async r => { if (first(r)) return out(); const s = await r.json(); on = s.on; after = s.after || 0; raw = s.raw || ''; }).catch(() => {});
   }
   for (const k of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(k, e => { if (e.isTrusted) here(); }, { capture: true, passive: true });
   // away: for how long nobody saw it, in milliseconds.
@@ -35,6 +35,8 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 60000) look(Date.now() - left); });
   }
   // Manage > Sign-in says so when it was turned on or off in this very page.
-  window.NorthstarSignIn = (is, minutes) => { on = is; after = minutes; told = 0; here(); };
+  window.NorthstarSignIn = (is, minutes) => { on = is; after = minutes; raw = is ? raw : ''; told = 0; here(); };
+  // A page in Code's preview has no cookie for what it loads: its address has this device's word in it (code.js, rawUrl).
+  window.NorthstarSignIn.raw = () => raw && raw + '/';
   here();
 })();
