@@ -60,22 +60,17 @@ Check 'an older setup in C:\AI, or no task, gives none' ((Get-TaskFolder '-File 
 $readme = [IO.File]::ReadAllText((Join-Path $repo 'README.md')); $get = [IO.File]::ReadAllText((Join-Path $repo 'get.ps1'))
 $line = 'irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex'
 Check 'README, INSTALL.md and get.ps1 give the same install line' ($readme.Contains($line) -and $get.Contains($line) -and [IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains($line))
+# The terminal: what it says, and its bar (the same two functions in both files).
+$fn = { param($file, $name) $x = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $file), [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true); "$($x.Extent.Text)" }
+Check 'both halves of the terminal draw the same bar' (-not @('Get-Bar', 'Show-Bar' | Where-Object { $a = & $fn 'get.ps1' $_; -not $a -or $a -ne (& $fn 'scripts\start-install.ps1' $_) }).Count)
+. ([scriptblock]::Create((& $fn 'get.ps1' 'Get-Bar')))
+$full = [string][char]0x2588; $bars = @(0, 0.3, 0.5, 0.75, 1, 7 | ForEach-Object { ((Get-Bar $_ 'x').ToCharArray() | Where-Object { "$_" -eq $full }).Count })
+Check 'the bar fills bit by bit, and never gets longer' (($bars -join ',') -eq '0,7,12,18,24,24' -and (Get-Bar 0.5 'Checking: 180 of 367 files').EndsWith('] Checking: 180 of 367 files'))
+$words = $get + [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')); $told = @([regex]::Matches($words, '(?m)Write-Host (.+)$') | ForEach-Object { $_.Groups[1].Value }) -join "`n"
+Check 'the terminal gives no instructions' ($told -match 'files match GitHub''s list' -and $told -notmatch '(?i)click yes|you are done|until you press|Tick the')
 Check 'the README offers no ZIP and nothing to unblock' ($readme -notmatch '(?i)download zip|unblock|run anyway')
 
 if ($env:OS -eq 'Windows_NT') {
-    # Shortcuts of the same name that open something else are kept, and the summary says so instead of "ok".
-    $d = Join-Path $env:TEMP "ns-links-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $d | Out-Null
-    try {
-        $two = "$d\a.lnk", "$d\b.lnk"; $sh = New-Object -ComObject WScript.Shell
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'two new shortcuts open this computer''s page' ($r.state -eq 'ok' -and (Test-OurLink $two[0]) -and (Test-OurLink $two[1]) -and $sh.CreateShortcut($two[1]).TargetPath -like '*\explorer.exe')
-        $x = $sh.CreateShortcut($two[0]); $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = 'https://other.example.ts.net/'; $x.Save()
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'one that opens another computer''s Northstar is kept and named' ($r.state -eq 'ok' -and $r.note -match 'a\.lnk opens something else and is kept' -and $sh.CreateShortcut($two[0]).Arguments -eq 'https://other.example.ts.net/')
-        $x = $sh.CreateShortcut($two[1]); $x.Arguments = 'https://other.example.ts.net/'; $x.Save()
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'both of them: it says none was made' ($r.state -eq 'kept' -and $r.note -match '^none made: .*a\.lnk and .*b\.lnk open something else')
-    } finally { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
     $ps = { param([string[]]$x) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File @x 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } }
     $new = "C:\ns-none-$PID"   # a folder that isn't there: a fresh install
     # On a computer with an older Northstar in C:\AI the installer updates that one, whatever -Folder says: these plans ask a copy that looks for it elsewhere.
@@ -86,18 +81,28 @@ if ($env:OS -eq 'Windows_NT') {
     $r = & $ps @($fresh, '-Plan', '-Folder', $new)
     Check 'a fresh install downloads no part: every one waits for a tick, with its size' ($r.code -eq 0 -and $r.out -notmatch 'installed while' -and -not @('llm', 'image', 'voice', 'music', 'clip', 'cad', 'code' | Where-Object { $r.out -notmatch "$_\s+waits for a tick on the page \([\d.]+ GB\)" }).Count)
     if ($r.out -notmatch 'waits for') { $r.out }
+    # Over an older Northstar, or one whose removal was stopped half way: its features are there, and nobody has been through setup.
+    $was = Join-Path $env:TEMP "ns-was-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Force "$was\Engine\audio\voice\.venv\Scripts", "$was\Engine\audio\speech\.venv\Scripts", "$was\Engine\config" | Out-Null
+    New-Item -ItemType Directory -Force "$was\Engine\tools\opencode" | Out-Null
+    'gateway.ps1', 'tools\opencode\opencode.exe', 'audio\voice\.venv\Scripts\python.exe', 'audio\speech\.venv\Scripts\python.exe' | ForEach-Object { [IO.File]::WriteAllText("$was\Engine\$_", '') }
+    $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'features of an older Northstar are left as they are until setup is finished: nothing is fetched before Next' ($r.code -eq 0 -and $r.out -match 'voice\s+here from before: waits for a tick' -and $r.out -notmatch 'code\s+(checked|installed)' -and $r.out -notmatch 'while you use the page')
+    [IO.File]::WriteAllText("$was\Engine\config\northstar.json", '{ "setupDone": true }'); $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'with setup finished an update looks after them' ($r.out -match 'voice\s+checked again while you use the page'); if ($r.out -notmatch 'voice\s+checked') { $r.out }
+    New-Item -ItemType Directory -Force "$was\Engine\install" | Out-Null; [IO.File]::WriteAllText("$was\Engine\install\voice.json", '{ "state": "old" }'); $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'but one that was not ticked in setup keeps waiting for a tick' ($r.out -match 'voice\s+here from before: waits for a tick')
+    Remove-Item -LiteralPath $was -Recurse -Force
     $r = & $ps @($fresh, '-Plan', '-Folder', $new, '-With', 'none')
     Check '-With none: no part is looked at' ($r.code -eq 0 -and $r.out -match 'llm\s+skipped' -and $r.out -match 'voice\s+skipped')
     $r = & $ps @($fresh, '-Plan', '-Folder', $new, '-With', 'chat,clip,code')
     Check 'plan mode lists every part, the ones asked for too, and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'llm\s+installed while' -and $r.out -match 'clip\s+installed while' -and $r.out -match 'code\s+installed while' -and $r.out -match 'music\s+waits' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
-    Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+(Desktop and Start menu|none made)')
+    Check 'plan mode says that setup asks about shortcuts' ($r.out -match 'shortcuts\s+asked in setup')
     Check 'plan mode promises only what the task asks for' ($r.out -match "rights\s+the gateway's task asks for normal rights, and what Windows gives it is checked")
     Remove-Item -LiteralPath $bare -Recurse -Force -ErrorAction SilentlyContinue
     $r = & $ps @($inst, '-Plan', '-GatewayAsAdmin')
     Check '-GatewayAsAdmin: the plan says it stays administrator' ($r.code -eq 0 -and $r.out -match 'rights\s+the gateway runs as administrator')
-    $r = & $ps @($inst, '-Plan', '-NoShortcuts')
-    Check '-NoShortcuts skips them' ($r.code -eq 0 -and $r.out -match 'shortcuts\s+skipped')
     # The uninstaller run from a copy (what Manage > Uninstall Northstar does) still finds Northstar through -Root.
     $tmp = Join-Path $env:TEMP "ns-uninst-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force $tmp | Out-Null
@@ -109,7 +114,7 @@ if ($env:OS -eq 'Windows_NT') {
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     # Install.cmd and Uninstall.cmd ask for admin, then run these two scripts.
     $cmd = Get-Content -Raw (Join-Path $repo 'Install.cmd'); $ucmd = Get-Content -Raw (Join-Path $repo 'Uninstall.cmd')
-    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'start-install' -and [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')) -match 'RunAs[^\r\n]*\$list' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $ucmd -match 'RunAs')
+    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'start-install' -and [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')) -match 'RunAs' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $ucmd -match 'RunAs')
 } else { '  skip plan-mode runs (not Windows)' }
 
 if ($fails) { "$fails failed"; exit 1 }

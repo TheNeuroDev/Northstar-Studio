@@ -33,13 +33,18 @@ $env:NORTHSTAR_RELEASE_KEY = $null
 Check 'the key and the signed list are made' ($pub -and $other -and $pub -ne $other -and (Test-Path "$serve\release.json.sig")); "    $($said.Trim())"
 # What GitHub packs for a commit, and the list it keeps of the commit's files.
 git -C $repo archive --format=zip "--prefix=Northstar-Studio-$sha/" -o "$serve\source.zip" HEAD
-$tree = @(git -C $repo ls-tree -r HEAD | ForEach-Object { if ($_ -match '^\d+ blob ([0-9a-f]{40})\t(.+)$') { [ordered]@{ path = $Matches[2]; type = 'blob'; sha = $Matches[1] } } })
+$tree = @(git -C $repo ls-tree -r -l HEAD | ForEach-Object { if ($_ -match '^\d+ blob ([0-9a-f]{40})\s+(\d+)\t(.+)$') { [ordered]@{ path = $Matches[3]; type = 'blob'; sha = $Matches[1]; size = [long]$Matches[2] } } })
 [IO.File]::WriteAllText("$serve\tree.json", (ConvertTo-Json ([ordered]@{ sha = $sha; truncated = $false; tree = $tree }) -Depth 4 -Compress), $utf8)
 $assets = @('release.json', 'release.json.sig', 'northstar-windows-x64.exe' | ForEach-Object { [ordered]@{ name = $_; browser_download_url = "https://made-up.invalid/download/$tag/$_" } })
 [IO.File]::WriteAllText("$serve\release.api.json", (ConvertTo-Json ([ordered]@{ tag_name = $tag; assets = $assets }) -Depth 4 -Compress), $utf8)
 Check 'the made-up GitHub has the commit''s files' ($tree.Count -gt 300 -and (Get-Item "$serve\source.zip").Length -gt 500KB)
 # The line as it is in this commit, with the made-up key written where the owner's key goes.
-$line = [IO.File]::ReadAllText("$repo\get.ps1"); $keyed = $line.Replace("`$Signer = ''", "`$Signer = '$pub'")
+# The one download the line does not make with Invoke-WebRequest (it shows a bar while the commit arrives) is answered
+# from the made-up GitHub too.
+$real = [IO.File]::ReadAllText("$repo\get.ps1")
+$line = $real.Replace('[Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse()', '(New-Object MadeUpZip "$Fake\source.zip")')
+Check 'get.ps1 downloads the commit where this test can answer it' ($line -ne $real)
+$keyed = $line.Replace("`$Signer = ''", "`$Signer = '$pub'")
 Check 'get.ps1 has the place for the key, and it is empty' ($keyed -ne $line)
 [IO.File]::WriteAllText("$work\get.ps1", $keyed, $utf8); [IO.File]::WriteAllText("$work\get-no-key.ps1", $line, $utf8)
 
@@ -47,6 +52,7 @@ Check 'get.ps1 has the place for the key, and it is empty' ($keyed -ne $line)
 $github = @'
 $Fake = 'SERVE'; $Sha = 'COMMIT'; $Tag = 'TAG'
 Add-Type 'public class MadeUpHttp : System.Exception { public class R { public int StatusCode; } public R Response; public MadeUpHttp(int c) : base("made-up answer " + c) { Response = new R(); Response.StatusCode = c; } }'
+Add-Type 'public class MadeUpZip : System.IDisposable { string file; System.IO.Stream s; public MadeUpZip(string f) { file = f; } public System.IO.Stream GetResponseStream() { s = System.IO.File.OpenRead(file); return s; } public void Dispose() { if (s != null) s.Dispose(); } }'
 function Invoke-RestMethod { param([Parameter(Position = 0)][string]$Uri)
     if ($Uri -like "*/commits?sha=$Tag&*" -or $Uri -like "*/commits?sha=$Sha&*") { return , @([pscustomobject]@{ sha = $Sha }) }
     $f = ''

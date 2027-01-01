@@ -134,7 +134,7 @@ while ($true) {
         if (-not (Test-InstallPart $key)) { throw "Something is missing after its set-up. More in $Log" }
         if ($key -in 'voice', 'music', 'clip', 'cad') { Say-Install 'tidying up'; Clear-SetupCache }
         Set-InstallPart $key 'ok'; Write-Output "$key is in after $([int]((Get-Date) - $t).TotalSeconds) s"
-    } catch { Set-InstallPart $key 'failed' '' 0 0 $_.Exception.Message; Write-Output "$key FAILED after $([int]((Get-Date) - $t).TotalSeconds) s: $($_.Exception.Message) ($($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber))" }
+    } catch { Set-InstallPart $key 'failed' '' 0 0 "$($_.Exception.Message)$(if (Test-SmartAppControl) { ' Smart App Control is on in Windows and may have blocked it.' })"; Write-Output "$key FAILED after $([int]((Get-Date) - $t).TotalSeconds) s: $($_.Exception.Message) ($($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber))" }
 }
 try { Stop-Transcript | Out-Null } catch {}
 $lock.ReleaseMutex(); $lock.Dispose()
