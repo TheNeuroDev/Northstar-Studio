@@ -1,6 +1,6 @@
 //! One stream per page for everything that changes by itself (GET /api/v1/live). A browser keeps only a few connections to one address,
 //! so all subjects share it. Every message is the whole present state of its subject, never a difference: a page that was cut off, however
-//! often, is right again with the first messages after it is back.
+//! often, is right again with the first messages after it is back. The chat that the page has open comes on it too (chat\mod.rs).
 use crate::files;
 use axum::{body::{Body, Bytes}, http::{HeaderMap, Response, StatusCode, header}};
 use futures_core::Stream;
@@ -43,7 +43,8 @@ impl Live {
         l.sort_by_key(|(_, (n, _))| *n);
         (s.0, l.into_iter().map(|(subject, (n, text))| format!("id: {}-{n}\nevent: {subject}\ndata: {text}\n\n", self.start)).collect())
     }
-    pub fn answer(self: &Arc<Self>, h: &HeaderMap) -> Response<Body> {
+    /// `chat`: the page has this chat open, and hears of it on the same line.
+    pub fn answer(self: &Arc<Self>, h: &HeaderMap, mut chat: Option<crate::chat::Reader>) -> Response<Body> {
         let last = h.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.split_once('-')).filter(|(s, _)| *s == self.start).and_then(|(_, n)| n.parse().ok()).unwrap_or(0);
         let (live, mut news) = (self.clone(), self.news.subscribe());
         self.came.notify_waiters();
@@ -54,11 +55,14 @@ impl Live {
             if tx.send(Bytes::from_static(b"retry: 1000\nevent: here\ndata: {}\n\n")).await.is_err() { return; }
             loop {
                 news.borrow_and_update();
-                let (n, text) = live.since(seen);
+                let (n, mut text) = live.since(seen);
                 seen = n;
+                if let Some(c) = &mut chat { c.seen(); text.push_str(&c.more().await); }
                 if !text.is_empty() && tx.send(text.into()).await.is_err() { return; }
                 tokio::select! {
                     c = news.changed() => if c.is_err() { return; },
+                    // A model writes up to a hundred words a second: they go out in a few handfuls.
+                    () = async { match &mut chat { Some(c) => c.wait().await, None => std::future::pending().await } } => tokio::time::sleep(Duration::from_millis(40)).await,
                     () = tokio::time::sleep(HERE) => if tx.send(Bytes::from_static(b"event: here\ndata: {}\n\n")).await.is_err() { return; },
                     () = tx.closed() => return,
                 }
@@ -89,7 +93,7 @@ mod tests {
         let mut id = String::new();
         for i in 0..50 {
             l.say("moves", &json!({ "at": i }));
-            let mut b = l.answer(&with(&id)).into_body();
+            let mut b = l.answer(&with(&id), None).into_body();
             assert!(next(&mut b).await.contains("event: here"), "it says at once that it is there");
             let t = news(&mut b).await;
             assert_eq!((t.contains("event: still"), t.matches("event: ").count()), (i == 0, if i == 0 { 2 } else { 1 }), "only what changed since: {t}");
@@ -100,7 +104,7 @@ mod tests {
         // Another start of Northstar counts anew: everything comes again.
         let mut b = Live { start: "other".into(), said: Mutex::new((90, l.said.lock().unwrap().1.clone())), news: watch::channel(0).0, came: tokio::sync::Notify::new() };
         b.start = "new".into();
-        let mut b = Arc::new(b).answer(&with(&id)).into_body();
+        let mut b = Arc::new(b).answer(&with(&id), None).into_body();
         next(&mut b).await;
         assert!(news(&mut b).await.contains("event: still"));
     }
@@ -110,7 +114,7 @@ mod tests {
         assert!(!l.watched() && tokio::time::timeout(Duration::from_millis(50), l.wanted()).await.is_err(), "nobody looks yet");
         let w = tokio::spawn({ let l = l.clone(); async move { l.wanted().await } });
         tokio::task::yield_now().await;
-        let mut b = l.answer(&with("")).into_body();
+        let mut b = l.answer(&with(""), None).into_body();
         tokio::time::timeout(Duration::from_secs(5), w).await.unwrap().unwrap();
         next(&mut b).await;
         for i in 0..1000 { l.say("x", &json!(i)); if i % 100 == 0 { tokio::task::yield_now().await; } }

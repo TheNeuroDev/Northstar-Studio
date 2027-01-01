@@ -136,7 +136,7 @@ impl Data {
         let when = |v: &Value| json::number(v.get("updated")).unwrap_or_default();
         let rest = |v: &Value| { let mut o = v.as_object().cloned().unwrap_or_default(); o.shift_remove("updated"); o.shift_remove("messages"); o };
         Ok(when(&theirs.head) <= when(&head) && rest(&theirs.head) == rest(&head) && theirs.messages.len() <= ours.len()
-            && theirs.messages.iter().zip(&ours).all(|(m, (_, id, body))| m.id == *id && (m.body == *body || grew(&m.body, body))))
+            && theirs.messages.iter().zip(&ours).all(|(m, (_, id, body))| m.id == *id && (m.body == *body || super::chats::by_new(body) || grew(&m.body, body))))
     }
     /// The old file and the store both have something new (the program ended before the old file was written, and then the old gateway went
     /// on alone). The old file was last, so it counts; when the store has anything that it lacks, that stays as a chat of its own.
@@ -148,7 +148,7 @@ impl Data {
         let same_head = head.as_object().is_some_and(|o| o.iter().all(|(k, v)| k == "updated" || k == "messages" || theirs.head.get(k) == Some(v)));
         let there = ours.iter().enumerate().all(|(i, (_, id, body))| {
             let m = if id.is_some() { theirs.messages.iter().find(|m| m.id == *id) } else { theirs.messages.get(i) };
-            m.is_some_and(|m| m.body == *body || grew(body, &m.body))
+            m.is_some_and(|m| m.body == *body || super::chats::by_new(body) || grew(body, &m.body))
         });
         if same_head && there { return Ok(false); }
         let other = format!("c_kept{:x}r{row}", now()); // many can come in the same millisecond

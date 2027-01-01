@@ -52,6 +52,14 @@ try {
     $id = Ask-Picture 'the first'; Say ((Until { Finished $id }) -and (In-Gallery $id) -eq 1 -and @(Get-ChildItem "$dir\Studio\20*" -Recurse -Filter *.png).Count -eq 1) 'a picture is made and kept' (Get-It "/sdcpp/v1/jobs/$id")
     $r = Post-It '/gw/voice/tts' '{"text":"Hello"}'; $sp = ($r | ConvertFrom-Json).task; Say (Until { (Get-It "/gw/task/$sp") -match '"status":"done"' }) 'speech' (Get-It "/gw/task/$sp")
     $r = Post-It '/gw/llm/start?id=s_testtest01' '{"stream":true,"messages":[{"role":"user","content":"hi"}]}' @{ 'X-Northstar-Chat' = 'c_made0001' }; Say (Until { (Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1') -match 'finish_reason|DONE' }) 'an answer in Chat, after its model was loaded by itself' "$r $(Get-It '/gw/llm/stream/s_testtest01?from=0&c=p1')"
+    # The new Chat: on without a restart, an answer, and today's Chat has it after the way back.
+    $o = Room chat-new; Say ($o -match 'part of the new look') 'the new Chat needs the new look' $o; [void](Room frame-new)
+    $o = Room chat-new; Say ($o -match 'The new Chat is on' -and (Get-It '/') -match 'data-chat="new"') 'chat-new' $o
+    $o = Room status; Say ($o -match 'Chat: the new one') 'status says so' $o
+    $r = Post-It '/api/v1/chat/send' '{"chat":"c_made0009","ask":"a_made00000001","text":"hello there"}'; Say (Until { (Get-It '/gw/chats/c_made0009') -match 'word4' }) 'an answer that no page waits for' "$r $(Get-It '/gw/chats/c_made0009')"
+    $o = Room frame-old; Say ($o -match 'back for every device' -and (Get-It '/api/v1/chat/list') -match '^error' -and (Get-It '/') -notmatch 'data-chat') 'the way back of the new look takes the new Chat with it' $o
+    [void](Room frame-new); [void](Room chat-new); $o = Room chat-old; Say ($o -match 'Chat is back' -and (Get-It '/gw/chats/c_made0009') -match 'word4' -and (Get-It '/') -notmatch 'data-chat') 'chat-old: today''s Chat, with what was said' $o
+    [void](Room chat-new)
     $set = [IO.File]::ReadAllText("$root\config\northstar.json"); Say ((Get-It '/gw/status' | ConvertFrom-Json).note -match 'no longer part of Northstar.*Made up' -and $set -notmatch 'llmEngine') 'an old engine setting has moved to llama.cpp by itself, and the page says so' $set
     Say ((Post-It '/gw/models/note' '{}') -match '"ok":true' -and -not (Get-It '/gw/status' | ConvertFrom-Json).note) 'until its OK'
 
@@ -106,9 +114,10 @@ try {
     if (-not (State)) { [void](Room engines-new) }
     [void](Post-It '/gw/use' '{"engine":"image","profile":"fast"}'); [void](Until { (State).stage -eq 'ready' })
     $o = Room data-old; Say ($o -match 'The old gateway answers for your data again') 'the data goes back, and the engines with it' $o; Make-Sure 'data-old'
+    Say ((Get-It '/') -notmatch 'data-chat' -and [IO.File]::ReadAllText("$root\config\engine-room.json") -match '"chat":\s*"old"') 'and the new Chat too'
     [void](Room data-new); [void](Room engines-new); [void](Post-It '/gw/use' '{"engine":"image","profile":"fast"}'); [void](Until { (State).stage -eq 'ready' })
     $o = Room old; Say ($o -match 'gateway alone, [\d.]+ seconds') 'the gateway alone' $o; Make-Sure 'old'
-    Say ([IO.File]::ReadAllText("$root\config\engine-room.json") -notmatch '"(door|engines)":\s*"new"') 'nothing is left on new' ([IO.File]::ReadAllText("$root\config\engine-room.json"))
+    Say ([IO.File]::ReadAllText("$root\config\engine-room.json") -notmatch '"(door|engines|frame|chat)":\s*"new"') 'nothing is left on new' ([IO.File]::ReadAllText("$root\config\engine-room.json"))
     [void](Room new); [void](Room data-new); [void](Room engines-new); [void](Post-It '/gw/use' '{"engine":"image","profile":"fast"}'); [void](Until { (State).stage -eq 'ready' })
     Put "$root\config\engine-room.json" '{ "door": "ne'; Stop-ScheduledTask 'Northstar Gateway'; [void](Until { -not (Get-Process northstar -ErrorAction SilentlyContinue) }); Start-ScheduledTask 'Northstar Gateway'
     [void](Until { (Get-It '/gw/whoami') -notmatch '^error' } 60); Make-Sure 'a broken switch file'

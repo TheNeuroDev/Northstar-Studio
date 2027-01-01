@@ -199,6 +199,14 @@ fn join(mut a: Head, l: Vec<Head>) -> Head {
     }
     a
 }
+/// A yes or no from the head of a small file (mmproj), read as it stands there: the key, its kind (7) and one byte.
+pub fn says(p: &Path, key: &str) -> Option<bool> {
+    let mut b = Vec::new();
+    std::fs::File::open(p).ok()?.take(1 << 16).read_to_end(&mut b).ok()?;
+    let at = b.windows(key.len()).position(|w| w == key.as_bytes())? + key.len();
+    let v = b.get(at..at + 5)?;
+    v.starts_with(&7u32.to_le_bytes()).then(|| v.last() == Some(&1))
+}
 /// Only what kind of model it is, from the first lines of its head ("clip": the part that sees pictures). None: it doesn't say.
 pub fn arch(p: &Path) -> Option<String> {
     let mut b = Vec::new();
