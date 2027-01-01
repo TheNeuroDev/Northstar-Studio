@@ -46,6 +46,16 @@ function Start-SearchHelper {
     $SearchStart.at = Get-Date
     Log 'search: starting the private search helper'
 }
+# When the gateway starts (after an update, too): a helper that still runs is the program from before, and may not know how the new files start
+# SearXNG. It ends, with what it started. The next search starts it anew.
+function Stop-OldSearchHelper {
+    if (-not (Port-Listening $SearchHelper)) { return }
+    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue)) {
+        $c = [string]$p.CommandLine
+        $mine = @('search_helper.py', 'searxng_launch.py' | Where-Object { $c.IndexOf("$Root\tools\$_", [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count
+        if ($mine) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; Log "search: a helper from before this start ended ($($p.ProcessId))" }
+    }
+}
 function Search-SettingsOut {
     $s = Get-SearchSettings
     $o = [ordered]@{}; foreach ($k in $s.Keys) { $o[$k] = $s[$k] }

@@ -80,5 +80,16 @@ try {
     $s.preview = $false; Save-SearchSettings $s; Check 'asking before each search is OpenCode''s: needs one' ((Search-SettingsOut).codeWaits)
     Remove-Item $note; $o = Search-SettingsOut; Check 'no note (Code started before an update): never called private' ($o.code -eq 'usual' -and $o.codeWaits)
     $script:wsUp = $false; $o = Search-SettingsOut; Check 'Code not running: nothing waits' ($o.code -eq 'off' -and -not $o.codeWaits)
+
+    # A helper that still runs when the gateway starts is from before an update: it ends, and nobody else's program does.
+    $script:ended = @(); $script:looked = 0
+    function Log($t) { }
+    function Stop-Process { param($Id, [switch]$Force, $ErrorAction) $script:ended += $Id }
+    function Get-CimInstance { param($ClassName, $Filter, $ErrorAction) $script:looked++; @(
+        @{ ProcessId = 11; CommandLine = "`"$Root\search\.venv\Scripts\python.exe`" -I `"$Root\tools\search_helper.py`" --root `"$Root`"" }, @{ ProcessId = 12; CommandLine = "python.exe -I `"$($Root.ToUpperInvariant())\tools\searxng_launch.py`" --src x" },
+        @{ ProcessId = 13; CommandLine = 'python.exe -I "C:\Another\tools\search_helper.py" --root "C:\Another"' }, @{ ProcessId = 14; CommandLine = $null }, @{ ProcessId = 15; CommandLine = 'python.exe mine.py' }) }
+    Stop-OldSearchHelper; Check 'no helper runs: nothing is looked for' ($script:looked -eq 0)
+    function Port-Listening($u) { $true }
+    Stop-OldSearchHelper; Check 'a helper from before the update ends, and no other program' (($script:ended -join ',') -eq '11,12')
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "search_settings_test: $fails failed"; exit 1 } else { Write-Host 'search_settings_test: all passed'; exit 0 }
