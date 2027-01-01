@@ -100,13 +100,13 @@ export default { id: 'login', title: 'Sign-in', make(body, m, sec) {
   const more = button('btn', 'Add a device', () => invite().catch(wrong));
   async function invite() {
     let c = null; if (!await proof('Add a device', 'A device that is new here needs a code, once. Then it gets a passkey of its own.', 'Show the code', async p => { c = await post('login/invite', { proof: p }); })) return;
-    const known = new Set(s.devices.map(d => d.id)), box = el('div', 'mg-body'), says = note('On the new device, open Northstar and type this code. It works once.'), code = el('div', 'sf-code lg-code'), how = el('p', 'note'), acts = el('div', 'sheet-row'), ok = button('btn main', 'Close', () => win.close()), anew = button('btn', 'Make a new code', () => { win.close(); setTimeout(() => invite().catch(wrong)); });
+    const known = new Set(s.devices.map(d => d.id)), box = el('div', 'mg-body'), says = note('On the new device, open Northstar and type this code. It works once.'), code = el('div', 'sf-code lg-code'), how = el('p', 'note'), acts = el('div', 'sheet-row'), ok = button('btn main', 'Close', () => win.close()), anew = button('btn', 'Make a new code', () => { next = true; win.close(); }); let next = false, missed = 0;
     code.append(...c.code.split('-').map(t => el('b', null, t))); how.setAttribute('role', 'status'); anew.hidden = true; acts.append(anew, ok); box.append(says, code, how, acts); win.title.textContent = 'Add a device'; win.body.replaceChildren(box);
     ask('remote').then(r => { if (r.step === 'on' && r.address) words(says, `On the new device, open ${r.address} and type this code. It works once.`); }).catch(() => {});
     const over = t => { clearInterval(clock); code.querySelectorAll('b').forEach(b => { b.textContent = ''; }); there(code, false); words(how, t); };
     const until = new Date(c.ends).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); how.textContent = `It counts until ${until}.`;
-    const look = async () => { let v; try { v = await ask('login'); } catch { return; } if (!win.d.open) return; const came = v.devices.find(d => !known.has(d.id)); if (came) { over(`${came.name} is signed in.`); take(v); } else if (v.invite !== c.ends) { over('This code is over.'); reveal(anew); } }, clock = setInterval(look, 2000);
-    win.d.addEventListener('close', () => { clearInterval(clock); box.remove(); load(); }, { once: true }); win.open(); ok.focus();
+    const look = async () => { let v; try { v = await ask('login'); } catch { return; } if (!win.d.open) return; const came = v.devices.find(d => !known.has(d.id)); if (came) { over(`${came.name} is signed in.`); take(v); } else if (v.invite !== c.ends && missed++) { over('This code is over.'); reveal(anew); } }, clock = setInterval(look, 2000);
+    win.d.addEventListener('close', () => { clearInterval(clock); box.remove(); load(); if (next) invite().catch(wrong); }, { once: true }); win.open(); ok.focus();
   }
   rest.append(ways, where, add, locks, timeCard, lockCard, why, head, devices, more);
 
