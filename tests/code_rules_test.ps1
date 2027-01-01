@@ -113,6 +113,10 @@ try {
     Check 'a model that is still being copied in is not offered, and a copied one is' ($during -eq $false -and (& $here) -eq $true)
     Remove-Item -LiteralPath "$LlmModels\Copied in.gguf"
     Check "Code's model is the default, under its own name" ($oc.model -eq 'northstar/My-model-A' -and $ms.'My-model-A'.name -eq 'Short name' -and $ms.'My-model-A'.limit.context -eq 65536)
+    [IO.File]::WriteAllText("$LlmCfgDir\code-model.json", (@{ gguf = "$LlmModels\My model A-00001-of-00002.gguf"; name = 'Short name'; ctx = 131072; ctx_auto = 65536 } | ConvertTo-Json))
+    [void](Sync-OpenCodeConfig); $m2 = ([IO.File]::ReadAllText("$tmp\opencode.json") | ConvertFrom-Json).providers.northstar.models
+    Check 'a length chosen in Manage is for that model, and the tool limit follows it' ($m2.'My-model-A'.limit.context -eq 131072 -and $m2.'Second-Model-With-Eyes'.limit.context -eq 65536 -and (& $tl)['limit'] -eq 6553)
+    & $use 'My model A-00001-of-00002.gguf' 'Short name'; [void](Sync-OpenCodeConfig)
     Check 'only a model with a vision file takes images' (($ms.'Second-Model-With-Eyes'.capabilities.input -join ',') -eq 'text,image' -and ($ms.'My-model-A'.capabilities.input -join ',') -eq 'text')
     Check 'nothing changed: no restart' (-not (Sync-OpenCodeConfig))
     & $use 'Second-Model-With-Eyes.gguf' 'Second'

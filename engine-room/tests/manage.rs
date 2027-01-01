@@ -29,7 +29,7 @@ async fn the_features_with_what_the_gateway_knows() {
     checks(&m, vec![check("llm", true, json!(true)), check("code", false, json!(null)), check("image", true, json!(false)), check("voice", false, json!(false))]);
     m.old.say("GET /gw/status", 200, json!({ "install": { "ready": 2, "parts": [{ "key": "voice", "label": "Voice", "state": "running", "text": "torch", "done": 10, "total": 40, "error": "", "again": "page" }] } }));
     let v = m.until("parts", |v| part(v, "llm")["keep"].is_number()).await;
-    assert_eq!(asked(&v), ["llm", "code", "image", "voice", "music", "clip", "cad"]);
+    assert_eq!(asked(&v), ["llm", "code", "image", "voice", "music", "clip"], "3D parts are not offered");
     let p = part(&v, "llm");
     assert_eq!((&p["in"], &p["get"], &p["removable"], &p["stays"], &p["model"], &p["state"]), (&json!(true), &json!(null), &json!(true), &json!(""), &json!("has"), &json!(null)));
     assert!(p["keep"].as_u64() > Some(1000) && p["by"]["url"] == "https://github.com/ggml-org/llama.cpp" && v["free"].as_u64() > Some(0), "{p}");
@@ -98,6 +98,21 @@ async fn a_link_is_never_followed() {
     assert!(c == 409 && v["error"].as_str().unwrap().contains("is a link"), "{v}");
     assert!(far.join("llama-server").exists() && m.r.0.join("llama.cpp").exists());
     assert_eq!(m.get("parts").await.1["busy"], "", "and it can be tried again");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn three_d_parts_only_where_they_are_already() {
+    let m = room().await;
+    assert!(!asked(&m.get("parts").await.1).contains(&"cad"));
+    let (c, v) = m.post("parts", json!({ "key": "cad", "do": "add" })).await;
+    assert!(c == 409 && v["error"].as_str().unwrap().contains("not in this version") && m.old.told("POST /gw/install").is_empty(), "{v}");
+    // Somebody has it from before: it is there, and goes as usual. Then it is gone for good.
+    checks(&m, vec![check("cad", true, json!(null))]);
+    let v = m.get("parts").await.1;
+    assert!(asked(&v).contains(&"cad") && part(&v, "cad")["in"] == true);
+    m.old.say("POST /gw/setup/remove", 200, json!({ "ok": true }));
+    assert_eq!((m.post("parts", json!({ "key": "cad", "do": "remove" })).await.0, m.old.told("POST /gw/setup/remove")), (200, vec![r#"POST /gw/setup/remove {"key":"cad"}"#.to_string()]));
+    checks(&m, vec![check("cad", false, json!(null))]);
+    assert!(!asked(&m.get("parts").await.1).contains(&"cad"));
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn the_other_features_go_through_the_gateway() {

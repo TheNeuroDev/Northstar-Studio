@@ -22,6 +22,12 @@ const f = (path, bytes = 1, used = [], o) => ({ path, bytes, used, complete: tru
   ok(same(of(list([q8, see]), 'Two-8B').goes, [q8, see]), 'and goes with the last one');
   ok(of(list([f('alone-mmproj.gguf', 1, [], eye)]), 'alone').lone, 'a file for images without a model says so');
 
+  const ears = f('Ears-3B-mmproj.gguf', 1, [], { vision: true, images: false, sound: true }), watch = f('Ears-3B-Q4_K_M.gguf', 2, [], { open: false, video: true });
+  ok(same(of(list([watch, ears]), 'Ears-3B').takes, { image: false, video: false, sound: true }) && of(list([watch, ears]), 'Ears-3B').open === false, 'what it takes comes from the files: sound alone, and no video without eyes');
+  ok(same(of(d, 'Two-8B Q8_0').takes, { image: true, video: false, sound: false }) && !of(list([f('Plain-1B.gguf')]), 'Plain-1B').takes.image, 'an older program that says only "vision" means images');
+  const pic = (...l) => of(list([], [f('text_encoders/enc.safetensors', 4, ['Image: P (Fast)'], { open: null }), ...l.map((open, i) => f(`diffusion_models/${i}.gguf`, 9, ['Image: P (Fast)'], { open }))]), 'P').open;
+  ok(pic(null) === null && pic(false, null) === false && pic(false, true) === true, 'an image model is censored or not by the files that draw; not known stays not known');
+
   const enc = f('text_encoders/enc.safetensors', 4, ['Image: Quick (new) (Fast, Backup)', 'Image: Change (Edit)']), a = f('diffusion_models/a.gguf', 7, ['Image: Quick (new) (Fast, Backup)']), b = f('diffusion_models/b.gguf', 9, ['Image: Change (Edit)']); d = list([], [enc, a, b, f('upscale_models/x4.pth', 1, ['Upscale']), f('vae/old.safetensors')]); g = groups(d);
   ok(same(g.map(x => x.title), ['Image', 'Edit', 'Upscale', 'Not used']) && of(d, 'Quick (new)') && of(d, 'Change'), 'a picture model is a setting with all its files, called as the setting is', models(d).map(m => m.name));
   ok(same(of(d, 'Change').goes, [b]), 'its text encoder stays while another one needs it');

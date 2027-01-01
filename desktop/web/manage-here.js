@@ -27,7 +27,7 @@ function here(body, m) {
     const n = o.lines.filter(l => l.is !== 'good'), is = n.some(l => l.is === 'bad') ? 'bad' : n.length ? 'look' : 'good';
     if (good !== is) { good = is; h.row.firstChild.replaceWith(icon(I[is])); } h.row.dataset.is = is;
     // One thing is said at once; for more there is the list.
-    words(h.name, !n.length ? 'Everything is fine' : n.length === 1 ? n[0].text : `${n.length} things need a look`);
+    words(h.name, !n.length ? 'Good' : n.length === 1 ? n[0].text : `${n.length} things need a look`);
     h.say('note', dot(o.updated && 'Updated ' + day(o.updated), 'running since ' + new Date(o.since).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })).replace(/^r/, 'R'));
     ll.set([...n, ...o.lines.filter(l => l.is === 'good')]); more.hidden = false; if (!more.isConnected) h.press(more);
   }

@@ -48,7 +48,7 @@ async fn act(f: &Arc<Fetch>, id: &str, what: Act) -> Response<Body> {
 /// The last part of a name that a person or a link gave, without what Windows doesn't allow.
 pub fn safe_name(n: &str) -> String { n.rsplit(['/', '\\']).next().unwrap_or_default().chars().filter(|c| !c.is_control() && !"<>:\"|?*".contains(*c)).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(['.', ' ']).to_string() }
 type Linked = (Order, Option<(String, u64)>);
-/// A file by its link: {kind, url, folder?, name?, use?, main?, ctx?, group?, count?}.
+/// A file by its link: {kind, url, folder?, for?, about?, name?, use?, main?, ctx?, group?, count?}.
 fn linked(a: &Map<String, Value>) -> Result<Linked, &'static str> {
     const LINK: &str = "Paste the full https:// link to the file.";
     let kind = json::text(a.get("kind"));
@@ -76,8 +76,13 @@ fn linked(a: &Map<String, Value>) -> Result<Linked, &'static str> {
     if !roles.is_empty() { put("do", "use".into()); put("roles", json!(roles)); }
     if main { put("main", rel.as_str().into()); }
     if let Some(n) = a.get("ctx").and_then(Value::as_u64).filter(|n| (512..=4_194_304).contains(n)) { put("ctx", n.into()); }
+    // What it is meant for: the file itself is asked as soon as its first bytes are here (models\what.rs).
+    let wants = if kind == "llm" { kind } else { Some(json::text(a.get("for"))).filter(|f| matches!(*f, "image" | "edit" | "video" | "upscale")).unwrap_or_default() };
+    if !wants.is_empty() { put("for", wants.into()); put("folder", folder.as_str().into()); }
     let shown = stem.strip_suffix("-00001").unwrap_or(stem);
     let shown = shown.split_once("-00001-of-").map_or(shown, |(s, _)| s);
-    let part = Part { url: url.to_string(), kind: kind.into(), rel, ..Part::default() };
+    // The page knows which model the file was made from ("about"); the link says who made the file.
+    let from = [crate::models::good_repo(json::text(a.get("about"))), crate::models::repo_of(url.as_str())].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let part = Part { url: url.to_string(), kind: kind.into(), rel, from, ..Part::default() };
     Ok((Order { name: shown.into(), feature: if kind == "llm" { "chat" } else { "" }.into(), parts: vec![part], then: Value::Object(then) }, set))
 }

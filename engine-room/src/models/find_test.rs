@@ -523,7 +523,7 @@ async fn find_chat_models() {
     assert!(names(&v)[0] == "p-e-w/Big-35B-heretic" && v["open_first"] == true && std::fs::read_to_string(d.0.join("args")).unwrap().lines().count() == 1, "kept for a day, only the order changes");
     assert_eq!(f.answer("/gw/models/fit", "use=;rm").await.0, 400);
     let (c, v) = f.answer("/gw/models/hf", "repo=unsloth%2FQwen3-4B-GGUF").await;
-    assert_eq!((c, v), (200, json!({ "repo": "unsloth/Qwen3-4B-GGUF", "rev": "r1", "files": [{ "path": "Qwen3-4B-Q4_K_M.gguf", "bytes": gb(2.5), "sha": oid("Qwen3-4B-Q4_K_M.gguf") }, { "path": "Qwen3-4B-Q8_0.gguf", "bytes": gb(4.3), "sha": oid("Qwen3-4B-Q8_0.gguf") }, { "path": "mmproj-F16.gguf", "bytes": gb(0.6), "sha": oid("mmproj-F16.gguf") }] })));
+    assert_eq!((c, v), (200, json!({ "repo": "unsloth/Qwen3-4B-GGUF", "rev": "r1", "open": false, "files": [{ "path": "Qwen3-4B-Q4_K_M.gguf", "bytes": gb(2.5), "sha": oid("Qwen3-4B-Q4_K_M.gguf") }, { "path": "Qwen3-4B-Q8_0.gguf", "bytes": gb(4.3), "sha": oid("Qwen3-4B-Q8_0.gguf") }, { "path": "mmproj-F16.gguf", "bytes": gb(0.6), "sha": oid("mmproj-F16.gguf") }] })));
     for (q, c) in [("repo=a", 400), ("repo=..%2Fx", 400), ("repo=a%2Fb%3Fc", 400), ("", 400), ("repo=not%2Fthere", 502)] { assert_eq!(f.answer("/gw/models/hf", q).await.0, c, "{q}"); }
 }
 /// llmfit as a visible download: the newest version that has a build for Windows, with its checksum. Through the real way out (net.rs).
