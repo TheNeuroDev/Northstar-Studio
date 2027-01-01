@@ -27,8 +27,11 @@ With options, for the script (`-Version`) or for the installer (all the others):
 
 ### What Windows asks
 - **"Do you want to allow this app to make changes to your device?":** once. The installer needs administrator rights to set up its folders and the gateway's background task. Click **Yes**. After **No** it says so and nothing is installed; only the download stays in its folder.
-- **An account without administrator rights** is asked for an administrator's password. Northstar is still installed for the account that pasted the line: it runs as that account, and the shortcuts are on its Desktop. The plan's first lines name both. It then starts when that account signs in, not with the computer, because Windows lets nobody set up the other kind for someone else.
-- There are no other questions. Options: `-Plan` (only show what it would do), `-NoShortcuts` (otherwise a Northstar shortcut goes on your Desktop and in the Start menu), `-Folder D:\Northstar` (another place than `C:\Northstar`), `-With clip,code` (install these too, without ticking them on the page).
+- **The terminal** says which version it gets and that every file matches GitHub's list, and shows a bar. The bar follows the work: what has arrived, how many files are checked, and the installer's steps. It closes when the page opens.
+- **An account without administrator rights** is asked for an administrator's password. Northstar is still installed for the account that pasted the line: it runs as that account, and the icons setup offers go on its Desktop and in its Start menu. `-Plan` names both. It then starts when that account signs in, not with the computer, because Windows lets nobody set up the other kind for someone else.
+- There are no other questions. Options: `-Plan` (only show what it would do), `-Folder D:\Northstar` (another place than `C:\Northstar`), `-With clip,code` (install these too, without ticking them on the page).
+- **Smart App Control** (Windows 11, Windows Security > App & browser control): where it is on, Windows blocks programs without a signature that Microsoft doesn't know yet, and shows a notice. Northstar's page and its installer are scripts and work, but parts of the engines may be blocked. One program can't be let through. Setup says so before you tick anything.
+- **To open it again:** setup asks whether you want an icon on your Desktop and in the Start menu, and makes them when you press **Next**. Manage > *Setup & uninstall* changes that later. They open http://127.0.0.1:1240/ in your browser, which works without an icon too. Is there a "Northstar" shortcut already that opens something else, like another computer's Northstar? It stays, and the new one is called "Northstar on this computer".
 
 ### What is downloaded
 The install itself downloads only Northstar's own files (about 3 MB). Every feature has a tick in setup's *Your computer* step (later: Manage > **Add or remove features**) that says what it downloads; Chat's is on at first. **Next** starts the ticked ones, and nothing of them is fetched before. Close setup earlier and nothing was downloaded: it opens there again. Models come on top: you pick those yourself. Measured on 2026-12-31, each part alone:
@@ -46,11 +49,12 @@ The install itself downloads only Northstar's own files (about 3 MB). Every feat
 PyTorch is large because it brings NVIDIA's libraries for the graphics card with it. Voice and Music each need another version of it. While Voice or Music is installed it needs about twice its room for a few minutes.
 
 ### While something is installed
-- **You can use the page.** The strip with the star says what is being downloaded and how far it is. Setup's *Your computer* step lists every part: **Leave out** what still waits.
+- **You can use the page.** The strip with the star says what is being downloaded and how far it is; in setup that is under Activity, at the top right. Setup's *Your computer* step lists every part: **Leave out** what still waits.
 - **Using something that isn't there yet** (a chat message, a picture) waits and starts by itself when its engine is in, as long as the page stays open. Models can be picked and downloaded meanwhile.
 - **Closing the terminal or the page, or restarting the computer** stops nothing for good: it goes on by itself, and a download goes on where it stopped. One exception: for an account without administrator rights, Code's part doesn't go on after a restart.
 - **Code needs an administrator** (it makes a Windows account for its agent). On an administrator's own Northstar a tick is enough. Otherwise tick it and paste the line again: it does what you ticked. The page says which of the two it is.
-- **Something failed** (no internet, a full drive)? The part says why, with **Try again**.
+- **Something failed** (no internet, a full drive)? The part says why in plain words, with **Try again** and the file that has the details.
+- **Python:** Voice, Music, Clip and 3D CAD each run on a Python that Northstar fetches for itself (`Engine\tools\python`). One that is on your computer already, like the Microsoft Store's, is never used or changed. A feature an older Northstar built on such a Python is built again when you add it.
 
 ### Step 0. Ask the user first
 1. Windows 10/11? (Linux, macOS and AMD GPUs are not supported: the scripts are Windows PowerShell 5.1 and the engines are CUDA builds.)

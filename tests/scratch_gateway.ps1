@@ -23,6 +23,10 @@ function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$po
     if (-not $en.Contains($go)) { throw "energy.ps1 no longer has: $go" }
     [IO.File]::WriteAllText("$root\gw\energy.ps1", $en.Replace($go, ''), $u8)
     if ($config['engine-room.json'] -match '"data": "new"') { New-Item -ItemType Directory -Force "$tmp\Chats", "$tmp\Studio" | Out-Null; $o = & "$root\northstar.exe" data import --root $root; if ($LASTEXITCODE) { throw "the move into the store failed: $o" } }
+    # Icons go to a folder of this copy, never to the real Desktop.
+    $sc = [IO.File]::ReadAllText("$root\tools\shortcuts.ps1"); $dirs = "@{ desktop = [Environment]::GetFolderPath('Desktop'); start = [Environment]::GetFolderPath('Programs') }"
+    if (-not $sc.Contains($dirs)) { throw "shortcuts.ps1 no longer has: $dirs" }
+    [IO.File]::WriteAllText("$root\tools\shortcuts.ps1", $sc.Replace($dirs, "@{ desktop = '$tmp\Desktop'; start = '$tmp\Programs' }"), $u8)
     $keep = @{ ProgramData = $env:ProgramData; USERPROFILE = $env:USERPROFILE }
     try {
         $env:ProgramData = "$tmp\ProgramData"; $env:USERPROFILE = "$tmp\Home"
