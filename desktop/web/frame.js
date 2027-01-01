@@ -39,7 +39,7 @@ function missing(is = true) {
 /* ---------------- what the page inside tells ---------------- */
 // Named here before the page inside opens: it looks for this at its start.
 window.NorthstarFrame = {
-  hello(a) { api = a; missing(false); if (keep && keep.controller) keep.controller.postMessage('right?'); look.pass(a); if (live.status) a.status(live.status); },
+  hello(a) { api = a; missing(false); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
   ready() { ready(); },
   tell(o) { shows = { ...shows, ...o }; draw(); settle(); },
   // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
@@ -153,6 +153,7 @@ if (window.visualViewport) {
 /* ---------------- start ---------------- */
 // The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
 const keep = navigator.serviceWorker; let up = false, usable = false, inner = false, right = !(keep && keep.controller);
+function anyhow() { right = true; if (inner) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
 function renew() {
   const last = store.get('renewed', 0);
   if (Date.now() - last < 20000) return void (right = true, ready());   // once is enough: a page that differs every time must not turn in circles
@@ -160,7 +161,8 @@ function renew() {
   if (!up) location.reload(); else say('Northstar was updated.', { kind: 'info', seconds: 60, action: { label: 'Open the new version', run: () => location.reload() } });
 }
 if (keep) {
-  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
+  if (keep.controller) keep.controller.postMessage('first');   // another version by now: it opens before the page inside has even begun
+  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.first) { if (is === 'new' && !up && Date.now() - store.get('renewed', 0) > 20000) renew(); return; } if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (inner) ready(); } });
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
@@ -185,6 +187,5 @@ begin();
     if (UI.installing) Way?.installs(UI.installing);
     old.src = '/?inside=1#' + (below || (UI.setup ? '' : store.get('at', ''))); page.append(old); clearTimeout(never); setTimeout(late, 10000);
   });
-  setTimeout(() => { right = true; if (inner) ready(); }, 2500);   // a slow connection: open, and say it when there is a new one
 }
 phone.addEventListener('change', () => settle());
