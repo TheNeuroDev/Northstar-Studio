@@ -75,6 +75,7 @@ function Get-File([string]$url, [string]$dest, [string]$text, [long]$bytes = 0) 
     [void][IO.Directory]::CreateDirectory((Split-Path $dest))
     if (-not $bytes) { foreach ($l in @(& curl.exe -sIL --max-time 30 $url)) { if ($l -match '^HTTP/') { $bytes = 0 } elseif ($l -match '^content-length:\s*(\d+)') { $bytes = [long]$Matches[1] } } }
     $have = Get-SizeNow $dest
+    Remove-Item -LiteralPath "$dest.err" -Force -ErrorAction SilentlyContinue   # the computer was switched off while curl.exe ran
     if ($bytes -and $have -eq $bytes) { return }
     if (-not $bytes -or $have -gt $bytes) { Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue }
     Say-Install $text $(if ($bytes) { $have } else { 0 }) $bytes
