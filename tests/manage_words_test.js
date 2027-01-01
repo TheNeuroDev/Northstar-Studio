@@ -3,7 +3,7 @@
 //   node tests\manage_words_test.js
 'use strict';
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, '..', ...p);
-const NOT = [[/\byou(?:'ve| have)? made\b|\bwhat you make\b/i, 'things by their names, not "what you made"'], [/\ball (?:is |are )?good\b|everything is fine/i, '"Good" is enough'], [/\bnot yet\b/i, 'say what it does ("Downloading..."), not "not yet"'], [/keeps? in mind|reads? at once/i, '"Context: 32K"'], [/can (?:also )?see images|not known if censored/i, 'a drawing and a small label beside the name, and nothing where it isn\'t known']];
+const NOT = [[/\b(?:what|everything|all) you(?:'ve| have)? ma[dk]e\b/i, 'things by their names, not "what you made"'], [/\ball (?:is |are )?good\b|everything is fine/i, '"Good" is enough'], [/\bnot yet\b/i, 'say what it does ("Downloading..."), not "not yet"'], [/keeps? in mind|reads? at once/i, '"Context: 32K"'], [/can (?:also )?see images|not known if censored/i, 'a drawing and a small label beside the name, and nothing where it isn\'t known']];
 const files = [...fs.readdirSync(at('desktop', 'web')).filter(f => /^manage.*\.js$/.test(f)).map(f => at('desktop', 'web', f)), ...fs.readdirSync(at('engine-room', 'src', 'manage')).filter(f => f.endsWith('.rs') && !/_test\.rs$|^made_/.test(f)).map(f => at('engine-room', 'src', 'manage', f))];
 // Only what stands in quotes: comments may talk about anything.
 const said = t => t.split('#[cfg(test)]')[0].split('\n').filter(l => !/^\s*\/\//.test(l)).flatMap(l => l.replace(/\s\/\/ .*$/, '').match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g) || []);
