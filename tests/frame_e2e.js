@@ -74,6 +74,7 @@ const PARTS = {
       await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); G.frame = 'old'; await p.click('button:visible:has-text("Back to the old look on this device")'); ok('the way back works there too', await old(p));
     });
     await part('first start', WIDE, async ({ p, ok }) => {
+      await p.waitForTimeout(500); ok('behind setup stands only space, not the page', !(await p.frameLocator('#old').locator('.shell').isVisible()) && await p.frameLocator('#old').locator('.shell').evaluate(e => getComputedStyle(e).opacity) === '0');
       ok('the welcome has the whole window', await p.frameLocator('#old').locator('#welcome').isVisible() && !(await p.locator('#bar').isVisible()));
     }, { at: '', set: G => { G.ui = { setup: true }; } });
   },
