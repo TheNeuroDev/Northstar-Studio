@@ -175,8 +175,8 @@ mod tests {
         assert_eq!((v.len(), left, v[0]["times"].as_i64(), v[0]["at"].as_i64(), v[0]["lines"][0]["text"].as_str(), v[1]["times"].as_i64()), (2, 0, Some(2), Some(3), Some("job 2 failed: b"), Some(1)));
     }
     #[test] fn no_name_of_the_person_gets_out() {
-        let n = Names::new(vec![(r"C:\Users\Al B".into(), "<home>"), ("Al".into(), "<you>"), (r"D:\My Northstar".into(), "<Northstar>"), ("AL-PC".into(), "<this computer>"), ("al.b@example.test".into(), "<you>"), (String::new(), "<you>"), ("x".into(), "<you>")]);
-        for (t, want) in [(r"c:\users\al b\x.png could not", r"<home>\x.png could not"), (r#""D:\\My Northstar\\logs" failed"#, r#""<Northstar>\\logs" failed"#), ("D:/My Northstar/a failed", "<Northstar>/a failed"), ("always failed for Al on al-pc", "always failed for <you> on <this computer>"), ("AL.B@example.test", "<you>"), ("é Al é xx", "é <you> é xx")] { assert_eq!(n.out_of(t), want); }
+        let n = Names::new(vec![(r"D:\Users\Al B".into(), "<home>"), ("Al".into(), "<you>"), (r"D:\My Northstar".into(), "<Northstar>"), ("AL-PC".into(), "<this computer>"), ("al.b@example.test".into(), "<you>"), (String::new(), "<you>"), ("x".into(), "<you>")]);
+        for (t, want) in [(r"d:\users\al b\x.png could not", r"<home>\x.png could not"), (r#""D:\\My Northstar\\logs" failed"#, r#""<Northstar>\\logs" failed"#), ("D:/My Northstar/a failed", "<Northstar>/a failed"), ("always failed for Al on al-pc", "always failed for <you> on <this computer>"), ("AL.B@example.test", "<you>"), ("é Al é xx", "é <you> é xx")] { assert_eq!(n.out_of(t), want); }
         let real = Names::of(Path::new("/srv/northstar"), None, "someone@example.test"); let t = real.out_of(&format!("/srv/northstar/logs of someone@example.test on {} failed", platform::name()));
         assert!(t.starts_with("<Northstar>/logs of <you> on ") && (platform::name() == "this computer" || platform::name() == "localhost" || !t.contains(&platform::name())), "{t}");
     }
