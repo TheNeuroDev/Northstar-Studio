@@ -86,7 +86,8 @@ const PARTS = {
   // The page is kept on the device: it opens at once, and never as an old version.
   async keep() {
     await part('kept page', PHONE, async ({ p, G, f, ok, until }) => {
-      const done = () => p.waitForSelector('#splash.done', { state: 'attached', timeout: 15000 }), kept = () => p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => new URL(k.url).pathname + new URL(k.url).search)), mark = m => p.locator(`meta[name="${m}"]`).count();
+      // Some steps hold the computer's answers back, 6.5 s in all. On a busy test machine that became 24 s: it came every time, only later.
+      const done = () => p.waitForSelector('#splash.done', { state: 'attached', timeout: 45000 }), kept = () => p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => new URL(k.url).pathname + new URL(k.url).search)), mark = m => p.locator(`meta[name="${m}"]`).count();
       await until('it takes the page over at the first visit', () => p.evaluate(() => !!navigator.serviceWorker.controller)); await p.reload(); await done(); await until('and keeps it with its scripts', async () => { const l = await kept(); return l.includes('/') && l.includes('/?inside=1') && l.some(k => /^\/frame\.js\?v=/.test(k)); });
       ok('nothing of yours is kept', !(await kept()).some(k => /gw|api|sdcpp/.test(k)), await kept());
       G.slow = 5000; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 5000`, star < 3500, star);
