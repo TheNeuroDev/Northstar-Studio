@@ -53,6 +53,8 @@ async fn enter(State((door, e)): State<(Arc<Door>, Arc<Engines>)>, req: Request)
     let path = req.uri().path().to_string();
     if let Some((word, _)) = path.strip_prefix('/').and_then(|p| p.split_once('/')) && same(word, &i.word) {
         let to = full.get(1 + word.len()..).unwrap_or("/").to_string();
+        // What only the gateway sees end (Code, Clip, 3D models), for the devices that get their notifications straight from here.
+        if to == "/ping" && req.method() == Method::POST { if let Some((Value::Object(o), _)) = Limited::new(req.into_body(), 1 << 16).collect().await.ok().and_then(|b| json::read(&b.to_bytes())) { crate::manage::push::told(&door, &o); } return say(200, &json!({ "ok": true })); }
         return gateway(&e, req, &to, door.settings.body_most()).await;
     }
     if !(path.starts_with("/v1/") || path == "/health" || path == "/props") { return files::problem(404, "not found"); }

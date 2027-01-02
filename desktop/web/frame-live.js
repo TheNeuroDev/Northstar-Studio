@@ -5,13 +5,13 @@ import { get } from 'kit';
 
 export const live = {
   up: null,             // does your computer answer: true, false, or null while nobody knows yet
-  status: null, jobs: { jobs: [], ended: [], stopped: false }, downloads: null,
+  status: null, jobs: { jobs: [], ended: [], stopped: false }, downloads: null, manage: {},   // manage: what goes on there now, by section
   since: performance.now(),   // when `up` changed last
   downFor: () => live.up === false ? performance.now() - live.since : 0,
   on(f) { hear.add(f); return () => hear.delete(f); },
   soon,                 // something was pressed: look now, if it is asked for and not told
 };
-const SUBJECTS = ['status', 'jobs', 'downloads'];
+const SUBJECTS = ['status', 'jobs', 'downloads', 'manage', 'network'];
 // The computer says "here" every three seconds. A connection that dies without a word is noticed by the silence: after QUIET a new line is
 // tried, and has ANSWER to say something. Only then is your computer away, since it was heard last.
 const hear = new Set(), QUIET = 7000, ANSWER = 3000, ONCE_MORE = 60000;

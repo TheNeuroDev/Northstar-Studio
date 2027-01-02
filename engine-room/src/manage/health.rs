@@ -1,0 +1,182 @@
+//! Is Northstar all right (GET /api/v1/manage/health)? A few looks that take a moment, each a line for the page. Nothing is added up and no
+//! folder is walked while somebody waits, and every disk in use is looked at (review problem 214). Also which engines are here, for the
+//! end of the page (GET /api/v1/manage/health/engines).
+use super::{Ask, Said, logs, no, own, plain, storage};
+use crate::{Door, data::{self, now}, engines::{self, Stage}, platform::{self, Program}};
+use serde_json::{Value, json};
+use std::{io::Read, path::{Path, PathBuf}, sync::Arc, time::Duration};
+
+/// When this program began.
+pub struct Since(i64);
+impl Default for Since { fn default() -> Since { Since(now()) } }
+
+const GB: u64 = 1_000_000_000;
+/// Below the first a disk is worth a look, below the second things begin to fail.
+const LITTLE: u64 = 30 * GB;
+const FULL: u64 = 5 * GB;
+/// A few errors in a day are ordinary: a site that was away, a picture that was stopped.
+const MANY: usize = 20;
+
+#[derive(Debug, PartialEq)]
+struct Line { is: &'static str, text: String, more: String }
+fn line(is: &'static str, text: impl Into<String>, more: impl Into<String>) -> Line { Line { is, text: text.into(), more: more.into() } }
+
+pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
+    if ask.post { return Err(no(405, "method")); }
+    let d = door.clone();
+    match ask.path {
+        "health" => {}
+        "health/engines" => return Ok(tokio::task::spawn_blocking(move || json!({ "engines": here(&d.settings.root) })).await.unwrap_or_default()),
+        _ => return Err(no(404, "not found")),
+    }
+    let old = tokio::time::timeout(Duration::from_secs(5), door.ask("/gw/whoami")).await.ok().flatten().is_some();
+    let mine = own(door, ask.who);
+    let lines = tokio::task::spawn_blocking(move || look(&d, old, mine)).await.map_err(|_| no(500, "The status check failed. Try again."))?;
+    let root = &door.settings.root;
+    // Whichever came last: an update writes the first, the installer the second.
+    let updated = ["DEPLOYED.txt", "VERSION"].iter().filter_map(|f| std::fs::metadata(root.join(f)).and_then(|m| m.modified()).ok()).map(data::ms).max();
+    Ok(json!({ "good": lines.iter().all(|l| l.is == "good"), "lines": lines.iter().map(|l| json!({ "is": l.is, "text": l.text, "more": l.more })).collect::<Vec<_>>(), "since": door.manage.since.0, "version": crate::VERSION, "commit": crate::COMMIT, "updated": updated }))
+}
+/// `mine`: it is the owner who looks. Who may change Northstar's files is for nobody else to know.
+fn look(door: &Door, old: bool, mine: bool) -> Vec<Line> {
+    let root = &door.settings.root;
+    let mut l = room(&storage::disks(door).iter().map(|d| (d.name.as_str(), d.free)).collect::<Vec<_>>());
+    if let Some(d) = &door.data { l.push(match d.counts() { Ok(c) => store(&c), Err(e) => line("bad", "Chats and the gallery index can't be read. Restart Northstar. Report the problem if it persists.", e.0) }); }
+    if let Some(e) = &door.engines {
+        let s = e.now();
+        l.push(match (&s.trouble, s.stage) {
+            (_, Stage::Stuck) => line("look", "The loaded AI engine is not responding. Free the GPU under Status, then use it again.", ""),
+            (Some(t), _) if t.at.elapsed() < Duration::from_secs(86_400) => { let (text, more) = plain(&t.why, "The last attempt to load an AI engine failed."); line("look", text, more) }
+            _ => line("good", "AI engines operational.", ""),
+        });
+    }
+    l.push(if old { line("good", "All services responding.", "") } else { line("bad", "A Northstar service is not responding. It restarts automatically; check again in a minute.", "") });
+    if mine {
+        let all = std::iter::once(root.clone()).chain(door.data.iter().flat_map(|d| [&d.places.data, &d.places.chats, &d.places.studio, &d.places.pictures]).cloned());
+        l.extend(open(all.collect(), platform::others_may_write));
+    }
+    let (wrong, unread) = logs::wrong(root, now() - 86_400_000);
+    l.push(errors(wrong.len(), &unread, mine));
+    let left = strays(&platform::programs(), root);
+    if !left.is_empty() { l.push(line("look", format!("{} of Northstar's helper programs still {} from a job that is over. Restarting the computer ends {}.", left.len(), if left.len() == 1 { "runs" } else { "run" }, if left.len() == 1 { "it" } else { "them" }), left.join("\n"))); }
+    l
+}
+/// `n`: lines in the logs of the last day that say that something went wrong. What it was is for the owner alone, like the logs themselves.
+fn errors(n: usize, unread: &[&str], mine: bool) -> Line {
+    let more = |t: String| if mine { t } else { String::new() };
+    if !unread.is_empty() { return line("look", "The diagnostic log can't be read, so recent errors are unknown.", more(format!("Not readable: {}", unread.join(", ")))); }
+    if n > MANY { return line("look", format!("{n} errors in the last day. No action is required while Northstar works normally."), more("Details are in the diagnostic log under Advanced.".into())); }
+    line("good", match n { 0 => "No errors in the last day.".into(), 1 => "1 error in the last day.".into(), n => format!("{n} errors in the last day.") }, "")
+}
+/// Folders that other accounts of this computer may change. Who can change a program there has it run as you.
+fn open(all: Vec<PathBuf>, may: impl Fn(&Path) -> bool) -> Option<Line> {
+    let mut l: Vec<PathBuf> = Vec::new();
+    for p in all { if !l.iter().any(|o| p.starts_with(o)) && p.is_dir() && may(&p) { l.push(p); } }
+    let which = match l.len() { 0 => return None, 1 => "this folder", _ => "each of these folders" };
+    Some(line("look", "Other accounts on this PC can modify the Northstar files.", format!("In Windows, right-click {which}, choose Properties, Security and Advanced, turn off inheritance and remove \"Users\", \"Authenticated Users\" and \"Everyone\":\n{}", l.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))))
+}
+fn room(disks: &[(&str, u64)]) -> Vec<Line> {
+    let low: Vec<Line> = disks.iter().filter(|(_, free)| *free < LITTLE).map(|(name, free)| {
+        let has = if *free < GB { "less than 1 GB".to_string() } else { format!("only {} GB", free / GB) };
+        if *free < FULL { line("bad", format!("{name} has {has} left. Nothing can be saved once it is full. Free up space."), "") } else { line("look", format!("{name} has {has} left. A single model can exceed that."), "") }
+    }).collect();
+    if low.is_empty() { vec![line("good", if disks.len() > 1 { "Sufficient space on every drive." } else { "Sufficient disk space." }, "")] } else { low }
+}
+/// The store: that it answers, what it has to tell, and whether there is a way in when this computer's own is lost (that comes with the encrypted store).
+fn store(c: &Value) -> Line {
+    let told: Vec<&str> = c.get("notices").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    if !told.is_empty() { return line("look", "There is a notice about your saved chats and images.", told.join("\n")); }
+    if matches!(c.get("recovery").and_then(Value::as_str), Some("none" | "unchecked")) { return line("look", "No verified recovery code exists. Without one, the data cannot be opened if Windows loses its key.", ""); }
+    // No more than what was done: the database was opened and its entries counted. The pictures beside it were not looked at.
+    line("good", "Chats, memory and the gallery index can be read.", "")
+}
+/// Helpers out of Northstar's own folder whose job is gone. The same program from anywhere else is somebody else's (review problem 226).
+fn strays(all: &[Program], root: &Path) -> Vec<String> {
+    let homes: Vec<Vec<String>> = [root.to_path_buf(), std::fs::canonicalize(root).unwrap_or_else(|_| root.into())].iter().map(|r| engines::old::parts(r)).collect();
+    all.iter().filter(|p| ["ffmpeg", "yt-dlp"].contains(&p.name.to_lowercase().trim_end_matches(".exe")) && homes.iter().any(|h| engines::old::parts(&p.path).starts_with(h)) && !all.iter().any(|x| x.pid == p.parent)).map(|p| format!("{} ({})", p.name, p.pid)).collect()
+}
+
+/* ---- which engines are here ---- */
+fn here(root: &Path) -> Vec<Value> {
+    super::parts::ALL.iter().filter_map(|f| {
+        let dir = f.dirs.iter().map(|d| root.join(d)).find(|d| d.is_dir())?;
+        Some(json!({ "key": f.key, "name": f.name, "by": { "name": f.by.0, "url": f.by.1 }, "version": version(root, &dir, f.key), "path": dir.display().to_string() }))
+    }).collect()
+}
+/// Its version, where that is written down. "": it isn't.
+fn version(root: &Path, dir: &Path, key: &str) -> String {
+    // Python writes a folder "name-1.2.3.dist-info" for everything that is installed.
+    let python = |name: &str| {
+        let lib = dir.join(".venv").join("Lib").join("site-packages");
+        data::list(&lib).unwrap_or_default().iter().find_map(|p| Some(p.file_name()?.to_str()?.to_lowercase().strip_prefix(name)?.strip_prefix('-')?.strip_suffix(".dist-info")?.to_string())).unwrap_or_default()
+    };
+    match key {
+        "voice" => python("chatterbox_tts"),
+        "cad" => python("cadquery"),
+        "clip" => python("autoclip"),
+        "music" => std::fs::read_to_string(dir.join("pyproject.toml")).ok().and_then(|t| t.lines().find_map(|l| Some(l.trim().strip_prefix("version")?.trim().strip_prefix('=')?.trim().trim_matches(['"', '\'']).to_string()))).unwrap_or_default(),
+        // It writes its build into its log at every start. A newer program that hasn't run yet says nothing.
+        "llm" => {
+            let log = root.join("logs").join("llama-server.log");
+            let at = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+            if at(&log) < at(&dir.join(format!("llama-server{}", std::env::consts::EXE_SUFFIX))) { return String::new(); }
+            let mut head = Vec::new();
+            let _ = std::fs::File::open(&log).and_then(|f| f.take(16 * 1024).read_to_end(&mut head));
+            let t = String::from_utf8_lossy(&head).into_owned();
+            regex_lite::Regex::new(r"\b(?:build|version):\s*(\d{3,6})\b").ok().and_then(|r| r.captures(&t).and_then(|c| c.get(1).map(|m| format!("b{}", m.as_str())))).unwrap_or_default()
+        }
+        _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use crate::data::tests::home;
+    #[test]
+    fn every_disk_is_looked_at() { // review problem 214
+        assert_eq!(room(&[("C:", 100 * GB), ("D:", 31 * GB)]).iter().map(|l| l.is).collect::<Vec<_>>(), ["good"]);
+        let l = room(&[("C:", 100 * GB), ("D:", 12 * GB), ("E:", GB / 2)]);
+        assert_eq!(l.iter().map(|l| l.is).collect::<Vec<_>>(), ["look", "bad"]);
+        assert!(l[0].text.starts_with("D: has only 12 GB left.") && l[1].text.starts_with("E: has less than 1 GB left."));
+    }
+    #[test]
+    fn who_else_can_change_northstar() {
+        let h = home();
+        for d in ["Engine/data", "Chats", "Studio"] { std::fs::create_dir_all(h.0.join(d)).unwrap(); }
+        let all = || ["Engine", "Engine/data", "Chats", "Studio", "Studio", "none"].iter().map(|d| h.0.join(d)).collect::<Vec<_>>();
+        assert_eq!(open(all(), |_| false), None);
+        let l = open(all(), |p| !p.ends_with("Chats")).unwrap();
+        assert_eq!((l.is, l.text.as_str(), l.more.lines().skip(1).map(PathBuf::from).collect::<Vec<_>>()), ("look", "Other accounts on this PC can modify the Northstar files.", vec![h.0.join("Engine"), h.0.join("Studio")]), "each once, and not what lies inside another");
+        assert!(l.more.contains("each of these folders") && open(all(), |p| p.ends_with("Chats")).unwrap().more.contains("right-click this folder"));
+    }
+    #[test]
+    fn only_northstars_own_leftovers() { // review problem 226
+        let p = |pid, parent, path: &str| Program { pid, parent, name: path.rsplit('\\').next().unwrap_or_default().into(), path: path.into() };
+        let all = [p(1, 0, "C:\\Northstar\\Engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(2, 0, "C:\\Program Files\\obs\\ffmpeg.exe"), p(3, 9, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\yt-dlp.exe"), p(4, 5, "c:\\northstar\\engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(5, 0, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\python.exe"), p(6, 0, "C:\\Northstar\\Engine2\\ffmpeg.exe"), p(7, 0, "")];
+        assert_eq!(strays(&all, Path::new("C:\\Northstar\\Engine")), ["ffmpeg.exe (1)", "yt-dlp.exe (3)"], "not another program's, and not one whose job still runs");
+    }
+    #[test]
+    fn errors_are_counted_or_said_to_be_unknown() {
+        assert_eq!([0, 1, 20, 21].map(|n| { let l = errors(n, &[], true); (l.is, l.text.split(" in ").next().unwrap().to_string(), !l.more.is_empty()) }), [("good", "No errors".to_string(), false), ("good", "1 error".into(), false), ("good", "20 errors".into(), false), ("look", "21 errors".into(), true)]);
+        let l = errors(0, &["gateway.log"], true);
+        assert!(l.is == "look" && l.text.contains("unknown") && l.more.contains("gateway.log") && errors(0, &["gateway.log"], false).more.is_empty());
+    }
+    #[test]
+    fn what_the_store_has_to_say() {
+        assert_eq!(store(&json!({ "notices": [] })).is, "good");
+        assert_eq!((store(&json!({ "notices": [], "recovery": "checked" })).is, store(&json!({ "notices": [], "recovery": "none" })).is), ("good", "look"));
+        let l = store(&json!({ "notices": ["The database was damaged (database: x)."], "recovery": "checked" }));
+        assert!(l.is == "look" && l.more.contains("damaged") && !l.text.contains("database"), "raw words are details: review problem 180");
+    }
+    #[test]
+    fn versions_from_what_is_written_down() {
+        let h = home();
+        let root = h.0.join("Engine");
+        for (f, t) in [("cad/.venv/Lib/site-packages/cadquery-2.8.0.dist-info/METADATA", ""), ("cad/.venv/Lib/site-packages/cadquery_ocp-7.9.dist-info/METADATA", ""), ("audio/ace-step/pyproject.toml", "[project]\nname = \"ace-step\"\nversion = \"1.5.1\"\n"), (&format!("llama.cpp/llama-server{}", std::env::consts::EXE_SUFFIX), "x"), ("logs/llama-server.log", "load\nbuild: 12939 (abc) with X\n"), ("sd/x", "x")] { h.write(&format!("Engine/{f}"), t); }
+        let l = here(&root);
+        assert_eq!(l.iter().map(|e| format!("{} {}", e["key"].as_str().unwrap(), e["version"].as_str().unwrap())).collect::<Vec<_>>(), ["llm b12939", "image ", "music 1.5.1", "cad 2.8.0"]);
+        assert!(l[0]["path"].as_str().unwrap().ends_with("llama.cpp"));
+    }
+}

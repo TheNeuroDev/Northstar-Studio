@@ -44,6 +44,22 @@ try {
     $t = Notify 'studio' 'Image finished' 'a cat   on a hat' 'archive'; $r = & $recv; [void]$t.Wait(5000)
     Check 'a ping goes to the topic, titled Northstar, with details' ($r.path -eq "/$($n.topic)" -and $r.title -eq 'Northstar' -and $r.body -eq 'Image finished: a cat on a hat' -and -not $r.prio)
     Check 'tapping it opens the page' ($r.click -eq 'https://desk.example.ts.net/#archive')
+    # Devices that signed up with the front door (engine-room\src\manage\push.rs) hear of it too, whether ntfy is on or not.
+    $EngineRoom = "http://127.0.0.1:$port/word"; Check 'nobody signed up with the front door: it isn''t told' (-not (Push-On))
+    New-Item -ItemType Directory "$tmp\manage" | Out-Null; [IO.File]::WriteAllText("$tmp\manage\push.json", '{"devices":[{"id":"a","endpoint":"https://web.push.apple.com/x"}],"trial":null}', $Utf8)
+    $n.on = $false; Save-Notify $n; $t = Notify 'codeAsk' 'Code needs your OK' 'demo, edit' 'code'; $r = & $recv; $d = $Json.DeserializeObject([string]$r.body)
+    Check 'a device that signed up with the front door: it is told, with ntfy off' ($null -eq $t -and $r.path -eq '/word/ping' -and $d['type'] -eq 'codeAsk' -and $d['text'] -eq 'Code needs your OK' -and $d['detail'] -eq 'demo, edit' -and $d['view'] -eq 'code')
+    $n.on = $true; Save-Notify $n; $t = Notify 'studio' 'Image finished' 'a cat' 'archive' -Told; $r = & $recv; [void]$t.Wait(5000)
+    Check 'what the front door said itself goes to ntfy alone' ($r.path -eq "/$($n.topic)")
+    # The network mode: in Offline first nothing leaves for ntfy, and the setting stays.
+    [IO.File]::WriteAllText("$tmp\network.json", '{"mode":"offline","was":{}}', $Utf8)
+    Check 'Offline first: no ping, not even a test' ($null -eq (Notify 'studio' 'Image finished' 'a cat' 'archive') -and $null -eq (Notify 'test' 'Test' $null $null -Force) -and (Get-Notify).on)
+    $script:Body = @{}; [void](Handle-Notify $null 'POST' '/gw/notify/test'); Check 'and the page is told why' ($script:Sent.code -eq 409)
+    [IO.File]::WriteAllText("$tmp\network.json", '{"mode":"connected"}', $Utf8); $t = Notify 'studio' 'Image finished' 'a cat' 'archive' -Told; $r = & $recv; [void]$t.Wait(5000)
+    Check 'Connected again: it is sent' ($r.path -eq "/$($n.topic)")
+    $EngineRoom = ''
+    $n.on = $false; Save-Notify $n; $NotifyOc.since = 0; $NotifyOc.next = [datetime]::MinValue; Tick-Notify; Check 'what ended while nobody wanted to know is no news later' ((NowMs) - $NotifyOc.since -lt 5000)
+    $n.on = $true
     $n.details = $false; $n.quiet = [ordered]@{ on = $true; from = '00:00'; to = '23:59' }; Save-Notify $n
     $t = Notify 'studio' 'Image finished' 'a secret prompt' 'archive'; $r = & $recv; [void]$t.Wait(5000)
     Check 'details off: only what happened is sent' ($r.body -eq 'Image finished')
@@ -60,14 +76,18 @@ try {
     function Notify-OcRead($t) { return $Json.DeserializeObject($t.json) }
     function Notify-OcAsync($p) { return $null }
     $sent = New-Object System.Collections.ArrayList
-    function Notify($type, $short) { [void]$sent.Add("$type $short") }
+    $details = New-Object System.Collections.ArrayList
+    function Notify($type, $short, $detail) { [void]$sent.Add("$type $short"); [void]$details.Add([string]$detail) }
     $tick = { param($rows) $NotifyOc.since = 0; $NotifyOc.list = @{ IsCompleted = $true; json = '{"data":[' + ($rows -join ',') + ']}' }; Tick-Notify }
     $main = { param($busy, $idle) '{"id":"ses_main","outcome":"succeeded","time":{"busy":' + $busy + ',"idle":' + $idle + '},"location":{"directory":"C:\\\\Code\\\\demo"}}' }
     $sub = { param($busy, $idle) '{"id":"ses_sub","parentID":"ses_main","outcome":"succeeded","time":{"busy":' + $busy + ',"idle":' + $idle + '},"location":{"directory":"C:\\\\Code\\\\demo"}}' }
     & $tick @((& $main 10 20), (& $sub 19 0)); & $tick @((& $main 10 20), (& $sub 19 30))
     Check 'no "finished" ping while a subagent works, nor when it ends' ($sent.Count -eq 0)
     & $tick @((& $main 31 40), (& $sub 19 30))
-    Check 'one ping when the main chat really finishes' ($sent.Count -eq 1 -and $sent[0] -eq 'codeDone Code finished in demo')
+    Check 'one ping when the main chat really finishes' ($sent.Count -eq 1 -and $sent[0] -eq 'codeDone Code finished')
+    & $tick @('{"id":"ses_main","outcome":"failed","title":"a chat","time":{"busy":50,"idle":60},"location":{"directory":"C:\\Code\\demo"}}')
+    $NotifyOc.busy = @{ ses_main = 'demo' }; $NotifyOc.perms['ses_main'] = @{ IsCompleted = $true; json = '{"data":[{"id":"per_1","action":"edit"}]}' }; $NotifyOc.list = @{ IsCompleted = $false }; Tick-Notify
+    Check 'the project is named only in the details, for every ping of Code' ($sent.Count -eq 3 -and -not ($sent -match 'demo') -and $sent[2] -eq 'codeAsk Code needs your OK' -and ($details -join '|') -eq 'demo|demo, a chat|demo, edit')
     $l.Stop()
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 if ($fails) { "notify_test: $fails FAILED"; exit 1 } else { 'notify_test: all passed' }

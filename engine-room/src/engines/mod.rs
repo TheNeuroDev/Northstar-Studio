@@ -113,6 +113,8 @@ impl Talks {
         let later = |whose: &Option<String>| match (whose, by) { (_, None) => true, (Some(w), Some(b)) => w.is_empty() || *w != b.who, (None, Some(b)) => !b.person };
         self.now() > 0 || self.last.lock().is_ok_and(|l| l.as_ref().is_some_and(|(t, p, whose)| t.elapsed() < *p && later(whose)))
     }
+    /// This one is done with what was loaded for it.
+    pub fn done_with(&self, who: &str) { if let Ok(mut l) = self.last.lock() && l.as_ref().is_some_and(|(_, _, w)| w.as_deref() == Some(who)) { *l = None; } }
     pub fn stop_all(&self) {
         if let Ok(o) = self.open.lock() { for s in o.1.values() { s.stop.cancel(); } }
         if let Ok(mut l) = self.last.lock() { *l = None; }
@@ -182,6 +184,7 @@ impl Engines {
     pub async fn stop_job(&self, id: String) -> Result<bool, Fault> { self.ask(|say| Msg::Stop { id, say }).await.unwrap_or(Ok(false)) }
     pub async fn job_now(&self, id: String) -> Result<bool, Fault> { self.ask(|say| Msg::First { id, say }).await.unwrap_or(Ok(false)) }
     pub async fn hold(&self, who: String, with: Option<Need>) -> bool { self.ask(|say| Msg::Hold { who, with, say }).await.unwrap_or(false) }
+    pub async fn speech_off(&self) { let _ = self.ask(Msg::SpeechOff).await; }
     /// Puts a job into the line. It is written down when this comes back.
     pub async fn add(&self, id: String, kind: &'static str, need: Need, more: Map<String, Value>, ask: Value) -> Result<Job, Fault> {
         let (d, agent) = (self.data.clone(), more.get("agent") == Some(&true.into()));

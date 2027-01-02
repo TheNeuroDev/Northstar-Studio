@@ -371,7 +371,7 @@ async fn find_music() {
     assert!(x["lm"] == "" && x["fit"] == "tight" && x["runs"] == "slowly" && x["label"] == "ACE-Step 1.5 XL Turbo" && x["new"] == true, "{x:#}");
     assert_eq!(t["bytes"].as_u64().unwrap(), [4.7, 0.01, 3.5, 0.3, 1.2, 1.2].map(gb).iter().sum::<u64>() + 900 * 5);
     let id = |p: &Value| p["id"].as_str().unwrap().to_string();
-    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music isn't added yet. Add it in Manage > Add or remove features.".into()), "no music engine here: nothing is fetched");
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music isn't added yet. Add it in Settings > Add or remove features.".into()), "no music engine here: nothing is fetched");
     std::fs::create_dir_all(d.0.join("audio/ace-step/.venv")).unwrap();
     std::fs::create_dir_all(d.0.join("install")).unwrap();
     std::fs::write(d.0.join("install/music.json"), r#"{"state":"running"}"#).unwrap();
@@ -559,4 +559,40 @@ async fn find_llmfit_itself() {
     assert!(place(&d.0, "tool", &p.rel).is_some());
     assert_eq!(sent(f.get_list()).await, Ok(1200));
     assert!(d.0.join("tools/llmfit/catalog.json").is_file());
+}
+
+/// Measured on a laptop on January 1, 2027 (RTX 3060 Laptop, 6 GB, and 23 GB of memory): the first pick of that day, a 26B mixture in llmfit's file of
+/// some 23 GB, left 0.3 GB of memory free, thought 29 seconds before its first word and then wrote 3.3 to 4.7 words a second. It had been called "Best
+/// for this computer" and "Fast". The list is as llmfit gives it for that laptop, with its choice of files.
+#[test]
+fn find_what_a_laptop_can_carry() {
+    let m = |name: &str, b: f64, quant: &str, quality: f64, from: &[&str], more: Value| { let mut v = model(name, b, json!({ "best_quant": quant, "context_length": 262_144, "category": "Multimodal", "release_date": "2026-08-01", "score_components": { "quality": quality }, "gguf_sources": from.iter().map(|f| json!({ "repo": format!("{f}/{}-GGUF", name.split('/').next_back().unwrap()) })).collect::<Vec<_>>() })); for (k, x) in more.as_object().unwrap() { v[k] = x.clone(); } v };
+    let (both, one) = (&["unsloth", "mradermacher"][..], &["mradermacher"][..]);
+    let answer = json!({ "system": { "gpu_name": "NVIDIA GeForce RTX 3060 Laptop GPU", "gpu_vram_gb": 6.0, "total_ram_gb": 23.0, "backend": "cuda" }, "models": [
+        m("google/gemma-4-26B-A4B-it", 25.8, "Q8_0", 70.0, both, json!({ "is_moe": true, "run_mode": "moe_offload" })), m("Qwen/Qwen3.6-35B-A3B", 36.0, "Q5_K_M", 67.8, both, json!({ "is_moe": true, "run_mode": "moe_offload" })),
+        m("huihui-ai/Huihui-Qwen3.5-4B-Claude-4.6-Opus-abliterated", 4.66, "Q6_K", 68.5, one, json!({})), m("huihui-ai/Huihui-Qwen3.5-2B-abliterated", 2.3, "Q8_0", 54.5, one, json!({})),
+        m("Qwen/Qwen3.8-27B", 27.8, "Q4_K_M", 95.9, both, json!({ "run_mode": "cpu_offload" })), m("google/gemma-4-12B-it", 12.0, "Q8_0", 93.5, both, json!({ "run_mode": "cpu_offload" })),
+        m("Qwen/Qwen3.5-4B", 4.66, "Q6_K", 68.5, both, json!({})), m("Qwen/Qwen3.5-2B", 2.3, "Q8_0", 54.5, both, json!({})), m("google/gemma-4-31B-it-qat", 31.0, "MXFP4", 90.0, both, json!({})),
+        m("somebody/ToolSpace-Qwen3-8B", 8.2, "Q4_K_M", 79.5, one, json!({ "context_length": 4096 })), m("HuggingFaceTB/qwen3-1.7b-gsm8k-sft", 1.7, "Q8_0", 60.0, one, json!({}))] });
+    let (rules, room) = (serde_json::from_str::<Value>(include_str!("../../../desktop/gw/picker-families.json")).unwrap(), Room { card: gb(6.0), ram: gb(23.0) });
+    let (_, l) = language::read(answer.to_string().as_bytes(), room, super::super::routes::suits, &open::Open::new(&rules)).unwrap();
+    let of = |name: &str| l.iter().map(|m| &m.shown).find(|m| m["name"].as_str().unwrap().ends_with(name)).unwrap();
+    let three = |open: bool| { let mut r: Vec<_> = l.iter().map(|m| &m.shown).filter(|m| (m["open"] == true) == open && m.get("tag").is_some()).map(|m| (m["tag"].as_str().unwrap(), m["name"].as_str().unwrap().rsplit('/').next().unwrap(), m["runs"].as_str().unwrap())).collect(); r.sort_unstable(); r };
+    assert_eq!(three(false), [("large", "gemma-4-26B-A4B-it", "slowly"), ("recommended", "Qwen3.5-4B", "well"), ("small", "Qwen3.5-2B", "well")]);
+    // Changed so that it refuses nothing: it says so, and stands among those only.
+    assert_eq!(three(true), [("recommended", "Huihui-Qwen3.5-4B-Claude-4.6-Opus-abliterated", "well"), ("small", "Huihui-Qwen3.5-2B-abliterated", "well")]);
+    // The two big mixtures run slowly, and only as a smaller file. What the laptop got doesn't fit beside Windows at all.
+    for n in ["gemma-4-26B-A4B-it", "Qwen3.6-35B-A3B"] { assert_eq!((&of(n)["runs"], &of(n)["quant"]), (&json!("slowly"), &json!("Q4_K_M")), "{n}"); }
+    let there = |b: f64, active: f64, quant: &str, ctx: u64| { let bytes = language::guess(b, quant); fit::chat(room, &fit::guess(bytes, b, active, 262_144), 0, fit::Way::usual(ctx)) };
+    assert_eq!(there(25.8, 4.0, "Q8_0", 32_768).runs, Runs::No);
+    // Whatever is offered leaves Windows and Northstar their 5 GB, at every length that can be chosen.
+    for m in l.iter().map(|m| &m.shown).filter(|m| m["runs"] != "no") {
+        let active = if m["moe"] == true { if m["name"].as_str().unwrap().contains("A4B") { 4.0 } else { 3.0 } } else { 0.0 };
+        for c in m["contexts"].as_array().unwrap() { let f = there(m["params_b"].as_f64().unwrap(), active, m["quant"].as_str().unwrap(), c["ctx"].as_u64().unwrap()); assert!(f.ram + gb(5.0) <= room.ram, "{} at {}: {} MB", m["name"], c["ctx"], f.ram >> 20); }
+    }
+    // Made in one size only: nothing to choose, and too big.
+    assert_eq!((&of("31B-it-qat")["quant"], &of("31B-it-qat")["runs"]), (&json!("MXFP4"), &json!("no")));
+    // A bigger computer gets the better file again.
+    let (_, l) = language::read(answer.to_string().as_bytes(), Room { card: gb(24.0), ram: gb(64.0) }, super::super::routes::suits, &open::Open::new(&rules)).unwrap();
+    assert!(l.iter().any(|m| m.shown["name"] == "Qwen/Qwen3.5-4B" && m.shown["quant"] == "Q8_0" && m.shown["quality"] == 69.5), "{:?}", l.iter().map(|m| (&m.shown["name"], &m.shown["quant"], &m.shown["quality"])).collect::<Vec<_>>());
 }

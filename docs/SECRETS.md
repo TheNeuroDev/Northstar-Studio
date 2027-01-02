@@ -11,6 +11,11 @@
 | OpenCode's own server key (new random one at every start; only the gate uses it) | `C:\Northstar\Engine\secrets\opencode-server-key.txt` | `mode.ps1`, automatically |
 | Key to the language model, once the front door runs the engines | `C:\Northstar\Engine\secrets\model-key.txt`; OpenCode's settings hold it too (`%ProgramData%\opencode`), and every Windows account of this computer can read those. It opens the language model and nothing else | `northstar.exe`, automatically |
 | Key between a test copy of the front door and the running gateway (gone after `try-stop`) | `C:\Northstar\Engine\secrets\door-key.txt` | `northstar.exe`, automatically |
+| The same keys on their way into OpenCode (its server key, GitHub's and the add-ons'), when the agent has its own Windows account; written again at every start | `C:\Northstar\Engine\agent\run.json`: you, administrators and the agent may read it. The copy to a second computer (`scripts\extras\backup-host.ps1`) leaves it out | `mode.ps1`, automatically |
+| Northstar's own sign-in, when you turned it on: how your password is checked (Argon2id, never the password itself) and your passkeys' public halves | `C:\Northstar\Engine\secrets\login.json` | `northstar.exe`, when you turn it on in Settings |
+| Who is signed in (hashes only), and wrong tries | `C:\Northstar\Engine\secrets\login-devices.json` | `northstar.exe`, automatically |
+| The mark that the sign-in is on (empty). While it is there nothing answers in the front door's place. To turn the sign-in off when you can't sign in: stop Northstar, then `northstar.exe login off --root C:\Northstar\Engine` | `C:\Northstar\Engine\secrets\login-in-use` | `northstar.exe`, automatically |
+| Key for Northstar's own scripts while the sign-in is on (new at every start; it only reads how Northstar stands) | `C:\Northstar\Engine\secrets\program-key.txt` | `northstar.exe`, automatically |
 | Code sign-in sessions (hashes only) | `C:\Northstar\Engine\secrets\code-gate-sessions.txt` | the gate, automatically |
 | Host computer tailnet name | `C:\Northstar\Engine\config\northstar.json` → `publicHost` | you (copy `desktop\config\northstar.example.json`) |
 | Laptop settings: page URL, SSH target, laptop folder | `northstar.config.json` in the repo root (gitignored) | you (copy `northstar.config.example.json`) |

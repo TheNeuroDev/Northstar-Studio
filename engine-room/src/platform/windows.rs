@@ -1,5 +1,5 @@
 //! Windows: who opened a connection, the job objects that keep child programs with this one, hidden console windows, graphics cards.
-use super::{Adapter, Ends, Local, Program, Trace};
+use super::{Adapter, Ends, Local, Program, Right, Trace};
 use std::{ffi::c_void, net::IpAddr, path::PathBuf};
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
@@ -8,13 +8,13 @@ use windows::{
         Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
-        Security::{Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::ConvertSidToStringSidW, PSID, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
+        Security::{ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, GetAce, PSECURITY_DESCRIPTOR, Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::{ConvertSidToStringSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT}, PSID, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser},
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumePathNameW},
         System::{
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
             Performance::{PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW},
             Power::{PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest},
-            Registry::{HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
+            Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
             Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
             SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
             SystemServices::POWER_REQUEST_CONTEXT_VERSION,
@@ -185,6 +185,16 @@ pub fn sign_ins() -> Vec<i64> {
     out
 }
 pub fn own_user() -> Option<String> { user_of(unsafe { GetCurrentProcess() }) }
+/// Has this program an administrator's rights?
+pub fn elevated() -> bool {
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() { return false; }
+        let token = Owned(token);
+        let (mut is, mut len) = (TOKEN_ELEVATION::default(), 0);
+        GetTokenInformation(token.0, TokenElevation, Some((&raw mut is).cast()), size_of::<TOKEN_ELEVATION>() as u32, &mut len).is_ok() && is.TokenIsElevated != 0
+    }
+}
 pub fn tailscale() -> Option<PathBuf> { std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Tailscale\\tailscale.exe")).filter(|p| p.is_file()) }
 
 /// Programs put in here end when this one does, however it ends. What they start does not: a model that is loaded stays
@@ -324,12 +334,46 @@ impl Awake {
 }
 impl Drop for Awake { fn drop(&mut self) { unsafe { let _ = PowerClearRequest(self.0.0, PowerRequestSystemRequired); } } }
 
+/// A folder that only this account, administrators and Windows itself may open from now on, with all that is in it. A folder at the top of a
+/// drive lets every account of the computer change what lies in it.
+pub fn only_mine(d: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let me = own_user().ok_or("this account has no name")?;
+    let exe = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("System32").join("icacls.exe");
+    let mut c = std::process::Command::new(exe);
+    c.arg(d).args(["/inheritance:r", "/grant:r", &format!("*{me}:(OI)(CI)F"), "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q"]).creation_flags(0x0800_0000);
+    let o = c.output().map_err(|e| e.to_string())?;
+    if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+}
+/// Who may do what in a folder. None: this account can't read that. A drive that keeps no such lists (a USB drive, mostly) lets everybody
+/// do everything.
+pub fn rights(folder: &std::path::Path) -> Option<Vec<Right>> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let (mut acl, mut all, mut l) = (std::ptr::null_mut::<ACL>(), PSECURITY_DESCRIPTOR::default(), Vec::new());
+    unsafe {
+        GetNamedSecurityInfoW(PCWSTR(wide.as_ptr()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, None, None, Some(&mut acl), None, &mut all).ok().ok()?;
+        if acl.is_null() { l.push(Right { yes: true, who: "S-1-1-0".into(), may: 0x1000_0000 }); } else {
+            for i in 0..u32::from((*acl).AceCount) {
+                let mut a = std::ptr::null_mut();
+                if GetAce(acl, i, &mut a).is_err() { continue; }
+                let a = a.cast::<ACCESS_ALLOWED_ACE>(); // one that keeps out is built the same way
+                let kind = (*a).Header.AceType;
+                if kind > 1 { continue; } // for programs of a kind, or for a log
+                if let Some(who) = sid_text(PSID((&raw mut (*a).SidStart).cast())) { l.push(Right { yes: kind == 0, who, may: (*a).Mask }); }
+            }
+        }
+        let _ = LocalFree(Some(HLOCAL(all.0)));
+    }
+    Some(l)
+}
 pub fn hide(c: &mut tokio::process::Command) { c.creation_flags(0x0800_0000); } // CREATE_NO_WINDOW
 pub fn wait_for_end(pid: u32) {
     if let Ok(h) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } { let h = Owned(h); unsafe { WaitForSingleObject(h.0, INFINITE); } }
 }
-/// A link or junction: it could lead out of a folder.
-pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
+/// A link or junction: it could lead out of a folder. A file that OneDrive keeps carries the same mark (0x400) and is none: what lies in
+/// such a folder would stay out of an export, without a word.
+pub fn is_link(m: &std::fs::Metadata) -> bool { m.file_type().is_symlink() }
 /// Which program is connected to which address, also on this computer.
 pub fn peers() -> Vec<(u32, IpAddr)> {
     let four = table(AF_INET.0 as u32).map(|t| rows::<MIB_TCPROW_OWNER_PID>(&t)).unwrap_or_default();
@@ -364,21 +408,139 @@ pub fn end_program(p: &Program) -> bool {
 }
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "Scripts\\python.exe";
-/// What this computer calls itself.
-/// Which disk a folder is on (or will be), and how much of it is free for this user.
-pub fn space(folder: &std::path::Path) -> Option<(String, u64)> {
+/// Which disk a folder is on (or will be), how much of it is free for this user, and how big it is.
+pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     let at = folder.ancestors().find(|p| p.exists())?;
     let wide: Vec<u16> = at.as_os_str().encode_wide().chain([0]).collect();
     let mut volume = [0u16; 512];
-    let mut free = 0u64;
+    let (mut free, mut all) = (0u64, 0u64);
     unsafe {
-        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None).ok()?;
+        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), Some(&mut all), None).ok()?;
         GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut volume).ok()?;
     }
-    Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free))
+    Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free, all))
 }
+windows_link::link!("kernel32.dll" "system" fn GetLogicalDrives() -> u32);
+windows_link::link!("kernel32.dll" "system" fn GetDiskFreeSpaceW(root: *const u16, sectors: *mut u32, bytes: *mut u32, free: *mut u32, all: *mut u32) -> i32);
+windows_link::link!("kernel32.dll" "system" fn GetDriveTypeW(root: *const u16) -> u32);
+windows_link::link!("kernel32.dll" "system" fn SetThreadErrorMode(mode: u32, was: *mut u32) -> i32);
+windows_link::link!("kernel32.dll" "system" fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_len: u32, serial: *mut u32, longest: *mut u32, flags: *mut u32, system: *mut u16, system_len: u32) -> i32);
+windows_link::link!("kernel32.dll" "system" fn GetVolumeNameForVolumeMountPointW(at: *const u16, volume: *mut u16, len: u32) -> i32);
+windows_link::link!("kernel32.dll" "system" fn DeviceIoControl(device: *mut c_void, what: u32, from: *const c_void, from_len: u32, to: *mut c_void, to_len: u32, got: *mut u32, later: *mut c_void) -> i32);
+fn up_to_zero(b: &[u16]) -> String { String::from_utf16_lossy(b.split(|c| *c == 0).next().unwrap_or_default()) }
+/// The numbers of the disks that a folder's drive lies on: C: and D: can be two parts of one. Empty: another computer's, or Windows doesn't
+/// say. It takes no special rights.
+pub fn pieces(folder: &std::path::Path) -> Vec<String> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    let of = || -> Option<Vec<String>> {
+        let at: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+        let mut volume = [0u16; 64];
+        if unsafe { GetVolumeNameForVolumeMountPointW(at.as_ptr(), volume.as_mut_ptr(), 64) } == 0 { return None; }
+        let volume = up_to_zero(&volume);
+        // Without the last \ it is the drive itself, not its topmost folder. Nothing is read from it.
+        let f = std::fs::File::options().access_mode(0).share_mode(7).open(volume.trim_end_matches('\\')).ok()?;
+        // IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: how many, then 24 bytes for each, which begin with the disk's number.
+        let (mut b, mut got) = ([0u64; 97], 0u32);
+        if unsafe { DeviceIoControl(f.as_raw_handle(), 0x0056_0000, std::ptr::null(), 0, b.as_mut_ptr().cast(), size_of_val(&b) as u32, &mut got, std::ptr::null_mut()) } == 0 { return None; }
+        let n = (*b.first()? as u32) as usize;
+        b.get(1..)?.chunks(3).take(n).map(|c| c.first().map(|c| (*c as u32).to_string())).collect()
+    };
+    of().unwrap_or_default()
+}
+/// The biggest file that a folder's drive can hold. None: as big as the drive.
+pub fn largest_file(folder: &std::path::Path) -> Option<u64> {
+    let root: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+    let (mut system, none) = ([0u16; 32], std::ptr::null_mut);
+    if unsafe { GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, none(), none(), none(), system.as_mut_ptr(), 32) } == 0 { return None; }
+    up_to_zero(&system).to_uppercase().starts_with("FAT").then_some(u32::MAX.into()) // FAT32 and FAT; exFAT begins otherwise
+}
+/// Every file takes whole blocks of this size on a folder's drive: 128 KB each on a big exFAT stick.
+pub fn block(folder: &std::path::Path) -> Option<u64> {
+    let root: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+    let (mut sectors, mut bytes, mut free, mut all) = (0u32, 0u32, 0u32, 0u32);
+    (unsafe { GetDiskFreeSpaceW(root.as_ptr(), &mut sectors, &mut bytes, &mut free, &mut all) } != 0).then(|| u64::from(sectors) * u64::from(bytes)).filter(|n| *n > 0)
+}
+/// From now on this thread gets an error for a drive without a disk in it, and the screen no window that asks for one.
+pub fn no_windows() { unsafe { SetThreadErrorMode(1, std::ptr::null_mut()); } }
+/// Every drive with a letter that something can be copied to: disks, USB drives and shares. A reader without a card in it is none.
+pub fn drives() -> Vec<super::Drive> {
+    let mut was = 0;
+    unsafe { SetThreadErrorMode(1, &mut was); } // no window that asks for a disk
+    let all = unsafe { GetLogicalDrives() };
+    let l = (0..26u8).filter(|i| all >> i & 1 == 1).filter_map(|i| {
+        let letter = format!("{}:", char::from(b'A' + i));
+        let root: Vec<u16> = format!("{letter}\\").encode_utf16().chain([0]).collect();
+        // 2 can be pulled out, 3 is built in, 4 is another computer's.
+        if !(2..=4).contains(&unsafe { GetDriveTypeW(root.as_ptr()) }) { return None; }
+        let mut name = [0u16; 261];
+        let none = std::ptr::null_mut;
+        if unsafe { GetVolumeInformationW(root.as_ptr(), name.as_mut_ptr(), 261, none(), none(), none(), std::ptr::null_mut(), 0) } == 0 { return None; }
+        let path = PathBuf::from(format!("{letter}\\"));
+        let (_, free, total) = disk(&path)?;
+        let name = up_to_zero(&name);
+        Some(super::Drive { path, name: if name.is_empty() { letter } else { format!("{name} ({letter})") }, free, total })
+    }).collect();
+    unsafe { SetThreadErrorMode(was, std::ptr::null_mut()); }
+    l
+}
+/// The number that a drive got when it was formatted: two drives at the same letter have two. None: it doesn't say, or it isn't there.
+pub fn volume(folder: &std::path::Path) -> Option<String> {
+    let root: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+    let (mut number, none) = (0u32, std::ptr::null_mut);
+    (unsafe { GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, &mut number, none(), none(), std::ptr::null_mut(), 0) } != 0 && number != 0).then(|| format!("{number:08x}"))
+}
+/// Is there a drive at this letter? Nothing is read from it, so one that sleeps goes on sleeping. Without a letter nobody can tell: true.
+pub fn connected(folder: &std::path::Path) -> bool {
+    let Some([d, b':', ..]) = folder.to_str().map(str::as_bytes) else { return true };
+    let i = d.to_ascii_uppercase().wrapping_sub(b'A');
+    i >= 26 || unsafe { GetLogicalDrives() } >> i & 1 == 1
+}
+/// What this computer calls itself.
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
+/// The folder that browsers save into. It can have been moved, and then only the registry knows where.
+pub fn downloads() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("USERPROFILE")?);
+    let moved = key(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders").and_then(|k| value(&k, "{374DE290-123F-4565-9164-39C4925E467B}")).map(|b| words(&b));
+    let moved = moved.and_then(|m| match m.strip_prefix("%USERPROFILE%\\") { Some(r) => Some(home.join(r)), None => Some(PathBuf::from(m)).filter(|p| p.is_absolute()) });
+    Some(moved.unwrap_or_else(|| home.join("Downloads"))).filter(|p| p.is_dir())
+}
+windows_link::link!("kernel32.dll" "system" fn ProcessIdToSessionId(process: u32, session: *mut u32) -> i32);
+/// Can this program open a window on the desktop? Not when it was started at boot, before anybody signed in.
+pub fn has_desktop() -> bool { let mut s = 0; unsafe { ProcessIdToSessionId(std::process::id(), &mut s) != 0 && s != 0 } }
+/// Opens the folder of a file, with the file marked.
+pub fn show(p: &std::path::Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    let Some(at) = std::env::var_os("WINDIR").filter(|_| has_desktop() && !p.to_string_lossy().contains('"')) else { return false };
+    std::process::Command::new(PathBuf::from(at).join("explorer.exe")).raw_arg(format!("/select,\"{}\"", p.display())).spawn().is_ok()
+}
+/// A file that was unpacked may be run: Windows needs no word for that.
+pub fn runnable(_: &std::path::Path) {}
+fn quoted(t: &str) -> String { format!("'{}'", t.replace('\'', "''")) } // for PowerShell
+/// Handed over in PowerShell's own way (base64), so that no quote is lost and the script's words don't stand in its own command line, where it would find itself.
+fn powershell(script: &str) -> Result<String, String> {
+    use {base64::Engine, std::os::windows::process::CommandExt};
+    let script = base64::engine::general_purpose::STANDARD.encode(format!("$ProgressPreference = 'SilentlyContinue'; {script}").encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+    let o = std::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &script]).stdin(std::process::Stdio::null()).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
+    if o.status.success() { Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()) } else { Err(format!("{} {}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim())) }
+}
+/// Starts a program that goes on when this one and everything it belongs to is ended. Windows starts it itself (as gw\setup.ps1 has the
+/// uninstaller started), so that it isn't part of Northstar's scheduled task, and without a window.
+pub fn detached(exe: &std::path::Path, args: &[String]) -> Result<(), String> {
+    let line = std::iter::once(exe.display().to_string()).chain(args.iter().cloned()).map(|a| format!("\"{}\"", a.trim_end_matches('\\'))).collect::<Vec<_>>().join(" ");
+    powershell(&format!("$ErrorActionPreference = 'Stop'; $s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ ShowWindow = [uint16]0 }}; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = {}; CurrentDirectory = $env:TEMP; ProcessStartupInformation = $s }}; if ($r.ReturnValue -ne 0) {{ throw \"Windows error $($r.ReturnValue)\" }}", quoted(&line))).map(|_| ())
+}
+/// Ends Northstar with everything in it, or starts it: its scheduled task, as scripts\engine-room.ps1 does.
+pub fn northstar(root: &std::path::Path, on: bool) -> Result<(), String> {
+    if on { return powershell("$ErrorActionPreference = 'Stop'; Start-ScheduledTask -TaskName 'Northstar Gateway'").map(|_| ()); }
+    let (script, exe) = (quoted(&format!("*{}*", root.join("gateway.ps1").display())), quoted(&root.join("northstar.exe").display().to_string()));
+    powershell(&format!("$ErrorActionPreference = 'Stop'; Stop-ScheduledTask -TaskName 'Northstar Gateway'; $ErrorActionPreference = 'SilentlyContinue'
+Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object {{ $_.CommandLine -like {script} }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}
+for ($i = 0; $i -lt 40 -and (Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }}); $i++) {{ Start-Sleep -Milliseconds 250 }}
+Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }} | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+if (Get-Process northstar | Where-Object {{ $_.Path -eq {exe} }}) {{ [Console]::Out.Write('northstar.exe does not end'); exit 1 }}; exit 0")).map(|_| ())
+}
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -419,6 +581,16 @@ mod tests {
         assert_eq!((l.minute % 15, l.second), (14, 59), "{l:?}");
     }
     #[test]
+    fn a_drive_has_a_number_of_its_own() {
+        let c = std::env::temp_dir();
+        let n = volume(&c).unwrap();
+        assert!(n.len() == 8 && volume(c.ancestors().last().unwrap()) == Some(n), "the same from any folder of it");
+        assert!(connected(&c) && connected(std::path::Path::new("\\\\server\\share")));
+        let free = (b'D'..=b'Z').rev().map(|l| PathBuf::from(format!("{}:\\", char::from(l)))).find(|p| !connected(p)).unwrap();
+        assert!(volume(&free).is_none() && !free.exists());
+        assert!(block(&c).is_some_and(|n| n.is_power_of_two() && n >= 512), "{:?}", block(&c));
+    }
+    #[test]
     fn memory_is_read_from_windows_own_counters() {
         let (free, all) = ram().unwrap();
         assert!(free > 0 && free < all && all > 1 << 30, "{free} of {all}");
@@ -431,6 +603,42 @@ mod tests {
         let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
         let _c = std::net::TcpStream::connect(l.local_addr().expect("its address")).expect("connected");
         assert!(peers().contains(&(std::process::id(), IpAddr::from([127, 0, 0, 1]))));
+    }
+    #[test]
+    fn a_junction_is_a_link_and_a_folder_is_none() {
+        let d = std::env::temp_dir().join(format!("ns-link-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("there")).unwrap();
+        assert!(std::process::Command::new("cmd.exe").args(["/d", "/c", "mklink", "/J"]).arg(d.join("way")).arg(d.join("there")).stdout(std::process::Stdio::null()).status().unwrap().success());
+        let is = |n: &str| is_link(&std::fs::symlink_metadata(d.join(n)).unwrap());
+        assert!(is("way") && !is("there"));
+        std::fs::remove_dir(d.join("way")).unwrap();
+        assert!(d.join("there").is_dir());
+        let _ = std::fs::remove_dir_all(d);
+    }
+    #[test]
+    fn a_folder_says_who_else_may_change_it() {
+        use super::super::others_may_write; // this file stands in other programs too (tests\open)
+        let d = std::env::temp_dir().join(format!("ns-rights-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let icacls = |a: &[&str]| assert!(std::process::Command::new("icacls.exe").arg(&d).args(a).stdout(std::process::Stdio::null()).status().unwrap().success(), "{a:?}");
+        only_mine(&d).unwrap();
+        assert!(rights(&d).unwrap().len() == 3 && !others_may_write(&d), "{:?}", rights(&d));
+        // Users may read, then change; then everybody who signed in, only what is made in it later; then one is kept out first.
+        icacls(&["/grant", "*S-1-5-32-545:(OI)(CI)RX"]);
+        assert!(!others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/grant", "*S-1-5-32-545:(OI)(CI)M"]);
+        assert!(others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/remove", "*S-1-5-32-545"]);
+        assert!(!others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/grant", "*S-1-5-11:(OI)(CI)(IO)M"]);
+        assert!(others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/remove", "*S-1-5-11"]);
+        icacls(&["/grant", "*S-1-5-32-545:M"]);
+        icacls(&["/deny", "*S-1-5-32-545:(WD,AD,DE)"]);
+        assert!(!others_may_write(&d), "{:?}", rights(&d));
+        icacls(&["/remove", "*S-1-5-32-545"]);
+        assert_eq!(rights(&d.join("none")), None);
+        let _ = std::fs::remove_dir_all(d);
     }
     #[test]
     fn staying_awake_works_or_says_no() { drop(Awake::new("a test")); let _ = adapters(); }

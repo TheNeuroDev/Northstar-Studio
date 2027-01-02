@@ -7,7 +7,7 @@ use std::{collections::HashSet, path::Path};
 /// Where the engines are, under Northstar's folder. OpenCode, Clip and the search have folders of their own and stay.
 const HOMES: [&[&str]; 5] = [&["llama.cpp"], &["llama.cpp-vulkan"], &["sd"], &["sd-vulkan"], &["audio"]];
 
-fn parts(p: &Path) -> Vec<String> { p.to_string_lossy().to_lowercase().split(['/', '\\']).filter(|s| !s.is_empty() && *s != "?").map(str::to_string).collect() }
+pub(crate) fn parts(p: &Path) -> Vec<String> { p.to_string_lossy().to_lowercase().split(['/', '\\']).filter(|s| !s.is_empty() && *s != "?").map(str::to_string).collect() }
 /// `picked`: the process that mode.ps1 wrote down as its llama-server, and the program that the settings name, which can be anywhere.
 fn left<'a>(all: &'a [Program], root: &Path, picked: Option<(u32, &Path)>) -> Vec<&'a Program> {
     let root = parts(root);

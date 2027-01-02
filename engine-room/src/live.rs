@@ -38,15 +38,18 @@ impl Live {
     pub fn watched(&self) -> bool { self.news.receiver_count() > 0 }
     /// Waits until somebody looks.
     pub async fn wanted(&self) { loop { let c = self.came.notified(); tokio::pin!(c); c.as_mut().enable(); if self.watched() { return; } c.await; } }
-    /// Everything that is newer than `seen`, the oldest first.
-    fn since(&self, seen: u64, own: bool) -> (u64, String) {
+    /// Everything that is newer than `seen`, the oldest first. `tops`: not for the owner, so the downloads are left out, and what
+    /// goes on in Settings comes without the folders of this computer (manage\clean.rs).
+    fn since(&self, seen: u64, tops: Option<&[String]>) -> (u64, String) {
         let Ok(s) = self.said.lock() else { return (seen, String::new()) };
-        let mut l: Vec<_> = s.1.iter().filter(|(subject, (n, _))| *n > seen && (own || !OWNERS.contains(*subject))).collect();
+        let mut l: Vec<_> = s.1.iter().filter(|(subject, (n, _))| *n > seen && (tops.is_none() || !OWNERS.contains(*subject))).collect();
         l.sort_by_key(|(_, (n, _))| *n);
-        (s.0, l.into_iter().map(|(subject, (n, text))| format!("id: {}-{n}\nevent: {subject}\ndata: {text}\n\n", self.start)).collect())
+        (s.0, l.into_iter().map(|(subject, (n, text))| {
+            let less = tops.filter(|_| *subject == "manage").map(|tops| { let mut v = serde_json::from_str(text).unwrap_or_default(); crate::manage::clean::bare(&mut v, tops); crate::data::json::write(&v) });
+            format!("id: {}-{n}\nevent: {subject}\ndata: {}\n\n", self.start, less.as_deref().unwrap_or(text))
+        }).collect())
     }
-    /// `own`: the owner asks. Anybody else doesn't hear what is downloaded.
-    pub fn answer(self: &Arc<Self>, h: &HeaderMap, own: bool) -> Response<Body> {
+    pub fn answer(self: &Arc<Self>, h: &HeaderMap, tops: Option<Vec<String>>) -> Response<Body> {
         let last = h.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.split_once('-')).filter(|(s, _)| *s == self.start).and_then(|(_, n)| n.parse().ok()).unwrap_or(0);
         let (live, mut news) = (self.clone(), self.news.subscribe());
         self.came.notify_waiters();
@@ -57,7 +60,7 @@ impl Live {
             if tx.send(Bytes::from_static(b"retry: 1000\nevent: here\ndata: {}\n\n")).await.is_err() { return; }
             loop {
                 news.borrow_and_update();
-                let (n, text) = live.since(seen, own);
+                let (n, text) = live.since(seen, tops.as_deref());
                 seen = n;
                 if !text.is_empty() && tx.send(text.into()).await.is_err() { return; }
                 tokio::select! {
@@ -92,7 +95,7 @@ mod tests {
         let mut id = String::new();
         for i in 0..50 {
             l.say("moves", &json!({ "at": i }));
-            let mut b = l.answer(&with(&id), true).into_body();
+            let mut b = l.answer(&with(&id), None).into_body();
             assert!(next(&mut b).await.contains("event: here"), "it says at once that it is there");
             let t = news(&mut b).await;
             assert_eq!((t.contains("event: still"), t.matches("event: ").count()), (i == 0, if i == 0 { 2 } else { 1 }), "only what changed since: {t}");
@@ -103,7 +106,7 @@ mod tests {
         // Another start of Northstar counts anew: everything comes again.
         let mut b = Live { start: "other".into(), said: Mutex::new((90, l.said.lock().unwrap().1.clone())), news: watch::channel(0).0, came: tokio::sync::Notify::new() };
         b.start = "new".into();
-        let mut b = Arc::new(b).answer(&with(&id), true).into_body();
+        let mut b = Arc::new(b).answer(&with(&id), None).into_body();
         next(&mut b).await;
         assert!(news(&mut b).await.contains("event: still"));
     }
@@ -113,7 +116,7 @@ mod tests {
         assert!(!l.watched() && tokio::time::timeout(Duration::from_millis(50), l.wanted()).await.is_err(), "nobody looks yet");
         let w = tokio::spawn({ let l = l.clone(); async move { l.wanted().await } });
         tokio::task::yield_now().await;
-        let mut b = l.answer(&with(""), true).into_body();
+        let mut b = l.answer(&with(""), None).into_body();
         tokio::time::timeout(Duration::from_secs(5), w).await.unwrap().unwrap();
         next(&mut b).await;
         for i in 0..1000 { l.say("x", &json!(i)); if i % 100 == 0 { tokio::task::yield_now().await; } }

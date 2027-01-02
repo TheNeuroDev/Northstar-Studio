@@ -53,7 +53,7 @@
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, density, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
 #   POST /gw/install {key, do: add|skip}   parts still being installed; how far they are: /gw/status install (gw\install.ps1)
 #   GET  /gw/shortcuts, POST /gw/shortcuts {desktop, start}   this computer's icons on the Desktop and in the Start menu, its own user only (gw\setup.ps1)
-#   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
+#   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE'}   Settings > Uninstall Northstar, this PC's own user only; 410 while the new Settings is on (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
 #   GET  /gw/voice-control, POST /gw/voice-control/key {remove?}, /settings {phoneCheck?, thinking?, model?}, GET /gw/voice-control/models   Code > Voice Control (gw\voicecontrol.ps1)
@@ -389,7 +389,7 @@ while ($listener.IsListening) {
         $task = $listener.GetContextAsync()
         $Lap.Restart()
         try { Begin-Request $ctx } catch {
-            Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath): $_"
+            Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath): $_"   # without what stands behind the "?": names of projects and files
             try { Send-Json $ctx 500 @{ error = "$_" } } catch {}
         }
         Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"

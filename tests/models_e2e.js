@@ -1,7 +1,8 @@
 // Manage sheet (rail > Manage, web/models.js): your files, and models: use, rename, delete, download, upload.
 // Fake gateway that keeps state, no desktop.   node tests\models_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
 // Runs at desktop and phone size. Checks what each tap sends and what the sheet shows after it.
-// Also Manage > Uninstall Northstar: the plan first, REMOVE to confirm, and only the command when not on the PC itself.
+// Also Settings > Uninstall Northstar: the plan first, REMOVE to confirm, only the command when not on the PC itself, and over to the new
+// Settings when that one is on.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path');
@@ -40,7 +41,7 @@ function gateway(S) {
     if (p === '/gw/status') return json({ ...STATUS, note: S.note || '' });
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     // llmfit picks (gw\fit.ps1): not installed until "Get llmfit" is pressed.
-    if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, weekly: !!S.weekly, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
+    if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, weekly: !!S.weekly, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 64 },
       models: [{ name: 'org/Small-4B', params: '4B', params_b: 4, moe: false, category: 'Chat', fit: 'perfect', run: 'gpu', score: 90, tps: 50, mem: 5, quant: 'Q8_0', ctx: 32768, date: '2026-01-01', license: 'mit', caps: [], repos: ['a/Small-4B-GGUF'] },
                { name: 'org/Big-35B-A3B', params: '35B', params_b: 35, moe: true, category: 'Multimodal', fit: 'good', run: 'moe_offload', score: 80, tps: 38, mem: 9, quant: 'Q6_K', ctx: 262144, date: '2026-06-01', license: 'apache-2.0', caps: ['vision', 'tool_use'], repos: ['b/Big-35B-A3B-GGUF', 'c/Big-35B-A3B-GGUF'] }] });
     if (p === '/gw/models/fit/catalog') { S.sent.push({ p }); return json({ ok: true, models: 24702 }); }
@@ -52,6 +53,7 @@ function gateway(S) {
     if (p === '/gw/use') { S.sent.push({ p, body: JSON.parse(r.postData() || '{}') }); return json({ ok: true, switching: true }, 202); }
     if (p === '/gw/uninstall') {
       const cmd = 'powershell -ExecutionPolicy Bypass -File "C:\\E\\tools\\uninstall.ps1"';
+      if (m === 'GET' && S.un.moved) return json({ here: S.un.here, admin: S.un.admin, command: cmd, plan: '', moved: true });
       if (m === 'GET') return json({ here: S.un.here, admin: S.un.admin, command: cmd, plan: 'Northstar uninstall: plan\n  scheduled tasks   Northstar Gateway\nNothing changed (plan only).' });
       const body = JSON.parse(r.postData() || '{}'); S.sent.push({ p, body });
       if (body.confirm !== 'REMOVE') return json({ error: 'Type REMOVE to confirm.' }, 400);
@@ -59,6 +61,7 @@ function gateway(S) {
       return json({ ok: true }, 202);
     }
     if (p === '/gw/code/settings/apply') { S.applied = (S.applied || 0) + 1; return json({ ok: true, applying: true }, 202); }
+    if (p === '/gw/models/look') return json({ error: 'unknown' }, 404);   // today's gateway can't look into a file: the choices on the page count then
     if (p.startsWith('/gw/models')) {
       const body = m === 'POST' && !p.endsWith('/upload') ? JSON.parse(r.postData() || '{}') : null;
       if (m === 'POST') S.sent.push({ p, body, q: Object.fromEntries(u.searchParams) });
@@ -108,9 +111,9 @@ function gateway(S) {
     const row = t => page.locator('#mdLlm .md-row, #mdImage .md-row').filter({ hasText: t });
     const grp = t => page.locator('#modelsSheet details.md-group').filter({ has: page.locator('summary b', { hasText: t }) });
     const openAll = async () => { await page.$$eval('#modelsSheet details.md-group', ds => ds.forEach(d => { d.open = true; })); await page.waitForTimeout(100); };
-    ok(await page.locator('#railManage').isVisible(), `${sz}: Manage is in the rail`);
+    ok(await page.locator('#railManage').isVisible(), `${sz}: Settings is in the rail`);
     await page.click('#railManage'); await page.waitForSelector('#mdLlm .md-group');
-    ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Manage opens Models & files`);
+    ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Settings opens Models & files`);
     ok((await page.locator('#mdStorage .md-row').count()) === 4 && /300 GB free/.test(await page.textContent('#mdStorage')), `${sz}: your files and free space are listed`);
     ok(/Open Gallery/.test(await page.textContent('#mdStorage')), `${sz}: Studio creations link to the Gallery`);
     // Said by the gateway after the other engine went (gw\models.ps1 Move-FromMagnitude): until its OK, once per page.
@@ -199,7 +202,7 @@ function gateway(S) {
     ok(!S.sent.some(x => x.p === '/gw/models/fit/install'), `${sz}: llmfit is only installed when asked`);
     await page.click('#mdFit button:has-text("Download llmfit")'); await page.waitForSelector('#mdFit .fit-row');
     ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
-    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /Runs wellMixture of experts:/.test(await page.textContent('#mdFit')) && !/fast replies|tok\/s/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were worked out for and how well they run, no speed that nobody measured`);
+    ok(/Test GPU \(12 GB\), 64 GB RAM/.test(await page.textContent('#mdFit')) && /Runs wellMixture of experts:/.test(await page.textContent('#mdFit')) && !/fast replies|tok\/s/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were worked out for and how well they run, no speed that nobody measured`);
     await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).scrollIntoViewIfNeeded();
     ok(/about 27 GB · 35B MoE · image input/.test(await page.textContent('#mdFit')) && !S.hf.length, `${sz}: about how big each one is stands there, and no site was asked for it before a press`);
     ok(!(await page.locator('#mdFit .fit-open').isVisible()) && !(await page.locator('#mdFit .fit-len').count()), `${sz}: today's gateway: no Censored / Uncensored switch and no lengths`);
@@ -229,7 +232,7 @@ function gateway(S) {
     await page.click('#mdFit .fit-pick button:has-text("Download")'); await page.waitForTimeout(600);
     const dls = S.sent.slice(before).filter(x => x.p === '/gw/models/download').map(x => x.body);
     ok(dls.length === 3 && dls.every(b => b.kind === 'llm') && dls[0].url === 'https://huggingface.co/b/Big-35B-A3B-GGUF/resolve/main/Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf'
-      && dls[1].url.endsWith('-00002-of-00002.gguf') && dls[2].url.endsWith('/mmproj-F16.gguf') && dls[2].name === 'Test Big-mmproj.gguf' && dls[0].name === 'Test Big-00001-of-00002.gguf' && dls[1].name === 'Test Big-00002-of-00002.gguf' && !dls[0].use, `${sz}: Download fetches every part and the vision file under the chosen name; Manage only downloads unless told otherwise`);
+      && dls[1].url.endsWith('-00002-of-00002.gguf') && dls[2].url.endsWith('/mmproj-F16.gguf') && dls[2].name === 'Test Big-mmproj.gguf' && dls[0].name === 'Test Big-00001-of-00002.gguf' && dls[1].name === 'Test Big-00002-of-00002.gguf' && !dls[0].use, `${sz}: Download fetches every part and the vision file under the chosen name; Settings only downloads unless told otherwise`);
     ok(!(await page.locator('#mdFit .fit-pick').count()), `${sz}: the picker closes once it starts`);
     const small = page.locator('#mdFit .fit-row').filter({ hasText: 'Small-4B' });
     await small.locator('button', { hasText: 'Get' }).click(); await page.waitForTimeout(300);
@@ -242,23 +245,23 @@ function gateway(S) {
 
     // Uninstall Northstar: last in the Manage sheet, shows the plan, needs REMOVE typed, keeps files unless switched.
     await page.click('#railManage'); await page.waitForSelector('#mdUninstall');
-    ok(await page.$eval('#modelsSheet .md-body', b => b.lastElementChild.classList.contains('md-uninstall')), `${sz}: Uninstall Northstar is at the bottom of Manage`);
+    ok(await page.$eval('#modelsSheet .md-body', b => b.lastElementChild.classList.contains('md-uninstall')), `${sz}: Uninstall Northstar is at the bottom of Settings`);
     const order = await page.$$eval('#modelsSheet .md-body > section:not([hidden]) > h4', hs => hs.map(h => h.textContent).filter(t => !/^Voice/.test(t)));   // Voice, music & Clip shows only when those engines have models
-    ok(order.join('|') === 'Chat & Code|Image & video models|Add a model|Your files|Setup & uninstall', `${sz}: Manage reads models in use first, rare and risky things last (${order.join(', ')})`);
+    ok(order.join('|') === 'Chat & Code|Image & video models|Add a model|Your files|Setup & uninstall', `${sz}: Settings reads models in use first, rare and risky things last (${order.join(', ')})`);
     ok(await page.$eval('#mdSetup', b => b.getBoundingClientRect().width < b.closest('section').getBoundingClientRect().width * .6) && await page.$eval('#mdSetup', b => !!b.closest('.md-uninstall')),
       `${sz}: Run setup again is a normal-size button beside Uninstall, not a bar across the sheet`);
-    ok(await page.textContent('#mdVersion') === 'Version v1.0.0 (abc1234)', `${sz}: the version is at the bottom of Manage`);
+    ok(await page.textContent('#mdVersion') === 'Version v1.0.0 (abc1234)', `${sz}: the version is at the bottom of Settings`);
     await page.click('#mdUninstall'); await page.waitForSelector('#unPlan:not([hidden])');
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)) && await page.locator('#uninstallSheet').evaluate(d => d.open), `${sz}: the button opens the uninstall sheet`);
     const over2 = await page.evaluate(() => { const s = document.querySelector('#uninstallSheet'); return s.scrollWidth - s.clientWidth; });
     ok(over2 <= 1, `${sz}: the uninstall sheet doesn't stick out sideways (${over2}px)`);
-    ok(/Northstar Gateway/.test(await page.textContent('#unPlan')) && await page.isDisabled('#unYes') && !(await page.isChecked('#unDelete')), `${sz}: it shows the plan first; Uninstall is off and files are kept by default`);
+    ok(/Northstar Gateway/.test(await page.textContent('#unPlan')) && await page.isDisabled('#unYes') && !(await page.locator('#uninstallSheet input[type=checkbox]').count()) && /Your files are kept/.test(await page.textContent('#unLead')) && await page.locator('#unNew').isHidden(), `${sz}: it shows the plan first; Uninstall is off, files are kept, and there is no switch to delete them`);
     await page.fill('#unConfirm', 'remove');
     ok(await page.isDisabled('#unYes'), `${sz}: lower-case remove doesn't arm it`);
     await page.fill('#unConfirm', 'REMOVE');
     ok(!(await page.isDisabled('#unYes')), `${sz}: REMOVE arms it`);
     await page.click('#unYes'); await page.waitForTimeout(400);
-    ok(last().p === '/gw/uninstall' && last().body.confirm === 'REMOVE' && last().body.deleteMyFiles === false && /being removed/.test(await page.textContent('#unLead')) && await page.locator('#unDo').isHidden(), `${sz}: it sends REMOVE and keep-my-files, then says it's being removed`);
+    ok(last().p === '/gw/uninstall' && last().body.confirm === 'REMOVE' && !('deleteMyFiles' in last().body) && /being removed/.test(await page.textContent('#unLead')) && await page.locator('#unDo').isHidden(), `${sz}: it sends REMOVE and nothing about your files, then says it's being removed`);
     await page.click('#uninstallSheet [data-close]');
     S.un.here = false; S.sent.length = 0;
     await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');
@@ -268,6 +271,10 @@ function gateway(S) {
     await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');
     ok(await page.locator('#unDo').isHidden() && /administrator/.test(await page.textContent('#unLead')), `${sz}: without admin rights it shows the command instead`);
     await page.click('#uninstallSheet [data-close]');
+    S.un.admin = true; S.un.moved = true; S.sent.length = 0;
+    await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unOpen:visible');
+    ok(/new Settings/.test(await page.textContent('#unLead')) && await page.locator('#unDo').isHidden() && await page.locator('#unCmdRow').isHidden() && !S.sent.length, `${sz}: with the new Settings on it only leads there`);
+    await page.click('#uninstallSheet [data-close]'); S.un.moved = false;
     ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }

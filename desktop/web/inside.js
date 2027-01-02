@@ -51,7 +51,7 @@ const Inside = (() => {
   const answers = {
     show(at) {
       for (const d of $$('dialog[open]')) d.close();
-      if (at === 'manage') $('#railManage').click();
+      if (at === 'manage') todays();
       else if (at === 'gallery') { if (V.view !== 'studio') applyView('studio'); gallery = true; $('#archive').scrollIntoView({ behavior: 'instant' }); }
       else if (at === 'studio' && V.view === 'studio') scrollTo({ top: 0, behavior: root.dataset.motion === 'full' ? 'smooth' : 'instant' });
       else if (at !== V.view) { goView(at, { user: true }); if (at === 'studio') gallery = false; }
@@ -62,10 +62,15 @@ const Inside = (() => {
     menu: () => $('#railBtn').click(),
     back() { const l = layers(); if (l.length) l.at(-1)(); },
     status() { if (!document.hidden) pollNow(); },
+    setup: o => Setup.open({ again: true, ...o }),
     look({ text, motion, shades = {} }) { root.dataset.motion = motion; for (const k in shades) root.style.setProperty(k, shades[k]); size(text); },
     color(c) { root.dataset.accent = ''; root.style.setProperty('--accent', c); },
     log: Dbg.log, tell,
   };
+
+  // Manage: a section of the frame's own once it is switched on. What leads there from this page (setup, Studio's tips) goes there.
+  const todays = $('#railManage').onclick;
+  if (root.dataset.manage) { const was = Models.open; Models.open = o => frame.open('manage', o && o.add ? { at: 'models', add: o.add } : {}) || was(o); $('#railManage').onclick = () => Models.open(); }
 
   /* ---------------- one status for both ---------------- */
   // The frame hears how things stand as it happens; this page takes that instead of asking for itself.
@@ -80,7 +85,7 @@ const Inside = (() => {
   toast = (msg, kind = 'ok', ms = 0, action) => {   // eslint-disable-line no-func-assign
     // Something went wrong, or is it only a word about what to do first ("Use a whole number from 1 to 99.")? That one goes by itself.
     const bad = kind === 'error', words = bad ? plainError(msg) : msg, wrong = bad && (words !== String(msg) || /error|fail|could ?n.t|could not|did ?n.t|did not|refused|stopped|HTTP|[:\\]/i.test(msg));
-    if (bad) Dbg.log('error shown: ' + msg);
+    if (bad) Dbg.log('error shown: ' + errorKind(msg));
     frame.say(words, { kind, details: wrong ? String(msg) : '', action: action ? { label: action.label, run: action.fn } : null, seconds: ms > 5000 ? ms / 1000 : 0 });
   };
 
@@ -125,8 +130,8 @@ const Inside = (() => {
 
   // Without the frame: the way into it while it is being tried, and the way back from a page of its own.
   function outside() {
-    // The frame's kept page (sw.js) has no place where the old look is chosen.
-    if (!how.has('full') && navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(l => { for (const r of l) r.unregister(); if (l.length) caches.delete('northstar-page'); }).catch(() => {});
+    // The frame's kept page (sw.js) has no place where the old look is chosen. Its helper stays where it brings notifications: there it asks your computer for this page every time.
+    if (!how.has('full') && navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(async l => { for (const r of l) if (!await r.pushManager?.getSubscription().catch(() => null)) r.unregister(); if (l.length) caches.delete('northstar-page'); }).catch(() => {});
     if (!root.dataset.frame) return;
     const b = el('button', 'btn', 'Try the new look on this device'); b.type = 'button';
     b.onclick = async () => { b.disabled = true; try { await post('/api/v1/frame', { use: 'new' }); history.replaceState(null, '', '/#' + V.view); location.reload(); } catch (e) { b.disabled = false; toast(e.message, 'error'); } };

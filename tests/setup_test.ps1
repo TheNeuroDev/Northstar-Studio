@@ -121,23 +121,30 @@ try {
     function Invoke-CimMethod { param($ClassName, $MethodName, $Arguments) $script:cim = $Arguments; return [pscustomobject]@{ ReturnValue = 0; ProcessId = 1 } }
     function UnPost($o) { $script:body = $o; [void](Handle-Uninstall @{ Request = $null } 'POST' '/gw/uninstall'); return $script:code }
     New-Item -ItemType Directory -Force "$tmp\tools" | Out-Null
-    [IO.File]::WriteAllText("$tmp\tools\uninstall.ps1", '# fake'); [IO.File]::WriteAllText("$tmp\tools\agent-lsa.ps1", '# fake')
+    [IO.File]::WriteAllText("$tmp\tools\uninstall.ps1", '# fake')
     $script:here = $false; $IsAdmin = $true
     [void](Handle-Uninstall @{ Request = $null } 'GET' '/gw/uninstall'); $o = $script:work[1]
     Check 'uninstall: the plan comes from uninstall.ps1, with the command to run' ($script:work[2] -eq "$tmp\tools\uninstall.ps1" -and -not $o.here -and $o.command -match 'uninstall\.ps1')
     Check 'uninstall: REMOVE must be typed exactly' ((UnPost @{ confirm = 'remove' }) -eq 400 -and (UnPost @{}) -eq 400 -and -not $script:cim)
-    Check 'uninstall: deleteMyFiles must be true or false' ((UnPost @{ confirm = 'REMOVE'; deleteMyFiles = 'yes' }) -eq 400)
+    Check 'uninstall: deleteMyFiles is no word of this address' ((UnPost @{ confirm = 'REMOVE'; deleteMyFiles = 'yes' }) -eq 400)
     Check 'uninstall: refused from anywhere but this PC, as its own user (phone, laptop, Code agent)' ((UnPost @{ confirm = 'REMOVE' }) -eq 403 -and $script:answer.command -and -not $script:cim)
     $script:here = $true; $IsAdmin = $false
     Check 'uninstall: without admin rights it gives the command instead' ((UnPost @{ confirm = 'REMOVE' }) -eq 409 -and $script:answer.command -and -not $script:cim)
     $IsAdmin = $true
     Check 'uninstall: on this PC, as admin, it starts' ((UnPost @{ confirm = 'REMOVE'; deleteMyFiles = $false }) -eq 202)
     $c = [string]$script:cim.CommandLine; $copy = if ($c -match '-File "([^"]+)"') { $Matches[1] } else { '' }
-    Check 'from a copy outside the Northstar folder, pointed back at it, keeping your files' ($copy -and $copy -notlike "$tmp\*" -and (Test-Path -LiteralPath $copy) -and (Test-Path -LiteralPath (Join-Path (Split-Path $copy) 'agent-lsa.ps1')) -and $c -match "-Root `"$([regex]::Escape($tmp))`"" -and $c -match ' -Yes' -and $c -notmatch 'DeleteMyFiles')
+    Check 'from a copy outside the Northstar folder, pointed back at it, keeping your files' ($copy -and $copy -notlike "$tmp\*" -and (Test-Path -LiteralPath $copy) -and @(Get-ChildItem (Split-Path $copy)).Count -eq 1 -and $c -match "-Root `"$([regex]::Escape($tmp))`"" -and $c -match ' -Yes' -and $c -notmatch 'DeleteMyFiles')
     if ($copy) { Remove-Item -LiteralPath (Split-Path $copy) -Recurse -Force -ErrorAction SilentlyContinue }
-    [void](UnPost @{ confirm = 'REMOVE'; deleteMyFiles = $true }); $c = [string]$script:cim.CommandLine
-    Check 'the switch adds -DeleteMyFiles' ($c -match ' -DeleteMyFiles$')
-    if ($c -match '-File "([^"]+)"') { Remove-Item -LiteralPath (Split-Path $Matches[1]) -Recurse -Force -ErrorAction SilentlyContinue }
+    $script:cim = $null; $r = UnPost @{ confirm = 'REMOVE'; deleteMyFiles = $true }
+    Check 'your files are never deleted from here: refused, and it says what does that (independent check, H3)' ($r -eq 400 -and -not $script:cim -and $script:answer.error -match 'Uninstall\.cmd')
+    # The new Settings is on: it has an uninstaller of its own, and this address is closed.
+    $BehindDoor = 1241; $DataNew = $true; $EngineRoom = 'http://127.0.0.1:1/x'; New-Item -ItemType Directory -Force "$tmp\config" | Out-Null; $er = "$tmp\config\engine-room.json"; $was = if (Test-Path $er) { [IO.File]::ReadAllText($er) }
+    [IO.File]::WriteAllText($er, '{"door":"new","data":"new","engines":"new","downloads":"new","frame":"new","manage":"new"}')
+    $r = UnPost @{ confirm = 'REMOVE' }; Check 'the new Settings is on: 410, with one sentence, and nothing starts' ($r -eq 410 -and $script:answer.error -match 'new Settings' -and -not $script:cim)
+    $script:work = $null; [void](Handle-Uninstall @{ Request = $null } 'GET' '/gw/uninstall'); Check 'and the page is told where it is, without a program being started' ($script:answer.moved -and -not $script:work)
+    [IO.File]::WriteAllText($er, '{"door":"new","data":"new","engines":"new","downloads":"new","frame":"new","manage":"old"}'); Check 'switched back to today''s Settings, this one works again' ((UnPost @{ confirm = 'REMOVE' }) -eq 202)
+    if ([string]$script:cim.CommandLine -match '-File "([^"]+)"') { Remove-Item -LiteralPath (Split-Path $Matches[1]) -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($null -ne $was) { [IO.File]::WriteAllText($er, $was) } else { Remove-Item $er }; $BehindDoor = 0; $DataNew = $false; $EngineRoom = ''
 
     # Your PC step: removing an optional part (/gw/setup/remove).
     $script:running = @{}; $script:clipBusy = $null
@@ -148,6 +155,9 @@ try {
     function RmPost($o) { $script:body = $o; $script:work = $null; [void](Handle-Setup $null 'POST' '/gw/setup/remove'); return $script:code }
     $music = Join-Path $tmp 'audio\ace-step'; New-Item -ItemType Directory -Force "$music\.venv" | Out-Null; [IO.File]::WriteAllText("$music\.venv\x.bin", 'abc')
     Check 'remove: the needed engine and Code are refused' ((RmPost @{ key = 'llm' }) -eq 400 -and (RmPost @{ key = 'code' }) -eq 400 -and (RmPost @{ key = '..' }) -eq 400 -and (Test-Path $music))
+    $script:here = $false
+    Check 'remove: refused from a phone, a laptop or the Code agent (review problem 203)' ((RmPost @{ key = 'music' }) -eq 403 -and $script:answer.error -match 'at the computer that runs Northstar' -and (Test-Path $music) -and -not $script:work)
+    $script:here = $true
     $script:running = @{ music = $true }
     Check 'remove: a part that is running is refused and kept' ((RmPost @{ key = 'music' }) -eq 409 -and (Test-Path $music) -and -not $script:work)
     $script:running = @{}
@@ -156,6 +166,11 @@ try {
     & $PartRemoveScript $null $moved 'Music'
     Check 'remove: and the background step deletes it' (-not (Test-Path -LiteralPath $moved[0]))
     Check 'remove: what is installed is read again' ($InstalledCache.at -eq [DateTime]::MinValue)
+    # The new Manage asks for the program alone: the models that lie in its folder stay where they are.
+    New-Item -ItemType Directory -Force "$music\.venv", "$music\checkpoints\mine" | Out-Null; [IO.File]::WriteAllText("$music\checkpoints\mine\m.bin", 'model')
+    [void](RmPost @{ key = 'music'; models = 'stay' }); $moved = @($script:work[1]); & $PartRemoveScript $null $moved 'Music'
+    Check 'remove: and keeps its models when it is asked to' ((Get-ChildItem $music -Name) -eq 'checkpoints' -and [IO.File]::ReadAllText("$music\checkpoints\mine\m.bin") -eq 'model' -and -not (Test-Path -LiteralPath $moved[0]))
+    Remove-Item -Recurse -Force $music
     $o = (Setup-Checks) | ForEach-Object { $_ } | Where-Object { $_.key -eq 'music' }
     Check 'remove: removable only when installed' (-not $o.removable)
     Check 'remove: a part that is already gone is fine' ((RmPost @{ key = 'clip' }) -eq 200 -and -not $script:work)

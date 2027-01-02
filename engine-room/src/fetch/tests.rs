@@ -9,7 +9,7 @@ mod made_up;
 use made_up::{Made, Site, model};
 
 fn part(url: &str, rel: &str, body: Option<&[u8]>) -> Part { Part { url: url.into(), kind: "llm".into(), rel: rel.into(), bytes: body.map(|b| b.len() as u64), sha: body.map(sha256_hex).unwrap_or_default(), ..Part::default() } }
-fn order(name: &str, parts: Vec<Part>) -> Order { Order { name: name.into(), feature: "chat".into(), parts, then: json!({}) } }
+fn order(name: &str, parts: Vec<Part>) -> Order { Order { name: name.into(), feature: "chat".into(), parts, then: json!({}), open: None } }
 fn quick() -> Pace { Pace { again: [10, 10, 10, 10, 10].map(Duration::from_millis).to_vec(), stall: Duration::from_millis(300), safe: Duration::from_millis(20), rest: Duration::from_millis(300), later: Duration::from_secs(600), spare: 1000, least: 100 } }
 
 /// Northstar with a disk of its own size, which can be ended and started again on the same folder.
@@ -374,7 +374,7 @@ async fn the_page_hears_every_change_and_the_progress() {
     let body = model(900_000, 20);
     w.site.put(PA, Made { slow: Duration::from_millis(6), ..Made::of(&body) });
     let r = w.start();
-    let mut s = r.f.live.answer(&axum::http::HeaderMap::new(), true).into_body();
+    let mut s = r.f.live.answer(&axum::http::HeaderMap::new(), None).into_body();
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     let (mut states, mut haves, mut speeds) = (Vec::new(), std::collections::BTreeSet::new(), 0);
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -392,6 +392,24 @@ async fn the_page_hears_every_change_and_the_progress() {
     let order = ["waiting", "looking", "getting", "checking", "finishing", "done"];
     let places: Vec<_> = states.iter().map(|s| order.iter().position(|o| o == s).unwrap()).collect();
     assert!(places.is_sorted() && states.contains(&"getting".to_string()) && haves.len() >= 3 && speeds > 0, "{states:?} {haves:?} {speeds}");
+}
+/// The speed is what arrived over time, and the time left is the rest of the files at that speed. Without one there is no number.
+#[test]
+fn speed_and_time_left_are_measured_or_not_told() {
+    let now = |seen: &[(u64, u64)], arrived: u64| Now { have: arrived, arrived, seen: seen.iter().map(|(ms, b)| (Instant::now().checked_sub(Duration::from_millis(*ms)).unwrap(), *b)).collect(), ..Now::default() };
+    let d = |bytes: Option<u64>, state: State| Download { n: 1, id: "d_a".into(), state, asked: 0, changed: 0, name: "A".into(), feature: "chat".into(), then: json!({}), code: String::new(), why: String::new(),
+        parts: vec![Part { bytes: Some(1_000_000_000), have: 1_000_000_000, whole: true, ..Part::default() }, Part { bytes, ..Part::default() }] };
+    let told = |bytes, state, n: &Now| { let v = show(&d(bytes, state), Some(&Now { file: 1, ..n.clone() }), false); (v["speed"].as_u64(), v["left"].as_u64()) };
+    // 40 MB in the last 4 seconds, after 60 MB before them: 10 MB a second, and 900 MB to go.
+    let moving = now(&[(4000, 60_000_000), (200, 98_000_000)], 100_000_000);
+    let (s, l) = told(Some(1_000_000_000), State::Getting, &moving);
+    assert!(s.is_some_and(|s| (9_500_000..=10_000_000).contains(&s)) && l.is_some_and(|l| (89..=95).contains(&l)), "{s:?} {l:?}");
+    assert!(matches!(told(None, State::Getting, &moving), (Some(_), None)), "a file whose size nobody knows: how fast, but not how long");
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[], 0)), (None, None), "nothing yet");
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[(300, 1_000_000)], 9_000_000)), (None, None), "too early to tell");
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[(9000, 1_000_000), (6000, 90_000_000)], 90_000_000)), (Some(0), None), "nothing for six seconds: that is told, and no time is made up");
+    assert_eq!(told(Some(1_000_000_000), State::Checking, &moving), (None, None));
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &Now { trying: Some(("Connection lost.".into(), 1)), ..moving.clone() }), (None, None), "it waits to try again");
 }
 #[test]
 fn a_full_disk_is_told_from_a_broken_one() {

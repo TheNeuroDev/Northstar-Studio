@@ -34,6 +34,7 @@ $Src = Join-Path $Repo 'desktop'
 
 $Local = [bool]$Northstar.desktopLocal   # running on the desktop itself: same steps, no SSH
 function Remote($script) {
+    $ErrorActionPreference = 'Continue'   # an error line of the other computer is only text here: with 'Stop' it would end this script half way
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
     if ($Local) { & powershell -NoProfile -EncodedCommand $enc 2>$null | Where-Object { $_ -notmatch '#< CLIXML|<Objs' }; return }
     & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |
@@ -61,9 +62,10 @@ if (-not $git) {   # a portable Git (MinGit) that isn't on PATH
 }
 $commit = 'unknown'; $branch = 'unknown'; $dirty = ''
 if ($git) {
-    $branch = (& git -C $Repo rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
-    $commit = (& git -C $Repo rev-parse --short HEAD 2>$null | Out-String).Trim()
-    $dirty = (& git -C $Repo status --porcelain -- desktop 2>$null | Out-String).Trim()
+    function Ask-Git { $ErrorActionPreference = 'Continue'; (& git -C $Repo @args 2>$null | Out-String).Trim() }   # '' in a folder that is no clone
+    $branch = Ask-Git rev-parse --abbrev-ref HEAD
+    $commit = Ask-Git rev-parse --short HEAD
+    $dirty = Ask-Git status --porcelain desktop
     if ($dirty) {
         Write-Host '  uncommitted files under desktop\:'; $dirty -split "`n" | ForEach-Object { Write-Host "    $_" }
         if (-not $Force) { throw 'commit (or stash) these first; nothing deployed. Another assistant may be working in this folder.' }
@@ -160,7 +162,7 @@ Get-ChildItem $DR\skills -File | Copy-Item -Destination "`$b\skills\" -ErrorActi
         if (Test-Path "$Src\audio") { Get-ChildItem "$Src\audio" -File | Copy-Item -Destination "$stage\audio\" }
         if (Test-Path "$Src\skills") { New-Item -ItemType Directory -Force "$stage\skills" | Out-Null; Get-ChildItem "$Src\skills" -File -Filter *.md | Copy-Item -Destination "$stage\skills\" }
     }
-    $zip = "$stage.zip"
+    $zip = "$stage.zip"; $staged = @(Get-ChildItem $stage -Recurse -File).Count
     Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
     if ($Local) { Copy-Item -LiteralPath $zip "$DR\archive\incoming-$stamp.zip" -Force }
     else {
@@ -173,12 +175,20 @@ Expand-Archive -LiteralPath `$z -DestinationPath `$x -Force
 foreach (`$d in 'web', 'gw', 'tools', 'audio', 'skills') { if (Test-Path "`$x\`$d") { New-Item -ItemType Directory -Force "$DR\`$d" | Out-Null; Get-ChildItem "`$x\`$d" -File | Copy-Item -Destination "$DR\`$d\" -Force } }
 Get-ChildItem `$x -File -Filter *.ps1 | Where-Object Name -ne 'gateway.ps1' | Copy-Item -Destination $DR\ -Force
 if (Test-Path "`$x\gateway.ps1") { Copy-Item "`$x\gateway.ps1" $DR\ -Force }   # last: it needs the gw\ files above
-`$n = (Get-ChildItem `$x -Recurse -File).Count
+`$all = @(Get-ChildItem `$x -Recurse -File)
+`$not = @(`$all | Where-Object { `$t = '$DR' + `$_.FullName.Substring(`$x.Length); `$h = Get-FileHash -LiteralPath `$t -ErrorAction SilentlyContinue; -not `$h -or `$h.Hash -ne (Get-FileHash -LiteralPath `$_.FullName).Hash } | ForEach-Object { `$_.FullName.Substring(`$x.Length + 1) })
 Remove-Item `$z, `$x -Recurse -Force -ErrorAction SilentlyContinue
-"placed `$n"
+if (`$not.Count) { "missing `$(`$not.Count) of `$(`$all.Count): `$((`$not | Select-Object -First 5) -join ', ')" } else { "placed `$(`$all.Count)" }
 "@
+    # Every file is looked at in its place: one that is open there, a full disk or a dropped connection must not end with "Done".
+    $placed = ($placed | Out-String).Trim()
+    if ($placed -ne "placed $staged" -or -not $staged) {
+        Write-Host '  not everything arrived: rolling back'
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'rollback.ps1') "deploy-$stamp" -Yes | ForEach-Object { Write-Host "  $_" }
+        throw "not every file could be put in place ($(if ($placed) { $placed } else { 'the host computer did not answer' })), so deploy-$stamp is back. Close what uses these files and deploy again."
+    }
     Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "  copied: $(($placed | Out-String).Trim()) files"
+    Write-Host "  copied: $placed files, and every one is what was sent"
     if (-not $WebOnly) {
         $after = @(Remote $hashCmd | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Sort-Object)
         if ("$before" -ne "$after") {

@@ -167,8 +167,15 @@ impl Data {
         Ok(())
     }
     /// After 30 days a deleted thing is gone for good, with its files. Then the pictures that no chat uses any more.
-    pub fn prune(&self) -> Res<usize> {
-        let until = now() - KEEP;
+    pub fn prune(&self) -> Res<usize> { self.forget(now() - KEEP) }
+    /// The person doesn't want to wait for that: all of it now. How much was gone, and how much stays because another program uses it.
+    pub fn empty_deleted(&self) -> Res<(usize, usize)> {
+        let had = self.forget(now() + 1)?;
+        self.write_old()?;
+        let stays: i64 = self.db()?.query_row("SELECT count(*) FROM deleted", [], |r| r.get(0))?;
+        Ok((had.saturating_sub(stays as usize), stays as usize))
+    }
+    fn forget(&self, until: i64) -> Res<usize> {
         let mut c = self.db()?;
         let t = c.transaction()?;
         let old = t.prepare("SELECT kind, item, note FROM deleted WHERE at < ?1")?.query_map([until], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
@@ -181,13 +188,13 @@ impl Data {
             t.execute("DELETE FROM deleted WHERE kind = ?1 AND item = ?2", (kind, n))?;
         }
         t.commit()?;
-        let old_file = |p: &Path, days: u64| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(days * 86_400));
-        for d in [self.places.studio.join(".trash"), self.places.chats.join(".trash")] { for e in std::fs::read_dir(d).into_iter().flatten().flatten() { if e.path().is_file() && old_file(&e.path(), 30) { let _ = std::fs::remove_file(e.path()); } } }
+        let older = |p: &Path, than: i64| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|m| super::ms(m) < than);
+        for d in [self.places.studio.join(".trash"), self.places.chats.join(".trash")] { for e in std::fs::read_dir(d).into_iter().flatten().flatten() { if e.path().is_file() && older(&e.path(), until) { let _ = std::fs::remove_file(e.path()); } } }
         for d in std::fs::read_dir(self.places.data.join(chats::PLACE)).into_iter().flatten().flatten() { for e in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
             let name = format!("{}/{}", d.file_name().to_string_lossy(), e.file_name().to_string_lossy());
             // A day old: one that was just written may belong to a save that is still under way.
             // The second look is slow and rarely needed: a picture is only thrown away when no message says its name either.
-            if old_file(&e.path(), 1) && c.query_row("SELECT 1 FROM attachments WHERE file = ?1", [&name], |_| Ok(())).optional()?.is_none() && c.query_row("SELECT 1 FROM messages WHERE instr(body, ?1) LIMIT 1", [&name], |_| Ok(())).optional()?.is_none() { let _ = std::fs::remove_file(e.path()); }
+            if older(&e.path(), now() - super::DAY) && c.query_row("SELECT 1 FROM attachments WHERE file = ?1", [&name], |_| Ok(())).optional()?.is_none() && c.query_row("SELECT 1 FROM messages WHERE instr(body, ?1) LIMIT 1", [&name], |_| Ok(())).optional()?.is_none() { let _ = std::fs::remove_file(e.path()); }
         } }
         Ok(old.len())
     }

@@ -61,6 +61,9 @@ pub struct Ask<'a> {
     pub site: Option<&'a str>,
     pub mode: Option<&'a str>,
     pub dest: Option<&'a str>,
+    /// The page that asks, and the program that asks for it.
+    pub referer: Option<&'a str>,
+    pub agent: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,16 +82,19 @@ const AGENT_PATHS: [&str; 5] = ["/gw/memory/add", "/gw/notify/send", "/gw/agent/
 const HOST: &str = "Northstar only answers to this computer's own address and the tailnet name in config\\northstar.json (publicHost). Open it at http://127.0.0.1:1240 or set publicHost.";
 const ACCOUNT: &str = "Only this computer's own Tailscale account may use Northstar through the tailnet. To let another account in, add its login (open /gw/whoami on that device to see it) to allowedTailnetUsers in config\\northstar.json, or [\"*\"] for everyone on your tailnet, then restart the gateway.";
 const OTHER_USER: &str = "Only the account that runs Northstar on this computer may use it. To let the computer's other accounts in, set allowOtherWindowsUsers to true in config\\northstar.json.";
-const FROM_HERE: &str = "At this computer, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this computer while Code's agent user is set up, because Northstar can't tell which program is asking. allowTailnetFromThisPC in config\\northstar.json lifts this.";
+const FROM_HERE: &str = "At this computer, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this computer, because Northstar can't tell which account or program is asking. allowTailnetFromThisPC in config\\northstar.json lifts this.";
 
 /// name, name:port. The names this program answers to: this computer's, and the tailnet name. A web page whose own name was
 /// pointed at this computer (DNS rebinding) carries its own name, so it is refused.
 fn known_host(host: &str, public: &str) -> bool {
     let (name, port) = host.split_once(':').unwrap_or((host, "0"));
-    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && (name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost") || (!public.is_empty() && name.eq_ignore_ascii_case(public)))
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && (at_home(name) || (!public.is_empty() && name.eq_ignore_ascii_case(public)))
 }
-/// The page's own address: the very host this request came in on. Another port is another program's page.
-fn own_origin(origin: &str, host: &str) -> bool { origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")).is_some_and(|h| h.eq_ignore_ascii_case(host)) }
+/// The page's own address: the very host this request came in on. Another port is another program's page, and the same name with http instead
+/// of https is another page too. This program itself only speaks http, so the name says which one it is: at this computer http, and under the
+/// tailnet name https, which `tailscale serve --https` has unwrapped before it hands the request on.
+fn own_origin(origin: &str, host: &str) -> bool { origin.strip_prefix(if at_home(host.split(':').next().unwrap_or_default()) { "http://" } else { "https://" }).is_some_and(|h| h.eq_ignore_ascii_case(host)) }
+fn at_home(name: &str) -> bool { name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost") }
 /// Is this address written the one way that everybody reads alike? The rules in here and every table behind them compare its text, while
 /// Windows, in front of the old gateway, first makes `%63` a `c` and folds `/x/../` (it may do so twice, so `%2563` counts as well). What a
 /// browser or this page's own encodeURIComponent writes is never refused: a space, an umlaut, %, & and the like, whatever a file is called.
@@ -110,8 +116,8 @@ pub fn plain_path(path: &str) -> bool {
     false // nobody writes it that often over
 }
 /// Voice Control's bridge and Freefall are programs with a key of their own: three exact addresses. The gateway checks the key.
-fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
-fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
+pub fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
+pub fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
 
 /// What only the owner may do: change models and downloads, add or remove a whole feature, and read where Northstar was connected to. It stands here in one place, before any
 /// of it is reached and for the old gateway too, so an address that is added later is closed from the start.
@@ -121,7 +127,7 @@ pub fn owners_only(method: &str, path: &str) -> bool {
     for p in low.split(['/', '\\']) { match p { "" | "." => {} ".." => { at.pop(); } p => at.push(p) } }
     let reads = matches!(method, "GET" | "HEAD" | "OPTIONS");
     let under = |l: &[&[&str]]| l.iter().any(|a| at.starts_with(a));
-    (!reads && (under(&[&["gw", "models"], &["gw", "picker"], &["gw", "install"], &["gw", "setup", "remove"], &["api", "v1", "downloads"], &["api", "v1", "models"], &["api", "v1", "network"]]) || crate::files::decode(path).is_none())) || under(&[&["api", "v1", "connections"]])
+    (!reads && (under(&[&["gw", "models"], &["gw", "picker"], &["gw", "install"], &["gw", "setup", "remove"], &["api", "v1", "downloads"], &["api", "v1", "models"], &["api", "v1", "network"], &["gw", "code", "settings"], &["gw", "notify", "newtopic"], &["gw", "notify", "test"]]) || at == ["gw", "notify"] || crate::files::decode(path).is_none())) || under(&[&["api", "v1", "connections"]])
 }
 /// `here`: is this address one of this computer's own?
 pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool) -> Result<Caller, Refused> {
@@ -149,6 +155,13 @@ pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bo
         let preview = ask.path.starts_with("/gw/code/raw/");
         if !opens && !preview { return Err(no("cross-origin request refused", "a read from another page")); }
     }
+    // That older browser says nothing at all of an <img> or a <script> in another page, and that page can hide its address too. So where
+    // reading starts programs and counts folders (Settings), such a browser has to name Northstar's own page, as it does for everything
+    // that page asks (Referrer-Policy: same-origin, main.rs). Only there, and only a browser: a page can't give itself another name than
+    // the browser's, a script of the owner's has none, and everything else stays as it was.
+    let browser = ask.agent.is_some_and(|a| a.contains("AppleWebKit/") || a.contains("Gecko/"));
+    let ours = ask.origin.is_some() || ask.referer.and_then(|r| r.split_once("://")).is_some_and(|(_, r)| r.split(['/', '?', '#']).next().is_some_and(|h| h.eq_ignore_ascii_case(ask.host)));
+    if reads && browser && ask.site.is_none() && !ours && ask.path.starts_with("/api/v1/manage/") { return Err(no("cross-origin request refused", "a read that starts something, from a page that is not named")); }
     Ok(who)
 }
 
@@ -156,7 +169,8 @@ fn account(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool)
     let tailnet = |here: &dyn Fn(&str) -> bool| {
         // tailscale serve puts the sender's address last, and drops any copy the sender made. None that can be read: count it as from here.
         let from = ask.forwarded_for.and_then(|f| f.rsplit(',').next()).map(str::trim).unwrap_or_default();
-        if rules.agent_user.is_some() && !rules.tailnet_from_here && (from.parse::<std::net::IpAddr>().is_err() || here(from)) { return Err(no(FROM_HERE, "a program on this computer through the tailnet name")); }
+        // From here it could be any account of this computer, or Code's agent: Tailscale's login is the whole computer's, and says nothing of who asks.
+        if !rules.tailnet_from_here && (from.parse::<std::net::IpAddr>().is_err() || here(from)) { return Err(no(FROM_HERE, "a program on this computer through the tailnet name")); }
         let login = ask.login.unwrap_or_default().trim().to_lowercase();
         if rules.tailnet_allowed.iter().any(|a| a == "*") { return Ok(Caller::Tailnet { login }); }
         if login.is_empty() { return Err(no(ACCOUNT, "a tailnet device with no account (a tagged device)")); }

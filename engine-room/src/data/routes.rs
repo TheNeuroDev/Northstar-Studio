@@ -13,10 +13,12 @@ fn ok(v: &Value) -> Res<Say> { Ok(Say::Json(json::write(v))) }
 fn no(code: u16, why: &str) -> Res<Say> { Ok(Say::No(code, why.into())) }
 
 /// The store, when this address is one that it answers.
-pub fn mine(door: &Door, path: &str) -> Option<Arc<Data>> {
+pub fn mine(door: &Door, path: &str) -> Option<Arc<Data>> { door.data.clone().filter(|_| named(path)) }
+/// Is this an address of the store?
+pub fn named(path: &str) -> bool {
     let path = path.to_ascii_lowercase(); // the old gateway doesn't tell /GW/chats from /gw/chats, and must not answer here behind the store's back
     let under = |p: &str| path.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'));
-    door.data.clone().filter(|_| ["/gw/chats", "/gw/memory", "/gw/gallery", "/gw/delete", "/gw/restore", "/api/v1/data", "/api/v1/settings", "/api/v1/deleted"].iter().any(|p| under(p)))
+    ["/gw/chats", "/gw/memory", "/gw/gallery", "/gw/delete", "/gw/restore", "/api/v1/data", "/api/v1/settings", "/api/v1/deleted"].iter().any(|p| under(p))
 }
 pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request<Body>) -> Response<Body> {
     let path = req.uri().path().to_string();

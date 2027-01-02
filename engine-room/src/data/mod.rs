@@ -14,6 +14,7 @@
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
 pub mod answers;
+pub mod bring;
 pub mod chats;
 pub mod downloads;
 pub mod gallery;
@@ -26,9 +27,12 @@ mod mirror;
 pub mod old;
 pub mod power;
 pub mod routes;
+pub mod safe;
 pub mod settings;
 #[cfg(test)]
 pub mod tests;
+#[cfg(test)]
+mod bring_test;
 #[cfg(test)]
 mod key_test;
 #[cfg(test)]
@@ -108,7 +112,7 @@ impl Places {
 
 pub struct Data {
     pub places: Places,
-    key: key::Key,
+    pub key: key::Key,
     db: Mutex<Connection>,
     /// What the person should know: a broken file that was replaced, a chat that can't be read.
     notices: Mutex<Vec<String>>,
@@ -120,6 +124,8 @@ pub struct Data {
     /// Old files that could not be written a moment ago. No save waits for them again: the look once a minute does.
     held: Mutex<std::collections::HashSet<String>>,
     turns: Mutex<chats::Turns>,
+    /// It is somebody's safety copy (safe.rs): it is read, and nothing in its folder is changed.
+    looks: bool,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: File,
 }
@@ -183,9 +189,21 @@ fn check(c: &Connection) -> Result<(), Bad> {
 }
 fn version(c: &Connection) -> rusqlite::Result<usize> { Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))? as usize) }
 
+fn up_to_date(c: &mut Connection) -> Res<()> {
+    for (i, step) in STEPS.iter().enumerate().skip(version(c)?) {
+        let t = c.transaction()?;
+        t.execute_batch(step)?;
+        t.pragma_update(None, "user_version", (i + 1) as i64)?;
+        t.commit()?;
+    }
+    Ok(())
+}
+
 impl Data {
     /// Opens the store, or makes it. A database that is damaged is put aside, never deleted, and the newest good copy takes its place.
-    pub fn open(places: Places) -> Res<Data> {
+    pub fn open(places: Places) -> Res<Data> { Self::open_with(places, None) }
+    /// `key`: when a password opened it (login\wait.rs).
+    pub fn open_with(places: Places, key: Option<key::Key>) -> Res<Data> {
         at(&places.data, std::fs::create_dir_all(&places.data))?;
         let lock = places.data.join("in-use");
         let mine = at(&lock, File::options().create(true).truncate(false).write(true).open(&lock))?;
@@ -193,7 +211,7 @@ impl Data {
         let free = (0..60).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(50)); } mine.try_lock().is_ok() });
         if !free { return Err(Fault(format!("{} is in use by another Northstar", places.data.display()))); }
         let mut notices = Vec::new();
-        let key = key::get(&places)?; // a key that can't be opened now is no damage: nothing below is reached then
+        let key = match key { Some(k) => k, None => key::get(&places)? }; // a key that can't be opened now is no damage: nothing below is reached then
         let all = copies(&places)?;
         let good = |p: &Path| -> Result<Connection, Bad> {
             let c = connect(p, &key)?;
@@ -225,16 +243,11 @@ impl Data {
             }
         };
         if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
-        for (i, step) in STEPS.iter().enumerate().skip(version(&c)?) {
-            let t = c.transaction()?;
-            t.execute_batch(step)?;
-            t.pragma_update(None, "user_version", (i + 1) as i64)?;
-            t.commit()?;
-        }
+        up_to_date(&mut c)?;
         c.execute("INSERT OR IGNORE INTO owners VALUES(?1, 'owner', ?2)", (ME, now()))?;
         c.execute("INSERT INTO devices(id, owner, name, seen) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen = excluded.seen", (HERE, ME, platform::name(), now()))?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, key, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), _mine: mine })
+        Ok(Data { places, key, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), looks: false, _mine: mine })
     }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.
     pub fn begin(&self) -> Res<()> { self.bring_together()?; self.daily() }
@@ -263,6 +276,8 @@ impl Data {
         copy_of(&connect(&self.places.db(), &self.key)?, &self.places)?; // its own connection: saving goes on meanwhile
         Ok(true)
     }
+    /// A copy now, however new the last one is: before something big changes.
+    pub fn back_up_now(&self) -> Res<()> { copy_of(&connect(&self.places.db(), &self.key)?, &self.places) }
     /// Writes a file of the store. `name`: where it is, from the store's folder. Nobody else can read it.
     pub fn write_sealed(&self, name: &str, b: &[u8]) -> Res<()> { chats::write_whole(&self.places.data.join(name), &self.key.seal(name, b)?) }
     /// A readable copy of one of them, for a person. It only looks: nothing is put aside, whatever name was typed.
@@ -277,7 +292,7 @@ impl Data {
         let p = self.places.data.join(name);
         let Some(b) = read_file(&p)? else { return Ok(None) };
         let open = self.key.open(name, &b);
-        if open.is_none() { log::line(&format!("{} is damaged, and was put aside", p.display())); at(&p, std::fs::rename(&p, p.with_extension("damaged")))?; }
+        if open.is_none() && !self.looks { log::line(&format!("{} is damaged, and was put aside", p.display())); at(&p, std::fs::rename(&p, p.with_extension("damaged")))?; }
         Ok(open)
     }
     /// How much is in it.
@@ -287,6 +302,23 @@ impl Data {
         let live = |t: &str| n(&format!("SELECT count(*) FROM {t} t WHERE NOT EXISTS(SELECT 1 FROM deleted d WHERE d.kind = '{t}' AND d.item = t.n)"));
         Ok(serde_json::json!({ "chats": live("chats")?, "messages": n("SELECT count(*) FROM messages")?, "pictures": n("SELECT count(DISTINCT hash) FROM attachments")?, "memory": live("memory")?, "gallery": live("gallery")?, "settings": n("SELECT count(*) FROM settings")?, "deleted": n("SELECT count(*) FROM deleted")?, "bytes": std::fs::metadata(self.places.db()).map_or(0, |m| m.len()), "copies": copies(&self.places)?.len(), "behind": n("SELECT count(*) FROM old_files WHERE stale = 1")?, "recovery": key::recovery(&self.places)?, "notices": self.notices() }))
     }
+}
+/// Which step the store is at, without opening it for use. None: there is none, or it can't be read now.
+pub fn store_version(p: &Places) -> Option<usize> { if !p.db().is_file() { return None; } step_of(&p.db(), &key::get(p).ok()?) }
+fn step_of(f: &Path, k: &key::Key) -> Option<usize> { let c = Connection::open_with_flags(f, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?; c.execute_batch(&k.pragma()).ok()?; version(&c).ok() }
+/// After an update that didn't work, while nothing runs: a store that the newer Northstar has changed can't be read by the one before. The copy
+/// that was made right before that change takes its place, and the changed one stays beside it. True: that was needed.
+pub fn put_version_back(p: &Places, v: usize) -> Res<bool> {
+    if store_version(p).is_none_or(|now| now <= v) { return Ok(false); }
+    let k = key::get(p)?;
+    let copy = copies(p)?.into_iter().rev().find(|f| step_of(f, &k) == Some(v)).ok_or_else(|| Fault("there is no copy of the store from before the update".into()))?;
+    { let c = connect(&p.db(), &k)?; c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?; }
+    let aside = p.data.join(format!("northstar-newer-{}.db", now()));
+    at(&aside, std::fs::rename(p.db(), &aside))?;
+    for e in ["db-wal", "db-shm"] { let _ = std::fs::remove_file(p.db().with_extension(e)); }
+    chats::write_whole(&p.db(), &at(&copy, std::fs::read(&copy))?)?;
+    log::line(&format!("the store is as it was before the update. What the newer Northstar wrote is in {}", aside.display()));
+    Ok(true)
 }
 /// Oldest first.
 fn copies(p: &Places) -> Res<Vec<PathBuf>> { Ok(list(&p.backups())?.into_iter().filter(|p| p.extension().is_some_and(|e| e == "db")).collect()) }

@@ -19,14 +19,14 @@ pub async fn tell(door: Arc<Door>) {
         let status = if let Some(e) = &door.engines {
             match routes::jobs_told(e).await {
                 Ok(v) => { door.live.say("jobs", &v); said_why.clear(); }
-                Err(f) => if f.0 != said_why { log::line(&format!("the waiting list can't be told: {}", f.0)); said_why = f.0; },
+                Err(f) => if f.0 != said_why { log::line(&format!("the waiting list can't be told: {}", log::kind(&f.0))); said_why = f.0; },
             }
             Some(routes::status(&door, e).await)
         } else {
             tokio::time::timeout(Duration::from_secs(10), door.ask("/gw/status")).await.ok().flatten().and_then(|b| json::read(&b)).map(|v| v.0).filter(Value::is_object)
         };
         let nap = if status.as_ref().is_some_and(moves) { BUSY } else { REST };
-        if let Some(s) = status { door.live.say("status", &short(s)); }
+        if let Some(s) = status { crate::manage::parts::heard(&door, &s); door.live.say("status", &short(s)); }
         // Sooner when the engines say something, or somebody pressed something. Never twice within a moment.
         let since = Instant::now();
         while since.elapsed() < nap {
@@ -38,7 +38,7 @@ pub async fn tell(door: Arc<Door>) {
 }
 fn moves(s: &Value) -> bool {
     let n = |k: &str| s.get(k).and_then(Value::as_f64).unwrap_or(0.0) > 0.0;
-    n("busy") || n("answering") || s.get("switching").and_then(|w| w.get("stage")).and_then(Value::as_str).is_some_and(|w| !matches!(w, "done" | "error"))
+    n("busy") || n("answering") || crate::manage::parts::installs(s) || s.get("switching").and_then(|w| w.get("stage")).and_then(Value::as_str).is_some_and(|w| !matches!(w, "done" | "error"))
         || (s.get("engine").and_then(Value::as_str).is_some_and(|e| e != "off") && s.get("ready") == Some(&Value::Bool(false)))
 }
 /// What a job was asked for can hold a whole picture. The page needs only the words of it, and has those in "jobs" too.
@@ -63,6 +63,7 @@ mod tests {
     #[test]
     fn it_looks_often_only_while_something_moves() {
         for (s, is) in [(object!({}), false), (object!({ "engine": "off", "busy": 0 }), false), (object!({ "engine": "llm", "ready": true }), false), (object!({ "engine": "llm", "ready": false }), true), (object!({ "busy": 1 }), true), (object!({ "answering": 1 }), true),
-            (object!({ "switching": { "stage": "engine" } }), true), (object!({ "switching": { "stage": "error" } }), false), (object!({ "switching": null }), false)] { assert_eq!(moves(&s), is, "{s}"); }
+            (object!({ "switching": { "stage": "engine" } }), true), (object!({ "switching": { "stage": "error" } }), false), (object!({ "switching": null }), false),
+            (object!({ "install": { "parts": [{ "key": "voice", "state": "running" }] } }), true), (object!({ "install": { "parts": [{ "key": "voice", "state": "failed" }] } }), false), (object!({ "install": null }), false)] { assert_eq!(moves(&s), is, "{s}"); }
     }
 }

@@ -247,7 +247,7 @@ function Tick-ModelDownload($t) {
     $t.progress = if ($s.total) { [Math]::Round(100.0 * $s.bytes / $s.total) } else { $null }
     $t.stage = if ($s.stage -eq 'checking') { 'checking the file' } else { "downloading $([Math]::Round($s.bytes / 1GB, 2)) GB$(if ($s.total) { " of $([Math]::Round($s.total / 1GB, 2)) GB" })" }
     if (-not $s.finished) { return }
-    if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error } }
+    if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error "the model download: $(Error-Kind $s.error)" } }
     else {
         $t.status = 'done'; $t.finished = Get-Date; $t.stage = 'done'; Log "model downloaded: $($t.kind2) $($t.path)"
         if (-not $t.quiet) { [void](Notify 'studio' 'Model downloaded' $t.name 'studio') }   # quiet: a pick of many files says so once
@@ -355,9 +355,9 @@ function Move-FromMagnitude {
         if ($f) { [void](Set-LlmModel $role $f) }
     }
     $c = Get-LlmCfg 'chat'
-    $say = if (-not (& $here $c.server)) { 'Magnitude is no longer part of Northstar, and llama.cpp, which runs Chat and Code now, is not here yet. Add Chat in Manage > Add or remove features.' }
+    $say = if (-not (& $here $c.server)) { 'Magnitude is no longer part of Northstar, and llama.cpp, which runs Chat and Code now, is not here yet. Add Chat in Settings > Add or remove features.' }
            elseif (& $here $c.gguf) { "Magnitude is no longer part of Northstar, so Chat and Code now run on llama.cpp ($($c.name))." }
-           else { 'Magnitude is no longer part of Northstar. Add a model for Chat in Manage > Add a model, and it runs on llama.cpp.' }
+           else { 'Magnitude is no longer part of Northstar. Add a model for Chat in Settings > Add a model, and it runs on llama.cpp.' }
     if ($runs) { $say += ' Magnitude is still open on your computer and may hold the graphics card: close it there.' }
     $bad = Set-NorthstarCfg ([ordered]@{ llmEngine = $null; magnitude = $null; _engine_readme = $null; engineNote = $say })
     $ModelCache.at = [DateTime]::MinValue

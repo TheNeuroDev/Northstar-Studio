@@ -6,7 +6,7 @@
 #
 # A backup holds the live files from just before that deploy (C:\Northstar\Engine\archive\deploy-<stamp>\):
 # *.ps1, web\, gw\, tools\ scripts, audio\ scripts. Files a later deploy added are left in place.
-# The current live files are saved first as deploy-<stamp>-before-rollback, so a rollback can be undone.
+# The current live files are saved first as deploy-<stamp>-before-rollback, so a rollback can be undone: give that name. "latest" never means one of those.
 param([string]$Backup, [switch]$Yes)
 
 $ErrorActionPreference = 'Stop'
@@ -16,15 +16,16 @@ $DR = $Northstar.desktopRoot   # the Northstar folder on the desktop (default C:
 $Ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $Local = [bool]$Northstar.desktopLocal   # running on the desktop itself: no SSH
 function Remote($script) {
+    $ErrorActionPreference = 'Continue'   # an error line of the other computer is only text here: with 'Stop' it would end this script half way
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue'; $script"))
     if ($Local) { & powershell -NoProfile -EncodedCommand $enc 2>$null | Where-Object { $_ -notmatch '#< CLIXML|<Objs' }; return }
     & $Ssh -o BatchMode=yes -o ConnectTimeout=8 $DesktopHost "powershell -NoProfile -EncodedCommand $enc" 2>$null |
         Where-Object { $_ -notmatch '#< CLIXML|<Objs' }
 }
 
-$list = @(Remote "Get-ChildItem $DR\archive -Directory -Filter 'deploy-*' | Where-Object { `$_.Name -notlike '*-before-rollback' } | Sort-Object Name -Descending | ForEach-Object Name")
+$list = @(Remote "Get-ChildItem $DR\archive -Directory -Filter 'deploy-*' | Sort-Object Name -Descending | ForEach-Object Name")
 if (-not $Backup) { Write-Host 'Deploy backups on the host computer (newest first):'; $list | ForEach-Object { Write-Host "  $_" }; return }
-if ($Backup -eq 'latest') { $Backup = $list | Select-Object -First 1 }
+if ($Backup -eq 'latest') { $Backup = $list | Where-Object { $_ -notlike '*-before-rollback' } | Select-Object -First 1 }
 if ($Backup -notmatch '^deploy-[\w\-]+$' -or $Backup -notin $list) { throw "no backup named '$Backup' (run without arguments to list them)" }
 if (-not $Yes) {
     $a = Read-Host "Put $Backup back on the live site and restart the gateway? (y/n)"
@@ -49,5 +50,5 @@ Start-Sleep -Seconds 2
 for (`$i = 0; `$i -lt 440 -and (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); `$i++) { Start-Sleep -Milliseconds 250 }   # the front door ends its engines first, and has the port until then
 Start-ScheduledTask -TaskName 'Northstar Gateway'
 for (`$i = 0; `$i -lt 30 -and -not (Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue); `$i++) { Start-Sleep -Seconds 1 }
-"restored $Backup; gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
+"restored $Backup (to undo that: rollback.ps1 deploy-$stamp-before-rollback); gateway listening: " + [bool](Get-NetTCPConnection -LocalPort 1240 -State Listen -ErrorAction SilentlyContinue)
 "@ | ForEach-Object { Write-Host $_ }

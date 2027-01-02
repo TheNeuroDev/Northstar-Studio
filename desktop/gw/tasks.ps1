@@ -45,7 +45,7 @@ function Cancel-Task($t) {
 }
 # An engine's own words can repeat what it was asked for. The page shows them; the log gets only the kind of error.
 function Error-Kind($said) {
-    $k = [regex]::Matches([string]$said, '\bHTTP \d{3}\b|\b[A-Z][A-Za-z]{2,40}(?:Error|Exception)\b|(?i:out of memory)')
+    $k = [regex]::Matches([string]$said, '\bHTTP \d{3}\b|\b[A-Z][A-Za-z]{2,40}(?:Error|Exception)\b|(?i:out of memory|\bnot enough (?:free )?space\b|\bno space left\b|\btimed out\b)')
     if ($k.Count) { return $k[$k.Count - 1].Value }
     return 'the page showed the reason'
 }
@@ -93,7 +93,7 @@ function Tick-Tasks {
                 'cad'     { Tick-Cad $t }
                 'model'   { Tick-ModelDownload $t }
             }
-        } catch { Fail-Task $t "$($_.Exception.Message)" }
+        } catch { Fail-Task $t "$($_.Exception.Message)" "$(Error-Kind $_.Exception.Message)" }
     }
 }
 

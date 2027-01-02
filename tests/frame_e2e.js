@@ -18,12 +18,18 @@ async function part(name, dev, fn, { at = '#chat', set, look, was, broken, slow,
   if (!slow) await ctx.addInitScript(() => { const t = top === window && setInterval(() => { if (typeof Entrance !== 'undefined') { clearInterval(t); Entrance.sky?.skip(); } }, 30); });   // the way in, pressed away as a person can. `entrance` looks at it
   if (look) await ctx.addInitScript(l => { if (!localStorage.getItem('northstar.look')) localStorage.setItem('northstar.look', JSON.stringify(l)); }, look);
   if (was) await ctx.addInitScript(w => { for (const k in w) if (localStorage.getItem(k) === null) localStorage.setItem(k, w[k]); }, was);
+  // The last presses, for a check that failed: where each one fell, and on what.
+  await ctx.addInitScript(() => { const l = window.__press = []; for (const k of ['pointerdown', 'pointerup', 'pointercancel', 'click']) addEventListener(k, e => { const b = e.target.closest && e.target.closest('button, a, input, select') || e.target, r = b.getBoundingClientRect ? b.getBoundingClientRect() : {}; l.push(`${Math.round(performance.now())} ${k} ${Math.round(e.clientX)},${Math.round(e.clientY)} on ${(b.innerText || b.tagName || '').trim().slice(0, 24)} @${Math.round(r.y)}+${Math.round(r.height)}`); if (l.length > 9) l.shift(); }, true); });
+  if (process.env.SLOW) await (await ctx.newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW });   // SLOW=5: as on a computer that is five times slower. It finds the test, or the page, that only works when nothing takes time
   if (dev.isMobile) { const s = await ctx.newCDPSession(p); await s.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } }).catch(() => {}); }
   const ok = (n, c, got) => say(`${name}: ${n}`, c, got), t = {
     f, G: f.G, p, ctx, ok, old: () => p.frame({ name: 'northstar-inside' }),
-    open: async (hash = at) => { await p.goto(f.url + '/' + hash); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); },
-    until: async (n, c, ms = 6000) => { let v; for (const end = Date.now() + ms; ;) { try { v = await c(); } catch (e) { v = null; } if (v) return ok(n, true); if (Date.now() > end) return ok(n, false, await t.where()); await wait(60); } },
-    where: () => p.evaluate(() => ({ hash: location.hash, state: history.state, at: document.body.dataset.at, open: [...document.querySelectorAll('dialog[open]')].map(d => d.id), len: history.length })).catch(e => String(e)),
+    open: async (hash = at) => { await p.goto(f.url + '/' + hash); await t.in(); },
+    in: async () => { await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await t.stands('.own > *'); },   // it is open, and a section of the frame's own has come in
+    until: async (n, c, ms = process.env.GITHUB_ACTIONS || process.env.SLOW ? 20000 : 6000) =>   // (GitHub's machines draw without a graphics card, two pages at once)
+      { let v; for (const end = Date.now() + ms; ;) { try { v = await c(); } catch (e) { v = null; } if (v) return ok(n, true); if (Date.now() > end) return ok(n, false, await t.where()); await wait(60); } },
+    where: () => p.evaluate(() => ({ hash: location.hash, state: history.state, at: document.body.dataset.at, open: [...document.querySelectorAll('dialog[open]')].map(d => d.id), len: history.length, presses: window.__press })).catch(e => String(e)),
+    stands: s => p.evaluate(s => Promise.all([...document.querySelectorAll(s)].flatMap(e => e.getAnimations()).map(a => a.finished.catch(() => {}))).then(() => {}), s),   // a window comes from its button: only then can it be measured
     at: () => p.evaluate(() => document.body.dataset.at), text: s => p.locator(s).innerText(), shot: async n => { if (SHOTS) { await wait(250); await p.screenshot({ path: path.join(SHOTS, `frame-${n}.png`) }).catch(e => console.log('no picture', n, String(e).slice(0, 80))); } },
     job: (id, kind, state, more = {}) => ({ id, kind, state, title: 'a made-up ' + kind, asked: Date.now(), changed: Date.now(), ...more }),
   };
@@ -92,17 +98,23 @@ const PARTS = {
       G.slow = 5000; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 5000`, star < 3500, star);
       // A late answer can say "there is a new one" to a page that is open already. That is a message, no second try: the next opening still takes the new version.
       await wait(Math.max(0, 6000 - (Date.now() - t))); await p.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { page: 'new' } }))); await until('open already: it says that there is a new version', () => p.locator('.say', { hasText: 'Northstar was updated' }).isVisible());
-      G.mark = '<meta name="second">'; await p.reload(); await done(); await until('after an update the new version is what opens', () => mark('second')); ok('and in the page inside too', await p.frameLocator('#old').locator('meta[name="second"]').count() === 1);
+      G.mark = '<meta name="second">'; await p.reload(); await done();
+      // (Where the answer comes after the page had to open, a message offers the new version instead: a press, and it is there.)
+      await until('after an update the new version is what opens', async () => { const b = p.locator('.say button', { hasText: 'Open the new version' }); if (await b.count()) await b.click({ timeout: 2000 }).catch(() => {}); return mark('second'); }); await until('and in the page inside too', async () => await p.frameLocator('#old').locator('meta[name="second"]').count() === 1);
       // And another one within 20 seconds: it doesn't open by itself a second time, but says so, and the button opens it.
       G.mark = '<meta name="soon">'; await p.evaluate(() => localStorage.setItem('northstar.renewed', Date.now())); await p.reload(); await done(); await until('two updates in a row: the second is said, not kept quiet', () => p.locator('.say', { hasText: 'Northstar was updated' }).isVisible()); await p.locator('.say button', { hasText: 'Open the new version' }).click(); await until('and its button opens it', () => mark('soon')); await done();
       // On a slow device the page inside comes after the time that a slow connection gets: the question is still waited for.
       await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.route('**/gw/ui.js', async r => { await wait(3200); await r.continue(); }); G.slow = 1500; G.mark = '<meta name="third">'; await p.reload(); await done(); await wait(300); G.slow = 0; ok('also when opening takes longer than that', await mark('third') === 1 && await p.frameLocator('#old').locator('meta[name="third"]').count() === 1 && !(await p.locator('.say').count())); await p.unroute('**/gw/ui.js');
+      // The update comes between the two questions: the frame is still the right one, the page inside is not. The next opening has both.
+      await p.evaluate(() => localStorage.removeItem('northstar.renewed')); G.insideLate = 7000; await p.reload(); await until('the page inside is still asked for', () => !G.insideLate); G.mark = '<meta name="fourth">';
+      await until('an update between the two questions: a press on the message opens both pages anew', async () => { const b = p.locator('.say button', { hasText: 'Open the new version' }); if (await b.count()) await b.click({ timeout: 2000 }).catch(() => {}); return await mark('fourth') === 1 && await p.frameLocator('#old').locator('meta[name="fourth"]').count() === 1; }, 30000); await done();
       const n = (await kept()).length; await p.reload(); await done(); ok('nothing piles up', (await kept()).length === n, [n, (await kept()).length]);
       G.v = 2; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(600); await p.reload(); await done(); await wait(300); const l = await kept(); ok('of the version before nothing is left', l.length === n && l.filter(k => k.startsWith('/frame.js')).length === 1, l);
       let opened = 0; const count = q => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) opened++; }; p.on('request', count); G.each = true; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(2500); ok('a page that is another one every time opens twice at most, not for ever', opened <= 2, opened); G.each = false; p.off('request', count);
       await p.reload(); await done(); await wait(500); G.slow = 7000; t = Date.now(); await p.reload({ waitUntil: 'commit' }); await done(); ok(`a computer that takes 7 seconds doesn't hold the star (${Date.now() - t} ms)`, Date.now() - t < 6900, Date.now() - t); G.slow = 0; await wait(300);
       await wait(200); G.gone = G.away = true; f.drop(); await p.reload(); await until('with the computer off it opens too, and says so', () => p.locator('.away').isVisible(), 20000); G.gone = G.away = false;
-      await p.click('.away button'); await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
+      await p.click('.away button', { timeout: 3000 }).catch(() => {});   // it may have gone on by itself before the press
+      await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
       G.frame = 'old'; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await until('switched off on the computer: the old look, right away', () => p.locator('#top').isVisible(), 15000);
       await p.reload(); await until('and nothing is kept any more', async () => await p.evaluate(async () => (await caches.keys()).length + (await navigator.serviceWorker.getRegistrations()).length) === 0);
     });
@@ -159,8 +171,8 @@ const PARTS = {
       await go(p, 'manage'); await until('Settings opens', () => inside('#modelsSheet[open]')); await wait(150); await p.goBack(); await until('Back closes Settings', async () => !(await inside('#modelsSheet[open]')) && await at() === 'chat'); await wait(150);
       const before = (await where()).state; await p.click('#statusBtn'); await until('Status', open); await wait(150); await p.click('#status .sheet-head .ib'); await until('closed by its cross', async () => !(await open())); await wait(200);
       ok('closed by hand leaves no empty step', JSON.stringify((await where()).state) === JSON.stringify(before), [before, await where()]);
-      // On a slow phone the next press comes while the step of what was just closed is still being taken back.
-      const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await until('the closed one is off the list of steps', () => p.evaluate(sel => { const s = history.state; return sel === '#actBtn' ? s.n === 1 && document.querySelector('#activity').open : s.at === 'studio' && s.n === 0; }, sel)); };
+      // On a slow phone the next press comes while the step of what was just closed is still being taken back. (took: that step is gone. Before, the state of the closed window looks the same.)
+      const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { window.took = false; addEventListener('popstate', () => { window.took = true; }, { once: true }); const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await until('the closed one is off the list of steps', () => p.evaluate(sel => { const s = history.state; if (!window.took) return false; return sel === '#actBtn' ? s.n === 1 && document.querySelector('#activity').open : s.at === 'studio' && s.n === 0; }, sel)); };
       await during('#actBtn'); ok('Activity, opened at that moment, stays open', await p.locator('#activity[open]').count() === 1); await p.goBack(); await until('and Back closes it', async () => !(await open()) && await at() === 'chat'); await wait(200);
       await during('[data-go="studio"]'); ok('and Studio, chosen at that moment, stays', await at() === 'studio', await where()); await p.goBack(); await until('and Back is Chat', async () => await at() === 'chat'); await wait(200);
       await go(p, 'studio'); for (let i = 0; i < 3; i++) { await wait(150); await go(p, 'studio'); } await wait(200); await p.goBack(); await until('the same section pressed again adds no step', async () => await at() === 'chat'); await wait(200);
@@ -192,12 +204,14 @@ const PARTS = {
     });
     // Forty presses without waiting, windows and sections and Back in between. When all is quiet, the history says what is shown.
     await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
+      // (out: steps back that are asked for and not taken yet. On a busy machine the history still shows the old step then, and four at once left the page.)
       const log = await p.evaluate(async seed => {
+        let out = 0; addEventListener('popstate', () => { out = Math.max(0, out - 1); }); const may = () => history.state && history.state.i - out > 2, back = () => { out++; history.back(); log.push('back'); };
         const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
         for (let i = 0; i < 40; i++) {
           const d = document.querySelector('dialog[open]'), r = rnd(10);
-          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && history.state && history.state.i > 2) { history.back(); log.push('back'); } }
-          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (history.state && history.state.i > 2) { history.back(); log.push('back'); }
+          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && may()) back(); }
+          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (may()) back();
           await new Promise(r => setTimeout(r, [5, 20, 40, 70, 130, 200][rnd(6)]));
         }
         await new Promise(r => setTimeout(r, 2500)); return log;
@@ -259,24 +273,26 @@ const PARTS = {
   async entrance() {
     const look = () => {   // in the page, on every frame from the first: what of both pages can be seen
       if (top !== window) return; const T = window.__in = { f: [], pop: null, late: '' }; let first = true;
-      const seen = (d, off) => [...d.querySelectorAll('.frame *, .shell *')].filter(e => { if (e.closest('svg') && e.tagName !== 'svg') return false; const k = d.defaultView.getComputedStyle(e), own = k.backgroundImage !== 'none' || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(k.backgroundColor); if (e.tagName === 'IFRAME' || e.childElementCount && !own) return false;
+      const seen = (d, off) => [...d.querySelectorAll('.frame *, .shell *')].filter(e => { if (e.closest('svg') && e.tagName !== 'svg') return false; const k = d.defaultView.getComputedStyle(e), own = k.backgroundImage !== 'none' || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(k.backgroundColor); if (e.tagName === 'IFRAME' || (e.childElementCount || e.matches('.own')) && !own) return false;   // (a section that is still empty shows nothing)
         const r = e.getBoundingClientRect(); if (!r.width || !r.height || k.visibility !== 'visible' || r.bottom <= 0 || r.top + off >= innerHeight || r.right <= 0 || r.left >= innerWidth) return false; let a = 1; for (let q = e; q; q = q.parentElement) a *= +d.defaultView.getComputedStyle(q).opacity; return a > .3; }).map(e => e.id || e.className || e.tagName);
       const go = () => {
         const s = document.getElementById('splash'), fr = document.getElementById('frame'), old = document.getElementById('old');
         if (s && fr) { const c = getComputedStyle(fr), up = c.visibility === 'hidden' && c.opacity === '0', sky = typeof Entrance !== 'undefined' && Entrance && Entrance.sky; if (first) { first = false; T.motion = document.documentElement.dataset.motion; }
           T.f.push({ up, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0 }); if (!up && !T.pop) { T.pop = [...seen(document, 0), ...(old && old.contentDocument ? seen(old.contentDocument, old.getBoundingClientRect().top) : [])]; T.own = !!old && !old.contentDocument.querySelector('#splash.drawn') && old.contentWindow.eval('Entrance') !== null; }
+          // Manage is there by the time the space opens, or (a slow computer) it fades in once it is.
+          const mg = document.querySelector('.mg'); if (mg && T.mg === undefined) T.mg = up || +getComputedStyle(mg).opacity < .6;
           const rail = old && old.contentDocument && old.contentDocument.querySelector('.chat-rail:not(.open)'); if (!up && innerWidth < 700 && rail && rail.getBoundingClientRect().right > 20) T.late = 'the list of chats flew through the picture'; }
         requestAnimationFrame(go); }; requestAnimationFrame(go);
     };
-    for (const [name, dev] of [['wide', WIDE], ['phone', PHONE]]) await part('the way in, ' + name, dev, async ({ p, ok, old, until }) => {
+    for (const [name, dev, more] of [['wide', WIDE], ['phone', PHONE], ['into Settings', WIDE, { at: '#settings', set: G => { G.manage = 'new'; } }]]) await part('the way in, ' + name, dev, async ({ p, ok, old, until }) => {
       await p.addInitScript(look); await p.reload(); await p.waitForFunction(() => performance.getEntriesByName('northstar-open').length, null, { timeout: 30000 }); await wait(1500);
       const t = await p.evaluate(() => window.__in), top = Math.max(...t.f.map(x => x.r)), at = t.f.findIndex(x => !x.up);
       ok('until both pages are there only the space shows', at > 3 && t.f.slice(0, at).every(x => x.up), at);
       ok('the star comes near and flashes once, at most 125%', top > 30 && top < 35.1 && t.f.some(x => x.ray > .5), top);
-      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); ok('and the page inside has no star of its own', t.own);
+      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); if (more) await until('and that is true of Settings too', () => p.evaluate(() => window.__in.mg)); ok('and the page inside has no star of its own', t.own);
       ok('what is out of sight stays there', !t.late, t.late); await until('at the end all of it stands still in its place', async () => await p.evaluate(() => !document.querySelector('#bar').style.transformOrigin && getComputedStyle(document.querySelector('#frame')).opacity === '1') && await old().evaluate(() => [...document.querySelectorAll('.chat-main, .chat-compose')].every(e => getComputedStyle(e).transform === 'none' && !e.style.transformOrigin)));
       const ms = await p.evaluate(() => Math.round(performance.getEntriesByName('northstar-open')[0].startTime - performance.getEntriesByName('northstar-ready')[0].startTime)); ok(`it can be used ${ms} ms after everything was in`, ms > 1000 && ms < 7000, ms);
-    }, { slow: true });
+    }, { slow: true, ...more });
     await part('the way in, as this device was set', PHONE, async ({ p, ok }) => {
       await p.addInitScript(look); await p.reload(); await p.waitForFunction(() => performance.getEntriesByName('northstar-open').length, null, { timeout: 30000 }); const t = await p.evaluate(() => window.__in);
       ok('"calm" counts from the first picture on', t.motion === 'calm', t.motion); ok('and nothing flies or flashes', t.f.every(x => x.r <= 28.01 && !x.ray));
@@ -375,7 +391,7 @@ const PARTS = {
       G.fail = 'A made-up reason.'; await dlg.getByRole('button', { name: 'Try again' }).click(); await until('an error is said, inside the open window', () => dlg.locator('.say.error', { hasText: 'A made-up reason.' }).count()); G.fail = ''; await p.keyboard.press('Escape'); await until('and stays when that closes', () => p.locator('body > .says .say.error').count());
       for (const k of ['tts', 'music', 'upscale']) { await p.evaluate(() => { window.flew = 0; window.eye = window.eye || new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.className === 'fly') window.flew++; }); window.eye.observe(document.body, { childList: true }); }); await go(p, 'studio'); await old().evaluate(k => api[k]({ text: 'x', prompt: 'x' }), k); await until(`${k} flies to Activity too`, () => p.evaluate(() => window.flew > 0)); }
       // From Studio into the line
-      G.line = []; G.down = []; f.say(); await go(p, 'studio'); await old().fill('#imgPrompt', 'a made-up lighthouse'); await p.evaluate(() => { window.flew = 0; new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.className === 'fly') window.flew++; }).observe(document.body, { childList: true }); });
+      G.line = []; G.down = []; f.say(); await go(p, 'studio'); await until('Studio is at its top again', () => old().evaluate(() => scrollY < 2)); await old().fill('#imgPrompt', 'a made-up lighthouse'); await p.evaluate(() => { window.flew = 0; new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.className === 'fly') window.flew++; }).observe(document.body, { childList: true }); });
       await old().click('#goBtn'); await until('Generate flies to Activity', () => p.evaluate(() => window.flew)); await until('which has the job', async () => /under way|waiting/.test(await label()));
     });
     await part('Status', WIDE, async ({ p, f, G, ok, until, text, shot }) => {
@@ -554,11 +570,27 @@ const PARTS = {
     }, { look: { hints: false } });
   },
 };
-module.exports = { PARTS, part, go, wait, say, PHONE, WIDE, HALF };
-
-if (require.main === module) (async () => {
-  try { browser = await chromium.launch({ channel: 'msedge' }); } catch { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); }
-  const todo = only.length ? only : ['sizes', ...Object.keys(PARTS).filter(k => k !== 'sizes')];   // two at a time
+// For the tests of the frame's own sections (manage_*_e2e.js): their parts, two at a time, with the same helpers. order: what goes first.
+// first: the parts that take longest. alone: those that measure time, before anything runs beside them.
+async function run(PARTS, first = [], alone = []) {
+  try { browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'msedge' }); } catch { browser = await chromium.launch(); }
+  // A press waits until what slides has arrived, as a person's does: Playwright calls a button still when it stood still for two pictures, and a slow computer draws two alike.
+  const q = await browser.newPage(), L = Object.getPrototypeOf(q.locator('x')); await q.close();
+  for (const k of ['click', 'tap']) { const press = L[k]; L[k] = async function (...a) {
+    await this.waitFor({ state: 'attached', timeout: a[0]?.timeout }).catch(() => {});
+    await this.page().evaluate(() => { const on = () => document.getAnimations().filter(a => a.playState === 'running' && !(a instanceof CSSTransition) && a.effect && isFinite(a.effect.getComputedTiming().endTime)); return Promise.race([new Promise(r => setTimeout(r, 1500)), (async () => { for (let l; (l = on()).length;) await Promise.all(l.map(a => a.finished.catch(() => {}))); await new Promise(r => requestAnimationFrame(() => r())); })()]); }).catch(() => {});
+    // What a press starts can open or close room a moment later, and then the next button slides away between the finger's down and up: no click, as for a person, who presses it again.
+    const e = await this.elementHandle({ timeout: 500 }).catch(() => null);
+    for (let n = 0; ; n++) {
+      await e?.evaluate(e => { const s = e.__said = { down: false, click: false }, o = { capture: true, once: true }; e.addEventListener('pointerdown', () => { s.down = true; }, o); e.addEventListener('click', () => { s.click = true; }, o); }).catch(() => {});
+      const r = await press.apply(this, a);
+      if (!e || n === 2 || a[0]?.trial || !(await e.evaluate(async e => { const s = e.__said; for (let i = 0; i < 10 && !s.click; i++) await new Promise(r => setTimeout(r, 25)); return s.down && !s.click && e.isConnected && e.checkVisibility(); }).catch(() => false))) return r;
+      console.log('note: it slid away under the press, so it is pressed again:', String(this).slice(0, 120));
+    } }; }
+  const todo = only.length ? only.filter(k => PARTS[k]) : [...first, ...Object.keys(PARTS).filter(k => !first.includes(k))];
+  for (const k of alone.filter(k => todo.includes(k))) { todo.splice(todo.indexOf(k), 1); await PARTS[k](); }
   await Promise.all([0, 1].map(async () => { while (todo.length) await PARTS[todo.shift()](); }));
   await browser.close(); console.log(`\n${runs - fails} of ${runs} ok`); process.exit(fails ? 1 : 0);
-})();
+}
+module.exports = { PARTS, part, go, wait, say, run, PHONE, WIDE, HALF };
+if (require.main === module) run(PARTS, ['sizes']);

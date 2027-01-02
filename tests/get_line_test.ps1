@@ -233,7 +233,7 @@ if ((St 'code').state -ne 'ok') { Get-Content "$eng\logs\install-code.log" -Tail
 if ((St 'llm').state -ne 'ok') { Get-Content "$eng\logs\install-parts.log" -Tail 40 }
 [IO.File]::WriteAllText($hosts, $hostsWas); Clear-DnsClientCache
 Check 'GitHub didn''t say which is the newest: it was told, and the version in the list was taken' ((Get-Content -Raw "$eng\logs\install-parts.log") -match 'llama\.cpp: no answer from GitHub .*The known version is used: b\d+')
-Check 'Chat''s engine is there and complete' ((Test-Path "$eng\llama.cpp\llama-server.exe") -and (Test-Path "$eng\llama.cpp\cublas64*.dll") -and -not @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue).Count)
+Check 'Chat''s engine is there and complete' ((Test-Path "$eng\llama.cpp\llama-server.exe") -and (Test-Path "$eng\llama.cpp\cublas64*.dll") -and -not @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue).Count); Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue | ForEach-Object { "    left: $($_.Name) $($_.Length)" }
 Check 'Code''s wall held' ((Get-Content -Raw "$eng\logs\install-code.log") -match 'RESULT PASS')
 Check 'the gateway was not restarted by any of it' ($g1 -and (Alive).pid -eq $g1)
 Check 'nothing is left to show, and nothing else was downloaded' ((Wait-For { $null -eq (Invoke-RestMethod "$url/gw/status").install } 20) -and @(Get-ChildItem "$eng\install\*.json").Count -eq 2 -and -not (Test-Path "$eng\sd\sd-server.exe"))

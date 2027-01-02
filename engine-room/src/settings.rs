@@ -86,6 +86,8 @@ impl Settings {
         let studio = self.studio()?;
         Some(crate::data::Places { data, config: self.root.join("config"), chats, feed: studio.join("gallery-new.jsonl"), pictures: studio.clone(), studio, voices: self.root.join("audio").join("voices") })
     }
+    /// Where Code keeps its projects, a folder for each (config\paths.json).
+    pub fn code(&self) -> Option<PathBuf> { self.folder("code", "Code") }
     /// Where the pictures, videos and songs are (config\paths.json).
     pub fn studio(&self) -> Option<PathBuf> {
         self.folder("studio", "Studio")
@@ -106,9 +108,7 @@ pub fn read_owner(status: &str) -> String {
 }
 /// Asks Tailscale who that is, and writes it down for Code's sign-in gate (config\tailnet-owner.txt), which has the same rule.
 pub async fn refresh_owner(s: &Settings) {
-    // The tests bring their own. A finished program never listens to this.
-    let made_up = if cfg!(debug_assertions) { std::env::var_os("NORTHSTAR_TEST_TAILSCALE").map(PathBuf::from) } else { None };
-    let Some(exe) = made_up.or_else(platform::tailscale) else { return };
+    let Some(exe) = crate::manage::remote::program() else { return };
     let mut c = tokio::process::Command::new(exe);
     c.args(["status", "--json"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     platform::hide(&mut c);

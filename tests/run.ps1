@@ -57,8 +57,10 @@ if ($Layer -eq 'fast') {
     Step 'Code skills: name checks, save/read/delete, built-in listing (code_skills_test.ps1)' { & $ps 'code_skills_test.ps1' }
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
     Step 'Code starts only with a wall that held (agent_wall_state_test.ps1)' { & $ps 'agent_wall_state_test.ps1' }
+    Step 'The gateway''s log names no project, file or words of yours (gateway_log_test.ps1)' { & $ps 'gateway_log_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'only our own engines are counted or ended (own_program_test.ps1)' { & $ps 'own_program_test.ps1' }
+    Step 'the sign-in is on: nothing answers in the front door''s place, no way back to the gateway alone (login_door_test.ps1)' { & $ps 'login_door_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
@@ -76,6 +78,8 @@ if ($Layer -eq 'fast') {
     Step 'Code: a project is deleted and renamed while Code has it loaded, stays while the agent works, says who holds it (code_delete_test.ps1)' { & $ps 'code_delete_test.ps1' }
     Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
+    Step 'uninstaller: only what is on the list is deleted, what is yours is moved out, OpenCode''s own settings stay, the window''s words (uninstall_test.ps1)' { & $ps 'uninstall_test.ps1' }
+    Step 'the copy to the second computer: no keys, no programs, Code''s chats whole (backup_host_test.ps1)' { & $ps 'backup_host_test.ps1' }
     Step 'what is still being installed: state, waiting, cut off, try again (install_parts_test.ps1)' { & $ps 'install_parts_test.ps1' }
     Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
@@ -123,11 +127,17 @@ if ($Layer -eq 'fast') {
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
+        Step 'The Settings page''s list of models: which files are one model, what it is for, what goes with it (manage_group_test.js)' { & node (Join-Path $PSScriptRoot 'manage_group_test.js') }
+        Step 'A bug report holds no folder, file, project or name of yours (clean_test.js)' { & node (Join-Path $PSScriptRoot 'clean_test.js') }
+        Step 'Settings calls things by their names, on the page and in the program (manage_words_test.js)' { & node (Join-Path $PSScriptRoot 'manage_words_test.js') }
+        Step 'The recovery code lands in nothing that this device keeps (manage_safe_test.js)' { & node (Join-Path $PSScriptRoot 'manage_safe_test.js') }
         Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
+        Step 'The sign-in page, and what every page does while the sign-in is on (login_page_test.js)' { & node (Join-Path $PSScriptRoot 'login_page_test.js') }
         Step 'QR codes match a reference encoder (qr_test.js)' { & node (Join-Path $PSScriptRoot 'qr_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         Step 'Chat attachments: what goes to which model, text from files and PDFs (chat_attach_test.js)' { & node (Join-Path $PSScriptRoot 'chat_attach_test.js') }
         Step 'Chat microphone types what you say (dictate_logic_test.js)' { & node (Join-Path $PSScriptRoot 'dictate_logic_test.js') }
+        Step 'Notifications on this device: shown, counted also later, a press opens the right section (push_worker_test.js)' { & node (Join-Path $PSScriptRoot 'push_worker_test.js') }
         Step 'Phone tab bar stays put while iOS rubber-bands the page (tabbar_pin_test.js)' { & node (Join-Path $PSScriptRoot 'tabbar_pin_test.js') }
         $pages = @(
             'page with a fake gateway, desktop + phone|page_mock_e2e.js',
@@ -138,6 +148,17 @@ if ($Layer -eq 'fast') {
             'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
             'small repairs: high contrast, sheets stay open, dead buttons, pings, arrow keys, no connection, GPU notice, desktop + phone|page_repairs_e2e.js',
             'the new frame: switch, sections, Back, news and fifty cut lines, Activity, messages, keyboard, sizes, 70% for the chat|frame_e2e.js',
+            'setup in the new look: every screen in both network modes, stopped and gone on, refusals, another device, desktop + phone|setup_new_e2e.js',
+            'the new Settings: what takes the room on your disks, is Northstar all right, which engines are here|manage_here_e2e.js',
+            'Settings in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
+            'Settings > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
+            'Settings: power and cost in any currency, remote access step by step to the phone, desktop + phone|manage_power_e2e.js',
+            'Settings, Backup: the recovery code saved and typed back, a backup, what is in it, Auto Backup, restoring, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
+            'Settings > App lock: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
+            'Settings: Logs: what went wrong in plain words, its folder, a text for a bug report without a name of yours, desktop + phone|manage_logs_e2e.js',
+            'Settings: Phone notifications: signing up, a test, notification types, the delivery test and its result, desktop + phone|manage_pings_e2e.js',
+            'Settings, Transfer to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
+            'Settings: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
             'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
             'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',
@@ -168,8 +189,11 @@ if ($Layer -eq 'fast') {
             'Every error screen on a phone: says what is wrong, no script errors|error_shots.js'
         )
         if ($meshPy) { $pages += 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone|cad_mesh_e2e.js' }
-        if ($hasPw) { Pages $pages; Step 'The measuring kit measures what it says (measure_test.js)' { & node (Join-Path $PSScriptRoot 'measure_test.js') } }   # alone: it measures time
-        else { Skip "$($pages.Count + 1) page tests" 'playwright-core not found, see the top of this file' }
+        # These two measure time, so nothing else runs beside them.
+        if ($hasPw) {
+            Pages $pages; Pages @('the new Settings as one page: opens within 300 ms, rests, Back, news never moves what you press, keyboard only, less motion, every size|manage_page_e2e.js')
+            Step 'The measuring kit measures what it says (measure_test.js)' { & node (Join-Path $PSScriptRoot 'measure_test.js') }
+        } else { Skip "$($pages.Count + 2) page tests" 'playwright-core not found, see the top of this file' }
     } else { Skip 'every Node and page test' 'no Node, Bun or OpenCode program' }
 }
 if ($Layer -eq 'smoke') {

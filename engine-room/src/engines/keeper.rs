@@ -16,6 +16,8 @@ const RESERVED: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
 const IN_USE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 300 });
 /// A finished job whose files can't be looked at now: the next look.
 const AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
+/// Manage has the card while it puts another version of an engine in (manage\updates.rs). The old gateway's list of holders doesn't know this one.
+pub const UPDATE: &str = "update";
 pub const FREED: &str = "The graphics card is kept free until you ask again.";
 const PROBE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 10_000 });
 /// After the store could not be written: not again at once.
@@ -52,6 +54,10 @@ pub enum Msg {
     Hold { who: String, with: Option<Need>, say: oneshot::Sender<bool> },
     /// All that still hold it. Said again every few seconds.
     Holds(Vec<String>),
+    /// This one is done with it. What went wrong while it tried something out is nobody else's trouble.
+    Release(String),
+    /// Ends Talk's hearing. It starts again when Talk needs it.
+    SpeechOff(oneshot::Sender<()>),
     Speech,
     Moved(u64, Box<Moved>),
     Worked(String, Box<Done>),
@@ -201,7 +207,9 @@ impl Keeper {
                 self.publish();
                 let _ = say.send(ok);
             }
-            Msg::Holds(l) => { self.holds.retain(|h| l.contains(h) || { log::line(&format!("{h} gave the graphics card back")); false }); }
+            Msg::Holds(l) => { self.holds.retain(|h| h == UPDATE || l.contains(h) || { log::line(&format!("{h} gave the graphics card back")); false }); }
+            Msg::Release(who) => if self.holds.contains(&who) { self.holds.retain(|h| *h != who); self.wishes.retain(|w| w.by.who != who); self.e.talks.done_with(&who); self.trouble = None; log::line(&format!("{who} gave the graphics card back")); self.publish(); },
+            Msg::SpeechOff(say) => { if let Some(r) = self.speech.take() { let _ = r.stop().await; } self.speech_say = ("off", String::new()); let _ = say.send(()); }
             Msg::Speech => if self.speech.is_none() && self.speech_say.0 != "starting" {
                 self.speech_say = ("starting", String::new());
                 let (e, tx) = (self.e.clone(), self.tx.clone());
@@ -510,7 +518,7 @@ async fn picture_model(e: &Engines, running: &[Running], name: &str, stop: &Canc
         let t = String::from_utf8_lossy(&b).into_owned();
         // It lists the files when it starts: one that came since is new to it, once.
         if code == StatusCode::BAD_REQUEST && t.contains("unknown model") && !again { again = true; let _ = r.at.ask(Method::POST, "/sdcpp/v1/models/refresh", Some(&json!({})), Duration::from_secs(60)).await; continue; }
-        if code == StatusCode::NOT_FOUND { return Err(format!("This image engine is too new for Northstar. Delete the folder {} and add Image and video again in Manage > Add or remove features: that gets the version that works.", e.root.join("sd").display())); }
+        if code == StatusCode::NOT_FOUND { return Err(format!("This image engine is too new for Northstar. Delete the folder {} and add Image and video again in Settings > Add or remove features: that gets the version that works.", e.root.join("sd").display())); }
         return Err(run::reason(&m.label(name), &t, &format!("HTTP {}", code.as_u16())));
     }
 }

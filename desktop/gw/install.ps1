@@ -81,9 +81,9 @@ function Send-InstallWait($ctx, $engine) {
         return $true
     }
     # Here from an older Northstar, and nobody has asked for it since.
-    $k = @($need | Where-Object { Install-Old $_ })[0]; if ($k) { Send-Json $ctx 503 @{ error = "$($InstallParts[$k]) isn't added yet. Add it in Manage > Add or remove features." }; return $true }
+    $k = @($need | Where-Object { Install-Old $_ })[0]; if ($k) { Send-Json $ctx 503 @{ error = "$($InstallParts[$k]) isn't added yet. Add it in Settings > Add or remove features." }; return $true }
     # Left out in setup: say so before anything is stopped for it. The page offers it before it comes to this.
-    if ('llm' -in @($need) -and -not (Installed)['llm']) { Send-Json $ctx 503 @{ error = "Chat isn't added yet. Add it in Manage > Add or remove features." }; return $true }
+    if ('llm' -in @($need) -and -not (Installed)['llm']) { Send-Json $ctx 503 @{ error = "Chat isn't added yet. Add it in Settings > Add or remove features." }; return $true }
     return $false
 }
 function Handle-Install($ctx, $m, $path) {

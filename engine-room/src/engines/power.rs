@@ -65,6 +65,14 @@ pub fn from(range: &str, at: i64) -> String {
     match range { "today" => day(at), "week" => day(noon - 6 * 86_400_000), "month" => format!("{:04}-{:02}-01", l.year, l.month), _ => String::new() }
 }
 
+/// How many days ago this week began. A week begins on Monday.
+fn since_monday(at: i64) -> i64 {
+    let l = platform::local(at);
+    let y = i64::from(l.year) - i64::from(l.month < 3);
+    let shift = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4].get(l.month as usize - 1).copied().unwrap_or(0); // Sakamoto's way: 0 is a Sunday
+    (y + y / 4 - y / 100 + y / 400 + shift + i64::from(l.day) + 6) % 7
+}
+
 /// What the card works for right now. Loading a model is work of its own, whoever asked for it.
 pub fn who(s: &Seen, talking: &[String]) -> Vec<Work> {
     let work = |kind, item: &str, sub: &str| Work { kind, item: item.into(), sub: sub.into() };
@@ -151,6 +159,8 @@ impl Engines {
         o.insert("total_c".into(), json!(price));
         o.insert("enabled".into(), json!(o.get("enabled") != Some(&Value::Bool(false))));
         if json::text(o.get("count")) != "all" { o.insert("count".into(), "work".into()); }
+        // Three letters, as banks write it. A file from before has none: then the numbers were dollars.
+        if !currency(json::text(o.get("currency"))) { o.insert("currency".into(), "USD".into()); }
         for (k, v) in [("utility", json!("Your electric utility")), ("town", json!("")), ("customer_charge", json!(0)), ("sources", json!([]))] { o.entry(k).or_insert(v); }
         o
     }
@@ -166,7 +176,7 @@ impl Engines {
         let Ok(t) = self.total(&from("today", now())) else { return Value::Null };
         let c = |wh: f64| cents(wh, &r);
         let work: f64 = t.kinds.values().sum();
-        json!({ "today_c": c(work), "idle_c": c(t.idle), "all_c": c(work + t.idle), "count": r.get("count"), "w": self.meter.last.lock().ok().and_then(|n| n.and_then(|n| n.0)).map(|w| round(w, 1)) })
+        json!({ "today_c": c(work), "idle_c": c(t.idle), "all_c": c(work + t.idle), "count": r.get("count"), "currency": r.get("currency"), "w": self.meter.last.lock().ok().and_then(|n| n.and_then(|n| n.0)).map(|w| round(w, 1)) })
     }
     fn summary(&self) -> Result<Value, Fault> {
         let (r, at) = (self.rate(), now());
@@ -207,15 +217,39 @@ impl Engines {
         }
         Ok(json!({ "range": range, "rate_c": r.get("total_c"), "total": total(&self.total(&first)?, &r), "studio": studio, "chats": talked, "other": other }))
     }
-    fn set_rate(&self, a: &Map<String, Value>) -> Result<Result<(), &'static str>, Fault> {
-        if !["price_c", "on", "count"].iter().any(|k| a.contains_key(*k)) { return Ok(Err("Send price_c, on or count.")); }
-        let price = json::number(a.get("price_c"));
+    /// For Manage (manage\power.rs): only what the card itself measured, as watt-hours. The page makes money of it, so a new price counts at once.
+    pub fn measured(&self) -> Result<Value, Fault> {
+        let (r, at) = (self.rate(), now());
+        self.meter.save(&self.data)?;
+        let noon = at + (12 - i64::from(platform::local(at).hour)) * 3_600_000;
+        let back = |n: i64| day(noon - n * 86_400_000);
+        let l = self.data.power_days("")?;
+        let sum = |from: String, to: &str| { let mut m = Map::new(); for (_, k, wh) in l.iter().filter(|(d, ..)| *d >= from && d.as_str() <= to) { let was = json::number(m.get(k)).unwrap_or(0.0); m.insert(k.clone(), json!(was + wh)); } m };
+        let (today, (first, guessed)) = (back(0), self.data.power_measured()?);
+        let (week, month) = (back(since_monday(at)), from("month", at));
+        Ok(json!({
+            "available": self.meter.watts.is_some(), "card": self.card.name, "on": r.get("enabled"), "count": r.get("count"), "currency": r.get("currency"),
+            "price": round(json::number(r.get("price_c")).unwrap_or(PRICE) / 100.0, 6), "own": r.get("edited") == Some(&Value::Bool(true)),
+            "w": self.meter.last.lock().ok().and_then(|n| n.and_then(|n| n.0)).map(|w| round(w, 1)), "since": first, "guessed": guessed,
+            "from": { "today": &today, "week": &week, "month": &month },
+            "sums": { "today": sum(today.clone(), &today), "week": sum(week.clone(), &today), "month": sum(month.clone(), &today), "all": sum(String::new(), &today) },
+            "days": (0..31).rev().map(|n| { let d = back(n); json!({ "day": d, "wh": sum(d.clone(), &d) }) }).collect::<Vec<_>>(),
+        }))
+    }
+    /// `price`: as people say it, 0.17 for a kWh. `price_c`: a hundred times that, as the file has it.
+    pub fn set_rate(&self, a: &Map<String, Value>) -> Result<Result<(), &'static str>, Fault> {
+        if !["price_c", "price", "currency", "on", "count"].iter().any(|k| a.contains_key(*k)) { return Ok(Err("Send price, currency, on or count.")); }
+        let whole = json::number(a.get("price"));
+        if a.contains_key("price") && !whole.is_some_and(|p| (0.0..=1_000_000.0).contains(&p)) { return Ok(Err("The price for a kWh must be a number, like 0.17.")); }
+        if a.get("currency").is_some_and(|v| !currency(json::text(Some(v)))) { return Ok(Err("The currency must be three letters, like EUR.")); }
+        let price = whole.map(|p| round(p * 100.0, 4)).or(json::number(a.get("price_c")));
         if a.contains_key("price_c") && !price.is_some_and(|p| (0.0..=200.0).contains(&p)) { return Ok(Err("The price must be a number of cents per kWh between 0 and 200.")); }
         if a.get("on").is_some_and(|v| !v.is_boolean()) { return Ok(Err("on must be true or false.")); }
         if a.get("count").is_some_and(|v| !matches!(v.as_str(), Some("work" | "all"))) { return Ok(Err("count must be 'work' or 'all'.")); }
         let p = self.root.join("config/electricity.json");
         let mut o = match read_file(&p)? { None => Map::new(), Some(b) => match json::read(&b) { Some((Value::Object(o), _)) => o, _ => return Err(Fault("config\\electricity.json can't be read, so it was not changed".into())) } };
         if let Some(c) = price { for k in ["supply_c", "delivery_c", "supply_note", "delivery_note"] { o.remove(k); } o.insert("price_c".into(), json!(c)); o.insert("updated".into(), day(now()).into()); o.insert("edited".into(), true.into()); }
+        if let Some(v) = a.get("currency") { o.insert("currency".into(), v.clone()); }
         if let Some(v) = a.get("on") { o.insert("enabled".into(), v.clone()); }
         if let Some(v) = a.get("count") { o.insert("count".into(), v.clone()); }
         if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| Fault(e.to_string()))?; }
@@ -228,6 +262,7 @@ impl Engines {
         if let Ok(Err(f)) = tokio::task::spawn_blocking(move || { e.meter.save(&e.data)?; e.data.write_ledger(&e.data.places.ledger()) }).await { log::line(&format!("the cost history: {f}")); }
     }
 }
+fn currency(t: &str) -> bool { t.len() == 3 && t.bytes().all(|b| b.is_ascii_uppercase()) }
 fn round(n: f64, d: i32) -> f64 { let t = 10f64.powi(d); (n * t).round() / t }
 fn cents(wh: f64, r: &Map<String, Value>) -> f64 { round(wh / 1000.0 * json::number(r.get("total_c")).unwrap_or(0.0), 4) }
 fn total(t: &Total, r: &Map<String, Value>) -> Value {
@@ -273,6 +308,11 @@ mod tests {
         for at in [noon, noon - 12 * 3_600_000 + 60_000, noon + 11 * 3_600_000] {
             assert_eq!([from("today", at), from("week", at), from("month", at), from("all", at)], ["2026-03-01", "2026-02-23", "2026-03-01", ""]);
         }
+    }
+    #[test]
+    fn a_week_begins_on_monday() {
+        // 2026-03-01 was a Sunday, 2024-02-29 a Thursday, 2027-01-04 a Monday.
+        for (ms, want) in [(1_772_366_400_000, 6), (1_772_366_400_000 + 86_400_000, 0), (1_709_208_000_000, 3), (1_799_064_000_000, 0)] { assert_eq!(since_monday(ms), want, "{ms}"); }
     }
     #[test]
     fn only_places_outside_this_computer_count_and_each_once() {

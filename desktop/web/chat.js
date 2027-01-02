@@ -436,7 +436,7 @@ const Chat = (() => {
     const list = $('#modelList'); list.innerHTML = '';
     let d; try { d = await req('/gw/code/models'); } catch (er) { list.append(el('div', 'model-empty', er.message)); return; }
     const items = d.models || [];
-    if (!items.length) { list.append(el('div', 'model-empty', 'No models downloaded yet. Add one in Code > Manage > Models & files.')); return; }
+    if (!items.length) { list.append(el('div', 'model-empty', 'No models downloaded yet. Add one in Settings > Models & files.')); return; }
     for (const m of items) {
       const cur = m.file === d.chat;
       const b = el('button', 'model-item' + (cur ? ' cur' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', cur);

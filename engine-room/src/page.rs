@@ -19,7 +19,7 @@ fn asset_name(path: &str) -> Option<&str> {
     let (stem, ext) = n.rsplit_once('.')?;
     (matches!(ext, "js" | "css") && !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')).then_some(n)
 }
-fn picture_name(path: &str) -> Option<&str> {
+pub fn picture_name(path: &str) -> Option<&str> {
     let n = path.strip_prefix('/')?;
     let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let sized = n.strip_suffix(".png").is_some_and(|s| s.strip_prefix("icon-").is_some_and(numbers) || s.strip_prefix("startup-").and_then(|s| s.split_once('x')).is_some_and(|(w, h)| numbers(w) && numbers(h)));
@@ -105,6 +105,8 @@ pub fn choose(door: &Door, body: &[u8]) -> Response<Body> {
     if frame_word(door) == "old" { return files::problem(409, "The new look is switched off on this computer.") }
     files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::SET_COOKIE, &format!("{CHOICE}={to}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly"))], "{\"ok\":true}")
 }
+/// Between the sign-in and here only: the word for this device's previews (login\mod.rs).
+pub const RAW_WORD: &str = "x-northstar-raw";
 /// What a page of Northstar may load and run: its own files, and the scripts that stand in it as it goes out. Each of those is named by what
 /// it says (its hash), not by a word that is new each time: the page is kept by the browser and by sw.js, and its rule has to fit it then
 /// too. So a name or a sentence that slips into the page as HTML runs nothing. tests\csp.js reads this line: the page tests have it as well.
@@ -165,7 +167,10 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
     }
     out.push_str(rest);
     if word != "old" { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-frame=\"{word}\""), 1); }
-    if frame && ["setup", "manage"].iter().all(|k| door.settings.config("engine-room.json").get(*k).and_then(Value::as_str) == Some("new")) { out = out.replacen("<html lang=\"en\"", "<html lang=\"en\" data-setup=\"new\"", 1); } // its screens are parts of the new Settings
+    if word != "old" && crate::manage::on(door) { out = out.replacen("<html lang=\"en\"", "<html lang=\"en\" data-manage=\"new\"", 1); } // both pages: the one inside leaves Manage to the frame
+    let locked = door.login.on();
+    if locked { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-login=\"{}\"", h.get(RAW_WORD).and_then(|v| v.to_str().ok()).unwrap_or_default()), 1); } // sign-in.js. Letters and digits only
+    if frame && crate::manage::on(door) && door.settings.config("engine-room.json").get("setup").and_then(Value::as_str) == Some("new") { out = out.replacen("<html lang=\"en\"", "<html lang=\"en\" data-setup=\"new\"", 1); } // its screens are parts of the new Settings
     let ui = look(door).await;
     out = out.replacen(TAG, &match &ui { _ if frame => ASKS.to_string(), _ if inside => HANDED.to_string(), Some(ui) => format!("<script>window.NORTHSTAR_UI = {};</script>", ui.to_string().replace('<', "\\u003c")), None => WAITS.to_string() }, 1); // no "</script>" from a model's name
     let set = ui.as_ref().and_then(|u| u.pointer("/brand/accent")).and_then(Value::as_str).unwrap_or_default();
@@ -179,6 +184,8 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
     let packed = takes(h, &out);
     let mut r = files::text("text/html; charset=utf-8", Bytes::from(out), packed, tag.get(..16)?, files::ASK_AGAIN, h);
     r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&rule).ok()?);
+    // Your settings and the names of your models stand in it. With the sign-in on neither the browser nor sw.js keeps it.
+    if locked { r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store")); r.headers_mut().remove(header::ETAG); }
     Some(r)
 }
 fn takes(h: &HeaderMap, t: &str) -> Option<Bytes> { (files::takes_gzip(h) && files::worth_gzip(t.len())).then(|| Bytes::from(files::gzip(t.as_bytes(), false))) }

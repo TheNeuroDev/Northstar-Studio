@@ -146,8 +146,8 @@ function Handle-Inside($ctx, $m, $path) {
     $d = Read-Json $ctx
     if ($path -eq '/gw/inside/notify') {
         $what = [string]$InsideWord[[string]$d['kind']]
-        if ($d['why']) { [void](Notify 'studio' "Studio $what failed" ([string]$d['why']) 'studio') }
-        else { $e = Find-Entry ([string]$d['of']); $n = [int]$d['made']; [void](Notify 'studio' $(if ($n -gt 1) { "$n Studio ${what}s finished" } else { "Studio $what finished" }) $(if ($e) { [string]$e['prompt'] }) 'archive') }
+        if ($d['why']) { [void](Notify 'studio' "Studio $what failed" ([string]$d['why']) 'studio' -Told) }
+        else { $e = Find-Entry ([string]$d['of']); $n = [int]$d['made']; [void](Notify 'studio' $(if ($n -gt 1) { "$n Studio ${what}s finished" } else { "Studio $what finished" }) $(if ($e) { [string]$e['prompt'] }) 'archive' -Told) }
         Send-Json $ctx 200 @{ ok = $true }; return $true
     }
     if ($path -eq '/gw/inside/let-go') {   # somebody chose to use the graphics card now: Clip and 3D models end
@@ -157,12 +157,16 @@ function Handle-Inside($ctx, $m, $path) {
         }
         Send-Json $ctx 200 @{ ok = $true }; return $true
     }
+    if ($path -eq '/gw/inside/host') {   # the front door shared Northstar with the tailnet and saved its name (engine-room\src\manage\remote.rs)
+        $script:NorthstarCfg = Get-NorthstarCfg; Set-RemoteHost ([string]$d['host'])
+        Send-Json $ctx 200 @{ ok = $true }; return $true
+    }
     if ($path -eq '/gw/inside/models') {   # the front door changed a model or its settings (engine-room\src\models): read them again, and tell the person
         $script:ModelsCfg = Get-ModelsCfg; $script:Profiles = $ModelsCfg.profiles; $script:EditProfile = (Get-UiConfig).editProfile
         $script:NorthstarCfg = Get-NorthstarCfg; $InstalledCache.at = [DateTime]::MinValue; $ModelCache.at = [DateTime]::MinValue
         $name = [string]$d['name']; $what = @{ chat = 'Model'; image = 'Image model'; edit = 'Edit model'; upscale = 'Upscaler'; video = 'Video model'; voice = 'Voice model'; music = 'Music model' }[[string]$d['feature']]
-        if ($name -and $d['why']) { [void](Notify 'studio' "$name was not downloaded" ([string]$d['why']) 'studio') }
-        elseif ($name) { [void](Notify 'studio' "$(if ($what) { $what } else { 'Download' }) ready" "$name is ready.$(if ([string]$d['feature'] -in 'image', 'edit', 'video', 'upscale') { ' Reload the page to use it.' })" 'studio') }
+        if ($name -and $d['why']) { [void](Notify 'studio' "$name was not downloaded" ([string]$d['why']) 'studio' -Told) }
+        elseif ($name) { [void](Notify 'studio' "$(if ($what) { $what } else { 'Download' }) ready" "$name is ready.$(if ([string]$d['feature'] -in 'image', 'edit', 'video', 'upscale') { ' Reload the page to use it.' })" 'studio' -Told) }
         if (-not $name -or [string]$d['feature'] -eq 'chat') { Update-OcModels }   # Code's own list of models
         Send-Json $ctx 200 @{ ok = $true }; return $true
     }

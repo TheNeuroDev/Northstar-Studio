@@ -22,7 +22,7 @@ function page(S) {
   S.delay = 0;
   w.fetch = async (url, o = {}) => {
     const held = S.delay; if (!held) asked++; try { await wait(held); } finally { if (!held) asked--; }
-    const u = new URL(url, 'http://x'), a = S.answer(o.method || 'GET', u.pathname, u.searchParams, o.body ? JSON.parse(o.body) : null) || [404, null];
+    const u = new URL(url, 'http://x'), a = S.answer(o.method || 'GET', u.pathname, u.searchParams, typeof o.body === 'string' ? JSON.parse(o.body) : o.body || null) || [404, null];
     const text = JSON.stringify(a[1]);
     return { ok: a[0] < 300, status: a[0], json: async () => JSON.parse(text) };
   };
@@ -51,7 +51,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   ok(rows.length === 3 && rows.every(r => /^(Runs well|Runs, but slowly|Not recommended)$/.test(t(r.querySelector('.fit-tag')))), `Chat: every suggestion has its label (${all(box, '.fit-tag').map(t)})`);
   ok(/Example-9B/.test(t(rows[0].querySelector('b'))) && t(rows[0].querySelector('.fit-runs small')) === S.models[1].why, 'Chat: the best one runs well, with the server\'s own sentence');
   ok(!/\bFast\b|quickly|tok\/s|Speed/.test(t(box)), 'Chat: no speed that nobody measured');
-  ok(/^about 5\.1 GB · image input/.test(t(rows[0].querySelector('.fit-size'))), `Chat: about how big it is stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
+  ok(/^about 5\.1 GB · Censored · image input/.test(t(rows[0].querySelector('.fit-size'))), `Chat: about how big it is stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
   const slow = rows.find(r => /27B/.test(t(r))), small = rows.find(r => /4B/.test(t(r)));
   ok(t(slow.querySelector('.fit-tag')) === 'Runs, but slowly' && t(slow.querySelector(':scope > .btn')) === 'Try anyway' && !slow.querySelector(':scope > .btn.primary') && t(rows[0].querySelector(':scope > .btn')) === 'Download', 'Chat: one that runs slowly has Try anyway, a good one Download');
   ok(/^about 2\.3 GB · Unlabeled/.test(t(small.querySelector('.fit-size'))) && !S.asked.some(x => x.p === '/gw/models/hf'), `Chat: no site is asked for anything before a press (${t(small.querySelector('.fit-size'))})`);
@@ -107,12 +107,49 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   S.models = S.models.map(m => ({ ...m, runs: 'no', contexts: undefined })); const none = P.mount('chat'); await tick(40);
   ok(names(none) === 'Closest fit · Example-4B' && t(none.querySelector('.fit-tag')) === 'Not recommended' && P.btn(none, 'Try anyway'), `Chat: nothing recommended: the one that asks the least, labelled as it is (${names(none)})`);
 
+  /* ---- a tag for each of three, and icons for what a model takes in ---- */
+  S = make(); P = page(S);
+  const mark = (m, tag, tag_text, tag_why) => Object.assign(m, { tag, tag_text, tag_why });
+  for (const m of S.models) m.takes = m.caps.includes('vision') ? ['pictures', 'audio', 'constructor'] : [];
+  mark(S.models[0], 'large', 'Large, but slow', 'Better at hard questions, but its answers come slower.'); mark(S.models[1], 'recommended', 'Recommended', 'The best answers that still come quickly on this computer.'); mark(S.models[2], 'small', 'Small, but fast', 'Answers sooner.');
+  mark(S.models[4], 'recommended', 'Recommended', '<i>x</i>');
+  mark(S.picks.image[1], 'recommended', 'Recommended', 'The best mix of detail and speed on this computer.'); S.picks.edit[0].takes = ['pictures'];
+  const tb = P.mount('chat'), ti = P.mount('image'), te = P.mount('edit'); await tick(60);
+  ok(names(tb) === 'Recommended · Example-9B|Small, but fast · Example-4B|Large, but slow · Example-27B', `Chat: each of the three has a tag of its own, the recommended one first (${names(tb)})`);
+  ok(/^The best answers that still come quickly on this computer\. \S/.test(t(tb.querySelector('.fit-reason'))), 'with a line why, and what it is for');
+  const ic = all(tb, '.fit-takes i');
+  ok(ic.length === 2 && ic.map(i => i.getAttribute('aria-label')).join('|') === 'Image input|Audio input' && ic.every(i => i.getAttribute('role') === 'img' && i.title && i.querySelector('svg')) && !/· image input/.test(t(tb)), 'what a model takes in is an icon beside the name that says what it means, not words in the name');
+  ok(all(ti, '.pk-row > .md-t > b').map(t)[0] === 'Recommended · Example Turbo Q4_K_M' && /^The best mix/.test(t(ti.querySelector('.fit-reason'))) && !ti.querySelector('.fit-takes') && te.querySelectorAll('.fit-takes i').length === 1, 'Studio the same');
+  sw(tb)[1].click(); await tick(20);
+  ok(names(tb) === 'Recommended · Example-9B Uncensored' && !tb.querySelector('.fit-reason i'), 'the uncensored half has its own; what the server says is text');
+
+  /* ---- your own file goes where it belongs ---- */
+  const posts = []; P.w.XMLHttpRequest = class { constructor() { this.upload = {}; } open(m, u) { this.u = new URL(u, 'http://x'); } send(f) { posts.push([Object.fromEntries(this.u.searchParams), f.name]); this.status = 200; this.responseText = JSON.stringify({ ok: true, name: 'a picture model' }); this.onloadend(); } };
+  const bring = async (name, said) => {
+    const f = new P.w.File(['x'.repeat(3000000)], name), looks = []; posts.length = 0; P.$('#toasts').replaceChildren();
+    const was = S.answer; S.answer = (m, p, q, b) => p === '/gw/models/look' ? (looks.push([q.get('name'), q.get('size'), b.size]), said[looks.length - 1]) : was(m, p, q, b);
+    Object.defineProperty(P.$('#mdFile'), 'files', { value: [f], configurable: true }); P.$('#mdFile').onchange(); await tick(60); S.answer = was; return looks;
+  };
+  let lk = await bring('p.safetensors', [[200, { more: 2000000 }], [200, { ok: true, what: 'picture', name: 'a picture model', kind: 'image', folder: 'diffusion_models' }]]);
+  ok(lk.length === 2 && lk[0][2] === 1 << 20 && lk[1][2] === 2000000 && lk[0][1] === '3000000', `only its beginning is looked at first, and as much more as is asked for (${JSON.stringify(lk)})`);
+  ok(posts.length === 1 && posts[0][0].kind === 'image' && posts[0][0].folder === 'diffusion_models' && /p\.safetensors added\. It is a picture model\./.test(t(P.$('#toasts'))), 'it goes where it belongs, whatever was chosen above, and says what it is');
+  await bring('lora.safetensors', [[200, { ok: false, what: 'addon', error: 'This is a small add-on. Northstar can\'t use it.' }]]);
+  ok(!posts.length && /can't use it/.test(t(P.$('#toasts'))), 'one that Northstar can\'t use is not sent at all, and it says why');
+  await bring('odd.pth', [[200, { ok: false, ask: true, error: 'x' }]]); ok(posts.length === 1 && posts[0][0].kind === 'llm', 'when nobody can tell, the choice above counts');
+  await bring('old.gguf', [[404, null]]); ok(posts.length === 1 && posts[0][0].kind === 'llm', 'with an older server too');
+
   /* ---- the downloads, live ---- */
   S = make(); S.downloads = DOWNLOADS(); P = page(S); P.w.Models.open(); await tick(60);
   const list = P.$('#mdDownloads'), row = id => { const n = S.downloads.findIndex(d => d.id === id); return all(list, '.md-dl')[n]; }, line = id => t(row(id).querySelector('small'));
   const btns = id => all(row(id), 'button').map(t).join();
   ok(all(list, '.md-dl').length === 10 && P.open().length === 1 && P.open()[0].url === '/api/v1/live', 'Manage: ten downloads over one stream');
-  ok(line('d_getting') === '4.6 GB of 12 GB · 31 MB a second · about 4 min left · file 2 of 3', `Downloading: how much, how fast, how long (${line('d_getting')})`);
+  ok(line('d_getting') === '4 min left · 4.6 of 12 GB, 31 MB/s' && t(row('d_getting').querySelector('.md-first')) === '4 min left', `Downloading: how long first, then how much and how fast (${line('d_getting')})`);
+  const was0 = S.downloads, pace = x => { S.downloads = was0.map(d => d.id === 'd_getting' ? { ...d, ...x } : d); S.tell('downloads', S.live()); return line('d_getting'); };
+  ok(pace({ speed: null, left: null }) === 'Starting · 4.6 of 12 GB', 'too early for a speed: it says so, no guess');
+  ok(pace({ speed: 0, left: null }) === 'Stalled · 4.6 of 12 GB', 'nothing arrives: it says so, no guess');
+  ok(pace({ bytes: null, left: null }) === 'Size unknown · 4.6 GB downloaded, 31 MB/s', `a size that nobody knows: no time made up (${line('d_getting')})`);
+  ok(pace({ speed: 2048, left: 4e6 }) === 'More than 1 day left · 4.6 of 12 GB, 2 KB/s' && /^<1 min left/.test(pace({ left: 0 })), 'very slow, and nearly there');
+  S.downloads = was0; S.tell('downloads', S.live());
   ok(line('d_trying') === 'The connection dropped. Retrying automatically. · 9.1 GB of 17 GB', `a dropped connection: a sentence, nothing to press (${line('d_trying')})`);
   ok(line('d_failed') === 'There is not enough free space: it needs 21 GB more and 12 GB are free. Downloaded data is kept (20 GB of 41 GB).', `a failure: why, and what is kept (${line('d_failed')})`);
   ok(['looking', 'checking', 'finishing', 'waiting', 'paused', 'done', 'stopped'].map(k => line('d_' + k)).join('|') === 'Checking file size and free space|Verifying the download|Installing|Queued · 7.7 GB|Paused · 2.1 GB of 5.6 GB|Ready for Chat|Cancelled. Downloaded data was deleted.', 'the other states in plain words');
@@ -120,7 +157,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   ok(row('d_getting').querySelector('i').style.width === '37.1%' && row('d_getting').querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '37' && row('d_checking').querySelector('i').style.width === '100%' && row('d_done').querySelector('.md-bar').hidden, 'the line that fills');
   const asks = () => S.asked.filter(x => x.p === '/gw/models').length, a0 = asks();
   const b1 = P.btn(row('d_getting'), 'Pause'), was = row('d_getting'); b1.focus(); S.downloads = S.downloads.map(d => d.id === 'd_getting' ? { ...d, have: 5 * GB } : d); S.tell('downloads', S.live());
-  ok(row('d_getting') === was && P.w.document.activeElement === b1 && /^5\.0 GB/.test(line('d_getting')), 'new numbers change the row in place: the focus stays on its button');
+  ok(row('d_getting') === was && P.w.document.activeElement === b1 && / 5\.0 of 12 GB/.test(line('d_getting')), 'new numbers change the row in place: the focus stays on its button');
   S.delay = 30; b1.click(); ok(t(b1) === 'Pausing…', 'Pause shows at once'); b1.click(); await tick(80); S.delay = 0;
   ok(S.sent.filter(x => /d_getting\/pause$/.test(x.p)).length === 1 && btns('d_getting') === 'Resume,Cancel' && /^Paused · 5\.0 GB of 12 GB$/.test(line('d_getting')) && P.w.document.activeElement === P.btn(row('d_getting'), 'Resume'), 'pressed twice it is asked once, and Go on takes its place with the focus');
   ok(/Example Picture Turbo Q8: Paused/.test(t(P.$('#modelsSheet > .sr-only'))), 'a screen reader hears that it changed');
@@ -144,7 +181,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   P.hide(true); await tick(5); ok(!P.open().length, 'hidden: nothing is open'); P.hide(false); await tick(20); ok(P.open().length === 1, 'shown again: open again');
   const seen = []; const off = P.w.Live.on('downloads', v => seen.push(v.list.length)), more = P.w.Live.on('status', () => {}); await tick(20);
   ok(P.open().length === 1 && seen.length >= 1, 'another part of the page listens over the same stream, and hears what is known already'); off(); more();
-  P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Manage closed and nobody else listens: nothing is open');
+  P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Settings closed and nobody else listens: nothing is open');
 
   /* ---- Offline first: nothing is suggested, no links, only files ---- */
   S = make(); S.offline = true; S.downloads = [D('d_held', 'Held', 'paused', { bytes: 4 * GB, have: 2 * GB, code: 'offline', can: ['stop'] }), D('d_own', 'Own', 'paused', { bytes: 4 * GB, have: 2 * GB, code: '', can: ['stop'] })];

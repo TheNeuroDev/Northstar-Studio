@@ -244,7 +244,7 @@ function Handle($ctx) {
     }
     # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
     if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
-        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk needs Voice: add it in Manage > Add or remove features.' }; return }
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk needs Voice: add it in Settings > Add or remove features.' }; return }
         Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {
@@ -348,7 +348,7 @@ function Handle($ctx) {
         if (Get-Command git -ErrorAction SilentlyContinue) {
             try { Start-Process git -ArgumentList @('init', '-q') -WorkingDirectory $dir -WindowStyle Hidden -Wait } catch { Log "git init failed: $_" }
         }
-        Log "code project created: $dir"
+        Log 'a code project was created'
         Send-Json $ctx 200 ([ordered]@{ ok = $true; name = $name; path = [string]$dir }); return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/code/models') {
@@ -399,7 +399,7 @@ function Handle($ctx) {
         $t = New-Task 'import' @{ sync = $sync; dir = $dir; name = $name; repo = "$owner/$repo" }
         $t.stage = 'starting'
         $t.job = Start-Work $ImportScript @($owner, $repo, $branch, $dir, $sync, [long]($Limits.importMaxMb * 1MB))
-        Log "import github.com/$owner/$repo$(if ($branch) { " ($branch)" }) -> $dir"
+        Log 'a project is fetched from GitHub'
         Send-Json $ctx 202 ([ordered]@{ task = $t.id; name = $name; path = [string]$dir }); return
     }
     if ($m -eq 'POST' -and $path -eq '/gw/task/cancel') {

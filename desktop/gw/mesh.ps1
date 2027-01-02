@@ -138,7 +138,7 @@ function Tick-Mesh($t) {
             return
         }
         $sw = $script:Switch
-        if ($sw -and $sw.engine -eq 'stop' -and $sw.stage -eq 'error') { Cad-DropDir $t; Fail-Task $t "The GPU could not be freed: $($sw.error)"; return }
+        if ($sw -and $sw.engine -eq 'stop' -and $sw.stage -eq 'error') { Cad-DropDir $t; Fail-Task $t "The GPU could not be freed: $($sw.error)" "the GPU could not be freed: $(Error-Kind $sw.error)"; return }
         $run = Engine-Running
         if (($sw -and $sw.stage -notin 'done', 'error') -or $run['llm'] -or $run['image'] -or $run['voice'] -or $run['music']) {
             if (((Get-Date) - $t.gpuAt).TotalSeconds -gt 120) { Cad-DropDir $t; Fail-Task $t 'The GPU was not freed in 2 minutes. Use the power button at the top to unload, then try again.' }

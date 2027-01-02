@@ -132,7 +132,7 @@ if ($do['code'] -eq 'install') {
     Write-Output "            Code folder: Northstar's folders are locked to you, and every drive gets a rule that keeps it out. Minutes on a full drive)"
 }
 Show 'gateway' $(if ($gt) { 'task exists: restarted once' } else { 'register the "Northstar Gateway" task and start it' })
-Show 'shortcuts' 'asked in setup, on the page (later: Manage). What is there is kept'
+Show 'shortcuts' 'asked in setup, on the page (later: Settings). What is there is kept'
 Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway''s task asks for normal rights, and what Windows gives it is checked (tools\setup-no-admin.ps1)' })
 Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; Leave 0 }

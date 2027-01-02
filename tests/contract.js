@@ -112,7 +112,7 @@ const PARTS = [
     ok((await get(`/gw/code/raw/${P}/a.txt`)).text === 'one\r\ntwo\r\nthree\r\n', 'and keeps the file\'s own line endings');
     ok((await post('/gw/code/save', { project: name, path: 'a.txt', text: 'x', m: 5 })).code === 409 && (await post('/gw/code/save', { project: name, path: 'a.txt', text: 'x' })).code === 400 && (await post('/gw/code/save', { project: name, path: 'new.txt', text: 'x', m })).code === 404, 'an outdated edit, one with no version, and a new file are refused');
     r = await get('/gw/code/zip?projects=' + P); ok(r.code === 200 && r.buf.slice(0, 2).toString() === 'PK', 'a project downloads as a zip');
-    const all = (await get('/gw/code/all')).json; ok(all.projects.length === 1 && all.projects[0].files === 3, 'Manage counts its files', all.projects);
+    const all = (await get('/gw/code/all')).json; ok(all.projects.length === 1 && all.projects[0].files === 3, 'Settings counts its files', all.projects);
     r = (await post('/gw/code/delete', { names: [name, '..'] })).json; ok(r.ok && r.deleted.join() === name && !(await get('/gw/code/projects')).json.projects.length, 'it can be deleted, and nothing outside it', r);
     ok((await post('/gw/code/import', { url: 'https://example.com/x' })).code === 400 && (await post('/gw/code/import', { url: 'a/b/tree/../x' })).code === 400, 'only a GitHub address can be imported');
     r = (await get('/gw/code/settings')).json; ok(r && JSON.stringify(r).includes('"fence"') && JSON.stringify(r).includes('"bash"'), '/gw/code/settings');

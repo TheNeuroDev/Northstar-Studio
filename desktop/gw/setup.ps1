@@ -6,7 +6,9 @@
 #                    shortcuts: what GET /gw/shortcuts says. sac: Windows' Smart App Control is on, which can block an engine
 #   GET  /gw/shortcuts   {here, asked, desktop, start, taken}   this computer's own icons (tools\shortcuts.ps1). here: asked at this PC by its owner. taken: a "Northstar" that opens something else
 #   POST /gw/shortcuts   {desktop?, start?} true or false   makes or removes them -> the same answer. At this PC by its owner only
-#   POST /gw/setup/remove {key}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}
+#   POST /gw/setup/remove {key, models?}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}; models = 'stay':
+#                    without the models that lie in them (Voice, Music). Only at this
+#                    computer, as uninstalling: gigabytes that a phone can't put back
 #   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
 # "First start" = setup was never finished or skipped, and no Chat, Code or image model is configured: an install that
@@ -77,11 +79,14 @@ function Set-NorthstarCfg($changes) {   # $null takes a setting out
 # Parts the page can remove (Your PC step): the folders that hold each one, its program and downloaded models. Voice's
 # models sit in the shared Hugging Face cache and stay (Manage lists them). What you made stays in the Studio folder.
 # Code is not here: it also made a sign-in user and tailnet settings, so it goes only with Uninstall.
-$SetupParts = [ordered]@{ image = @{ label = 'The image engine'; dirs = @("$Root\sd") }; voice = @{ label = 'Voice'; dirs = @("$Root\audio\voice") }
-                          music = @{ label = 'Music'; dirs = @("$Root\audio\ace-step") }; clip = @{ label = 'Clip'; dirs = @("$Root\clip") }; cad = @{ label = 'Model (3D CAD)'; dirs = @("$Root\cad") } }
+$SetupParts = [ordered]@{ image = @{ label = 'The image engine'; dirs = @("$Root\sd") }; voice = @{ label = 'Voice'; dirs = @("$Root\audio\voice"); models = 'models' }
+                          music = @{ label = 'Music'; dirs = @("$Root\audio\ace-step"); models = 'checkpoints' }; clip = @{ label = 'Clip'; dirs = @("$Root\clip") }; cad = @{ label = 'Model (3D CAD)'; dirs = @("$Root\cad") } }
 # A removal renames the folder to <name>.removing-<id> at once and deletes it in the background; one cut short by a
 # restart is finished here.
+function Keep-PartModels($gone, $dir, $name) { if ($name -and [IO.Directory]::Exists("$gone\$name") -and -not [IO.Directory]::Exists("$dir\$name")) { [void][IO.Directory]::CreateDirectory($dir); try { [IO.Directory]::Move("$gone\$name", "$dir\$name") } catch { [IO.Directory]::Delete($dir); throw } } }
 foreach ($d in @(Get-ChildItem -LiteralPath $Root, "$Root\audio" -Directory -Filter '*.removing-*' -ErrorAction SilentlyContinue)) {
+    # (.removing-k...: its models were to stay, and a restart came between the two)
+    if ($d.Name -match '^(.+)\.removing-k[0-9a-f]{8}$') { $was = Join-Path $d.Parent.FullName $Matches[1]; $part = @($SetupParts.Values | Where-Object { @($_.dirs) -contains $was })[0]; if ($part) { try { Keep-PartModels $d.FullName $was $part.models } catch { continue } } }
     try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop; Log "setup: finished removing $($d.Name)" } catch {}
 }
 # Each part is a feature's program (its engine). Its models are a separate thing, so each says where they come from
@@ -152,6 +157,7 @@ $SetupScript = {
 function Handle-Setup($ctx, $m, $path) {
     if ($path -eq '/gw/setup/remove') {
         if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+        if (-not (Test-OwnerHere $ctx.Request)) { Log 'refused from another device or user: removing a feature'; Send-Json $ctx 403 @{ error = 'A feature can only be removed at the computer that runs Northstar, by the Windows user it runs as.' }; return $true }
         $data = Read-Json $ctx; $key = if ($data -is [System.Collections.IDictionary]) { [string]$data['key'] } else { '' }
         if (-not $key -or -not $SetupParts.Contains($key)) { Send-Json $ctx 400 @{ error = 'That part can''t be removed here.' }; return $true }
         $part = $SetupParts[$key]; $run = Engine-Running
@@ -162,11 +168,12 @@ function Handle-Setup($ctx, $m, $path) {
         if (-not $dirs.Count) { $InstalledCache.at = [DateTime]::MinValue; Send-Json $ctx 200 @{ ok = $true }; return $true }
         foreach ($d in $dirs) { if ((New-Object IO.DirectoryInfo $d).Attributes -band [IO.FileAttributes]::ReparsePoint) { Send-Json $ctx 409 @{ error = "$d is a link, so it can only be removed outside Northstar." }; return $true } }
         # Renamed first, so the part is gone at once and a file still in use stops it before anything is deleted.
-        $tag = [guid]::NewGuid().ToString('N').Substring(0, 8); $moved = @()
+        $stay = $part.models -and [string]$data['models'] -eq 'stay'; $tag = $(if ($stay) { 'k' }) + [guid]::NewGuid().ToString('N').Substring(0, 8); $moved = @()
         foreach ($d in $dirs) {
             try { $to = "$d.removing-$tag"; [IO.Directory]::Move($d, $to); $moved += $to }
-            catch { foreach ($x in $moved) { try { [IO.Directory]::Move($x, ($x -replace '\.removing-[0-9a-f]{8}$', '')) } catch {} }; Send-Json $ctx 409 @{ error = "A file of $($part.label) is in use, so nothing was removed. Close what uses it and try again." }; return $true }
+            catch { foreach ($x in $moved) { try { [IO.Directory]::Move($x, ($x -replace '\.removing-k?[0-9a-f]{8}$', '')) } catch {} }; Send-Json $ctx 409 @{ error = "A file of $($part.label) is in use, so nothing was removed. Close what uses it and try again." }; return $true }
         }
+        if ($stay) { foreach ($x in $moved) { try { Keep-PartModels $x ($x -replace '\.removing-k[0-9a-f]{8}$', '') $part.models } catch { try { [IO.Directory]::Move($x, ($x -replace '\.removing-k[0-9a-f]{8}$', '')) } catch {}; Send-Json $ctx 409 @{ error = "The models of $($part.label) are in use, so nothing was removed. Close what uses them and try again." }; return $true } } }
         $InstalledCache.at = [DateTime]::MinValue; Set-InstallPart $key 'off'; Read-Install   # an update doesn't bring it back
         Log "setup: removing $key ($($dirs -join ', '))"
         Start-Work $PartRemoveScript @($ctx, [string[]]$moved, [string]$part.label) | Out-Null; return $true
@@ -216,8 +223,10 @@ function Handle-Setup($ctx, $m, $path) {
 }
 
 # Manage > Uninstall Northstar (web\models.js). Runs tools\uninstall.ps1, the same script as Uninstall.cmd in the repo.
-#   GET  /gw/uninstall   {here, admin, command, plan}   plan = uninstall.ps1 -Plan's text (it changes nothing)
-#   POST /gw/uninstall   {confirm: 'REMOVE', deleteMyFiles}   -> 202 {log}: starts it; the gateway is removed with the rest
+#   GET  /gw/uninstall   {here, admin, command, plan, moved}   plan = uninstall.ps1 -Plan's text (it changes nothing)
+#   POST /gw/uninstall   {confirm: 'REMOVE'}   -> 202 {log}: starts it; the gateway is removed with the rest
+#                        Never your files: those only Uninstall.cmd deletes, with DELETE typed by hand.
+# moved: the new Settings is on, which has its own uninstaller (engine-room\src\manage\uninstall.rs). Then POST answers 410.
 # Only the Windows user who runs Northstar, on this PC, can remove it from the page: the request is traced to the process
 # that opened it (NsCaller, gw\agentguard.ps1), which must run as this gateway's own user. A phone or laptop on the
 # tailnet (tailscale serve runs as SYSTEM) and the Code agent's user get the plan and the command, never the removal.
@@ -256,19 +265,27 @@ $UninstallPlanScript = {
         $res.OutputStream.Write($buf, 0, $buf.Length)
     } catch {} finally { try { $res.Close() } catch {} }
 }
+# The same rule as on() in engine-room\src\manage\mod.rs: the front door has the data and the engines, and every part is new.
+function Test-NewSettings {
+    if (-not $BehindDoor -or -not $DataNew -or -not $EngineRoom) { return $false }
+    try { $c = [IO.File]::ReadAllText("$Root\config\engine-room.json") | ConvertFrom-Json } catch { return $false }
+    return ($c.manage -eq 'new' -and $c.downloads -eq 'new' -and $c.frame -in 'new', 'try')
+}
 function Handle-Uninstall($ctx, $m, $path) {
     if ($path -ne '/gw/uninstall') { return $false }
     $file = "$Root\tools\uninstall.ps1"
-    $here = Test-OwnerHere $ctx.Request
+    $here = Test-OwnerHere $ctx.Request; $moved = Test-NewSettings
     if ($m -eq 'GET') {
+        if ($moved) { Send-Json $ctx 200 ([ordered]@{ here = $here; admin = [bool]$IsAdmin; command = $UninstallCmd; plan = ''; moved = $true }); return $true }
         $out = [ordered]@{ here = $here; admin = [bool]$IsAdmin; command = $UninstallCmd; plan = '' }
         Start-Work $UninstallPlanScript @($ctx, $out, $file) | Out-Null; return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+    if ($moved) { Send-Json $ctx 410 @{ error = 'Uninstalling is in the new Settings, under About Northstar.' }; return $true }
     $data = Read-Json $ctx
     if ($data -isnot [System.Collections.IDictionary]) { Send-Json $ctx 400 @{ error = 'JSON object expected.' }; return $true }
     if ([string]$data['confirm'] -cne 'REMOVE') { Send-Json $ctx 400 @{ error = 'Type REMOVE to confirm.' }; return $true }
-    if ($data.ContainsKey('deleteMyFiles') -and $data['deleteMyFiles'] -isnot [bool]) { Send-Json $ctx 400 @{ error = 'deleteMyFiles must be true or false.' }; return $true }
+    if ($data.ContainsKey('deleteMyFiles') -and ($data['deleteMyFiles'] -isnot [bool] -or $data['deleteMyFiles'])) { Send-Json $ctx 400 @{ error = 'This address does not delete your files. Uninstall.cmd does, after DELETE is typed.' }; return $true }   # a page from before sends false
     if (-not $here) { Send-Json $ctx 403 @{ error = 'Northstar can only be removed on the computer that runs it, by the Windows user it runs as.'; command = $UninstallCmd }; return $true }
     if (-not $IsAdmin) { Send-Json $ctx 409 @{ error = 'Northstar runs without administrator rights, so it can''t remove itself from the page. Run the command in an administrator PowerShell on this computer, or double-click Uninstall.cmd in the repo.'; command = $UninstallCmd }; return $true }
     if (-not (Test-Path -LiteralPath $file)) { Send-Json $ctx 409 @{ error = "$file is missing. Double-click Uninstall.cmd in the repo instead."; command = $UninstallCmd }; return $true }
@@ -277,11 +294,11 @@ function Handle-Uninstall($ctx, $m, $path) {
     # the task (the uninstaller's first step) doesn't stop it too.
     $dir = Join-Path $env:TEMP "northstar-uninstall-run-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Copy-Item -LiteralPath $file, "$Root\tools\agent-lsa.ps1" -Destination $dir -ErrorAction SilentlyContinue
-    $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dir\uninstall.ps1`" -Root `"$Root`" -Yes$(if ($data['deleteMyFiles']) { ' -DeleteMyFiles' })"
+    Copy-Item -LiteralPath $file -Destination $dir -ErrorAction SilentlyContinue
+    $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dir\uninstall.ps1`" -Root `"$Root`" -Yes"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $env:TEMP }
     if ($r.ReturnValue -ne 0) { Send-Json $ctx 500 @{ error = "The uninstaller did not start (Windows error $($r.ReturnValue)). Run the command instead."; command = $UninstallCmd }; return $true }
-    Log "uninstall started from the page (process $($r.ProcessId), delete my files: $([bool]$data['deleteMyFiles']))"
+    Log "uninstall started from the page (process $($r.ProcessId))"
     Send-Json $ctx 202 @{ ok = $true; log = "$env:TEMP\northstar-uninstall-<time>.log" }
     return $true
 }

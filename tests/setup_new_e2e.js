@@ -56,7 +56,7 @@ const PARTS = {
   async back() {
     await at('Back, the keyboard, and a computer that refuses', WIDE, async ({ p, S, G, screen, next, ok, until, on }) => {
       await S.locator('text=Import from another PC').click(); await until('the import of Settings', async () => await screen() === 'import' && await S.locator('text=Select file').isVisible()); ok('without the export', !(await S.locator('text=Generate a password').count())); await S.locator('.su-foot .quiet').click(); await until('Back', async () => await screen() === 'color'); await on('import'); await on('mode');
-      await S.locator('[data-mode="connected"]').focus(); await p.keyboard.press('ArrowRight'); ok('the arrow keys choose', await S.locator('[data-mode="offline"]').getAttribute('aria-checked') === 'true'); G.netFails = true; await next.click(); await until('a refusal is said, and you stay', async () => await p.locator('.say.error').count() === 1 && await screen() === 'mode' && await next.isEnabled()); G.netFails = false; await on('features');
+      await S.locator('[data-mode="connected"]').focus(); await p.keyboard.press('ArrowRight'); ok('the arrow keys choose', await S.locator('[data-mode="offline"]').getAttribute('aria-checked') === 'true'); G.net.down = true; await next.click(); await until('a refusal is said, and you stay', async () => await p.locator('.say.error').count() === 1 && await screen() === 'mode' && await next.isEnabled()); G.net.down = false; await on('features');
       ok('the heading has the keyboard after a change', await p.evaluate(() => document.activeElement.tagName === 'H1'));
     });
   },

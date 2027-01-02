@@ -9,6 +9,8 @@
 #   POST /gw/notify/test            sends a test ping now; the answer (sent when the ping ends) says whether ntfy took it
 #   POST /gw/notify/send {text}     a ping from the Code agent's `notify` tool (type 'agent'); the agent's Windows user
 #                                   may make this one request while pings and 'agent' are on (gateway.ps1)
+# Beside it, and by the same settings (kinds, quiet hours, details): the front door sends to devices that signed up with it (new Manage >
+# Notifications on your phone, engine-room\src\manage\push.rs). It hears here of what only this gateway sees end (Push-On, Notify).
 # Dot-sourced by gateway.ps1; uses its $LlmCfgDir, $Json, $Utf8, $PublicHost, $Code, $Root, $Pending, $Tasks, Send-Json,
 # Read-Json, Log, NowMs.
 
@@ -45,10 +47,25 @@ function Test-QuietNow($q, [datetime]$now = (Get-Date)) {
     return ($c -ge $f -or $c -lt $t)
 }
 
+# Has a device signed up with the front door?
+function Push-On {
+    if (-not $EngineRoom) { return $false }
+    try { return [IO.File]::ReadAllText("$Root\manage\push.json", $Utf8).Contains('"endpoint"') } catch { return $false }
+}
+
+# The network mode Offline first (engine-room\src\network.rs): nothing goes to ntfy then, and the setting itself stays as it is.
+function Test-OfflineFirst {
+    try { return ([string]($Json.DeserializeObject([IO.File]::ReadAllText("$LlmCfgDir\network.json", $Utf8)))['mode'] -eq 'offline') } catch { return $false }
+}
+
 # One ping. $short = what happened, always sent; $detail = prompt, project or title, left out when 'details' is off
-# (ntfy's server sees what is sent). Returns the send task, or $null when this ping type is off.
-function Notify($type, $short, $detail, $view, [switch]$Force) {
+# (ntfy's server sees what is sent). Returns the send task, or $null when this ping type is off. -Told: the front door knows it already.
+function Notify($type, $short, $detail, $view, [switch]$Force, [switch]$Told) {
+    if (Test-OfflineFirst) { return $null }
     $n = Get-Notify
+    if (-not $Force -and -not $Told -and (Push-On)) {
+        try { [void]$NotifyHttp.PostAsync("$EngineRoom/ping", (New-Object System.Net.Http.StringContent($Json.Serialize(@{ type = [string]$type; text = [string]$short; detail = [string]$detail; view = [string]$view }), $Utf8, 'application/json'))) } catch {}
+    }
     if (-not $Force -and (-not $n.on -or -not $n.types[$type])) { return $null }
     $text = [string]$short
     if ($n.details -and $detail) { $d = ([string]$detail -replace '\s+', ' ').Trim(); if ($d.Length -gt 300) { $d = $d.Substring(0, 300) + [char]0x2026 }; $text += ": $d" }
@@ -102,8 +119,8 @@ function Tick-Notify {
                 if ($idle -gt $s.since -and $s.idle[$id] -ne $idle) {
                     $s.idle[$id] = $idle
                     if ($x['parentID'] -or $waits.ContainsKey($id)) { continue }
-                    $what = if ([string]$x['outcome'] -in '', 'succeeded') { "Code finished in $name" } else { "Code stopped in $name ($($x['outcome']))" }
-                    [void](Notify 'codeDone' $what ([string]$x['title']) 'code')
+                    $what = if ([string]$x['outcome'] -in '', 'succeeded') { 'Code finished' } else { "Code stopped ($($x['outcome']))" }
+                    [void](Notify 'codeDone' $what ((@($name, [string]$x['title']) | Where-Object { $_ }) -join ', ') 'code')   # the project's name is a detail: sent only with those
                 }
             }
             $s.busy = $busy
@@ -117,13 +134,13 @@ function Tick-Notify {
         foreach ($r in @($d['data'])) {
             if (-not $r -or $s.asked.ContainsKey([string]$r['id'])) { continue }
             $s.asked[[string]$r['id']] = 1
-            [void](Notify 'codeAsk' "Code needs your OK in $($s.busy[$id])" ([string]$r['action']) 'code')
+            [void](Notify 'codeAsk' 'Code needs your OK' ((@([string]$s.busy[$id], [string]$r['action']) | Where-Object { $_ }) -join ', ') 'code')
         }
     }
     if ((Get-Date) -lt $s.next -or $s.list) { return }
     $s.next = (Get-Date).AddSeconds(5)
     $n = Get-Notify
-    if (-not $n.on -or -not ($n.types.codeDone -or $n.types.codeAsk)) { return }
+    if (-not ($n.on -or (Push-On)) -or -not ($n.types.codeDone -or $n.types.codeAsk)) { $s.since = NowMs; return }   # what ended before somebody wanted to know is no news
     if (-not (Port-Listening $Code)) { return }   # Code is off: nothing to ask
     try { $s.list = Notify-OcAsync '/session?limit=30' } catch {}
     if ($n.types.codeAsk) { foreach ($id in @($s.busy.Keys)) { if (-not $s.perms.ContainsKey($id)) { try { $s.perms[$id] = Notify-OcAsync "/session/$id/permission" } catch {} } } }
@@ -195,6 +212,7 @@ function Handle-Notify($ctx, $m, $path) {
         }
         '/gw/notify/newtopic' { $n.topic = New-NotifyTopic; Save-Notify $n; Log 'notify: new topic' }
         '/gw/notify/test' {
+            if (Test-OfflineFirst) { Send-Json $ctx 409 @{ error = 'Notifications are unavailable in Offline first.' }; return $true }
             $t = Notify 'test' 'Test ping. Pings from Northstar will look like this.' $null $null -Force
             if (-not $t) { Send-Json $ctx 502 @{ error = 'Not sent: the ping could not be started.' }; return $true }
             # The answer comes when the ping task ends (Park): the main loop never waits on ntfy.

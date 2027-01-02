@@ -556,6 +556,28 @@ async fn the_cost_can_count_all_the_time_or_nothing() {
     assert_eq!(energy(&m, "/gw/energy/rate", "", Some(json!({ "on": true }))).await.0, 500);
     assert_eq!(energy(&m, "/gw/energy", "", None).await.1["rate"]["price_c"].as_f64(), Some(20.0));
 }
+/// Finding 132: any currency, and a price as people say it. Finding 305: each total once, and a 3D model by a name the page knows.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_price_in_any_currency() {
+    let m = with_watts(home(), root(), hungry());
+    m.r.write("config/electricity.json", "{\"mine\":\"stays\"}");
+    let v = m.e.measured().unwrap();
+    assert_eq!((v["currency"].as_str(), v["price"].as_f64(), v["own"].as_bool(), v["available"].as_bool()), (Some("USD"), Some(0.25), Some(false), Some(true)));
+    let set = |v: Value| m.e.set_rate(v.as_object().unwrap()).unwrap();
+    for (bad, why) in [(json!({ "price": -1 }), "number"), (json!({ "price": "a" }), "number"), (json!({ "price": 1e9 }), "number"), (json!({ "currency": "euro" }), "three"), (json!({ "currency": "eur" }), "three"), (json!({ "currency": 5 }), "three")] { assert!(set(bad.clone()).is_err_and(|e| e.contains(why)), "{bad}"); }
+    set(json!({ "price": 0.1712, "currency": "EUR" })).unwrap();
+    let f: Value = serde_json::from_str(&std::fs::read_to_string(m.r.0.join("config/electricity.json")).unwrap()).unwrap();
+    assert_eq!((f["price_c"].as_f64(), f["currency"].as_str(), f["mine"].as_str()), (Some(17.12), Some("EUR"), Some("stays")), "today's page and the old gateway read it as before");
+    assert_eq!((m.e.cost()["currency"].as_str(), energy(&m, "/gw/energy", "", None).await.1["rate"]["currency"].as_str().map(str::to_string)), (Some("EUR"), Some("EUR".to_string())));
+    set(json!({ "price": 31, "currency": "JPY" })).unwrap();
+    { let _a = m.e.talking("chat", CancellationToken::new()); tokio::time::sleep(Duration::from_millis(600)).await; }
+    let v = m.e.measured().unwrap();
+    let wh = |k: &str| v["sums"][k]["chat"].as_f64().unwrap();
+    assert!(v["price"] == 31.0 && v["own"] == true && wh("today") > 0.0 && wh("today") == wh("all") && wh("week") == wh("month") && v["days"].as_array().unwrap().len() == 31 && v["days"][30]["wh"]["chat"].as_f64() == Some(wh("today")) && v["days"][0]["wh"] == json!({}), "{v}");
+    assert!(v.get("all").is_none() && v["guessed"] == false && v["since"] == v["days"][30]["day"] && v["from"]["today"] == v["since"]);
+    set(json!({ "on": false })).unwrap();
+    assert!(m.e.cost().is_null() && m.e.measured().unwrap()["on"] == false, "off hides it in the Status window too");
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_reports_nothing_has_no_cost() {
     for w in [None, Some(Arc::new(|| None) as power::Watts)] {
@@ -716,7 +738,7 @@ async fn what_waits_for_an_install_keeps_its_place_and_the_others_go_on() {
     let j = m.ends(2).await;
     assert_eq!((j.state, j.text("why")), (State::Failed, "Music could not be installed: The download was cut off."));
     // Here from an older Northstar, and nobody has asked for it since.
-    part("music", "old"); assert_eq!(no(&Need::Music), "Music isn't added yet. Add it in Manage > Add or remove features."); part("music", "failed");
+    part("music", "old"); assert_eq!(no(&Need::Music), "Music isn't added yet. Add it in Settings > Add or remove features."); part("music", "failed");
     // A file that is cut off this moment is one that somebody writes: no reason to start its engine.
     m.r.write("install/voice.json", "{\"state\":");
     assert!(parts::coming(&m.r.0, &Need::Voice) && !parts::coming(&m.r.0, &Need::Music) && !parts::coming(&m.r.0, &Need::Chat));
