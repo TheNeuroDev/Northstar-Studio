@@ -213,6 +213,23 @@ jobs:
           $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path
           powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_back_test.ps1; exit $LASTEXITCODE
 
+      # A made-up Northstar is uninstalled, four times, and what is left is looked at. Last, because it takes things off this machine.
+      - name: Uninstall, and what is left
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_PICTURES = "$env:RUNNER_TEMP\uninstall-window"
+          powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\manage_uninstall_test.ps1 -Exe (Resolve-Path ..\built\northstar.exe).Path -StandIn (Resolve-Path target\debug\examples\stand_in.exe).Path; exit $LASTEXITCODE
+
+      - name: How its window looked
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uninstall-window
+          path: ${{ runner.temp }}/uninstall-window/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Keep the program
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

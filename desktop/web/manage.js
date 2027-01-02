@@ -15,6 +15,7 @@ const ALL = [
   () => import('manage-remote'),
   () => import('manage-move'),
   () => import('manage-here'),       // This Northstar, Advanced
+  () => import('manage-uninstall'),  // before Advanced, which is always the last
 ];
 
 export default async function make(box, { go, today }) {

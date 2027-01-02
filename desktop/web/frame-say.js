@@ -100,6 +100,8 @@ let gone = null;
 export function offline(is) {
   if (is === !!gone) return;
   if (!is) { uncover(gone); gone = null; return; }
+  // Being uninstalled (manage-uninstall.js): then this is how it should be.
+  if (document.documentElement.dataset.removing) { gone = cover('Northstar no longer answers here', 'That is right: it is being removed. The window on this computer shows how it goes, and says when it is done. You can close this page.'); return void covers(gone, c => $('#page').append(c)); }
   const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const b = button('btn main', 'Try again', () => { word(b.lastChild, 'Connecting...'); dispatchEvent(new Event('online')); setTimeout(() => word(b.lastChild, 'Try again'), 4000); });
   gone = cover(here ? 'Northstar isn\'t running' : 'Can\'t reach your computer',

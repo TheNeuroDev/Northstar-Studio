@@ -209,3 +209,24 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 .mv-bad { color: color-mix(in srgb, var(--bad), #fff 35%); font-size: .875rem; } .mv-bad:empty { display: none; }
 .card.pad small { color: var(--muted); font-size: .8125rem; }
 @media (max-width: 640px) { .mv-path { flex-direction: column; align-items: stretch; } .mv-more { padding-left: 18px; } }
+
+/* Uninstall Northstar */
+.un { gap: 8px; }
+.un > h3, .un-where h3 { padding-top: 12px; }
+.un-list, .un-done { margin: 0; padding: 0; list-style: none; }
+.un-list li { position: relative; padding: 5px 0 5px 22px; line-height: 1.5; overflow-wrap: anywhere; }
+.un-list li::before { content: ''; position: absolute; left: 6px; top: calc(5px + .75em - 2.5px); width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+.un-list small { color: var(--muted); font-size: .875rem; } .un-list small:not(.un-size) { display: block; }
+.un-size { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.un > .card { margin-top: 8px; }
+.un-where, .un-more, .un-act, .un-says { display: grid; gap: 8px; min-width: 0; }
+.un-more > div { display: grid; gap: 4px; } .un-more small { color: var(--muted); }
+.un-act { padding-top: 12px; }
+.un-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; line-height: 1.5; }
+.un-done li { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; color: var(--muted); transition: color .2s; }
+.un-done i { flex: none; align-self: center; width: 1.125rem; height: 1.125rem; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center; transition: border-color .2s; }
+.un-done svg { width: .75rem; height: .75rem; stroke-width: 3; opacity: 0; transition: opacity .2s; }
+.un-done [data-is="now"] { color: var(--text); } .un-done [data-is="now"] i { border-color: var(--rose); }
+.un-done [data-is="done"] { color: var(--text); } .un-done [data-is="done"] i { border-color: var(--ok); color: var(--ok); } .un-done [data-is="done"] svg { opacity: 1; }
+.un-done [data-is="part"] i { border-color: var(--warn); }
+@media (max-width: 640px) { .un-act .btn { width: 100%; } }
