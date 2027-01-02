@@ -3,6 +3,7 @@
 //! the new frame. While it is off, these addresses don't exist.
 //! Two rules: nobody waits while a folder is counted (that goes on beside, and the last numbers are kept), and what changes this
 //! computer is only for its owner, here or on a device of their own account.
+pub mod clean;
 pub mod health;
 #[cfg(test)]
 mod keys;
@@ -81,10 +82,8 @@ pub fn plain(t: &str, or: &str) -> (String, String) {
     if raw { (or.into(), t.trim().into()) } else { (t.trim().into(), String::new()) }
 }
 /// Who asks, what for, and what they sent along.
-#[allow(dead_code)] // the first sections need no query
 pub struct Ask<'a> { pub who: &'a Caller, pub post: bool, /// Below /api/v1/manage/, in small letters.
-    pub path: &'a str, pub query: &'a str, pub body: Map<String, Value> }
-#[allow(dead_code)]
+    pub path: &'a str, pub body: Map<String, Value> }
 impl Ask<'_> {
     pub fn text(&self, k: &str) -> &str { self.body.get(k).and_then(Value::as_str).unwrap_or_default() }
     pub fn yes(&self, k: &str) -> bool { self.body.get(k) == Some(&Value::Bool(true)) }
@@ -93,7 +92,6 @@ impl Ask<'_> {
 pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Response<Body> {
     let post = match *req.method() { Method::GET => false, Method::POST => true, _ => return files::problem(405, "method") };
     let path = req.uri().path().to_ascii_lowercase();
-    let query = req.uri().query().unwrap_or_default().to_string();
     let path = path.strip_prefix("/api/v1/manage").unwrap_or_default().trim_start_matches('/');
     // What changes something. Which of it is for this computer alone, each section says itself.
     if post && !own(door, who) { return files::problem(403, "Only the owner of this PC can change this, on the PC or on a device with the same Tailscale account."); }
@@ -106,7 +104,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         let b = b.to_bytes();
         if b.is_empty() { Map::new() } else { match serde_json::from_slice(&b) { Ok(Value::Object(m)) => m, _ => return files::problem(400, "That request can't be read.") } }
     } else { Map::new() };
-    let ask = Ask { who, post, path, query: &query, body };
+    let ask = Ask { who, post, path, body };
     let (section, _) = path.split_once('/').unwrap_or((path, ""));
     let r = match section {
         "" if !post => Ok(first(door, who)),
@@ -123,9 +121,12 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "uninstall" => uninstall::answer(door, &ask).await,
         _ => Err(no(404, "not found")),
     };
-    match r { Ok(v) => say(200, &v), Err((code, t)) => files::problem(code, &t) }
+    // Here for every section at once: somebody else who was let in learns of no folder of this computer. Whoever adds one need not think of it.
+    let (code, mut v) = match r { Ok(v) => (200, v), Err((code, t)) => (code, t.into()) };
+    if !own(door, who) { clean::bare(&mut v, &clean::tops(door)); }
+    match &v { Value::String(t) if code != 200 => files::problem(code, t), v => say(200, v) }
 }
 /// What the page needs before anything else.
 fn first(door: &Door, who: &Caller) -> Value {
-    json!({ "version": crate::VERSION, "commit": crate::COMMIT, "name": crate::platform::name(), "here": here(who), "own": own(door, who), "news": door.manage.updates.news(&door.settings.root) })
+    json!({ "version": crate::VERSION, "commit": crate::COMMIT, "name": if own(door, who) { crate::platform::name() } else { String::new() }, "here": here(who), "own": own(door, who), "news": door.manage.updates.news(&door.settings.root) })
 }

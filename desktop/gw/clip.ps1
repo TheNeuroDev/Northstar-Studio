@@ -44,7 +44,7 @@ function Clip-UploadDir($id) {
 }
 function Clip-DropUpload($t) {
     if (-not $t.upload) { return }
-    try { if (Test-Path -LiteralPath $t.upload) { Remove-Item -LiteralPath $t.upload -Recurse -Force -ErrorAction Stop } } catch { Log "clip $($t.id): could not remove upload: $($_.Exception.Message)" }
+    try { if (Test-Path -LiteralPath $t.upload) { Remove-Item -LiteralPath $t.upload -Recurse -Force -ErrorAction Stop } } catch { Log "clip $($t.id): could not remove its upload ($($_.Exception.GetType().Name))" }
     $t.upload = $null
 }
 # Streams the body into <dir>\<name>.northstar-upload, renames it when complete and answers {upload, bytes}.
@@ -125,7 +125,7 @@ function Start-Clip($count, $style, $ratio, $file, $upload, [int]$lenMin = 0, [i
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $psi.EnvironmentVariables['PATH'] = "$ClipFf;$ClipDir\.venv\Scripts;" + $psi.EnvironmentVariables['PATH']
     $t.proc = [Diagnostics.Process]::Start($psi)
-    Log "clip $($t.id) started: upload $(Split-Path -Leaf $file) ($count clips, $style, $ratio$(if ($lenMax) { ", $lenMin-$lenMax s" }))"
+    Log "clip $($t.id) started ($count clips, $style, $ratio$(if ($lenMax) { ", $lenMin-$lenMax s" }))"
     return $t
 }
 
@@ -148,7 +148,7 @@ function Clip-Save($t, $s) {
     foreach ($c in @($s['clips'] | Sort-Object { [int]$_['rank'] })) {
         $i++
         $src = [string]$c['path']
-        if (-not (Test-Path -LiteralPath $src)) { Log "clip $($t.id): missing export $src"; continue }
+        if (-not (Test-Path -LiteralPath $src)) { Log "clip $($t.id): export $i is missing"; continue }
         $rel = "$month/$stamp-clip-$i.mp4"
         Copy-Item -LiteralPath $src -Destination "$Out\$($rel -replace '/', '\')" -Force
         $full = "$Out\$($rel -replace '/', '\')"
@@ -250,7 +250,7 @@ function Handle-Clip($ctx, $m, $path) {
         $id = 'up' + [Guid]::NewGuid().ToString('N').Substring(0, 16)
         $dir = Join-Path $ClipUploads $id
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
-        Log "clip: upload $id started ($stem$ext, $([Math]::Round($len / 1MB)) MB)"
+        Log "clip: upload $id started ($([Math]::Round($len / 1MB)) MB)"
         Start-Work $ClipUploadScript @($ctx, (Join-Path $dir "$stem$ext"), [long]$ClipUploadMax, $id); return $true
     }
     if ($m -eq 'POST' -and $path -eq '/gw/clip/discard') {

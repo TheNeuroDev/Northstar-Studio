@@ -81,6 +81,23 @@ fn changes_only_from_the_page() {
     for p in ["/gw/voice-control/key", "/GW/voice-control/hello", "/gw/voice-control/v1/chat/completions/"] { assert_eq!(code(go(&Ask { origin: None, ..post(p) }, &user(OWN), &rules())), 403, "{p}"); }
 }
 #[test]
+fn a_browser_that_does_not_say_who_asks_starts_nothing_from_another_page() { // L14
+    const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15";
+    let r = rules();
+    for p in ["updates", "remote", "storage", "uninstall", "parts", "move"] {
+        let p = format!("/api/v1/manage/{p}");
+        let a = |from, agent| code(go(&Ask { referer: from, agent, ..get(&p) }, &user(OWN), &r));
+        // Another page's address, none because that page hid it, or one that only begins like Northstar's.
+        for from in [Some("https://evil.example/"), None, Some("http://127.0.0.1:1240.evil.example/"), Some("http://127.0.0.1:4097/"), Some("")] { assert_eq!(a(from, Some(SAFARI)), 403, "{from:?} {p}"); }
+        for from in ["http://127.0.0.1:1240/", "http://127.0.0.1:1240/?inside=1", "http://127.0.0.1:1240"] { assert_eq!(a(Some(from), Some(SAFARI)), 200, "{from} {p}"); }
+        // A newer one says it in so many words, and a program is no page.
+        assert_eq!(code(go(&Ask { site: Some("same-origin"), agent: Some(SAFARI), ..get(&p) }, &user(OWN), &r)), 200);
+        for agent in [None, Some("curl/8"), Some("Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.26100.1")] { assert_eq!(a(None, agent), 200, "{agent:?} {p}"); }
+    }
+    assert_eq!(code(go(&Ask { agent: Some(SAFARI), ..get("/") }, &user(OWN), &r)), 200, "opening Northstar itself");
+    assert_eq!(code(go(&Ask { agent: Some(SAFARI), referer: Some("https://studio.example.test/"), ..phone("/api/v1/manage/updates", "me@example.test") }, &Trace::Tailscale, &r)), 200);
+}
+#[test]
 fn reads_from_other_pages() { // finding 40
     let a = |path, site, mode, dest| Ask { site: Some(site), mode: Some(mode), dest: Some(dest), ..get(path) };
     for site in ["cross-site", "same-site"] {

@@ -55,12 +55,18 @@ fn look(door: &Door, old: bool, mine: bool) -> Vec<Line> {
         let all = std::iter::once(root.clone()).chain(door.data.iter().flat_map(|d| [&d.places.data, &d.places.chats, &d.places.studio, &d.places.pictures]).cloned());
         l.extend(open(all.collect(), platform::others_may_write));
     }
-    let wrong = logs::wrong(root, now() - 86_400_000);
-    // What it was is for the owner alone, like the logs themselves.
-    l.push(if wrong.len() > MANY { line("look", format!("{} errors in the last day. No action is required while Northstar works normally.", wrong.len()), if mine { "Details are in the diagnostic log under Advanced.".to_string() } else { String::new() }) } else { line("good", "No significant errors in the last day.", "") });
+    let (wrong, unread) = logs::wrong(root, now() - 86_400_000);
+    l.push(errors(wrong.len(), &unread, mine));
     let left = strays(&platform::programs(), root);
     if !left.is_empty() { l.push(line("look", format!("{} of Northstar's helper programs still {} from a job that is over. Restarting the computer ends {}.", left.len(), if left.len() == 1 { "runs" } else { "run" }, if left.len() == 1 { "it" } else { "them" }), left.join("\n"))); }
     l
+}
+/// `n`: lines in the logs of the last day that say that something went wrong. What it was is for the owner alone, like the logs themselves.
+fn errors(n: usize, unread: &[&str], mine: bool) -> Line {
+    let more = |t: String| if mine { t } else { String::new() };
+    if !unread.is_empty() { return line("look", "The diagnostic log can't be read, so recent errors are unknown.", more(format!("Not readable: {}", unread.join(", ")))); }
+    if n > MANY { return line("look", format!("{n} errors in the last day. No action is required while Northstar works normally."), more("Details are in the diagnostic log under Advanced.".into())); }
+    line("good", match n { 0 => "No errors in the last day.".into(), 1 => "1 error in the last day.".into(), n => format!("{n} errors in the last day.") }, "")
 }
 /// Folders that other accounts of this computer may change. Who can change a program there has it run as you.
 fn open(all: Vec<PathBuf>, may: impl Fn(&Path) -> bool) -> Option<Line> {
@@ -76,12 +82,13 @@ fn room(disks: &[(&str, u64)]) -> Vec<Line> {
     }).collect();
     if low.is_empty() { vec![line("good", if disks.len() > 1 { "Sufficient space on every drive." } else { "Sufficient disk space." }, "")] } else { low }
 }
-/// The store: what it has to tell, and whether there is a way in when this computer's own is lost (that comes with the encrypted store).
+/// The store: that it answers, what it has to tell, and whether there is a way in when this computer's own is lost (that comes with the encrypted store).
 fn store(c: &Value) -> Line {
     let told: Vec<&str> = c.get("notices").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     if !told.is_empty() { return line("look", "There is a notice about your saved chats and images.", told.join("\n")); }
     if matches!(c.get("recovery").and_then(Value::as_str), Some("none" | "unchecked")) { return line("look", "No verified recovery code exists. Without one, the data cannot be opened if Windows loses its key.", ""); }
-    line("good", "Chats, memory and the gallery index are intact.", "")
+    // No more than what was done: the database was opened and its entries counted. The pictures beside it were not looked at.
+    line("good", "Chats, memory and the gallery index can be read.", "")
 }
 /// Helpers out of Northstar's own folder whose job is gone. The same program from anywhere else is somebody else's (review problem 226).
 fn strays(all: &[Program], root: &Path) -> Vec<String> {
@@ -149,6 +156,12 @@ mod tests {
         let p = |pid, parent, path: &str| Program { pid, parent, name: path.rsplit('\\').next().unwrap_or_default().into(), path: path.into() };
         let all = [p(1, 0, "C:\\Northstar\\Engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(2, 0, "C:\\Program Files\\obs\\ffmpeg.exe"), p(3, 9, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\yt-dlp.exe"), p(4, 5, "c:\\northstar\\engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(5, 0, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\python.exe"), p(6, 0, "C:\\Northstar\\Engine2\\ffmpeg.exe"), p(7, 0, "")];
         assert_eq!(strays(&all, Path::new("C:\\Northstar\\Engine")), ["ffmpeg.exe (1)", "yt-dlp.exe (3)"], "not another program's, and not one whose job still runs");
+    }
+    #[test]
+    fn errors_are_counted_or_said_to_be_unknown() {
+        assert_eq!([0, 1, 20, 21].map(|n| { let l = errors(n, &[], true); (l.is, l.text.split(" in ").next().unwrap().to_string(), !l.more.is_empty()) }), [("good", "No errors".to_string(), false), ("good", "1 error".into(), false), ("good", "20 errors".into(), false), ("look", "21 errors".into(), true)]);
+        let l = errors(0, &["gateway.log"], true);
+        assert!(l.is == "look" && l.text.contains("unknown") && l.more.contains("gateway.log") && errors(0, &["gateway.log"], false).more.is_empty());
     }
     #[test]
     fn what_the_store_has_to_say() {

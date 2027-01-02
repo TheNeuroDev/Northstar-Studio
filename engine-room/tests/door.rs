@@ -297,6 +297,10 @@ async fn a_page_runs_only_its_own_scripts_and_a_file_is_never_a_page() {
     // Files (A3).
     let d = r.root.join("Studio/2026-12");
     for (n, b) in [("page.html", "<script>1</script>"), ("x.xhtml", "<html/>"), ("m.svg", "<svg/>"), ("part.stl", "solid"), ("m.json", "{}"), ("K\u{fc}che.png", "png"), ("s.mp3", "mp3")] { std::fs::write(d.join(n), b).unwrap(); }
+    // An older Safari says nothing of who asks. Where reading starts something in Settings, Northstar's own page has to be named (L14).
+    let old = |from: &'static str| [("user-agent", "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15"), ("referer", from)];
+    let own = Box::leak(format!("http://127.0.0.1:{}/", r.port).into_boxed_str());
+    assert_eq!((r.get("/api/v1/manage/updates", &old("https://evil.example/")).await.0.as_u16(), r.get("/api/v1/manage/updates", &old(own)).await.0.as_u16()), (403, 404), "Settings is off here, so the second one only gets that far");
     let link: [(&str, &str); 3] = [("sec-fetch-site", "cross-site"), ("sec-fetch-mode", "navigate"), ("sec-fetch-dest", "document")];
     for base in ["/gw/file/", "/GW/File/"] { for more in [&[][..], &link[..]] {
         if base != "/gw/file/" && !more.is_empty() { continue; } // another site may only link to the address as it is

@@ -8,13 +8,13 @@ const PARTS = {
   async logs() {
     for (const [name, dev] of [['wide', WIDE], ['phone', PHONE]]) await part('logs, ' + name, dev, async ({ p, G, ok, until, text, shot, ctx }) => {
       await until('two things went wrong', () => p.locator(`${L} .mrow`).count().then(n => n === 2)); const t = await text(L);
-      ok('in plain words, with how often', /A song could not be made\. The graphics card had too little memory\./.test(t) && /2 times/.test(t) && /last 7 days/.test(t), t); ok('the log\'s own lines only behind a press', !/OutOfMemoryError|gallery:/.test(t), t);
-      const more = p.locator(`${L} .mrow button`).first(); await more.click(); await until('then they are there', async () => /task t9 \(music\) failed/.test(await text(L))); ok('and the button says so', await more.getAttribute('aria-expanded') === 'true' && await more.innerText() === 'Hide details');
-      await more.click(); await until('and go again', async () => !/task t9/.test(await text(L))); await more.click(); await wait(400); ok('tidy', !(await tidy(p)).length, await tidy(p));
+      ok('in plain words, with how often', /Song generation failed\. Out of VRAM\./.test(t) && /2 times/.test(t) && /last 7 days/.test(t), t); ok('the log\'s own lines only behind a press', !/OutOfMemoryError|gallery:/.test(t), t);
+      const more = p.locator(`${L} .mrow button`).first(); await more.click(); await until('then they are there', async () => /task music_9 failed/.test(await text(L))); ok('and the button says so', await more.getAttribute('aria-expanded') === 'true' && await more.innerText() === 'Hide details');
+      await more.click(); await until('and go again', async () => !/task music_9/.test(await text(L))); await more.click(); await wait(400); ok('tidy', !(await tidy(p)).length, await tidy(p));
       // For a bug report.
       if (ctx.grantPermissions) await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
       await btn(p, 'Copy for a bug report').click(); await until('what was copied is shown', () => p.locator(`${L} textarea`).isVisible()); const said = await p.locator(`${L} textarea`).inputValue();
-      ok('it says what, when, how often and with which Northstar', /^Northstar \S+ \(\w+\)/.test(said) && /A song could not be made/.test(said) && /\(2 times\)/.test(said) && /OutOfMemoryError/.test(said) && /\d{4}-\d\d-\d\d \d\d:\d\dZ/.test(said), said);
+      ok('it says what, when, how often and with which Northstar', /^Northstar \S+ \(\w+\)/.test(said) && /Song generation failed/.test(said) && /\(2 times\)/.test(said) && /OutOfMemoryError/.test(said) && /\d{4}-\d\d-\d\d \d\d:\d\dZ/.test(said), said);
       ok('no name, folder or address of anybody', !/Ann|trip|example\.test|100\.64|D:\\|C:\\/.test(said) && /<a file>/.test(said), said); const clip = await p.evaluate(() => navigator.clipboard.readText()).catch(() => null); ok('and just that was copied', clip === null || clip.replace(/\r/g, '') === said, clip);
       ok('it says to read it first, and that nothing is sent', /review the text before posting/.test(await text(L)) && /sends nothing/.test(await text(L)) && !G.did.some(d => JSON.stringify(d).includes('OutOfMemory'))); await until('the button is itself again', async () => await btn(p, 'Copy for a bug report').count() === 1); await shot(`logs-${name}`);
       await wait(400); ok('still tidy', !(await tidy(p)).length, await tidy(p));
@@ -23,6 +23,7 @@ const PARTS = {
       G.m.window = false; await btn(p, 'Open folder').click(); await until('where no window can open: its path to copy', async () => /C:\\Northstar\\Engine\\logs/.test(await text(L))); ok('said without an error', !(await p.locator('.say').count())); await btn(p, 'Open folder').click(); await wait(300); ok('once is enough', await p.locator(`${L} .copy`).count() === 1);
       // Nothing wrong, and no answer.
       G.m.logs = { ...G.m.logs, items: [] }; await again(p); await until('a good week', async () => /No errors in the last 7 days/.test(await text(L)) && !(await p.locator(`${L} .mrow`).count())); ok('nothing to copy then', !(await btn(p, 'Copy for a bug report').count()) && await btn(p, 'Open folder').count() === 1);
+      G.m.logs = { ...G.m.logs, unread: ['gateway.log'] }; await again(p); await until('a log that can\'t be read is no good week', async () => { const t = await text(L); return /can't be read completely \(gateway\.log\)/.test(t) && !/No errors/.test(t); });
     }, at());
     await part('no answer', WIDE, async ({ p, G, until }) => { await until('it says so', async () => /couldn't be read/.test(await p.locator(L).innerText())); G.m.logsDown = false; await btn(p, 'Try again').click(); await until('and goes on', () => p.locator(`${L} .mrow`).count().then(n => n === 2)); }, at(G => { G.m.logsDown = true; }));
   },
