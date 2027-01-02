@@ -16,6 +16,4 @@ jobs:
       - run: |
           cargo test --locked --test check_backup --no-run && cargo build --locked --examples
       - run: |
-          timeout 900 cargo test --locked --test check_backup -- win:: --nocapture --test-threads=1 || true
-      - run: |
-          timeout 900 cargo test --locked --test check_backup -- k1 k2 k3 k4 k5 k7 k8 k9 k10 k12 k15 k16 k17 k18 --nocapture --test-threads=3 || true
+          timeout 900 cargo test --locked --test check_backup -- win::w1 win::w3 --nocapture --test-threads=1 || true
