@@ -21,6 +21,8 @@
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
 mod data;
+#[allow(dead_code)] // the engines are built step by step: the last step of Part 3 uses all of it
+mod engines;
 mod files;
 mod gateway;
 mod install;
