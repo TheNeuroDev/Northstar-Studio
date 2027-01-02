@@ -223,8 +223,10 @@ function Handle-Setup($ctx, $m, $path) {
 }
 
 # Manage > Uninstall Northstar (web\models.js). Runs tools\uninstall.ps1, the same script as Uninstall.cmd in the repo.
-#   GET  /gw/uninstall   {here, admin, command, plan}   plan = uninstall.ps1 -Plan's text (it changes nothing)
-#   POST /gw/uninstall   {confirm: 'REMOVE', deleteMyFiles}   -> 202 {log}: starts it; the gateway is removed with the rest
+#   GET  /gw/uninstall   {here, admin, command, plan, moved}   plan = uninstall.ps1 -Plan's text (it changes nothing)
+#   POST /gw/uninstall   {confirm: 'REMOVE'}   -> 202 {log}: starts it; the gateway is removed with the rest
+#                        Never your files: those only Uninstall.cmd deletes, with DELETE typed by hand.
+# moved: the new Settings is on, which has its own uninstaller (engine-room\src\manage\uninstall.rs). Then POST answers 410.
 # Only the Windows user who runs Northstar, on this PC, can remove it from the page: the request is traced to the process
 # that opened it (NsCaller, gw\agentguard.ps1), which must run as this gateway's own user. A phone or laptop on the
 # tailnet (tailscale serve runs as SYSTEM) and the Code agent's user get the plan and the command, never the removal.
@@ -263,19 +265,27 @@ $UninstallPlanScript = {
         $res.OutputStream.Write($buf, 0, $buf.Length)
     } catch {} finally { try { $res.Close() } catch {} }
 }
+# The same rule as on() in engine-room\src\manage\mod.rs: the front door has the data and the engines, and every part is new.
+function Test-NewSettings {
+    if (-not $BehindDoor -or -not $DataNew -or -not $EngineRoom) { return $false }
+    try { $c = [IO.File]::ReadAllText("$Root\config\engine-room.json") | ConvertFrom-Json } catch { return $false }
+    return ($c.manage -eq 'new' -and $c.downloads -eq 'new' -and $c.frame -in 'new', 'try')
+}
 function Handle-Uninstall($ctx, $m, $path) {
     if ($path -ne '/gw/uninstall') { return $false }
     $file = "$Root\tools\uninstall.ps1"
-    $here = Test-OwnerHere $ctx.Request
+    $here = Test-OwnerHere $ctx.Request; $moved = Test-NewSettings
     if ($m -eq 'GET') {
+        if ($moved) { Send-Json $ctx 200 ([ordered]@{ here = $here; admin = [bool]$IsAdmin; command = $UninstallCmd; plan = ''; moved = $true }); return $true }
         $out = [ordered]@{ here = $here; admin = [bool]$IsAdmin; command = $UninstallCmd; plan = '' }
         Start-Work $UninstallPlanScript @($ctx, $out, $file) | Out-Null; return $true
     }
     if ($m -ne 'POST') { Send-Json $ctx 405 @{ error = 'method' }; return $true }
+    if ($moved) { Send-Json $ctx 410 @{ error = 'Uninstalling is in the new Settings, under About Northstar.' }; return $true }
     $data = Read-Json $ctx
     if ($data -isnot [System.Collections.IDictionary]) { Send-Json $ctx 400 @{ error = 'JSON object expected.' }; return $true }
     if ([string]$data['confirm'] -cne 'REMOVE') { Send-Json $ctx 400 @{ error = 'Type REMOVE to confirm.' }; return $true }
-    if ($data.ContainsKey('deleteMyFiles') -and $data['deleteMyFiles'] -isnot [bool]) { Send-Json $ctx 400 @{ error = 'deleteMyFiles must be true or false.' }; return $true }
+    if ($data.ContainsKey('deleteMyFiles') -and ($data['deleteMyFiles'] -isnot [bool] -or $data['deleteMyFiles'])) { Send-Json $ctx 400 @{ error = 'This address does not delete your files. Uninstall.cmd does, after DELETE is typed.' }; return $true }   # a page from before sends false
     if (-not $here) { Send-Json $ctx 403 @{ error = 'Northstar can only be removed on the computer that runs it, by the Windows user it runs as.'; command = $UninstallCmd }; return $true }
     if (-not $IsAdmin) { Send-Json $ctx 409 @{ error = 'Northstar runs without administrator rights, so it can''t remove itself from the page. Run the command in an administrator PowerShell on this computer, or double-click Uninstall.cmd in the repo.'; command = $UninstallCmd }; return $true }
     if (-not (Test-Path -LiteralPath $file)) { Send-Json $ctx 409 @{ error = "$file is missing. Double-click Uninstall.cmd in the repo instead."; command = $UninstallCmd }; return $true }
@@ -285,10 +295,10 @@ function Handle-Uninstall($ctx, $m, $path) {
     $dir = Join-Path $env:TEMP "northstar-uninstall-run-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item -LiteralPath $file -Destination $dir -ErrorAction SilentlyContinue
-    $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dir\uninstall.ps1`" -Root `"$Root`" -Yes$(if ($data['deleteMyFiles']) { ' -DeleteMyFiles' })"
+    $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dir\uninstall.ps1`" -Root `"$Root`" -Yes"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $env:TEMP }
     if ($r.ReturnValue -ne 0) { Send-Json $ctx 500 @{ error = "The uninstaller did not start (Windows error $($r.ReturnValue)). Run the command instead."; command = $UninstallCmd }; return $true }
-    Log "uninstall started from the page (process $($r.ProcessId), delete my files: $([bool]$data['deleteMyFiles']))"
+    Log "uninstall started from the page (process $($r.ProcessId))"
     Send-Json $ctx 202 @{ ok = $true; log = "$env:TEMP\northstar-uninstall-<time>.log" }
     return $true
 }

@@ -374,23 +374,26 @@ const Models = (() => {
   async function openUninstall() {
     sheet.close();
     $('#unLead').textContent = 'Checking what would be removed…'; $('#unPlan').hidden = true; $('#unDo').hidden = true; unCommand('');
-    $('#unDelete').checked = false; $('#unConfirm').value = ''; $('#unYes').disabled = true;
+    $('#unNew').hidden = true; $('#unConfirm').value = ''; $('#unYes').disabled = true;
     un.showModal();
     let d;
     try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'Could not reach your computer: ' + e.message; return; }
+    if (d.moved) { $('#unLead').textContent = 'Uninstalling is in the new Settings, under About Northstar.'; $('#unNew').hidden = false; return; }
     $('#unPlan').textContent = d.plan || ''; $('#unPlan').hidden = !d.plan;
     if (!d.here) { $('#unLead').textContent = 'Northstar can only be removed on the computer that runs it. On that computer, open Northstar and use this button, or run this in an administrator PowerShell:'; unCommand(d.command); return; }
     if (!d.admin) { $('#unLead').textContent = 'Northstar runs without administrator rights, so it can\'t remove itself from here. Run this in an administrator PowerShell on this computer, or double-click Uninstall.cmd in the repo:'; unCommand(d.command); return; }
-    $('#unLead').textContent = 'This removes Northstar from this computer: everything listed below. Your files are kept unless you turn on the switch. This page stops working once it starts.';
+    $('#unLead').textContent = 'This removes Northstar from this computer: everything listed below. Your files are kept. This page stops responding once it starts. Uninstall.cmd can also delete your files.';
     $('#unDo').hidden = false; $('#unConfirm').focus();
   }
   $('#unConfirm').oninput = () => { $('#unYes').disabled = $('#unConfirm').value !== 'REMOVE'; };
+  // The new Settings is on and this device still shows today's page: over to it.
+  $('#unOpen').onclick = async () => { const w = window.top; $('#unOpen').disabled = true; try { await post('/api/v1/frame', { use: 'new' }); w.history.replaceState(null, '', '/#settings'); w.location.reload(); } catch (e) { $('#unOpen').disabled = false; toast(e.message, 'error', 4000); } };
   $('#unNo').onclick = () => un.close();
   $('#unCopy').onclick = () => { navigator.clipboard.writeText($('#unCmd').textContent).then(() => toast('Command copied.', 'ok', 2000), () => toast('Copy failed: select the command instead.', 'error', 4000)); };
   $('#unYes').onclick = async () => {
     $('#unYes').disabled = true;
     try {
-      await post('/gw/uninstall', { confirm: $('#unConfirm').value, deleteMyFiles: $('#unDelete').checked });
+      await post('/gw/uninstall', { confirm: $('#unConfirm').value });
       $('#unDo').hidden = true; $('#unPlan').hidden = true;
       $('#unLead').textContent = 'Northstar is being removed. In a minute this page stops answering. The log is in your Temp folder, named northstar-uninstall- and the time.';
     } catch (e) {
