@@ -43,6 +43,8 @@ impl Settings {
             tailnet_from_here: c.get("allowTailnetFromThisPC") == Some(&Value::Bool(true)),
             other_users: c.get("allowOtherWindowsUsers") == Some(&Value::Bool(true)),
             helpers: Vec::new(),
+            // One switch per area, old or new. A missing or broken file: old.
+            window_only: self.config("engine-room.json").get("shell").and_then(Value::as_str) == Some("new"),
         }
     }
     /// Is this address one of this computer's own? Read again every 30 seconds.
@@ -139,6 +141,11 @@ mod tests {
         std::fs::write(root.join("config/northstar.json"), "{broken").unwrap();
         std::fs::write(root.join("config/agent-sandbox.json"), "{broken").unwrap();
         assert!(s.rules().public_host.is_empty() && s.rules().agent_user.is_some());
+        assert!(!s.rules().window_only);
+        std::fs::write(root.join("config/engine-room.json"), "{\"door\":\"new\",\"shell\":\"new\"}").unwrap();
+        assert!(s.rules().window_only);
+        std::fs::write(root.join("config/engine-room.json"), "{\"door\":\"new\",\"shell\":true}").unwrap();
+        assert!(!s.rules().window_only);
         let of = |t: &str| { std::fs::write(root.join("config/paths.json"), t).unwrap(); s.places().unwrap().data };
         let up = root.parent().unwrap();
         assert_eq!((of("{}"), of(r#"{"chats":"/x/y/Chats"}"#), of(r#"{"chats":"/Chats", "z":1}"#), of(r#"{"chats":"/Chats","data":"/z/D"}"#)), (up.join("Data"), "/x/y/Data".into(), "/Northstar Data".into(), "/z/D".into()));

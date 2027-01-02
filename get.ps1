@@ -8,10 +8,14 @@
 # with the list of that commit (files.sha256, fetched apart from the download; only what runs on a PC is in either), puts the files in %LOCALAPPDATA%\Northstar\Setup (replacing what an earlier
 # run put there, nothing else) and runs Install.cmd from it. That asks Windows for permission, puts in what Northstar's page
 # needs and opens it, which takes seconds; then this window closes. Everything else is installed while you use the page.
-# The bar moves with what has really arrived and been checked, never with a clock.
+# A release also has a list of its files, signed with Northstar's own key ($Signer below, scripts\release-list.ps1). With a
+# key written there, a release is used only when its list is signed with that key and names this very version; its program
+# (northstar.exe) is compared with the list and put beside Install.cmd, and the installer lets it place Northstar's files.
+# A branch or a commit asked for with -Version is no release and has no list.
 # GitHub's API answers only so many questions an hour for everyone behind one internet address, so none of this needs it. It
 # is asked only for a version that has no such list, or whose list doesn't fit; without its answer nothing is installed then.
-# What the check is worth: docs\INSTALL.md. It needs no Git, and it changes no Windows setting.
+# The bar moves with what has really arrived and been checked, never with a clock.
+# What the checks are worth: docs\INSTALL.md. It needs no Git, and it changes no Windows setting.
 # It uses .NET instead of Expand-Archive and Get-FileHash, which Windows PowerShell can't load where scripts are switched
 # off (the normal setting of a new Windows). Everything is inside a function, so half a download runs nothing.
 param([string]$Version = '', [Parameter(ValueFromRemainingArguments = $true)][object[]]$Options = @())
@@ -20,6 +24,17 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
     $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
     $repo = 'TheNeuroDev/Northstar-Studio'; $api = "https://api.github.com/repos/$repo"
     $base = "$env:LOCALAPPDATA\Northstar"; $dir = "$base\Setup"; $new = "$base\Setup-new"; $old = "$base\Setup-old"
+    # The public half of the key that signs every release's list of files. Empty: no key was made yet, and no list is asked for.
+    $Signer = ''
+    # Is $sig the signature over $bytes, made with the secret half of $key? (The same check: scripts\release-list.ps1.)
+    function Test-Signed([byte[]]$bytes, [byte[]]$sig, [string]$key) {
+        try {
+            if (-not $key) { return $false }
+            $p = New-Object Security.Cryptography.RSAParameters; $p.Modulus = [Convert]::FromBase64String($key); $p.Exponent = [byte[]](1, 0, 1)
+            $rsa = try { New-Object Security.Cryptography.RSACng } catch { [Security.Cryptography.RSA]::Create() }
+            try { $rsa.ImportParameters($p); return [bool]$rsa.VerifyData($bytes, $sig, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1) } finally { $rsa.Dispose() }
+        } catch { return $false }
+    }
     # The fingerprint of a file with these bytes: SHA-256 as in files.sha256, or git's own (SHA-1) as in GitHub's API.
     function Get-Id([byte[]]$b, [bool]$git) {
         $s = if ($git) { [Security.Cryptography.SHA1]::Create() } else { [Security.Cryptography.SHA256]::Create() }
@@ -31,6 +46,11 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
     function Get-Text([string]$url) {
         $c = New-Object Net.WebClient; $c.Encoding = [Text.Encoding]::UTF8
         try { return $c.DownloadString($url) } catch { if ([int]$_.Exception.GetBaseException().Response.StatusCode -eq 404) { return $null }; throw } finally { $c.Dispose() }
+    }
+    # A file of a release, as it is, $null when the release doesn't have it.
+    function Get-Bytes([string]$url) {
+        $c = New-Object Net.WebClient
+        try { return , $c.DownloadData($url) } catch { if ([int]$_.Exception.GetBaseException().Response.StatusCode -eq 404) { return $null }; throw } finally { $c.Dispose() }
     }
     # An answer of GitHub's API, $null when it refuses or can't answer now.
     function Ask([string]$url) {
@@ -88,6 +108,21 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         foreach ($d in @([IO.Directory]::GetDirectories($base, 'Setup-new*')) + $old) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } }
         if (Test-Path -LiteralPath $new) { $new += "-$([DateTime]::Now.Ticks)" }   # an antivirus still holds what it blocked there
         [void][IO.Directory]::CreateDirectory($new)
+
+        # A release: its list of files has to be signed with Northstar's key, and be the list of exactly this version. The newest
+        # release is one, and so is every name like v1.0.0: no such name is ever taken without its signed list.
+        $program = $null; $of = "https://github.com/$repo/releases/download/$([uri]::EscapeDataString($name))"
+        if ($Signer -and (-not $Version -and $name -ne 'main' -or $name -match '^v\d+\.\d+\.\d+')) {
+            $signed = Get-Bytes "$of/release.json"; $sig = Get-Bytes "$of/release.json.sig"
+            if (-not $signed -or -not $sig) { throw "Release $name has no signed list of its files, so nothing of it was used." }
+            $sig = try { [Convert]::FromBase64String([Text.Encoding]::ASCII.GetString($sig).Trim()) } catch { [byte[]]@() }
+            if (-not (Test-Signed $signed $sig $Signer)) { throw "The list of release $name is not signed with Northstar's key, so nothing of it was used." }
+            $l = try { (New-Object Text.UTF8Encoding($false)).GetString($signed) | ConvertFrom-Json } catch { $null }
+            if (-not $l -or [string]$l.tag -ne $name -or [string]$l.commit -ne $sha) { throw "The signed list is the list of another version ($([string]$l.tag)), so nothing of it was used." }
+            Show-Bar ''; Write-Host "The list of release $name is signed with Northstar's key."; Show-Bar (Get-Bar 0 'Downloading')
+            $program = @($l.files | Where-Object { $_.name -eq 'northstar-windows-x64.exe' })[0]
+        }
+
         # GitHub doesn't say how big the packed file is: about 1.2 MB.
         $at = 0; $buf = New-Object byte[] 65536
         try { $web = [Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse() }
@@ -125,6 +160,15 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         if ($wrong) { throw "The download is not what GitHub lists for this version ($wrong), so it was thrown away. Try again." }
         Show-Bar ''
         Write-Host "All $($want.Count) files match GitHub's list for this version."
+
+        # The release's program, compared with the signed list. The installer finds it beside Install.cmd.
+        if ($program) {
+            $b = Get-Bytes "$of/northstar-windows-x64.exe"
+            if (-not $b) { throw "Release $name lacks the program its signed list names, so nothing of it was used." }
+            if ($b.Length -ne [long]$program.bytes -or (Get-Id $b $false) -ne [string]$program.sha256) { throw 'The program is not the file the signed list names, so everything was thrown away. Try again.' }
+            try { [IO.File]::WriteAllBytes("$got\northstar.exe", $b) } catch { throw (Get-Denied 'northstar.exe' $_) }
+            Write-Host 'Its program (northstar.exe) is the file the signed list names.'
+        }
 
         if (Test-Path -LiteralPath $dir) {
             try { [IO.Directory]::Move($dir, $old) } catch { throw "$dir is in use. Close the other Northstar installer window and try again." }
