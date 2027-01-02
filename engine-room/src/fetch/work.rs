@@ -1,6 +1,7 @@
 //! The work on one download, from "waiting" to its end. What it knows is in the store; it writes there only as long as the download is
 //! still under way, so a Pause or a Stop always counts.
 use super::{*, net::About};
+use crate::models::what;
 use std::{fs::File, io::{Read, Seek, SeekFrom, Write}};
 
 const WHY: &str = "Downloading a model";
@@ -264,7 +265,7 @@ impl Fetch {
                     to.buf.extend_from_slice(&b);
                     run.now().more(b.len() as u64);
                     if !looked && to.buf.len() >= 64 { looked = true; looks_right(&p.rel, &to.buf).map_err(|e| Fail::new("wrong", e))?; }
-                    if to.buf.len() >= PIECE { to.write(false).await?; }
+                    if to.buf.len() >= PIECE { if to.have == 0 { fits(p, what::of(&p.rel, &to.buf, bytes)).map_err(|e| Fail::new("wrong", e))?; } to.write(false).await?; }
                     if safe.elapsed() >= self.pace.safe {
                         self.safe(id, run, i, to, false).await?;
                         if models::folder(&self.root, &p.kind).and_then(|f| (self.space)(&f)).is_some_and(|(_, free)| free < self.pace.least) { return Err(full().into()); }
@@ -343,6 +344,11 @@ fn open(part: &Path, have: u64) -> std::io::Result<(File, u64)> {
     f.seek(SeekFrom::Start(have))?;
     Ok((f, have))
 }
+/// A link that a person pasted can lead to another kind of model than they think. In which folder a picture model lies is their word here.
+fn fits(p: &Part, said: what::Said) -> Result<(), String> {
+    if !matches!(p.kind.as_str(), "llm" | "image") { return Ok(()); }
+    what::goes(said, "", &p.kind, p.rel.split_once('/').map_or("", |(d, _)| d)).map(|_| ()).map_err(|n| n.say)
+}
 /// Reads the file as it lies on the disk: a resumed download, a bad cable and a bad disk are all found this way.
 fn check(part: &Path, p: &Part, end: &CancellationToken) -> Step<()> {
     let e = |e: std::io::Error| Out::No(disk(part, &e));
@@ -351,6 +357,7 @@ fn check(part: &Path, p: &Part, end: &CancellationToken) -> Step<()> {
     let mut n = 0;
     while let Some(b) = head.get_mut(n..).filter(|b| !b.is_empty()) { match f.read(b).map_err(e)? { 0 => break, k => n += k } }
     looks_right(&p.rel, head.get(..n).unwrap_or_default()).map_err(|t| Out::No(Fail::new("wrong", t)))?;
+    fits(p, what::read(part)).map_err(|t| Out::No(Fail::new("wrong", t)))?;
     if p.sha.is_empty() { return Ok(()); }
     f.rewind().map_err(e)?;
     if sha256(&mut f, end).map_err(e)?.ok_or(Out::End)? == p.sha.to_ascii_lowercase() { Ok(()) } else { Err(Out::No(Fail::new("checksum", "The checksum did not match twice, so the file was deleted. Retry later."))) }
