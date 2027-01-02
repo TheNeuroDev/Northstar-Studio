@@ -255,7 +255,7 @@ const Chat = (() => {
       for (let k = 0; ; k++) {
         try { await post('/gw/chats/save', c); break; }
         catch (e) {
-          Dbg.log(`save failed #${k} ${e.name}: ${e.message}`);
+          Dbg.log(`save failed #${k} ${e.name}: ${errorKind(e.message)}`);
           if (e.status || k >= 5) { toast('Could not save the chat: ' + e.message, 'error'); return; }
           await visibleSoon(1000 * (k + 1));   // phone asleep or between networks: try again when it's back
         }
@@ -685,7 +685,7 @@ const Chat = (() => {
     if (!keep) delete m.stream;
     if (timings && timings.predicted_per_second) m.stats = `${Math.round(timings.predicted_per_second)} tok/s` + (resumed ? '' : ` · ${fmtMs(performance.now() - t0)}`);
     if (usage && usage.total_tokens) c.usage = usage.total_tokens; else if (timings) c.usage = (timings.prompt_n || 0) + (timings.cache_n || 0) + (timings.predicted_n || 0);
-    dbg(`end ended=${ended} aborted=${ctrl.signal.aborted} lines=${n} text=${m.text.length} think=${m.reasoning.length} ${m.error ? 'err=' + m.error : 'ok'}`);
+    dbg(`end ended=${ended} aborted=${ctrl.signal.aborted} lines=${n} text=${m.text.length} think=${m.reasoning.length} ${m.error ? 'err=' + errorKind(m.error) : 'ok'}`);
     if (C.streaming === ctrl) C.streaming = null;
     if (C.cur !== c) { syncSend(); return; }   // another chat is open now; the saved copy picks this up when reopened
     if (drawTimer) { clearTimeout(drawTimer); drawTimer = 0; }
