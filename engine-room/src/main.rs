@@ -35,11 +35,14 @@ mod told;
 
 use access::{Ask, Caller};
 use axum::{Router, body::Body, extract::{ConnectInfo, Request, State, connect_info::Connected}, http::{HeaderValue, Method, Response, StatusCode, header}, serve::{IncomingStream, Listener}};
+use http_body_util::BodyExt;
+use hyper::body::Body as _;
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
 use std::{net::{Ipv4Addr, Ipv6Addr, SocketAddr}, path::PathBuf, process::ExitCode, sync::Arc, time::{Duration, Instant}};
 use tokio::{net::{TcpListener, TcpStream}, sync::OnceCell};
 
 const COULD_NOT_START: u8 = 75;
+const SPARE: u64 = 1024 * 1024;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: &str = env!("NORTHSTAR_COMMIT");
 
@@ -97,12 +100,6 @@ async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Con
     if !h.contains_key(header::CONTENT_SECURITY_POLICY) && h.get(header::CONTENT_TYPE).and_then(|k| k.to_str().ok()).is_some_and(page::is_page) { h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(page::NO_PAGE)); }
     r
 }
-/// Reads what is left of a short question before the answer ends the connection: with something unread, Windows drops the connection, and
-/// whoever asked never sees the answer. A long one, or one that doesn't come, isn't waited for.
-async fn hear_out(b: Body) {
-    use http_body_util::{BodyExt, Limited};
-    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(2), Limited::new(b, 1 << 16).collect()).await; }
-}
 async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     let trace = conn.who.get_or_init(|| { let e = conn.ends; async move { tokio::task::spawn_blocking(move || platform::trace(e)).await.unwrap_or(platform::Trace::NoOne) } }).await.clone();
     let rules = door.settings.rules();
@@ -111,18 +108,19 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     let headers = req.headers();
     let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
     let ask = Ask { method: method.as_str(), path: &path, host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest") };
-    let who = match access::decide(&ask, &trace, &rules, |ip| door.settings.is_here(ip)) {
+    let said = access::decide(&ask, &trace, &rules, |ip| door.settings.is_here(ip));
+    let who = match said {
         Ok(w) => w,
         Err(e) => {
             log::line(&format!("refused {method} {path}: {}", e.why));
             if trace == platform::Trace::Tailscale { door.owner_again(Duration::from_secs(30)); } // signed in with another account since?
-            hear_out(req.into_body()).await;
+            finish(req.into_body()).await;
             return files::problem(e.code, &e.say);
         }
     };
     let owner = who.owns(&rules);
-    if !owner && access::owners_only(method.as_str(), &path) { hear_out(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models and downloads."); }
-    if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { hear_out(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
+    if !owner && access::owners_only(method.as_str(), &path) { finish(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models, downloads and features."); }
+    if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { finish(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, owner, req).await; }
     if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
@@ -132,7 +130,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if path == "/api/v1/network" { return network::serve(door, owner, req).await; }
     if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers(), owner); }
     if path == "/api/v1/frame" && method == Method::POST {
-        use http_body_util::{BodyExt, Limited};
+        use http_body_util::Limited;
         return match Limited::new(req.into_body(), 4096).collect().await { Ok(b) => page::choose(door, &b.to_bytes()), Err(_) => files::problem(400, "use: new or old") };
     }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
@@ -140,6 +138,12 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
     if let Some(r) = page::made(door, &method, &path, req.headers()).await { return r; }
     door.pass(req, &who).await
+}
+/// Takes in what a refused caller is still sending, at most 1 MB and one second. Closing the connection on it instead makes
+/// Windows throw away the refusal too: the caller then sees a broken connection and no reason.
+async fn finish(mut body: Body) {
+    if body.size_hint().lower() > SPARE { return; }
+    let _ = tokio::time::timeout(Duration::from_secs(1), async { let mut n = 0; while let Some(Ok(f)) = body.frame().await { n += f.data_ref().map_or(0, |d| d.len() as u64); if n > SPARE { break; } } }).await;
 }
 fn json(v: &serde_json::Value) -> Response<Body> { files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], v.to_string()) }
 /// The new addresses. Those of a paired helper (1.1) are 404 for everyone until then.

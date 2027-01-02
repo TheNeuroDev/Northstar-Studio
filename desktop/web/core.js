@@ -420,8 +420,13 @@ const PLAIN_ERRORS = [
   [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on your computer. Try again. If it keeps happening, the details are in the Northstar log.'],
 ];
 function plainError(msg) { const s = String(msg || ''); for (const [re, say] of PLAIN_ERRORS) if (re.test(s)) return say; return s; }
+// What the log gets of an error: the plain sentence, or the kind and how it begins. Never what an engine or a file said: that can be your words.
+function errorKind(msg) {
+  const s = String(msg || ''), known = PLAIN_ERRORS.find(([re]) => re.test(s)), kind = s.match(/\bHTTP \d{3}\b|\b[A-Z]\w{2,40}(?:Error|Exception)\b/);
+  return known ? known[1] : `${s.split(/[:\n(]/)[0].replace(/(["'“‘]).*?["'”’]/g, '...').slice(0, 60)}${kind ? ' (' + kind[0] + ')' : ''}`;
+}
 function toast(msg, kind = 'ok', ms = 3600, action) {
-  if (kind === 'error') { Dbg.log('error shown: ' + msg); msg = plainError(msg); }   // raw text lands in chat-debug.log
+  if (kind === 'error') { Dbg.log('error shown: ' + errorKind(msg)); msg = plainError(msg); }
   const t = el('div', 'toast ' + kind); t.append(el('i'), el('span', null, msg));
   if (action) {   // e.g. { label: 'Undo', fn }: one tap, then the toast goes
     const a = el('button', 't-act', action.label); a.type = 'button';

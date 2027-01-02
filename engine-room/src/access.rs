@@ -113,7 +113,7 @@ pub fn plain_path(path: &str) -> bool {
 fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
 fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
 
-/// What only the owner may do: change models and downloads, and read where Northstar was connected to. It stands here in one place, before any
+/// What only the owner may do: change models and downloads, add or remove a whole feature, and read where Northstar was connected to. It stands here in one place, before any
 /// of it is reached and for the old gateway too, so an address that is added later is closed from the start.
 pub fn owners_only(method: &str, path: &str) -> bool {
     let low = crate::files::decode(path).unwrap_or_default().to_ascii_lowercase();
@@ -121,7 +121,7 @@ pub fn owners_only(method: &str, path: &str) -> bool {
     for p in low.split(['/', '\\']) { match p { "" | "." => {} ".." => { at.pop(); } p => at.push(p) } }
     let reads = matches!(method, "GET" | "HEAD" | "OPTIONS");
     let under = |l: &[&[&str]]| l.iter().any(|a| at.starts_with(a));
-    (!reads && (under(&[&["gw", "models"], &["gw", "picker"], &["api", "v1", "downloads"], &["api", "v1", "models"], &["api", "v1", "network"]]) || crate::files::decode(path).is_none())) || under(&[&["api", "v1", "connections"]])
+    (!reads && (under(&[&["gw", "models"], &["gw", "picker"], &["gw", "install"], &["gw", "setup", "remove"], &["api", "v1", "downloads"], &["api", "v1", "models"], &["api", "v1", "network"]]) || crate::files::decode(path).is_none())) || under(&[&["api", "v1", "connections"]])
 }
 /// `here`: is this address one of this computer's own?
 pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool) -> Result<Caller, Refused> {

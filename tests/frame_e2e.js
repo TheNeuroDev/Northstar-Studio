@@ -66,6 +66,10 @@ const PARTS = {
       await stuck(p, G); await shot('phone-not-open'); await p.click('button:visible:has-text("Return to the previous look on this device")'); ok('the star gives way to the way back', await old(p));
     }, { broken: true }), part('its own scripts didn\'t start', PHONE, async ({ p, G, until }) => {
       await stuck(p, G); await p.click('#splashAgain'); await until('Try again opens it', () => p.locator('#sections').isVisible(), 15000);
+    }, { broken: true }), part('its own scripts come just as it says they didn\'t', PHONE, async ({ p, G, ok }) => {
+      await p.addInitScript(() => { const t = setInterval(() => { const m = document.getElementById('splashMore'); if (m && m.classList.contains('turn')) { clearInterval(t); setTimeout(() => { Entrance.here(); window.__took = true; }, 60); } }, 4); });
+      G.broken = true; G.v = 3; await p.reload({ waitUntil: 'commit' }); await p.waitForFunction(() => window.__took, null, { timeout: 20000 }); await wait(700);
+      const x = await p.evaluate(() => ({ failed: document.getElementById('splash').classList.contains('failed'), hid: document.querySelectorAll('#splashText.turn, #splashText .turn').length, line: document.getElementById('splashText').textContent })); ok('the failure is taken back in the middle of its fade', !x.failed && !x.hid && /^(Loading|Opening|Checking).* · \d+%$/.test(x.line), x);
     }, { broken: true }), part('its own scripts are slow', PHONE, async ({ p, G, at, until }) => {
       G.late = 13500; G.v = 2; await p.reload({ waitUntil: 'commit' }); await until('it says so, with a way back', async () => await p.locator('#splash.failed button:visible').count() === 2 && /hasn't opened yet/.test(await p.innerText('#splash')), 13400); await until('and that is gone once they are there', async () => !(await p.locator('#splash').isVisible()) && await p.locator('#sections').isVisible(), 20000);
       await go(p, 'studio'); await until('every section can be reached', async () => await at() === 'studio');
