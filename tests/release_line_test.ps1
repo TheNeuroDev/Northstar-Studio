@@ -31,41 +31,43 @@ $env:NORTHSTAR_RELEASE_KEY = [IO.File]::ReadAllText("$work\other.xml")
 $null = List make -Tag $tag -Commit $sha -Files "$serve\northstar-windows-x64.exe" -Out "$work\lists\stranger.json"      # this commit, signed by someone else
 $env:NORTHSTAR_RELEASE_KEY = $null
 Check 'the key and the signed list are made' ($pub -and $other -and $pub -ne $other -and (Test-Path "$serve\release.json.sig")); "    $($said.Trim())"
-# What GitHub packs for a commit, and the list it keeps of the commit's files.
-git -C $repo archive --format=zip "--prefix=Northstar-Studio-$sha/" -o "$serve\source.zip" HEAD
-$tree = @(git -C $repo ls-tree -r -l HEAD | ForEach-Object { if ($_ -match '^\d+ blob ([0-9a-f]{40})\s+(\d+)\t(.+)$') { [ordered]@{ path = $Matches[3]; type = 'blob'; sha = $Matches[1]; size = [long]$Matches[2] } } })
+# What GitHub packs for a commit, the list in it, and the list that its API has of the commit's files.
+git -C $repo archive --format=zip "--prefix=Northstar-Studio-$sha/" -o "$serve\source.zip" $sha
+git -C $repo archive --format=zip -o "$work\list.zip" $sha files.sha256
+Expand-Archive -LiteralPath "$work\list.zip" -DestinationPath $serve -Force
+$tree = @(git -C $repo ls-tree -r -l $sha | ForEach-Object { if ($_ -match '^\d+ blob ([0-9a-f]{40})\s+(\d+)\t(.+)$') { [ordered]@{ path = $Matches[3]; type = 'blob'; sha = $Matches[1]; size = [long]$Matches[2] } } })
 [IO.File]::WriteAllText("$serve\tree.json", (ConvertTo-Json ([ordered]@{ sha = $sha; truncated = $false; tree = $tree }) -Depth 4 -Compress), $utf8)
-$assets = @('release.json', 'release.json.sig', 'northstar-windows-x64.exe' | ForEach-Object { [ordered]@{ name = $_; browser_download_url = "https://made-up.invalid/download/$tag/$_" } })
-[IO.File]::WriteAllText("$serve\release.api.json", (ConvertTo-Json ([ordered]@{ tag_name = $tag; assets = $assets }) -Depth 4 -Compress), $utf8)
-Check 'the made-up GitHub has the commit''s files' ($tree.Count -gt 300 -and (Get-Item "$serve\source.zip").Length -gt 500KB)
-# The line as it is in this commit, with the made-up key written where the owner's key goes.
-# The one download the line does not make with Invoke-WebRequest (it shows a bar while the commit arrives) is answered
-# from the made-up GitHub too.
-$real = [IO.File]::ReadAllText("$repo\get.ps1")
-$line = $real.Replace('[Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse()', '(New-Object MadeUpZip "$Fake\source.zip")')
-Check 'get.ps1 downloads the commit where this test can answer it' ($line -ne $real)
-$keyed = $line.Replace("`$Signer = ''", "`$Signer = '$pub'")
-Check 'get.ps1 has the place for the key, and it is empty' ($keyed -ne $line)
-[IO.File]::WriteAllText("$work\get.ps1", $keyed, $utf8); [IO.File]::WriteAllText("$work\get-no-key.ps1", $line, $utf8)
+Check 'the made-up GitHub has the commit''s files' ($tree.Count -gt 300 -and (Get-Item "$serve\source.zip").Length -gt 500KB -and (Test-Path "$serve\files.sha256"))
 
-# Stands in for GitHub in the window that runs the line: every question and every download is answered from $Fake.
-$github = @'
-$Fake = 'SERVE'; $Sha = 'COMMIT'; $Tag = 'TAG'
-Add-Type 'public class MadeUpHttp : System.Exception { public class R { public int StatusCode; } public R Response; public MadeUpHttp(int c) : base("made-up answer " + c) { Response = new R(); Response.StatusCode = c; } }'
-Add-Type 'public class MadeUpZip : System.IDisposable { string file; System.IO.Stream s; public MadeUpZip(string f) { file = f; } public System.IO.Stream GetResponseStream() { s = System.IO.File.OpenRead(file); return s; } public void Dispose() { if (s != null) s.Dispose(); } }'
-function Invoke-RestMethod { param([Parameter(Position = 0)][string]$Uri)
-    if ($Uri -like "*/commits?sha=$Tag&*" -or $Uri -like "*/commits?sha=$Sha&*") { return , @([pscustomobject]@{ sha = $Sha }) }
-    $f = ''
-    if ($Uri -like '*/releases/latest' -or $Uri -like "*/releases/tags/$Tag") { $f = 'release.api.json' } elseif ($Uri -like '*/git/trees/*') { $f = 'tree.json' }
-    if (-not $f -or -not (Test-Path -LiteralPath "$Fake\$f")) { throw (New-Object MadeUpHttp 404) }
-    return ([IO.File]::ReadAllText("$Fake\$f") | ConvertFrom-Json)
+# A small web server answers every address of GitHub that the line uses. The first part of the path is the folder that answers,
+# so that one of them can have something wrong in it.
+[IO.File]::WriteAllText("$work\github.js", @'
+const http = require('http'), fs = require('fs'), path = require('path'), [root, sha, tag] = process.argv.slice(2);
+http.createServer((q, r) => {
+  const [, dir, ...rest] = decodeURIComponent(q.url.split('?')[0]).split('/'), to = rest.join('/');
+  const give = f => { const p = path.join(root, dir, f); if (!fs.existsSync(p)) { r.writeHead(404); return r.end(); } const b = fs.readFileSync(p); r.writeHead(200, { 'content-length': b.length }); r.end(q.method === 'HEAD' ? undefined : b); };
+  console.log(q.method, q.url);
+  if (to === 'page/releases/latest') { r.writeHead(302, { location: `https://github.com/made/up/releases/tag/${tag}` }); return r.end(); }
+  if (to === 'page/info/refs') return r.end(`001e# service=git-upload-pack\n0000${'e'.repeat(40)} refs/heads/main\n003f${sha} refs/tags/${tag}\n0000`);
+  if (to.startsWith(`page/releases/download/${tag}/`)) return give(path.basename(to));
+  if (to === `zip/${sha}`) return give('source.zip');
+  if (to === `raw/${sha}/files.sha256`) return give('files.sha256');
+  if (to.startsWith(`api/git/trees/${sha}`)) return give('tree.json');
+  r.writeHead(404); r.end();
+}).listen(8791, '127.0.0.1', () => console.log('ready'));
+'@, $utf8)
+$github = Start-Process node "`"$work\github.js`" `"$work`" $sha $tag" -NoNewWindow -PassThru -RedirectStandardOutput "$work\github.txt" -RedirectStandardError "$work\github.err"
+foreach ($i in 1..50) { if ([string](Get-Content -Raw "$work\github.txt" -ErrorAction SilentlyContinue) -match 'ready') { break }; Start-Sleep -Milliseconds 200 }
+# The line as it is in this commit: only GitHub's addresses are the made-up ones, and the made-up key is where the owner's goes.
+$real = [IO.File]::ReadAllText("$repo\get.ps1")
+function Line($from, [bool]$key) {
+    $at = "http://127.0.0.1:8791/$(Split-Path $from -Leaf)"; $l = $real
+    foreach ($a in ('"https://api.github.com/repos/$repo"', "`"$at/api`""), ('"https://github.com/$repo/', "`"$at/page/"), ('"https://raw.githubusercontent.com/$repo/', "`"$at/raw/"), ('"https://codeload.github.com/$repo/', "`"$at/")) { if (-not $l.Contains($a[0])) { throw "get.ps1 no longer has $($a[0])" }; $l = $l.Replace($a[0], $a[1]) }
+    if ($l -match '"https?://[^"]*github') { throw 'get.ps1 asks an address of GitHub that this test does not answer' }
+    if ($key) { $l = $l.Replace("`$Signer = ''", "`$Signer = '$pub'") }
+    return $l
 }
-function Invoke-WebRequest { param([switch]$UseBasicParsing, [Parameter(Position = 0)][string]$Uri, [string]$OutFile)
-    $f = if ($Uri -like '*/zip/*') { 'source.zip' } else { $Uri -replace '^.*/', '' }
-    if (-not (Test-Path -LiteralPath "$Fake\$f")) { throw (New-Object MadeUpHttp 404) }
-    Copy-Item -LiteralPath "$Fake\$f" -Destination $OutFile -Force
-}
-'@.Replace('COMMIT', $sha).Replace('TAG', $tag)
+Check 'get.ps1 has the place for the key, and it is empty' ((Line $serve $true) -ne (Line $serve $false))
 
 $enter = "$env:RUNNER_TEMP\enter.txt"; [IO.File]::WriteAllText($enter, "`r`n" * 50)
 function Go($command, [int]$secs = 300) {
@@ -78,8 +80,9 @@ function Go($command, [int]$secs = 300) {
     if ($late) { "  FAIL stopped after $secs s"; $script:fails++ }
 }
 # What a person pastes, in a new window where scripts are switched off, as on a new Windows. $from: the folder that answers.
-function Paste($options, $from = $serve, $get = "$work\get.ps1") {
-    $env:PASTE = "$($github.Replace('SERVE', $from))`n& ([scriptblock]::Create([IO.File]::ReadAllText('$get'))) $options"
+function Paste($options, $from = $serve, [bool]$key = $true) {
+    [IO.File]::WriteAllText("$work\get.ps1", (Line $from $key), $utf8)
+    $env:PASTE = "& ([scriptblock]::Create([IO.File]::ReadAllText('$work\get.ps1'))) $options"
     Go "powershell -NoProfile -ExecutionPolicy Restricted -Command `"iex `$env:PASTE`""
 }
 # A copy of the made-up GitHub with something wrong in it.
@@ -99,22 +102,24 @@ try {
     $cases = [ordered]@{
         'a changed program'                 = @((Wrong 'bad-program' { param($d) [IO.File]::AppendAllText("$d\northstar-windows-x64.exe", '#') }), 'not the file the signed list names')
         'a changed list'                    = @((Wrong 'bad-list' { param($d) [IO.File]::WriteAllText("$d\release.json", [IO.File]::ReadAllText("$d\release.json").Replace('"bytes"', '"bytes" ')) }), "not signed with Northstar's key")
-        'a release without a signature'     = @((Wrong 'no-sig' { param($d) [IO.File]::WriteAllText("$d\release.api.json", [IO.File]::ReadAllText("$d\release.api.json").Replace('"release.json.sig"', '"notes.txt"')) }), 'no signed list')
+        'a release without a signature'     = @((Wrong 'no-sig' { param($d) Remove-Item "$d\release.json.sig" }), 'no signed list')
         'a signature that is no signature'  = @((Wrong 'cut-sig' { param($d) [IO.File]::WriteAllText("$d\release.json.sig", 'AAAA') }), "not signed with Northstar's key")
         'the signed list of another commit' = @((Wrong 'elsewhere' { param($d) Copy-Item "$work\lists\elsewhere.json" "$d\release.json" -Force; Copy-Item "$work\lists\elsewhere.json.sig" "$d\release.json.sig" -Force }), 'the list of another version')
         'a list signed with another key'    = @((Wrong 'stranger' { param($d) Copy-Item "$work\lists\stranger.json" "$d\release.json" -Force; Copy-Item "$work\lists\stranger.json.sig" "$d\release.json.sig" -Force }), "not signed with Northstar's key")
-        'a release that lacks its program'  = @((Wrong 'no-program' { param($d) [IO.File]::WriteAllText("$d\release.api.json", [IO.File]::ReadAllText("$d\release.api.json").Replace('"northstar-windows-x64.exe"', '"other.exe"')) }), 'lacks the program')
+        'a release that lacks its program'  = @((Wrong 'no-program' { param($d) Remove-Item "$d\northstar-windows-x64.exe" }), 'lacks the program')
     }
     foreach ($c in $cases.Keys) {
         Paste '-Plan' $cases[$c][0]
         Check "$c is refused, in plain words, and the installer never starts" ($out -match 'Nothing was installed or changed\.' -and $out -match $cases[$c][1] -and $out -notmatch 'Northstar install: plan|At line|Exception')
     }
+    Paste "-Version $tag -Plan" (Split-Path $cases['a release without a signature'][0] -Leaf)
+    Check 'asked for by its name, a release without a signature is refused too' ($out -match 'Nothing was installed or changed\.' -and $out -match 'no signed list')
     Check 'what was there before is still there' ((Sum "$setup\northstar.exe") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
 
     "== no release, and no key"
     Paste "-Version $sha -Plan"
     Check 'a commit asked for by name is no release: the line goes on as before, with no program' ($out -match 'Nothing changed \(plan only\)' -and $out -notmatch 'is signed with|release''s program' -and -not (Test-Path "$setup\northstar.exe"))
-    Paste '-Plan' $serve "$work\get-no-key.ps1"
+    Paste '-Plan' $serve $false
     Check 'a line without a key asks for no list and takes no program, as before' ($out -match 'Nothing changed \(plan only\)' -and $out -notmatch 'is signed with|release''s program' -and -not (Test-Path "$setup\northstar.exe"))
 
     "== install the release: the program places Northstar's files"
@@ -156,6 +161,8 @@ try {
     Go "`"$setup\Uninstall.cmd`" -Yes"
     Check 'Northstar and its task are gone' ($out -match 'Northstar is removed' -and -not (Test-Path $eng) -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 } finally {
+    if ($fails) { '  what the made-up GitHub was asked:'; Get-Content "$work\github.txt", "$work\github.err" -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { "    $_" } }
+    if ($github) { Stop-Process -Id $github.Id -Force -ErrorAction SilentlyContinue }
     Remove-Item "$env:SystemRoot\System32\nvidia-smi.exe" -Force -ErrorAction SilentlyContinue
     Remove-Item 'D:\Release' -Recurse -Force -ErrorAction SilentlyContinue
 }
