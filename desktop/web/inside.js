@@ -81,7 +81,7 @@ const Inside = (() => {
   toast = (msg, kind = 'ok', ms = 0, action) => {   // eslint-disable-line no-func-assign
     // Something went wrong, or is it only a word about what to do first ("Use a whole number from 1 to 99.")? That one goes by itself.
     const bad = kind === 'error', words = bad ? plainError(msg) : msg, wrong = bad && (words !== String(msg) || /error|fail|could ?n.t|could not|did ?n.t|did not|refused|stopped|HTTP|[:\\]/i.test(msg));
-    if (bad) Dbg.log('error shown: ' + msg);
+    if (bad) Dbg.log('error shown: ' + errorKind(msg));
     frame.say(words, { kind, details: wrong ? String(msg) : '', action: action ? { label: action.label, run: action.fn } : null, seconds: ms > 5000 ? ms / 1000 : 0 });
   };
 
