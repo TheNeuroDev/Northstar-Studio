@@ -51,12 +51,12 @@ pub fn carry_out(root: &Path, card: &Card, d: &Download) -> Result<(), String> {
         "" => return Ok(()),
         "use" => {
             let roles = d.used_by();
-            let main = Some(t("main")).filter(|m| !m.is_empty()).ok_or("The model itself was never asked for, only files that go with it. Download it again.")?;
+            let main = Some(t("main")).filter(|m| !m.is_empty()).ok_or("The main model file was not requested, only its companion files. Download the model again.")?;
             config::use_model(root, card, &roles.iter().map(String::as_str).collect::<Vec<_>>(), &main, d.then.get("ctx").and_then(Value::as_u64))?;
         }
         "picture" | "upscale" | "sound" => setup::carry_out(root, &d.then)?,
         "tool" if t("name") == "llmfit" => config::tool(root, d.parts.first().map(|p| p.rel.as_str()).unwrap_or_default())?,
-        what => return Err(format!("Northstar doesn't know how to set up \"{}\". A newer version does.", what.chars().take(40).collect::<String>())),
+        what => return Err(format!("Setup is not supported for \"{}\". Update Northstar.", what.chars().take(40).collect::<String>())),
     }
     // Something that was skipped in setup is wanted after all.
     config::not_skipped(root, &d.feature)

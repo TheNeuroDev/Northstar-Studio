@@ -23,15 +23,15 @@ pub fn write_whole(p: &Path, b: &[u8]) -> std::io::Result<()> {
 pub fn change(root: &Path, name: &str, f: impl FnOnce(&mut Map<String, Value>) -> Result<(), String>) -> Result<(), String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let p = root.join("config").join(name);
-    let mut m = match read_file(&p).map_err(|e| format!("config\\{name} can't be read right now ({e})."))? {
+    let mut m = match read_file(&p).map_err(|e| format!("config\\{name} could not be read ({e})."))? {
         None => Map::new(),
-        Some(b) => match json::read(&b) { Some((Value::Object(o), _)) => o, _ => return Err(format!("config\\{name} can't be read: it is not written the way a settings file is. Fix or delete that file, then try again.")) },
+        Some(b) => match json::read(&b) { Some((Value::Object(o), _)) => o, _ => return Err(format!("config\\{name} is not valid JSON. Correct or delete the file, then retry.")) },
     };
     let before = m.clone();
     f(&mut m)?;
     if m == before && p.exists() { return Ok(()); }
     let text = serde_json::to_string_pretty(&Value::Object(m)).map_err(|e| e.to_string())?;
-    write_whole(&p, json::give_halves_back(text).as_bytes()).map_err(|e| format!("config\\{name} can't be written: {e}"))
+    write_whole(&p, json::give_halves_back(text).as_bytes()).map_err(|e| format!("config\\{name} could not be written: {e}"))
 }
 const BASE: [&str; 2] = ["acestep-v15-turbo", "acestep-5hz-lm-1.7b"];
 /// Does a settings file name this model file? Then it is in use, and nothing that cleans up may delete it.
@@ -84,10 +84,10 @@ fn shorter(room: Room, model: &Path, set: u64) -> Option<u64> {
     fit::contexts(room, &h, eyes).into_iter().find(|c| c.best && c.fits.runs != Runs::No && c.ctx < set).map(|c| c.ctx)
 }
 pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Option<u64>) -> Result<String, String> {
-    let full = place(root, "llm", rel).ok_or("That file name can't be used.")?;
+    let full = place(root, "llm", rel).ok_or("Invalid file name.")?;
     let file = full.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    for p in gguf::parts(&file) { if !full.with_file_name(&p).is_file() { return Err(if p == file { format!("{file} is not there any more.") } else { format!("A part of this model is missing: {p}. Download it again.") }); } }
-    if is_eyes(&full) { return Err("That file only lets a model see pictures. It is no model itself.".into()); }
+    for p in gguf::parts(&file) { if !full.with_file_name(&p).is_file() { return Err(if p == file { format!("{file} no longer exists.") } else { format!("Missing model part: {p}. Download the model again.") }); } }
+    if is_eyes(&full) { return Err("This file is a vision component, not a model.".into()); }
     let shown = |p: &Path| Value::String(p.display().to_string());
     let name = stem(&file);
     for role in roles.iter().filter(|r| ROLES.contains(r)) {
@@ -119,7 +119,7 @@ pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Optio
 /// Your own upscaler, or one from before: a file right in upscale_models. The engine takes only one with the mark of a whole file. One that you
 /// copied in yourself has none, so it gets it here, unless a half of it lies beside it.
 pub fn use_upscaler(root: &Path, rel: &str) -> Result<String, (u16, String)> {
-    let no = || (404, "There is no such upscaler: it has to be a finished .pth or .safetensors file in the folder upscale_models.".to_string());
+    let no = || (404, "Upscaler not found. A complete .pth or .safetensors file in the upscale_models folder is required.".to_string());
     let end = Path::new(rel).extension().is_some_and(|e| ["pth", "safetensors"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     let name = rel.strip_prefix("upscale_models/").filter(|n| end && !n.contains('/')).map(stem).ok_or_else(no)?;
     let full = super::place(root, "image", rel).filter(|p| p.is_file()).ok_or_else(no)?;
@@ -164,11 +164,11 @@ pub fn not_skipped(root: &Path, feature: &str) -> Result<(), String> {
 }
 /// Takes llmfit out of the zip that was fetched, and deletes that.
 pub fn tool(root: &Path, zip: &str) -> Result<(), String> {
-    let at = place(root, "tool", zip).ok_or("That file name can't be used.")?;
+    let at = place(root, "tool", zip).ok_or("Invalid file name.")?;
     let exe = root.join("tools").join("llmfit").join("llmfit.exe");
-    let Some(b) = read_file(&at).map_err(|e| e.0)? else { return if exe.is_file() { Ok(()) } else { Err("The download is not there any more. Start it again.".into()) } };
-    let b = unzip(&b, "llmfit.exe").ok_or("The llmfit download has no llmfit.exe in it.")?;
-    write_whole(&exe, &b).map_err(|e| format!("llmfit can't be saved: {e}"))?;
+    let Some(b) = read_file(&at).map_err(|e| e.0)? else { return if exe.is_file() { Ok(()) } else { Err("The downloaded file is missing. Start the download again.".into()) } };
+    let b = unzip(&b, "llmfit.exe").ok_or("The llmfit archive does not contain llmfit.exe.")?;
+    write_whole(&exe, &b).map_err(|e| format!("llmfit could not be saved: {e}"))?;
     for p in [super::done(&at), at] { let _ = std::fs::remove_file(p); }
     Ok(())
 }

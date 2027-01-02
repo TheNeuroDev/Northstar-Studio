@@ -227,7 +227,7 @@ async fn check_the_same_upload_twice_at_once() {
     println!("marked as whole: {}, bytes {:?}", m.file("models/mine.gguf.done").is_some(), f.as_ref().map(Vec::len));
     assert!(x.contains("200"), "{x}");
     assert!(f.is_some_and(|f| f == a), "the first one was told that its file is here whole, and it isn't that file");
-    assert!(y.contains("409") && y.contains("being added already"), "{y}");
+    assert!(y.contains("409") && y.contains("already being added"), "{y}");
 }
 /// Manage may not take away what is being fetched, and a file that came by hand while another one was brought in stays.
 #[tokio::test(flavor = "multi_thread")]
@@ -242,7 +242,7 @@ async fn what_is_coming_in_is_left_alone() {
     while m.see(&id).await["file"] != 2 { tokio::time::sleep(Duration::from_millis(10)).await; }
     for (what, body) in [("delete", json!({ "kind": "llm", "paths": ["m-00001-of-00002.gguf"], "force": true })), ("rename", json!({ "kind": "llm", "path": "M-00001-of-00002.gguf", "to": "other" })), ("rename", json!({ "kind": "llm", "path": "m-00001-of-00002.gguf", "to": "other" }))] {
         let (c, v) = m.post(&format!("/gw/models/{what}"), body).await;
-        assert!(c == 409 && v["error"].as_str().unwrap().contains("being downloaded"), "{what}: {c} {v}");
+        assert!(c == 409 && v["error"].as_str().unwrap().contains("still downloading"), "{what}: {c} {v}");
     }
     m.state(&id, "done").await;
     assert_eq!(m.file("models/m-00001-of-00002.gguf").unwrap(), a);
@@ -257,7 +257,7 @@ async fn what_is_coming_in_is_left_alone() {
     c.write_all(&sent[1_000_000..]).await.unwrap();
     let mut s = String::new();
     let _ = c.read_to_string(&mut s).await;
-    assert!(s.starts_with("HTTP/1.1 409") && s.contains("already a model called mine.gguf"), "{s}");
+    assert!(s.starts_with("HTTP/1.1 409") && s.contains("mine.gguf already exists"), "{s}");
     assert_eq!((m.file("models/mine.gguf").unwrap(), m.file("models/mine.gguf.upload").is_none(), m.file("models/mine.gguf.done").is_none()), (theirs, true, true));
     // Cut off in the middle: nothing of it stays, and nothing is called whole.
     let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
@@ -299,4 +299,36 @@ async fn check_looking_at_suggestions_asks_nobody() {
     println!("{} models, labels {:?}", l["models"].as_array().map_or(0, Vec::len), l["models"].as_array().unwrap().iter().map(|m| m["runs"].clone()).collect::<Vec<_>>());
     let asked = m.site.asked.lock().unwrap().clone();
     assert!(asked.is_empty(), "{} requests without a press: {asked:#?}", asked.len());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_first_asks_nobody_and_connected_goes_on() {
+    let mut m = room().await;
+    let body = model(3_000_000, 9);
+    m.site.put(AT, Made { slow: Duration::from_millis(2), ..Made::of(&body) });
+    let a = m.get("/api/v1/network").await;
+    assert_eq!((&a["mode"], &a["changes"]), (&json!("connected"), &json!([{ "key": "links", "name": "Model links", "from": "available", "to": "files" }])), "{a}");
+    assert_eq!(m.post("/gw/models/fit/weekly", json!({ "on": true })).await.0, 200);
+    let id = m.post("/gw/models/download", json!({ "kind": "llm", "url": URL })).await.1["id"].as_str().unwrap().to_string();
+    while m.see(&id).await["have"].as_u64() == Some(0) { tokio::time::sleep(Duration::from_millis(10)).await; }
+    for v in [json!({}), json!({ "mode": "off" }), json!([]), json!({ "mode": true })] { assert_eq!(m.post("/api/v1/network", v.clone()).await.0, 400, "{v}"); }
+    assert_eq!(m.get("/api/v1/network").await["changes"], json!([{ "key": "picks", "name": "Weekly refresh of model recommendations", "from": "on", "to": "off" }, { "key": "links", "name": "Model links", "from": "available", "to": "files" }, { "key": "download", "name": "Some model", "from": "running", "to": "paused" }]));
+    let (c, a) = m.post("/api/v1/network", json!({ "mode": "offline" })).await;
+    assert_eq!((c, &a["mode"], &a["changes"]), (200, &json!("offline"), &json!([{ "key": "picks", "name": "Weekly refresh of model recommendations", "from": "off", "to": "on" }, { "key": "links", "name": "Model links", "from": "files", "to": "available" }, { "key": "download", "name": "Some model", "from": "paused", "to": "running" }])));
+    let d = m.see(&id).await;
+    assert!(d["state"] == "paused" && d["code"] == "offline" && d["have"].as_u64() > Some(0), "{d}");
+    m.kill(); m.start(); // it stands still after that too
+    let asked = m.site.asked.lock().unwrap().len();
+    assert_eq!(m.get("/gw/models/fit/weekly").await["weekly"], false);
+    for (method, path, v) in [("POST", "/gw/models/download".to_string(), json!({ "kind": "llm", "url": URL, "name": "b.gguf" })), ("POST", "/api/v1/downloads".into(), json!({ "pick": "x" })), ("POST", format!("/api/v1/downloads/{id}/go-on"), Value::Null), ("GET", "/gw/picker?feature=image".into(), Value::Null), ("GET", "/gw/models/fit".into(), Value::Null), ("GET", "/gw/models/hf?repo=a/b".into(), Value::Null), ("POST", "/gw/models/fit/catalog".into(), json!({})), ("POST", "/gw/models/fit/install".into(), json!({})), ("POST", "/gw/picker/install".into(), json!({ "id": "x" }))] {
+        let (c, a) = m.ask(method, &path, v).await;
+        assert_eq!((c, &a["code"]), (409, &json!("offline")), "{path}: {a}");
+    }
+    // A file of your own needs no internet.
+    assert!(m.get("/gw/models").await["llm"]["files"].is_array());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(m.site.asked.lock().unwrap().len(), asked, "nobody was asked");
+    assert_eq!(m.post("/api/v1/network", json!({ "mode": "connected" })).await.1["mode"], "connected");
+    assert_eq!(m.get("/gw/models/fit/weekly").await["weekly"], true);
+    m.state(&id, "done").await;
+    assert!(m.file("models/Some model.gguf").unwrap() == body);
 }
