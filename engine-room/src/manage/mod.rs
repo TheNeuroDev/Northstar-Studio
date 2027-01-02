@@ -123,9 +123,12 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "uninstall" => uninstall::answer(door, &ask).await,
         _ => Err(no(404, "not found")),
     };
-    match r { Ok(v) => say(200, &v), Err((code, t)) => files::problem(code, &t) }
+    // Here for every section at once: somebody else who was let in learns of no folder of this computer. Whoever adds one need not think of it.
+    let (code, mut v) = match r { Ok(v) => (200, v), Err((code, t)) => (code, t.into()) };
+    if !own(door, who) { clean::bare(&mut v, &clean::tops(door)); }
+    match &v { Value::String(t) if code != 200 => files::problem(code, t), v => say(200, v) }
 }
 /// What the page needs before anything else.
 fn first(door: &Door, who: &Caller) -> Value {
-    json!({ "version": crate::VERSION, "commit": crate::COMMIT, "name": crate::platform::name(), "here": here(who), "own": own(door, who), "news": door.manage.updates.news(&door.settings.root) })
+    json!({ "version": crate::VERSION, "commit": crate::COMMIT, "name": if own(door, who) { crate::platform::name() } else { String::new() }, "here": here(who), "own": own(door, who), "news": door.manage.updates.news(&door.settings.root) })
 }

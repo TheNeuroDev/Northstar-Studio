@@ -65,7 +65,8 @@ function make(body, m) {
     if (!data) return; const mo = data.models, n = { key: 'models', text: 'Your models', bytes: mo.bytes, more: '' }, del = models && mo.any, base = data.home + (/^\w:/.test(data.home) ? '\\' : '/');
     gone.set([...data.removed, ...(del ? [n] : [])]); stay.set([...data.stays, ...(mo.any && !del ? [n] : [])]);
     card.hidden = !mo.any; words(bs, del ? 'Deleted permanently. They would need to be downloaded again.' : mo.bytes == null ? 'Kept unless selected.' : `${size(mo.bytes)}. Kept unless selected.`);
-    home.set(data.home); others.set([...data.keep, ...(del ? [] : mo.keep)].filter(k => k.path !== data.home && !k.path.startsWith(base)));
+    where.hidden = !data.home;   // another account's device isn't told any folder
+    home.set(data.home); others.set([...data.keep, ...(del ? [] : mo.keep)].filter(k => k.path && k.path !== data.home && !k.path.startsWith(base)));
     if (!data.can) { row.hidden = true; words(before, 'The uninstaller is missing. Run the install line again, then return here.'); }
     else { row.hidden = false; words(before, data.needs_admin ? 'Progress is shown in a separate window, which can cancel it for a few seconds. Windows then asks for permission for "Windows PowerShell", which runs the uninstaller. Select Yes.' : 'Progress is shown in a separate window, which can cancel it for a few seconds.'); }
   }

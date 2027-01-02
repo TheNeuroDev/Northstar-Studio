@@ -19,6 +19,8 @@ const WHO: [(&str, &[(&str, &str)]); 3] = [("the owner at the PC", &[]), ("the o
 enum May {
     /// An answer. It may say that this isn't possible right now: then it was looked at, and not turned away.
     Yes,
+    /// An answer without any folder of this computer in it (M14).
+    Bare,
     /// 403.
     No,
     /// Only {"own": false}.
@@ -28,7 +30,7 @@ enum May {
     /// The gateway behind this program decides (desktop\gw).
     Passed,
 }
-use May::{Blank, No, Passed, Yes, YetOpen};
+use May::{Bare, Blank, No, Passed, Yes, YetOpen};
 /// Without a sign-in, while App lock is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Out { /// 401 "Sign in to Northstar first.", whoever asks.
@@ -46,28 +48,28 @@ fn table() -> Vec<Line> {
     let m = |p: &str| format!("{M}{p}");
     let to = |what: &str| json!({ "do": what });
     vec![
-        ("GET",  m(""),              Value::Null, [Yes, Yes, Yes], Shut),
-        ("GET",  m("/parts"),        Value::Null, [Yes, Yes, Yes], Shut),
+        ("GET",  m(""),              Value::Null, [Yes, Yes, Bare], Shut),
+        ("GET",  m("/parts"),        Value::Null, [Yes, Yes, Bare], Shut),
         ("POST", m("/parts"),        json!({ "key": "llm", "do": "add" }), [Yes, Yes, No], Shut),
         ("POST", m("/parts"),        json!({ "key": "llm", "do": "skip" }), [Yes, Yes, No], Shut),
         ("POST", m("/parts"),        json!({ "key": "code", "do": "remove" }), [Yes, No, No], Shut),
-        ("GET",  m("/storage"),      Value::Null, [Yes, Yes, Yes], Shut),
+        ("GET",  m("/storage"),      Value::Null, [Yes, Yes, Bare], Shut),
         ("POST", m("/storage"),      to("count"), [Yes, Yes, No], Shut),
         ("POST", m("/storage"),      to("empty"), [Yes, Yes, No], Shut),
-        ("GET",  m("/updates"),      Value::Null, [Yes, Yes, Yes], Shut),
+        ("GET",  m("/updates"),      Value::Null, [Yes, Yes, Bare], Shut),
         ("POST", m("/updates"),      to("check"), [Yes, Yes, No], Shut),
         ("POST", m("/updates"),      json!({ "do": "auto", "on": false }), [Yes, Yes, No], Shut),
         ("POST", m("/updates"),      json!({ "do": "update", "key": "llama" }), [Yes, Yes, No], Shut),
         ("POST", m("/updates"),      to("all"), [Yes, Yes, No], Shut),
         ("POST", m("/updates"),      json!({ "do": "back", "key": "llama" }), [Yes, Yes, No], Shut),
         ("POST", m("/updates"),      json!({ "do": "stop", "key": "llama" }), [Yes, Yes, No], Shut),
-        ("GET",  m("/health"),       Value::Null, [Yes, Yes, Yes], Shut),
-        ("GET",  m("/health/engines"), Value::Null, [Yes, Yes, Yes], Shut),
+        ("GET",  m("/health"),       Value::Null, [Yes, Yes, Bare], Shut),
+        ("GET",  m("/health/engines"), Value::Null, [Yes, Yes, Bare], Shut),
         ("GET",  m("/logs"),         Value::Null, [Yes, Yes, No], Shut),
         ("POST", m("/logs/open"),    json!({}), [Yes, No, No], Shut),
-        ("GET",  m("/power"),        Value::Null, [Yes, Yes, Yes], Shut),
+        ("GET",  m("/power"),        Value::Null, [Yes, Yes, Bare], Shut),
         ("POST", m("/power"),        json!({ "perKwh": "no number" }), [Yes, Yes, No], Shut),
-        ("GET",  m("/uninstall"),    Value::Null, [Yes, Yes, Yes], Shut),
+        ("GET",  m("/uninstall"),    Value::Null, [Yes, Yes, Bare], Shut),
         ("POST", m("/uninstall"),    json!({}), [Yes, No, No], Shut),
         ("POST", m("/uninstall/open"), json!({}), [Yes, No, No], Shut),
 
@@ -108,7 +110,7 @@ fn table() -> Vec<Line> {
         ("POST", m("/safe/stop"),    json!({}), [Yes, Yes, No], Shut),
         ("POST", m("/safe/close"),   json!({}), [Yes, Yes, No], Shut), // from afar only what it said, never a copy that is open
 
-        ("GET",  m("/login"),        Value::Null, [Yes, Yes, Yes], Shut),
+        ("GET",  m("/login"),        Value::Null, [Yes, Yes, Bare], Shut),
         ("POST", m("/login/password"), json!({ "password": "short" }), [Yes, Yes, No], Shut),
         ("POST", m("/login/ask"),    json!({ "for": "new" }), [Yes, Yes, No], Shut),
         ("POST", m("/login/add"),    json!({}), [Yes, Yes, No], Shut),
@@ -120,7 +122,7 @@ fn table() -> Vec<Line> {
         ("POST", m("/login/after"),  json!({ "minutes": 5 }), [Yes, Yes, No], Shut),
         ("POST", m("/login/lock"),   json!({ "all": true }), [Yes, Yes, No], Shut),
         ("POST", m("/login/lock"),   json!({}), [Yes, Yes, Yes], Shut), // each signs out its own browser
-        ("GET",  "/api/v1/login/settings".into(), Value::Null, [Yes, Yes, Yes], Shut), // the same as /api/v1/manage/login
+        ("GET",  "/api/v1/login/settings".into(), Value::Null, [Yes, Yes, Bare], Shut), // the same as /api/v1/manage/login
         ("POST", "/api/v1/login/settings/off".into(), json!({}), [Yes, Yes, No], Shut),
         ("GET",  "/api/v1/login".into(), Value::Null, [Yes, Yes, Yes], Open),
         ("GET",  "/api/v1/login/state".into(), Value::Null, [Yes, Yes, Yes], Open),
@@ -184,19 +186,21 @@ async fn made() -> Room {
     m.start();
     m
 }
+/// Every text in an answer, and every name of a field.
+fn texts(v: &Value) -> Vec<String> { match v { Value::String(t) => vec![t.clone()], Value::Array(l) => l.iter().flat_map(texts).collect(), Value::Object(o) => o.iter().flat_map(|(k, v)| std::iter::once(k.clone()).chain(texts(v))).collect(), _ => Vec::new() } }
 fn is(a: &(u16, Value)) -> May { if a.0 == 403 { No } else if a.1 == json!({ "own": false }) { Blank } else { Yes } }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn everybody_gets_what_the_table_says_and_no_more() {
     let m = made().await;
-    let (all, mut wrong) = (table(), Vec::new());
+    let (all, mut wrong, home) = (table(), Vec::new(), m.r.0.parent().unwrap().display().to_string());
     // The one with the least rights first: what the owner may do could change what there is to see.
     for (i, (name, head)) in WHO.iter().enumerate().rev().filter(|w| w.0 == 0 || AFAR) {
         for (method, path, body, may, _) in &all {
             if !AFAR && path.ends_with("/logs/open") { continue; } // it would open a window of the system
             let a = m.ask_as(head, method, path, body.clone()).await;
-            let want = match may[i] { YetOpen | Passed => Yes, w => w };
-            if is(&a) != want || a.0 == 401 || a.0 == 405 || a.1["error"] == "not found" { wrong.push(format!("{method} {path} {body}\n    {name}: {want:?} was expected, and it is {} {}", a.0, a.1.to_string().chars().take(200).collect::<String>())); }
+            let want = match may[i] { YetOpen | Passed | Bare => Yes, w => w };
+            if is(&a) != want || (may[i] == Bare && texts(&a.1).iter().any(|t| t.contains(&home))) || a.0 == 401 || a.0 == 405 || a.1["error"] == "not found" { wrong.push(format!("{method} {path} {body}\n    {name}: {:?} was expected, and it is {} {}", may[i], a.0, a.1.to_string().chars().take(200).collect::<String>())); }
         }
     }
     // App lock on, and nobody signed in.
@@ -209,6 +213,23 @@ async fn everybody_gets_what_the_table_says_and_no_more() {
         }
     }
     assert!(wrong.is_empty(), "{} of {} lines:\n{}", wrong.len(), all.len(), wrong.join("\n"));
+}
+
+/// What goes on is told to every open page (/api/v1/live). Somebody else's hears it too, without the folders; the owner's has them.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folders_are_the_owners_in_the_news_too() {
+    let m = made().await;
+    for (f, t) in [("../Studio/a.png", "x"), ("../Code/p/x.py", "x"), ("something-else/x", "x")] { m.r.write(f, t); }
+    let home = m.r.0.parent().unwrap().display().to_string();
+    for (i, (name, head)) in WHO.iter().enumerate().filter(|w| w.0 == 0 || AFAR) {
+        let (_, heard) = m.hear_as(head, async { m.post("storage", json!({ "do": "count" })).await; m.until("storage", |v| v["counting"] == false && v["counted"].is_number()).await; }).await;
+        let paths: Vec<String> = heard.iter().flat_map(texts).filter(|t| t.contains(&home)).collect();
+        assert!(heard.iter().any(|v| v["storage"]["kinds"][0]["bytes"].is_number()), "{name} hears of the storage: {heard:?}");
+        assert_eq!(paths.is_empty(), i == 2, "{name}: {paths:?}");
+        for s in ["storage", "health/engines", "uninstall"] { let v = m.ask_as(head, "GET", &format!("{M}/{s}"), Value::Null).await.1; assert_eq!(texts(&v).iter().any(|t| t.contains(&home)), i != 2, "{name}, {s}: {v}"); }
+        let v = m.ask_as(head, "GET", M, Value::Null).await.1;
+        assert!(v["own"] == (i != 2) && (v["name"] == "") == (i == 2), "{name}: {v}");
+    }
 }
 
 /* ---- the table is whole ---- */

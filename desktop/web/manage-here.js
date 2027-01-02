@@ -49,7 +49,7 @@ function advanced(body, m) {
   const card = el('div', 'card'), empty = note('No feature installed. Add one in Features.'), none = gap(body, 'Engines'); card.hidden = empty.hidden = true; const net = switches(m); body.append(empty, card, net.part);
   const engines = list(card, e => e.key, e => {
     const b = el('div', 'eng'), top = el('div', 'eng-top'), v = el('small'), by = el('small', null, 'Powered by '), a = el('a', null, e.by.name), c = copy(e.path); a.href = e.by.url; a.target = '_blank'; a.rel = 'noopener'; by.append(a);
-    top.append(el('b', null, e.name), v, by); b.append(top, c); c.lastChild.setAttribute('aria-label', `Copy the folder of ${e.name}`);
+    top.append(el('b', null, e.name), v, by); b.append(top); if (e.path) b.append(c); c.lastChild.setAttribute('aria-label', `Copy the folder of ${e.name}`);
     return { row: b, set(e) { words(v, e.version ? 'Version ' + e.version : ''); v.hidden = !e.version; if (c.firstChild.textContent !== e.path) c.set(e.path); } };
   });
   async function load() {
