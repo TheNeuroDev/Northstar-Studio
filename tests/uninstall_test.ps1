@@ -42,8 +42,8 @@ try {
     Check (@($out).Count -eq 2 -and $rest -notmatch 'Remove-Item(?!Property)|rmdir|::Delete\(|\brd /s|\bdel ') 'every delete goes through Remove-Ours or Remove-Empty' ([regex]::Match($rest, '.*(Remove-Item(?!Property)|rmdir|::Delete\().*').Value)
 
     '== it reads Northstar''s folder and runs nothing in it (independent check, M4)'
-    $bad = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.CommandAst] -and $x.InvocationOperator -ne 'Unknown' -and $x.CommandElements[0].Extent.Text -notmatch '^(icacls\.exe|\$ts|netsh|\$drop|"\$env:SystemRoot\\System32\\cmd\.exe")$' }, $true) | ForEach-Object { $_.Extent.Text })
-    Check (-not $bad.Count) 'only Windows'' own programs and Tailscale are started, and no script' ($bad -join ' | ')
+    $run = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.CommandAst] -and $x.InvocationOperator -ne 'Unknown' -and $x.CommandElements[0].Extent.Text -notmatch '^(icacls\.exe|\$ts|netsh|\$drop|"\$env:SystemRoot\\System32\\cmd\.exe")$' }, $true) | ForEach-Object { $_.Extent.Text })
+    Check (-not $run.Count) 'only Windows'' own programs and Tailscale are started, and no script' ($run -join ' | ')
     Check ($src -notmatch 'Import-Module|Invoke-Expression|\biex\b|\.ps1"?\s*\}' ) 'no other way to run one'
     $same = { param($other, $from) $t = [IO.File]::ReadAllText("$repo\desktop\tools\$other").Replace("`r`n", "`n"); $t = $t.Substring($t.IndexOf($from)).TrimEnd(); $src.Replace("`r`n", "`n").Contains($t) }
     Check ((& $same 'person.ps1' 'function Get-Person') -and (& $same 'agent-lsa.ps1' 'Add-Type -TypeDefinition')) 'its own copies of the helpers are the same as theirs'
